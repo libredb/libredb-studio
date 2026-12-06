@@ -1,15 +1,15 @@
 /**
- * The score column's text and cells (vector-family spec 3.3), over both engines' fixtures: one wording for both
- * engines, the squared Euclidean named, and a non-finite score written as a word with one warning.
+ * The score column's text and cells (vector-family spec 3.3): one wording for every engine, the squared Euclidean
+ * named, and a non-finite score written as a word with one warning. Each engine's captured fields and scores are held
+ * by its own unit tests.
  */
 import { describe, expect, test } from "bun:test";
 import { nonFiniteScoreWarning, scoreCell, scoreColumnType } from "@/lib/db/vector/score";
 import type { ScoreSemantics } from "@/lib/db/vector/types";
-import { allFields, ENGINES, expectedScores } from "../../../helpers/vector-fixtures";
 
 /**
- * Each native metric of the fixtures as its provider's score table will describe it, and the text the column
- * shows: the score tables are each provider's (spec 5.5 and 6.5); the wording is this module's.
+ * Native metrics as a provider's score table describes them, and the text the column shows: the score tables are
+ * each provider's (spec 5.5 and 6.5); the wording is this module's.
  */
 const SCORES: Readonly<
   Record<string, { readonly semantics: Omit<ScoreSemantics, "metric" | "nativeName">; readonly text: string }>
@@ -30,39 +30,6 @@ const SCORES: Readonly<
     text: "Float, MAX_SIM_COSINE, rows are in rank order",
   },
 };
-
-for (const engine of ENGINES) {
-  describe(`scoreColumnType over ${engine}'s fields`, () => {
-    test("writes the score text of every native metric the fixture declares", () => {
-      const named = allFields(engine).filter(({ field }) => field.nativeMetric !== null);
-      expect(named.length).toBeGreaterThan(0);
-      for (const { collection, field } of named) {
-        const entry = SCORES[field.nativeMetric as string];
-        expect(entry, `${collection}.${field.name}: ${field.nativeMetric}`).toBeDefined();
-        expect(scoreColumnType({ ...entry.semantics, metric: field.metric, nativeName: field.nativeMetric })).toBe(
-          entry.text,
-        );
-      }
-    });
-  });
-}
-
-describe("the Milvus embedding list's score text (spec 3.3)", () => {
-  test("names the MAX_SIM metric the fixture captured, and says only that rows are in rank order", () => {
-    const field = allFields("milvus").find(
-      ({ collection, field: entry }) => collection === "default/emb_list" && entry.name === "chunks[emb]",
-    )?.field;
-    expect(field?.nativeMetric).toStartWith("MAX_SIM");
-    expect(
-      scoreColumnType({
-        kind: "similarity",
-        better: null,
-        metric: field?.metric ?? null,
-        nativeName: field?.nativeMetric ?? null,
-      }),
-    ).toBe(`Float, ${field?.nativeMetric}, rows are in rank order`);
-  });
-});
 
 describe("scoreColumnType", () => {
   test.each([
@@ -108,19 +75,7 @@ describe("scoreColumnType", () => {
   });
 });
 
-describe("scoreCell and nonFiniteScoreWarning over both fixtures' non-finite scores", () => {
-  test("the Milvus self-search score derived from the seed is Infinity, written as the word", () => {
-    const { milvus } = expectedScores();
-    expect(milvus.score).toBe("Infinity");
-    expect(scoreCell(Number(milvus.score))).toBe("Infinity");
-  });
-
-  test("the null Qdrant prints for a score that is not finite is written as not finite", () => {
-    const { qdrant } = expectedScores();
-    expect(qdrant.printed).toBeNull();
-    expect(scoreCell(qdrant.printed)).toBe("not finite");
-  });
-
+describe("nonFiniteScoreWarning", () => {
   test("each carries one warning counting the rows", () => {
     expect(nonFiniteScoreWarning(1)).toEqual({
       message: "1 row has a score that is not a finite number; it is shown as a word, because JSON cannot carry it.",

@@ -69,6 +69,20 @@ describe("the manifest", () => {
     expect(objects.keyScan).toBeUndefined();
   });
 
+  test("the manifest states an agent walk scope of none, since every read-only session answers no container and no object", () => {
+    const objects = engine.objects;
+    if (objects === undefined) throw new Error("The manifest states no object model.");
+    expect(objects.agentWalkScope).toEqual({ mode: "none", alsoWalk: [], whenNoDefault: null });
+    expect(objects.schemaDiffScope).toBeNull();
+    // The tree lists both kinds, so there is an inventory to withhold.
+    expect(objects.objectKinds.map((kind) => kind.enumeratedBy)).toEqual([null, null]);
+  });
+
+  test("the manifest states that the engine declares no foreign keys, so an agent run whose inventory reads none says so", () => {
+    // Sparkplug B has no foreign key construct: the legacy provider stated declaresForeignKeys false.
+    expect(engine.objects?.declaresForeignKeys).toBe(false);
+  });
+
   test("the editor write path's proof names an export of the package's own module", () => {
     const editor = engine.safeguards.writePaths.editor;
     expect(editor.reach).toBe("absent");
@@ -157,6 +171,7 @@ describe("sparkplugread's declared data", () => {
     expect(written(agent.request.refusals.tooLong.sentence)).toContain(
       `longer than ${agent.request.maxCharacters} characters`,
     );
+    if (agent.request.kind !== "json-object") throw new Error("Sparkplug B's request form is not a JSON object form");
     for (const read of agent.request.reads) {
       for (const check of read.checks) {
         expect(check.rule).toMatchObject({ maxLength: SPARKPLUG_AGENT_MAX_ID_CHARACTERS });
@@ -179,6 +194,13 @@ describe("sparkplugread's declared data", () => {
     const ungrounded = languageData().agent?.text.grounding.ungrounded;
     expect(typeof ungrounded).toBe("string");
     expect(written(ungrounded ?? "")).toContain("not one edge node name.");
+  });
+
+  test("its statement language sentence is the legacy one, json", () => {
+    // `SPARKPLUG_LABELS.statementLanguage` at b588b3b17 (src/lib/db/providers/industrial/sparkplug/labels.ts): said by
+    // agent mode only, since the language's plan is prose.
+    expect(languageData().agent?.text.writtenIn).toBe("json");
+    expect(languageData().agent?.text.investigation.planDeliverable).toBe("prose");
   });
 
   test("the grants state sparkplugread as the statement language, with the review of the boundary its digest reviewed", () => {

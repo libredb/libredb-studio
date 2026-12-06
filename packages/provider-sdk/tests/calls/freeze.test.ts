@@ -1,17 +1,21 @@
 /**
- * The host passes every context and request deep-frozen, leaving the signal, the environment reader and the socket
- * egress service as they are (docs/providers/CONTRACT.md, clauses C-11 and C-12).
+ * The host passes every context and request deep-frozen, leaving the signal, the environment reader, the socket
+ * egress service and the read allowance service as they are (docs/providers/CONTRACT.md, clauses C-11 and C-12).
  *
  * The test files are modules, so each write below runs in strict mode, where a write to a frozen object throws.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
+  type CallContext,
   type ExecuteRequest,
   envReader,
   freezeContext,
   freezeData,
   type OpenContext,
+  READ_ROOT_MAX_CHARACTERS,
+  READ_ROOTS_MAX,
+  type ReadAllowance,
   type SocketEgress,
 } from "@libredb/provider-sdk/calls";
 import { encodeValue, ValueCodecError } from "@libredb/provider-sdk/values";
@@ -38,7 +42,8 @@ function openContext(): { ctx: OpenContext; controller: AbortController } {
     connectionId: randomUUID(),
     connection: { host: "db.example", port: 7000, user: "reader", database: "main", dataServers: ["a", "b"] },
     tunnelFarEnd: { host: "inner.example", port: 7001 },
-    admittedHostPaths: { clientCertificatePath: "/etc/example/client.pem" },
+    admittedHostPaths: { acmeCertificatePath: "/etc/example/client.pem" },
+    agentReadRoots: ["ns=1;s=Plant", "ns=1;s=Line"],
     tls: { mode: "verify-full", rejectUnauthorized: true },
     egress: { blocksPrivateHosts: true, source: "default" },
     trust: { certificates: ["-----BEGIN CERTIFICATE-----", "-----END CERTIFICATE-----"] },
@@ -67,6 +72,7 @@ describe("freezeContext", () => {
       "/connection/dataServers",
       "/tunnelFarEnd",
       "/admittedHostPaths",
+      "/agentReadRoots",
       "/tls",
       "/egress",
       "/trust",
@@ -81,7 +87,8 @@ describe("freezeContext", () => {
       () => (loose.connection.host = "elsewhere"),
       () => loose.connection.dataServers.push("c"),
       () => (loose.tunnelFarEnd.port = 1),
-      () => (loose.admittedHostPaths.clientPrivateKeyPath = "/tmp/key"),
+      () => (loose.admittedHostPaths.acmeKeyPath = "/tmp/key"),
+      () => loose.agentReadRoots.push("ns=1;s=Elsewhere"),
       () => (loose.tls.mode = "disable"),
       () => (loose.egress.blocksPrivateHosts = false),
       () => loose.trust.certificates.push("more"),
@@ -89,6 +96,10 @@ describe("freezeContext", () => {
       () => delete loose.pool.max,
     ];
     for (const write of writes) expect(write).toThrow(TypeError);
+  });
+
+  test("the read roots a context carries are bounded by the SDK's numbers, the ones core holds the list to", () => {
+    expect([READ_ROOTS_MAX, READ_ROOT_MAX_CHARACTERS]).toEqual([64, 1_024]);
   });
 
   test("the signal and the environment reader are left as the host passed them, and the signal still aborts", () => {
@@ -130,6 +141,40 @@ describe("freezeContext", () => {
     expect(Object.isFrozen(withService.egress)).toBe(true);
     // A context without the service freezes as before.
     expect(Object.isFrozen(freezeContext(openContext().ctx))).toBe(true);
+  });
+
+  test("an open context's metadata egress service is left as the host passed it, as its socket egress service is", () => {
+    const { ctx } = openContext();
+    const held = { [randomUUID()]: [randomUUID()] };
+    const metadataEgress: SocketEgress = Object.assign({ lookup: () => () => {} }, held);
+    const withService: OpenContext = { ...ctx, metadataEgress };
+
+    expect(freezeContext(withService)).toBe(withService);
+
+    expect(withService.metadataEgress).toBe(metadataEgress);
+    expect(Object.isFrozen(metadataEgress)).toBe(false);
+    for (const value of Object.values(held)) expect(Object.isFrozen(value)).toBe(false);
+    expect(Object.isFrozen(withService)).toBe(true);
+  });
+
+  test("freezeContext leaves the read allowance service exactly as the host passed it, as it leaves the socket egress service", () => {
+    const controller = new AbortController();
+    const readAllowance: ReadAllowance = Object.freeze({ spent: () => 0, charge: () => {} });
+    const ctx: CallContext = {
+      deadline: Date.now() + 60_000,
+      signal: controller.signal,
+      env: envReader([], () => undefined),
+      readAllowance,
+    };
+
+    expect(freezeContext(ctx)).toBe(ctx);
+
+    expect(ctx.readAllowance).toBe(readAllowance);
+    expect(Object.isFrozen(ctx)).toBe(true);
+    // A service object the host did not freeze is left unfrozen too: it is never walked.
+    const open: ReadAllowance = { spent: () => 0, charge: () => {} };
+    freezeContext({ ...ctx, readAllowance: open });
+    expect(Object.isFrozen(open)).toBe(false);
   });
 });
 

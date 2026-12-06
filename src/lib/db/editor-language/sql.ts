@@ -11,7 +11,7 @@ const isSqlLanguage = (language: string): language is SqlLanguage => supportedDi
  * one declared its own (SF-041).
  *
  * @throws {Error} Naming the language, when sql-formatter does not format it. Admission holds a package engine's
- * formatter language to the ones Studio's own engines state, so only a grammar no declaration states reaches this.
+ * formatter language to the ones sql-formatter formats, so only a grammar no declaration states reaches this.
  */
 function formatterLanguageOf(grammar: SqlGrammar | undefined): SqlLanguage {
   const language = grammar?.formatterLanguage ?? "postgresql";
@@ -39,11 +39,12 @@ const formatSql = (text: string, grammar?: SqlGrammar): string =>
 
 /**
  * SQL, the language every SQL-dialect engine's tab renders in: Monaco ships it, the shared SQL layer completes it from
- * the schema context on the connected engine's grammar, and its accent, which the declarations state in
- * `editor.language.accent`, is blue.
+ * the schema context on the grammar row the connected engine's catalog entry composes, and registers no source where
+ * the entry serves none, and its accent, which the declarations state in `editor.language.accent`, is blue.
  */
 export const SQL_EDITOR_LANGUAGE = Object.freeze<EditorLanguageCode>({
   monacoId: "sql",
   format: formatSql,
-  completions: (monaco, context) => registerSQLCompletionProvider(monaco, context.schemaCache, context.databaseType),
+  completions: (monaco, context) =>
+    context.sqlText === null ? undefined : registerSQLCompletionProvider(monaco, context.schemaCache, context.sqlText),
 });

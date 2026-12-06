@@ -1,7 +1,6 @@
 /**
- * Whether a number survives as a finite float32 (vector-family spec 3.3): `1e39` is finite as a double and
- * infinite once rounded to the float32 that reaches the wire.
+ * The vector family's float32 finiteness test (vector-family spec 3.3): the SDK's vector entry (`@libredb/provider-sdk/vector`),
+ * re-exported here so the legacy vector providers, their statement languages and Studio's readers keep one import path
+ * and compute the answer a provider package built on the same SDK version computes.
  */
-export function isFiniteFloat32(value: number): boolean {
-  return Number.isFinite(Math.fround(value));
-}
+export { isFiniteFloat32 } from "@libredb/provider-sdk/vector";

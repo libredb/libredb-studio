@@ -1,14 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { INVALID_REQUEST_BODY, isJsonObject, readJsonObject } from "@/lib/api/json-object-body";
-import { readProviderDeclarations } from "@/lib/db";
 import { createErrorResponse } from "@/lib/api/errors";
 import { connectionTextScrub, type ProviderTextScrub } from "@/lib/db/operations/provider-text";
 import { FacetNotOfferedError, markNotSent } from "@/lib/db/errors";
-import { type EngineRecord, legacyConnection, legacyProviderType } from "@/lib/db/server-catalog";
+import { recordCapabilities } from "@/lib/db/client-capabilities";
+import { assertOpenable } from "@/lib/db/open-check";
+import { declaredSessionModel, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import { resolveServedConnection } from "@/lib/seed/resolve-connection";
 import { guardRoute } from "@/lib/api/require-session";
 import { editorExecutionContext } from "@/lib/api/execution-context";
 import { analyzeStatement, type StatementAnalysis } from "@/lib/editor/statement-analysis";
+import { servedEditorLanguageOf } from "@/lib/catalog/served-editor-language";
 import { readingOfRecord } from "@/lib/sql/dangerous-query";
 import { type RunTargetRange, RunTargetRangeError } from "@/lib/sql/run-target";
 
@@ -28,6 +30,10 @@ export const dynamic = "force-dynamic";
  * The bound does not stop one signed-in user from holding much of the event loop: at one slot per request, the `query`
  * bucket's default 120 a minute buy up to about 26 s of CPU time in every minute. That is a known limit in
  * docs/SECURITY.md.
+ *
+ * An engine whose statement language's confirmation reader is its package's own is read here by that reader, through
+ * its record's row, on the event loop as every other reader is: the row hands it a text of at most the SDK's
+ * `CONFIRMATION_TEXT_MAX_BYTES` UTF-8 bytes, so a call costs no more than the slowest of Studio's own readers above.
  */
 const MAX_TEXT_LENGTH = 1_000_000;
 
@@ -66,23 +72,20 @@ function readAnalysisFields(body: Record<string, unknown>): AnalysisFields {
 }
 
 /**
- * Refuses `engine` when its record cannot be analysed, before anything is read of a provider: an engine that states no
- * SQL text has no statement to find, and the analysis reads the statement terminator and the editor language from a
- * provider Studio builds without connecting (`EngineOffers.connectionDeclarations`), which a provider package's engine
- * does not offer, since its declaration states no terminator. Each refusal is `FacetNotOfferedError` of the console
- * facet, outcome not-sent (docs/providers/CONTRACT.md, clause C-107).
+ * Refuses `engine` when its record states no SQL text, before anything is read of a provider: such an engine has no
+ * statement to find. The refusal is `FacetNotOfferedError` of the console facet, outcome not-sent
+ * (docs/providers/CONTRACT.md, clause C-107).
  *
- * @throws {FacetNotOfferedError} Not-sent, when the record states no SQL text or offers no connection declarations.
+ * @throws {FacetNotOfferedError} Not-sent, when the record states no SQL text.
  */
 function assertAnalysable(engine: EngineRecord): void {
-  const sentence =
-    engine.statementGrammar === null
-      ? "This connection's engine states no SQL text, so Studio has no statement to analyse and analysed nothing."
-      : engine.offers.connectionDeclarations
-        ? null
-        : "Statement analysis reads the engine's statement terminator and editor language from a provider Studio builds without connecting, which this connection's engine does not offer in this LibreDB Studio, so Studio analysed nothing.";
-  if (sentence === null) return;
-  const refusal = new FacetNotOfferedError(sentence, legacyProviderType(engine), "console", "statementAnalysis");
+  if (engine.statementGrammar !== null) return;
+  const refusal = new FacetNotOfferedError(
+    "This connection's engine states no SQL text, so Studio has no statement to analyse and analysed nothing.",
+    undefined,
+    "console",
+    "statementAnalysis",
+  );
   markNotSent(refusal);
   throw refusal;
 }
@@ -93,12 +96,16 @@ function assertAnalysable(engine: EngineRecord): void {
  * route it takes. The answer is `analyzeStatement`'s, whole, so the web editor and a client outside the browser read
  * one implementation of every decision; this route only reads the request and resolves the connection.
  *
- * IT RUNS NOTHING. The capabilities are read through `readProviderDeclarations`, as `POST /api/db/provider-meta`
- * reads them: it builds the provider without connecting it, opens no SSH tunnel and hands back data, so no socket, file
- * or pool opens; resolving the connection may still read Vault for a
- * `${vault:...}` seed and ask the Kubernetes API under the access review, as on every connection route. It records no
- * query event and asks no admission gate, because nothing runs. It logs no part of the text, of the statement or of
- * the refusal, which may quote a word of the text.
+ * IT RUNS NOTHING. The capabilities are read as `POST /api/db/provider-meta` reads them: composed from the record
+ * (`recordCapabilities`) after core's open check to its declarations step refuses by name, not-sent, a connection
+ * it could never open, so no session opens. The statement is read under the record's own grammar and the gate's
+ * verdict under its grants (`readingOfRecord`), whatever its register row reviewed, as the run routes read it, and
+ * the editor language is read here from the engine's record and the served catalog (`servedEditorLanguageOf`): the tab type the record states, rendered in the Monaco id the served records state for
+ * it, as the web editor's tab reads it, so a package engine's tab type is read in its package's language. No socket,
+ * file or pool opens; resolving the connection may still read Vault for a `${vault:...}` seed and ask the Kubernetes
+ * API under the access review, as on every connection route.
+ * It records no query event and asks no admission gate, because nothing runs. It logs no part of the text, of the
+ * statement or of the refusal, which may quote a word of the text.
  *
  * IT IS ADVISORY, like the web editor's confirmation dialog: it is no authorization check, and `POST /api/db/query`
  * does not require it.
@@ -107,13 +114,12 @@ function assertAnalysable(engine: EngineRecord): void {
  * may not resolve, refused with 403, 404 or 503, answers that refusal whatever the body holds, which
  * tests/security/custom-connections.test.ts, governance-grants.test.ts and kubernetes-access-review.test.ts send every
  * connection route, and which `POST /api/db/query` answers the same way. The connection resolves for any engine the
- * server serves (`resolveServedConnection`), and after the field checks a record this route cannot analyse, a provider
- * package's engine, is refused by name, outcome not-sent (`assertAnalysable`). A type the server cannot build, a
- * provider `LIBREDB_ENABLED_PROVIDERS` leaves out or a `readOnly` the provider does not enforce, is the factory's
- * refusal, so it comes after them.
+ * server serves (`resolveServedConnection`), and after the field checks a record that states no SQL text is refused by
+ * name, outcome not-sent (`assertAnalysable`). A type the server cannot build, a provider `LIBREDB_ENABLED_PROVIDERS`
+ * leaves out or a `readOnly` the provider does not enforce, is core's open check's refusal, so it comes after them.
  *
- * Metered on the `query` bucket, one slot per request: the analysis is CPU on the event loop, and the provider is
- * built as on `POST /api/db/provider-meta`, which that bucket meters too.
+ * Metered on the `query` bucket, one slot per request: the analysis is CPU on the event loop, and the capabilities
+ * are read as on `POST /api/db/provider-meta`, which that bucket meters too.
  */
 export async function POST(req: NextRequest) {
   // Ahead of body parsing: an unauthenticated caller gets no body parsed on its behalf, and the rate limiter sees the
@@ -134,7 +140,7 @@ export async function POST(req: NextRequest) {
     // server serves, or whose name is present and no string, so the connection names an engine, and a name the
     // analysis can read as the text a typed confirmation expects.
     const { connection: named, engine } = await resolveServedConnection(body, guard.session);
-    scrub = connectionTextScrub(named, legacyProviderType(engine), "any");
+    scrub = connectionTextScrub(named, undefined, "any");
 
     // Before any provider is built: a request this route cannot read costs no provider.
     const fields = readAnalysisFields(body);
@@ -142,15 +148,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: fields.error }, { status: fields.status });
     }
     assertAnalysable(engine);
-    const connection = legacyConnection(engine, named);
-
-    // The execution context, as every route that builds a provider passes it, although this one opens no handle: the
-    // factory refuses with it a connection the caller's posture could never open (SQLite under a denied one). The
-    // declarations are read without connecting and without opening the connection's tunnel (FND-2 slice 5).
-    const { capabilities } = await readProviderDeclarations(
-      connection,
-      editorExecutionContext(guard.session, connection),
-    );
+    // Core's checks of any open, to their declarations step, as provider-meta reads a package's record: a connection
+    // core could never open is refused by name before anything is analysed, and no session opens.
+    assertOpenable(engine, named, editorExecutionContext(guard.session, named), "declarations");
+    const capabilities = recordCapabilities(engine, declaredSessionModel(engine), servedPackage(engine).session);
 
     let analysis: StatementAnalysis;
     try {
@@ -161,8 +162,9 @@ export async function POST(req: NextRequest) {
         // The reading of the engine's record, never of the connection's type.
         reading: readingOfRecord(engine),
         capabilities,
-        connectionName: connection.name,
-        connectionEnvironment: connection.environment,
+        editorLanguage: servedEditorLanguageOf(engine),
+        connectionName: named.name,
+        connectionEnvironment: named.environment,
       });
     } catch (error) {
       // Offsets the run target cannot honour are the caller's, answered in the rule's own sentence, which names

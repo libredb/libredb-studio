@@ -1,0 +1,311 @@
+/**
+ * The legacy module index: for each legacy engine, the module beside its provider that holds its engine facets row and
+ * the one that holds its own migration DDL functions, found by one placement rule over the file paths of
+ * src/lib/db/providers and written by scripts/generate-engine-catalog.ts into two generated modules,
+ * src/lib/db/engine-catalog/legacy-engine-facets.generated.ts, which `ENGINE_FACETS` (src/lib/db/engine-facets/index.ts)
+ * reads, and src/lib/db/engine-catalog/legacy-migration-ddl.generated.ts, which `MIGRATION_DDL_FUNCTIONS`
+ * (src/lib/db/migration-ddl/index.ts) reads. Neither table imports a provider module itself, so a legacy engine's move
+ * deletes its declaration and its modules and reruns `bun run engines:generate`, and edits neither table.
+ *
+ * The placement rule: the module of kind K (`engine-facets` or `migration-ddl`) of engine X is the one file under
+ * src/lib/db/providers of the shape `<family>/X/K.ts`, `<family>/X-K.ts` or `<family>/<directory>/X-K.ts`, the family
+ * and the directory each one path segment and the file name compared whole, so `X3-K.ts`, `X-K.test.ts` and
+ * `X/console/K.ts` are no module of X. The third shape is a directory that serves two engines, each module prefixed by
+ * its engine's id. No such file, or more than one, is refused by name, and so is a listed path joined with a backslash:
+ * the paths are repository-relative and joined with `/` on every platform, so every platform renders the same bytes.
+ *
+ * The export names are the two conventions the modules follow: `X_ENGINE_FACETS` for an engine's facets row, and
+ * `X_<SLOT>` for an engine's own migration DDL function at a slot, X the id and the slot each in upper snake case
+ * (`createTablePrimaryKey` is `CREATE_TABLE_PRIMARY_KEY`). Every declaration has a facets module. A declaration names
+ * its own migration DDL function by the slot's own name and a shared one by its vocabulary name, the SDK's
+ * `SHARED_MIGRATION_DDL_FUNCTIONS`, so only a slot whose declared value is the slot's own name has a row in the migration
+ * DDL index, from the engine's migration DDL module, which a declaration naming no function of its own needs none of. A
+ * declined change, a refused table DDL and a refused CREATE TABLE's key slots give no row; any other name gives none
+ * either, and the composition refuses it by name when `MIGRATION_DDL` is composed.
+ *
+ * The index reads paths only, never a provider file's text: an export a module lacks fails the typecheck at the
+ * generated import and every importer at load. Two declarations of one id are refused by the catalog projection, which
+ * the generator runs first. The index is transitional: this file, its two modules and its tests are deleted with the
+ * last legacy engine's move.
+ */
+import { existsSync, readdirSync } from "node:fs";
+import path from "node:path";
+import { type MigrationDdlSlot, SHARED_MIGRATION_DDL_FUNCTIONS } from "@libredb/provider-sdk/sql";
+import type { MigrationDdlEntry } from "../src/lib/db/engine-catalog/projection";
+
+/** The legacy providers' directory in the repository. */
+export const PROVIDERS_DIRECTORY = "src/lib/db/providers";
+
+/** The generated engine facets index module in the repository, which `ENGINE_FACETS` reads. */
+export const LEGACY_ENGINE_FACETS_MODULE = "src/lib/db/engine-catalog/legacy-engine-facets.generated.ts";
+
+/** The generated migration DDL index module in the repository, which `MIGRATION_DDL_FUNCTIONS` reads. */
+export const LEGACY_MIGRATION_DDL_MODULE = "src/lib/db/engine-catalog/legacy-migration-ddl.generated.ts";
+
+/** A kind of module a legacy engine keeps beside its provider and the index imports. */
+export type LegacyModuleKind = "engine-facets" | "migration-ddl";
+
+/** A provider module as the index imports it: its file and its `@/` specifier. */
+export interface LegacyModule {
+  readonly path: string;
+  readonly specifier: string;
+}
+
+/** One binding the index imports: the engine, its module and the export the module holds for it. */
+export interface LegacyModuleExport extends LegacyModule {
+  readonly id: string;
+  readonly exportName: string;
+}
+
+/**
+ * The legacy module index: every engine's facets row in ascending id order, and per migration DDL slot, in the SDK's
+ * slot order, every engine's own function in ascending id order, an empty list where no engine names one.
+ */
+export interface LegacyModuleIndex {
+  readonly engineFacets: readonly LegacyModuleExport[];
+  readonly migrationDdl: { readonly [S in MigrationDdlSlot]: readonly LegacyModuleExport[] };
+}
+
+/** What the index reads of a declaration. */
+export interface LegacyDeclaration {
+  readonly id: string;
+  readonly migrationDdl: MigrationDdlEntry;
+}
+
+/** The formatter's line width (biome.json), within which an import stays on one line. */
+const LINE_WIDTH = 120;
+
+/** The header of a generated index module whose file paths are read under `directory`. */
+function header(directory: string): string[] {
+  return [
+    "// Generated by scripts/generate-engine-catalog.ts from src/lib/db/engine-declarations and the file paths under",
+    `// ${directory}; never edit it by hand. Move a provider module or a declaration and run: bun run engines:generate`,
+  ];
+}
+
+/** Every `.ts` file under `directory` of `root`, repository-relative, joined with `/` and sorted. */
+function filesUnder(root: string, directory: string): string[] {
+  const files: string[] = [];
+  const walk = (segments: readonly string[]): void => {
+    for (const entry of readdirSync(path.join(root, ...segments), { withFileTypes: true })) {
+      if (entry.isDirectory()) walk([...segments, entry.name]);
+      else if (entry.isFile() && entry.name.endsWith(".ts")) files.push([...segments, entry.name].join("/"));
+    }
+  };
+  walk(directory.split("/"));
+  return files.sort(compareText);
+}
+
+/**
+ * Every `.ts` file under `root`'s provider directory, repository-relative, joined with `/` and sorted; none where the
+ * directory does not exist, as since its last files went in M18a (#3204). A declaration that names a module there is
+ * still refused by name, by the placement rule that finds no file for it.
+ */
+export function providerFiles(root: string): string[] {
+  return existsSync(path.join(root, PROVIDERS_DIRECTORY)) ? filesUnder(root, PROVIDERS_DIRECTORY) : [];
+}
+
+/** Code-unit order, the order every generated module keys its records in. */
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * Engine `id`'s module of `kind` among `files` by the placement rule, `member` naming the declaration member that needs
+ * it in a refusal.
+ *
+ * @throws {Error} Naming the path, for a listed path joined with a backslash; naming the engine, the kind and the three
+ *   shapes, where no file has one; naming the engine, the kind and the files, where more than one has.
+ */
+export function legacyModuleOf(
+  id: string,
+  kind: LegacyModuleKind,
+  files: readonly string[],
+  member?: string,
+): LegacyModule {
+  const prefix = `${PROVIDERS_DIRECTORY}/`;
+  const candidates: string[] = [];
+  for (const file of files) {
+    if (file.includes("\\")) throw new Error(`${file} is not a repository-relative path joined with /.`);
+    if (!file.startsWith(prefix)) continue;
+    const [, directory, name, ...deeper] = file.slice(prefix.length).split("/");
+    if (deeper.length > 0) continue;
+    const found =
+      name === undefined
+        ? directory === `${id}-${kind}.ts`
+        : (directory === id && name === `${kind}.ts`) || name === `${id}-${kind}.ts`;
+    if (found) candidates.push(file);
+  }
+  if (candidates.length === 0) {
+    throw new Error(
+      `${id} has no ${kind} module${member === undefined ? "" : ` for ${member}`}: ${PROVIDERS_DIRECTORY} holds none of <family>/${id}/${kind}.ts, <family>/${id}-${kind}.ts and <family>/<directory>/${id}-${kind}.ts.`,
+    );
+  }
+  if (candidates.length > 1) {
+    throw new Error(
+      `${id} has more than one ${kind} module, ${candidates.sort(compareText).join(" and ")}: keep exactly one.`,
+    );
+  }
+  const [file] = candidates as [string];
+  return { path: file, specifier: `@/${file.slice("src/".length, -".ts".length)}` };
+}
+
+/** `name` in upper snake case: `createTablePrimaryKey` is `CREATE_TABLE_PRIMARY_KEY`. */
+function upperSnake(name: string): string {
+  return name.replace(/[A-Z]/g, (letter) => `_${letter}`).toUpperCase();
+}
+
+/** Each function slot a written migration DDL states, with the member path a refusal names, in the SDK's slot order. */
+function declaredSlots(ddl: MigrationDdlEntry): { slot: MigrationDdlSlot; member: string; value: unknown }[] {
+  if (ddl.tableDdl === "refused") return [];
+  const { createTable } = ddl;
+  const createSlots =
+    createTable.kind === "refused"
+      ? [
+          {
+            slot: "createTableRefusal" as const,
+            member: "migrationDdl.createTable.createTableRefusal",
+            value: createTable.createTableRefusal,
+          },
+        ]
+      : [
+          {
+            slot: "createTablePrimaryKey" as const,
+            member: "migrationDdl.createTable.primaryKey",
+            value: createTable.primaryKey,
+          },
+          {
+            slot: "createTableForeignKey" as const,
+            member: "migrationDdl.createTable.foreignKey",
+            value: createTable.foreignKey,
+          },
+        ];
+  const statementSlots = [
+    "columnDef",
+    "createIndex",
+    "dropIndex",
+    "addForeignKey",
+    "dropForeignKey",
+    "addColumn",
+    "dropColumn",
+    "modifyColumn",
+    "dropTable",
+  ] as const;
+  return [
+    ...createSlots,
+    ...statementSlots.map((slot) => ({ slot, member: `migrationDdl.${slot}`, value: ddl[slot] })),
+  ];
+}
+
+/**
+ * The legacy module index of `declarations` over the provider `files`: the same whatever order either is given in.
+ *
+ * @throws {Error} `legacyModuleOf`'s sentence, for a declaration whose facets module, or whose migration DDL module where
+ *   it names a function of its own, is missing or doubled, the latter naming the slot's member.
+ */
+export function projectLegacyModules(
+  declarations: readonly LegacyDeclaration[],
+  files: readonly string[],
+): LegacyModuleIndex {
+  const ordered = [...declarations].sort((a, b) => compareText(a.id, b.id));
+  const engineFacets = ordered.map(({ id }) =>
+    Object.freeze({
+      id,
+      ...legacyModuleOf(id, "engine-facets", files),
+      exportName: `${id.toUpperCase()}_ENGINE_FACETS`,
+    }),
+  );
+  const slots = Object.keys(SHARED_MIGRATION_DDL_FUNCTIONS) as MigrationDdlSlot[];
+  const migrationDdl = Object.fromEntries(slots.map((slot) => [slot, [] as LegacyModuleExport[]])) as Record<
+    MigrationDdlSlot,
+    LegacyModuleExport[]
+  >;
+  for (const { id, migrationDdl: ddl } of ordered) {
+    for (const { slot, member, value } of declaredSlots(ddl)) {
+      if (value !== slot) continue;
+      const found = legacyModuleOf(id, "migration-ddl", files, member);
+      migrationDdl[slot].push(Object.freeze({ id, ...found, exportName: `${id.toUpperCase()}_${upperSnake(slot)}` }));
+    }
+  }
+  return Object.freeze({
+    engineFacets: Object.freeze(engineFacets),
+    migrationDdl: Object.freeze(
+      Object.fromEntries(
+        slots.map((slot) => [slot, Object.freeze(migrationDdl[slot])]),
+      ) as LegacyModuleIndex["migrationDdl"],
+    ),
+  });
+}
+
+/**
+ * The import lines of `bindings`, one statement per module in the order the modules first appear, each module's names
+ * in ascending order: on one line where it fits the line width, and otherwise one name per line, as the formatter
+ * lays it out.
+ */
+function importLines(bindings: readonly LegacyModuleExport[]): string[] {
+  const names = new Map<string, string[]>();
+  for (const { specifier, exportName } of bindings) names.set(specifier, [...(names.get(specifier) ?? []), exportName]);
+  return [...names].map(([specifier, list]) => {
+    const sorted = [...list].sort(compareText);
+    const line = `import { ${sorted.join(", ")} } from "${specifier}";`;
+    return line.length <= LINE_WIDTH
+      ? line
+      : ["import {", ...sorted.map((name) => `  ${name},`), `} from "${specifier}";`].join("\n");
+  });
+}
+
+/** The members of a frozen record of `bindings` at `indent`, one `id: EXPORT_NAME,` line each. */
+function memberLines(bindings: readonly LegacyModuleExport[], indent: string): string[] {
+  return bindings.map(({ id, exportName }) => `${indent}${id}: ${exportName},`);
+}
+
+/**
+ * The text of the generated engine facets index module: a header, the two type imports, one import per legacy engine's
+ * facets module in ascending id order, and one frozen record typed over the bundled ids, so a declaration and a module
+ * set that do not match fail the typecheck here.
+ */
+export function renderLegacyEngineFacets(index: LegacyModuleIndex): string {
+  return [
+    ...header(PROVIDERS_DIRECTORY),
+    'import type { EngineFacets } from "@/lib/db/engine-facets/types";',
+    'import type { BundledEngineId } from "./catalog.generated";',
+    ...importLines(index.engineFacets),
+    "",
+    "/** Each legacy engine's facets row, imported from the module beside its provider, read by `ENGINE_FACETS`. */",
+    // An empty table is written on one line, as the formatter lays it out.
+    ...(index.engineFacets.length === 0
+      ? ["export const LEGACY_ENGINE_FACETS: Readonly<Record<BundledEngineId, EngineFacets>> = Object.freeze({});"]
+      : [
+          "export const LEGACY_ENGINE_FACETS: Readonly<Record<BundledEngineId, EngineFacets>> = Object.freeze({",
+          ...memberLines(index.engineFacets, "  "),
+          "});",
+        ]),
+    "",
+  ].join("\n");
+}
+
+/**
+ * The text of the generated migration DDL index module: a header, one import per legacy engine's migration DDL module
+ * in ascending id order, and one frozen record of every slot in the SDK's order, each a frozen record of the engines'
+ * own functions at it. It carries no annotation, so each function keeps its own type and `MIGRATION_DDL_FUNCTIONS`
+ * types each slot at its reader, where a function of another slot's type fails the typecheck.
+ */
+export function renderLegacyMigrationDdl(index: LegacyModuleIndex): string {
+  const all = Object.values(index.migrationDdl)
+    .flat()
+    .sort((a, b) => compareText(a.id, b.id));
+  return [
+    ...header(PROVIDERS_DIRECTORY),
+    ...importLines(all),
+    "",
+    "/** Each legacy engine's own migration DDL functions by slot, read by `MIGRATION_DDL_FUNCTIONS`. */",
+    "export const LEGACY_MIGRATION_DDL_FUNCTIONS = Object.freeze({",
+    ...Object.entries(index.migrationDdl).flatMap(([slot, bindings]) =>
+      bindings.length === 0
+        ? [`  ${slot}: Object.freeze({}),`]
+        : [`  ${slot}: Object.freeze({`, ...memberLines(bindings, "    "), "  }),"],
+    ),
+    "});",
+    "",
+  ].join("\n");
+}

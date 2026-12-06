@@ -11,13 +11,13 @@ import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { GOLDEN_KEYS, renderGolden } from "./fixtures";
 
 const GOLDEN_DIR = join(import.meta.dir, "golden");
-/** Every type id: the external engines plus the embedded LibreDB store. */
-const ENGINE_COUNT = EXTERNAL_DATABASE_TYPES.length + 1;
+/** Every type id the bundled catalog holds: each is an external engine. */
+const ENGINE_COUNT = EXTERNAL_DATABASE_TYPES.length;
 
 describe("migration DDL golden files", () => {
   test("the keys are every engine id, then the no-connection key", () => {
     expect(GOLDEN_KEYS.length).toBe(ENGINE_COUNT + 1);
-    expect([...GOLDEN_KEYS.slice(0, ENGINE_COUNT)].sort()).toEqual([...EXTERNAL_DATABASE_TYPES, "libredb"].sort());
+    expect([...GOLDEN_KEYS.slice(0, ENGINE_COUNT)].sort()).toEqual([...EXTERNAL_DATABASE_TYPES].sort());
     expect(GOLDEN_KEYS.slice(ENGINE_COUNT)).toEqual(["no-connection"]);
   });
 

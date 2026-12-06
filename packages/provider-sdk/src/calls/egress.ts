@@ -5,6 +5,9 @@
  * that its socket is handed only an address core's egress rule admits. The SDK applies no rule itself: the service is
  * the host's, and a refusal it raises is core's own, which the package passes on unchanged. A context that carries no
  * service is one another host or a test built, and a package dials nothing under it.
+ *
+ * An open's `ctx.metadataEgress`, which only an open whose package declares a metadata endpoint may carry, is the same
+ * interface over the one metadata server that endpoint names (`OpenContext.metadataEgress`).
  */
 import type { LookupFunction } from "node:net";
 

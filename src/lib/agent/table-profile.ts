@@ -29,10 +29,11 @@
  *    grammars (B26; see `PROFILE_SHAPES`).
  */
 
-import { quoteIdentifier } from "@/lib/sql/identifier";
-import type { ColumnSchema, DatabaseType } from "@/lib/types";
+import type { AgentProfileComposition } from "@libredb/provider-sdk/agent";
+import { servedEngineRecord } from "@/lib/db/server-catalog";
+import type { ColumnSchema } from "@/lib/types";
 import { AgentComposedSqlError, MAX_CATALOG_SELECTOR_LENGTH } from "./composed-sql-primitives";
-import { engineServerDialect } from "./languages/engines/server";
+import { engineServerDialect } from "./package-dialect";
 import type { AgentInventoryObject } from "./types";
 
 /**
@@ -130,49 +131,10 @@ export const DIGIT_RUN_LENGTH = 9;
 /**
  * How one engine composes a profile: the server dialect member `profileComposition`, which each SQL engine's overlay
  * in `languages/sql/engines/` supplies or declares `"unsupported"`. The core passes the shapes' own constants into the
- * shape tests, so an overlay needs nothing from this module but its types.
+ * shape tests, so an overlay needs nothing from this module but its types. The SDK's type
+ * (`@libredb/provider-sdk/agent`), so a provider package's shape tests are typed by the same declaration.
  */
-export interface AgentProfileComposition {
-  /** The shape tests, each over an already-quoted column reference, in this engine's spelling (see `PROFILE_SHAPES`). */
-  readonly shapeTests: {
-    readonly email: (quotedColumn: string, likePattern: string) => string;
-    readonly digitRun: (quotedColumn: string, runLength: number) => string;
-  };
-  /**
-   * Types with no equality operator, so `count(DISTINCT …)` refuses them.
-   *
-   * PostgreSQL answers `could not identify an equality operator for type json` — and
-   * because one unsupported column aborts the WHOLE aggregate, a single `json` column
-   * would have failed distribution and pattern profiling for the entire table. Found
-   * by review on #345.
-   *
-   * An exclusion rather than an allowlist of comparable types, deliberately: the
-   * comparable set is open (every domain, every enum, every extension type), so an
-   * allowlist would refuse to count things it simply had not heard of. This list is
-   * the closed set that genuinely has no default equality.
-   */
-  readonly incomparableType: RegExp;
-  /**
-   * Types the engine refuses to COUNT at all, so the column is left out whole.
-   *
-   * Stronger than `incomparableType`, and therefore its own set: an incomparable type
-   * still has a presence count and only loses its distinct count, while a column of one
-   * of these types cannot be projected at all. SQL Server answers
-   * "Operand data type text is invalid for count operator" (Msg 8117) for a plain
-   * `count([col])` on `text`, `ntext` and `image` - measured on 2022 CU26, one probe
-   * column per type. Because the whole profile is ONE aggregate over one scan, a single
-   * such column would fail the statement and with it every other column's statistics, so
-   * the column contributes no presence, no distinct count and no shape test. That reads
-   * back as "the engine was not asked about this column", which is exactly true: a
-   * column the composer left out is absent from the profile rather than reported as
-   * empty (see `readTableProfile`).
-   *
-   * Only SQL Server has such a set. PostgreSQL and SQLite count presence for every type
-   * this module has met, including the ones they refuse to count DISTINCT, so an entry
-   * for them would be an assertion nothing measured.
-   */
-  readonly uncountableType?: RegExp;
-}
+export type { AgentProfileComposition } from "@libredb/provider-sdk/agent";
 
 /** One value shape, and how each engine spells the test for it. */
 interface ProfileShape {
@@ -200,7 +162,8 @@ interface ProfileShape {
  * 18 and SQLite 3.53 over the same four rows, and the T-SQL pair replayed on SQL Server
  * 2022 CU26 over four values (a nine-digit run, an eight-digit one, an email and a plain
  * string), which counted the nine-digit run once and the email once. The SQLite arm is
- * executed end to end in `tests/unit/lib/agent/table-profile.test.ts`.
+ * executed on a live engine in its provider package's
+ * `packages/provider-sqlite/tests/unit/agent-compositions.test.ts`.
  */
 const EMAIL_SHAPE_TEST: ProfileShape = Object.freeze({
   alias: "shaped",
@@ -274,8 +237,8 @@ function assertProfileTable(value: string): string {
 }
 
 /**
- * The resolved address, one quoted identifier per SEGMENT, each in the DIALECT's own quote:
- * `"` on PostgreSQL and SQLite, `[…]` on SQL Server (`quoteIdentifier`).
+ * The resolved address, one quoted identifier per SEGMENT, each in the engine's own quote, its record's identifier
+ * writer (`quoteIdentifier`): `"` on PostgreSQL and SQLite, `[…]` on SQL Server.
  *
  * A schema and a table was enough while a resolution produced at most those two, and it is
  * not any more: an address is as deep as the object read made it, and joining its leading
@@ -284,11 +247,28 @@ function assertProfileTable(value: string): string {
  * segment is the only shape that cannot invent one. An empty address composes nothing: there
  * is no name in it to profile.
  */
-function quoteTarget(dialect: DatabaseType, segments: readonly string[]): string {
+function quoteTarget(quoteIdentifier: (name: string) => string, segments: readonly string[]): string {
   if (segments.length === 0) {
     throw new AgentComposedSqlError("a profile needs one table name of a usable length", "INVALID_SELECTOR");
   }
-  return segments.map((segment) => quoteIdentifier(assertProfileTable(segment), dialect)).join(".");
+  return segments.map((segment) => quoteIdentifier(assertProfileTable(segment))).join(".");
+}
+
+/**
+ * The identifier writer of engine `dialect`'s record (`EngineRecord.sqlWriting`, docs/providers/CONTRACT.md, clause
+ * S-16): a bundled engine's row of Studio's SQL writing by reference, a provider package's composed from its declaration.
+ *
+ * @throws {Error} A host defect, for an engine with a profile composition and no SQL writing, which the SDK's validator
+ *   refuses for a package (clause M-68) and no bundled overlay states.
+ */
+function identifierWriter(dialect: string): (name: string) => string {
+  const writing = servedEngineRecord(dialect).sqlWriting;
+  if (writing === null) {
+    throw new Error(
+      `composeTableProfile: the engine ${dialect} composes a profile and states no SQL writing: a host defect`,
+    );
+  }
+  return writing.quoteIdentifier;
 }
 
 /**
@@ -336,7 +316,7 @@ const isCountable = (column: ColumnSchema, composition: AgentProfileComposition)
  * the row count is a profile, a smaller one than was asked for.
  */
 export function composeTableProfile(
-  dialect: DatabaseType,
+  dialect: string,
   selector: { readonly segments: readonly string[]; readonly depth: AgentProfileDepth },
   columns: readonly ColumnSchema[],
 ): string {
@@ -350,13 +330,14 @@ export function composeTableProfile(
   if (columns.length === 0) {
     throw new AgentComposedSqlError("that table has no columns to profile", "INVALID_SELECTOR");
   }
+  const quoteIdentifier = identifierWriter(dialect);
 
   const parts = ["count(*) AS row_count"];
   columns.forEach((column, index) => {
     // A type the engine refuses to count contributes NOTHING: one such column in the
     // projection fails the single aggregate and takes the whole table's profile with it.
     if (!isCountable(column, composition)) return;
-    const quoted = quoteIdentifier(column.name, dialect);
+    const quoted = quoteIdentifier(column.name);
     parts.push(`count(${quoted}) AS ${alias("present", index)}`);
     // A type with no equality operator is skipped rather than counted: its absence
     // reads as "the engine did not report this", which is exactly true.
@@ -372,7 +353,7 @@ export function composeTableProfile(
     }
   });
 
-  return `SELECT ${parts.join(", ")} FROM ${quoteTarget(dialect, selector.segments)}`;
+  return `SELECT ${parts.join(", ")} FROM ${quoteTarget(quoteIdentifier, selector.segments)}`;
 }
 
 // ─── reading the result back ────────────────────────────────────────────────

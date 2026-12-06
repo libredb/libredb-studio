@@ -194,6 +194,21 @@ function runnerCarries(dockerfile: string, name: string): boolean {
   return !deletedBeforeRunner(dockerfile).some((path) => traced === path || traced.startsWith(`${path}/`));
 }
 
+/**
+ * The drivers the bundled provider packages declare: the `dependencies` of each package
+ * `distribution/bundled-providers.json` lists. A bundled package's build carries its driver inside its own output, which
+ * the bundled step packs into `providers/`, so no image has a reason to copy one into `node_modules` by hand.
+ */
+function bundledPackageDrivers(): string[] {
+  const listed = JSON.parse(readRepoFile("distribution/bundled-providers.json")) as { packages: string[] };
+  return listed.packages.flatMap((directory) =>
+    Object.keys(
+      (JSON.parse(readRepoFile(`${directory}/package.json`)) as { dependencies?: Record<string, string> })
+        .dependencies ?? {},
+    ),
+  );
+}
+
 /** The local packages in serverExternalPackages that the server's boot reaches. */
 function bootExternals(): string[] {
   const reached = packagesReachedFromInstrumentation();
@@ -486,12 +501,13 @@ describe("published image variants", () => {
     const cmds = commands(readRepoFile(variant));
     const removes = (needle: RegExp) => cmds.some((line) => needle.test(line) && /\brm\b|-delete\b/.test(line));
 
-    // Measured in the published Debian image on 2026-09-18: 71 MB of musl
-    // DuckDB bindings, 19 MB of musl libvips and six unloadable better-sqlite3
-    // prebuilds, none of which any process in a glibc image can open. Neither
-    // DuckDB bindings package declares a libc field, so bun installs both
-    // whatever the stage runs on, and sharp ships the same way.
-    expect(removes(/@duckdb/)).toBe(true);
+    // Measured in the published Debian image on 2026-09-18: 19 MB of musl
+    // libvips and six unloadable better-sqlite3 prebuilds, none of which any
+    // process in a glibc image can open. sharp's libvips packages declare no
+    // libc field, so bun installs both whatever the stage runs on. The DuckDB
+    // driver's addons, which shipped the same way, are the DuckDB provider
+    // package's: each variant's bundled step keeps the pair it loads
+    // (tests/unit/packaging-duckdb-native.test.ts holds it).
     expect(removes(/@img/)).toBe(true);
     expect(removes(/better-sqlite3\/prebuilds/)).toBe(true);
     // The SQLite amalgamation the package would COMPILE from. better-sqlite3 13
@@ -515,47 +531,8 @@ describe("published image variants", () => {
     }
   });
 
-  // db2-node (#786) is one package with eight addons at its root, and file
-  // tracing copies all eight into the standalone tree, so every variant prunes
-  // that tree to the one addon its libc and arch can load, then proves it.
-  const db2Libc = (variant: string) => (variant === "Dockerfile" ? "gnu" : "musl");
-
-  test.each(VARIANTS)("%s prunes db2-node to the addon it loads", (variant) => {
-    const cmds = commands(readRepoFile(variant));
-    const keep = `! -name "db2-node.linux-\${ARCH}-${db2Libc(variant)}.node" -delete`;
-
-    expect(cmds.some((line) => line.includes(".next/standalone/node_modules/db2-node") && line.includes(keep))).toBe(
-      true,
-    );
-  });
-
-  test.each(VARIANTS)("%s asserts the one db2-node addon in the standalone tree", (variant) => {
-    const cmds = commands(readRepoFile(variant));
-
-    // The standalone path, not the builder's own node_modules: that is the tree
-    // the runner copies, and asserting the other one proves nothing about it.
-    expect(cmds).toContain(
-      `test -f ".next/standalone/node_modules/db2-node/db2-node.linux-\${ARCH}-${db2Libc(variant)}.node"`,
-    );
-    expect(cmds).toContain(`test "$(find .next/standalone/node_modules/db2-node -name '*.node' | wc -l)" -eq 1`);
-  });
-
-  test.each(VARIANTS)("%s load-probes db2-node with the runtime that serves it", (variant) => {
-    const lines = instructions(readRepoFile(variant));
-    if (variant === "Dockerfile.alpine-slim") {
-      // The runner is alpine with Alpine's own nodejs, not the builder's node
-      // image, so only a probe in the runner proves the addon's libgcc_s.
-      const copy = lines.findIndex((line) => line.includes("/usr/src/app/.next/standalone ./"));
-      const probe = lines.indexOf(`RUN node -e "require('/app/node_modules/db2-node')"`);
-      expect(copy).toBeGreaterThan(-1);
-      expect(probe).toBeGreaterThan(copy);
-    } else {
-      expect(commands(readRepoFile(variant))).toContain(
-        `node -e "require('/usr/src/app/.next/standalone/node_modules/db2-node')"`,
-      );
-    }
-  });
-
+  // db2-node (#786) is the Db2 provider package's driver: each variant's bundled step keeps the one addon its libc and
+  // arch load, and its runner load-probes it (tests/unit/packaging-db2-native.test.ts holds both).
   test.each(VARIANTS)("%s names no per-arch db2-node addon", (variant) => {
     for (const line of instructions(readRepoFile(variant))) {
       expect(line).not.toMatch(/db2-node\.linux-(x64|arm64)/);
@@ -568,30 +545,6 @@ describe("published image variants", () => {
       expect.stringMatching(/^COPY .*\/usr\/src\/app\/THIRD_PARTY_NOTICES\.txt \.\/THIRD_PARTY_NOTICES\.txt$/),
     );
   });
-
-  test.each(VARIANTS)(
-    "%s sets SEED_ASSETS_DIR to the directory its runner stage copies seed-assets into",
-    (variant) => {
-      // The server reads the built-in samples' assets from SEED_ASSETS_DIR
-      // (docs/DISTRIBUTION.md, "Built-in sample assets"), so the image names the
-      // directory it ships instead of leaving it to the working directory.
-      const runner = instructions(readRepoFile(variant).split(/^FROM .* AS runner$/m)[1] ?? "");
-      const workdir = runner
-        .filter((line) => /^WORKDIR\s/.test(line))
-        .map((line) => line.replace(/^WORKDIR\s+/, ""))
-        .at(-1);
-      const destination = runner
-        .map((line) => /^COPY .*\/usr\/src\/app\/seed-assets\s+(\S+)$/.exec(line)?.[1])
-        .find((match) => match !== undefined);
-      const settings = runner.filter((line) => line.startsWith("ENV SEED_ASSETS_DIR="));
-
-      expect(workdir).toBeDefined();
-      expect(destination).toBeDefined();
-      const expected = posix.resolve(workdir ?? "", destination ?? "");
-      expect(settings).toEqual([`ENV SEED_ASSETS_DIR=${expected}`]);
-      expect(expected).toBe("/app/seed-assets");
-    },
-  );
 
   test.each(VARIANTS)(
     "%s packs and locks the listed provider packages in a stage built on its deps stage, outside the source tree",
@@ -614,7 +567,7 @@ describe("published image variants", () => {
       expect(posix.isAbsolute(out)).toBe(true);
       const workdir = workdirOf(deps!.lines.concat(stage.lines));
       expect(out === workdir || out.startsWith(`${workdir}/`)).toBe(false);
-      expect(step.split(/&&/).map((command) => command.replace(/^RUN\s+/, "").trim())).toContain(`mkdir ${out}`);
+      expect(step.split(/;|&&/).map((command) => command.replace(/^RUN\s+/, "").trim())).toContain(`mkdir ${out}`);
     },
   );
 
@@ -636,13 +589,15 @@ describe("published image variants", () => {
           .split(/\s+/)
           .slice(1)
           .filter((word) => word.startsWith("--") && !word.startsWith("--from="));
-      const seedAssetsCopy = runner!.lines.find((line) => /^COPY .*\/usr\/src\/app\/seed-assets\s+\S+$/.test(line));
+      // The same ownership as the server payload the runner unpacks.
+      const payloadCopy = runner!.lines.find((line) => /^COPY .*\/usr\/src\/app\/\.next\/standalone\s+\S+$/.test(line));
       const providersCopies = runner!.lines.filter((line) => line.includes(`--from=${bundled!.name}`));
       expect(providersCopies).toHaveLength(1);
       const copy = providersCopies[0];
       const words = copy.split(/\s+/);
       expect(words.at(-2)).toBe(out);
-      expect(copyFlags(copy)).toEqual(copyFlags(seedAssetsCopy ?? ""));
+      expect(payloadCopy).toBeDefined();
+      expect(copyFlags(copy)).toEqual(copyFlags(payloadCopy ?? ""));
       const expected = posix.resolve(workdirOf(runner!.lines), words.at(-1) ?? "");
       expect(expected).toBe("/app/providers");
 
@@ -685,6 +640,21 @@ describe("published image variants", () => {
     },
   );
 
+  test.each(VARIANTS)(
+    "%s names no driver a bundled provider package declares, since that package's build carries its driver",
+    (variant) => {
+      // A hand copy of such a driver would ship a second copy no code loads, and a prune of its traced copy would name
+      // a path the standalone tree no longer holds, since no core module imports the driver.
+      const drivers = bundledPackageDrivers();
+      expect(drivers.length).toBeGreaterThan(0);
+      const lines = instructions(readRepoFile(variant));
+
+      expect(
+        drivers.filter((name) => lines.some((line) => new RegExp(`node_modules/${name}(?:[\\s/"']|$)`).test(line))),
+      ).toEqual([]);
+    },
+  );
+
   test("the runner check names a package whose traced copy a builder prune deletes", () => {
     const planted = [
       "FROM node AS builder",
@@ -695,11 +665,11 @@ describe("published image variants", () => {
       "    rm -rf .next/standalone/node_modules/better-sqlite3 .next/standalone/node_modules/@libredb",
       "FROM alpine AS runner",
       "COPY --from=builder /usr/src/app/.next/standalone ./",
-      "COPY --from=builder /usr/src/app/node_modules/@libredb/libredb ./node_modules/@libredb/libredb",
+      "COPY --from=builder /usr/src/app/node_modules/better-sqlite3 ./node_modules/better-sqlite3",
     ].join("\n");
 
     expect(runnerCarries(planted, "@libredb/provider-loader")).toBe(false);
-    expect(runnerCarries(planted, "@libredb/libredb")).toBe(true);
+    expect(runnerCarries(planted, "better-sqlite3")).toBe(true);
     expect(runnerCarries(planted, "@duckdb/node-api")).toBe(false);
     expect(runnerCarries(planted, "pg")).toBe(true);
     expect(

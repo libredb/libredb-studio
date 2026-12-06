@@ -1,7 +1,8 @@
 /**
  * The seam around each engine's facets module: a row module imports only the contract's types, and only as types, so it
- * loads nothing at run time and one engine's declaration can never reach another's. The registry index imports each
- * engine's module, the contract types and the type-id reader, and nothing else, so reading a row loads no provider.
+ * loads nothing at run time and one engine's declaration can never reach another's. The registry index, the legacy
+ * module index `bun run engines:generate` writes, imports each engine's module and the contract types, and nothing
+ * else, so reading a row loads no provider.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -10,8 +11,8 @@ import ts from "typescript";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
-const INDEX = join(ROOT, "src/lib/db/engine-facets/index.ts");
-const ALL: readonly string[] = [...EXTERNAL_DATABASE_TYPES, "libredb"].sort();
+const INDEX = join(ROOT, "src/lib/db/engine-catalog/legacy-engine-facets.generated.ts");
+const ALL: readonly string[] = [...EXTERNAL_DATABASE_TYPES].sort();
 
 const TYPES = "@/lib/db/engine-facets/types";
 const PROVIDERS = "@/lib/db/providers/";
@@ -91,35 +92,15 @@ describe("the engine facets modules", () => {
     expect(new Set(modules.map(({ specifier }) => specifier)).size).toBe(ALL.length);
   });
 
-  test("an engine's facets module imports only the contract's types, and only as types", () => {
-    const findings = modules.flatMap(({ id, path }) => engineFindings(id, path, readFileSync(path, "utf8")));
-    expect(findings).toEqual([]);
+  // "an engine's facets module imports only the contract's types, and only as types" read the engine modules the facets
+  // registry index imports: it imports none since LibreDB, the last legacy engine, moved into its provider package
+  // (#3182), and the registry goes with the legacy machinery in M18a (backlog PP398).
 
-    // The example is the first engine module the index imports, named in the findings by its own id.
-    const example = modules[0];
-    if (example === undefined) throw new Error("the registry index imports no engine module");
-    expect(engineFindings(example.id, example.path, `import { MONITORING_PANELS } from "${TYPES}";\n`)).toEqual([
-      `${example.id}: ${relative(ROOT, example.path)} imports ${TYPES} at run time`,
-    ]);
-    for (const forbidden of [
-      "@/lib/db/engine-facets",
-      "@/lib/db/engine-facets/monitoring",
-      "@/lib/db/providers/sql/postgres-engine-facets",
-      "@/lib/types",
-    ]) {
-      expect(engineFindings(example.id, example.path, `import type { X } from "${forbidden}";\n`)).toHaveLength(1);
-    }
-  });
-
-  test("the registry index imports each engine's module, the contract types and the type-id reader, and nothing else", () => {
+  test("the registry index imports each engine's module and the contract types, and nothing else", () => {
     const others = importFacts(INDEX, readFileSync(INDEX, "utf8"))
       .filter(({ specifier }) => !specifier.startsWith(PROVIDERS))
       .map(({ specifier, typeOnly }) => `${specifier}${typeOnly ? " (type only)" : ""}`)
       .sort();
-    expect(others).toEqual([
-      "./types (type only)",
-      "@/lib/db/engine-catalog/catalog.generated (type only)",
-      "@/lib/db/type-id",
-    ]);
+    expect(others).toEqual(["./catalog.generated (type only)", "@/lib/db/engine-facets/types (type only)"]);
   });
 });

@@ -14,9 +14,12 @@ import type {
   ObjectEditOutcome,
   ObjectEditPlan,
   ObjectEditRequest,
+  ObjectRequestInput,
   ObjectSourceDocument,
   ProviderCapabilities,
   ProviderLabels,
+  SqlWritingAnswer,
+  SqlWritingInput,
 } from "@/lib/db/types";
 
 // === Connection (platform → studio) ===
@@ -183,6 +186,59 @@ export interface WorkspaceObjectReader {
    * tab. See `sourceReader` in `src/workspace/hooks/use-connection-adapter.ts`.
    */
   readObjectSource?(connectionId: string, path: readonly string[], kind: string): Promise<ObjectSourceDocument>;
+  /**
+   * The request a provider package engine's own function writes for an object, or for a row action, if this host can
+   * ask its server for one.
+   *
+   * Asked only for an engine whose catalog entry's query dialect names request functions (`requestWrittenOnServer`),
+   * never for another: the workspace writes every other engine's tree click, Generate Query and row action text in the
+   * browser. A package's code never runs in the browser, so the workspace asks its host, and the host's server answers
+   * with `writeObjectRequest` of `@libredb/studio/providers`, which calls the package's function as Studio's own server
+   * does. `input` is the request's form, the object's path and its columns as the workspace's tree holds them, each
+   * column's name and type alone, `namesKey: true` where the path names one key rather than the object the tree drew,
+   * and `readRanges`, the object's readable pieces where the tree listed some; or, for a row action, the `rowAction`
+   * form, the object's path, the action's id and the object's kind, which the server export checks against the
+   * engine's object model before the package is called (`ObjectRequestInput`). It states no read-only mode, which the
+   * server export reads from the connection the host passes it. What this answers is that text,
+   * unchanged. Two lines are the whole of a
+   * host's part: in the browser, forward `connectionId` and `input` whole to the host's server; on the server,
+   * `writeObjectRequest(connectionOf(connectionId), input)`. Forwarding `input` whole is what lets a later input a
+   * dialect needs reach the server with no change to the host.
+   *
+   * OPTIONAL, by B76's rule, which `readObjectSource` above states: where it is missing, Generate Query on such an
+   * engine is drawn disabled with the reason, and a tree click or a row action on one of its objects opens nothing and
+   * draws the same reason in the workspace's own line, so a host that declares nothing is offered nothing that cannot
+   * work.
+   *
+   * THE ADAPTER CALLS IT BOUND, for the reason `describeObject` above states. The declared type is not a runtime
+   * guarantee and the seam does not assume it is: a method that throws before returning, or returns anything but a
+   * promise, is turned into a refusal; and the answer is held to the request form, the form the server holds a
+   * package's answer to (a text of 1 to 2,097,152 UTF-8 bytes holding no control character but a line feed, no format
+   * character and no line or paragraph separator), and refused otherwise. A rejection's `Error` message is drawn to the
+   * user, so a host relays the server export's sentence; any other rejection is drawn as the seam's own sentence. See
+   * `requestWriter` in `src/workspace/hooks/use-connection-adapter.ts`.
+   */
+  writeObjectRequest?(connectionId: string, input: ObjectRequestInput): Promise<string>;
+  /**
+   * The SQL Studio's server writes with a provider package engine's own SQL writing and migration functions, if this
+   * host can ask its server for it: the result export's SQL forms (`export`), the schema diff's migration (`migration`)
+   * or one row's inline edit bound values (`bound-edit`).
+   *
+   * Asked only for a form of an engine whose catalog entry names its package's own function for it
+   * (`sqlWrittenOnServer`, `migrationWrittenOnServer`), never for another: the workspace writes every other engine's
+   * SQL in the browser. A package's code never runs in the browser, so the workspace asks its host, and the host's
+   * server answers with `writeEngineSql` of `@libredb/studio/providers`, which writes it as Studio's own server does.
+   * `input` is the form and what it is written from (`SqlWritingInput`): an export's rows go as the workspace holds
+   * them, in row chunks of at most 4 MiB of JSON each, which the workspace joins. Two lines are the whole of a host's
+   * part: in the browser, forward `connectionId` and `input` whole to the host's server; on the server,
+   * `writeEngineSql(connectionOf(connectionId), input)`, whose answer goes back unchanged.
+   *
+   * OPTIONAL, by B76's rule: where it is missing, the workspace refuses those forms of such an engine with its own fixed
+   * sentence and writes nothing, since it has no other writer for them.
+   *
+   * THE WORKSPACE CALLS IT BOUND, for the reason `describeObject` above states.
+   */
+  writeEngineSql?(connectionId: string, input: SqlWritingInput): Promise<SqlWritingAnswer>;
   /**
    * The host's own editor, if it has one (#789 Phase 3, from discussion #778).
    *

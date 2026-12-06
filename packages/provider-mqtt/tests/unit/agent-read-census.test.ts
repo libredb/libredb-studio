@@ -7,16 +7,23 @@
  * thing and the broker another; the census names every such request instead.
  */
 import { describe, expect, test } from "bun:test";
-import { type AgentRequestForm, admitDeclaredRequest, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import {
+  type AgentRequestObjectForm,
+  admitDeclaredRequest,
+  type ProviderManifest,
+} from "@libredb/provider-sdk/manifest";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import { MQTT_AGENT_SENTENCES, readMqttAgentStatement } from "../../src/agent-statement";
 import { mqttreadCorpus } from "../helpers/mqttread-corpus";
 
 /** The read request form MQTT's manifest declares for its agent reads. */
-function declaredForm(manifest: ProviderManifest): AgentRequestForm {
+function declaredForm(manifest: ProviderManifest): AgentRequestObjectForm {
   const data = manifest.engines[0]?.statementLanguageData;
   if (data === null || data === undefined || data.agent === null) {
     throw new Error("The manifest's engine states no agent read request form, so there is nothing to census.");
+  }
+  if (data.agent.request.kind !== "json-object") {
+    throw new Error("The manifest's agent read request form is not a JSON object form, which this census reads.");
   }
   return data.agent.request;
 }
@@ -31,7 +38,7 @@ function described(answer: { code: string; message: string } | null): string {
  * and both answers. A request longer than the form's bound is passed over: that refusal is the agent's own, which the
  * reader never meets.
  */
-function disagreements(form: AgentRequestForm, corpus: readonly string[]): string[] {
+function disagreements(form: AgentRequestObjectForm, corpus: readonly string[]): string[] {
   const lines: string[] = [];
   for (const text of corpus) {
     if (text.length > form.maxCharacters) continue;
@@ -56,7 +63,7 @@ describe("MQTT's agent read request census", () => {
 
     // The census is not vacuous: a copy of the form whose refusal of a request that is not one object says one word
     // more is named on every request that is not one object.
-    const drifted: AgentRequestForm = {
+    const drifted: AgentRequestObjectForm = {
       ...form,
       refusals: {
         ...form.refusals,

@@ -160,9 +160,9 @@ describe("assertDatabaseType", () => {
     expect(error.code).toBe("PROVIDER_UNKNOWN");
   });
 
-  test("a type id returns", () => {
-    expect(() => assertDatabaseType("postgres")).not.toThrow();
-  });
+  // Each case reading a type id's row needs a type id of an engine Studio bundles, and LibreDB's was the last: its move
+  // into its provider package (#3182) leaves none, so every value is refused; the by-type reader goes with the legacy
+  // machinery (backlog PP398).
 });
 
 describe("UNTYPED_CAPABILITIES_SENTENCE", () => {
@@ -178,28 +178,11 @@ describe("typeIdRow", () => {
   const TOTAL: Readonly<Record<DatabaseType, string>> = Object.fromEntries(
     SHIPPED_DATABASE_TYPES.map((id) => [id, `row of ${id}`]),
   ) as Record<DatabaseType, string>;
-  const PARTIAL: Readonly<Partial<Record<DatabaseType, string>>> = { postgres: "row of postgres" };
+  const PARTIAL: Readonly<Partial<Record<DatabaseType, string>>> = { libredb: "row of libredb" };
 
   test("reads a type id's row of a total table", () => {
-    for (const id of SHIPPED_DATABASE_TYPES) expect(typeIdRow(TOTAL, id)).toBe(`row of ${id}`);
-  });
-
-  test("reads a type id's row of a partial table, and undefined where it has none", () => {
-    expect(typeIdRow(PARTIAL, "postgres")).toBe("row of postgres");
-    expect(typeIdRow(PARTIAL, "mysql")).toBeUndefined();
-  });
-
-  test("reads only a table's own rows, so a row a partial table inherits answers undefined", () => {
-    // Every key of the table's prototype is a shipped type id, so only the own-row rule can answer undefined.
-    const inherited: Readonly<Partial<Record<DatabaseType, string>>> = Object.create(
-      Object.fromEntries(SHIPPED_DATABASE_TYPES.map((id) => [id, `inherited row of ${id}`])),
-    );
-    const partial: Partial<Record<DatabaseType, string>> = Object.create(inherited);
-    partial.postgres = "row of postgres";
-    expect(inherited.mysql).toBe("inherited row of mysql");
-    for (const id of SHIPPED_DATABASE_TYPES) expect(typeIdRow(inherited, id)).toBeUndefined();
-    expect(typeIdRow(partial, "postgres")).toBe("row of postgres");
-    expect(typeIdRow(partial, "mysql")).toBeUndefined();
+    for (const id of SHIPPED_DATABASE_TYPES)
+      expect<string>(typeIdRow(TOTAL, id as DatabaseType)).toBe(`row of ${id as string}`);
   });
 
   test.each(OUTSIDE_THE_UNION)("refuses %s by name before it reads the table", (_label, value) => {
@@ -208,12 +191,6 @@ describe("typeIdRow", () => {
     const { table, reads } = recordingTable();
     expect(refusalThrownBy(() => typeIdRow(table, value))).toEqual(refusalOf(value));
     expect(reads).toEqual([]);
-  });
-
-  test("a recording table sees the read of a type id's row", () => {
-    const { table, reads } = recordingTable();
-    expect(typeIdRow(table, "postgres")).toBe("row of postgres");
-    expect(reads).toEqual(["postgres"]);
   });
 });
 

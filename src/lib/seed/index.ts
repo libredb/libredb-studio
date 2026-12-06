@@ -1,17 +1,18 @@
 import { governanceEnabled } from "@/lib/governance/config";
 import { accessReviewEnabled } from "@/lib/kubernetes-access/config";
-import { filterByRoles, filterUnavailableByRoles, projectSeedConnection, rolesMatch } from "./connection-filter";
+import { filterByRoles, filterUnavailableByRoles, projectSeedFileConnection, rolesMatch } from "./connection-filter";
 import { getDiscoveredConnections } from "./discovery-loader";
 import { getKubernetesDiscoveredConnections } from "./kubernetes-discovery-loader";
 import { loadOperatorSources } from "./operator-loader";
 import { KUBERNETES_REVIEWED_ROLE } from "./roles";
 import {
   getSampleSeedState,
-  type SampleAdmission,
+  type ListedSample,
   sampleConnection,
   sampleConsidered,
   sampleFilePresent,
   seededSampleAdmissions,
+  seededSamples,
 } from "./samples";
 import type { OperatorEntry, OperatorUnavailableEntry } from "./sources/types";
 import { LITERAL_SEED_FILE } from "@/lib/types";
@@ -20,6 +21,7 @@ import type { ManagedConnection, UnavailableSample } from "./types";
 export type { ManagedConnection, UnavailableSample } from "./types";
 export { resetCache } from "./operator-loader";
 export { KUBERNETES_REVIEWED_ROLE, seedRolesOf } from "./roles";
+export { withoutListedSecrets } from "./connection-filter";
 
 /**
  * The operator entries these roles may see, in source order.
@@ -72,7 +74,7 @@ export interface SeedListing {
    * gate lists one.
    */
   readonly pendingReview: ManagedConnection[];
-  /** The built-in samples, in the order of SAMPLES (src/lib/seed/samples.ts). */
+  /** The built-in samples, in the sample order (`SAMPLE_ORDER` in src/lib/seed/samples.ts). */
   readonly after: ManagedConnection[];
 }
 
@@ -131,7 +133,7 @@ export async function getSeedListing(roles: string[]): Promise<SeedListing> {
       reviewed
         ? [
             {
-              ...projectSeedConnection({ ...connection, roles: [KUBERNETES_REVIEWED_ROLE] }, []),
+              ...projectSeedFileConnection({ ...connection, roles: [KUBERNETES_REVIEWED_ROLE] }, []),
               roles: [KUBERNETES_REVIEWED_ROLE],
               literal: true as const,
               kubernetesSecret: secret,
@@ -146,11 +148,14 @@ export async function getSeedListing(roles: string[]): Promise<SeedListing> {
   const before = reviewed
     ? [...fromOperators, ...unavailable, ...discovered]
     : [...fromOperators, ...unavailable, ...discovered, ...kubernetes];
-  // The built-in samples, in the order of SAMPLES (src/lib/seed/samples.ts, whose docblock says why SQLite leads).
+  // The built-in samples, in the sample order (`SAMPLE_ORDER` in src/lib/seed/samples.ts, whose docblock says why
+  // SQLite leads).
   // Each file is checked on this request: one lost after boot is listed unavailable instead (sampleFilePresent).
-  const after = offeredSamples(roles)
-    .filter((admission) => admission.refusal === null && sampleFilePresent(admission))
-    .map(({ type, spec, target }) => sampleConnection(type, spec, target));
+  const after = offeredSamples(roles).flatMap((sample) =>
+    sample.refusal === null && sampleFilePresent(sample)
+      ? [sampleConnection(sample.type, sample.spec, sample.target)]
+      : [],
+  );
 
   return { before, pendingReview: reviewed ? kubernetes : [], after };
 }
@@ -166,16 +171,17 @@ export async function getManagedConnections(roles: string[]): Promise<ManagedCon
 }
 
 /**
- * The enabled samples a listing for these roles considers, in table order, each with its target and admission, as boot
- * computed them (`seededSampleAdmissions`, none in a process that never seeded): in a test run only a sample whose path
- * override is set (`sampleConsidered`), and only one these roles are offered.
+ * The enabled samples a listing for these roles considers, in the sample order, each with its target and admission or
+ * withheld for its refused provider package, as boot computed them (`seededSamples`, none in a process that never
+ * seeded): in a test run only a sample whose path override is set (`sampleConsidered`), and only one these roles are
+ * offered.
  */
-function offeredSamples(roles: string[]): SampleAdmission[] {
-  return seededSampleAdmissions().filter(({ spec }) => sampleConsidered(spec) && rolesMatch([...spec.roles], roles));
+function offeredSamples(roles: string[]): ListedSample[] {
+  return seededSamples().filter(({ spec }) => sampleConsidered(spec) && rolesMatch([...spec.roles], roles));
 }
 
 /**
- * Seed ids of the samples boot enabled whose copy is still in flight, in table order, so clients poll until each
+ * Seed ids of the samples boot enabled whose copy is still in flight, in the sample order, so clients poll until each
  * appears or its copy ends. Empty when nothing is seeding, and in a process that never seeded, where clients never
  * poll. Empty under governance too, where boot enables no sample.
  */
@@ -187,14 +193,14 @@ export function getPendingSeeds(): string[] {
 
 /**
  * The samples boot enabled, offered to these roles, that have no file and whose copy failed, whose target was refused,
- * or whose file was lost after boot, in table order, each with its reason and the sentence a client shows. The file is
- * checked first (`sampleFilePresent`), so a loss this request finds is listed at once. Never a connection, so no
- * picker, route or MCP tool can reach one. Empty under governance, where boot enables no sample.
+ * whose provider package was refused, or whose file was lost after boot, in the sample order, each with its reason and the sentence a client shows. The
+ * file is checked first (`sampleFilePresent`), so a loss this request finds is listed at once. Never a connection, so
+ * no picker, route or MCP tool can reach one. Empty under governance, where boot enables no sample.
  */
 export function getUnavailableSamples(roles: string[]): UnavailableSample[] {
-  return offeredSamples(roles).flatMap((admission): UnavailableSample[] => {
-    const present = admission.refusal === null && sampleFilePresent(admission);
-    const { spec } = admission;
+  return offeredSamples(roles).flatMap((sample): UnavailableSample[] => {
+    const present = sample.refusal === null && sampleFilePresent(sample);
+    const { spec } = sample;
     const state = getSampleSeedState(spec.seedId);
     if (present || state?.phase !== "failed") return [];
     return [{ seedId: spec.seedId, name: spec.name, reason: state.reason, sentence: state.sentence }];

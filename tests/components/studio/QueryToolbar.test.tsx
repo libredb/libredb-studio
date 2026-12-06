@@ -15,7 +15,16 @@ import {
 import { mockPostgresConnection } from "../../fixtures/connections";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
 import type { ProviderLabels } from "@/lib/db/types";
-import { PLANTED_CAPABILITY_ENGINES, packageEngineCapabilities } from "../../helpers/package-engine-capabilities";
+import { sessionCalls } from "@libredb/provider-sdk/calls";
+import { sessionRunControls } from "@/lib/db/client-capabilities";
+import { servedPackage } from "@/lib/db/server-catalog";
+import {
+  PLANTED_CAPABILITY_ENGINES,
+  packageEngineCapabilities,
+  plantedCapabilitiesCatalog,
+  plantedRecord,
+} from "../../helpers/package-engine-capabilities";
+import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
 
 // =============================================================================
 // QueryToolbar Tests
@@ -183,6 +192,28 @@ describe("QueryToolbar", () => {
     expect(button.getAttribute("title")).toBeNull();
     fireEvent.click(button);
     expect(onCancelQuery).toHaveBeenCalledTimes(1);
+  });
+
+  test("a package engine's control is unavailable where its session blocks, stops waiting where it only cannot cancel, and cancels otherwise", () => {
+    const id = PLANTED_CAPABILITY_ENGINES.cancel;
+    const engine = plantedRecord(plantedCapabilitiesCatalog(), id);
+    const declared = servedPackage(engine).session.calls;
+    const withdrawn = sessionCalls(declared, { calls: { console: { cancel: "not-offered" } } });
+    // The capabilities as provider-meta composes them once the session is open: the record's, the session's over them.
+    const opened = (session: Parameters<typeof sessionRunControls>[0]): ProviderMetadata => ({
+      capabilities: { ...packageEngineCapabilities(id), ...sessionRunControls(session, engine) },
+    });
+    const cases: [ProviderMetadata, string, boolean][] = [
+      [opened({ calls: withdrawn, runsStatementsOnHostThread: true }), "CANCEL", true],
+      [opened({ calls: withdrawn }), "STOP WAITING", false],
+      [opened({ calls: sessionCalls(declared, undefined) }), "CANCEL", false],
+    ];
+    for (const [metadata, label, disabled] of cases) {
+      const { getByText, unmount } = render(<QueryToolbar {...createDefaultProps({ isExecuting: true, metadata })} />);
+      expect(getByText(label).closest("button")?.disabled).toBe(disabled);
+      unmount();
+    }
+    expect(cases.map(([metadata]) => cancelControlMode(metadata))).toEqual(["unavailable", "stop-waiting", "cancel"]);
   });
 
   test("cancelControlMode: unavailable beats stop-waiting, and no metadata is cancel", () => {
@@ -585,14 +616,18 @@ describe("QueryToolbar", () => {
     expect(sql.queryByText("BEGIN")).not.toBeNull();
   });
 
-  test("No transaction, sandbox, edit or import controls for an etcd connection (#1089)", () => {
-    // Correct as is: the group is drawn for `queryLanguage: "sql"` alone, and an etcd txn is one atomic
-    // request the provider sends whole, not a session transaction a BEGIN could open.
-    const etcdMetadata: ProviderMetadata = {
-      capabilities: { ...sqlMetadata.capabilities, queryLanguage: "json", queryDialect: "etcd" },
+  test("No transaction, sandbox, edit or import controls for a connection whose JSON has a dialect of its own", () => {
+    // Correct as is: the group is drawn for `queryLanguage: "sql"` alone, and such a dialect's batch is one request its
+    // provider sends whole, not a session transaction a BEGIN could open.
+    const dialectMetadata: ProviderMetadata = {
+      capabilities: {
+        ...sqlMetadata.capabilities,
+        queryLanguage: "json",
+        queryDialect: plantedEditorEngine().capabilities.queryDialect,
+      },
       labels: { ...sqlLabels, entityName: "Key Prefix", entityNamePlural: "Key Prefixes" },
     };
-    const { queryByText } = render(<QueryToolbar {...createDefaultProps({ metadata: etcdMetadata })} />);
+    const { queryByText } = render(<QueryToolbar {...createDefaultProps({ metadata: dialectMetadata })} />);
 
     expect(queryByText("BEGIN")).toBeNull();
     expect(queryByText("SANDBOX")).toBeNull();

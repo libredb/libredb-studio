@@ -130,13 +130,53 @@ describe("ConnectionModal: a provider package's engine", () => {
     expect(input("port").value).toBe("9443");
   });
 
-  test("the Host box draws the declared static hint and no derived one, and no import is offered", () => {
+  test("the Host box draws the declared static hint and no derived one, and the declared import is offered", () => {
     chooseAcmeForm();
     for (const text of ["myorg-myaccount", "acme.example", ""]) {
       fireEvent.change(input("host"), { target: { value: text } });
       expect(screen.getByTestId("host-hint").textContent).toBe("The Acme server's host name.");
     }
-    expect(screen.queryByTestId(CONNECTION_IMPORT_ACTION_ID)).toBeNull();
-    expect(screen.queryByText("Import Acme profile")).toBeNull();
+    expect(screen.getByTestId(CONNECTION_IMPORT_ACTION_ID).textContent).toBe("Import Acme profile");
+  });
+});
+
+/**
+ * A provider package's engine addressed by its Host box alone: its form lists no port and declares no host default, so
+ * the dialog draws no port box and puts no generic host into the box; an engine addressed by host and port, chosen
+ * after it, gets its declared port and the generic host default back.
+ */
+describe("ConnectionModal: a provider package's engine whose form lists no port", () => {
+  const catalog = plantedClientCatalog(["acmeendpoint", "acmeaddressed"], [], {
+    acmeendpoint: (engine) => {
+      (engine as Record<string, unknown>).displayName = "Acme Endpoint";
+      engine.connection.fields = (engine.connection.fields as string[]).filter((field) => field !== "port");
+      engine.connection.defaults = {};
+    },
+    acmeaddressed: (engine) => {
+      (engine as Record<string, unknown>).displayName = "Acme Addressed";
+      engine.connection.defaults = { port: 7443 };
+    },
+  }).client;
+
+  function choose(name: string): void {
+    fireEvent.click(screen.getByRole("button", { name }));
+  }
+
+  test("draws no port box, and does not pre-fill the Host box with a generic host default", () => {
+    render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />, { catalog });
+    choose("Acme Endpoint");
+
+    expect(document.getElementById("port")).toBeNull();
+    expect(input("host").value).toBe("");
+  });
+
+  test("an engine addressed by host and port keeps both, and the host default comes back", () => {
+    render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />, { catalog });
+    choose("Acme Endpoint");
+    expect(input("host").value).toBe("");
+
+    choose("Acme Addressed");
+    expect(input("host").value).toBe("localhost");
+    expect(input("port").value).toBe("7443");
   });
 });

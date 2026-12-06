@@ -40,7 +40,7 @@ export function signatureUris(showcase: readonly ShowcaseEntry[]): readonly Sign
  * It is the thesis of the product stated in the product's own vernacular - you point this
  * at a database you already run - and it replaces the wall of engine pills that made the
  * panel unreadable. The engine COUNT is claimed once, in the proof row; this line is the
- * evidence for it, and it can only show schemes `parseConnectionString` actually accepts.
+ * evidence for it, and it can only show schemes the dialog's paste rows actually read (`servedPasteRows`).
  *
  * Accessibility: the animated line is `aria-hidden` because a string that rewrites itself
  * every 2.6s is hostile to a screen reader. The same information is served statically to

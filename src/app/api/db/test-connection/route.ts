@@ -6,7 +6,6 @@ import { guardRoute } from "@/lib/api/require-session";
 import { editorExecutionContext } from "@/lib/api/execution-context";
 import { testConnection } from "@/lib/api/test-connection";
 import { connectionTextScrub, type ProviderTextScrub } from "@/lib/db/operations/provider-text";
-import { legacyProviderType } from "@/lib/db/server-catalog";
 
 export async function POST(req: NextRequest) {
   // Moved ahead of req.json(): an unauthenticated caller no longer gets a body parsed on its
@@ -34,7 +33,7 @@ export async function POST(req: NextRequest) {
       body.connectionId ? body : body.connection ? body : { connection: body },
       guard.session,
     );
-    scrub = connectionTextScrub(connection, legacyProviderType(engine), "any");
+    scrub = connectionTextScrub(connection, undefined, "any");
 
     // The one test of a connection for every engine, which the VS Code extension's `connection/test` shares
     // (`src/lib/api/test-connection.ts`): what differs between engines it reads from the record.

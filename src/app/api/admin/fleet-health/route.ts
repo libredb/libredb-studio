@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { readProviderDeclarations } from "@/lib/db";
 import type { DatabaseConnection } from "@/lib/types";
 import { createErrorResponse } from "@/lib/api/errors";
 import { connectionTextScrub, type ProviderTextScrub, withheldProviderError } from "@/lib/db/operations/provider-text";
@@ -7,10 +6,9 @@ import { resolveServedConnection } from "@/lib/seed/resolve-connection";
 import { buildConnectionPayload } from "@/hooks/use-connection-payload";
 import { auditRoleDenial, guardRoute, adminRequiredResponse } from "@/lib/api/require-session";
 import { metadataMonitoringTarget } from "@/lib/api/editor-provider";
-import { editorExecutionContext } from "@/lib/api/execution-context";
 import { packageAnswers } from "@/lib/api/package-errors";
 import { providerMonitoring } from "@/lib/api/provider-monitoring";
-import { legacyConnection, legacyProviderType } from "@/lib/db/server-catalog";
+import { recordResumesBilledCompute } from "@/lib/db/client-capabilities";
 
 /**
  * The widest fan-out one request may ask for. guardRoute bounds how OFTEN this route is called,
@@ -27,8 +25,9 @@ export interface FleetHealthItem {
   type: string;
   environment?: string;
   /**
-   * `not-checked` is a connection whose provider declares `resumesBilledCompute`: a check would
-   * resume compute the engine bills for, so the route sends it nothing and `latencyMs` is 0.
+   * `not-checked` is a connection whose provider declares `resumesBilledCompute`, or whose provider package's record
+   * states billed compute that names it (`recordResumesBilledCompute`): a check would resume compute the engine bills
+   * for, so the route sends it nothing and `latencyMs` is 0.
    */
   status: "healthy" | "degraded" | "error" | "not-checked";
   latencyMs: number;
@@ -97,38 +96,27 @@ export async function POST(request: Request) {
             buildConnectionPayload(conn),
             guard.session,
           );
-          scrub = connectionTextScrub(resolved, legacyProviderType(engine), "any");
+          scrub = connectionTextScrub(resolved, undefined, "any");
           const answers = packageAnswers(engine, scrub, "api/admin/fleet-health");
           /*
-           * The capability is read through `readProviderDeclarations`, the provider-meta pattern, which
-           * builds the provider without connecting it or opening its tunnel and hands back data: a
-           * connection that resumes billed compute (a suspended Databend Cloud warehouse wakes on
-           * any statement) is answered without a cached provider or a statement, since a check on
-           * every dashboard refresh would keep it awake and billed. The factory logs its
-           * "[DB] Creating <type> provider" line for this build, once per row on every refresh,
-           * as provider-meta does; the declaration is read each time because an edit of the
-           * connection can change it. It is read only where the record offers per-connection
-           * declarations (`connectionDeclarations`): a provider package's engine states none, so its
-           * rows are health-checked.
+           * A connection that resumes billed compute (a suspended Databend Cloud warehouse wakes on any
+           * statement) is answered without a session or a statement, since a check on every dashboard
+           * refresh would keep it awake and billed. Its record's billed compute is read
+           * (`recordResumesBilledCompute`), from the connection's own fields and host, before its
+           * metadata session is opened, each time, because an edit of the connection can change it.
            */
-          if (engine.offers.connectionDeclarations) {
-            const declarations = await readProviderDeclarations(
-              legacyConnection(engine, resolved),
-              editorExecutionContext(guard.session, resolved),
-            );
-            if (declarations.capabilities.resumesBilledCompute) {
-              return {
-                connectionId: conn.id,
-                connectionName: conn.name,
-                type: conn.type,
-                environment: conn.environment,
-                status: "not-checked",
-                latencyMs: 0,
-              };
-            }
+          if (recordResumesBilledCompute(engine, resolved)) {
+            return {
+              connectionId: conn.id,
+              connectionName: conn.name,
+              type: conn.type,
+              environment: conn.environment,
+              status: "not-checked",
+              latencyMs: 0,
+            };
           }
           // Health and the overview are read on the record's metadata session (docs/providers/CONTRACT.md, clause
-          // C-66), opened under the posture the declarations were read with, so a row never waits for a connection the
+          // C-66), so a row never waits for a connection the
           // editor's statements hold; each read goes through the monitoring facade and the host core (clause C-75)
           // under its own deadline, the statement timeout plus 10 s, and the request's signal. A package's failure, of
           // its open or of a read, is answered and logged once through the item's `PackageAnswers` (clause C-112).

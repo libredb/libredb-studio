@@ -9,6 +9,7 @@ import { MIGRATION_DDL } from "@/lib/db/migration-ddl";
 import { renderGolden } from "./fixtures";
 import { engineModules } from "./modules";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { legacyRows } from "../../../helpers/legacy-rows";
 
 const MODULES = engineModules();
 const IDS = Object.keys(MIGRATION_DDL) as BundledEngineId[];
@@ -19,7 +20,8 @@ describe("the registry's migration DDL function modules", () => {
     expect(new Set(ids).size).toBe(ids.length);
     expect(
       ids.filter(
-        (id) => !Object.hasOwn(MIGRATION_DDL, id) || MIGRATION_DDL[id as BundledEngineId].tableDdl !== "written",
+        (id) =>
+          !Object.hasOwn(MIGRATION_DDL, id) || legacyRows(MIGRATION_DDL)[id as BundledEngineId].tableDdl !== "written",
       ),
     ).toEqual([]);
   });
@@ -38,16 +40,24 @@ function unlistedRefusals(key: string, reasons: readonly string[]): string[] {
 }
 
 describe("a written module lists every refusal it prints", () => {
-  const written = IDS.filter((id) => MIGRATION_DDL[id].tableDdl === "written");
+  const written = IDS.filter((id) => legacyRows(MIGRATION_DDL)[id].tableDdl === "written");
 
   test.each(written.map((id) => [id] as const))("%s", (id) => {
-    expect(unlistedRefusals(id, MIGRATION_DDL[id].reasons)).toEqual([]);
+    expect(unlistedRefusals(id, legacyRows(MIGRATION_DDL)[id].reasons)).toEqual([]);
   });
 
   test("a printed refusal missing from reasons is named, and a module that refuses nothing prints none", () => {
-    expect(refusalLines("postgres")).toEqual([]);
-    expect(unlistedRefusals("clickhouse", [])).toContain(
-      "-- ClickHouse: Cannot add a foreign key. The engine has no foreign-key constraint.",
-    );
+    // A module that lists no reason prints no refusal: PostgreSQL's held it by name until its move into its provider
+    // package (#3177), so every written module listing none holds it now.
+    for (const id of written.filter((each) => legacyRows(MIGRATION_DDL)[each].reasons.length === 0)) {
+      expect({ id, lines: refusalLines(id) }).toEqual({ id, lines: [] });
+    }
+    // Handed no reasons, every written module whose golden prints a refusal names each line it prints. None does since
+    // DuckDB's, the last that printed one, moved into its provider package (backlog PP398).
+    const printing = written.filter((id) => refusalLines(id).length > 0);
+    expect(printing).toEqual([]);
+    for (const id of printing) {
+      expect({ id, unlisted: unlistedRefusals(id, []) }).toEqual({ id, unlisted: [...new Set(refusalLines(id))] });
+    }
   });
 });

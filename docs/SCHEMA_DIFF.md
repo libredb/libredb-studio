@@ -3,7 +3,8 @@
 `generateMigrationSQL` in `src/lib/schema-diff/migration-generator.ts` converts a schema diff into
 reviewable SQL. Its dialect coverage is pinned by the exhaustive tables in
 `tests/unit/schema-diff/migration-generator.test.ts` and `migration-dialects.test.ts`.
-Per-engine DDL is read through `migrationDdlFor` in `src/lib/db/migration-ddl/`, composed from each engine's declaration, which its provider doc's `Migration DDL` section describes.
+Per-engine DDL is read from the connection's served catalog entry through `migrationDdlOf` in `src/lib/db/migration-ddl/`, composed from the engine's declared migration DDL, which its provider doc's `Migration DDL` section describes for a bundled engine.
+A provider package's engine names Studio's shared migration DDL functions, states declined changes (docs/providers/CONTRACT.md, S-19), or states the data its column definition and column change are written from (`src/lib/db/migration-ddl/column-statements.ts`), and its names are quoted with its declared identifier quoting.
 
 For SQL Server, migrations use `BEGIN TRANSACTION` and `COMMIT`; added columns use `ADD`, and
 index drops include `ON <table>`. Oracle uses `ADD (<definition>)`, places `DEFAULT` before
@@ -14,7 +15,7 @@ Db2 LUW keeps the PostgreSQL `ADD COLUMN` and `DROP COLUMN` forms, which it acce
 transaction wrapper, because a Db2 `BEGIN` opens a compound block; its constraint and index drops
 use the unconditional forms too, because Db2 refuses `IF EXISTS` there, and a column modification
 is written as a comment, because Db2 needs `ALTER COLUMN ... SET DATA TYPE` and may leave the table
-REORG-pending ([providers/db2.md](./providers/db2.md#11-schema-diff)).
+REORG-pending.
 
 Removed foreign keys and indexes precede column changes, so an indexed column can be removed
 and an index name can be reused in the same table diff. Changes to an existing index's columns,

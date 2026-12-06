@@ -12,8 +12,9 @@
  *     CapRover itself pins;
  *   - it copies only the ten allow-listed environment keys, and the one thing it derives from a
  *     command line is the NAME of the variable a Redis `--requirepass` reads, never a value;
- *   - it interprets nothing else: engine detection, credential mapping, staleness and validation live
- *     in src/lib/seed/, where the coverage gate measures them;
+ *   - it interprets nothing else: engine detection, staleness and validation live in src/lib/seed/,
+ *     where the coverage gate measures them, and credential mapping in each provider package's
+ *     discovery function;
  *   - it never logs a value from a service's environment: no part of a 2xx answer's body, where those
  *     values are, reaches a log line;
  *   - it refuses to start when the output directory could be written by anyone but itself, and it
@@ -33,7 +34,9 @@ import { pathToFileURL } from "node:url";
 /**
  * The only environment keys that leave a service spec, case-sensitive. DFLY_requirepass is mixed case on
  * purpose: an uppercase-only list would silently drop Dragonfly's password. Adding a key widens what
- * reaches the shared volume, so it is a separate, reviewed change.
+ * reaches the shared volume, so it is a separate, reviewed change. Studio reads the keys the provider
+ * packages it serves declare (each engine's `discovery.envKeys`), and tests/unit/seed/discovery-census.test.ts
+ * holds this list equal to the published packages' declared keys in both directions.
  */
 export const ENV_ALLOW_LIST = Object.freeze([
   "POSTGRES_USER",

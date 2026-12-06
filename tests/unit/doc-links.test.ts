@@ -1,13 +1,8 @@
 /**
  * Every relative link in the tracked Markdown resolves to a tracked file or directory, so a change that moves or
- * deletes a file, an engine's provider doc moved into its package among them, retargets the links to it in the same
- * pull request.
+ * deletes a file retargets the links to it in the same pull request.
  *
- * What is read: every tracked file whose path ends in `.md`, as `git ls-files` lists it, except the exempt set.
- * The exempt set is the frozen per-engine provider docs and nothing else: the `.doc` of `providerTriad` for each type
- * of `SHIPPED_DATABASE_TYPES`, each required to be in the legacy layout. Those docs stay as they are until their
- * engine moves into its package (tests/unit/provider-doc-freeze.test.ts), so this check names their paths and never
- * reads their text; a moved engine's doc, rewritten in its package, is checked from its move on.
+ * What is read: every tracked file whose path ends in `.md`, as `git ls-files` lists it.
  *
  * The reading rules, per line (lines split on `\r?\n`, so a CRLF checkout reads the same links):
  * - a link is an inline link or image `[text](target ...)` or `![alt](target ...)`, an angle-bracket target
@@ -32,8 +27,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { providerTriad } from "../helpers/provider-layout";
 import { trackedFiles } from "../helpers/repo-text-scope";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
@@ -101,6 +94,14 @@ function relativePath(file: string, link: Link): string | null {
   }
 }
 
+/** The repository path the relative `target` in `file` names, normalized; it starts with `..` when it leaves the root. */
+function resolvedPath(file: string, target: string): string {
+  const resolved = target.startsWith("/")
+    ? path.posix.normalize(target.replace(/^\/+/, "") || ".")
+    : path.posix.normalize(path.posix.join(path.posix.dirname(file), target));
+  return resolved.replace(/\/$/, "") || ".";
+}
+
 /** Whether `target` in `file` names a tracked file, or a directory holding one, of `tracked`. */
 function resolvesIn(tracked: readonly string[]): (file: string, target: string) => boolean {
   const files = new Set(tracked);
@@ -110,10 +111,7 @@ function resolvesIn(tracked: readonly string[]): (file: string, target: string) 
     for (let end = 1; end < parts.length; end++) directories.add(parts.slice(0, end).join("/"));
   }
   return (file, target) => {
-    const resolved = target.startsWith("/")
-      ? path.posix.normalize(target.replace(/^\/+/, "") || ".")
-      : path.posix.normalize(path.posix.join(path.posix.dirname(file), target));
-    const inside = resolved.replace(/\/$/, "") || ".";
+    const inside = resolvedPath(file, target);
     if (inside === ".." || inside.startsWith("../")) return false;
     return files.has(inside) || directories.has(inside);
   };
@@ -130,38 +128,14 @@ function deadLinks(files: readonly string[], tracked: readonly string[], read: (
   );
 }
 
-/** The frozen per-engine provider docs, repository-relative: each legacy engine's doc path, never read. */
-function frozenProviderDocs(): Set<string> {
-  return new Set(
-    SHIPPED_DATABASE_TYPES.map((type) => {
-      const { layout } = providerTriad(ROOT, type);
-      if (layout !== "legacy")
-        throw new Error(`${type} is a shipped type-id in the ${layout} layout; its doc is not frozen`);
-      // Built as `providerTriad(...).doc`, the form tests/unit/provider-doc-freeze.test.ts reads, so its reviewed list
-      // names this file.
-      return path.relative(ROOT, providerTriad(ROOT, type).doc).replaceAll("\\", "/");
-    }),
-  );
-}
-
 describe("relative links in the tracked Markdown", () => {
-  test("every relative link in the tracked Markdown resolves to a tracked file, outside the frozen per-engine docs", () => {
+  test("every relative link in the tracked Markdown resolves to a tracked file", () => {
     const tracked = trackedFiles(ROOT);
-    const trackedSet = new Set(tracked);
-    const frozen = frozenProviderDocs();
-    expect(frozen.size).toBeGreaterThan(0);
-    for (const doc of frozen) {
-      expect(trackedSet.has(doc), `${doc} is not tracked`).toBe(true);
-      expect(doc.startsWith("docs/providers/"), `${doc} is not under docs/providers/`).toBe(true);
-    }
-    const markdown = tracked.filter((file) => file.endsWith(".md") && !frozen.has(file));
+    const markdown = tracked.filter((file) => file.endsWith(".md"));
     const read = (file: string) => readFileSync(path.join(ROOT, file), "utf8");
-    expect(readLinks("CLAUDE.md", read("CLAUDE.md")).map((link) => link.target)).toContain("docs/TOOLCHAIN.md");
+    expect(readLinks("CLAUDE.md", read("CLAUDE.md")).map((link) => link.target)).toContain("docs/DISTRIBUTION.md");
 
-    expect(
-      deadLinks(markdown, tracked, read),
-      "dead relative links: point a link to a moved engine's doc at packages/provider-<id>/docs/<id>.md, or fix or remove the link",
-    ).toEqual([]);
+    expect(deadLinks(markdown, tracked, read), "dead relative links: fix or remove each link").toEqual([]);
   });
 });
 

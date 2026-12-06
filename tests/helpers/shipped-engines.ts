@@ -73,11 +73,24 @@ function legacyGrants(root: string): ReadonlyMap<string, GrantClaims | undefined
   );
 }
 
+/**
+ * The entries of `directory`, or none when it does not exist: git holds a declaration set with no entry as no
+ * directory, which is the set since LibreDB's move into its provider package (#3182).
+ */
+export function entriesOf(directory: string): string[] {
+  try {
+    return readdirSync(directory);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+}
+
 /** Every legacy engine under `root`, in the catalog's order. */
 function legacyEngines(root: string): ShippedEngine[] {
   const directory = path.join(root, DECLARATIONS_DIRECTORY);
   const declarations = new Map<string, EngineDeclaration>();
-  for (const name of readdirSync(directory).filter((file) => file.endsWith(".json"))) {
+  for (const name of entriesOf(directory).filter((file) => file.endsWith(".json"))) {
     const file = path.join(directory, name);
     const declaration = readJson(file, "a legacy engine's declaration") as EngineDeclaration;
     const id = idOf(declaration, file);

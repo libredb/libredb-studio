@@ -18,7 +18,7 @@
  * time: a connection field is one the schema's field vocabulary names, and every reason is a sentence.
  */
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
   type ActiveSessionDetails as SdkActiveSessionDetails,
@@ -62,6 +62,21 @@ import type {
   ForeignKeySchema as SdkForeignKeySchema,
   IndexSchema as SdkIndexSchema,
   KindCount as SdkKindCount,
+  EditApplyAnswer,
+  EditCatalogFact,
+  EditConsequence,
+  EditConsequenceClass,
+  EditPlanAnswer,
+  EditPosition,
+  EditRefusal,
+  EditRefusalClass,
+  EditRevision,
+  EditSegment,
+  EditSessionPin,
+  EditStep,
+  EditStrategy,
+  EditText,
+  EditUnit,
   ObjectDetail as SdkObjectDetail,
   ObjectDetailBatch as SdkObjectDetailBatch,
   ObjectPartEdit as SdkObjectPartEdit,
@@ -101,9 +116,6 @@ import type {
 } from "@libredb/provider-sdk/manifest";
 import type { MonitoringPanel } from "@/lib/db/engine-facets/types";
 import type { ProviderConnection } from "@/lib/db/provider-connection";
-import type { MSSQLProvider } from "@/lib/db/providers/sql/mssql";
-import type { OracleProvider } from "@/lib/db/providers/sql/oracle";
-import type { PostgresProvider } from "@/lib/db/providers/sql/postgres";
 import type { QueryCancelProvider } from "@/lib/db/query-cancel";
 import type {
   ActiveSession,
@@ -129,6 +141,22 @@ import type {
   MonitoringOptions,
   ObjectDetail,
   ObjectDetailBatch,
+  ObjectEditBuild,
+  ObjectEditCatalogFact,
+  ObjectEditConsequence,
+  ObjectEditConsequenceClass,
+  ObjectEditCurrentText,
+  ObjectEditOutcome,
+  ObjectEditPosition,
+  ObjectEditPreimage,
+  ObjectEditRefusal,
+  ObjectEditRefusalClass,
+  ObjectEditRevision,
+  ObjectEditSegment,
+  ObjectEditSessionPin,
+  ObjectEditStep,
+  ObjectEditStrategy,
+  ObjectEditUnit,
   ObjectPartEdit,
   ObjectReadOptions,
   ObjectReadRange,
@@ -154,7 +182,6 @@ import type {
   TrustMaterial,
 } from "@/lib/db/types";
 import { narrowMaintenance } from "@/lib/db/types";
-import { bridgedMaintenance } from "@/lib/provider-host/legacy-bridge";
 import type { VectorColumn } from "@/lib/db/vector/types";
 import type {
   ColumnSchema,
@@ -171,7 +198,10 @@ import type {
   WithAdmittedFile,
   WithAdmittedHostPaths,
 } from "@/lib/types";
+import type { getAppVersion } from "@/lib/app-version";
 import { ADMITTED_FILE, ADMITTED_HOST_PATHS, LITERAL_SEED_FILE, TUNNEL_FAR_END, TUNNEL_ROUTE } from "@/lib/types";
+import { committedPackageEngineDeclaration } from "../../helpers/committed-package-catalog";
+import { entriesOf } from "../../helpers/shipped-engines";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
 const SCHEMA = JSON.parse(
@@ -322,25 +352,16 @@ const CONNECTION_CENSUS = {
   instanceName: connectionField(),
   localDataCenter: connectionField(),
   authSource: connectionField(),
-  saslMechanism: connectionField(),
   allowInsecureAuth: connectionField(),
-  dataServers: connectionField(),
   warehouse: connectionField(),
   region: connectionField(),
   apiPath: connectionField(),
   namespaces: connectionField(),
   tlsServerName: connectionField(),
-  securityMode: connectionField(),
-  serverCertificateThumbprint: connectionField(),
-  securityPolicyUri: connectionField(),
-  clientCertificatePath: connectionField(),
-  clientPrivateKeyPath: connectionField(),
   location: connectionField(),
-  amqpPort: connectionField(),
   authMethod: connectionField(),
   privateKey: connectionField(),
   privateKeyPassphrase: connectionField(),
-  hostKeyFingerprint: connectionField(),
   role: connectionField(),
   skipObjectScan: {
     where: "host",
@@ -361,10 +382,13 @@ const CONNECTION_CENSUS = {
     where: "host",
     reason: "Core resolves the agent credential and hands it to the provider as the user and password fields.",
   },
-  agentReadRoots: connectionField(),
+  agentReadRoots: {
+    where: "open-context",
+    member: "agentReadRoots",
+    note: "only on a read-only session of an engine whose grant holds agent and MCP reads to them, as core checked their form",
+  },
   apiKeyId: connectionField(),
   apiKeySecret: connectionField(),
-  registerMap: connectionField(),
 } as const satisfies ConnectionCensus;
 
 /** The marks core sets on the connection a provider is built from, beside its fields: its symbol keys. */
@@ -385,12 +409,12 @@ const OPTIONS_CENSUS = {
   pool: { where: "open-context", member: "pool", note: "with core's defaults filled in" },
   queryTimeout: {
     where: "host",
-    reason: "The host turns the statement timeout into the deadline of each call it makes.",
+    reason:
+      "The host turns the statement timeout into the deadline of each call it makes, and hands it to a package's open as statementTimeoutMs: the connection's own on every route, Test Connection's on its test.",
   },
   ssl: {
     where: "host",
-    reason:
-      "Studio sets no such option; a connection's TLS reaches a package only as its SSL settings, and the legacy bridge keeps passing an embedder's option to a legacy provider.",
+    reason: "Studio sets no such option; a connection's TLS reaches a package only as its SSL settings.",
   },
   timezone: { where: "open-context", member: "timezone" },
 } as const satisfies { readonly [K in keyof Required<ProviderOptions>]: InputPlacement };
@@ -540,9 +564,9 @@ const READ_ONLY_BUDGET_CENSUS = {
   maxResultRows: { where: "read-budget", member: "maxRows" },
   maxResultBytes: { where: "read-budget", member: "maxBytes" },
   readAllowance: {
-    where: "host",
-    reason:
-      "The billed-read allowance is a ledger the host charges synchronously as each request is sent, which no frame carries, so it reaches only a legacy provider, through the bridge's read-only statement session, until the contract carries it in a form that crosses a frame.",
+    where: "call-context",
+    member: "readAllowance",
+    note: "the run's or the call's ledger, a host service on a read-only execute's context",
   },
 } as const satisfies { readonly [K in keyof Required<ReadOnlyStatementBudget>]: ConsolePlacement };
 
@@ -617,9 +641,9 @@ const TREE_ARGUMENT_COUNTS: { readonly [K in keyof ObjectTreeProvider]-?: number
   describeObjects: 4 satisfies Required<Parameters<ObjectTreeProvider["describeObjects"]>>["length"],
 };
 
-/** Why the billed-read allowance stays with the host. */
+/** Why the billed-read allowance stays with the host on the tree reads. */
 const READ_ALLOWANCE_REASON =
-  "The billed-read allowance is the per-run ledger of the agent and MCP, which read the tree on the profiled cache; the object routes and the VS Code backend never pass one, and it reaches a legacy provider's tree reads through the bridge's session input until the contract carries it.";
+  "The billed-read allowance is the per-run ledger of the agent and MCP, which read the tree on the profiled cache; the object routes and the VS Code backend never pass one, and it reaches a legacy provider's tree reads through the bridge's session input; the contract carries it on a read-only execute's context, an agent reading's and each tree call's of an agent run's grounding walk.";
 
 const OBJECT_READ_OPTIONS_CENSUS = {
   readAllowance: { where: "host", reason: READ_ALLOWANCE_REASON },
@@ -690,10 +714,11 @@ type MonitoringProvider = Pick<
 >;
 
 /**
- * The pool statistics the pool-stats route reads by presence: no `DatabaseProvider` member declares it, so its census is
- * typed over one implementer's own class, and the answer below is held to each implementer's.
+ * The pool statistics the pool-stats route reads by presence: no `DatabaseProvider` member declares it, and no legacy
+ * provider implements it since PostgreSQL's, the last, moved into its provider package (#3177), so its census is typed
+ * over the shape the legacy bridge read by presence, the SDK's answer.
  */
-type PoolStatsReader = Pick<PostgresProvider, "getPoolStats">;
+type PoolStatsReader = { getPoolStats(): SdkPoolStats };
 
 /** Why the dashboard's orchestration of the panels stays with the host. */
 const PANEL_ORCHESTRATION_REASON =
@@ -822,11 +847,20 @@ const MONITORING_DATA_CENSUS = {
 const DECLARATIONS_DIRECTORY = path.join(ROOT, "src/lib/db/engine-declarations");
 
 function engineDeclarations(): EngineDeclaration[] {
-  return readdirSync(DECLARATIONS_DIRECTORY)
+  return entriesOf(DECLARATIONS_DIRECTORY)
     .filter((name) => name.endsWith(".json"))
     .sort()
     .map((name) => JSON.parse(readFileSync(path.join(DECLARATIONS_DIRECTORY, name), "utf8")) as EngineDeclaration);
 }
+
+/**
+ * The declarations whose maintenance specs the census walks: the legacy ones, and DuckDB's as its provider package's
+ * manifest states it, since no legacy declaration states a spec after PostgreSQL's and DuckDB's moves (#3177).
+ */
+const SPEC_DECLARATIONS: readonly EngineDeclaration[] = [
+  ...engineDeclarations(),
+  committedPackageEngineDeclaration("provider-duckdb", "duckdb") as unknown as EngineDeclaration,
+];
 
 /** A declaration's spec in Studio's form, each member the declaration writes as null or false left out. */
 function studioSpec(spec: MaintenanceSpec): MaintenanceOperationSpec {
@@ -961,7 +995,7 @@ describe("the call surface census", () => {
       .filter(([, placement]) => placement.where === "connection")
       .map(([key]) => key);
 
-    expect(connectionFields.length).toBeGreaterThan(30);
+    expect(connectionFields.length).toBeGreaterThan(20);
     expect(connectionFields.filter((key) => !fieldNames.has(key))).toEqual([]);
     expect([...fieldNames].filter((name) => !connectionFields.includes(name))).toEqual([]);
     expect(Object.keys(BUILD_CONTEXT_CENSUS)).toContain("egress");
@@ -1044,9 +1078,8 @@ describe("the call surface census", () => {
       ["ReadOnlyStatementBudget.statementTimeoutMs", "call-context"],
       ["ReadOnlyStatementBudget.maxResultRows", "read-budget"],
       ["ReadOnlyStatementBudget.maxResultBytes", "read-budget"],
-      ["ReadOnlyStatementBudget.readAllowance", "host"],
+      ["ReadOnlyStatementBudget.readAllowance", "call-context"],
     ]);
-    expect(READ_ONLY_BUDGET_CENSUS.readAllowance.reason).toMatch(/^[A-Z][^\n]*\.$/);
     expect(sameModes).toBe(true);
     expect<readonly string[]>([...READ_ONLY_MODES]).toEqual(["execute", "estimate-plan"]);
   });
@@ -1226,6 +1259,45 @@ describe("the call surface census", () => {
     expect(parity).toEqual([true, true, true, true, true, true]);
     expect(keys).toEqual([true]);
     expect(back).toBe(document);
+  });
+
+  test("the object edit's members are Studio's own shapes, and a package's answers are Studio's less what Studio writes", () => {
+    /** Each arm of an outcome with the duration Studio measures. */
+    type Measured<T> = T extends unknown ? T & { readonly duration: number } : never;
+    /** A built plan's members a package answers: Studio writes the identity (version, id, time, address, server). */
+    type PackagePlan = Omit<Extract<ObjectEditBuild, { readonly built: true }>["plan"], StudioPlanMember>;
+    type StudioPlanMember =
+      | "planVersion"
+      | "planId"
+      | "issuedAt"
+      | "connectionFingerprint"
+      | "type"
+      | "path"
+      | "kind"
+      | "partId";
+    const parity: [
+      Mutual<EditStrategy, ObjectEditStrategy>,
+      Mutual<EditSegment, ObjectEditSegment>,
+      Mutual<EditStep, ObjectEditStep>,
+      Mutual<EditUnit, ObjectEditUnit>,
+      Mutual<EditSessionPin, ObjectEditSessionPin>,
+      Mutual<EditRevision, ObjectEditRevision>,
+      Mutual<EditCatalogFact, ObjectEditCatalogFact>,
+      Mutual<EditConsequenceClass, ObjectEditConsequenceClass>,
+      Mutual<EditConsequence, ObjectEditConsequence>,
+      Mutual<EditRefusalClass, ObjectEditRefusalClass>,
+      Mutual<EditPosition, ObjectEditPosition>,
+      Mutual<EditRefusal, ObjectEditRefusal>,
+      Mutual<EditText, ObjectEditCurrentText>,
+      Mutual<EditText, ObjectEditPreimage>,
+      Mutual<Measured<EditApplyAnswer>, ObjectEditOutcome>,
+      Mutual<Omit<Extract<EditPlanAnswer, { readonly built: true }>, "built" | "preimage">, PackagePlan>,
+      Mutual<Extract<EditPlanAnswer, { readonly built: false }>, Extract<ObjectEditBuild, { readonly built: false }>>,
+    ] = [true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true];
+    const keys: [SameKeys<EditRefusal, ObjectEditRefusal>, SameKeys<EditText, ObjectEditCurrentText>] = [true, true];
+
+    expect(parity.every((same) => same)).toBe(true);
+    expect(keys).toEqual([true, true]);
   });
 
   test("every member of today's maintenance surface has a place in the maintenance calls or the open answer", () => {
@@ -1470,10 +1542,8 @@ describe("the call surface census", () => {
         SdkHealthInfo["activeConnections"],
         Awaited<ReturnType<MonitoringProvider["getHealth"]>>["activeConnections"]
       >,
-      Mutual<SdkPoolStats, ReturnType<PostgresProvider["getPoolStats"]>>,
-      Mutual<SdkPoolStats, ReturnType<MSSQLProvider["getPoolStats"]>>,
-      Mutual<SdkPoolStats, ReturnType<OracleProvider["getPoolStats"]>>,
-    ] = [true, true, true, true, true, true, true, true, true, true, true];
+      Mutual<SdkPoolStats, ReturnType<PoolStatsReader["getPoolStats"]>>,
+    ] = [true, true, true, true, true, true, true, true, true];
     const requests: [
       Mutual<
         Extract<MonitoringPanelRequest, { readonly panel: "slowQueries" }>["limit"],
@@ -1548,7 +1618,7 @@ describe("the call surface census", () => {
         { pid: 4711, user: "app", database: "orders", state: "active", query: "select 1", duration: "1s" },
       ],
     };
-    const pool: ReturnType<PostgresProvider["getPoolStats"]> = { total: 5, max: 10, idle: 2, active: 3, waiting: 0 };
+    const pool: ReturnType<PoolStatsReader["getPoolStats"]> = { total: 5, idle: 2, active: 3, waiting: 0 };
     const sdkAnswers: [
       Form<"overview">,
       Form<"performance">,
@@ -1598,7 +1668,7 @@ describe("the call surface census", () => {
 
     expect(parity).toEqual([true, true, true, true, true, true, true, true, true, true, true, true, true, true, true]);
     expect(keys).toEqual([true, true, true, true, true, true, true, true, true, true]);
-    expect(answers).toEqual([true, true, true, true, true, true, true, true, true, true, true]);
+    expect(answers).toEqual([true, true, true, true, true, true, true, true, true]);
     expect(requests).toEqual([true, true, true, true]);
     expect(back).toEqual([overview, performance, slowQueries, activeSessions, tables, indexes, storage, health, pool]);
     expect(back[0].startTime).toBe(overview.startTime);
@@ -1628,7 +1698,7 @@ describe("the call surface census", () => {
       if (items.some((item) => item.operation === "kill")) vacuity.namesKill += 1;
     };
 
-    for (const declaration of engineDeclarations()) {
+    for (const declaration of SPEC_DECLARATIONS) {
       for (const answer of PLACEMENT_ANSWERS) {
         const placed = `${answer.perEntity ? "row" : "no row"} and ${answer.global ? "whole database" : "no whole database"}`;
         for (const spec of declaration.facets.maintenanceSpecs) {
@@ -1647,60 +1717,15 @@ describe("the call surface census", () => {
     }
 
     expect(differing).toEqual([]);
-    expect(vacuity.runs).toBeGreaterThan(200);
+    // Every placement of every spec, and every operation at once per placement, of every declaration: counted from the
+    // declarations, so the floor moves with the fleet, and at least one spec is walked.
+    const specs = SPEC_DECLARATIONS.reduce((sum, declaration) => sum + declaration.facets.maintenanceSpecs.length, 0);
+    expect(specs).toBeGreaterThan(0);
+    expect(vacuity.runs).toBe((specs + SPEC_DECLARATIONS.length) * PLACEMENT_ANSWERS.length);
     expect(vacuity.withdrawsOperation).toBeGreaterThan(0);
     expect(vacuity.withdrawsPlacement).toBeGreaterThan(0);
-    expect(vacuity.namesKill).toBeGreaterThan(0);
-  });
-
-  test("a bridged session's maintenance is narrowMaintenance's answer for every shipped spec and every placement a connected server accepts", () => {
-    const differing: string[] = [];
-    const vacuity = { runs: 0, withdrawsOperation: 0, withdrawsPlacement: 0, namesKill: 0 };
-    const compare = (declaration: EngineDeclaration, items: readonly MaintenanceAccepted[], label: string): void => {
-      vacuity.runs += 1;
-      const declared = studioMaintenance(declaration.facets);
-      const measured = Object.fromEntries(
-        items.map((item) => [item.operation, { perEntity: item.perEntity, global: item.global }]),
-      );
-      const connected = narrowMaintenance(declared, measured);
-      const provider = {
-        getCapabilities: () => ({ supportsMaintenance: true, ...connected }),
-      } as unknown as DatabaseProvider;
-      const studio = declarationMaintenance(connected);
-      const bridged = bridgedMaintenance(provider, declared);
-      if (JSON.stringify(bridged) !== JSON.stringify(studio)) differing.push(`${declaration.id} ${label}`);
-      if (bridged.maintenance.length < declared.maintenanceOperations.length) vacuity.withdrawsOperation += 1;
-      const placementWithdrawn = bridged.maintenanceSpecs.some((spec) => {
-        const before = declaration.facets.maintenanceSpecs.find((item) => item.operation === spec.operation);
-        return before !== undefined && (before.perEntity !== spec.perEntity || before.global !== spec.global);
-      });
-      if (placementWithdrawn) vacuity.withdrawsPlacement += 1;
-      if (items.some((item) => item.operation === "kill")) vacuity.namesKill += 1;
-    };
-
-    for (const declaration of engineDeclarations()) {
-      for (const answer of PLACEMENT_ANSWERS) {
-        const placed = `${answer.perEntity ? "row" : "no row"} and ${answer.global ? "whole database" : "no whole database"}`;
-        for (const spec of declaration.facets.maintenanceSpecs) {
-          compare(declaration, [{ operation: spec.operation, ...answer }], `${spec.operation} ${placed}`);
-        }
-        compare(
-          declaration,
-          declaration.facets.maintenance.map((operation) => ({
-            operation,
-            perEntity: answer.perEntity,
-            global: answer.global,
-          })),
-          `every operation ${placed}`,
-        );
-      }
-    }
-
-    expect(differing).toEqual([]);
-    expect(vacuity.runs).toBeGreaterThan(200);
-    expect(vacuity.withdrawsOperation).toBeGreaterThan(0);
-    expect(vacuity.withdrawsPlacement).toBeGreaterThan(0);
-    expect(vacuity.namesKill).toBeGreaterThan(0);
+    // No shipped spec names the kill operation since PostgreSQL's move into its provider package (#3177).
+    expect(vacuity.namesKill).toBe(0);
   });
 
   test("the context's shared shapes are Studio's own", () => {
@@ -1719,7 +1744,8 @@ describe("the call surface census", () => {
       Mutual<EndScopeAnswer["openTransaction"], OpenQueryTransactionOutcome>,
       Mutual<CancelAnswer["cancelled"], Awaited<ReturnType<QueryCancelProvider["cancelQuery"]>>>,
       Mutual<NonNullable<TransactionAnswer["stateReported"]>, BeginTransactionResult["stateReported"]>,
-    ] = [true, true, true, true, true, true, true, true, true, true, true];
+      Mutual<NonNullable<CallContext["studioVersion"]>, NonNullable<ReturnType<typeof getAppVersion>>>,
+    ] = [true, true, true, true, true, true, true, true, true, true, true, true];
 
     // A sample of each shape crosses both ways, so the types above are not only declared but used.
     const tls: SSLConfig = { mode: "verify-full", caCert: "ca", rejectUnauthorized: true };
@@ -1736,7 +1762,7 @@ describe("the call surface census", () => {
     const sdkFarEnd: SdkTunnelFarEnd = farEnd;
     const farEndBack: TunnelFarEnd = sdkFarEnd;
 
-    expect(parity).toEqual([true, true, true, true, true, true, true, true, true, true, true]);
+    expect(parity).toEqual([true, true, true, true, true, true, true, true, true, true, true, true]);
     expect(back).toEqual([tls, egress, trust, pool]);
     expect(farEndBack).toEqual(farEnd);
   });

@@ -30,6 +30,7 @@ import {
   type ResultSource,
   rowsSource,
   type SocketEgress,
+  sparseRowsSource,
 } from "@libredb/provider-sdk/calls";
 import type { Calls, MetadataOnlyOperation } from "@libredb/provider-sdk/manifest";
 import {
@@ -41,7 +42,6 @@ import {
   type HostCallPorts,
 } from "@/lib/provider-host/core/console";
 import { createPageBudget } from "@/lib/provider-host/core/page-budget";
-import { bridgedConsole } from "@/lib/provider-host/legacy-bridge";
 import { createMockProvider } from "../../../../helpers/mock-provider";
 
 let executeCall: ExecuteCall;
@@ -394,6 +394,43 @@ describe("executeCall", () => {
       warnings: [],
       release: expect.any(Function),
     });
+  });
+
+  test("a page record carries sparseRows only for a first result that stated it", async () => {
+    const { ports } = portsOf();
+    const columns = [{ name: "id" }, { name: "state" }];
+    const absent = ["a", undefined];
+    const run = (results: readonly ResultSource[]) =>
+      executeCall(sessionOf(async () => answerOf(results)).session, requestOf(), contextOf(), () => LIMITS, ports);
+
+    const sparse = await run([sparseRowsSource(columns, [absent, ["b", null]])]);
+    if (sparse.kind !== "page") throw new Error(`the answer was not a page: ${JSON.stringify(sparse)}`);
+    expect(sparse.sparseRows).toBe(true);
+    expect(sparse.page.rows[0]).toBe(absent);
+    expect(sparse.page.bytes).toBe(20);
+    sparse.release();
+
+    for (const results of [
+      [rowsSource(columns, [["a", null]])],
+      [rowsSource(columns, [["a", null]]), sparseRowsSource(columns, [])],
+      [],
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- one execute at a time, each record released before the next.
+      const record = await run(results);
+      if (record.kind !== "page") throw new Error(`the answer was not a page: ${JSON.stringify(record)}`);
+      expect("sparseRows" in record).toBe(false);
+      record.release();
+    }
+
+    // A first result whose statement is not true is refused before any pull, and every source is closed once.
+    const stated = counted([["a"]]);
+    const refused = await run([Object.assign(stated.source, { sparseRows: false })]);
+    expect(refused).toEqual({
+      kind: "refused",
+      called: true,
+      refusals: [{ rule: "execute-answer-unreadable", pointer: "/results/0/sparseRows" }],
+    });
+    expect(stated.seen).toEqual({ pulls: 0, closes: 1 });
   });
 
   test("a malformed execution time, row count or warning list is refused at the core as the package's defect", async () => {
@@ -910,6 +947,31 @@ describe("a package's metadata-only answer (clause M-62)", () => {
       expect(JSON.stringify(record)).not.toContain(planted);
     }
 
+    // An absent cell of a sparse result is no cell of its column's kind, so a held answer is refused at it.
+    const sparse = await run(
+      session(() =>
+        answerOf([
+          sparseRowsSource(
+            names.map((name) => ({ name })),
+            [
+              ["a", 1, true],
+              ["b", undefined, true],
+            ],
+          ),
+        ]),
+      ),
+      requestOf({ readOnly }),
+      contextOf(),
+      () => LIMITS,
+      ports,
+    );
+    expect(sparse).toEqual({
+      kind: "refused",
+      called: true,
+      refusals: [{ rule: "metadata-only-answer-unreadable", pointer: "/rows/1/1", name: "total" }],
+    });
+    expect(budget.state().held).toBe(0);
+
     // A session that states no metadata-only operation, and a plain execute on one that states some, answer as before.
     const unheld = await run(
       session(() => answerOf([rowPerPull(names, [["b", planted, true]]).source]), { readOnlyStatements: true }),
@@ -968,6 +1030,36 @@ describe("a stopped wait", () => {
     answer.resolve(answerOf([]));
     await turn();
     expect(late).toEqual([]);
+  });
+
+  test("a stopped wait's cancel carries the Studio version of the call it follows, and none where that call carries none", async () => {
+    const studioVersion = marker();
+    const stop = async (ctx: CallContext): Promise<Seen> => {
+      const answer = held<ExecuteAnswer>();
+      const fx = sessionOf(() => answer.promise);
+      const { ports } = portsOf();
+      const controller = new AbortController();
+      const running = executeCall(
+        fx.session,
+        requestOf({ runId: marker() }),
+        { ...ctx, signal: controller.signal },
+        () => LIMITS,
+        ports,
+      );
+      await fx.executeCalled;
+      controller.abort(new Error(marker()));
+      await running;
+      answer.resolve(answerOf([]));
+      await turn();
+      expect(fx.cancels).toHaveLength(1);
+      return fx.cancels[0] as Seen;
+    };
+
+    const carried = await stop({ ...contextOf(), studioVersion });
+    const bare = await stop(contextOf());
+
+    expect(carried.ctx.studioVersion).toBe(studioVersion);
+    expect(Object.hasOwn(bare.ctx, "studioVersion")).toBe(false);
   });
 
   test("an answer that arrives after the stop has its sources closed and is never pumped", async () => {
@@ -1276,15 +1368,8 @@ describe("cancelCall's answer check", () => {
     expect(record).toEqual({ kind: "answered", cancelled: true });
     expect(record).not.toBe(answered);
 
-    // A legacy provider's answer through the bridge is held to the same form.
-    const provider = createMockProvider();
-    Object.assign(provider, { cancelQuery: mock(async () => "yes") });
-    const bridged = await cancelCall(bridgedConsole(provider, {}).session, { runId: marker() }, contextOf(), ports);
-    expect(bridged).toEqual({
-      kind: "refused",
-      called: true,
-      refusals: [{ rule: "cancel-answer-unreadable", pointer: "/cancelled" }],
-    });
+    // A legacy provider's answer through the bridge was held to the same form until LibreDB, the last engine the bridge
+    // served, moved into its provider package (#3182); the bridge goes with the legacy machinery (backlog PP398).
 
     // The cancel a stop sends answers nothing anyone reads, so a malformed answer to it is not read: nothing is late.
     const stoppedCancel = Promise.withResolvers<void>();

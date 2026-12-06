@@ -18,10 +18,10 @@ import { MCP_ENGINE_NOT_OFFERED_TEXT } from "@/lib/mcp/availability";
 import { McpConnectionContext } from "@/lib/mcp/context";
 import { MCP_READ_ONLY_ANNOTATIONS } from "@/lib/mcp/output";
 import { servingStatementArms } from "@/lib/mcp/tools/statement-arms";
-import { createSqliteFile, pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../../helpers/mcp-fixtures";
+import { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../../helpers/mcp-fixtures";
 import { connectClient, handlerServe, testAuthInfo } from "../../helpers/mcp-harness";
+import { type PlantedMcpSqlSeeds, plantMcpSqlSeeds } from "../../helpers/mcp-planted-sql-seed";
 import { listedMcpToolNames, registeredMcpToolNames } from "../../helpers/mcp-tool-names";
-import { admitSessionPackages } from "../../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
@@ -34,23 +34,35 @@ pinMcpTestEnvironment();
 const dir = mkdtempSync(join(tmpdir(), "libredb-mcp-unavailable-seed-"));
 const admin = handlerServe(testAuthInfo({ username: "alice", role: "admin" }));
 const SENTENCE = unknownTypeSentence("acmefoo");
+/** An engine an admitted package serves, with no register row: admitted beside the planted SQL engine. */
+const PACKAGE_ENGINE = "acmeseedpkg";
+const providers = scratchDirectory("studio-mcp-unavailable-package-");
+/** The file's other seed, of the planted SQL engine (tests/helpers/mcp-planted-sql-seed.ts), which MCP serves. */
+let planted: PlantedMcpSqlSeeds;
 
-beforeAll(() => {
-  createSqliteFile(join(dir, "shop.db"), ["CREATE TABLE users (id INTEGER PRIMARY KEY)"]);
+beforeAll(async () => {
+  planted = await plantMcpSqlSeeds(providers, [{ name: "acme-seed-pkg", engine: PACKAGE_ENGINE }]);
 });
+
+/** The planted SQL seed: no hook is set, so an open of it would fail the case. */
+function shop() {
+  return { id: "shop", name: "Shop", type: planted.sql.id, host: "db.example.test" };
+}
 
 afterEach(async () => {
   await resetMcpTestState();
 });
 
 afterAll(() => {
+  forgetServerCatalog();
+  removeScratch(providers);
   rmSync(dir, { recursive: true, force: true });
 });
 
 function seedAcmeAndShop(): void {
   writeSeedFile(dir, [
     { id: "acme", name: "Acme Store", type: "acmefoo", host: "acme.internal", password: "CANARY-7f3a" },
-    { id: "shop", name: "Shop", type: "sqlite", database: join(dir, "shop.db") },
+    shop(),
   ]);
 }
 
@@ -89,7 +101,7 @@ describe("a seed whose type names no provider, opted in to MCP", () => {
 
     expect(result.isError).toBeFalsy();
     expect(result.structuredContent?.connections).toEqual([
-      { id: "seed:shop", name: "Shop", engine: "sqlite", database: "shop.db", read_tool: "run_read_query" },
+      { id: "seed:shop", name: "Shop", engine: planted.sql.id, read_tool: "run_read_query" },
       { id: "seed:acme", name: "Acme Store", engine: "acmefoo", read_tool: null, unavailable: SENTENCE },
     ]);
     expect(JSON.stringify(result)).not.toContain("CANARY");
@@ -97,7 +109,7 @@ describe("a seed whose type names no provider, opted in to MCP", () => {
 
   test("inspect_schema and every statement tool answer the refusal's sentence and acquire nothing", async () => {
     seedAcmeAndShop();
-    const acquire = spyOn(McpConnectionContext.prototype, "acquire");
+    const statementTarget = spyOn(McpConnectionContext.prototype, "statementTarget");
     try {
       const tools = registeredMcpToolNames().filter((tool) => tool !== "list_connections");
       expect(tools).toContain("inspect_schema");
@@ -111,7 +123,7 @@ describe("a seed whose type names no provider, opted in to MCP", () => {
           content: [{ type: "text", text: SENTENCE }],
         });
       }
-      expect(acquire).not.toHaveBeenCalled();
+      expect(statementTarget).not.toHaveBeenCalled();
       const events = getServerAuditBuffer()
         .getAll()
         .filter((event) => event.type === "mcp_operation");
@@ -119,7 +131,7 @@ describe("a seed whose type names no provider, opted in to MCP", () => {
         tools.map((tool) => [tool, "mcp_execution_failed"]),
       );
     } finally {
-      acquire.mockRestore();
+      statementTarget.mockRestore();
     }
   });
 
@@ -143,25 +155,10 @@ describe("a seed whose type names no provider, opted in to MCP", () => {
 // record and keeps its opt-in, and MCP reads it by its record's grants (docs/providers/CONTRACT.md, clause C-107), so
 // no MCP client is offered it: it is listed with the exposure refusal, every tool answers that refusal before anything is acquired or opened, and a
 // token whose only connection it is lists no statement tool. The package is admitted from a scratch providers
-// directory (tests/helpers/package-session-fixture.ts); no hook is set, so an open of it would fail the case.
+// directory beside the planted SQL engine, at the file's top; no hook is set, so an open of it would fail the case.
 describe("a seed entry of an engine an admitted package serves, with no register row", () => {
-  const PACKAGE_ENGINE = "acmeseedpkg";
-  const providers = scratchDirectory("studio-mcp-unavailable-package-");
-
-  beforeAll(async () => {
-    await admitSessionPackages(providers, [{ name: "acme-seed-pkg", engine: PACKAGE_ENGINE }]);
-  });
-
-  afterAll(() => {
-    forgetServerCatalog();
-    removeScratch(providers);
-  });
-
   function seedPackageAndShop(): void {
-    writeSeedFile(dir, [
-      { id: "acmepkg", name: "Acme Package", type: PACKAGE_ENGINE, host: "acme.internal" },
-      { id: "shop", name: "Shop", type: "sqlite", database: join(dir, "shop.db") },
-    ]);
+    writeSeedFile(dir, [{ id: "acmepkg", name: "Acme Package", type: PACKAGE_ENGINE, host: "acme.internal" }, shop()]);
   }
 
   test("list_connections lists it with the exposure refusal", async () => {
@@ -177,13 +174,13 @@ describe("a seed entry of an engine an admitted package serves, with no register
         read_tool: null,
         unavailable: MCP_ENGINE_NOT_OFFERED_TEXT,
       },
-      { id: "seed:shop", name: "Shop", engine: "sqlite", database: "shop.db", read_tool: "run_read_query" },
+      { id: "seed:shop", name: "Shop", engine: planted.sql.id, read_tool: "run_read_query" },
     ]);
   });
 
   test("inspect_schema and every statement tool answer that refusal and acquire nothing", async () => {
     seedPackageAndShop();
-    const acquire = spyOn(McpConnectionContext.prototype, "acquire");
+    const statementTarget = spyOn(McpConnectionContext.prototype, "statementTarget");
     const metadataTarget = spyOn(McpConnectionContext.prototype, "metadataTarget");
     try {
       const tools = registeredMcpToolNames().filter((tool) => tool !== "list_connections");
@@ -198,10 +195,10 @@ describe("a seed entry of an engine an admitted package serves, with no register
           content: [{ type: "text", text: MCP_ENGINE_NOT_OFFERED_TEXT }],
         });
       }
-      expect(acquire).not.toHaveBeenCalled();
+      expect(statementTarget).not.toHaveBeenCalled();
       expect(metadataTarget).not.toHaveBeenCalled();
     } finally {
-      acquire.mockRestore();
+      statementTarget.mockRestore();
       metadataTarget.mockRestore();
     }
   });

@@ -9,8 +9,8 @@
  * mocked it. bun 1.4.2 has `--isolate`, which resets the module registry per file
  * in ONE process, and it does contain `mock.module`, but it is also the subject of
  * oven-sh/bun#41655 (a NAPI finalizer SIGSEGV that reproduces serially on 1.4.2)
- * and this suite loads three NAPI addons: `better-sqlite3`, `oracledb` and
- * `@duckdb/node-api`. A process boundary needs no upstream fix, so that is what
+ * and this suite loads NAPI addons, `better-sqlite3` and `@duckdb/node-api`
+ * among them. A process boundary needs no upstream fix, so that is what
  * this uses, and the concurrency is what pays for it.
  *
  * Spawning is injected so this module can be tested without processes.

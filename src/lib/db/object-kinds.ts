@@ -152,8 +152,7 @@ export function kindsForContainer<K extends ObjectKindView>(
  *
  * The one reader of the field. An embedded host's declaration is not type-checked at run time and the
  * tree reads the group inside its render, so `group: null`, or a group without a string `id` and a
- * string `label`, is read as no group, the way `registeredDialect` reads a host's dialect, rather than
- * thrown on.
+ * string `label`, is read as no group rather than thrown on.
  */
 export function kindGroup(spec: ObjectKindView): { readonly id: string; readonly label: string } | undefined {
   const group: unknown = spec.group;
@@ -217,9 +216,10 @@ export function activationRowActionForKind<A extends RowActionView>(
  *
  * It is what the Keys panel's activation reads to open a key's Source tab instead of running a
  * generated read; Redis declares no such kind and keeps its generated read. It answers the FIRST
- * such kind, and on a declaration the census admits that is the only one:
- * `tests/isolated/object-source-declarations.test.ts` refuses a second, one without `hasSource` and
- * one on capabilities without `keyScan`.
+ * such kind, and on a declaration admission takes that is the only one: the SDK's manifest validation refuses a
+ * package's key-browser kind named as its walk's root kind, and the legacy fleet's source census refused a second, one
+ * without `hasSource` and one on capabilities without `keyScan`, until LibreDB, the last legacy engine, moved into its
+ * provider package (#3182).
  */
 export function keyBrowserKind<K extends ObjectKindView>(model: ObjectModelView<K>): K | undefined {
   return declaredKinds(model).find((kind) => kind.enumeratedBy === "key-browser");
@@ -244,8 +244,7 @@ export type ObjectPathShapeEngine = {
 /**
  * The container levels this engine declares, sliced to the depth `containerDepth()`
  * reports. The same derivation every provider kept locally; hoisted with the assert so
- * the depth rule and the level list cannot be taken by two different rules. Exported for
- * `jsonCommandAddress`, which reads a MongoDB statement's database the same way.
+ * the depth rule and the level list cannot be taken by two different rules.
  */
 export function declaredLevels(model: ObjectModelView): readonly ContainerLevelSpec[] {
   return (model.containerLevels ?? []).slice(0, containerDepth(model));
@@ -430,9 +429,8 @@ export function assertContainerPathShape(
  * cannot mistake the scope. The engine-wide `supportsInlineRowEdit` gates the results grid's
  * inline row editor (`canEditRows` in `src/components/Studio.tsx`), and folding it in here
  * would answer false for three engines that do take row writes: MongoDB, Couchbase and
- * Cassandra all declare `supportsInlineRowEdit: false` in `getCapabilities()`
- * (`src/lib/db/providers/document/mongodb/index.ts`,
- * `src/lib/db/providers/document/couchbase/index.ts` and `src/lib/db/providers/sql/cassandra/index.ts`),
+ * Cassandra all answer `supportsInlineRowEdit` false from their provider packages: MongoDB's and Couchbase's manifests
+ * state no SQL writing forms, and Cassandra's states its inline row edit not offered,
  * and #789 declares a kind that accepts a row write on
  * each of the three, so a conjunction would silently drop all three out of the import
  * target list.
@@ -490,7 +488,7 @@ export function offersTestDataGeneration(capabilities: ProviderCapabilities, id:
  * kind: "nothing declared a kind whose rows this list renders, so there is nothing to ask for and
  * nothing to show. It is not reported as an error, because no reading failed."
  *
- * ONE ENGINE'S ANSWER CHANGES, measured over all 33 shipped declarations: `opcua`, from `["node"]`
+ * ONE ENGINE'S ANSWER CHANGES, measured over all 33 shipped declarations: OPC UA's, from `["node"]`
  * to `[]`. MQTT's own kind declares `role: "config"` rather than `"relation"`, so it was never
  * among these and answers `[]` either way - what the two engines share is `enumerableKinds`, which
  * is the rule the sidebar and the tree read.
@@ -597,7 +595,7 @@ export function kindNamesWithheld(kind: ObjectKindView | undefined): boolean {
  * per call, and it is here rather than in each provider because fourteen copies of a
  * sentence is how the three phrasings happened.
  *
- * A provider that applies a SECOND bound of its own - redis and libredb walk a bounded
+ * A provider that applies a SECOND bound of its own - a provider that walks a bounded
  * keyspace - names that one in its own words and joins the two, because they are two
  * different bounds rather than two phrasings of one. The shared conformance guard asks
  * only that a caller-bounded batch's reason CONTAIN this sentence, never that it equal
@@ -690,8 +688,7 @@ export function isSourcePartStatement(
  *
  * Hoisted in the same spirit as the provider SDK's `applySourceBound` and for the same measured reason
  * standing ruling 5h gives for `comparePaths`: this preamble was written NINE times, verbatim,
- * across `sqlite`, `libsql`, `clickhouse`, `cassandra`, `trino`, `postgres`, `mssql`, `mysql`
- * and `duckdb`, and SonarCloud's duplication report on PR #820 named one of its copies as a
+ * across nine SQL providers, and SonarCloud's duplication report on PR #820 named one of its copies as a
  * block repeating across five providers at once. The only thing that ever differed between the
  * nine was the engine's display name and its type id, so both are arguments.
  *
@@ -753,12 +750,13 @@ export function requireSourceKind<K extends ObjectKindView>(
  *
  * THE ENGINE IS ONE ARGUMENT rather than two adjacent strings, for `requireSourceKind`'s measured
  * reason: both are strings, a positional pair of them can be swapped silently, and an object at
- * the call site names each one.
+ * the call site names each one. `engine.type` is the bundled type the refusal names its provider by, and undefined for
+ * a provider package's engine, which the edit routes ask of the opened session's model.
  */
 export function requireEditableKind<K extends ObjectKindView>(
   model: ObjectModelView<K>,
   kind: string,
-  engine: { readonly displayName: string; readonly type: DatabaseType },
+  engine: { readonly displayName: string; readonly type: DatabaseType | undefined },
 ): K & { readonly sourceLanguage: string } {
   const spec = findKind(model, kind);
   if (spec === undefined) {

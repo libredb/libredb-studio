@@ -30,6 +30,7 @@ import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { admittedFor, admittedManifest, plantedPresentation } from "../helpers/package-catalog";
 import { publishedServerCatalog } from "../helpers/planted-client-catalog";
 import { shippedEngines } from "../helpers/shipped-engines";
+import { legacyRows } from "../helpers/legacy-rows";
 
 const ROOT = path.resolve(import.meta.dir, "..", "..");
 
@@ -192,16 +193,11 @@ describe("the login showcase", () => {
       const record = published.engines.get(entry.id) as EngineRecord;
       const drawn = presentationOf(entry.id, entry.label, entry.presentation);
       const expected = enginePresentation(
-        clientCatalogOf(
-          new Map([[entry.id, record]]),
-          new Map(),
-          () => false,
-          () => null,
-        ).engines[0] as ClientEngine,
+        clientCatalogOf(new Map([[entry.id, record]]), new Map(), () => null).engines[0] as ClientEngine,
       );
       expect({ id: entry.id, ...drawn }).toEqual({ id: entry.id, ...expected });
       if (Object.hasOwn(DB_UI_CONFIG, entry.id)) {
-        const row = DB_UI_CONFIG[entry.id as keyof typeof DB_UI_CONFIG];
+        const row = legacyRows(DB_UI_CONFIG)[entry.id as keyof typeof DB_UI_CONFIG];
         expect({ id: entry.id, label: drawn.label, icon: drawn.icon, color: drawn.color }).toEqual({
           id: entry.id,
           label: row.label,

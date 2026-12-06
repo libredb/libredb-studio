@@ -174,6 +174,20 @@ export default function LoginForm({ authProvider, passkey, catalog }: LoginFormP
       const data = await response.json();
 
       if (data.success) {
+        // A browser keeps a Secure cookie only on a secure context, so over plain HTTP on a host that is not
+        // loopback it can discard the session cookie of a login POST that succeeded. The page's own context
+        // decides, so HTTPS terminated at a reverse proxy skips the check (as passkeyPageBlocker does).
+        if (window.isSecureContext === false) {
+          const session = await appFetch("/api/auth/me", { cache: "no-store" });
+          if (!session.ok) {
+            toast.error(
+              session.status === 401
+                ? "Could not start a session over HTTP. Use HTTPS or ask your administrator to set AUTH_COOKIE_SECURE=false for a trusted HTTP-only deployment."
+                : "Could not verify your session. Please try again.",
+            );
+            return;
+          }
+        }
         toast.success(`Welcome back, ${data.role}!`);
         router.push(landingFor(data.role));
         router.refresh();

@@ -260,6 +260,75 @@ describe("SQLiteStorageProvider", () => {
     expect(args[1]).toBe("connections");
   });
 
+  test("mergeOverStoredConnections reads the stored connections row and writes the list it gets in one IMMEDIATE transaction", async () => {
+    // Opened first, so the replies set up below answer the call under test, not initialize.
+    await provider.initialize();
+    const storedText = JSON.stringify([{ id: "c1", name: "Stored" }]);
+    const reads: unknown[][] = [];
+    const mockRun = mock((..._args: unknown[]) => {});
+    mockPrepare.mockImplementation((...args: unknown[]) => ({
+      all: mock(() => []),
+      get: mock((...params: unknown[]) => {
+        reads.push([args[0], ...params]);
+        return { data: storedText };
+      }),
+      run: mockRun,
+    }));
+    const immediate = mock(() => {});
+    mockDbInstance.transaction = mock((fn: () => void) =>
+      Object.assign(() => fn(), {
+        immediate: () => {
+          immediate();
+          return fn();
+        },
+      }),
+    );
+    const written = [{ id: "c1", name: "Written" }] as unknown as import("@/lib/types").DatabaseConnection[];
+    const seen: (string | null)[] = [];
+
+    await (provider as SQLiteStorageProvider).mergeOverStoredConnections(
+      "admin@test.com",
+      { dismissed_seeds: ["seed-1"] },
+      (stored) => {
+        seen.push(stored);
+        return written;
+      },
+    );
+
+    expect(immediate).toHaveBeenCalledTimes(1);
+    expect(seen).toEqual([storedText]);
+    expect(reads).toHaveLength(1);
+    expect(String(reads[0]?.[0])).toContain("SELECT data FROM user_storage");
+    expect(reads[0]?.slice(1)).toEqual(["admin@test.com", "connections"]);
+    const runs = (mockRun.mock.calls as unknown[][]).map((call) => [call[1], call[2]]);
+    expect(runs).toEqual([
+      ["connections", JSON.stringify(written)],
+      ["dismissed_seeds", JSON.stringify(["seed-1"])],
+    ]);
+  });
+
+  test("mergeOverStoredConnections hands null for no stored row, and writes nothing when the list throws", async () => {
+    // Opened first, so the replies set up below answer the call under test, not initialize.
+    await provider.initialize();
+    const mockRun = mock((..._args: unknown[]) => {});
+    mockPrepare.mockReturnValue({
+      all: mock(() => []),
+      get: mock(() => undefined),
+      run: mockRun,
+    });
+    const refusal = new Error("refused");
+    const seen: (string | null)[] = [];
+
+    await expect(
+      (provider as SQLiteStorageProvider).mergeOverStoredConnections("admin@test.com", { history: [] }, (stored) => {
+        seen.push(stored);
+        throw refusal;
+      }),
+    ).rejects.toBe(refusal);
+    expect(seen).toEqual([null]);
+    expect(mockRun).not.toHaveBeenCalled();
+  });
+
   test("isHealthy returns false on error", async () => {
     // Opened first, so the replies set up below answer the call under test, not initialize.
     await provider.initialize();

@@ -378,9 +378,9 @@ describe("the claim record readers", () => {
         MOVED_TO_REGISTER.filter((name) => exportsName(file, name)).map((name) => `${file.path} exports ${name}`),
       ),
     ).toEqual([]);
-    // Vacuity: the parse reads the grant reader's named imports, the generated claim requests among them, and each
+    // Vacuity: the parse reads the grant reader's named imports, the body connection fields among them, and each
     // module's exported names, the grant reader's own register among them.
-    expect(imported).toContain("BUNDLED_CLAIM_REQUESTS");
+    expect(imported).toContain("BODY_CONNECTION_FIELDS");
     const grantReaderModule = modules.find((file) => file.path === GRANT_READER);
     if (grantReaderModule === undefined) throw new Error(`${GRANT_READER} is not among the modules read`);
     expect(exportsName(grantReaderModule, "STUDIO_GRANT_REGISTER")).toBe(true);
@@ -396,17 +396,14 @@ describe("the claim record readers", () => {
     const files = [...sourceFiles("src"), ...sourceFiles("vscode-extension/src")];
 
     expect(agentReadingsReaders(files)).toEqual([]);
-    // Vacuity: each listed reader reads the member, and the generated claim requests module declares it.
+    // Vacuity: each listed reader reads the member. The generated claim requests module declared it too until LibreDB,
+    // the last engine with a declaration, moved into its provider package (#3182): it declares no engine's request
+    // since, and goes with the legacy machinery in M18a (backlog PP398).
     for (const reader of Object.keys(AGENT_READINGS_READERS)) {
       const file = files.find((candidate) => candidate.path === reader);
       if (file === undefined) throw new Error(`${reader} is not in the source read`);
       expect(memberReads(file, AGENT_READINGS)).toEqual([`${reader} reads ${AGENT_READINGS}`]);
     }
-    expect(
-      files
-        .find((file) => file.path === "src/lib/db/engine-catalog/claims.generated.ts")
-        ?.text.includes(AGENT_READINGS),
-    ).toBe(true);
 
     const planted = (text: string) => agentReadingsReaders([{ path: "src/lib/agent/a.ts", text }]);
     const read = [`src/lib/agent/a.ts reads ${AGENT_READINGS}`];
@@ -458,15 +455,13 @@ describe("the claim record readers", () => {
         expect(memberReads(file, member)).toEqual([`${reader} reads ${member}`]);
       }
     }
-    // Vacuity: the two overlays that request the claim are in the source read.
+    // No overlay of the source read requests the claim since Elasticsearch's and OpenSearch's, the two that did, moved
+    // into their provider package, whose manifest states the request as data; each listed reader is held above.
     expect(
       files
         .filter((file) => file.path.endsWith(".ts") && file.text.includes(`${COMMAND_SHAPED}: true`))
         .map((file) => file.path),
-    ).toEqual([
-      "src/lib/agent/languages/sql/engines/elasticsearch.ts",
-      "src/lib/agent/languages/sql/engines/opensearch.ts",
-    ]);
+    ).toEqual([]);
 
     for (const [member, readers] of scans) {
       const planted = (text: string) =>

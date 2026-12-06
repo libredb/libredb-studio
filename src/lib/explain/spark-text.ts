@@ -1,13 +1,6 @@
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { classifySelectPrefix } from "./select-prefix";
 import { buildTree, cellText, isRecord, type PlanLine, withRoot } from "./text-plan";
 import type { ExplainPlanInput, ExplainStrategy, ExplainTreeNode } from "./types";
-
-/**
- * This strategy's dialect, resolved once. Reached only through `explainFormat: "spark-text"`, which only the Apache
- * Spark provider declares, so the module's identity is the dialect.
- */
-const SPARK_GRAMMAR = resolveSqlGrammar("spark");
 
 const PHYSICAL_PLAN = "== Physical Plan ==";
 
@@ -83,7 +76,7 @@ function sparkPlanTree(raw: unknown): ExplainPlanInput | null {
 export const sparkTextStrategy: ExplainStrategy = {
   format: "spark-text",
   backgroundPlan: false,
-  buildSql: (sql) => (classifySelectPrefix(sql, SPARK_GRAMMAR) === null ? null : `EXPLAIN FORMATTED ${sql}`),
+  buildSql: (sql, _mode, grammar) => (classifySelectPrefix(sql, grammar) === null ? null : `EXPLAIN FORMATTED ${sql}`),
   extractPlan: (result) => result.rows ?? [],
   toRenderModel: (raw) => sparkPlanTree(raw),
 };

@@ -1,98 +1,104 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import { SEED_ONLY_FIELDS } from "@/lib/db/connection-fields";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { filterByRoles } from "@/lib/seed/connection-filter";
-import type { SeedConnection } from "@/lib/seed/types";
-import { seedBase, seedIssues } from "../db/connection-string/fixtures";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { resolveServedConnection, SeedConnectionError } from "@/lib/seed/resolve-connection";
+import { SeedConfigSchema } from "@/lib/seed/types";
+import type { DatabaseConnection } from "@/lib/types";
+import { seedBase } from "../db/connection-string/fixtures";
+import { admittedFor, admittedManifest, packageRow, withOperatorOnlyFields } from "../../helpers/package-catalog";
+import { servingCommittedPackagesBeside } from "../../helpers/committed-package-catalog";
+import { publishedEngineIds } from "../../helpers/served-subjects";
 
 /**
- * The fields only one engine's provider reads are refused on every other type, at load by the seed schema and again by
- * the projection gate in `filterByRoles`. These cases hold today's answers; the last one holds that neither module
- * names the owning engine in a comparison, so the rows in SEED_ONLY_FIELDS are the only place that fact lives.
+ * The fields only one engine's provider reads are set only where that engine's record says. These cases hold today's
+ * answers; the last one holds that neither seed module names an engine in a comparison, so a provider package engine's
+ * `connection.seedOnly` is the only place that fact lives.
  */
 
-const OPCUA_SENTENCE = (field: string) =>
-  `${field} is OPC UA only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove ${field} from this connection.`;
+// The refusal of a package engine's seed-only field on a bundled engine's seed, at load and at projection, left with
+// LibreDB's move into its provider package (#3182): no engine is bundled, and a package engine's seed refuses a member
+// its package does not declare by name, whoever's seed-only row names it (tests/unit/seed/types.test.ts). The bundled
+// seed-only rows go with the legacy machinery (backlog PP398).
 
-const API_KEY_PREFIX = "apiKeyId and apiKeySecret are Elasticsearch-only.";
-
-describe("seed-only fields at load", () => {
-  test("an OPC UA field on postgres is refused at its path", () => {
-    expect(seedIssues({ ...seedBase("postgres"), clientCertificatePath: "/c" })).toEqual([
-      { path: ["clientCertificatePath"], message: OPCUA_SENTENCE("clientCertificatePath") },
-    ]);
+/**
+ * A provider package engine states its seed-only fields in its manifest (`connection.seedOnly`), and the server's
+ * catalog carries the row on the engine's record: its own seeds set them, and a connection a browser or a client
+ * supplies is refused for them.
+ */
+describe("a provider package engine's seed-only fields on another engine's seed", () => {
+  afterEach(() => {
+    forgetServerCatalog();
   });
 
-  test("opcua carries all five of its fields with no seed-only issue", () => {
-    const issues = seedIssues({
-      ...seedBase("opcua"),
-      securityMode: "SignAndEncrypt",
-      serverCertificateThumbprint: "a".repeat(64),
-      securityPolicyUri: "http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256",
-      clientCertificatePath: "/c",
-      clientPrivateKeyPath: "/k",
-    });
-    expect(issues.filter((i) => i.message.includes("OPC UA only"))).toEqual([]);
-  });
-
-  test("the API key secret alone on opensearch is refused once at its path", () => {
-    const issues = seedIssues({ ...seedBase("opensearch"), apiKeySecret: "s" });
-    expect(issues).toHaveLength(1);
-    expect(issues[0].path).toEqual(["apiKeySecret"]);
-    expect(issues[0].message.startsWith(API_KEY_PREFIX)).toBe(true);
-  });
-
-  test("on mysql the OPC UA issue comes before the API key issue", () => {
-    const issues = seedIssues({ ...seedBase("mysql"), securityMode: "None", apiKeyId: "k" });
-    expect(issues.map((i) => i.path)).toEqual([["securityMode"], ["apiKeyId"]]);
-    expect(issues[0].message).toBe(OPCUA_SENTENCE("securityMode"));
-    expect(issues[1].message.startsWith(API_KEY_PREFIX)).toBe(true);
-  });
-
-  test("a seed carrying several engines' seed-only fields is refused in the catalog's id order, whatever order it lists them in", () => {
-    // Listed against the id order of their engines, opcua, netconf, then modbus, and elasticsearch's set row first.
-    const issues = seedIssues({
-      ...seedBase("postgres"),
-      apiKeyId: "k",
-      securityMode: "None",
-      hostKeyFingerprint: "SHA256:abc",
-      registerMap: "[]",
-    });
-    expect(issues.map((i) => i.path)).toEqual([
-      ["registerMap"],
-      ["hostKeyFingerprint"],
-      ["securityMode"],
-      ["apiKeyId"],
-    ]);
-    expect(Object.keys(SEED_ONLY_FIELDS).filter((type) => SEED_ONLY_FIELDS[type as BundledEngineId] !== null)).toEqual([
-      "elasticsearch",
-      "modbus",
-      "netconf",
-      "opcua",
-    ]);
-  });
-});
-
-describe("seed-only fields at projection", () => {
-  const inMemory = (extra: Partial<SeedConnection>): SeedConnection =>
-    ({ id: "x", name: "X", type: "opensearch", host: "h", port: 9200, roles: ["*"], ...extra }) as SeedConnection;
-
-  test("an in-memory opensearch seed with an API key id is refused", () => {
-    expect(() => filterByRoles([inMemory({ apiKeyId: "k" })], ["admin"])).toThrow(
-      'Seed connection "x" of type "opensearch" carries an Elasticsearch API key pair.',
+  /**
+   * Installs a catalog serving one planted package engine that declares `fields` with no dialog, each identity and
+   * granted, its seed-only row naming them.
+   */
+  const installOperatorOnly = (engineId: string, fields: readonly string[]) => {
+    const pkg = admittedFor(`${engineId}-pkg`, admittedManifest(engineId, withOperatorOnlyFields(fields)));
+    const granted = fields.map((field) => ({ field, class: "identity" as const }));
+    // Beside LibreDB's package, which serves the other engine's connection (#3182).
+    installServerCatalog(
+      servingCommittedPackagesBeside(
+        [pkg],
+        [packageRow(pkg, engineId, { connectionFieldClasses: granted })],
+        "provider-libredb",
+      ),
     );
-  });
+  };
 
-  test("an empty API key id is not a pair", () => {
-    expect(() => filterByRoles([inMemory({ apiKeyId: "" })], ["admin"])).not.toThrow();
+  test("a seed-only field is the declaration's, and an inline connection setting one is refused", async () => {
+    installOperatorOnly("acmeoperator", ["acmePolicy"]);
+    const policy = `policy-${randomUUID()}`;
+    // The operator's seed file sets it on its own engine's entry, and the listed copy carries it to the server.
+    const loaded = SeedConfigSchema.safeParse({
+      version: "1",
+      connections: [{ ...seedBase("libredb"), type: "acmeoperator", acmePolicy: policy }],
+    });
+    expect(loaded.error?.issues).toBeUndefined();
+    const [listed] = filterByRoles(loaded.data?.connections ?? [], ["admin"]);
+    expect((listed as unknown as Record<string, unknown>).acmePolicy).toBe(policy);
+    // Another engine's seed carrying it was refused at its path in its owner's words by the bundled schema, which parses
+    // no engine since LibreDB's move into its provider package (#3182): a package engine's seed refuses it as a member
+    // its package does not declare (backlog PP398).
+    // A connection a browser or a client supplies that sets it is refused by name, in core's one sentence, whatever it
+    // holds; an engine that does not declare the name is not refused for it.
+    for (const value of [policy, "", null]) {
+      const inline = { id: "inline", name: "Inline", type: "acmeoperator", host: "h", acmePolicy: value };
+      // oxlint-disable-next-line no-await-in-loop -- each refusal is read before the next request.
+      const refused = await resolveServedConnection(
+        { connection: inline as unknown as DatabaseConnection },
+        { role: "admin", username: "test" },
+      ).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      expect(refused).toBeInstanceOf(SeedConnectionError);
+      expect(refused).toMatchObject({
+        statusCode: 400,
+        message:
+          "acmePolicy is set only on a seed connection, by the operator's seed file: a connection a browser or a client supplies cannot set it. Remove acmePolicy from this connection.",
+      });
+    }
+    const other = { id: "inline", name: "Inline", type: "libredb", database: "/data/app.libredb", acmePolicy: policy };
+    const { connection } = await resolveServedConnection(
+      { connection: other as unknown as DatabaseConnection },
+      { role: "admin", username: "test" },
+    );
+    expect(connection.type).toBe("libredb");
   });
 });
 
-describe("no owning engine named in a comparison", () => {
-  const OWNERS = new Set(["opcua", "elasticsearch"]);
+describe("no engine named in a comparison", () => {
+  // No engine is bundled since LibreDB moved into its provider package (#3182), and a package engine states its seed-only
+  // row in its manifest, so any engine may own one: every published engine id, read at run time, so none is named here
+  // either.
+  const OWNERS = new Set<string>(publishedEngineIds());
+  if (OWNERS.size === 0) throw new Error("no engine is published: the scan would find nothing");
   const COMPARISONS = new Set([
     ts.SyntaxKind.EqualsEqualsEqualsToken,
     ts.SyntaxKind.ExclamationEqualsEqualsToken,

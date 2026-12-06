@@ -1,0 +1,84 @@
+/**
+ * Apache Cassandra's agent overlay functions: the four catalog composers its manifest states under
+ * `agent.overlay.dialect.catalogRead.compose`, served in the record's function table (`CASSANDRA_FUNCTIONS`), which
+ * Studio calls from its own copy of the table to compose agent mode's catalog reads. Studio hands each composer the
+ * literal writer the engine's SQL writing names (`sqlWriting.escapeLiteral`, `literalStandard`).
+ *
+ * CQL reads its catalog with a SELECT on `system_schema`, which every role may read, so the column inventory is
+ * `system_schema.columns` with its columns renamed to the ones the other engines answer (measured on 5.0.9,
+ * `tests/fixtures/cassandra/5.0.9/agent-boundary/` capture 04). Its partition key is `keyspace_name`, and CQL has no
+ * `NOT IN` to leave the system keyspaces out of a read of every keyspace, so the read names one keyspace and a
+ * selector without one is refused. `kind` says which columns make the primary key (`partition_key`, `clustering`,
+ * `regular`, `static`); `position` orders the key columns and reads -1 for every other one. CQL has no foreign key,
+ * its index catalog names no column a key read could use, and it records no honest row count, so those three kinds
+ * are refused. It has no `EXPLAIN`, so no estimating plan is composed, and a table profile, the statistics reading and
+ * the grounding capture have no composition measured here: the manifest states each as null.
+ *
+ * The manifest states no grounding of its own, so a plan run on Cassandra is told the SQL family's grounding: the
+ * legacy overlay's three CQL planning rules and its `relations: false` have no form a package can state yet.
+ */
+import {
+  type AgentCatalogComposer,
+  AgentComposedSqlError,
+  assertSelector,
+  equalsClause,
+} from "@libredb/provider-sdk/agent";
+import { cassandraAddColumn, cassandraColumnDef, cassandraDropColumn } from "./migration-ddl";
+import { cassandraCreateTableKeyClause, cassandraFrozenDeclaration, cassandraLiteral } from "./sql-writing";
+
+/** The column inventory of one keyspace, or of one of its tables, in the server's own key order. */
+export const catalogColumns: AgentCatalogComposer = (selector, quoteLiteral) => {
+  if (selector.schema === undefined) {
+    throw new AgentComposedSqlError(
+      "Cassandra's catalog is read one keyspace at a time, so name the keyspace as the schema",
+      "SELECTOR_UNSUPPORTED_BY_DIALECT",
+    );
+  }
+  return (
+    "SELECT keyspace_name AS table_schema, table_name, column_name, type AS data_type, kind AS column_kind, " +
+    "position AS ordinal_position FROM system_schema.columns " +
+    `WHERE keyspace_name = ${quoteLiteral(assertSelector(selector.schema, "schema"))}` +
+    equalsClause("table_name", selector.table, "table", quoteLiteral)
+  );
+};
+
+/** A kind the engine has nothing to answer: refused, naming what it lacks. */
+function refusing(lacks: string): AgentCatalogComposer {
+  return () => {
+    throw new AgentComposedSqlError(
+      `Cassandra keeps no ${lacks}, so there is no such inventory to read`,
+      "SELECTOR_UNSUPPORTED_BY_DIALECT",
+    );
+  };
+}
+
+/** The foreign-key inventory, refused: CQL has no referential constraint. */
+export const catalogRelations: AgentCatalogComposer = refusing("foreign key");
+
+/** The index inventory, refused: the index catalog names no column a key read could use. */
+export const catalogIndexes: AgentCatalogComposer = refusing(
+  "index a key read uses apart from the primary key, which the column inventory's column_kind names",
+);
+
+/** The statistics inventory, refused: the engine records no row count it can vouch for. */
+export const catalogStatistics: AgentCatalogComposer = refusing("row count it can vouch for");
+
+/**
+ * The record's function table: the four names the manifest's overlay states, its export's typed literal, frozen
+ * declaration and CREATE TABLE key clause (./sql-writing), and its migration's column definition, added column and
+ * dropped column (./migration-ddl), for the one engine it declares.
+ */
+export const CASSANDRA_FUNCTIONS = {
+  cassandra: {
+    cassandraLiteral,
+    cassandraFrozenDeclaration,
+    cassandraCreateTableKeyClause,
+    cassandraColumnDef,
+    cassandraAddColumn,
+    cassandraDropColumn,
+    catalogColumns,
+    catalogRelations,
+    catalogIndexes,
+    catalogStatistics,
+  },
+};

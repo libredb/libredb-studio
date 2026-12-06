@@ -142,7 +142,6 @@ Every lane, set up and torn down by `lane.mjs`:
 | Studio | `bun run start -- -p <port> -H 127.0.0.1` from the build worktree | postgres 3201, sqlite 3202, mysql 3203, mssql 3204, mongodb 3205 |
 | Database | container `basic-e2e-<provider>`, image from `database-compose.yml`, loopback host port; a running container of that name fails the lane (it may be another run's), a stopped one is removed | postgres 55432, mysql 53306, mssql 51433 (`--cpus 4 --memory 4g`, the compose limits), mongodb 57017; SQLite is a file the lane writes with `node:sqlite` |
 | Credentials | generated per lane, held in the lane process, passed to docker by variable name and to Studio by environment | root principal for the UI connection (MongoDB's root user name is generated too), `libredb_agent` for the agent, the Studio admin password and `JWT_SECRET` |
-| Sample assets | `SEED_ASSETS_DIR` | the build worktree's own `seed-assets` directory |
 | Data dirs | `STORAGE_SQLITE_PATH`, `WORKFLOW_LOCAL_DATA_DIR`, both embedded sample paths, all under the lane's work dir, which holds a `.basic-e2e-lane` marker; a non-empty `--work` path without it is refused, never deleted | `STORAGE_PROVIDER=sqlite` by default (`--storage local` to change it) |
 | Seed file | `SEED_CONFIG_PATH` pointing at the lane's own one-connection file | the password is `${BE2E_AGENT_PASSWORD}`, never a literal |
 | Browser | Playwright `launchPersistentContext` on the lane's own profile, `channel: 'chrome'` (`/usr/bin/google-chrome`), headless | the `playwright` package from the build worktree's `node_modules` |
@@ -153,7 +152,7 @@ Never drive a lane with the shared Playwright MCP browser or the Chrome DevTools
 The agent can only run on a **seed** connection.
 `resolveAgentRunConnectionId` (`src/hooks/use-connection-payload.ts`) answers `browser-only` for any connection without a `seedId`, whatever `STORAGE_PROVIDER` is, and the rail then disables Start with "cannot be rebuilt on the server".
 So steps 1 to 3 use the connection typed into the dialog, and steps 4 and 5 use the lane's seed connection to the same database, signed in as `libredb_agent`.
-That principal is least-privilege on purpose: each engine's agent profile refuses a superuser, owner or `db_owner` login with `PROFILE_PRIVILEGES_TOO_BROAD` (the recipes are in `docs/providers/<type-id>.md`, section 12 or "Setting up the agent's user").
+That principal is least-privilege on purpose: each engine's agent profile refuses a superuser, owner or `db_owner` login with `PROFILE_PRIVILEGES_TOO_BROAD` (the recipes are in `../parked-docs/docs/providers/<type-id>.md` (parked until M18b), section 12 or "Setting up the agent's user").
 The seed is `roles: ["admin"]`, because a SQLite seed shared with any other role is refused outright, agent runs included.
 
 The seeded data is the same on every engine (`CUSTOMERS` and `ORDERS` in `providers.mjs`): ten customers, Istanbul has four of them and no city ties it, and the five shipped orders total 4321.
@@ -186,7 +185,7 @@ Passes when the run id is real, the status is `succeeded`, the ledger shows at l
 
 An HTTP 200 from any agent route is never evidence of a pass on its own.
 
-The auto-execute outcome differs by engine, and these are documented behaviours, not defects (`docs/AGENT.md`, "Handing the answer to the editor (auto-execute)"):
+The auto-execute outcome differs by engine, and these are documented behaviours, not defects (`../parked-docs/docs/AGENT.md` (parked until M18b), "Handing the answer to the editor (auto-execute)"):
 
 | Engine | Checkbox | Hand-over the lane accepts | Why |
 | --- | --- | --- | --- |
@@ -198,7 +197,7 @@ The auto-execute outcome differs by engine, and these are documented behaviours,
 
 Every `applied` hand-over must carry the gate's warning.
 SQLite is the lane that proves the hand-over itself: a second Agent run asks "What are the name and city of the customer whose id is 8?", whose plan is a primary-key SEARCH, and passes only when the hand-over is `auto-executed`, `POST /api/agent/runs/<id>/handover` answers 200 and its rows hold Marco Rossi.
-If MySQL, SQL Server or MongoDB ever reports `auto-executed`, the lane fails on purpose: the documented behaviour changed and `docs/AGENT.md` and `providers.mjs` have to change with it.
+If MySQL, SQL Server or MongoDB ever reports `auto-executed`, the lane fails on purpose: the documented behaviour changed, so `providers.mjs` changes with it and `../parked-docs/docs/AGENT.md` (parked until M18b) is corrected when M18b rewrites it.
 
 ## Evidence and secrets
 
@@ -275,4 +274,4 @@ A release goes ahead only on a table with no `FAIL`, or with every `FAIL` classi
 ## Changing the skill
 
 A selector, a flow or an expectation that changed in Studio changes `lane.mjs` or `providers.mjs` in the same PR that changed Studio, the same way a provider change keeps its code and tests in lockstep.
-A new provider is a new entry in `providers.mjs`: its compose service, the agent principal recipe from its provider doc, its queries in the engine's own syntax, its tree path and its auto-execute row from `docs/AGENT.md`.
+A new provider is a new entry in `providers.mjs`: its compose service, the agent principal recipe from its provider doc, its queries in the engine's own syntax, its tree path and its auto-execute row from `../parked-docs/docs/AGENT.md` (parked until M18b).

@@ -10,8 +10,15 @@
  * execute to the session's read-only policy with `checkReadOnlyRequest`, so a read-only execute goes only to a session
  * opened to be sent read-only statements and such a session takes no other, and every
  * console facet call to it with `checkConsoleFacet`, every object facet call with `checkObjectsFacet`, every
- * maintenance facet call with `checkMaintenanceFacet` and every monitoring facet call with `checkMonitoringFacet`, so a
- * package is never called on a facet the session does not offer. It holds every maintenance run and preview request to
+ * maintenance facet call with `checkMaintenanceFacet`, every monitoring facet call with `checkMonitoringFacet`, every
+ * Test Connection facet call with `checkTestConnectionFacet` and every agent facet call with `checkAgentFacet`, so a
+ * package is never called on a facet the session does not offer. The Test Connection and the agent segments are the
+ * manifest's alone: no refinement names them, so a session offers their facets exactly where the manifest does. It
+ * holds every agent reading to a session opened under the read-only policy to be sent statements with
+ * `checkAgentReadingSession`, since the reading's input is the model's and reaches the engine, and every agent reading
+ * request to the readings the session's engine's statement language states with `checkAgentReadingRequest`, so a
+ * package is never asked for a reading its engine does not state or handed an input outside the reading's fields. It
+ * holds every maintenance run and preview request to
  * the session's maintenance with `checkMaintenanceRunRequest` and `checkMaintenancePreviewRequest`, so a package is
  * never sent an operation or a placement its session's maintenance does not offer, and every monitoring panel request
  * to the panels the session's engine offers with `checkMonitoringPanelRequest`, so a package is never asked for a panel
@@ -20,25 +27,36 @@
  * every source request to it with `checkSourceRequest`, so a package is never asked for the source of a kind its
  * model states without source, or at a path deeper than its model admits for the kind, and every key scan request to
  * the key scan shape its model states with `checkKeyScanRequest`, so a package is never asked for a page from a cursor
- * outside the shape's spelling, of more keys than its maxCount, or under an empty pattern.
+ * outside the shape's spelling, of more keys than its maxCount, under an empty pattern, or for a level its shape does
+ * not state, and every object edit request to the model with `checkEditRequest`, so a package is never asked to plan,
+ * read or apply an edit of a kind its model does not state accepts source edits, or at a path its model does not admit.
  */
 import type {
+  AgentCalls,
+  AgentCuratedReading,
+  AgentReadingField,
   Calls,
+  EngineDeclaration,
   ExecuteRequestField,
   ExecuteSession,
   FacetOffer,
+  TestConnectionCalls,
   KeyScanShape,
   MaintenanceOperation,
   MaintenanceSpec,
   MonitoringPanels,
+  ObjectKind,
   ObjectModel,
 } from "../manifest/manifest-types.generated";
 import { ANSWER_LIST_MAX, isKeyScanCursor } from "./answers";
 import { isPlainRecord, pointerTo, readOwn, valueOf } from "./records";
 import { type CallRefusal, CallRefusalError } from "./refusals";
 import {
+  type AgentFacet,
+  type AgentReadingRequest,
   CONSOLE_FACETS,
   type ConsoleFacet,
+  type EditRequest,
   type EngineMaintenance,
   EXECUTE_REQUEST_FIELDS,
   type ExecuteRequest,
@@ -56,6 +74,7 @@ import {
   type ObjectsFacet,
   type Refinement,
   type SourceRequest,
+  type TestConnectionFacet,
   type TreeRequest,
 } from "./types";
 
@@ -64,7 +83,7 @@ import {
  * that does not honour `params`; a non-zero offset to one that does not honour `offset`; a `scope` key to one that does
  * not offer `console.endScope`, and one on a statement sent inside a transaction, which runs on the transaction's own
  * session and never in a scope; a `transaction` key to one that does not offer `console.transaction`; a `readOnly` key
- * to one that does not honour `readOnly`. A refusal names
+ * to one that does not honour `readOnly`; a `plan` key to one that does not honour `plan`. A refusal names
  * the field and a pointer into the request, never a value of it.
  */
 export function checkExecuteRequest(calls: Calls, request: ExecuteRequest): readonly CallRefusal[] {
@@ -88,6 +107,9 @@ export function checkExecuteRequest(calls: Calls, request: ExecuteRequest): read
   }
   if (Object.hasOwn(request, "readOnly") && !honours.includes("readOnly")) {
     refusals.push({ rule: "request-field-not-honoured", pointer: "/readOnly", name: "readOnly" });
+  }
+  if (Object.hasOwn(request, "plan") && !honours.includes("plan")) {
+    refusals.push({ rule: "request-field-not-honoured", pointer: "/plan", name: "plan" });
   }
   return refusals;
 }
@@ -119,8 +141,8 @@ export function checkConsoleFacet(calls: Calls, facet: ConsoleFacet): readonly C
 /**
  * The refusal of a call to the object facet `facet` when `calls`, the session's calls, do not offer it, a refinement's
  * narrowing included: one `facet-not-offered` at the facet's pointer into the calls, named by its call name; none when
- * the session offers it. A facet the calls leave out, which only `keyScan` can be, is not offered. The request is the
- * host's own typed object and is not read here.
+ * the session offers it. A facet the calls leave out, which only `keyScan` or `edit` can be, is not offered. The
+ * request is the host's own typed object and is not read here.
  */
 export function checkObjectsFacet(calls: Calls, facet: ObjectsFacet): readonly CallRefusal[] {
   if (calls.objects[facet] === "offered") return [];
@@ -145,6 +167,176 @@ export function checkMaintenanceFacet(calls: Calls, facet: MaintenanceFacet): re
 export function checkMonitoringFacet(calls: Calls, facet: MonitoringFacet): readonly CallRefusal[] {
   if (calls.monitoring[facet] === "offered") return [];
   return [{ rule: "facet-not-offered", pointer: pointerTo("/monitoring", facet), name: `monitoring.${facet}` }];
+}
+
+/**
+ * The refusal of a call to the Test Connection facet `facet` when `calls`, the session's calls, do not offer it: one
+ * `facet-not-offered` at the facet's pointer into the calls, named by its call name; none when the session offers it. A
+ * session whose manifest leaves the segment out offers no Test Connection facet.
+ */
+export function checkTestConnectionFacet(calls: Calls, facet: TestConnectionFacet): readonly CallRefusal[] {
+  if (calls.testConnection?.[facet] === "offered") return [];
+  return [{ rule: "facet-not-offered", pointer: pointerTo("/testConnection", facet), name: `testConnection.${facet}` }];
+}
+
+/**
+ * The refusal of a call to the agent facet `facet` when `calls`, the session's calls, do not offer it: one
+ * `facet-not-offered` at the facet's pointer into the calls, named by its call name; none when the session offers it.
+ * A session whose manifest leaves the segment out offers no agent facet.
+ */
+export function checkAgentFacet(calls: Calls, facet: AgentFacet): readonly CallRefusal[] {
+  if (calls.agent?.[facet] === "offered") return [];
+  return [{ rule: "facet-not-offered", pointer: pointerTo("/agent", facet), name: `agent.${facet}` }];
+}
+
+/**
+ * The refusal of an agent reading on a session `readOnlyStatements` says was not opened under the read-only policy to
+ * be sent statements, `policy.readOnly` and `policy.sendsStatements` both true: one
+ * `request-reading-session-not-read-only` at the top level of the request; none on such a session. A reading's input
+ * is the model's and reaches the engine, so it runs only on the engine's read-only statement session.
+ */
+export function checkAgentReadingSession(readOnlyStatements: boolean): readonly CallRefusal[] {
+  if (readOnlyStatements) return [];
+  return [{ rule: "request-reading-session-not-read-only", pointer: "" }];
+}
+
+/**
+ * The pattern of a DNS label (RFC 1123), the form of an input field of kind `dnsLabel`: 1 to 63 lower-case letters,
+ * digits or hyphens, starting and ending with a letter or a digit. Exported as the source text so a host that composes
+ * a model-facing schema for such a field states this one pattern rather than a copy of it.
+ */
+export const AGENT_DNS_LABEL_PATTERN = "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$";
+
+/** A DNS label (RFC 1123), read with `AGENT_DNS_LABEL_PATTERN`. */
+const DNS_LABEL = new RegExp(AGENT_DNS_LABEL_PATTERN);
+
+/**
+ * The UTF-16 code unit ranges, both ends included, a value of a `text` field holds none of, a curated reading's input
+ * field or a recommendation card's leaf: the control characters (C0, U+0000 to U+001F; delete, U+007F; C1, U+0080 to
+ * U+009F), the line and paragraph separators (U+2028, U+2029) and the bidi format characters (U+061C, U+200E, U+200F,
+ * U+202A to U+202E, U+2066 to U+2069). The value is stored in a run's event and filled into the timeline's texts, where
+ * such a character breaks a line or reorders the text around it. Every one is a single code unit, so reading code units
+ * finds each.
+ */
+const TEXT_FIELD_REFUSED_UNITS: readonly (readonly [number, number])[] = [
+  [0x0000, 0x001f],
+  [0x007f, 0x009f],
+  [0x061c, 0x061c],
+  [0x200e, 0x200f],
+  [0x2028, 0x2029],
+  [0x202a, 0x202e],
+  [0x2066, 0x2069],
+];
+
+/** Whether `value` holds a code unit of `TEXT_FIELD_REFUSED_UNITS`. */
+function holdsRefusedUnit(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const unit = value.charCodeAt(index);
+    if (TEXT_FIELD_REFUSED_UNITS.some(([from, to]) => unit >= from && unit <= to)) return true;
+  }
+  return false;
+}
+
+/**
+ * The most UTF-16 code units of a value of a `request` field: the most a statement language's request form may bound a
+ * request to (the schema's `maxCharacters` maximum). The form's own bound, and the package's reader, are Studio's
+ * admission of the request before the call; this is the call's own floor, which needs no form.
+ */
+const REQUEST_FIELD_MAX_CHARACTERS = 65_536;
+
+/**
+ * Why a value written for a field is no value of it: `not-text`, it is no string; `not-value`, a `dnsLabel` value that
+ * is no DNS label, a `text` value that is blank or longer than the field's `maxLength`, or a `request` value that is
+ * blank or longer than `REQUEST_FIELD_MAX_CHARACTERS`; `character`, a `text` value holding a code unit of
+ * `TEXT_FIELD_REFUSED_UNITS`.
+ */
+export type FieldValueFault = "not-text" | "not-value" | "character";
+
+/**
+ * The one rule of a value the model writes for a field, a curated reading's input field or a recommendation card's
+ * leaf, `field`, of `owner` (a phrase naming the reading or the card, read only by the defect's message): undefined
+ * where `value` is a value of it, otherwise the first fault in this order: no text (`not-text`); for `dnsLabel` no DNS
+ * label (`DNS_LABEL`), for `request` not 1 to `REQUEST_FIELD_MAX_CHARACTERS` UTF-16 code units or blank, and for
+ * `text` not 1 to its `maxLength` UTF-16 code units, its length read first, or blank (`not-value`); then, for `text`, a
+ * refused code unit (`character`). A request may span lines: it is the language's own request, which no text fills.
+ *
+ * @throws {Error} Where a `text` field states no `maxLength`: a host defect, since the manifest validator refuses such
+ * a field (`agent-reading-field-length-unpaired`, `agent-card-field-length-unpaired`) before any value reaches it.
+ */
+export function fieldValueFault(
+  owner: string,
+  field: Pick<AgentReadingField, "name" | "kind" | "maxLength">,
+  value: unknown,
+): FieldValueFault | undefined {
+  if (typeof value !== "string") return "not-text";
+  if (field.kind === "dnsLabel") return DNS_LABEL.test(value) ? undefined : "not-value";
+  if (field.kind === "request") {
+    return value.length < 1 || value.length > REQUEST_FIELD_MAX_CHARACTERS || value.trim() === ""
+      ? "not-value"
+      : undefined;
+  }
+  if (field.maxLength === undefined) {
+    throw new Error(
+      `The text field ${JSON.stringify(field.name)} of ${owner} states no maxLength, which the manifest validator requires of every text field, so it was never validated: a host defect.`,
+    );
+  }
+  if (value.length < 1 || value.length > field.maxLength || value.trim() === "") return "not-value";
+  return holdsRefusedUnit(value) ? "character" : undefined;
+}
+
+/**
+ * Every way `request`, an agent reading request, asks for what `readings`, the curated readings the session's
+ * engine's statement language states (none where it states none), do not take, each read by its own descriptor so no
+ * getter is called: a `reading` that is no text naming a stated reading's id is refused
+ * `request-reading-not-stated` at `/reading`, and nothing else is read; then its `input`, refused
+ * `request-input-value-refused` at `/input` where it is no plain record, otherwise each own key the reading states no
+ * field for refused `request-input-key-not-stated` at its pointer, named, and each field the reading states, in its
+ * order, refused `request-input-value-refused` at its pointer where it is missing and required, behind an accessor,
+ * or present and not a value of the field (`fieldValueFault` answers `not-text` or `not-value`), and a value of a
+ * `text` field refused `request-input-character-refused` at its pointer where it holds a character of
+ * `TEXT_FIELD_REFUSED_UNITS` (`character`), so the package is never called with one; then `maxRows`, a whole number
+ * from 1 to the reading's `rowCeiling`, and `maxBytes`, a positive safe integer, each refused
+ * `request-limit-out-of-range` at its pointer, named, otherwise. A refusal names a pointer into the request and, for a
+ * key, the key, never a value of the request.
+ */
+export function checkAgentReadingRequest(
+  readings: readonly AgentCuratedReading[] | undefined,
+  request: AgentReadingRequest,
+): readonly CallRefusal[] {
+  const id = valueOf(readOwn(request, "reading"));
+  const reading = (readings ?? []).find((stated) => stated.id === id);
+  if (reading === undefined) return [{ rule: "request-reading-not-stated", pointer: "/reading" }];
+  const refusals: CallRefusal[] = [];
+  const input = valueOf(readOwn(request, "input"));
+  if (!isPlainRecord(input)) {
+    refusals.push({ rule: "request-input-value-refused", pointer: "/input" });
+  } else {
+    for (const key of Object.getOwnPropertyNames(input)) {
+      if (!reading.input.some(({ name }) => name === key)) {
+        refusals.push({ rule: "request-input-key-not-stated", pointer: pointerTo("/input", key), name: key });
+      }
+    }
+    const owner = `the curated reading ${JSON.stringify(reading.id)}`;
+    for (const field of reading.input) {
+      const read = readOwn(input, field.name);
+      const fault = read.kind === "data" ? fieldValueFault(owner, field, read.value) : undefined;
+      const refused = read.kind === "accessor" || (read.kind === "absent" && field.required);
+      if (refused || fault === "not-text" || fault === "not-value") {
+        refusals.push({ rule: "request-input-value-refused", pointer: pointerTo("/input", field.name) });
+      } else if (fault === "character") {
+        refusals.push({ rule: "request-input-character-refused", pointer: pointerTo("/input", field.name) });
+      }
+    }
+  }
+  const maxRows = valueOf(readOwn(request, "maxRows"));
+  if (typeof maxRows !== "number" || !Number.isSafeInteger(maxRows) || maxRows < 1 || maxRows > reading.rowCeiling) {
+    refusals.push({ rule: "request-limit-out-of-range", pointer: "/maxRows", name: "maxRows" });
+  }
+  const maxBytes = valueOf(readOwn(request, "maxBytes"));
+  if (typeof maxBytes !== "number" || !Number.isSafeInteger(maxBytes) || maxBytes < 1) {
+    refusals.push({ rule: "request-limit-out-of-range", pointer: "/maxBytes", name: "maxBytes" });
+  }
+  return refusals;
 }
 
 /**
@@ -233,19 +425,54 @@ export function checkTreeRequest(model: ObjectModel, request: TreeRequest): read
  * name. A refusal names a pointer into the request, never a value of it.
  */
 export function checkSourceRequest(model: ObjectModel, request: SourceRequest): readonly CallRefusal[] {
-  const refusals: CallRefusal[] = [];
   const kind = model.objectKinds.find((objectKind) => objectKind.id === request.kind);
-  const path: unknown = request.path;
-  if (Array.isArray(path)) {
-    const deepest = model.containerLevels.length + 1 + (kind === undefined || kind.attachedTo === null ? 0 : 1);
-    if (path.length === 0) refusals.push({ rule: "request-field-empty", pointer: "/path", name: "path" });
-    else if (kind !== undefined && kind.enumeratedBy !== "key-browser" && path.length > deepest) {
-      refusals.push({ rule: "request-path-not-admitted", pointer: "/path" });
-    }
-  }
+  const refusals = [...pathRefusals(model, kind, request.path)];
   if (kind === undefined) refusals.push({ rule: "request-kind-not-stated", pointer: "/kind" });
   else if (!kind.hasSource) refusals.push({ rule: "request-source-not-stated", pointer: "/kind" });
   return refusals;
+}
+
+/**
+ * The refusals of `path`, a request's object path, for `kind`, the stated kind it names or undefined where the model
+ * states none, read as `checkSourceRequest` documents: no segment, or deeper than `model` admits for the kind.
+ */
+function pathRefusals(model: ObjectModel, kind: ObjectKind | undefined, path: unknown): readonly CallRefusal[] {
+  if (!Array.isArray(path)) return [];
+  const deepest = model.containerLevels.length + 1 + (kind === undefined || kind.attachedTo === null ? 0 : 1);
+  if (path.length === 0) return [{ rule: "request-field-empty", pointer: "/path", name: "path" }];
+  if (kind !== undefined && kind.enumeratedBy !== "key-browser" && path.length > deepest) {
+    return [{ rule: "request-path-not-admitted", pointer: "/path" }];
+  }
+  return [];
+}
+
+/**
+ * Every way `request`, an object edit request of any action, names what `model`, the object model of the session's
+ * engine, does not state for an edit, in request order: its path as a source read's path (`checkSourceRequest`), then
+ * a kind that is no stated kind's id, `request-kind-not-stated`, or a stated kind that does not accept source edits,
+ * `request-edit-not-stated`. Only the address is read here; an apply's plan is what Studio sealed, and a plan's text is
+ * the reader's. A refusal names a pointer into the request, never a value of it.
+ */
+export function checkEditRequest(model: ObjectModel, request: EditRequest): readonly CallRefusal[] {
+  const kind = model.objectKinds.find((objectKind) => objectKind.id === request.kind);
+  const refusals = [...pathRefusals(model, kind, request.path)];
+  if (kind === undefined) refusals.push({ rule: "request-kind-not-stated", pointer: "/kind" });
+  else if (!kind.acceptsSourceEdits) refusals.push({ rule: "request-edit-not-stated", pointer: "/kind" });
+  return refusals;
+}
+
+/**
+ * Whether `request`'s own `level` asks for nothing, or asks for one level as the data value `true` of `shape`, which
+ * states `levels`. An accessor is present and never called, so it is refused, as a reading that throws is: a level the
+ * check could not read must not reach the provider, where reading it would call it.
+ */
+function levelAdmitted(shape: KeyScanShape, request: unknown): boolean {
+  try {
+    const level = readOwn(request, "level");
+    return level.kind === "absent" || (level.kind === "data" && level.value === true && shape.levels !== undefined);
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -261,12 +488,41 @@ function requestMember(request: unknown, key: string): { readonly value: unknown
 }
 
 /**
+ * Whether `request`'s own `database` names nothing, or names one numbered database as a data value that is a
+ * non-negative safe integer, of `shape`, which states `database: "numbered"`. An own data property whose value is
+ * `undefined` reads as absent, as the SDK's optional type admits it. An accessor is present and never called, so it is
+ * refused, as a reading that throws is.
+ */
+function databaseAdmitted(shape: KeyScanShape, request: unknown): boolean {
+  try {
+    const database = readOwn(request, "database");
+    if (database.kind === "absent" || (database.kind === "data" && database.value === undefined)) return true;
+    return (
+      database.kind === "data" &&
+      shape.database === "numbered" &&
+      typeof database.value === "number" &&
+      Number.isSafeInteger(database.value) &&
+      database.value >= 0
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Every way `request` asks `shape`, the key scan shape of the session's engine's object model, for a page it does not
- * state, in request order: a cursor that is not text in the shape's spelling (`isKeyScanCursor`), refused
+ * state, in request order: a cursor that is not text in the shape's spelling (`isKeyScanCursor`: digits under
+ * `decimal`, a bounded run of a closed character set under `opaque`), refused
  * `request-cursor-unreadable` at `/cursor`; a pattern sent as anything but non-empty text, refused
  * `request-field-empty` at `/pattern`, named `pattern`, since it names no key (an absent pattern walks every key, and a
  * pattern is never trimmed); and a count that is not a whole number from 1 to the shape's `maxCount`, refused
- * `request-limit-out-of-range` at `/count`, named `count`. Each member is read by its own descriptor, a getter never
+ * `request-limit-out-of-range` at `/count`, named `count`; and a level that is present as anything but the data value
+ * `true`, an accessor included, or sent to a shape that does not state `levels`, refused
+ * `request-key-scan-level-not-stated` at `/level` (an absent level asks for the walk of keys, under either shape); and
+ * a database that is present as anything but a non-negative safe integer data value, an accessor included, or sent to a
+ * shape that does not state `database: "numbered"`, refused `request-key-scan-database-not-stated` at `/database` (an
+ * absent database walks the one the session is in, under either shape). Each
+ * member is read by its own descriptor, a getter never
  * called and a reading that throws refused at the member, so nothing throws. A refusal names a pointer into the
  * request, never a value of it.
  */
@@ -292,6 +548,10 @@ export function checkKeyScanRequest(shape: KeyScanShape, request: KeyScanRequest
     count.value > shape.maxCount
   ) {
     refusals.push({ rule: "request-limit-out-of-range", pointer: "/count", name: "count" });
+  }
+  if (!levelAdmitted(shape, request)) refusals.push({ rule: "request-key-scan-level-not-stated", pointer: "/level" });
+  if (!databaseAdmitted(shape, request)) {
+    refusals.push({ rule: "request-key-scan-database-not-stated", pointer: "/database" });
   }
   return refusals;
 }
@@ -499,9 +759,16 @@ function readMonitoring(value: unknown, declared: Calls, pointer: string, refusa
 }
 
 /**
- * The reader of each segment a refinement's `calls` may have, one per segment of the manifest's calls, in schema order.
- * It satisfies a type over every segment, so a segment the calls gain fails typecheck here until it has a reader of
- * its own, and is never read by another segment's, and a reader for a segment the calls do not have fails it too.
+ * The segments of the manifest's calls no refinement names: the Test Connection check and the agent facets, which a
+ * session cannot withdraw.
+ */
+type UnrefinedSegment = "testConnection" | "agent";
+
+/**
+ * The reader of each segment a refinement's `calls` may have, one per segment of the manifest's calls other than the
+ * ones no refinement names (`UnrefinedSegment`), in schema order. It satisfies a type over those segments, so a segment
+ * the calls gain fails typecheck here until it has a reader of its own or is named unrefined, and is never read by
+ * another segment's, and a reader for a segment the calls do not have fails it too.
  */
 const SEGMENT_READERS = Object.freeze({
   console: readConsole,
@@ -509,14 +776,19 @@ const SEGMENT_READERS = Object.freeze({
   maintenance: readMaintenance,
   monitoring: readMonitoring,
 } satisfies {
-  readonly [S in keyof Calls]: (value: unknown, declared: Calls, pointer: string, refusals: CallRefusal[]) => void;
+  readonly [S in Exclude<keyof Calls, UnrefinedSegment>]: (
+    value: unknown,
+    declared: Calls,
+    pointer: string,
+    refusals: CallRefusal[],
+  ) => void;
 });
 
 /**
  * The keys a refinement's `calls` may have: the segments `SEGMENT_READERS` reads. Any other key is refused by name as
  * `refinement-key-unknown` before any reader runs.
  */
-const CALLS_KEYS = Object.freeze(Object.keys(SEGMENT_READERS) as (keyof Calls)[]);
+const CALLS_KEYS = Object.freeze(Object.keys(SEGMENT_READERS) as Exclude<keyof Calls, UnrefinedSegment>[]);
 
 /** Whether `key` is one of `keys`. */
 function isOneOf<Key extends string>(keys: readonly Key[], key: string): key is Key {
@@ -595,15 +867,42 @@ function readNarrowing(value: unknown, pointer: string, refusals: CallRefusal[])
   }
 }
 
-/** The keys a refinement may have: the narrowing of its calls and the narrowing of its maintenance. */
-const REFINEMENT_KEYS = Object.freeze(["calls", "maintenance"] as const) satisfies readonly (keyof Refinement)[];
+/**
+ * The keys a refinement may have: the narrowing of its calls, the narrowing of its maintenance and the claim of where
+ * its statements run.
+ */
+const REFINEMENT_KEYS = Object.freeze([
+  "calls",
+  "maintenance",
+  "runsStatements",
+  "explain",
+] as const) satisfies readonly (keyof Refinement)[];
+
+/**
+ * The form of an explain format, as the manifest's schema writes one (`$defs/explainFormat`): a lower-case letter, then
+ * lower-case letters, digits and single hyphens, at most 32 characters.
+ */
+const EXPLAIN_FORMAT_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+const EXPLAIN_FORMAT_MAX_LENGTH = 32;
+
+/** Whether `value` is a refinement's `explain`: an explain format's text, or null. */
+function isExplainMember(value: unknown): value is string | null {
+  if (value === null) return true;
+  return typeof value === "string" && value.length <= EXPLAIN_FORMAT_MAX_LENGTH && EXPLAIN_FORMAT_PATTERN.test(value);
+}
+
+/** The one value of a refinement's `runsStatements`. */
+const HOST_THREAD = "on-host-thread" satisfies Refinement["runsStatements"];
 
 /**
  * Every way `refine`, what `open` answered beside its handle, is not a refinement of `declared`, the manifest's calls,
  * in the refinement's own key order: a key a refinement cannot have (`refinement-key-unknown`), a value of the wrong
  * type, an accessor or a repeated field (`refinement-unreadable`), and a value that offers or honours more than
  * `declared` (`refinement-widens`). Its `maintenance` is read for its shape alone, since whether each operation is the
- * engine's is `sessionMaintenance`'s to read. `undefined` is no refinement. Every pointer is rooted at the refinement,
+ * engine's is `sessionMaintenance`'s to read, and its `runsStatements` is admitted only as its one value, any other
+ * value refused as `refinement-unreadable` at the member. Its `explain` is read for its form alone, an explain format's
+ * text or null, since whether the format is one the engine declares is `sessionExplainFormat`'s to read; any other value
+ * is refused as `refinement-unreadable` at the member. `undefined` is no refinement. Every pointer is rooted at the refinement,
  * and no refusal carries a value of it; a getter is never called.
  */
 export function checkRefinement(declared: Calls, refine: unknown): readonly CallRefusal[] {
@@ -614,11 +913,65 @@ export function checkRefinement(declared: Calls, refine: unknown): readonly Call
       readNarrowing(value, at, refusals);
       return;
     }
+    if (key === "runsStatements") {
+      if (value !== HOST_THREAD) refusals.push({ rule: "refinement-unreadable", pointer: at });
+      return;
+    }
+    if (key === "explain") {
+      if (!isExplainMember(value)) refusals.push({ rule: "refinement-unreadable", pointer: at });
+      return;
+    }
     readClosed(value, CALLS_KEYS, at, refusals, (segment, segmentValue, segmentAt) =>
       SEGMENT_READERS[segment](segmentValue, declared, segmentAt, refusals),
     );
   });
   return refusals;
+}
+
+/**
+ * Whether `refine`, a refinement `checkRefinement` admitted, states that its session's statements run on the host's own
+ * thread: true exactly where it holds `runsStatements` as an own data property of its one value, read by descriptor as
+ * the check read it, so a getter is never called. No refinement states nothing.
+ */
+export function runsStatementsOnHostThread(refine: Refinement | undefined): boolean {
+  return valueOf(readOwn(refine, "runsStatements")) === HOST_THREAD;
+}
+
+/**
+ * The explain format `refine`'s session states, against `declared`, the explain formats the session's engine declares
+ * (its `editor.explainFormat` and then its `editor.explainFormatAlternatives`, an empty list where it declares none):
+ * the format, where it is one of them; null, where the session withdraws Explain; and undefined, where `refine` states
+ * none or is no refinement, so the declared format stands. It is read by own descriptor, as `checkRefinement` reads it,
+ * so a getter is never called.
+ *
+ * @throws {CallRefusalError} With `refinement-unreadable` at `/explain` for an accessor or a value that is no format
+ * text or null, as `checkRefinement` reads it, and `refinement-widens` at `/explain` for a format `declared` does not
+ * list; neither names the value.
+ */
+/**
+ * The explain formats `editor`, an engine declaration's editor facts, declares, in the order a session's refinement is
+ * read against them (`sessionExplainFormat`): its `explainFormat`, then each of its `explainFormatAlternatives`; an
+ * empty list where its explain format is null. Frozen.
+ */
+export function declaredExplainFormats(
+  editor: Pick<EngineDeclaration["editor"], "explainFormat" | "explainFormatAlternatives">,
+): readonly string[] {
+  if (editor.explainFormat === null) return Object.freeze([]);
+  return Object.freeze([editor.explainFormat, ...(editor.explainFormatAlternatives ?? [])]);
+}
+
+export function sessionExplainFormat(
+  declared: readonly string[],
+  refine: Refinement | undefined,
+): string | null | undefined {
+  if (refine === undefined) return undefined;
+  const read = readOwn(refine, "explain");
+  if (read.kind === "absent") return undefined;
+  if (read.kind === "accessor" || !isExplainMember(read.value)) {
+    throw new CallRefusalError([{ rule: "refinement-unreadable", pointer: "/explain" }]);
+  }
+  if (read.value === null || declared.includes(read.value)) return read.value;
+  throw new CallRefusalError([{ rule: "refinement-widens", pointer: "/explain" }]);
 }
 
 /**
@@ -706,6 +1059,11 @@ function keyScanOffer(offer: FacetOffer | undefined): { readonly keyScan?: Facet
   return offer === undefined ? {} : { keyScan: offer };
 }
 
+/** The session's `objects.edit` member, read as `keyScanOffer` reads the key scan's. */
+function editOffer(offer: FacetOffer | undefined): { readonly edit?: FacetOffer } {
+  return offer === undefined ? {} : { edit: offer };
+}
+
 /**
  * The session's `console.execute.sessions` member: a frozen copy of the statement sessions the manifest states, and no
  * member where it states none, which reads as the editor's session and, where execute honours readOnly, the read-only
@@ -719,9 +1077,29 @@ function executeSessions(sessions: readonly ExecuteSession[] | undefined): {
 }
 
 /**
+ * The session's `testConnection` segment: a frozen copy of the one the manifest states, and no member where it states
+ * none, which reads as no check offered, so a manifest that leaves the segment out answers calls of the same keys it
+ * declared. No refinement names it.
+ */
+function testConnectionSegment(declared: TestConnectionCalls | undefined): {
+  readonly testConnection?: TestConnectionCalls;
+} {
+  return declared === undefined ? {} : { testConnection: Object.freeze({ check: declared.check }) };
+}
+
+/**
+ * The session's `agent` segment: a frozen copy of the one the manifest states, and no member where it states none,
+ * which reads as no agent facet offered. No refinement names it.
+ */
+function agentSegment(declared: AgentCalls | undefined): { readonly agent?: AgentCalls } {
+  return declared === undefined ? {} : { agent: Object.freeze({ reading: declared.reading }) };
+}
+
+/**
  * The session's calls: `declared`, the manifest's calls, narrowed by `refine`, frozen at every depth. `declared` is
  * left as it is. A key the refinement leaves out keeps the declared value, and the statement sessions execute serves
- * are the declared ones (`executeSessions`).
+ * are the declared ones (`executeSessions`), and so are the Test Connection segment (`testConnectionSegment`) and the
+ * agent segment (`agentSegment`).
  *
  * @throws {CallRefusalError} With every refusal `checkRefinement` answers, for a refinement it does not admit.
  */
@@ -747,6 +1125,7 @@ export function sessionCalls(declared: Calls, refine: Refinement | undefined): C
       tree: narrowedObjects?.tree ?? declared.objects.tree,
       source: narrowedObjects?.source ?? declared.objects.source,
       ...keyScanOffer(narrowedObjects?.keyScan ?? declared.objects.keyScan),
+      ...editOffer(narrowedObjects?.edit ?? declared.objects.edit),
     }),
     maintenance: Object.freeze({
       run: narrowedMaintenance?.run ?? declared.maintenance.run,
@@ -756,5 +1135,7 @@ export function sessionCalls(declared: Calls, refine: Refinement | undefined): C
       panel: narrowedMonitoring?.panel ?? declared.monitoring.panel,
       poolStats: narrowedMonitoring?.poolStats ?? declared.monitoring.poolStats,
     }),
+    ...testConnectionSegment(declared.testConnection),
+    ...agentSegment(declared.agent),
   });
 }

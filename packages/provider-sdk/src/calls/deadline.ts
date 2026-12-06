@@ -16,6 +16,9 @@
  * under that call's context, which may have aborted: `cleanupContext` gives it one of its own, `CLEANUP_DEADLINE_MS`
  * ahead (docs/providers/CONTRACT.md, clause C-47).
  *
+ * `isStatementTimeout` is the one range check of the statement timeout an open may be handed
+ * (`OpenContext.statementTimeoutMs`), which is no deadline: the host ends nothing at it.
+ *
  * `DEFAULT_CONNECT_BUDGET_MS` is the connect budget the manifest's null names: how long the host waits for an open
  * and a Test connection of an engine that declares none of its own (docs/providers/CONTRACT.md, clause M-51).
  */
@@ -26,6 +29,16 @@ import type { CallContext } from "./types";
 
 /** The longest delay a timer waits on Node.js, which runs a longer one after one millisecond. */
 const TIMER_MAX_MS = 2147483647;
+
+/**
+ * Whether `value` is a statement timeout a host may hand an open (`OpenContext.statementTimeoutMs`): a whole number of
+ * milliseconds from 1 to the longest delay a timer waits. The one check of that range: the testing kit's open context
+ * frame refuses any other value, and Studio's host raises one as a host defect before a package's open is called, so
+ * zero, a fraction or NaN never reaches a package.
+ */
+export function isStatementTimeout(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= TIMER_MAX_MS;
+}
 
 /** How long a cleanup call may take: a close, or the cancel a stopped wait sends. */
 export const CLEANUP_DEADLINE_MS = 10_000;
@@ -72,11 +85,18 @@ export function deadlineSignal(deadline: number, caller?: AbortSignal): AbortSig
 /**
  * A cleanup call's own context: a deadline `CLEANUP_DEADLINE_MS` after now, a signal that aborts only at it, never one
  * that already aborted, and `env`, the reader of the call it cleans up after, by reference, with `socketEgress`, that
- * call's socket egress service, by reference where it is given; a context without one carries none.
+ * call's socket egress service, by reference where it is given, and `studioVersion`, that call's Studio version, where
+ * it is given; a context without either carries none.
  */
-export function cleanupContext(env: EnvReader, socketEgress?: SocketEgress): CallContext {
+export function cleanupContext(env: EnvReader, socketEgress?: SocketEgress, studioVersion?: string): CallContext {
   const deadline = Date.now() + CLEANUP_DEADLINE_MS;
-  return { deadline, signal: deadlineSignal(deadline), env, ...(socketEgress !== undefined && { socketEgress }) };
+  return {
+    deadline,
+    signal: deadlineSignal(deadline),
+    env,
+    ...(socketEgress !== undefined && { socketEgress }),
+    ...(studioVersion !== undefined && { studioVersion }),
+  };
 }
 
 /**

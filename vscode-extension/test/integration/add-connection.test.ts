@@ -305,14 +305,26 @@ describe("the add-connection flow on the built child against PostgreSQL, SQL Ser
     assert.equal(switched.title, "Add MySQL Connection");
     assert.equal(switched.connection.type, "mysql");
 
+    // Oracle is served from its bundled provider package, so its string continues as Oracle too.
     const oracle = `oracle://app:${TEST_PASSWORD}@db.example:1521/ORCL`;
     const oracleReading = await parse(oracle);
     assert.equal(oracleReading.parsed?.type, "oracle");
     assert.equal(oracleReading.label, "Oracle");
     flow = flowFor("paste-oracle");
     walkToParse(flow, "postgres", oracle);
-    const refused = flow.advance({ kind: "parsed", answer: oracleReading });
-    assert.equal(refused.kind === "input" && refused.validationMessage, notOffered("Oracle"));
+    const oracleSwitched = testStepOf(flow.advance({ kind: "parsed", answer: oracleReading }));
+    assert.equal(oracleSwitched.title, "Add Oracle Connection");
+    assert.equal(oracleSwitched.connection.type, "oracle");
+
+    // A string for an engine the channel holds back keeps the box with the reason.
+    const db2 = `db2://app:${TEST_PASSWORD}@db.example:50000/SHOP`;
+    const db2Reading = await parse(db2);
+    assert.equal(db2Reading.parsed?.type, "db2");
+    assert.equal(db2Reading.label, "Db2 LUW");
+    flow = flowFor("paste-db2");
+    walkToParse(flow, "postgres", db2);
+    const refused = flow.advance({ kind: "parsed", answer: db2Reading });
+    assert.equal(refused.kind === "input" && refused.validationMessage, notOffered("Db2 LUW"));
 
     const unreadable = await parse("hello");
     assert.deepEqual(unreadable, { parsed: null, label: null });

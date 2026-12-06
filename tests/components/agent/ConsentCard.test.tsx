@@ -10,7 +10,7 @@ import { AGENT_HANDOVER_BUDGET } from "@/lib/agent/execution-policy";
 import { autoExecuteTerms } from "@/lib/agent/posture";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
-import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { defaultClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
 import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
 
@@ -30,8 +30,9 @@ import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
  *    is always in the DOM and the popover only unhides it;
  *  - **the figures are DERIVED** — the chips read `AGENT_HANDOVER_BUDGET`, so a change
  *    to the budget cannot leave the copy behind (#425's lesson);
- *  - **the SQLite sentence is read off the engine the start was decided on**, keeps its
- *    exact words, and does not wait for the tick: it is true of the run either way;
+ *  - **the deadline sentence is read off the engine the start was decided on**, from its
+ *    catalog entry, keeps its exact words, and does not wait for the tick: it is true of
+ *    the run either way;
  *  - **the terms and the chips are the statement language's own**, as the rail resolved
  *    it: no language is assumed, so a card can never bound SQL's editor run on an engine
  *    whose answer never reaches the editor;
@@ -275,59 +276,47 @@ describe("ConsentCard", () => {
       expect(chips).toContain("no time limit");
     });
 
-    test("the SQLite chip is shown on SQLite and on nothing else", () => {
-      const { getByTestId } = renderCard({ autoExecute: true, engine: "sqlite" });
-      expect(getByTestId("agent-consent-bounds").textContent).toContain("SQLite: killed at its timeout");
+    test("the deadline chip is shown on the engine whose entry states one and on nothing else", () => {
+      const planted = plantedEditorEngine();
+      const { getByTestId } = renderCard({ autoExecute: true, engine: planted.engine.id, catalog: planted.catalog });
+      expect(getByTestId("agent-consent-bounds").textContent).toContain(planted.consentDeadline.chip);
       cleanup();
 
-      const other = renderCard({ autoExecute: true, engine: "postgres" });
-      expect(other.getByTestId("agent-consent-bounds").textContent).not.toContain("SQLite");
+      // PostgreSQL, served by its package and stating no deadline, beside the planted entry in the published catalog.
+      const published = defaultClientCatalog();
+      const catalog = { engines: [...published.engines, planted.engine], unavailable: published.unavailable };
+      const other = renderCard({ autoExecute: true, engine: "postgres", catalog });
+      expect(other.getByTestId("agent-consent-bounds").textContent).not.toContain(planted.consentDeadline.chip);
     });
-
-    // A kubectl or MongoDB answer is never run in the editor, as its terms say, so no chip may bound an editor run
-    // beside those terms: not SQL's session, not the editor's row limit, not its time limit.
-    test.each(["kubectl", "mongo"] as const)(
-      "no editor-run chip is shown for %s, whose answer is never run in the editor",
-      (language) => {
-        const { getByTestId } = renderCard({ autoExecute: true, engine: null, language });
-
-        expect(getByTestId("agent-consent-bounds").textContent).toBe("");
-      },
-    );
   });
 
   describe("the statement language the rail resolved", () => {
-    test.each(["sql", "kubectl", "mongo"] as const)("the terms are %s's own", (language) => {
+    test.each(["sql"] as const)("the terms are %s's own", (language) => {
       const { getByTestId } = renderCard({ language });
 
       expect(getByTestId("agent-auto-execute-terms").textContent).toBe(autoExecuteTerms("data-analysis", language));
     });
 
-    test("a MongoDB card states no SQL session, because the language's own terms are read", () => {
-      const { getByTestId } = renderCard({ engine: "mongodb", language: "mongo" });
-
-      const terms = getByTestId("agent-auto-execute-terms").textContent ?? "";
-      expect(terms).toContain("A MongoDB answer is never run in your editor");
-      expect(terms).not.toContain("read-only session");
-    });
+    // A module language's own terms besides SQL's had LibreDB's libredbkv as their last subject: it is its provider
+    // package's data since #3182, and a declared language's words are its engine's catalog entry's.
   });
 
   describe("the sentence that is true of one engine", () => {
-    test("SQLite is told what a long read costs there, in the words the budget meter uses", () => {
-      const { getByTestId } = renderCard({ engine: "sqlite" });
+    test("the engine whose entry states a deadline is told what a long read costs there, in its entry's words", () => {
+      const planted = plantedEditorEngine();
+      const { getByTestId } = renderCard({ engine: planted.engine.id, catalog: planted.catalog });
 
-      expect(getByTestId("agent-auto-execute-sqlite").textContent).toBe(
-        "On SQLite a read that runs past its timeout is now killed mid-flight; the in-memory database is the exception and still blocks this application until the read finishes.",
-      );
+      expect(getByTestId("agent-auto-execute-sqlite").textContent).toBe(planted.consentDeadline.sentence);
     });
 
     test("it does not wait for the tick: it is true of the run either way", () => {
-      const { getByTestId } = renderCard({ engine: "sqlite", autoExecute: false });
+      const planted = plantedEditorEngine();
+      const { getByTestId } = renderCard({ engine: planted.engine.id, autoExecute: false, catalog: planted.catalog });
 
-      expect(getByTestId("agent-auto-execute-sqlite")).toBeTruthy();
+      expect(getByTestId("agent-auto-execute-sqlite").textContent).toBe(planted.consentDeadline.sentence);
     });
 
-    test("another engine is not told a SQLite fact, and neither is an unresolved one", () => {
+    test("an engine whose entry states no deadline is not told one, and neither is an unresolved one", () => {
       const { queryByTestId } = renderCard({ engine: "postgres" });
       expect(queryByTestId("agent-auto-execute-sqlite")).toBeNull();
       cleanup();

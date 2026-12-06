@@ -2,13 +2,19 @@ import type * as Monaco from "monaco-editor";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import type { ConsoleLanguage } from "@/lib/editor/console-language";
 import type { SchemaCompletionCache } from "@/lib/editor/sql-completions";
+import type { SqlGrammarSpec } from "@/lib/db/sql-grammar/types";
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import type { DatabaseType } from "@/lib/types";
 
 /** One object of the editor's schema context, as the schema tree hands it to `QueryEditor` in JSON. */
 export interface EditorSchemaObject {
   readonly name: string;
-  /** The object's address; Cypher completion reads a label or relationship type from its last segment. */
+  /**
+   * The object kind the engine declares it under, where the schema tree states one; a completion table stated as data
+   * offers an object's name only under a name list of its kind.
+   */
+  readonly kind?: string;
+  /** The object's address; a completion name list stated as data writes its segments where the list says so. */
   readonly path?: string[];
   readonly rowCount?: number | null;
   readonly columns?: ReadonlyArray<{
@@ -20,24 +26,38 @@ export interface EditorSchemaObject {
 
 /** What a language's completion source may read, all of it the editor's own props. */
 export interface EditorCompletionContext {
-  /** The schema context, pre-computed for the SQL and MongoDB completion sources. */
+  /** The schema context, pre-computed for the SQL completion source. */
   readonly schemaCache: SchemaCompletionCache;
   /** The schema context as parsed, for a source that reads paths rather than the SQL cache's names. */
   readonly schemaObjects: readonly EditorSchemaObject[];
+  /**
+   * The connection's type as the editor was handed it. No completion source reads it: the SQL source reads `sqlText`.
+   * The registry reads it to pick the completion table an engine states beside one of Studio's languages
+   * (`registerEditorCompletions`). It stays a member of this published type until the library's next major
+   * (tests/unit/exports-database-type.test.ts).
+   */
   readonly databaseType?: DatabaseType;
+  /**
+   * The grammar row an SQL tab's completion reads, the one the connected engine's catalog entry composes (`sqlTextOf`
+   * in src/lib/db/sql-grammar), Studio's no-connection row with no connection open; null where the entry serves no SQL
+   * text, and for a tab in another language: the SQL source then registers nothing.
+   */
+  readonly sqlText: SqlGrammarSpec | null;
   readonly capabilities?: ProviderCapabilities;
 }
 
 /**
  * One Monaco language the query editor renders, declared by whoever owns it: the provider whose console language it
- * is, or the shared SQL layer for `sql`. The registry in `./index.ts` collects them, and the editor reads nothing else.
+ * is, or the shared SQL layer for `sql`; or composed from a console or a tokenizer a declaration states as data. The
+ * registry in `./index.ts` collects them, and the editor reads nothing else.
  */
 export interface EditorLanguageContribution {
   /** The Monaco language id, which is also this contribution's key in the registry. */
   readonly monacoId: string;
   /**
    * Registers the language with Monaco before an editor mounts; idempotent, since every mount calls it. Absent for a
-   * language Monaco ships (`sql`, `json`) and for a console language, which `console` registers instead.
+   * language Monaco ships (`sql`, `json`) and for a console language, which `console` registers instead. A tokenizer
+   * stated as data registers through it (`registerTokenizerLanguage`, src/lib/editor/tokenizer-language.ts).
    */
   readonly register?: (monaco: typeof Monaco) => void;
   /**
@@ -47,12 +67,16 @@ export interface EditorLanguageContribution {
   readonly console?: ConsoleLanguage;
   /**
    * Registers this language's completion source for an editor of it, or answers undefined where the context gives it
-   * nothing to complete. The editor disposes the answer when the language or the context changes.
+   * nothing to complete. The editor disposes the answer when the language or the context changes. A tokenizer stated
+   * as data with a completion table stated as data beside it completes through `registerDeclaredCompletions`
+   * (src/lib/editor/declared-completions.ts), one stated with none has no completion source; so does a tokenizer and
+   * table an engine states beside one of Studio's languages, for that engine's editors alone.
    */
   readonly completions?: (monaco: typeof Monaco, context: EditorCompletionContext) => Monaco.IDisposable | undefined;
   /**
    * What Format writes for the editor's text; absent, the tab has no Format button and the shortcut does nothing.
    * `grammar` is the connection's SQL grammar, which the SQL formatter reads its language from; the others ignore it.
+   * A console composed from data has the console formatter bound to its dialect where a route of it takes a body.
    */
   readonly format?: (text: string, grammar?: SqlGrammar) => string;
   /**

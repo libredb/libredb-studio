@@ -1,0 +1,1229 @@
+/**
+ * The stored-record corpus: connection records sealed on the base of the declared connection fields change (a2b360bb6)
+ * by that commit's `encryptConnections`, captured once into tests/fixtures/storage/stored-records-a2b360bb6.json, read
+ * back by today's store. Each record must keep the digest of its identity projection, its sealed values must open to
+ * the plaintexts the capture hashed, and its readable values must read as stored: an engine's declared fields may change
+ * no record a base server wrote. The storage key the capture sealed under is derived from the fixture's `sealingSeed`,
+ * a word that is not a secret, by `sealingKeyOf`, the call the capture made, so no key is committed; every plaintext was
+ * a generated UUID, kept only as its SHA-256, written `sha256:<hex>`.
+ *
+ * The records cover every engine a declaration or a bundled manifest of the base names, each holding every field it
+ * takes (the three single-engine fields among them), an editable seed copy with the managed payload's roles and MCP flag
+ * and both containers, Kafka records with each mechanism and with none, an editable copy of a Kafka seed, a record of
+ * another engine holding a SASL mechanism, a record of a type naming no engine, OPC UA records with each security
+ * mode, with none, with a server certificate pin alone, with both fields the empty text and behind an SSH tunnel that
+ * pins its own bastion's key, with a security policy URI alone, with a client certificate path and its key path, with a
+ * mode, a pin, a policy and both paths, with the policy and both paths the empty text and with a certificate path and no
+ * key path, an editable copy of an OPC UA seed and one that still carries its policy and both paths, records of another
+ * engine holding a policy URI, a client certificate path or a client private key path, Oxia records with no data
+ * server, with two, with two beside the consent to a token without TLS, with the list the empty text and with two under
+ * an SSL mode with a CA, an editable copy of an Oxia seed with its list, and the records whose answer is expected to
+ * change:
+ * a stray text key outside DatabaseConnection on a served engine, which is now secret, and the records of another
+ * engine holding a SASL mechanism, an AMQP port, a register map, a host key pin, a security mode, a server certificate
+ * pin, a policy URI, a client identity path or data servers, which Kafka, RabbitMQ, Modbus, NETCONF, OPC UA and Oxia now
+ * declare for themselves, so each is a stray text key of that record. A Kafka record that holds its mechanism is kept exactly as stored while Kafka's package is not served, since
+ * only Kafka classifies the field, and opens as on the base once it is; so is a Modbus record, which holds its register
+ * map, while Modbus's package is not served, a RabbitMQ record that holds its AMQP port, while RabbitMQ's package
+ * is not served, and a NETCONF record that holds its host key pin, while NETCONF's package is not served. Each record is read
+ * with nothing installed and with the bundled packages admitted as boot admits them, their manifest grants as package
+ * rows. For each Kafka, RabbitMQ, Modbus, NETCONF and OPC UA record the capture also kept the base's server fingerprint, agent
+ * identity and provider cache key of its plaintext record (`frames`), Kafka's bundled package admitted, which the record
+ * opened today must answer, except the provider cache key of a NETCONF record holding a pin or an OPC UA record
+ * holding a mode or a pin, which each engine's declaration now frames in the key, and the provider cache key and the
+ * agent identity of an Oxia record listing data servers, which Oxia's declaration frames at the declared place of each; the RabbitMQ, Modbus and NETCONF records include ones without their field, an editable copy
+ * of a seed of each, a RabbitMQ copy holding a role, a sign-in method and a location, which the agent identity frames
+ * after the AMQP port, and a NETCONF record behind an SSH tunnel that pins its own bastion's key; the Oxia records'
+ * frames are kept too. `seedCopies` holds,
+ * for a RabbitMQ seed with a literal and a resolved AMQP port, a Modbus seed with a register map, two PostgreSQL seeds
+ * carrying a register map (one beside an OPC UA seed-only field), NETCONF seeds with a literal pin, a pin written as a
+ * reference and no pin, a PostgreSQL seed carrying a pin, and a MySQL seed carrying a pin, an OPC UA mode and an
+ * Elasticsearch API key id, OPC UA seeds with a literal mode and pin, with neither, with every field OPC UA takes, with a
+ * pin written as a reference, and with a mode outside the three modes, written as a reference or written as a number,
+ * and PostgreSQL seeds carrying the mode Sign or a mode outside the three, OPC UA seeds with a policy URI alone, with
+ * both paths, with a mode, a policy and both paths, with the policy and both paths written as references, with a path or
+ * a policy written as a number and with a certificate path and no key path, and PostgreSQL seeds carrying a key path or
+ * a certificate path written as a number, Oxia seeds with a literal list of data servers, a list written as a reference,
+ * no list and a list written as a number, and PostgreSQL seeds carrying a list as text or as a number, the base's listed
+ * connection without its
+ * creation time, or the issues the base refused the file with. The refusals of an OPC UA mode outside the three, or not
+ * text, and of a PostgreSQL seed's mode outside the three keep the base's path, each in today's sentence; a PostgreSQL
+ * seed carrying data servers has them stripped, as text or as a number.
+ *
+ * Read roots: an OPC UA record holding roots alone, whose frames the capture also kept under each of seven root lists
+ * (`frames.byRoots`: none, the empty list, either root alone, both in each order, and one root whose text joins both by a
+ * comma), and a PostgreSQL record holding roots, which stay a public member of every record; and OPC UA seeds with two
+ * roots, with roots and `mcp`, with `mcp` and no roots, and with the empty list, PostgreSQL seeds carrying roots alone
+ * and beside an Elasticsearch API key id, a Kafka seed carrying roots, and an OPC UA seed whose file sets roots in its
+ * `defaults`, which the capture kept beside the entry.
+ */
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { connectionIdentity } from "@/lib/agent/context-snapshot";
+import type { ProviderFunctions } from "@libredb/provider-sdk/calls";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
+import { providerCacheKey } from "@/lib/db/provider-cache-key";
+import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { storedFieldClasses } from "@/lib/db/stored-field-classes";
+import { canonicalJson } from "@/lib/governance/jcs";
+import { filterByRoles } from "@/lib/seed/connection-filter";
+import { resolveConnectionCredentials } from "@/lib/seed/credential-resolver";
+import { SeedConfigSchema } from "@/lib/seed/types";
+import { withManifestGrants } from "@/lib/provider-host/manifest-grants";
+import { decryptConnections } from "@/lib/storage/connection-secrets";
+import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
+import { identityFields, secretFieldValues, withoutSecretFields } from "@/lib/storage/secret-fields";
+import type { DatabaseConnection } from "@/lib/types";
+import { admittedFor, VALIDATOR } from "../../../helpers/package-catalog";
+import { publishedFunctionTables } from "../../../helpers/planted-client-catalog";
+
+const REPOSITORY_ROOT = path.resolve(import.meta.dir, "../../../..");
+
+interface CorpusRecord {
+  readonly about: string;
+  readonly stored: Record<string, unknown>;
+  readonly identity: string;
+  readonly digest: string;
+  readonly plaintextSha256: Readonly<Record<string, string>>;
+  readonly keysOutsideTheRecordType: readonly string[];
+  /**
+   * The base's frames of a Kafka, RabbitMQ, Modbus, NETCONF, OPC UA or Oxia record's plaintext, Kafka's bundled package
+   * admitted.
+   */
+  readonly frames?: {
+    readonly fingerprint: string;
+    readonly agentIdentity: string;
+    readonly providerKey: string;
+    /** The same three with the record's read roots replaced by each root list, `roots` absent where none was set. */
+    readonly byRoots?: readonly {
+      readonly roots?: readonly string[];
+      readonly fingerprint: string;
+      readonly agentIdentity: string;
+      readonly providerKey: string;
+    }[];
+  };
+}
+
+/** A seed entry and what the base answered for it: its listed connection without `createdAt`, or its issues. */
+interface SeedCopy {
+  readonly about: string;
+  readonly entry: Record<string, unknown>;
+  /** The `defaults` of the file the entry was read in, where that file set any. */
+  readonly defaults?: Record<string, unknown>;
+  readonly listed?: Record<string, unknown>;
+  readonly issues?: readonly { readonly path: string; readonly message: string }[];
+}
+
+const CORPUS = JSON.parse(
+  readFileSync(path.join(REPOSITORY_ROOT, "tests/fixtures/storage/stored-records-a2b360bb6.json"), "utf8"),
+) as {
+  readonly owner: string;
+  readonly sealingSeed: string;
+  readonly records: readonly CorpusRecord[];
+  readonly seedCopies: readonly SeedCopy[];
+};
+
+/** The variable the capture resolved a seed's AMQP port from, and the port it held: a port, not a secret. */
+const LISTENER_VARIABLE = "CORPUS_AMQP_LISTENER";
+const LISTENER_PORT = "5672";
+
+/** The variable the capture set beside a NETCONF seed's pin reference, and the pin it held: public key material. */
+const PIN_VARIABLE = "CORPUS_HOST_KEY_PIN";
+const PIN_VALUE = "SHA256:corpus-host-key-pin";
+
+/**
+ * The variables the capture set beside an OPC UA seed's references: a server certificate pin, the SHA-256 of a word
+ * (public certificate material), and a security mode.
+ */
+const THUMBPRINT_VARIABLE = "CORPUS_SERVER_CERTIFICATE_PIN";
+const THUMBPRINT_VALUE = createHash("sha256").update("corpus-server-certificate", "utf8").digest("hex");
+const MODE_VARIABLE = "CORPUS_SECURITY_MODE";
+const MODE_VALUE = "Sign";
+
+/** The variable the capture set beside an Oxia seed's data servers reference, and the list it held: public addresses. */
+const SERVERS_VARIABLE = "CORPUS_DATA_SERVERS";
+const SERVERS_VALUE = "oxia-0.internal:6648,oxia-1.internal:6648";
+
+/** The eleventh: another engine's record holding data servers, which Oxia now declares for itself. */
+const DATA_SERVERS_ID = "postgres-data-servers";
+
+/** The record whose answer the corpus expects to change. */
+const STRAY_ID = "stray";
+
+/** The second record whose answer the corpus expects to change: another engine's record holding a SASL mechanism. */
+const MECHANISM_ID = "postgres-mechanism";
+
+/** The third: another engine's record holding an AMQP port, which RabbitMQ now declares for itself. */
+const AMQP_PORT_ID = "postgres-amqp";
+
+/** The fourth: another engine's record holding a register map, which Modbus now declares for itself. */
+const REGISTER_MAP_ID = "postgres-map";
+
+/** The fifth: another engine's record holding a host key pin, which NETCONF now declares for itself. */
+const HOST_KEY_PIN_ID = "postgres-pin";
+
+/**
+ * The sixth and seventh: another engine's records holding a security mode or a server certificate pin, which OPC UA now
+ * declares for itself, each with the field it holds.
+ */
+const OPCUA_FIELD_RECORDS = [
+  ["postgres-mode", "securityMode"],
+  ["postgres-thumbprint", "serverCertificateThumbprint"],
+] as const;
+
+/**
+ * The eighth to tenth: another engine's records holding a security policy URI, a client certificate path or a client
+ * private key path, which OPC UA now declares for itself, each with the field it holds.
+ */
+const OPCUA_OPERATOR_ONLY_RECORDS = [
+  ["postgres-policy", "securityPolicyUri"],
+  ["postgres-certificate", "clientCertificatePath"],
+  ["postgres-key", "clientPrivateKeyPath"],
+] as const;
+
+/** The fields OPC UA declares for itself, in its declaration's order: a record holding one frames it in the key. */
+const OPCUA_DECLARED_FIELDS = [
+  "securityMode",
+  "serverCertificateThumbprint",
+  "securityPolicyUri",
+  "clientCertificatePath",
+  "clientPrivateKeyPath",
+] as const;
+
+const sha256Tagged = (text: string) => `sha256:${createHash("sha256").update(text, "utf8").digest("hex")}`;
+const sha256Url = (text: string) => createHash("sha256").update(text, "utf8").digest("base64url");
+
+/** The storage key the capture sealed under: the base64url SHA-256 of its seed word, as the capture derived it. */
+const sealingKeyOf = (seed: string) => sha256Url(seed);
+
+/**
+ * The bundled provider packages of the tree, admitted as boot admits them: Studio's register with each package's
+ * manifest grants as its package rows (`withManifestGrants`).
+ */
+/** The bundled packages' function tables by directory, read once before the cases run. */
+let functionTables: Record<string, ProviderFunctions> = {};
+
+/**
+ * OPC UA's function table, whose seed check of its read roots a seed load calls; every other package is admitted
+ * without its own, as before.
+ */
+function opcuaFunctions(id: string): { readonly functions?: ProviderFunctions } {
+  if (id !== "opcua") return {};
+  const functions = functionTables["packages/provider-opcua"];
+  if (functions === undefined) throw new Error("the bundled list names no packages/provider-opcua");
+  return { functions };
+}
+
+/**
+ * Installs the catalog of the bundled packages these cases read, PostgreSQL's among them since its move into its
+ * provider package (#3177): a PostgreSQL record read with nothing installed is now an unserved engine's, so its cases,
+ * which read it with nothing installed and with the packages installed while it was a legacy engine, read it once,
+ * installed, as a distribution serves it.
+ */
+function installBundledPackages(): void {
+  const admitted = [
+    "clickhouse",
+    "elasticsearch",
+    "kafka",
+    "libsql",
+    "modbus",
+    "mqtt",
+    "mysql",
+    "netconf",
+    "opcua",
+    "oxia",
+    "postgres",
+    "rabbitmq",
+    "snmp",
+    "sparkplug",
+    "sqlite",
+  ].map((id) => {
+    const json = JSON.parse(
+      readFileSync(path.join(REPOSITORY_ROOT, `packages/provider-${id}/libredb-provider.json`), "utf8"),
+    );
+    const verdict = VALIDATOR.validate(json);
+    if (!verdict.admitted) throw new Error(`the bundled manifest of ${id} is refused`);
+    return admittedFor(`@libredb/provider-${id}`, verdict.manifest, opcuaFunctions(id));
+  });
+  const register = admitted.reduce(
+    (granted, pkg) => withManifestGrants(granted, pkg, pkg.manifest),
+    STUDIO_GRANT_REGISTER,
+  );
+  installServerCatalog(composeServerCatalog(admitted, [], register));
+}
+
+const snapshot: Record<string, string | undefined> = {};
+beforeAll(async () => {
+  functionTables = await publishedFunctionTables();
+  snapshot.STORAGE_ENCRYPTION_KEY = process.env.STORAGE_ENCRYPTION_KEY;
+  snapshot.JWT_SECRET = process.env.JWT_SECRET;
+  process.env.STORAGE_ENCRYPTION_KEY = sealingKeyOf(CORPUS.sealingSeed);
+  delete process.env.JWT_SECRET;
+  resetStorageEncryptionKey();
+});
+afterAll(() => {
+  for (const key of ["STORAGE_ENCRYPTION_KEY", "JWT_SECRET"] as const) {
+    if (snapshot[key] === undefined) delete process.env[key];
+    else process.env[key] = snapshot[key];
+  }
+  resetStorageEncryptionKey();
+});
+afterEach(() => forgetServerCatalog());
+
+/** What today's store answers for `record`: its identity, its digest, what a read omits, and each value read. */
+function readBack(record: CorpusRecord) {
+  const stored = record.stored as unknown as DatabaseConnection;
+  const classes = storedFieldClasses(stored.type);
+  const identity = canonicalJson(identityFields(stored, classes));
+  const read = decryptConnections(CORPUS.owner, [stored], "v1-retired", storedFieldClasses);
+  const opened = read.connections[0] as DatabaseConnection;
+  const openedSecrets = Object.fromEntries(
+    Object.entries(secretFieldValues(opened, classes)).map(([field, value]) => [field, sha256Tagged(value)]),
+  );
+  return {
+    identity,
+    digest: sha256Url(identity),
+    omitted: read.omitted,
+    opened,
+    openedSecrets,
+    readable: withoutSecretFields(opened, classes),
+  };
+}
+
+/** The corpus's Kafka records, each with the frames the capture kept. */
+const KAFKA_RECORDS = CORPUS.records.filter((record) => record.stored.type === "kafka");
+
+/** The Kafka records that hold a mechanism, a field only Kafka's package classifies. */
+const MECHANISM_RECORDS = KAFKA_RECORDS.filter((record) => Object.hasOwn(record.stored, "saslMechanism"));
+
+/** The corpus's Modbus records: each holds its register map, a field only Modbus's package classifies. */
+const REGISTER_MAP_RECORDS = CORPUS.records.filter((record) => record.stored.type === "modbus");
+
+/** The RabbitMQ records that hold an AMQP port, a field only RabbitMQ's package classifies. */
+const AMQP_PORT_RECORDS = CORPUS.records.filter(
+  (record) => record.stored.type === "rabbitmq" && Object.hasOwn(record.stored, "amqpPort"),
+);
+
+/** The base's frames `names` of a Kafka record, read by name; throws for a record the capture kept none for. */
+function framesOf<Name extends keyof NonNullable<CorpusRecord["frames"]>>(
+  record: CorpusRecord,
+  ...names: Name[]
+): Pick<NonNullable<CorpusRecord["frames"]>, Name> {
+  const { frames } = record;
+  if (frames === undefined) throw new Error(`the corpus keeps no frames of ${String(record.stored.id)}`);
+  return Object.fromEntries(names.map((name) => [name, frames[name]])) as Pick<
+    NonNullable<CorpusRecord["frames"]>,
+    Name
+  >;
+}
+
+/** Today's server fingerprint and agent identity of `opened`, each with the fields its engine declares for it. */
+async function frameRolesOf(opened: DatabaseConnection) {
+  const { fingerprintFields, agentIdentityFields } = servedEngineRecord(opened.type).connection;
+  return {
+    fingerprint: await connectionFingerprint(opened, fingerprintFields),
+    agentIdentity: connectionIdentity(opened, agentIdentityFields),
+  };
+}
+
+/** The corpus's NETCONF records, each with the frames the capture kept. */
+const NETCONF_RECORDS = CORPUS.records.filter((record) => record.stored.type === "netconf");
+
+/** The NETCONF records that hold a host key pin, a field only NETCONF's package classifies. */
+const HOST_KEY_PIN_RECORDS = NETCONF_RECORDS.filter((record) => Object.hasOwn(record.stored, "hostKeyFingerprint"));
+
+/** The corpus's Oxia records, each with the frames the capture kept. */
+const OXIA_RECORDS = CORPUS.records.filter((record) => record.stored.type === "oxia");
+
+/** The Oxia records that hold data servers, a field only Oxia's package classifies. */
+const DATA_SERVERS_RECORDS = OXIA_RECORDS.filter((record) => Object.hasOwn(record.stored, "dataServers"));
+
+/** The corpus's Oxia seed entries, in the capture's order: a listed copy, or the issues the base refused it with. */
+const OXIA_SEED_IDS = ["cluster-literal", "cluster-reference", "cluster-none", "cluster-number"] as const;
+
+/** The PostgreSQL seeds carrying data servers, whose answer changes: the list is stripped, as text or as a number. */
+const DATA_SERVERS_STRIPPED_SEED_IDS = ["pg-data-servers", "pg-data-servers-number"] as const;
+
+/** The corpus's OPC UA records, each with the frames the capture kept. */
+const OPCUA_RECORDS = CORPUS.records.filter((record) => record.stored.type === "opcua");
+
+/**
+ * The corpus's OPC UA seed entries and the PostgreSQL seeds carrying an OPC UA field whose answer is the base's, in the
+ * capture's order: a listed copy, or the issues the base refused the file with, each at its field in the base's words.
+ */
+const OPCUA_SEED_IDS = [
+  "plant-literal",
+  "plant-none",
+  "plant-every",
+  "plant-pin-reference",
+  "pg-mode",
+  "plant-policy",
+  "plant-pair",
+  "plant-secured",
+  "plant-identity-references",
+  "plant-path-number",
+  "plant-policy-number",
+  "plant-certificate-alone",
+  "pg-key-path",
+  "pg-path-number",
+] as const;
+
+/** The load's refusal of an OPC UA seed's mode outside the three choices its engine declares. */
+const undeclaredModeSentence = (id: string) =>
+  `Seed connection "${id}": securityMode is refused: it is not one of the choices the opcua engine declares for this field. Write one of the choices its connection dialog offers, or remove securityMode from this connection.`;
+
+/**
+ * The refusal of a seed of PostgreSQL, served from its provider package since #3177, at the base's path: the same field
+ * refused, in the words the seed schema gives a field a package does not declare, where the base gave the engine that
+ * reads the field its own sentence (the parity ledger's postgres/seedForeignFieldWords answer change).
+ */
+const packageFieldRefusal =
+  (id: string) =>
+  ({ path }: { readonly path: string; readonly message: string }) => {
+    const field = path.split(".").at(-1) as string;
+    return {
+      path,
+      message: `Seed connection "${id}": ${field} is refused: the postgres engine's provider package declares no such connection field, so its provider would never read it. Remove ${field} from this connection.`,
+    };
+  };
+
+/**
+ * The OPC UA seed entries whose refusal keeps the base's path in today's sentence: a mode outside the three choices OPC
+ * UA declares, or a reference, refused by the declared choice check; a mode that is not text, refused as a declared
+ * field is; and a PostgreSQL seed's mode outside the three, refused with OPC UA's seed-only sentence.
+ */
+const OPCUA_RESENTENCED_SEEDS: Readonly<Record<string, (id: string) => string>> = {
+  "plant-mode-unknown": (id) => undeclaredModeSentence(id),
+  "plant-mode-reference": (id) => undeclaredModeSentence(id),
+  "plant-mode-number": () => "Invalid input: expected string, received number",
+  // PostgreSQL's seed in the words of a field its provider package does not declare since #3177 (the parity ledger's
+  // postgres/seedForeignFieldWords answer change).
+  "pg-mode-unknown": (id) => packageFieldRefusal(id)({ path: "connections.0.securityMode", message: "" }).message,
+};
+
+/**
+ * Holds today's answer for the corpus's seed entries `ids`, in the capture's order, to the base's: each entry's listed
+ * connection without its creation time, or the issues the file was refused with. The variables the capture set are set
+ * while it runs.
+ */
+function expectSeedCopiesOfTheBase(ids: readonly string[]): void {
+  process.env[LISTENER_VARIABLE] = LISTENER_PORT;
+  process.env[PIN_VARIABLE] = PIN_VALUE;
+  process.env[THUMBPRINT_VARIABLE] = THUMBPRINT_VALUE;
+  process.env[MODE_VARIABLE] = MODE_VALUE;
+  process.env[SERVERS_VARIABLE] = SERVERS_VALUE;
+  try {
+    const copies = CORPUS.seedCopies.filter(({ entry }) => ids.includes(entry.id as string));
+    expect(copies.map(({ entry }) => entry.id)).toEqual([...ids]);
+    for (const { entry: base, defaults, listed: baseListed, issues } of copies) {
+      const id = base.id;
+      // RabbitMQ's manifest requires a password, which the base's RabbitMQ seeds left out (the parity ledger's
+      // rabbitmq/requiredCredentialsDialog answer change): the base entry is now refused by that rule alone, and the
+      // entry with a generated password lists the base's copy beside it.
+      const password = base.type === "rabbitmq" ? randomUUID() : undefined;
+      if (password !== undefined) {
+        const refused = SeedConfigSchema.safeParse({ version: "1", connections: [base] });
+        expect({ id, paths: refused.error?.issues.map((issue) => issue.path.join(".")) }).toEqual({
+          id,
+          paths: ["connections.0.password"],
+        });
+      }
+      const entry = password === undefined ? base : { ...base, password };
+      const listed = password === undefined ? baseListed : { ...baseListed, password };
+      const parsed = SeedConfigSchema.safeParse({
+        version: "1",
+        ...(defaults === undefined ? {} : { defaults }),
+        connections: [entry],
+      });
+      if (issues !== undefined) {
+        expect<unknown>({
+          id,
+          issues: parsed.error?.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
+        }).toEqual({ id, issues: base.type === "postgres" ? issues.map(packageFieldRefusal(id as string)) : issues });
+        continue;
+      }
+      const resolved = (parsed.data?.connections ?? []).map((connection) =>
+        resolveConnectionCredentials(connection, servedEngineRecord(connection.type).connection.resolvableFields),
+      );
+      const [managed] = filterByRoles(resolved, ["admin"]);
+      const copy = Object.fromEntries(Object.entries(managed).filter(([key]) => key !== "createdAt"));
+      expect({ id, copy: JSON.parse(JSON.stringify(copy)) }).toEqual({ id, copy: listed });
+    }
+  } finally {
+    delete process.env[LISTENER_VARIABLE];
+    delete process.env[PIN_VARIABLE];
+    delete process.env[THUMBPRINT_VARIABLE];
+    delete process.env[MODE_VARIABLE];
+    delete process.env[SERVERS_VARIABLE];
+  }
+}
+
+/** The corpus's seed entries that carry read roots, set them in `defaults`, or set `mcp` on OPC UA without them. */
+const READ_ROOTS_SEED_IDS = [
+  "plant-roots",
+  "plant-roots-mcp",
+  "plant-mcp-no-roots",
+  "plant-roots-empty",
+  "pg-roots",
+  "pg-roots-and-api-key",
+  "kafka-roots",
+  "defaults-roots",
+] as const;
+
+/** The load's refusal of read roots on a seed of an engine whose grant reads none. */
+const unreadRootsSentence = (id: string, type: string) =>
+  `Seed connection "${id}": agentReadRoots is refused: agent mode and MCP read a ${type} connection beneath no read roots, so the roots would bound nothing. Remove agentReadRoots from this connection.`;
+
+/**
+ * The read roots seed entries whose refusal keeps the base's paths in today's issues, each listed in today's order with
+ * its sentence: read roots on a PostgreSQL or a Kafka seed, refused by the grant's rule after every seed-only row's
+ * issue, an empty root list on an OPC UA seed, refused by core's form rule, and read roots in a file's defaults,
+ * refused in a sentence that names no engine.
+ */
+const READ_ROOTS_RESENTENCED_SEEDS: Readonly<
+  Record<string, (id: string) => readonly { readonly path: string; readonly message: string }[]>
+> = {
+  // An empty root list on OPC UA's seed is refused by core's form rule of read roots, in its sentence, where the base
+  // answered the legacy provider's own (the parity ledger's opcua/readRootLoadSentences row).
+  "plant-roots-empty": (id) => [
+    {
+      path: "connections.0.agentReadRoots",
+      message: `Seed connection "${id}": agentReadRoots is refused: read roots are a list of 1 to 64 texts, each of 1 to 1024 characters and not only white space, and it is an empty list.`,
+    },
+  ],
+  "pg-roots": (id) => [{ path: "connections.0.agentReadRoots", message: unreadRootsSentence(id, "postgres") }],
+  // The API key pair on PostgreSQL's seed is refused in the words of a field its provider package does not declare
+  // since #3177 (the parity ledger's postgres/seedForeignFieldWords answer change).
+  "pg-roots-and-api-key": (id) => [
+    packageFieldRefusal(id)({ path: "connections.0.apiKeyId", message: "" }),
+    { path: "connections.0.agentReadRoots", message: unreadRootsSentence(id, "postgres") },
+  ],
+  "kafka-roots": (id) => [{ path: "connections.0.agentReadRoots", message: unreadRootsSentence(id, "kafka") }],
+  "defaults-roots": () => [
+    {
+      path: "defaults.agentReadRoots",
+      message:
+        "agentReadRoots is set per connection and never in defaults: add the read roots to each seed connection whose agent and MCP reads they bound.",
+    },
+  ],
+};
+
+/** The read roots seed with MCP on and no read roots, which loads now where the base refused it. */
+const MCP_WITHOUT_ROOTS = "plant-mcp-no-roots";
+
+/** The corpus record `id`. */
+function corpusRecord(id: string): CorpusRecord {
+  const record = CORPUS.records.find((candidate) => candidate.stored.id === id);
+  if (record === undefined) throw new Error(`the corpus holds no record ${id}`);
+  return record;
+}
+
+describe("the stored-record corpus of the base", () => {
+  test.each([
+    [
+      "nothing installed",
+      () => undefined,
+      [
+        ...MECHANISM_RECORDS,
+        ...REGISTER_MAP_RECORDS,
+        ...AMQP_PORT_RECORDS,
+        ...HOST_KEY_PIN_RECORDS,
+        ...DATA_SERVERS_RECORDS,
+        ...OPCUA_RECORDS,
+      ].map((record) => record.stored.id),
+    ],
+    ["the bundled packages admitted", installBundledPackages, []],
+  ])(
+    "every stored record of the base keeps its envelope digest, its sealed values open and its readable values read as on the base, with %s",
+    (_state, install, unserved) => {
+      install();
+      const records = CORPUS.records.filter(
+        (record) =>
+          ![
+            STRAY_ID,
+            MECHANISM_ID,
+            AMQP_PORT_ID,
+            REGISTER_MAP_ID,
+            HOST_KEY_PIN_ID,
+            ...OPCUA_FIELD_RECORDS.map(([id]) => id),
+            ...OPCUA_OPERATOR_ONLY_RECORDS.map(([id]) => id),
+            DATA_SERVERS_ID,
+            ...unserved,
+          ].includes(record.stored.id as string),
+      );
+      expect(records.length).toBeGreaterThan(40);
+      for (const record of records) {
+        const answer = readBack(record);
+        const id = record.stored.id;
+        expect({ id, identity: answer.identity, digest: answer.digest }).toEqual({
+          id,
+          identity: record.identity,
+          digest: record.digest,
+        });
+        expect({ id, omitted: answer.omitted, opened: answer.openedSecrets }).toEqual({
+          id,
+          omitted: [],
+          opened: record.plaintextSha256,
+        });
+        const storedReadable = withoutSecretFields(record.stored as never, storedFieldClasses(record.stored.type));
+        expect({ id, readable: answer.readable }).toEqual({ id, readable: storedReadable });
+      }
+    },
+  );
+
+  test("a stray text field on a served engine's record is sealed and its unsealed value is omitted as mixed, the one answer the corpus expects to change", () => {
+    installBundledPackages();
+    const stray = CORPUS.records.find((record) => record.stored.id === STRAY_ID);
+    if (stray === undefined) throw new Error("the corpus holds no stray record");
+    expect(stray.keysOutsideTheRecordType).toEqual(["strayNote"]);
+    const answer = readBack(stray);
+
+    // Its digest is the base's: the stray key was never an identity field.
+    expect([answer.identity, answer.digest]).toEqual([stray.identity, stray.digest]);
+    // Its password opens; the stray value, unsealed beside it, was put there outside Studio and is omitted.
+    expect(answer.omitted).toEqual([{ id: STRAY_ID, path: "strayNote", reason: "mixed" }]);
+    expect(answer.openedSecrets).toEqual(stray.plaintextSha256);
+    expect(Object.hasOwn(answer.readable, "strayNote")).toBe(false);
+  });
+
+  test("a Kafka record that holds its mechanism is kept exactly as stored while Kafka's package is not served, and opens again once it is", () => {
+    expect(MECHANISM_RECORDS.map((record) => record.stored.id)).toEqual([
+      "corpus-kafka",
+      "kafka-PLAIN",
+      "kafka-SCRAM-SHA-256",
+      "kafka-SCRAM-SHA-512",
+      "seed:events",
+    ]);
+    for (const record of MECHANISM_RECORDS) {
+      const id = record.stored.id;
+      const read = decryptConnections(CORPUS.owner, [record.stored as never], "v1-retired", storedFieldClasses);
+      // Nothing opens: the record comes back byte for byte, the mechanism named as a field only its engine classifies.
+      expect({ id, connections: read.connections }).toEqual({ id, connections: [record.stored as never] });
+      expect({ id, omitted: read.omitted }).toEqual({
+        id,
+        omitted: [{ id, path: "saslMechanism", reason: "engine-unserved" }],
+      });
+    }
+    // Served again, each opens as on the base.
+    installBundledPackages();
+    for (const record of MECHANISM_RECORDS) {
+      const answer = readBack(record);
+      const id = record.stored.id;
+      expect({ id, digest: answer.digest, omitted: answer.omitted, opened: answer.openedSecrets }).toEqual({
+        id,
+        digest: record.digest,
+        omitted: [],
+        opened: record.plaintextSha256,
+      });
+    }
+  });
+
+  test("a Modbus record that holds its register map is kept exactly as stored while Modbus's package is not served, and opens again once it is", () => {
+    expect(REGISTER_MAP_RECORDS.map((record) => record.stored.id)).toEqual(["corpus-modbus", "modbus-map", "seed:plc"]);
+    for (const record of REGISTER_MAP_RECORDS) {
+      const id = record.stored.id;
+      const read = decryptConnections(CORPUS.owner, [record.stored as never], "v1-retired", storedFieldClasses);
+      // Nothing opens: the record comes back byte for byte, the map named as a field only its engine classifies.
+      expect({ id, connections: read.connections }).toEqual({ id, connections: [record.stored as never] });
+      expect({ id, omitted: read.omitted }).toEqual({
+        id,
+        omitted: [{ id, path: "registerMap", reason: "engine-unserved" }],
+      });
+    }
+    // Served again, each opens as on the base.
+    installBundledPackages();
+    for (const record of REGISTER_MAP_RECORDS) {
+      const answer = readBack(record);
+      const id = record.stored.id;
+      expect({ id, digest: answer.digest, omitted: answer.omitted, opened: answer.openedSecrets }).toEqual({
+        id,
+        digest: record.digest,
+        omitted: [],
+        opened: record.plaintextSha256,
+      });
+    }
+  });
+
+  test("a RabbitMQ record that holds its AMQP port is kept exactly as stored while RabbitMQ's package is not served, and opens again once it is", () => {
+    expect(AMQP_PORT_RECORDS.map((record) => record.stored.id)).toEqual([
+      "corpus-rabbitmq",
+      "rabbit-amqp",
+      "rabbit-role",
+      "seed:broker",
+    ]);
+    for (const record of AMQP_PORT_RECORDS) {
+      const id = record.stored.id;
+      const read = decryptConnections(CORPUS.owner, [record.stored as never], "v1-retired", storedFieldClasses);
+      // Nothing opens: the record comes back byte for byte, the AMQP port named as a field only its engine classifies.
+      expect({ id, connections: read.connections }).toEqual({ id, connections: [record.stored as never] });
+      expect({ id, omitted: read.omitted }).toEqual({
+        id,
+        omitted: [{ id, path: "amqpPort", reason: "engine-unserved" }],
+      });
+    }
+    // Served again, each opens as on the base.
+    installBundledPackages();
+    for (const record of AMQP_PORT_RECORDS) {
+      const answer = readBack(record);
+      const id = record.stored.id;
+      expect({ id, digest: answer.digest, omitted: answer.omitted, opened: answer.openedSecrets }).toEqual({
+        id,
+        digest: record.digest,
+        omitted: [],
+        opened: record.plaintextSha256,
+      });
+    }
+  });
+
+  test("an Oxia record that holds data servers is kept exactly as stored while Oxia's package is not served, and opens again once it is", () => {
+    expect(DATA_SERVERS_RECORDS.map((record) => record.stored.id)).toEqual([
+      "corpus-oxia",
+      "oxia-list",
+      "oxia-list-consent",
+      "oxia-empty",
+      "oxia-tls",
+      "seed:cluster",
+    ]);
+    for (const record of DATA_SERVERS_RECORDS) {
+      const id = record.stored.id;
+      const read = decryptConnections(CORPUS.owner, [record.stored as never], "v1-retired", storedFieldClasses);
+      // Nothing opens: the record comes back byte for byte, the list named as a field only its engine classifies.
+      expect({ id, connections: read.connections }).toEqual({ id, connections: [record.stored as never] });
+      expect({ id, omitted: read.omitted }).toEqual({
+        id,
+        omitted: [{ id, path: "dataServers", reason: "engine-unserved" }],
+      });
+    }
+    // Served again, each opens as on the base.
+    installBundledPackages();
+    for (const record of DATA_SERVERS_RECORDS) {
+      const answer = readBack(record);
+      const id = record.stored.id;
+      expect({ id, digest: answer.digest, omitted: answer.omitted, opened: answer.openedSecrets }).toEqual({
+        id,
+        digest: record.digest,
+        omitted: [],
+        opened: record.plaintextSha256,
+      });
+    }
+  });
+
+  test("a record of another engine that holds a mechanism no longer opens its sealed values, the second answer the corpus expects to change", () => {
+    const record = corpusRecord(MECHANISM_ID);
+    // On the base the mechanism was a member of every record; the capture lists none outside the record type.
+    expect(record.keysOutsideTheRecordType).toEqual([]);
+    installBundledPackages();
+    const answer = readBack(record);
+    // The mechanism is a stray text key of a postgres record now, read as secret: out of the identity projection, so
+    // the digest every sealed value was bound to moves and the password no longer opens.
+    expect(answer.digest).not.toBe(record.digest);
+    expect(JSON.parse(answer.identity)).toEqual(
+      Object.fromEntries(Object.entries(JSON.parse(record.identity)).filter(([key]) => key !== "saslMechanism")),
+    );
+    expect(answer.omitted).toEqual([
+      { id: MECHANISM_ID, path: "password", reason: "unopenable" },
+      // Unsealed where a sealed value belongs, in a store that reads version 1 and unsealed values as retired.
+      { id: MECHANISM_ID, path: "saslMechanism", reason: "retired" },
+    ]);
+    // Nothing sealed is sent in clear, and the unsealed mechanism is not read.
+    expect(answer.openedSecrets).toEqual({});
+    expect(Object.hasOwn(answer.readable, "password")).toBe(false);
+    expect(Object.hasOwn(answer.readable, "saslMechanism")).toBe(false);
+  });
+
+  test("a record of another engine that holds an AMQP port no longer opens its sealed values, the third answer the corpus expects to change", () => {
+    const record = corpusRecord(AMQP_PORT_ID);
+    expect(record.keysOutsideTheRecordType).toEqual([]);
+    installBundledPackages();
+    const answer = readBack(record);
+    // The port is a stray text key of a postgres record now, read as secret: out of the identity projection, so the
+    // digest every sealed value was bound to moves and the password no longer opens.
+    expect(answer.digest).not.toBe(record.digest);
+    expect(JSON.parse(answer.identity)).toEqual(
+      Object.fromEntries(Object.entries(JSON.parse(record.identity)).filter(([key]) => key !== "amqpPort")),
+    );
+    expect(answer.omitted).toEqual([
+      { id: AMQP_PORT_ID, path: "password", reason: "unopenable" },
+      { id: AMQP_PORT_ID, path: "amqpPort", reason: "retired" },
+    ]);
+    expect(answer.openedSecrets).toEqual({});
+    expect(Object.hasOwn(answer.readable, "password")).toBe(false);
+    expect(Object.hasOwn(answer.readable, "amqpPort")).toBe(false);
+  });
+
+  test("a record of another engine that holds a host key pin no longer opens its sealed values, the fifth answer the corpus expects to change", () => {
+    const record = corpusRecord(HOST_KEY_PIN_ID);
+    expect(record.keysOutsideTheRecordType).toEqual([]);
+    installBundledPackages();
+    const answer = readBack(record);
+    // The pin is a stray text key of a postgres record now, read as secret: out of the identity projection, so the
+    // digest every sealed value was bound to moves and the password no longer opens.
+    expect(answer.digest).not.toBe(record.digest);
+    expect(JSON.parse(answer.identity)).toEqual(
+      Object.fromEntries(Object.entries(JSON.parse(record.identity)).filter(([key]) => key !== "hostKeyFingerprint")),
+    );
+    expect(answer.omitted).toEqual([
+      { id: HOST_KEY_PIN_ID, path: "password", reason: "unopenable" },
+      { id: HOST_KEY_PIN_ID, path: "hostKeyFingerprint", reason: "retired" },
+    ]);
+    expect(answer.openedSecrets).toEqual({});
+    expect(Object.hasOwn(answer.readable, "password")).toBe(false);
+    expect(Object.hasOwn(answer.readable, "hostKeyFingerprint")).toBe(false);
+  });
+
+  test("a record of another engine that holds a security mode or a server certificate pin no longer opens its sealed values, the sixth and seventh answers the corpus expects to change", () => {
+    for (const [id, field] of OPCUA_FIELD_RECORDS) {
+      const record = corpusRecord(id);
+      expect({ id, outside: record.keysOutsideTheRecordType }).toEqual({ id, outside: [] });
+      installBundledPackages();
+      const answer = readBack(record);
+      // The field is a stray text key of a postgres record now, read as secret: out of the identity projection, so
+      // the digest every sealed value was bound to moves and the password no longer opens.
+      expect({ id, moved: answer.digest !== record.digest }).toEqual({ id, moved: true });
+      expect(JSON.parse(answer.identity)).toEqual(
+        Object.fromEntries(Object.entries(JSON.parse(record.identity)).filter(([key]) => key !== field)),
+      );
+      expect(answer.omitted).toEqual([
+        { id, path: "password", reason: "unopenable" },
+        { id, path: field, reason: "retired" },
+      ]);
+      expect(answer.openedSecrets).toEqual({});
+      expect(Object.hasOwn(answer.readable, "password")).toBe(false);
+      expect(Object.hasOwn(answer.readable, field)).toBe(false);
+      forgetServerCatalog();
+    }
+  });
+
+  test("a record of another engine that holds a policy URI or a client identity path no longer opens its sealed values, the eighth to tenth answers the corpus expects to change", () => {
+    for (const [id, field] of OPCUA_OPERATOR_ONLY_RECORDS) {
+      const record = corpusRecord(id);
+      expect({ id, outside: record.keysOutsideTheRecordType }).toEqual({ id, outside: [] });
+      installBundledPackages();
+      const answer = readBack(record);
+      // The field is a stray text key of a postgres record now, read as secret: out of the identity projection, so
+      // the digest every sealed value was bound to moves and the password no longer opens.
+      expect({ id, moved: answer.digest !== record.digest }).toEqual({ id, moved: true });
+      expect(JSON.parse(answer.identity)).toEqual(
+        Object.fromEntries(Object.entries(JSON.parse(record.identity)).filter(([key]) => key !== field)),
+      );
+      expect(answer.omitted).toEqual([
+        { id, path: "password", reason: "unopenable" },
+        { id, path: field, reason: "retired" },
+      ]);
+      expect(answer.openedSecrets).toEqual({});
+      expect(Object.hasOwn(answer.readable, "password")).toBe(false);
+      expect(Object.hasOwn(answer.readable, field)).toBe(false);
+      forgetServerCatalog();
+    }
+  });
+
+  test("a record of another engine that holds data servers no longer opens its sealed values, the eleventh answer the corpus expects to change", () => {
+    const record = corpusRecord(DATA_SERVERS_ID);
+    expect(record.keysOutsideTheRecordType).toEqual([]);
+    installBundledPackages();
+    const answer = readBack(record);
+    // The list is a stray text key of a postgres record now, read as secret: out of the identity projection, so the
+    // digest every sealed value was bound to moves and the password no longer opens.
+    expect(answer.digest).not.toBe(record.digest);
+    expect(JSON.parse(answer.identity)).toEqual(
+      Object.fromEntries(Object.entries(JSON.parse(record.identity)).filter(([key]) => key !== "dataServers")),
+    );
+    expect(answer.omitted).toEqual([
+      { id: DATA_SERVERS_ID, path: "password", reason: "unopenable" },
+      { id: DATA_SERVERS_ID, path: "dataServers", reason: "retired" },
+    ]);
+    expect(answer.openedSecrets).toEqual({});
+    expect(Object.hasOwn(answer.readable, "password")).toBe(false);
+    expect(Object.hasOwn(answer.readable, "dataServers")).toBe(false);
+  });
+
+  test("a record of another engine that holds a register map has it omitted, the fourth answer the corpus expects to change", () => {
+    const record = corpusRecord(REGISTER_MAP_ID);
+    expect(record.keysOutsideTheRecordType).toEqual([]);
+    installBundledPackages();
+    const answer = readBack(record);
+    // The map was readable and never an identity field: the digest is the base's and the password opens, and the map,
+    // a stray text key now, unsealed beside a sealed value, is omitted as mixed.
+    expect([answer.identity, answer.digest]).toEqual([record.identity, record.digest]);
+    expect(answer.omitted).toEqual([{ id: REGISTER_MAP_ID, path: "registerMap", reason: "mixed" }]);
+    expect(answer.openedSecrets).toEqual(record.plaintextSha256);
+    expect(Object.hasOwn(answer.readable, "registerMap")).toBe(false);
+  });
+
+  test("each Kafka record's fingerprint and agent identity are the base's, and its provider cache key keeps the base's partition", async () => {
+    installBundledPackages();
+    expect(KAFKA_RECORDS.map((record) => record.stored.id)).toEqual([
+      "corpus-kafka",
+      "kafka-PLAIN",
+      "kafka-SCRAM-SHA-256",
+      "kafka-SCRAM-SHA-512",
+      "kafka-none",
+      "seed:events",
+    ]);
+    for (const record of KAFKA_RECORDS) {
+      const { opened } = readBack(record);
+      const id = record.stored.id;
+      expect({ id, ...(await frameRolesOf(opened)) }).toEqual({
+        id,
+        ...framesOf(record, "fingerprint", "agentIdentity"),
+      });
+      // A record with no mechanism keeps the base's key byte for byte; one with a mechanism frames it by name now.
+      const key = await providerCacheKey(opened);
+      const base = framesOf(record, "providerKey");
+      if (MECHANISM_RECORDS.includes(record)) expect({ id, key }).not.toEqual({ id, key: base.providerKey });
+      else expect({ id, key }).toEqual({ id, key: base.providerKey });
+    }
+    // Under one id, each mechanism and none answer a key of their own: the partition the base's keys draw.
+    const none = KAFKA_RECORDS.find((record) => record.stored.id === "kafka-none");
+    if (none === undefined) throw new Error("the corpus holds no Kafka record without a mechanism");
+    const opened = readBack(none).opened;
+    const keys = await Promise.all(
+      [undefined, "PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"].map((mechanism) =>
+        providerCacheKey(mechanism === undefined ? opened : ({ ...opened, saslMechanism: mechanism } as never)),
+      ),
+    );
+    expect(new Set(keys).size).toBe(4);
+  });
+
+  test("each RabbitMQ and Modbus record's fingerprint, agent identity and provider cache key are the base's, byte for byte", async () => {
+    const records = CORPUS.records.filter((record) => ["rabbitmq", "modbus"].includes(record.stored.type as string));
+    expect(records.map((record) => record.stored.id)).toEqual([
+      "corpus-modbus",
+      "corpus-rabbitmq",
+      "rabbit-amqp",
+      "modbus-map",
+      "rabbit-none",
+      "rabbit-role",
+      "seed:broker",
+      "seed:plc",
+    ]);
+    // RabbitMQ and Modbus are served only by their packages, so their records frame with the bundled packages
+    // admitted.
+    installBundledPackages();
+    for (const record of records) {
+      const { opened } = readBack(record);
+      const id = record.stored.id;
+      expect({ id, ...(await frameRolesOf(opened)), providerKey: await providerCacheKey(opened) }).toEqual({
+        id,
+        ...framesOf(record, "fingerprint", "agentIdentity", "providerKey"),
+      });
+    }
+    forgetServerCatalog();
+  });
+
+  test("each NETCONF record's fingerprint and agent identity are the base's, and its provider cache key is the base's where it holds no pin and its own for each pin", async () => {
+    expect(NETCONF_RECORDS.map((record) => record.stored.id)).toEqual([
+      "corpus-netconf",
+      "netconf-pin",
+      "netconf-none",
+      "netconf-tunnel",
+      "seed:router",
+    ]);
+    // NETCONF is served only by its package, so its records frame with the bundled packages admitted.
+    installBundledPackages();
+    for (const record of NETCONF_RECORDS) {
+      const { opened } = readBack(record);
+      const id = record.stored.id;
+      expect({ id, ...(await frameRolesOf(opened)) }).toEqual({
+        id,
+        ...framesOf(record, "fingerprint", "agentIdentity"),
+      });
+      // NETCONF's declaration frames the pin in the key, so a record holding one answers a key of its own, a cached
+      // provider opened under an earlier pin is never handed to it; a record without a pin keeps the base's key.
+      const key = await providerCacheKey(opened);
+      const base = framesOf(record, "providerKey");
+      if (Object.hasOwn(record.stored, "hostKeyFingerprint"))
+        expect({ id, key }).not.toEqual({ id, key: base.providerKey });
+      else expect({ id, key }).toEqual({ id, key: base.providerKey });
+    }
+    forgetServerCatalog();
+  });
+
+  test("each OPC UA record's fingerprint and agent identity are the base's, and its provider cache key is the base's where it holds none of the fields OPC UA declares and its own for each", async () => {
+    expect(OPCUA_RECORDS.map((record) => record.stored.id)).toEqual([
+      "corpus-opcua",
+      "opcua-none",
+      "opcua-default-explicit",
+      "opcua-sign",
+      "opcua-unsecured",
+      "opcua-pin",
+      "opcua-empty",
+      "opcua-tunnel",
+      "seed:plant",
+      "opcua-policy",
+      "opcua-client-pair",
+      "opcua-secured",
+      "opcua-three-empty",
+      "opcua-certificate-alone",
+      "seed:plant-identity",
+      "opcua-roots",
+    ]);
+    // OPC UA is served by its package alone, so its records are read with the bundled packages admitted.
+    installBundledPackages();
+    for (const record of OPCUA_RECORDS) {
+      const { opened } = readBack(record);
+      const id = record.stored.id;
+      expect({ id, ...(await frameRolesOf(opened)) }).toEqual({
+        id,
+        ...framesOf(record, "fingerprint", "agentIdentity"),
+      });
+      // OPC UA's declaration frames each field it declares in the key wherever one is set, so a record holding one
+      // answers a key of its own and a cached provider opened under an earlier value is never handed to it; a record
+      // holding none, or each as the empty text, keeps the base's key.
+      const key = await providerCacheKey(opened);
+      const base = framesOf(record, "providerKey");
+      const holds = OPCUA_DECLARED_FIELDS.some(
+        (field) => typeof record.stored[field] === "string" && record.stored[field] !== "",
+      );
+      if (holds) expect({ id, key }).not.toEqual({ id, key: base.providerKey });
+      else expect({ id, key }).toEqual({ id, key: base.providerKey });
+    }
+  });
+
+  test("each Oxia record's fingerprint is the base's, and its agent identity and provider cache key are the base's where it lists no data server and its own for each list", async () => {
+    expect(OXIA_RECORDS.map((record) => record.stored.id)).toEqual([
+      "corpus-oxia",
+      "oxia-none",
+      "oxia-list",
+      "oxia-list-consent",
+      "oxia-empty",
+      "oxia-tls",
+      "seed:cluster",
+    ]);
+    // Oxia is served only by its package, so its records frame with the bundled packages admitted.
+    installBundledPackages();
+    for (const record of OXIA_RECORDS) {
+      const { opened } = readBack(record);
+      const id = record.stored.id;
+      const { fingerprint, agentIdentity } = await frameRolesOf(opened);
+      const base = framesOf(record, "fingerprint", "agentIdentity", "providerKey");
+      expect({ id, fingerprint }).toEqual({ id, fingerprint: base.fingerprint });
+      // Oxia's declaration frames the list at the declared place of the agent identity and the provider cache key,
+      // and the place core framed it at stays an empty part: a record listing data servers answers an identity and a
+      // key of its own, and a record with no list, or the empty text, keeps the base's, byte for byte.
+      const frames = { agentIdentity, providerKey: await providerCacheKey(opened) };
+      const lists = typeof record.stored.dataServers === "string" && record.stored.dataServers !== "";
+      if (lists) {
+        expect({ id, agentIdentity }).not.toEqual({ id, agentIdentity: base.agentIdentity });
+        expect({ id, providerKey: frames.providerKey }).not.toEqual({ id, providerKey: base.providerKey });
+      } else {
+        expect({ id, ...frames }).toEqual({ id, agentIdentity: base.agentIdentity, providerKey: base.providerKey });
+      }
+    }
+    // Two connections that differ only in the list answer an identity and a key of their own.
+    const { opened } = readBack(corpusRecord("oxia-list"));
+    const other = { ...opened, dataServers: "oxia-2.internal:6648" } as DatabaseConnection;
+    const fields = servedEngineRecord("oxia").connection.agentIdentityFields;
+    expect(connectionIdentity(other, fields)).not.toBe(connectionIdentity(opened, fields));
+    expect(await providerCacheKey(other)).not.toBe(await providerCacheKey(opened));
+  });
+
+  test("each seed copy of an Oxia seed is the base's, and each refusal keeps its path", () => {
+    // A seed file is read once boot admission has installed the catalog, so Oxia's package is served here.
+    installBundledPackages();
+    expectSeedCopiesOfTheBase(OXIA_SEED_IDS);
+  });
+
+  test("a PostgreSQL seed carrying data servers is refused at the field, as text or as a number, where the base copied or refused them", () => {
+    // A seed file is read once boot admission has installed the catalog, so PostgreSQL's package is served here (#3177).
+    installBundledPackages();
+    const copies = CORPUS.seedCopies.filter(({ entry }) =>
+      DATA_SERVERS_STRIPPED_SEED_IDS.includes(entry.id as (typeof DATA_SERVERS_STRIPPED_SEED_IDS)[number]),
+    );
+    expect(copies.map(({ entry }) => entry.id)).toEqual([...DATA_SERVERS_STRIPPED_SEED_IDS]);
+    // The base copied the text onto the listed connection, which no provider of the engine read, and refused the number
+    // at the field.
+    const [text, number] = copies;
+    expect(text?.listed?.dataServers).toBe(text?.entry.dataServers);
+    expect(number?.issues?.map(({ path }) => path)).toEqual(["connections.0.dataServers"]);
+    // Today both are refused at the field, in the words of a field PostgreSQL's provider package does not declare (the
+    // parity ledger's postgres/seedForeignFieldWords answer change): the text the base copied is refused too.
+    for (const { entry } of copies) {
+      const id = entry.id as string;
+      const parsed = SeedConfigSchema.safeParse({ version: "1", connections: [entry] });
+      expect({
+        id,
+        issues: parsed.error?.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
+      }).toEqual({ id, issues: [packageFieldRefusal(id)({ path: "connections.0.dataServers", message: "" })] });
+    }
+  });
+
+  test("an OPC UA record's provider cache key under each root list is the base's, and no two root lists share one", async () => {
+    const record = corpusRecord("opcua-roots");
+    const variants = record.frames?.byRoots ?? [];
+    const [a, b] = ["nsu=urn:corpus:plant;s=LineA", "nsu=urn:corpus:plant;s=LineB"];
+    expect(variants.map((variant) => variant.roots)).toEqual([undefined, [], [a], [b], [a, b], [b, a], [`${a},${b}`]]);
+    // OPC UA is served by its package alone, so its records are read with the bundled packages admitted.
+    installBundledPackages();
+    const { opened } = readBack(record);
+    const keys: string[] = [];
+    for (const { roots, ...base } of variants) {
+      const { agentReadRoots: _roots, ...without } = opened;
+      const variant: DatabaseConnection = roots === undefined ? without : { ...without, agentReadRoots: roots };
+      const [providerKey, roles] = await Promise.all([providerCacheKey(variant), frameRolesOf(variant)]);
+      keys.push(providerKey);
+      // The roots change neither the server nor the agent principal, and frame the provider's key in their own place.
+      expect({ roots, ...roles, providerKey }).toEqual({ roots, ...base });
+      expect({ roots, ...roles }).toEqual({ roots, ...framesOf(record, "fingerprint", "agentIdentity") });
+    }
+    expect(new Set(keys).size).toBe(variants.length);
+  });
+
+  test("a record of another engine that holds read roots opens its sealed values as on the base", () => {
+    const record = corpusRecord("postgres-roots");
+    expect(record.keysOutsideTheRecordType).toEqual([]);
+    installBundledPackages();
+    const answer = readBack(record);
+    // The roots are a public member of every record, out of the identity projection: the digest is the base's, the
+    // password opens, and the roots read as stored.
+    expect([answer.identity, answer.digest]).toEqual([record.identity, record.digest]);
+    expect(answer.omitted).toEqual([]);
+    expect(answer.openedSecrets).toEqual(record.plaintextSha256);
+    expect(answer.readable.agentReadRoots).toEqual(record.stored.agentReadRoots as string[]);
+  });
+
+  test("each seed copy of a seed that carries read roots is the base's, and each refusal keeps its path", () => {
+    // A seed file is read once boot admission has installed the catalog, so Kafka's package is served here, and
+    // Elasticsearch's package states the API key pair one of these seeds carries on another engine.
+    installBundledPackages();
+    expectSeedCopiesOfTheBase(
+      READ_ROOTS_SEED_IDS.filter((id) => !Object.hasOwn(READ_ROOTS_RESENTENCED_SEEDS, id) && id !== MCP_WITHOUT_ROOTS),
+    );
+    // OPC UA's seed with MCP on and no read roots, which the base refused at its mcp member, loads now: a package
+    // engine's MCP opt-in is kept as written and refused by MCP itself when it lists or opens the connection
+    // (`assertReadRootsWhereRequired` in src/lib/mcp/context.ts), the parity ledger's opcua/mcpRootsRefusal row.
+    const [rootless] = CORPUS.seedCopies.filter(({ entry }) => entry.id === MCP_WITHOUT_ROOTS);
+    expect(rootless?.issues?.map(({ path }) => path)).toEqual(["connections.0.mcp"]);
+    expect(SeedConfigSchema.safeParse({ version: "1", connections: [rootless?.entry] }).error?.issues).toBeUndefined();
+    const changed = CORPUS.seedCopies.filter(({ entry }) =>
+      Object.hasOwn(READ_ROOTS_RESENTENCED_SEEDS, entry.id as string),
+    );
+    expect(changed.map(({ entry }) => entry.id)).toEqual(Object.keys(READ_ROOTS_RESENTENCED_SEEDS));
+    for (const { entry, defaults, issues } of changed) {
+      const id = entry.id as string;
+      const parsed = SeedConfigSchema.safeParse({
+        version: "1",
+        ...(defaults === undefined ? {} : { defaults }),
+        connections: [entry],
+      });
+      const today = parsed.error?.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message }));
+      // The base refused each at the same paths, and today's load does, in the sentence of the rule that refuses it.
+      expect({ id, paths: today?.map(({ path }) => path).sort() }).toEqual({
+        id,
+        paths: issues?.map(({ path }) => path).sort(),
+      });
+      expect<unknown>({ id, issues: today }).toEqual({ id, issues: READ_ROOTS_RESENTENCED_SEEDS[id]?.(id) });
+    }
+  });
+
+  test("each seed copy of a RabbitMQ or Modbus seed is the base's", () => {
+    // A seed file is read once boot admission has installed the catalog, so Modbus's and RabbitMQ's packages are
+    // served here.
+    installBundledPackages();
+    expectSeedCopiesOfTheBase(["broker-literal", "broker-resolved", "plc-map", "pg-map", "pg-map-opcua"]);
+  });
+
+  test("each seed copy of a NETCONF seed is the base's", () => {
+    // A seed file is read once boot admission has installed the catalog, so NETCONF's package is served here, and
+    // OPC UA's and Elasticsearch's packages state the seed-only fields two of these seeds carry on another engine.
+    installBundledPackages();
+    expectSeedCopiesOfTheBase(["router-literal", "router-reference", "router-none", "pg-pin"]);
+  });
+
+  test("the MySQL seed carrying a pin, an OPC UA mode and an API key id is refused at the base's paths, in its provider package's words", () => {
+    // MySQL's package serves the seed now, and a package engine's seed refuses a field its manifest does not declare
+    // with the package's sentence, where the base's legacy engine refused it with each field's seed-only sentence.
+    installBundledPackages();
+    const id = "mysql-pin-mode-key";
+    const [copy] = CORPUS.seedCopies.filter(({ entry }) => entry.id === id);
+    if (copy === undefined) throw new Error(`the corpus holds no seed ${id}`);
+    const fields = ["hostKeyFingerprint", "securityMode", "apiKeyId"];
+    expect(copy.issues?.map(({ path }) => path)).toEqual(fields.map((field) => `connections.0.${field}`));
+    process.env[PIN_VARIABLE] = PIN_VALUE;
+    process.env[MODE_VARIABLE] = MODE_VALUE;
+    try {
+      const parsed = SeedConfigSchema.safeParse({ version: "1", connections: [copy.entry] });
+      expect(parsed.error?.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message }))).toEqual(
+        fields.map((field) => ({
+          path: `connections.0.${field}`,
+          message: `Seed connection "${id}": ${field} is refused: the mysql engine's provider package declares no such connection field, so its provider would never read it. Remove ${field} from this connection.`,
+        })),
+      );
+    } finally {
+      delete process.env[PIN_VARIABLE];
+      delete process.env[MODE_VARIABLE];
+    }
+  });
+
+  test("a RabbitMQ seed that names no user and no password loads beside a set agent credential pair, and is refused without one", () => {
+    // RabbitMQ's real manifest requires Username and Password and grants the agent credential pair, so its seed load
+    // meets each required field with the pair (the parity ledger's rabbitmq/requiredCredentialsDialog row).
+    installBundledPackages();
+    const broker = { name: "Broker", type: "rabbitmq", host: "mq.internal", port: 15672, roles: ["*"] };
+    const agentPair = { agentUser: "studio-reader", agentPassword: randomUUID() };
+    const ordinary = { ...broker, id: "broker-own", user: "studio-wide-read", password: randomUUID() };
+    const pathsOf = (connections: readonly unknown[]) =>
+      SeedConfigSchema.safeParse({ version: "1", connections }).error?.issues.map((issue) => issue.path.join("."));
+
+    // A blank owner pair beside a complete agent pair loads, and the ordinary entry beside it loads too.
+    const loaded = SeedConfigSchema.safeParse({
+      version: "1",
+      connections: [{ ...broker, id: "broker-agent", ...agentPair }, ordinary],
+    });
+    expect(loaded.error?.issues).toBeUndefined();
+    expect(loaded.data?.connections.map((connection) => connection.id)).toEqual(["broker-agent", "broker-own"]);
+    // Without the pair the blank owner pair is refused, at the first required field it leaves blank.
+    expect(pathsOf([{ ...broker, id: "broker-blank" }, ordinary])).toEqual(["connections.0.user"]);
+    // A set password and no user, with no agent pair, is refused at the user as before.
+    expect(pathsOf([ordinary, { ...broker, id: "broker-no-user", password: randomUUID() }])).toEqual([
+      "connections.1.user",
+    ]);
+  });
+
+  test("a provider package engine's seed that carries an OPC UA host path is refused as a member its engine does not declare", () => {
+    installBundledPackages();
+    const parsed = SeedConfigSchema.safeParse({
+      version: "1",
+      connections: [
+        {
+          id: "events-path",
+          name: "Events",
+          type: "kafka",
+          host: "broker.internal",
+          port: 9092,
+          clientCertificatePath: "/run/secrets/opcua/client.der",
+          roles: ["*"],
+        },
+      ],
+    });
+    expect(parsed.error?.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message }))).toEqual([
+      {
+        path: "connections.0.clientCertificatePath",
+        message:
+          'Seed connection "events-path": clientCertificatePath is refused: the kafka engine\'s provider package declares no such connection field, so its provider would never read it. Remove clientCertificatePath from this connection.',
+      },
+    ]);
+  });
+
+  test("each seed copy of an OPC UA seed is the base's, and each refusal keeps its path", () => {
+    // A seed file is read once boot admission has installed the catalog, so OPC UA's package is served here.
+    installBundledPackages();
+    expectSeedCopiesOfTheBase(OPCUA_SEED_IDS);
+    const changed = CORPUS.seedCopies.filter(({ entry }) => Object.hasOwn(OPCUA_RESENTENCED_SEEDS, entry.id as string));
+    expect(changed.map(({ entry }) => entry.id)).toEqual(Object.keys(OPCUA_RESENTENCED_SEEDS));
+    for (const { entry, issues } of changed) {
+      const id = entry.id as string;
+      const parsed = SeedConfigSchema.safeParse({ version: "1", connections: [entry] });
+      // The base refused each at the field, and so does today's load, in the sentence of the check that refuses it.
+      expect({ id, paths: issues?.map(({ path }) => path) }).toEqual({ id, paths: ["connections.0.securityMode"] });
+      expect<unknown>({
+        id,
+        issues: parsed.error?.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
+      }).toEqual({ id, issues: [{ path: "connections.0.securityMode", message: OPCUA_RESENTENCED_SEEDS[id]?.(id) }] });
+    }
+  });
+});

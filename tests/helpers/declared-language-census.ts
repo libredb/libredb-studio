@@ -12,8 +12,9 @@
  * uncensused. A language a provider package's manifest states is censused in that package, against the package's own
  * reader, since core imports no package code.
  */
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { entriesOf } from "./shipped-engines";
 import type { AgentRequestForm, StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { admitDeclaredRequest, type DeclaredRequestRefusal } from "@libredb/provider-sdk/manifest";
 import { providerPackageDirectories } from "../../scripts/workspace-packages.mjs";
@@ -75,7 +76,7 @@ type StatedEngine = { id: string; statementLanguageData?: StatementLanguageData 
  * `statementLanguageData` member, since an engine with no statement language states it as null.
  */
 export function shippedStatementLanguages(root: string = REPOSITORY_ROOT): ShippedStatementLanguage[] {
-  const declarations = readdirSync(path.join(root, DECLARATIONS))
+  const declarations = entriesOf(path.join(root, DECLARATIONS))
     .filter((file) => file.endsWith(".json"))
     .sort()
     .map((file) => ({

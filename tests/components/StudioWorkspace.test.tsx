@@ -1,10 +1,38 @@
 import "../setup-dom";
 
 import { mock } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { setupFramerMotionMock } from "../helpers/mock-monaco";
+import { plantedEditorEngine } from "../helpers/planted-editor-engine";
+import { publishedLibraryPackageEngines } from "../helpers/planted-client-catalog";
+import { plantedSqlEngine } from "../helpers/planted-sql-engine";
 
 // Setup heavy library mocks before the component is imported
 setupFramerMotionMock();
+
+// The published library's build carries one planted package engine whose editor facts are its own (a query dialect,
+// request templates and a tab editor's Monaco id generated at run time), as the library's stage step lists the package
+// engines a build carries, so the catalog the workspace renders in serves it beside the bundled engines and the engines
+// of the packages the distribution lists (PostgreSQL's among them, the type of this file's connections). The editor is
+// mocked below, so the generated Monaco id is read and never registered.
+const PLANTED = (() => {
+  const { engine, capabilities } = plantedEditorEngine();
+  const monacoId = `acme${randomUUID().replaceAll("-", "")}`;
+  const tabEditor = { ...engine.client.editor.tabEditor, monacoId };
+  const editor = { ...engine.client.editor, tabEditor };
+  return { engine: { ...engine, client: { ...engine.client, editor } } as typeof engine, capabilities };
+})();
+// A second planted package engine, an SQL one whose package writes its typed cells (its own `export.typedLiteral`), so
+// its SQL export is written by its host's server and never in the browser.
+const WRITING = plantedSqlEngine({
+  functions: { acmeTyped: () => null },
+  edit: (engine) => {
+    (engine.sqlWriting as Record<string, Record<string, unknown>>).export.typedLiteral = "acmeTyped";
+  },
+});
+mock.module("@/workspace/library-package-engines", () => ({
+  LIBRARY_PACKAGE_ENGINES: Object.freeze([...publishedLibraryPackageEngines(), PLANTED.engine, WRITING.engine]),
+}));
 
 // ---- Module-level prop capture for child components ----
 let capturedSidebarProps: Record<string, unknown> = {};
@@ -146,6 +174,8 @@ mock.module("@/workspace/hooks/use-query-adapter", () => ({
 // ---- Mock shared studio hooks ----
 
 mock.module("@/hooks/use-tab-manager", () => ({
+  // The shell draws this sentence for an engine whose requests its host cannot write; no case here reaches one.
+  SERVER_REQUEST_UNAVAILABLE_SENTENCE: "the tab manager's request unavailable sentence",
   // Named as a hook because it is one: it holds state for the tests that set `tabManagerHoldsState`.
   useTabManager: mock(function useTabManagerDouble(args: Record<string, unknown>) {
     capturedTabManagerArgs = args;
@@ -325,18 +355,32 @@ mock.module("@/components/ui/resizable", () => {
 // that no real heavy child module evaluates in this process.
 
 import { describe, test, expect, afterEach, beforeEach } from "bun:test";
-import { render, cleanup, act, fireEvent, screen, within } from "@testing-library/react";
+import { render, cleanup, act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import React from "react";
 import type { SavedQueryInput, StudioWorkspaceProps } from "@/workspace/types";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
-import type { DatabaseObject } from "@/lib/db/types";
+import type { DatabaseObject, SqlWritingInput } from "@/lib/db/types";
+import { SQL_WRITER_UNAVAILABLE_SENTENCE } from "@/lib/export/sql-export-chunks";
+import { writeEngineSql } from "@/lib/provider-host/server-sql-writing";
+import { servingCommittedPackagesWithFunctions } from "../helpers/committed-package-catalog";
 import type { QueryTab } from "@/lib/types";
 import type { TreeRowActionHandlers } from "@/components/object-tree";
 import { generateTableQuery } from "@/lib/query-generators";
+import { writtenRequest } from "@/lib/db/query-generators/request-template";
 import { DEFAULT_MASKING_CONFIG } from "@/lib/data-masking";
-import { generatorEngine } from "../helpers/generator-engine";
 
 const { StudioWorkspace, IMPORT_WITHOUT_CONNECTION_SENTENCE } = await import("@/workspace/StudioWorkspace");
+
+/**
+ * The host's SQL writer for PostgreSQL, whose package writes its typed cells (its own `export.typedLiteral`), so the
+ * workspace asks its host for the SQL export: the host answers as Studio's server writes it, over the package's served
+ * record with its function table.
+ */
+const POSTGRES = (await servingCommittedPackagesWithFunctions("provider-postgres")).engines.get("postgres");
+const postgresSqlWriter = async (_connection: unknown, input: SqlWritingInput) => {
+  if (POSTGRES === undefined) throw new Error("the provider-postgres catalog serves no postgres");
+  return writeEngineSql(POSTGRES, input);
+};
 
 // =============================================================================
 // Test data + helpers
@@ -648,6 +692,13 @@ describe("StudioWorkspace", () => {
     };
   }
 
+  /** The text of the one file the workspace exports as `format`, once it is written. */
+  async function exportedText(format: string): Promise<Blob> {
+    await act(async () => (capturedBottomPanelProps.onExportResults as (f: string) => void)(format));
+    await waitFor(() => expect(mockCreateObjectURL).toHaveBeenCalledTimes(1));
+    return mockCreateObjectURL.mock.calls[0][0] as Blob;
+  }
+
   test("exportResults csv creates a text/csv blob", async () => {
     withExportResult();
     renderWorkspace();
@@ -706,10 +757,10 @@ describe("StudioWorkspace", () => {
   });
 
   test("exportResults sql-insert escapes values and emits NULL", async () => {
+    connAdapterOverride = { sqlWriter: postgresSqlWriter };
     withExportResult();
     renderWorkspace();
-    act(() => (capturedBottomPanelProps.onExportResults as (f: string) => void)("sql-insert"));
-    const blob = mockCreateObjectURL.mock.calls[0][0] as Blob;
+    const blob = await exportedText("sql-insert");
     expect(blob.type).toBe("text/sql");
     const text = await blob.text();
     expect(text).toContain("INSERT INTO users");
@@ -719,11 +770,11 @@ describe("StudioWorkspace", () => {
   });
 
   // Same file, same hazard as the standalone export: the values are data the table
-  // held, and the file is run later, usually unattended. On a dialect that escapes
-  // with a backslash, a value ending in one would close its literal and have the
-  // rest of the file read as statements (#290).
+  // held, and the file is run later, usually unattended. A value carrying the
+  // literal's quote would close its literal and have the rest of the file read as
+  // statements (#290). Oracle reads a backslash as text, so only the quote is doubled.
   test("exportResults sql-insert quotes a value for the connected dialect", async () => {
-    connAdapterOverride = { activeConnection: { ...dbConn, type: "mysql" as const } };
+    connAdapterOverride = { activeConnection: { ...dbConn, type: "postgres" as const }, sqlWriter: postgresSqlWriter };
     tabMgrOverride = {
       currentTab: {
         ...baseTab,
@@ -737,21 +788,59 @@ describe("StudioWorkspace", () => {
       },
     };
     renderWorkspace();
-    act(() => (capturedBottomPanelProps.onExportResults as (f: string) => void)("sql-insert"));
-
-    const blob = mockCreateObjectURL.mock.calls[0][0] as Blob;
+    const blob = await exportedText("sql-insert");
     // The column names are quoted the way the connected dialect spells an
     // identifier, so an aliased column cannot end the list it sits in either.
     expect(await blob.text()).toBe(
-      "INSERT INTO users (`id`, `path`) VALUES (1, 'C:\\\\Users\\\\''); DROP TABLE users; --');",
+      `INSERT INTO users ("id", "path") VALUES (1, 'C:\\Users\\''); DROP TABLE users; --');`,
     );
   });
 
-  test("exportResults sql-ddl infers column types from the first row that carries a value", async () => {
+  test("a host that declares no SQL writer is refused the SQL export of an engine whose SQL its package writes", async () => {
+    connAdapterOverride = { activeConnection: { ...dbConn, type: WRITING.engine.id as QueryTab["type"] } };
     withExportResult();
     renderWorkspace();
-    act(() => (capturedBottomPanelProps.onExportResults as (f: string) => void)("sql-ddl"));
-    const blob = mockCreateObjectURL.mock.calls[0][0] as Blob;
+    for (const format of ["sql-insert", "sql-ddl"]) {
+      mockToast.mockClear();
+      await act(async () => (capturedBottomPanelProps.onExportResults as (f: string) => void)(format));
+      await waitFor(() => expect(mockToast).toHaveBeenCalledTimes(1));
+      expect(mockToast.mock.calls[0]?.[0]).toEqual({
+        title: "SQL export refused",
+        description: SQL_WRITER_UNAVAILABLE_SENTENCE,
+        variant: "destructive",
+      });
+    }
+    // Nothing was written: no file, and no SQL of a writer other than the package's.
+    expect(mockCreateObjectURL).not.toHaveBeenCalled();
+    // Every other format of that engine is written in the browser, as before.
+    act(() => (capturedBottomPanelProps.onExportResults as (f: string) => void)("csv"));
+    expect(mockCreateObjectURL).toHaveBeenCalledTimes(1);
+  });
+
+  test("a host's SQL writer writes the SQL export of an engine whose SQL its package writes, from the rows on screen", async () => {
+    const marker = randomUUID();
+    const inputs: SqlWritingInput[] = [];
+    connAdapterOverride = {
+      activeConnection: { ...dbConn, type: WRITING.engine.id as QueryTab["type"] },
+      sqlWriter: async (_connection: unknown, input: SqlWritingInput) => {
+        inputs.push(input);
+        return { text: `-- ${marker}` };
+      },
+    };
+    withExportResult();
+    renderWorkspace();
+    await act(async () => (capturedBottomPanelProps.onExportResults as (f: string) => void)("sql-insert"));
+    await waitFor(() => expect(mockCreateObjectURL).toHaveBeenCalledTimes(1));
+    expect(await (mockCreateObjectURL.mock.calls[0][0] as Blob).text()).toBe(`-- ${marker}`);
+    expect(inputs).toHaveLength(1);
+    expect(inputs[0]).toMatchObject({ form: "export", format: "sql-insert", firstRow: 0, tabName: "Query: users" });
+  });
+
+  test("exportResults sql-ddl infers column types from the first row that carries a value", async () => {
+    connAdapterOverride = { sqlWriter: postgresSqlWriter };
+    withExportResult();
+    renderWorkspace();
+    const blob = await exportedText("sql-ddl");
     expect(blob.type).toBe("text/sql");
     const text = await blob.text();
     expect(text).toContain("CREATE TABLE users");
@@ -1214,10 +1303,10 @@ describe("StudioWorkspace", () => {
   });
 
   test("hands the active connection's type to the import dialog", () => {
-    connAdapterOverride = { activeConnection: { ...dbConn, type: "mysql" as const } };
+    connAdapterOverride = { activeConnection: { ...dbConn, type: "libredb" as const } };
     renderWorkspace();
     act(() => (capturedQueryToolbarProps.onImport as () => void)());
-    expect(capturedDataImportModalProps.databaseType).toBe("mysql");
+    expect(capturedDataImportModalProps.databaseType).toBe("libredb");
   });
 
   test("toolbar onImport opens the import modal which delegates and closes", async () => {
@@ -1274,28 +1363,12 @@ describe("StudioWorkspace", () => {
     expect(capturedQueryEditorProps.language).toBe("sql");
   });
 
-  test("editor language is libredb for libredb tabs", () => {
-    tabMgrOverride = { currentTab: { ...baseTab, type: "libredb" } };
-    renderWorkspace();
-    expect(capturedQueryEditorProps.language).toBe("libredb");
-  });
+  // A bundled engine's own tab type had LibreDB's as its last subject (#3182): a package engine's is the planted one's.
 
-  test("editor language is json for mongodb tabs", () => {
-    tabMgrOverride = { currentTab: { ...baseTab, type: "mongodb" } };
+  test("editor language is the planted engine's for its tabs (#427)", () => {
+    tabMgrOverride = { currentTab: { ...baseTab, type: PLANTED.engine.client.editor.tabType as QueryTab["type"] } };
     renderWorkspace();
-    expect(capturedQueryEditorProps.language).toBe("json");
-  });
-
-  test("editor language is redis for redis tabs (#427)", () => {
-    tabMgrOverride = { currentTab: { ...baseTab, type: "redis" } };
-    renderWorkspace();
-    expect(capturedQueryEditorProps.language).toBe("redis");
-  });
-
-  test("editor language is etcd for etcd tabs (#1089)", () => {
-    tabMgrOverride = { currentTab: { ...baseTab, type: "etcd" } };
-    renderWorkspace();
-    expect(capturedQueryEditorProps.language).toBe("etcd");
+    expect(capturedQueryEditorProps.language).toBe(PLANTED.engine.client.editor.tabEditor.monacoId);
   });
 
   // =========================================================================
@@ -1303,41 +1376,40 @@ describe("StudioWorkspace", () => {
   // =========================================================================
   //
   // This shell hardcoded `metadata: null` into the tab manager and `metadata={null}`
-  // into every child that reads it, so a Redis connection here still generated
+  // into every child that reads it, so a connection with a dialect of its own here still generated
   // `SELECT * FROM user:* LIMIT 50;` and still offered per-row actions the provider
   // answers 400 to — the whole of #427 was inert in the published surface.
   describe("provider metadata wiring (#427)", () => {
-    const redisMetadata = {
-      capabilities: {
-        queryLanguage: "json",
-        queryDialect: "redis",
-        tablesAreDerivedGroupings: true,
-        supportsMaintenance: true,
-        maintenanceOperations: ["analyze"],
-      },
+    // The planted engine's composed capabilities, as provider-meta answers them.
+    const plantedMetadata = {
+      capabilities: PLANTED.capabilities,
       labels: { selectAction: "Scan Keys" },
     } as unknown as ProviderMetadata;
+    const plantedConnection = { ...dbConn, type: PLANTED.engine.id as QueryTab["type"] };
 
     test("hands the connection adapter's metadata to the tab manager and every child that reads it", () => {
-      connAdapterOverride = { activeConnection: { ...dbConn, type: "redis" as const }, metadata: redisMetadata };
+      connAdapterOverride = { activeConnection: plantedConnection, metadata: plantedMetadata };
       renderWorkspace();
 
-      expect(capturedTabManagerArgs.metadata).toBe(redisMetadata);
-      expect(capturedSidebarProps.metadata).toBe(redisMetadata);
-      expect(capturedQueryToolbarProps.metadata).toBe(redisMetadata);
-      expect(capturedBottomPanelProps.metadata).toBe(redisMetadata);
-      expect(capturedQueryEditorProps.capabilities).toBe(redisMetadata.capabilities);
+      expect(capturedTabManagerArgs.metadata).toBe(plantedMetadata);
+      expect(capturedSidebarProps.metadata).toBe(plantedMetadata);
+      expect(capturedQueryToolbarProps.metadata).toBe(plantedMetadata);
+      expect(capturedBottomPanelProps.metadata).toBe(plantedMetadata);
+      expect(capturedQueryEditorProps.capabilities).toBe(plantedMetadata.capabilities);
     });
 
-    test("a redis connection here generates a redis command, not SQL", () => {
-      connAdapterOverride = { activeConnection: { ...dbConn, type: "redis" as const }, metadata: redisMetadata };
+    test("a planted engine's connection here generates its own request, not SQL", () => {
+      connAdapterOverride = { activeConnection: plantedConnection, metadata: plantedMetadata };
       renderWorkspace();
 
       // The generator the tab manager runs, fed the metadata this shell actually
       // passed it: with `null` it fell through to `SELECT * FROM user:* LIMIT 50;`.
+      const row = PLANTED.engine.client.editor.dialect;
+      if (row === null || row.generators === null) throw new Error("the planted engine states no request templates");
       const capabilities = (capturedTabManagerArgs.metadata as ProviderMetadata).capabilities;
-      const query = generateTableQuery(["user:*"], generatorEngine("redis"), capabilities, []);
-      expect(query.startsWith("SCAN ")).toBe(true);
+      const query = generateTableQuery(["user:*"], PLANTED.engine, capabilities, []);
+      expect(query).toBe(writtenRequest(row.generators.table, ["user:*"]));
+      expect(JSON.parse(query)[row.generators.table.objectMember as string]).toBe("user:*");
       expect(query).not.toContain("SELECT");
     });
 
@@ -1381,13 +1453,16 @@ describe("StudioWorkspace", () => {
   // =========================================================================
   //
   // The tab manager starts from one SQL tab and types only the tabs it creates afterwards, so a
-  // host connection declaring `queryLanguage: "promql"` opened Query 1 as an SQL tab: SQL
-  // highlighting and completions, and a Format button whose SQL formatter rewrote `up == 0` as
-  // `up = = 0`. The standalone shell retypes the open tabs when the connection changes, to the tab type its
-  // engine's catalog entry states, and this shell does the same.
+  // host connection whose engine states a tab type other than sql opened Query 1 as an SQL tab: SQL
+  // highlighting and completions, and a Format button whose SQL formatter rewrote a text of another
+  // language. The standalone shell retypes the open tabs when the connection changes, to the tab type its
+  // engine's catalog entry states, and this shell does the same. The engine is the planted one, whose tab type is
+  // generated at run time.
   describe("tab type from the declared language (#1085)", () => {
-    const promqlConnection = { ...dbConn, type: "prometheus" as const };
-    const promqlMetadata = { capabilities: { queryLanguage: "promql" } } as unknown as ProviderMetadata;
+    const ownTab = PLANTED.engine.client.editor.tabType as QueryTab["type"];
+    if (ownTab === "sql") throw new Error("the planted engine states sql tabs, so it holds no rule of this section");
+    const ownTabConnection = { ...dbConn, type: PLANTED.engine.id as QueryTab["type"] };
+    const ownTabMetadata = { capabilities: PLANTED.capabilities } as unknown as ProviderMetadata;
 
     /** The updater of every `setTabs` call this shell made, in order. */
     function tabWrites(): Array<(previous: QueryTab[]) => QueryTab[]> {
@@ -1407,36 +1482,24 @@ describe("StudioWorkspace", () => {
       );
     }
 
-    test("Query 1 of a host declaring PromQL reaches the editor as a PromQL tab", () => {
+    test("Query 1 of a host whose engine states a tab type of its own reaches the editor in that tab's language", () => {
       tabManagerHoldsState = true;
-      connAdapterOverride = { activeConnection: promqlConnection, metadata: promqlMetadata };
+      connAdapterOverride = { activeConnection: ownTabConnection, metadata: ownTabMetadata };
       renderWorkspace();
-      expect(capturedQueryEditorProps.language).toBe("promql");
-    });
-
-    test("Query 1 of a host declaring InfluxQL reaches the editor as an InfluxQL tab (InfluxDB spec 6.7)", () => {
-      // The embedded-surface rule: the standalone shell and this one retype Query 1 through the same
-      // `tabTypeOf` over the engine's catalog entry, and only this test sees the embedded shell do it.
-      tabManagerHoldsState = true;
-      connAdapterOverride = {
-        activeConnection: { ...dbConn, type: "influxdb" as const },
-        metadata: { capabilities: { queryLanguage: "influxql" } } as unknown as ProviderMetadata,
-      };
-      renderWorkspace();
-      expect(capturedQueryEditorProps.language).toBe("influxql");
+      expect(capturedQueryEditorProps.language).toBe(PLANTED.engine.client.editor.tabEditor.monacoId);
     });
 
     test("every open tab takes the type, and a list that already carries it is handed back as it is", () => {
-      connAdapterOverride = { activeConnection: promqlConnection, metadata: promqlMetadata };
+      connAdapterOverride = { activeConnection: ownTabConnection, metadata: ownTabMetadata };
       renderWorkspace();
       expect(tabWrites()).toHaveLength(1);
       const [retype] = tabWrites();
 
-      const redisTab = { ...baseTab, id: "tab-2", name: "Query 2", type: "redis" as const };
-      const typedTab = { ...baseTab, id: "tab-3", name: "Query 3", type: "promql" as const };
+      const otherTab = { ...baseTab, id: "tab-2", name: "Query 2", type: "libredb" as const };
+      const typedTab = { ...baseTab, id: "tab-3", name: "Query 3", type: ownTab };
       const sourceTab = { ...baseTab, id: "tab-4", name: "Source: up", source: { path: ["up"], kind: "metric" } };
-      const written = retype([baseTab, redisTab, typedTab, sourceTab]);
-      expect(written.map((tab) => tab.type)).toEqual(["promql", "promql", "promql", "promql"]);
+      const written = retype([baseTab, otherTab, typedTab, sourceTab]);
+      expect(written.map((tab) => tab.type)).toEqual([ownTab, ownTab, ownTab, ownTab]);
       expect(written[0].query).toBe(baseTab.query);
       expect(written[2]).toBe(typedTab);
       expect(written[3].source).toBe(sourceTab.source);
@@ -1448,46 +1511,46 @@ describe("StudioWorkspace", () => {
     });
 
     test("fresh host objects of the same engine write no tab again, and another engine does", () => {
-      connAdapterOverride = { activeConnection: promqlConnection, metadata: promqlMetadata };
+      connAdapterOverride = { activeConnection: ownTabConnection, metadata: ownTabMetadata };
       const { rerender } = renderWorkspace();
       expect(tabWrites()).toHaveLength(1);
 
       // The adapter rebuilds both objects from the host's list, so their identity says nothing; and the tab type is
       // its engine's entry's, so a host declaring another language for the same engine writes no tab either.
       connAdapterOverride = {
-        activeConnection: { ...promqlConnection },
+        activeConnection: { ...ownTabConnection },
         metadata: { capabilities: { queryLanguage: "sql" } } as unknown as ProviderMetadata,
       };
       rerenderWorkspace(rerender);
       expect(tabWrites()).toHaveLength(1);
 
       // The control: the same connection id under an engine whose entry states SQL tabs is written.
-      connAdapterOverride = { activeConnection: { ...promqlConnection, type: "postgres" as const }, metadata: null };
+      connAdapterOverride = { activeConnection: { ...ownTabConnection, type: "postgres" as const }, metadata: null };
       rerenderWorkspace(rerender);
       expect(tabWrites()).toHaveLength(2);
-      expect(tabWrites()[1]([{ ...baseTab, type: "promql" }]).map((tab) => tab.type)).toEqual(["sql"]);
+      expect(tabWrites()[1]([{ ...baseTab, type: ownTab }]).map((tab) => tab.type)).toEqual(["sql"]);
     });
 
     test("the host's connection types its tabs by its engine's entry", () => {
       // The tab type is the engine's catalog entry's, read before any capabilities and whatever the host declares:
-      // a Prometheus connection with no capabilities, and one declaring SQL, both open PromQL tabs.
+      // the planted engine's connection with no capabilities, and one declaring SQL, both open its entry's tabs.
       for (const metadata of [null, { capabilities: { queryLanguage: "sql" } } as unknown as ProviderMetadata]) {
         mockSetTabs.mockClear();
-        connAdapterOverride = { activeConnection: promqlConnection, metadata };
+        connAdapterOverride = { activeConnection: ownTabConnection, metadata };
         const { unmount } = renderWorkspace();
         expect(tabWrites()).toHaveLength(1);
-        expect(tabWrites()[0]([baseTab]).map((tab) => tab.type)).toEqual(["promql"]);
+        expect(tabWrites()[0]([baseTab]).map((tab) => tab.type)).toEqual([ownTab]);
         unmount();
       }
     });
 
     test("switching to another connection of the same language types the tabs it opens with", () => {
       // The tab manager restores each connection's own tabs, so the switch is what they are typed on.
-      connAdapterOverride = { activeConnection: promqlConnection, metadata: promqlMetadata };
+      connAdapterOverride = { activeConnection: ownTabConnection, metadata: ownTabMetadata };
       const { rerender } = renderWorkspace();
       expect(tabWrites()).toHaveLength(1);
 
-      connAdapterOverride = { activeConnection: { ...promqlConnection, id: "c2" }, metadata: promqlMetadata };
+      connAdapterOverride = { activeConnection: { ...ownTabConnection, id: "c2" }, metadata: ownTabMetadata };
       rerenderWorkspace(rerender);
       expect(tabWrites()).toHaveLength(2);
     });

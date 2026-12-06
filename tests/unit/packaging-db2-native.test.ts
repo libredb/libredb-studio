@@ -1,40 +1,23 @@
 /**
  * Unit tests for the Db2 native-driver packaging wiring (issue #786).
  *
- * `db2-node` is the third native module in the payload, and it is shaped like
- * neither of the first two. It is ONE package with no per-platform optional
- * packages: eight prebuilt N-API addons sit at its root
- * (`db2-node.<platform>-<arch>[-gnu|-musl|-msvc].node`), and its generated
- * index.js reaches each one through a static `require('./db2-node.<triple>.node')`
- * literal. Next's file tracing therefore delivers all eight into the standalone
- * output with no explicit COPY (unlike `oracledb` and the `@duckdb` scope), and
- * every channel's job is the opposite one: prune to the one or two addons it
- * can load, then prove that the survivor loads. A pruned-away file fails at
- * require time, because index.js falls back to `db2-node-<triple>` packages
- * that do not exist.
+ * `db2-node` is the Db2 provider package's driver (packages/provider-db2), and its eight prebuilt N-API addons are files
+ * of that package: its build copies them beside its bundle, its manifest declares each under `runtime.native`, and
+ * admission admits them in Studio's bundled providers directory alone. So Studio's own install, both builds and file
+ * tracing no longer see the driver, and every channel's job is to state the targets its bundled step keeps
+ * (`--native-target`, or `--no-native-files` for the VSIX) and to prove the kept addon is there, and loads where the
+ * channel's runtime can say so.
  *
- * The addons statically link Rust crates whose notices the npm tarball does
- * not carry, so THIRD_PARTY_NOTICES.txt travels with every artifact instead.
+ * The addons statically link Rust crates whose notices the npm tarball does not carry, so THIRD_PARTY_NOTICES.txt
+ * still travels with every artifact.
  *
- * Asserted as text where a real image, payload, AppImage or Windows build is
- * out of reach in a unit test; the prune script itself runs against a fixture.
- * The runtime proofs are the image build asserts, the payload `--smoke` probe,
- * the Windows zip probe and the engine-smoke Db2 connection.
+ * Asserted as text where a real image, payload, AppImage or Windows build is out of reach in a unit test. The
+ * runtime proofs are the image build asserts and load probes, the payload `--smoke` probe, the Windows zip probe and
+ * the engine-smoke Db2 connection.
  */
-import { afterEach, describe, expect, test } from "bun:test";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { describe, expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describeIfPosixShell, posixShell } from "../helpers/posix-tools";
 
 const ROOT = join(import.meta.dir, "..", "..");
 
@@ -42,52 +25,57 @@ function readRepoFile(relativePath: string): string {
   return readFileSync(join(ROOT, relativePath), "utf8");
 }
 
-const ADDONS = [
-  "db2-node.linux-x64-gnu.node",
-  "db2-node.linux-x64-musl.node",
-  "db2-node.linux-arm64-gnu.node",
-  "db2-node.linux-arm64-musl.node",
-  "db2-node.darwin-x64.node",
-  "db2-node.darwin-arm64.node",
-  "db2-node.win32-x64-msvc.node",
-  "db2-node.win32-arm64-msvc.node",
-];
+/** Where a bundled providers directory holds the Db2 driver's copy. */
+const DRIVER_DIR = "@libredb/provider-db2/0.1.0/dist/db2-node";
 
 describe("db2-node dependency", () => {
-  const pkg = JSON.parse(readRepoFile("package.json")) as {
-    dependencies: Record<string, string>;
-    trustedDependencies: string[];
-    "//dependencies": string;
-  };
+  test("is the Db2 provider package's, pinned exactly, and Studio's own install names it nowhere", () => {
+    const pkg = JSON.parse(readRepoFile("package.json")) as {
+      dependencies: Record<string, string>;
+      trustedDependencies: string[];
+    };
+    const owner = JSON.parse(readRepoFile("packages/provider-db2/package.json")) as {
+      dependencies: Record<string, string>;
+    };
 
-  test("is pinned exactly, because the provider was measured against one version", () => {
-    expect(pkg.dependencies["db2-node"]).toBe("1.0.25");
-    expect(pkg["//dependencies"]).toContain("db2-node is pinned exactly");
+    expect(owner.dependencies["db2-node"]).toBe("1.0.25");
+    expect(pkg.dependencies).not.toHaveProperty("db2-node");
+    // Measured on 1.0.25: the scripts block holds only build, build:debug, prepublishOnly and test, and the package
+    // ships no binding.gyp, so bun runs nothing on install.
+    expect(pkg.trustedDependencies).not.toContain("db2-node");
   });
 
-  test("needs no install-time script allowance", () => {
-    // Measured on 1.0.25: the scripts block holds only build, build:debug, prepublishOnly and test,
-    // and the package ships no binding.gyp, so bun runs nothing on install.
-    expect(pkg.trustedDependencies).not.toContain("db2-node");
+  test("neither build names the driver as an external: nothing of Studio imports it", () => {
+    expect(/serverExternalPackages:\s*\[([^\]]*)\]/.exec(readRepoFile("next.config.ts"))?.[1]).not.toContain(
+      '"db2-node"',
+    );
+    expect(/external:\s*\[([\s\S]*?)\n {2}\]/.exec(readRepoFile("tsup.config.ts"))?.[1]).not.toContain('"db2-node"');
   });
 });
 
-describe("db2-node bundling", () => {
-  test("Next.js externalizes the driver", () => {
-    const nextConfig = readRepoFile("next.config.ts");
-    const externals = /serverExternalPackages:\s*\[([^\]]*)\]/.exec(nextConfig)?.[1];
-
-    expect(externals).toContain('"db2-node"');
-    // The trace reaches all eight addons on its own; an include rule would mean
-    // it stopped doing so and someone patched round it.
-    expect(nextConfig).not.toContain("outputFileTracingIncludes");
-  });
-
-  test("tsup leaves the driver out of the published bundles", () => {
-    const external = /external:\s*\[([\s\S]*?)\n {2}\]/.exec(readRepoFile("tsup.config.ts"))?.[1];
-
-    expect(external).toContain('"db2-node"');
-  });
+describe("the images", () => {
+  test.each([
+    // The addon count holds DuckDB's too, and on glibc Oracle's Thick mode addon: the slim image keeps none of DuckDB's
+    // native files, and no musl image holds an Oracle addon, since the package declares glibc alone on Linux.
+    ["Dockerfile", "glibc", "gnu", 3],
+    ["Dockerfile.alpine", "musl", "musl", 2],
+    ["Dockerfile.alpine-slim", "musl", "musl", 1],
+  ])(
+    "%s keeps the build arch's %s addon in the bundled providers directory and load-probes it in the runner",
+    (file, libc, triple, addons) => {
+      const dockerfile = readRepoFile(file);
+      expect(dockerfile).toContain(
+        `bun scripts/bundled-providers.ts --out /usr/src/bundled-providers --native-target "linux-\${ARCH}-${libc}"`,
+      );
+      expect(dockerfile).toContain(
+        `test -f "/usr/src/bundled-providers/${DRIVER_DIR}/db2-node.linux-\${ARCH}-${triple}.node"`,
+      );
+      expect(dockerfile).toContain(`test "$(find /usr/src/bundled-providers -name '*.node' | wc -l)" -eq ${addons}`);
+      const runner = dockerfile.slice(dockerfile.lastIndexOf("AS runner"));
+      expect(runner).toContain(`RUN node -e "require('/app/providers/${DRIVER_DIR}/index.cjs')"`);
+      expect(dockerfile).not.toContain("node_modules/db2-node");
+    },
+  );
 });
 
 describe("the standalone payload", () => {
@@ -95,28 +83,23 @@ describe("the standalone payload", () => {
   const smoke = script.slice(script.indexOf('if [ "$RUN_SMOKE" = "true" ]'));
   const build = script.slice(0, script.indexOf('if [ "$RUN_SMOKE" = "true" ]'));
 
-  test("prunes db2-node to the target through the shared script", () => {
-    expect(build).toContain('"$ROOT_DIR/scripts/lib/prune-db2-node.sh" "$PAYLOAD_DIR" "$OS" "$ARCH"');
-    // The prune has to see the payload after the traced copy landed in it.
-    expect(build.indexOf("prune-db2-node.sh")).toBeGreaterThan(build.indexOf("cp -R .next/standalone/."));
-    // The header manifest claims to mirror what the payload ships.
-    expect(script).toContain("node_modules/db2-node");
+  test("keeps the target's addons in the bundled providers directory, both libcs on Linux, and fails on any other set", () => {
+    expect(build).toContain(
+      'linux) NATIVE_TARGETS=(--native-target "linux-${ARCH}-glibc" --native-target "linux-${ARCH}-musl") ;;',
+    );
+    expect(build).toContain('*) NATIVE_TARGETS=(--native-target "${OS}-${ARCH}") ;;');
+    expect(build).toContain(
+      'bun scripts/bundled-providers.ts --out "$BUN_BUNDLED_PROVIDERS_DIR" "${NATIVE_TARGETS[@]}"',
+    );
+    expect(build).toContain(`DB2_DRIVER_DIR="$BUNDLED_PROVIDERS_DIR/${DRIVER_DIR}"`);
+    expect(build).toContain('if [ ! -f "$DB2_DRIVER_DIR/$addon" ]; then');
+    expect(script).not.toContain("node_modules/db2-node");
+    expect(existsSync(join(ROOT, "scripts/lib/prune-db2-node.sh"))).toBe(false);
   });
 
-  test("ships the traced copy and never a second, explicit one", () => {
-    // The Dockerfile runners have no COPY for it either; an explicit copy here
-    // would ship all eight addons again over the pruned tree.
-    expect(script).not.toMatch(/cp -R[^\n]*node_modules\/db2-node/);
-  });
-
-  test("load-probes the pruned driver on the build host", () => {
-    expect(build).toContain(`(cd "$PAYLOAD_DIR" && node -e "require('db2-node')")`);
-  });
-
-  test("smoke-tests the extracted archive's driver", () => {
-    expect(smoke).toContain('cd "$SMOKE_DIR"');
+  test("smoke-tests the extracted archive's driver inside its provider package", () => {
     expect(smoke).toContain(
-      `node -e "const m = require('db2-node'); if (typeof m.Client !== 'function') { throw new Error('db2-node loaded without Client'); }"`,
+      `(cd "$SMOKE_DIR/providers/${DRIVER_DIR}" && node -e "const m = require('./index.cjs'); if (typeof m.Client !== 'function') { throw new Error('db2-node loaded without Client'); }")`,
     );
   });
 
@@ -128,30 +111,41 @@ describe("the standalone payload", () => {
 });
 
 describe("the desktop AppImage", () => {
-  const script = readRepoFile("scripts/build-desktop-appimage.sh");
-  const PRUNE = `! -name "db2-node.linux-\${ARCH}-gnu.node" -delete`;
-
-  test("keeps only the glibc addon for the build arch, and fails without it", () => {
-    expect(script).toContain(PRUNE);
-    expect(script).toContain('[ ! -f "$DB2_NODE_DIR/db2-node.linux-${ARCH}-gnu.node" ]');
+  test("replaces the payload's providers directory with one of the glibc addons alone, and fails without the glibc one", () => {
+    const script = readRepoFile("scripts/build-desktop-appimage.sh");
+    // The payload keeps both Linux libcs, and linuxdeploy fails on the musl addon's libc.musl dependency, so the
+    // bundle writes its own directory with the bundled step, which locks what it keeps.
+    expect(script).toContain(
+      'bun scripts/bundled-providers.ts --out "$GLIBC_PROVIDERS_DIR" --native-target "linux-${ARCH}-glibc"',
+    );
+    expect(script).toContain('rm -rf "$STAGE_PAYLOAD/providers"');
+    expect(script).toContain('mv "$GLIBC_PROVIDERS_DIR" "$STAGE_PAYLOAD/providers"');
+    expect(script).toContain(`DB2_DRIVER_DIR="$STAGE_PAYLOAD/providers/${DRIVER_DIR}"`);
+    expect(script).toContain('[ ! -f "$DB2_DRIVER_DIR/db2-node.linux-${ARCH}-gnu.node" ]');
+    expect(script.indexOf('mv "$GLIBC_PROVIDERS_DIR"')).toBeLessThan(script.indexOf("DB2_DRIVER_DIR="));
+    // Removing an addon from a locked directory would make boot refuse it whole.
+    expect(script).not.toMatch(/db2-node[^\n]*-delete/);
   });
 
-  test("prunes while the payload is staged, before the bundler drives linuxdeploy", () => {
-    // linuxdeploy treats the musl addons' unresolvable libc as fatal.
-    const pruneIndex = script.indexOf(PRUNE);
-    expect(pruneIndex).toBeGreaterThan(script.indexOf('STAGE_PAYLOAD="$TAURI_DIR/payload"'));
-    expect(pruneIndex).toBeLessThan(script.indexOf('bunx "@tauri-apps/cli'));
+  test("the release job installs the dependencies the bundled step needs before it builds the AppImage", () => {
+    const workflow = readRepoFile(".github/workflows/release-artifacts.yml");
+    const job = workflow.slice(
+      workflow.indexOf("\n  desktop-appimage:\n"),
+      workflow.indexOf("bash scripts/build-desktop-appimage.sh dist-desktop"),
+    );
+
+    expect(job).toContain("\n  desktop-appimage:\n");
+    expect(job).toContain("uses: ./.github/actions/bun-install");
   });
 });
 
 describe("the Windows zip", () => {
-  test("load-probes the driver with the bundled node.exe", () => {
+  test("load-probes the package's driver with the bundled node.exe", () => {
     const workflow = readRepoFile(".github/workflows/release-artifacts.yml");
 
     expect(workflow).toContain(
-      `(cd "$SMOKE_DIR" && ./node/node.exe -e "const m = require('db2-node'); if (typeof m.Client !== 'function') { throw new Error('db2-node loaded without Client'); } console.log('db2-node probe ok')")`,
+      `(cd "$SMOKE_DIR" && ./node/node.exe -e "const m = require('./providers/${DRIVER_DIR}/index.cjs'); if (typeof m.Client !== 'function') { throw new Error('db2-node loaded without Client'); } console.log('db2-node probe ok')")`,
     );
-    expect(workflow).not.toContain("ONLY native binding");
   });
 });
 
@@ -164,7 +158,14 @@ describe("the engine smoke", () => {
     // A loaded driver refuses a closed port; a missing addon never gets that far.
     expect(script).toMatch(/check "db2[^"]*" "\$DB2_BODY" "Connection refused"/);
     expect(script).toMatch(/check_absent "[^"]*" "\$DB2_BODY" "Cannot find module"/);
-    expect(script).toMatch(/check_absent "[^"]*" "\$DB2_BODY" "Failed to load native binding"/);
+    expect(script).toMatch(/check_absent "[^"]*" "\$DB2_BODY" "is not in this build"/);
+  });
+});
+
+describe("the VS Code extension", () => {
+  test("its bundled step keeps no native addon, and Db2 stays held back", () => {
+    expect(readRepoFile("vscode-extension/scripts/bundled-providers.mjs")).toContain('"--no-native-files"');
+    expect(readRepoFile("vscode-extension/src/backend/channel.ts")).toMatch(/\bdb2:\s*"[^"]*native addon/);
   });
 });
 
@@ -200,149 +201,5 @@ describe("third-party notices", () => {
     // .dockerignore drops *.md, so the notices are a .txt file and the
     // context must not exclude it.
     expect(readRepoFile(".dockerignore")).not.toMatch(/^\*\.txt$|^THIRD_PARTY_NOTICES/m);
-  });
-});
-
-const SHELL = posixShell("bash");
-const PRUNE_SCRIPT = join(ROOT, "scripts/lib/prune-db2-node.sh");
-
-describeIfPosixShell("bash", "scripts/lib/prune-db2-node.sh", () => {
-  const fixtureRoots: string[] = [];
-
-  afterEach(() => {
-    for (const fixtureRoot of fixtureRoots.splice(0)) rmSync(fixtureRoot, { recursive: true, force: true });
-  });
-
-  function makePayload(options: { addons?: string[]; indexJs?: boolean } = {}): string {
-    const fixtureRoot = mkdtempSync(join(tmpdir(), "prune-db2-node-"));
-    fixtureRoots.push(fixtureRoot);
-    const packageDir = join(fixtureRoot, "payload", "node_modules", "db2-node");
-    mkdirSync(packageDir, { recursive: true });
-    if (options.indexJs ?? true) writeFileSync(join(packageDir, "index.js"), "// fixture");
-    for (const addon of options.addons ?? ADDONS) writeFileSync(join(packageDir, addon), "");
-    return join(fixtureRoot, "payload");
-  }
-
-  function prune(...args: string[]) {
-    return Bun.spawnSync([SHELL!, PRUNE_SCRIPT, ...args], { stdout: "pipe", stderr: "pipe" });
-  }
-
-  function addonsLeft(payload: string): string[] {
-    return readdirSync(join(payload, "node_modules", "db2-node"))
-      .filter((file) => file.endsWith(".node"))
-      .sort();
-  }
-
-  test("linux keeps both libcs for the arch, because one tarball serves glibc and Alpine", () => {
-    const payload = makePayload();
-
-    const run = prune(payload, "linux", "x64");
-    expect(run.exitCode).toBe(0);
-    expect(addonsLeft(payload)).toEqual(["db2-node.linux-x64-gnu.node", "db2-node.linux-x64-musl.node"]);
-  });
-
-  test("linux arm64 keeps the arm64 pair", () => {
-    const payload = makePayload();
-
-    expect(prune(payload, "linux", "arm64").exitCode).toBe(0);
-    expect(addonsLeft(payload)).toEqual(["db2-node.linux-arm64-gnu.node", "db2-node.linux-arm64-musl.node"]);
-  });
-
-  test("darwin keeps the one addon for the arch", () => {
-    const payload = makePayload();
-
-    expect(prune(payload, "darwin", "arm64").exitCode).toBe(0);
-    expect(addonsLeft(payload)).toEqual(["db2-node.darwin-arm64.node"]);
-  });
-
-  test("win32 keeps the msvc addon for the arch", () => {
-    const payload = makePayload();
-
-    expect(prune(payload, "win32", "x64").exitCode).toBe(0);
-    expect(addonsLeft(payload)).toEqual(["db2-node.win32-x64-msvc.node"]);
-  });
-
-  test("fails when the addon the target needs is missing", () => {
-    const payload = makePayload({ addons: ADDONS.filter((addon) => addon !== "db2-node.linux-x64-musl.node") });
-
-    const run = prune(payload, "linux", "x64");
-    expect(run.exitCode).not.toBe(0);
-    expect(run.stderr.toString()).toContain("db2-node.linux-x64-musl.node");
-  });
-
-  test("fails when tracing no longer delivers the package", () => {
-    const payload = makePayload({ indexJs: false });
-
-    const run = prune(payload, "linux", "x64");
-    expect(run.exitCode).not.toBe(0);
-    expect(run.stderr.toString()).toContain("file tracing");
-  });
-
-  test("win32 also prunes a hashed external that the Windows build turned into a real copy", () => {
-    // Turbopack links each serverExternalPackages entry under .next/node_modules/<name>-<hash> and the
-    // server chunks require that name. Git Bash's cp -R copies the link as a real directory, so on the
-    // Windows runner the payload holds a second copy of the package, and it is the one the server loads.
-    const payload = makePayload();
-    const hashed = join(payload, ".next", "node_modules", "db2-node-0123abcd");
-    mkdirSync(hashed, { recursive: true });
-    writeFileSync(join(hashed, "index.js"), "// fixture");
-    for (const addon of ADDONS) writeFileSync(join(hashed, addon), "");
-
-    const run = prune(payload, "win32", "x64");
-    expect(run.stderr.toString()).toBe("");
-    expect(run.exitCode).toBe(0);
-    expect(addonsLeft(payload)).toEqual(["db2-node.win32-x64-msvc.node"]);
-    expect(readdirSync(hashed).filter((file) => file.endsWith(".node"))).toEqual(["db2-node.win32-x64-msvc.node"]);
-  });
-
-  test("leaves a hashed external that is still a link alone, and counts its addons once", () => {
-    const payload = makePayload();
-    const hashedParent = join(payload, ".next", "node_modules");
-    mkdirSync(hashedParent, { recursive: true });
-    symlinkSync(join(payload, "node_modules", "db2-node"), join(hashedParent, "db2-node-0123abcd"));
-
-    const run = prune(payload, "linux", "x64");
-    expect(run.exitCode).toBe(0);
-    expect(addonsLeft(payload)).toEqual(["db2-node.linux-x64-gnu.node", "db2-node.linux-x64-musl.node"]);
-  });
-
-  test("fails when a real copy of the package lacks the addon the target needs", () => {
-    const payload = makePayload();
-    const hashed = join(payload, ".next", "node_modules", "db2-node-0123abcd");
-    mkdirSync(hashed, { recursive: true });
-    writeFileSync(join(hashed, "index.js"), "// fixture");
-    writeFileSync(join(hashed, "db2-node.darwin-x64.node"), "");
-
-    const run = prune(payload, "win32", "x64");
-    expect(run.exitCode).not.toBe(0);
-    expect(run.stderr.toString()).toContain("db2-node-0123abcd");
-  });
-
-  test("fails when an addon sits outside every copy of the package", () => {
-    // A directory with no index.js is no copy of the package, so its addon would ship beside the
-    // ones the target loads.
-    const payload = makePayload();
-    const hashed = join(payload, ".next", "node_modules", "db2-node-0123abcd");
-    mkdirSync(hashed, { recursive: true });
-    writeFileSync(join(hashed, "db2-node.darwin-x64.node"), "");
-
-    const run = prune(payload, "linux", "x64");
-    expect(run.exitCode).not.toBe(0);
-    expect(run.stderr.toString()).toContain("db2-node-0123abcd");
-  });
-
-  test("rejects an unknown target", () => {
-    const payload = makePayload();
-
-    const run = prune(payload, "freebsd", "x64");
-    expect(run.exitCode).not.toBe(0);
-    expect(run.stderr.toString()).toContain("freebsd");
-    expect(addonsLeft(payload)).toHaveLength(ADDONS.length);
-  });
-
-  test("rejects a wrong number of arguments", () => {
-    const run = prune();
-    expect(run.exitCode).not.toBe(0);
-    expect(run.stderr.toString()).toContain("Usage:");
   });
 });

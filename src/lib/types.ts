@@ -49,8 +49,8 @@ export type DatabaseType =
   | "couchbase"
   | "clickhouse"
   | "druid"
-  // Two type-ids, ONE provider implementation (issue #424 Phase 1,
-  // `src/lib/db/providers/sql/search/index.ts`): the two products speak the same
+  // Two type-ids, ONE provider implementation (issue #424 Phase 1, one provider
+  // package serves both): the two products speak the same
   // shape of SQL over HTTP and differ only in wire detail. They stay separate ids
   // because a connection has to say which product is listening - the SQL endpoint
   // path is product-specific and the wrong one never reaches a SQL engine - and
@@ -59,8 +59,8 @@ export type DatabaseType =
   | "opensearch"
   // Apache Cassandra (issue #424 Phase 4). A wide-column store whose CQL is
   // SQL-SHAPED but not SQL: no JOIN, no OFFSET, no EXPLAIN and no subquery are in
-  // the grammar at all (each measured on 5.0.9). It is still a `SQLBaseProvider`
-  // dialect, because what the editor sends IS the statement text and the shared
+  // the grammar at all (each measured on 5.0.9). It was a dialect of Studio's
+  // former SQL base provider, because what the editor sends IS the statement text and the shared
   // limiter's `LIMIT n` is correct CQL. The connection's `database` field pins one
   // KEYSPACE, and `localDataCenter` is a field only this engine has - the driver
   // refuses to connect without it.
@@ -103,76 +103,74 @@ export type DatabaseType =
   // yet: each is a different connection story than a local path, and #424 publishes
   // no name it has not connected to.
   | "duckdb"
-  // Prometheus (#1085). A metrics store queried in PromQL over its HTTP API, and the first
-  // provider whose `queryLanguage` is neither `sql` nor `json`. The connection is a host, a port
-  // and an optional credential: `user` and `password` are HTTP Basic, and a password with no
-  // user is sent as a bearer token. VictoriaMetrics speaks the same API and is recorded as a
-  // relative of this id, never as an id of its own.
+  // Prometheus (#1085). A metrics store queried in PromQL over its HTTP API, served from its provider
+  // package, which states PromQL as data: `queryLanguage: "promql"` with a `queryDialect` of its own. The
+  // connection is a host, a port and an optional credential: `user` and `password` are HTTP Basic, and a
+  // password with no user is sent as a bearer token. VictoriaMetrics speaks the same API and is a relative
+  // the package's manifest states, never an id of its own.
   | "prometheus"
   // Apache Kafka (#1088). A message log browsed read-only over the Kafka protocol, the first
   // member of the `stream/` family. Its editor text is a JSON read request, so it declares
   // `queryLanguage: "json"` with a `queryDialect` of its own. The connection is one bootstrap
-  // address plus TLS and an optional SASL credential, `saslMechanism` below naming how `user` and
-  // `password` are checked; the client learns every other broker from the cluster's metadata.
+  // address plus TLS and an optional SASL credential, the mechanism that checks `user` and `password`
+  // being a field its package declares for itself; the client learns every other broker from the
+  // cluster's metadata.
   | "kafka"
-  // etcd (#1089). A key-value store read and written over its gRPC API, the second member of the
-  // `keyvalue/` family beside Redis. Its editor text is a subset of etcdctl's command line, so it
-  // declares `queryLanguage: "json"` with a `queryDialect` of its own, as Redis does for its commands.
-  // The connection is one endpoint plus TLS and an optional password; a client certificate names the
-  // user where etcd's RBAC is on, and `readOnly` below is a mode its provider enforces.
+  // etcd (#1089). A key-value store read and written over its gRPC API, served from its provider package by the
+  // package's own client. Its editor text is a subset of etcdctl's command line, which the package states as data.
+  // The connection is one endpoint plus TLS and an optional password; a client certificate names the user where
+  // etcd's RBAC is on, and `readOnly` below is a mode the package enforces.
   | "etcd"
-  // Neo4j (issue #424). A property graph queried in Cypher over Bolt, the first member of the
-  // `graph/` family, served read-only on the shared graph layer in `src/lib/db/graph/`. The
-  // connection is one Bolt endpoint plus TLS, a user and password, and an optional `database`;
-  // with none, the server's home database is used. Every write is refused before it is sent,
-  // whatever `readOnly` says.
+  // Neo4j (issue #424). A property graph queried in Cypher over Bolt, served read-only from its provider package,
+  // which states Cypher as data. The connection is one Bolt endpoint plus TLS, a user and password, and an optional
+  // `database`; with none, the server's home database is used. Every write is refused before it is sent, whatever
+  // `readOnly` says.
   | "neo4j"
-  // Milvus (vector-family spec 5). A vector database read over its gRPC API by a client of this repository's own,
-  // the first member of the `vector/` family. Its editor text is Milvus's own `POST /v2/vectordb/<route>` request
-  // with one JSON body, so it declares `queryLanguage: "json"` with a `queryDialect` of its own. The connection is
-  // one endpoint plus TLS, an optional user and a password or token, and an optional database; `readOnly` is a mode
-  // its provider enforces.
+  // Milvus (vector-family spec 5). A vector database read over its gRPC API, served from its provider package by the
+  // package's own client. Its editor text is Milvus's own `POST /v2/vectordb/<route>` request with one JSON body, so it
+  // declares `queryLanguage: "json"` with a `queryDialect` of its own. The connection is one endpoint plus TLS, an
+  // optional user and a password or token, and an optional database; `readOnly` is a mode its provider enforces.
   | "milvus"
-  // Qdrant (vector-family spec 6). A vector database read over its REST API by a client of this repository's own on
-  // the shared node transport (`src/lib/db/http/node-transport.ts`), a member of the `vector/` family. Its editor
-  // text is Qdrant's own `METHOD /path` request with one JSON body, so it declares `queryLanguage: "json"` with a
-  // `queryDialect` of its own. The connection is one REST endpoint plus TLS and an API key or JWT in `password`;
-  // there is no user and no database, and `readOnly` is a mode its provider enforces.
+  // Qdrant (vector-family spec 6). A vector database read over its REST API, served from its provider package by the
+  // package's own client. Its editor text is Qdrant's own `METHOD /path` request with one JSON body, so it declares
+  // `queryLanguage: "json"` with a `queryDialect` of its own. The connection is one REST endpoint plus TLS and an API
+  // key or JWT in `password`; there is no user and no database, and `readOnly` is a mode its provider enforces.
   | "qdrant"
   // Weaviate (#1566). A vector database read over its REST API, and over GraphQL for the searches of a server below
-  // 1.39.7, by a client of this repository's own on the shared node transport, a member of the `vector/` family. Its
-  // editor text is Weaviate's own `METHOD /v1/path` request with one JSON body, so it declares `queryLanguage:
-  // "json"` with a `queryDialect` of its own. The connection is one endpoint plus TLS and an API key or OIDC access
-  // token in `password`; there is no user and no database, and `readOnly` is a mode its provider enforces.
+  // 1.39.7, served from its provider package by the package's own client. Its editor text is Weaviate's own
+  // `METHOD /v1/path` request with one JSON body, so it declares `queryLanguage: "json"` with a `queryDialect` of its
+  // own. The connection is one endpoint plus TLS and an API key or OIDC access token in `password`; there is no user
+  // and no database, and `readOnly` is a mode its provider enforces.
   | "weaviate"
   // InfluxDB (InfluxDB spec I2). A time-series store read over the v1 `/query` endpoint, as a form POST (R14), in
   // InfluxQL: the TSM generation (1.x, and 2.x through its virtual DBRP mappings) and InfluxDB 3 through its
-  // v1-compatible handler. It declares `queryLanguage: "influxql"`. The connection is a host, a port, an optional
-  // user, a password or token, and an optional database; it is read-only whatever `readOnly` says.
+  // v1-compatible handler. Served from its provider package, which states InfluxQL as data: `queryLanguage:
+  // "influxql"` with a `queryDialect` of its own. The connection is a host, a port, an optional user, a password or
+  // token, and an optional database; it is read-only whatever `readOnly` says.
   | "influxdb"
   // InfluxDB 3 (InfluxDB spec I2). InfluxDB 3 Core and Enterprise read over `POST /api/v3/query_sql` in Apache
-  // DataFusion SQL, extending `SQLBaseProvider`. The connection is a host, a port, a token in `password` and an
-  // optional database, the one session database whose tables are top-level objects (R1, R16); there is no user.
-  // Served from the same directory as `influxdb` (I2, I23), and read-only whatever `readOnly` says.
+  // DataFusion SQL, served from the same provider package as `influxdb`. The connection is a host, a port, a token in
+  // `password` and an optional database, the one session database whose tables are top-level objects (R1, R16);
+  // there is no user. Read-only whatever `readOnly` says.
   | "influxdb3"
-  // Oxia (CNCF Sandbox), a sharded key-value store read over its gRPC client API by a client of this repository's
-  // own (`src/lib/db/providers/keyvalue/oxia/`). Its editor text is one `oxia client` read command. Read-only in
-  // this version whatever `readOnly` says. The connection's Database field is the namespace and Password is a bearer
-  // token; `dataServers` lists a cluster's data servers.
+  // Oxia (CNCF Sandbox), a sharded key-value store read over its gRPC client API, served from its provider package by
+  // the package's own client. Its editor text is one `oxia client` read command, which the package states as data.
+  // Read-only in this version whatever `readOnly` says. The connection's Database field is the namespace and Password
+  // is a bearer token.
   | "oxia"
-  // Databend, a cloud data warehouse read and written over its HTTP query API (`POST /v1/query`) by a client of this
-  // repository's own (`src/lib/db/providers/sql/databend/`), extending `SQLBaseProvider`. Self-hosted Databend and
-  // Databend Cloud are the same id: a Cloud connection differs in host, TLS and the `warehouse` below. The
-  // connection's Database field is the session database, inside the `default` catalog.
+  // Databend, a cloud data warehouse read and written over its HTTP query API (`POST /v1/query`), served from its
+  // provider package by the package's own client. Self-hosted Databend and Databend Cloud are the same id: a Cloud
+  // connection differs in host, TLS and the `warehouse` below. The connection's Database field is the session
+  // database, inside the `default` catalog.
   | "databend"
-  // S3-compatible object storage, read over the S3 REST API with path-style addressing and SigV4 signing by a client of
-  // this repository's own on the shared node transport (`src/lib/db/providers/objectstore/s3/`). Its editor text is one
-  // command of an AWS CLI subset. Read-only in this version whatever `readOnly` says. The connection's User field is
+  // S3-compatible object storage, read over the S3 REST API with path-style addressing and SigV4 signing, served from
+  // its provider package by the package's own client. Its editor text is one command of an AWS CLI subset, which the
+  // package states as data. Read-only in this version whatever `readOnly` says. The connection's User field is
   // the access key ID, Password the secret access key, Database an optional pinned bucket, and `region` below the
   // signing region; a blank key pair sends unsigned requests, never this server's own credentials.
   | "s3"
-  // Kubernetes, one cluster read over the API server's REST API by a client of this repository's own on the shared
-  // node transport (`src/lib/db/providers/platform/kubernetes/`). Not a database: a Lens-like, read-only browser and a
+  // Kubernetes, one cluster read over the API server's REST API by a client of this repository's own on the provider
+  // SDK's text transport (`packages/provider-kubernetes/`). Not a database: a Lens-like, read-only browser and a
   // kubectl-subset console beside the databases. Read-only in this version whatever `readOnly` says. The connection's
   // Password field is a bearer token, Database the default namespace, and `apiPath`, `namespaces` and `tlsServerName`
   // are its own fields; a client certificate rides in the SSL panel.
@@ -185,57 +183,53 @@ export type DatabaseType =
   // than a mode: the outbound path can encode only CONNECT, SUBSCRIBE, UNSUBSCRIBE, PINGREQ and DISCONNECT, so
   // no PUBLISH and no Will exists to send.
   | "mqtt"
-  // Google Cloud Firestore in Native mode, read only, over Firestore REST v1 by a client of this repository's own on
-  // the shared node transport (`src/lib/db/providers/document/firestore/`). The editor text is one statement of a
-  // read-only subset of the Admin SDK's query chain. Read-only whatever `readOnly` says: the client builds only the
-  // read requests of its closed request table. The connection's Database field is the project id, Schema the
-  // database id (empty for `(default)`), and Password a service-account key, an ADC JSON or an access token; empty,
-  // the credential comes from an emulator server or an operator-seeded server identity.
+  // Google Cloud Firestore in Native mode, read only, over Firestore REST v1, served from its provider package by the
+  // package's own client on the SDK's text transport. The editor text is one statement of a read-only subset of the
+  // Admin SDK's query chain, which the package states as data. Read-only whatever `readOnly` says: the client builds
+  // only the read requests of its closed request table. The connection's Database field is the project id, Schema
+  // the database id (empty for `(default)`), and Password a service-account key, an ADC JSON or an access token;
+  // empty, the credential comes from an emulator server or an operator-seeded server identity.
   | "firestore"
-  // RabbitMQ (#1656), one broker read only: virtual hosts, streams, queues and exchanges from the management HTTP API,
-  // and a bounded, non-destructive read of a stream's messages over AMQP 0-9-1 by a client of this repository's own
-  // (`src/lib/db/providers/stream/rabbitmq/`). Never takes a message from a queue and never writes to the broker. The
-  // connection's Port is the management port, `amqpPort` the AMQP port of stream reads (empty means browse only), and
-  // `apiPath` the management API's path prefix.
+  // RabbitMQ (#1656), one broker read only, served from its provider package: virtual hosts, streams, queues and
+  // exchanges from the management HTTP API, and a bounded, non-destructive read of a stream's messages over AMQP 0-9-1.
+  // Never takes a message from a queue and never writes to the broker. The connection's Port is the management port,
+  // the AMQP port of stream reads a field its package declares for itself (empty means browse only), and `apiPath` the
+  // management API's path prefix.
   | "rabbitmq"
-  // OPC UA (#1677). A plant's address space, read only, over `opc.tcp` by `node-opcua-client`
-  // (`src/lib/db/providers/industrial/opcua/`), the first member of the `industrial/` family. One connection is
-  // one endpoint URL, which carries its own host and port; `securityMode` and `serverCertificateThumbprint`
-  // below are its own fields. Read-only is structural rather than a mode: the client seam names eight read
-  // services and none of them writes, so there is no Write, Call or HistoryUpdate to send.
+  // OPC UA (#1677), a plant's address space read only over `opc.tcp`, served from its provider package. One connection
+  // is one endpoint URL, which carries its own host and port. Read-only is structural rather than a mode: the client
+  // seam names eight read services and none of them writes, so there is no Write, Call or HistoryUpdate to send.
   | "opcua"
-  // Apache Spark (#1736): Spark SQL over Spark Connect (gRPC with Arrow results) for self-hosted Spark 4.1 and later
-  // (`src/lib/db/providers/sql/spark/`). One Spark session per request, released at its end, plus a provider-owned
-  // session for the tree and the panels that never runs user text. The connection's Password is the server's
+  // Apache Spark (#1736): Spark SQL over Spark Connect (gRPC with Arrow results) for self-hosted Spark 4.1 and later,
+  // served from its provider package (`packages/provider-spark/`). One Spark session per request, released at its end,
+  // plus a provider-owned session for the tree and the panels that never runs user text. The connection's Password is the server's
   // spark.connect.authenticate.token, Database the catalog and Schema the namespace.
   | "spark"
   // MTConnect (#1722). One agent read only over HTTP: the probe document's device model, its current and sample
-  // observations, and its asset documents, by a client of this repository's own on the shared node transport
-  // (`src/lib/db/providers/industrial/mtconnect/`), the second member of the `industrial/` family. One connection is
-  // one agent address, and `apiPath`, the field RabbitMQ already carries, holds the path prefix a reverse proxy puts
-  // in front of it. There is no credential field: the agent's own interface takes none, and a proxy that asks for
+  // observations, and its asset documents. One connection is one agent address, and `apiPath` holds the path prefix
+  // a reverse proxy puts in front of it. There is no credential field: the agent's own interface takes none, and a proxy that asks for
   // Basic answers with an HTML 401 rather than an MTConnect document, which the provider reports as what it is.
-  // Read-only is structural rather than a mode: the request table holds nine routes and every one of them is a GET,
-  // so there is nothing to send that writes.
+  // Read-only is structural rather than a mode: its provider package's request table holds nine routes and every one
+  // of them is a GET, so there is nothing to send that writes.
   | "mtconnect"
-  // Modbus TCP (#1723), the third member of the `industrial/` family. A device or a gateway in
-  // front of serial devices, read only: the encoder names four read function codes and device
-  // identification, and there is no code here that can build a write - read-only is structural
-  // rather than a mode, as it is for the two above. Modbus has NO DISCOVERY: no request lists
-  // what a device holds, and no register carries a name, a type or a unit, so the object tree is
-  // built from a register map the user supplies with the connection rather than from the device.
+  // Modbus TCP (#1723). A device or a gateway in front of serial devices, read only: the
+  // encoder names four read function codes and device identification, and no code can build a
+  // write - read-only is structural rather than a mode, as it is for the two above. Modbus has
+  // NO DISCOVERY: no request lists what a device holds, and no register carries a name, a type
+  // or a unit, so the object tree is built from a register map the user supplies with the
+  // connection rather than from the device.
   // One connection is one device address and one unit id; `mbaps`, the protocol's TLS form on
-  // port 802, rides on the SSL panel the other engines already use.
+  // port 802, rides on the SSL panel the other engines already use. Its provider package serves it.
   | "modbus"
   // NETCONF (issue #1724), the configuration protocol RFC 6241 defines, read over SSH on port 830
-  // with `ssh2` and no NETCONF library: this provider writes its own framing, both of RFC 6242's
-  // forms, and sends five operations and nothing else - `get`, `get-config`, `get-data`,
-  // `get-schema` and `close-session`. Read-only is structural rather than a mode, as it is for the
-  // three above: there is no function here that can encode an `edit-config`, a `lock` or a
-  // `commit`. A device's tree is addressed by datastore and then by YANG module, which is the only
-  // engine here whose container levels are two kinds of thing rather than one. The module list and
-  // every namespace come from the device's own YANG library, never from a guess, because a wrong
-  // namespace answers an empty document rather than an error on both servers measured.
+  // with `ssh2` and no NETCONF library: its provider writes its own framing, both of RFC 6242's
+  // forms, and sends five operations and nothing else: `get`, `get-config`, `get-data`,
+  // `get-schema` and `close-session`. Read-only is structural rather than a mode: its request
+  // builder encodes no `edit-config`, `lock` or `commit`. A device's tree is addressed by
+  // datastore and then by YANG module, so its container levels are two kinds of thing rather than
+  // one. The module list and every namespace come from the device's own YANG library, never from a
+  // guess, because a wrong namespace answers an empty document rather than an error on both
+  // servers measured.
   | "netconf"
   | "snmp"
   // Eclipse Sparkplug B (#1720). One MQTT subscription read only, served from its provider package
@@ -286,9 +280,10 @@ export const ENVIRONMENT_LABELS: Record<ConnectionEnvironment, string> = {
  * (see `readBooleanTLS` in src/lib/db/connection-string/shared.ts for the rule).
  *
  * `verify-ca` checks the chain and `verify-full` also the server name. That split is honoured
- * only where the driver exposes the name check on its own - Oracle's `sslServerDNMatch` is
- * the one that does; the Node TLS drivers cannot separate the two, so both land on
- * `rejectUnauthorized: true` there and each provider doc says so. etcd's gRPC adapter could
+ * where the driver exposes the name check on its own - Oracle's `sslServerDNMatch` and
+ * mysql2's `verifyIdentity` do, and mysql2's also holds for `verify-system`; the other Node TLS
+ * drivers cannot separate the two, so both land on `rejectUnauthorized: true` there and each
+ * provider doc says so. etcd's gRPC adapter could
  * separate them and checks the name in both all the same, by decision, so that one mode means
  * one thing across engines (#1089 E5).
  *
@@ -394,8 +389,7 @@ export interface WithTunnelFarEnd {
  * Set in one place, `providerConnection` in `src/lib/db/provider-connection.ts`, which replaces any value a caller set,
  * for every connection that carries a tunnel object, on or off: the edit-plan seal frames an off tunnel's route too, so
  * the provider side must frame the same string as the record side. Read by `connectionFingerprint` (the provider side
- * of the seal) and through `requireTunnelRoute` in `src/lib/db/utils/require-tunnel-route.ts`, which refuses a
- * connection that carries a tunnel's far end and no route.
+ * of the seal).
  *
  * A symbol key on the footing of {@link TUNNEL_FAR_END}, made with `Symbol()` and not `Symbol.for()`, so only code
  * holding this export can write it: `JSON.parse` never produces one, so no seed file, request body or stored connection
@@ -431,13 +425,13 @@ export interface WithLiteralSeedFile {
 }
 
 /**
- * The file a SQLite, DuckDB or LibreDB connection opens, as Studio's provider factory admitted it (FND-2 slice 3): an
- * absolute path, or `:memory:`, resolved against the working directory when the provider was built and checked against
- * Studio's own storage files there, so the provider opens it and resolves nothing itself.
+ * The file a connection of a legacy engine granted a local file opens, as Studio's provider factory admitted it (FND-2
+ * slice 3): an absolute path, or `:memory:`, resolved against the working directory when the provider was built and
+ * checked against Studio's own storage files there, so the provider opens it and resolves nothing itself.
  *
- * Set in one place, `admittedFileConnection` in `src/lib/db/provider-files.ts`, which replaces any value a caller set;
- * read through `requireAdmittedFile` in `src/lib/db/utils/admitted-file.ts`, which refuses a connection that carries
- * none, so a provider built without the factory opens nothing.
+ * Set in one place, `admittedFileConnection` in `src/lib/db/provider-files.ts`, which replaces any value a caller set.
+ * Its reader went with LibreDB's legacy provider, the last legacy provider that opened a file, at its move into its
+ * provider package (#3182).
  *
  * A symbol key on the footing of {@link TUNNEL_FAR_END}: `JSON.parse` never produces one, so no seed file, request body
  * or stored connection can carry it, and `JSON.stringify` drops it from every response. It sits beside the record's
@@ -451,18 +445,16 @@ export interface WithAdmittedFile {
   readonly [ADMITTED_FILE]?: string;
 }
 
-/** A connection field that names a file on Studio's own host which the provider reads (a `hostPathFields` grant). */
-export type HostPathField = "clientCertificatePath" | "clientPrivateKeyPath";
-
 /**
  * The files on Studio's own host a connection's `hostPathFields` grant names, as Studio's provider factory admitted
- * them: an absolute path per field the connection sets, resolved against the working directory when the provider was
+ * them, keyed by field name, each a field the connection's engine declares for itself with no dialog: an absolute path
+ * per field the connection sets, resolved against the working directory when the provider was
  * built and checked against Studio's own storage files there, so the provider reads them and resolves nothing itself.
  * A field the connection leaves absent, `null` or empty has no entry.
  *
  * Set in one place, `admittedHostPathConnection` in `src/lib/db/provider-files.ts`, which replaces any value a caller
- * set; read through `requireAdmittedHostPath` in `src/lib/db/utils/admitted-file.ts`, which refuses a connection that
- * sets a field and carries no admitted path for it, so a provider built without the factory reads none of them.
+ * set. No legacy provider reads it now, since no legacy engine's grant names a host path field; a provider package's
+ * open is handed the same paths as `admittedHostPaths`.
  *
  * A symbol key on the footing of {@link ADMITTED_FILE}: JSON never carries one, and it sits beside the record's own
  * fields, which stay as the record holds them, so neither the connection fingerprint nor the provider cache key frames
@@ -472,7 +464,7 @@ export const ADMITTED_HOST_PATHS: unique symbol = Symbol("libredb.admittedHostPa
 
 /** Carries {@link ADMITTED_HOST_PATHS} alongside a connection, deliberately not a field of `DatabaseConnection`. */
 export interface WithAdmittedHostPaths {
-  readonly [ADMITTED_HOST_PATHS]?: Readonly<Partial<Record<HostPathField, string>>>;
+  readonly [ADMITTED_HOST_PATHS]?: Readonly<Record<string, string | undefined>>;
 }
 
 export interface DatabaseConnection {
@@ -528,15 +520,6 @@ export interface DatabaseConnection {
    */
   authSource?: string;
   /**
-   * The SASL mechanism that checks `user` and `password`, one of the choices the engine declares
-   * for the field, absent meaning none (#1088).
-   *
-   * A mechanism NAME, never a credential, and an identity rather than a refinement: a server may
-   * keep a credential per mechanism, so the same user and password are a different principal's
-   * secret under each.
-   */
-  saslMechanism?: string;
-  /**
    * Db2: connect with no TLS although the password then crosses the network in cleartext (#786).
    *
    * An explicit acceptance of a risk, and never a default. A stock Db2 server without TLS offers
@@ -556,16 +539,6 @@ export interface DatabaseConnection {
    * own driver's default.
    */
   allowInsecureAuth?: boolean;
-  /**
-   * Oxia only (DECISIONS O6): the public addresses of a cluster's data servers, as `host:port` entries separated by
-   * commas or whitespace, at most 64. A shard leader the server advertises is dialled only when it equals the
-   * address the connection's own bootstrap call was sent to, or one of these entries; every listed leader gets the
-   * connection's TLS mode, CA and client pair and its own host as TLS identity, and the bearer token with them.
-   * Exact entries only, never a pattern: a pattern would send the token to any address it matches. Absent and empty
-   * are one value. Refused together with an SSH tunnel, because the leaders would bypass the tunnel. Read by no
-   * other engine.
-   */
-  dataServers?: string;
   /**
    * Databend and Snowflake: the warehouse the statements of this connection run on. Databend sends it as the
    * `X-DATABEND-WAREHOUSE` header; Databend Cloud requires one and resumes a suspended warehouse on the first
@@ -609,48 +582,10 @@ export interface DatabaseConnection {
    */
   tlsServerName?: string;
   /**
-   * OPC UA only: the security mode the connection asks the server for, None, Sign or SignAndEncrypt.
-   *
-   * Studio's own `SSLMode` does not map onto these. `require` and `verify-full` have no meaning to a
-   * server that offers three modes with a policy each, so the field is OPC UA's own name rather than
-   * a translation, and a mode the server does not offer is refused rather than quietly weakened.
-   * Read by no other engine.
-   */
-  securityMode?: string;
-  /**
-   * OPC UA only: the SHA-256 thumbprint the server's certificate must present, 64 hexadecimal
-   * characters.
-   *
-   * Pinned per connection because the library's default trusts a server on first sight: measured, a
-   * SignAndEncrypt connect to an unknown server succeeded and wrote its certificate into the trust
-   * store, and after the server was recreated with a new certificate the next connect trusted that
-   * one too. Part 4 6.1.3 says the opposite: "Applications shall never communicate with another
-   * application that they do not trust." Read by no other engine.
-   */
-  serverCertificateThumbprint?: string;
-  /**
-   * OPC UA only, and a SEED FILE'S field rather than a dialog's: the security policy to insist on,
-   * and the client certificate and private key to present.
-   *
-   * There is no box for these three in the connection dialog and there is not meant to be. A policy
-   * URI is a string nobody types correctly from memory, and a certificate and key are files on the
-   * host the server runs against: both are deployment facts, which is what `seed-connections.json`
-   * is for (`docs/SEED_CONNECTIONS.md`). The pair is supplied together or not at all - a certificate
-   * with no key cannot open a secured channel - and absent, the library generates a client
-   * certificate under the PKI root, which is stable for as long as that directory is.
-   *
-   * Read by no other engine.
-   */
-  securityPolicyUri?: string;
-  clientCertificatePath?: string;
-  clientPrivateKeyPath?: string;
-  /**
    * BigQuery only: where its jobs run (`EU`, `US`, `europe-west3`, ...). Absent, the provider takes the default
    * dataset's location, else the one most datasets share. Absent and empty are one value. Read by no other engine.
    */
   location?: string;
-  /** RabbitMQ only: the AMQP 0-9-1 port of stream reads; empty means browse only. Read by no other engine. */
-  amqpPort?: string;
   /**
    * Snowflake only: how the connection signs in, `keypair` (a key-pair JWT signed with `privateKey`) or `pat` (a
    * programmatic access token in `password`). Absent reads as `keypair`. Read by no other engine, and not the SSH
@@ -666,20 +601,6 @@ export interface DatabaseConnection {
   privateKey?: string;
   /** Snowflake and NETCONF: the passphrase of an encrypted `privateKey`. A secret. Absent and empty are one value. */
   privateKeyPassphrase?: string;
-  /**
-   * NETCONF only (#1724): the device's SSH host key fingerprint, in OpenSSH's presentation, which
-   * is `SHA256:` and forty-three unpadded base64 characters, exactly what `ssh-keygen -lf` prints.
-   *
-   * NOT the same field as `sshTunnel.hostKeyFingerprint`, which pins a BASTION this connection
-   * passes through. This one pins the device itself, and a connection may carry both: a device
-   * behind a bastion has two identities to check and they are checked by different code.
-   *
-   * Required rather than optional in practice: the dial refuses before opening a socket when it is
-   * empty, because an SSH client that does not know the key it expects cannot tell the device from
-   * anything else answering on that port. Public key material, so it is stored and shown in the
-   * clear.
-   */
-  hostKeyFingerprint?: string;
   /**
    * Snowflake only: the role every statement of this connection runs as, sent on every request, case preserved; a
    * double-quoted name is exact, a bare one is folded to upper case by Snowflake. Required by the provider. It decides
@@ -729,9 +650,10 @@ export interface DatabaseConnection {
   agentUser?: string; // optional least-privilege principal every agent execution profile and MCP call signs in as (#328); a seed may set it, on a managed seed only
   agentPassword?: string; // that principal's secret, or the agent's whole token or key; secret-classified, sealed at rest by connection-secrets
   /**
-   * OPC UA only: the read roots, node ids written with their namespace URI, beneath which agent mode and MCP read and
-   * nowhere else. Set only by the operator's seed file: the managed listing strips it before a seed reaches the browser,
-   * and `resolveServedConnection` refuses a connection a caller supplies that carries it. The editor never reads it.
+   * The read roots, node ids written with their namespace URI, beneath which agent mode and MCP read and nowhere else,
+   * on an engine whose grant states `readRootsRequired`. Set only by the operator's seed file, and only where that
+   * grant states it: the managed listing strips it before a seed reaches the browser, and `resolveServedConnection`
+   * refuses a connection a caller supplies that carries it. The editor never reads it.
    */
   agentReadRoots?: readonly string[];
   /**
@@ -748,37 +670,6 @@ export interface DatabaseConnection {
    */
   apiKeyId?: string;
   apiKeySecret?: string;
-  /**
-   * Modbus only: the register map, as the JSON document the provider parses. A point names a unit,
-   * a table, a zero-based PDU address, a type and the orders a value wider than one register needs.
-   *
-   * WHY IT IS A FIELD. Modbus has no discovery: the protocol offers no request that lists what a
-   * device holds, so the map is the only thing that can name a point, and the user is who writes
-   * it. `keyof DatabaseConnection` is the write list of what a user may fill in, send and have
-   * stored (see `WithTunnelFarEnd`, which is deliberately NOT a field because nobody fills it in),
-   * and a document the user writes belongs on it. The length is no argument against that: BigQuery
-   * carries a whole key file's JSON in `password`.
-   *
-   * WHY NOT `password`. It is not a secret. `password` is classified `secret` in
-   * `secret-fields.ts`, which would mask the map in the dialog and store it as a credential,
-   * and a reader cannot correct a document they cannot see.
-   *
-   * WHY `resolution` IN `CONNECTION_RELEVANCE`, and it is NOT the summary criterion there. That
-   * record's docblock asks which database a connection reaches and as whom, and this field answers
-   * neither: the same device answers, and Modbus TCP authenticates nobody. The reason is what READS
-   * the key. `use-provider-metadata` makes `connectionResolutionKey` part of its `readKey`,
-   * `use-connection-pulse` keys the pulse on it and `SchemaDiff` keys its snapshot on it, so a map
-   * that changed while the key did not would leave the PREVIOUS map's points drawn on screen.
-   *
-   * And the map DEFINES the names rather than filtering them, which is why Kubernetes' namespace
-   * list is `cosmetic` and this is not: that list narrows names the cluster itself defines, while
-   * `volts` is unit 1, holding register 100 under one document and can be unit 3, coil 5 under the
-   * next. Two such maps are not two views of one answer.
-   *
-   * Bounded by `MAX_REGISTER_MAP_BYTES` at the parser rather than here, so a seed file and a
-   * dialog answer the same way. Read by no other engine.
-   */
-  registerMap?: string;
 }
 
 export interface ForeignKeySchema {
@@ -842,11 +733,11 @@ export interface ColumnSchema {
    * nobody wrote (#795). SQLite, libSQL and DuckDB report it the same way MariaDB does and
    * decode it the same way (#1029).
    *
-   * ClickHouse is neither. `readDefault` in `clickhouse/introspect.ts` answers the bare
-   * expression for kind `DEFAULT` and CONSTRUCTS `MATERIALIZED a + b` for the other kinds,
-   * so the field there names its own clause and is not pasteable after the word DEFAULT.
-   * The migration generator has `clickhouseDefaultKind` for exactly that, and the half of it
-   * that was never applied is issue #1032.
+   * ClickHouse is neither. Its provider answers the bare expression for kind `DEFAULT` and
+   * CONSTRUCTS `MATERIALIZED a + b` for the other kinds, so the field there names its own
+   * clause and is not pasteable after the word DEFAULT. The migration generator reads that
+   * clause back out of the field for exactly that, and the half of it that was never applied
+   * is issue #1032.
    *
    * Decoding is why {@link defaultExpression} exists: once a provider decodes, this field is
    * no longer something a reader can paste after the word DEFAULT, so the provider that
@@ -1232,11 +1123,10 @@ export interface QueryTab {
    * Present exactly on a Source tab (#789 Phase 2).
    *
    * An optional FIELD and deliberately not another member of `type`. Every member of that
-   * union is a QUERY DIALECT that `resolveTabType` may answer and that
-   * `editorLanguageForTabType` maps onto `QueryEditor`'s closed language union, so a
-   * `"source"` member would be an arm the resolver can never produce and the language mapper
-   * would have to answer for, and it would put the per-object language decision back into the
-   * two functions `CLAUDE.md` keeps it out of. The definition's own Monaco language travels on
+   * union is a tab type an engine's catalog entry may state and that `editorLanguageOfTabType`
+   * (src/lib/catalog/editor-facts.ts) maps onto the Monaco id the entries state for it, so a
+   * `"source"` member would be a tab type no entry states and the language reader would have to
+   * answer for, and it would put the per-object language decision back into the tab type. The definition's own Monaco language travels on
    * the PART instead, which is where the provider put it.
    *
    * A Source tab therefore still carries a `type`, and it is the neutral default: nothing

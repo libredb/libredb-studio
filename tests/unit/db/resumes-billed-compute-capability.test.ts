@@ -1,8 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { createDatabaseProvider } from "@/lib/db/factory";
 import type { DatabaseType } from "@/lib/types";
-import { CENSUS_CONNECTION, censusConnection } from "../../helpers/census-connection";
 
 /**
  * `resumesBilledCompute` across every shipped provider.
@@ -13,37 +11,20 @@ import { CENSUS_CONNECTION, censusConnection } from "../../helpers/census-connec
  * the health of a connection that costs nothing to check. So the census holds every shipped provider to the record
  * below, read from the census connection:
  *
- * - Snowflake declares it from configuration alone, because every statement that needs a warehouse can resume it and
- *   bills at least a minute.
- * - Databend declares it when its connection names a Warehouse or its host is Databend Cloud's, whose older form
- *   reaches a warehouse with Warehouse empty (section 4.4 of its provider doc); its own case is below, since the
- *   census connection names neither.
  * - Every other provider keeps its pulse.
  *
  * Nothing here connects: `createDatabaseProvider` builds each provider over `CENSUS_CONNECTION`'s unconnected
  * configuration, and `getCapabilities()` is a declaration.
  */
-const EXPECTED: Readonly<Record<DatabaseType, boolean>> = {
-  ...Object.fromEntries(SHIPPED_DATABASE_TYPES.map((type) => [type, false])),
-  snowflake: true,
-} as Record<DatabaseType, boolean>;
+const EXPECTED: Readonly<Record<DatabaseType, boolean>> = Object.fromEntries(
+  SHIPPED_DATABASE_TYPES.map((type) => [type, false]),
+) as Record<DatabaseType, boolean>;
 
 describe("resumesBilledCompute across the shipped providers", () => {
-  test.each([...SHIPPED_DATABASE_TYPES])("%s declares it exactly where the record says", async (type) => {
-    const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
-    expect(provider.getCapabilities().resumesBilledCompute === true).toBe(EXPECTED[type]);
-    // Only the literal true is declared, so a provider that does not declare it leaves the field absent.
-    if (!EXPECTED[type]) expect(provider.getCapabilities().resumesBilledCompute).toBeUndefined();
-  });
-
-  test("the record names only shipped types, and snowflake is the one declarer of the census connection", () => {
+  test("the record names only shipped types, and no provider declares it of the census connection", () => {
+    // The one engine that declared it from configuration alone moved into its package, whose manifest states the hold
+    // as data (`connection.billedCompute`), read by `recordResumesBilledCompute` rather than by this census.
     expect(Object.keys(EXPECTED).sort()).toEqual([...SHIPPED_DATABASE_TYPES].sort());
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => EXPECTED[type])).toEqual(["snowflake"]);
-  });
-
-  test("databend declares it when its connection names a Warehouse, read from an unconnected provider", async () => {
-    const provider = await createDatabaseProvider({ ...censusConnection("databend"), warehouse: "census-wh" });
-    expect(provider.getCapabilities().resumesBilledCompute).toBe(true);
-    expect(provider.isConnected()).toBe(false);
+    expect(SHIPPED_DATABASE_TYPES.filter((type) => EXPECTED[type])).toEqual([]);
   });
 });

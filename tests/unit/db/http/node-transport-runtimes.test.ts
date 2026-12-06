@@ -6,7 +6,7 @@
  * Node lines in one pass. Each child must report the version its binary prints, so a listed Node never passes as another.
  *
  * Both children run one bundle that Bun.build({ target: "node" }) makes of node-transport.ts and endpoint.ts around the
- * text of `runCases`, as tests/unit/db/etcd/tls-handshake.test.ts runs its adapter, against listeners this file starts.
+ * text of `runCases`, as a provider's own handshake tests run its adapter, against listeners this file starts.
  * Each child starts with HTTP_PROXY, HTTPS_PROXY, their lower-case forms, ALL_PROXY and NODE_USE_ENV_PROXY=1 naming a
  * proxy listener, because Node reads NODE_USE_ENV_PROXY only when it starts. After its cases each child sends one
  * control request through the global agent: the proxy listener, which counts HTTP request lines rather than TCP
@@ -295,7 +295,7 @@ async function runCases(deps: Deps, plan: Plan): Promise<Report> {
   );
   // A tunnel-shaped connection: the socket dials the local forward, and the certificate must name the far end.
   await record("tunnel: a far end by name", () =>
-    once("https", "127.0.0.1", ports.farName, material(plan.ca, "qdrant.test"), "/far-name"),
+    once("https", "127.0.0.1", ports.farName, material(plan.ca, "far-name.test"), "/far-name"),
   );
   await record("tunnel: a far end by address", () =>
     once("https", "127.0.0.1", ports.farAddress, material(plan.ca, "10.0.0.5"), "/far-address"),
@@ -1365,7 +1365,7 @@ for (const [label, binary] of RUNTIMES) {
       expect(servername(secure, run?.from.secure, "/localhost")).toBe("localhost");
       expect(servername(secure, run?.from.secure, "/ip")).toBe(false);
       expect(servername(secure, run?.from.secure, "/override")).toBe("localhost");
-      expect(servername(farName, run?.from.farName, "/far-name")).toBe("qdrant.test");
+      expect(servername(farName, run?.from.farName, "/far-name")).toBe("far-name.test");
       expect(servername(farAddress, run?.from.farAddress, "/far-address")).toBe(false);
     });
 

@@ -59,6 +59,5 @@ Never ask the user to paste the token into the conversation, and never print, st
 
 ## Per-host setup
 
-[Studio's MCP guide](https://github.com/libredb/libredb-studio/blob/main/docs/MCP.md) shows how each client connects, and its Plugin and skill section how to install this skill with the Claude Code plugin or copy it to another host.
 In Claude Code, use the plugin or a manual libredb server entry, not both.
 After an operator edits the seed file, reconnect this client's MCP server so it reads the tool list again.

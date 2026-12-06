@@ -1,5 +1,6 @@
 import { describe, test, expect } from "bun:test";
 import { QueryError } from "@/lib/db/errors";
+import type { DatabaseType } from "@/lib/types";
 import { applySourceBound, sourceBoundTruncationReason } from "@libredb/provider-sdk/calls";
 import { callerBoundTruncationReason } from "@/lib/db/object-kinds";
 import { assertObjectSurface, SOURCE_PART_FALLBACK_LANGUAGE } from "../../helpers/object-surface-conformance";
@@ -886,8 +887,8 @@ describe("assertObjectSurface and the bulk column read", () => {
   });
 
   // A provider with a bound of its OWN is not the case above and must stay certifiable:
-  // redis and libredb walk a bounded keyspace, so their unbounded read legitimately stops
-  // short and says so in their own words, and the completeness check gives way to the
+  // a provider that walks a bounded keyspace stops its unbounded read short legitimately
+  // and says so in its own words, and the completeness check gives way to the
   // truncation flag exactly as it does on a bounded read.
   test("accepts an unbounded read that stops short on a bound of the provider's own", async () => {
     // Three tables listed and two described, which keeps the fixture bar met: the richest
@@ -951,8 +952,8 @@ describe("assertObjectSurface and the bulk column read", () => {
   });
 
   // A provider with a SECOND bound of its own names both, so the guard asks for CONTAINS
-  // and never for equality: redis and libredb join the caller's sentence to their scan
-  // bound's, and an equality check would fail both of them for being more informative.
+  // and never for equality: a provider that walks a bounded keyspace joins the caller's
+  // sentence to its scan bound's, and an equality check would fail it for being more informative.
   test("accepts a reason that carries the shared sentence inside a composed one", async () => {
     const provider = bulkProvider({
       describeObjects: async (_c: readonly string[], kind: string, limit?: number) => {
@@ -1029,8 +1030,8 @@ describe("assertObjectSurface and the bulk column read", () => {
 });
 
 /**
- * A provider none of whose kinds carries columns (R26). Oxia is the one engine this is true of:
- * its only listed kind, `shard`, declares no `hasColumns` and its bulk read answers `{ details: [] }`.
+ * A planted provider none of whose kinds carries columns (R26): its only listed kind, `shard`, declares no
+ * `hasColumns` and its bulk read answers `{ details: [] }`.
  * The vacuity guard above refuses that for every provider, so the expectation states it with
  * `noColumnKinds`, and the bulk read then holds every listed kind to an empty answer instead.
  */
@@ -1042,9 +1043,9 @@ describe("assertObjectSurface and a provider with no column-bearing kind", () =>
 
   function shardProvider(hasColumns: boolean, overrides: Record<string, unknown> = {}) {
     return fakeProvider({
-      type: "oxia",
+      type: "acmeshards",
       getCapabilities: () => ({
-        queryLanguage: "oxia",
+        queryLanguage: "json",
         containerLevels: [],
         objectKinds: [
           { id: "shard", role: "config", label: "Shard", labelPlural: "Shards", ...(hasColumns ? { hasColumns } : {}) },
@@ -1451,7 +1452,7 @@ describe("assertObjectSurface and the object source read", () => {
    * exercised by nothing and passed in silence. Oracle declares nine source-bearing kinds,
    * so an expectation naming eight truthfully and the ninth at zero certified that ninth
    * unread. Requiring a non-zero instead would be wrong, because legitimate zeros are already
-   * committed here: Trino counts `materialized_view` at 0 and Druid counts `lookup` and
+   * committed here: Druid counts `lookup` and
    * `system_table` at 0. So what is required is the REASON, and the reason is held to four bars: it exists, it
    * is not blank, it is not one of four named verdicts, and `listObjects` agrees the fixture
    * really holds none of the kind.
@@ -1579,8 +1580,8 @@ describe("assertObjectSurface and the object source read", () => {
 
   // Fix round 1, finding 8, escalated to the orchestrator in the report and given a
   // diagnostic here so a wave-4 task meets a named gap rather than a puzzle. A kind that
-  // declares `hasSource` and whose count is the `{ unavailable }` arm (cassandra/objects.ts
-  // and trino/index.ts both answer it structurally) can be neither NAMED, which throws in the
+  // declares `hasSource` and whose count is the `{ unavailable }` arm (packages/provider-cassandra's src/objects.ts
+  // answers it structurally) can be neither NAMED, which throws in the
   // count loop, nor OMITTED, which throws as unexercised, so the expectation is
   // unsatisfiable and the cheap repair under gate pressure is to drop the declaration.
   test("a source-bearing kind whose count is unavailable says why the expectation cannot be written", async () => {
@@ -2024,7 +2025,7 @@ describe("assertObjectSurface and the object source read", () => {
   });
 
   // A bound of the provider's OWN on an unbounded read stays certifiable, which is the
-  // other side of the same assertion: redis and libredb walk a bounded keyspace and say so.
+  // other side of the same assertion: a provider that walks a bounded keyspace says so.
   test("accepts a provider's own bound on an unbounded read", async () => {
     const provider = sourceProvider({
       readObjectSource: async (path: readonly string[], kind: string, limit?: number) => {
@@ -2332,7 +2333,7 @@ describe("assertObjectSurface and the hasColumns declaration", () => {
 });
 
 /**
- * A kind only the Keys panel enumerates (#1089 3.4), the shape etcd's `key` has: declared with a
+ * A kind only the Keys panel enumerates (#1089 3.4), the shape a key-value store's `key` has: declared with a
  * source and an edit, left out of `countObjects` and refused by `listObjects`, so no listing can
  * produce one. Invariant 1, the editable-kind count guard and the `unexercised` and `zeroed` guards
  * read the enumerable kinds; the source and edit pairing and the `undriven` refusal keep every
@@ -2342,6 +2343,9 @@ describe("assertObjectSurface and the hasColumns declaration", () => {
 describe("assertObjectSurface and a kind the Keys panel enumerates", () => {
   const value = '{"uri":"/hello"}';
   const absentKey = "/app/no-such-key";
+  // A type no engine owns, plain letters so the expected sentences build from it with no escaping:
+  // the helper reads the provider's type only to name it in its refusals.
+  const keyValueType: string = "acmekeys";
 
   function keyValueCapabilities() {
     return {
@@ -2375,7 +2379,8 @@ describe("assertObjectSurface and a kind the Keys panel enumerates", () => {
   // Every document this double answers, and the absent key raising the way a provider raises for a
   // key that does not exist, because the helper drives the absence arm on every provider it certifies.
   function answer(path: readonly string[], kind: string, limit?: number) {
-    if (path[0] === absentKey) throw new QueryError(`no key ${absentKey} in the key space`, "redis");
+    if (path[0] === absentKey)
+      throw new QueryError(`no key ${absentKey} in the key space`, keyValueType as DatabaseType);
     return {
       path,
       kind,
@@ -2399,15 +2404,16 @@ describe("assertObjectSurface and a kind the Keys panel enumerates", () => {
 
   function keyValueProvider(overrides: Record<string, unknown> = {}) {
     return fakeProvider({
-      type: "redis",
+      type: keyValueType,
       getCapabilities: () => keyValueCapabilities(),
       listContainers: async () => [],
       // The key kind is left out, as a provider that declares it leaves it out (#1089 4.3).
       countObjects: async () => ({ prefix: { count: 2 }, member: { count: 1 } }),
       listObjects: async (_c: readonly string[], kind: string) => {
-        if (kind === "key") throw new QueryError('the kind "key" is listed by the Keys panel', "redis");
+        if (kind === "key")
+          throw new QueryError('the kind "key" is listed by the Keys panel', keyValueType as DatabaseType);
         return kind === "member"
-          ? [{ path: ["8e9e05c52164694d"], name: "etcd-1 (8e9e05c52164694d)", kind }]
+          ? [{ path: ["8e9e05c52164694d"], name: "member-1 (8e9e05c52164694d)", kind }]
           : [
               { path: ["/app/*"], name: "/app/*", kind },
               { path: ["/registry/pods/*"], name: "/registry/pods/*", kind },
@@ -2450,7 +2456,9 @@ describe("assertObjectSurface and a kind the Keys panel enumerates", () => {
   test("refuses an expectation that names no keyBrowserSample, since nothing else reaches the kind", async () => {
     const { keyBrowserSample: _keyBrowserSample, ...noSample } = expectation;
     await expect(assertObjectSurface(keyValueProvider() as never, noSample)).rejects.toThrow(
-      /redis declares "key" enumeratedBy "key-browser", which no listing produces, and the expectation names no keyBrowserSample/,
+      new RegExp(
+        `${keyValueType} declares "key" enumeratedBy "key-browser", which no listing produces, and the expectation names no keyBrowserSample`,
+      ),
     );
   });
 
@@ -2465,7 +2473,11 @@ describe("assertObjectSurface and a kind the Keys panel enumerates", () => {
     });
     await expect(
       assertObjectSurface(provider as never, { ...expectation, absentSource: { path: [absentKey], kind: "member" } }),
-    ).rejects.toThrow(/names a keyBrowserSample under "key" and redis declares no kind enumeratedBy "key-browser"/);
+    ).rejects.toThrow(
+      new RegExp(
+        `names a keyBrowserSample under "key" and ${keyValueType} declares no kind enumeratedBy "key-browser"`,
+      ),
+    );
   });
 
   // The same refusal on a provider that reads no source at all, which the source walk leaves by its
@@ -2488,7 +2500,9 @@ describe("assertObjectSurface and a kind the Keys panel enumerates", () => {
 
     await expect(assertObjectSurface(provider as never, control)).resolves.toBeUndefined();
     await expect(assertObjectSurface(provider as never, { ...control, keyBrowserSample })).rejects.toThrow(
-      /names a keyBrowserSample under "key" and redis declares no kind enumeratedBy "key-browser"/,
+      new RegExp(
+        `names a keyBrowserSample under "key" and ${keyValueType} declares no kind enumeratedBy "key-browser"`,
+      ),
     );
   });
 
@@ -2499,7 +2513,9 @@ describe("assertObjectSurface and a kind the Keys panel enumerates", () => {
         keyBrowserSample: { path: ["/app/cfg"], kind: "member" },
       }),
     ).rejects.toThrow(
-      /keyBrowserSample names the kind "member", and the kind redis enumerates in the Keys panel alone is "key"/,
+      new RegExp(
+        `keyBrowserSample names the kind "member", and the kind ${keyValueType} enumerates in the Keys panel alone is "key"`,
+      ),
     );
   });
 
@@ -2590,14 +2606,16 @@ describe("assertObjectSurface and a kind the Keys panel enumerates", () => {
       readObjectSource: undefined,
     });
     await expect(assertObjectSurface(provider as never, expectation)).rejects.toThrow(
-      /redis declares 1 source-bearing kind\(s\) and does not implement readObjectSource/,
+      new RegExp(`${keyValueType} declares 1 source-bearing kind\\(s\\) and does not implement readObjectSource`),
     );
   });
 
   test("the edit pairing counts the key kind, so a provider whose only edit is the key's must build and apply", async () => {
     const provider = keyValueProvider({ buildObjectEdit: undefined, applyObjectEdit: undefined });
     await expect(assertObjectSurface(provider as never, expectation)).rejects.toThrow(
-      /redis declares 1 editable kind\(s\) and does not implement both buildObjectEdit and applyObjectEdit/,
+      new RegExp(
+        `${keyValueType} declares 1 editable kind\\(s\\) and does not implement both buildObjectEdit and applyObjectEdit`,
+      ),
     );
   });
 });

@@ -3,7 +3,9 @@
  * a scoped walk leaves out or cannot list, and a listing its provider capped, each as the walk records it and as both
  * packers tell a run.
  *
- * The provider is a stub answering the four object methods, so each rule is pinned apart from any engine.
+ * The provider is a stub answering the four object methods, so each rule is pinned apart from any engine. The run's
+ * engine is a planted provider package engine whose object model is the stub's (`walkedEngineCatalog`), and its
+ * read-only metadata session's tree reads answer what the stub's members answer (`walkedEngineSessions`).
  */
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import type { CallContext, TreeRequest } from "@libredb/provider-sdk/calls";
@@ -20,8 +22,7 @@ import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import type { AgentToolContext } from "@/lib/agent/tools";
 import type { AgentContextSnapshot, AgentInventory } from "@/lib/agent/types";
 import { QueryError } from "@/lib/db/errors";
-import { PROVIDER_TEXT_WITHHELD, providerAuthor } from "@/lib/db/operations/provider-text";
-import { RunReadAllowance } from "@/lib/db/read-allowance";
+import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
@@ -39,14 +40,24 @@ import type { QueryResult } from "@/lib/types";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import { TABLE_LABELS } from "../../../fixtures/provider-labels";
-import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import {
+  WALKED_ENGINE,
+  walkedEngineCatalog,
+  walkedEngineRecord,
+  walkedEngineSessions,
+} from "../../../helpers/walked-package-engine";
 
 // The walk reads the process's host core (src/lib/provider-host/instance.ts), so this file composes its own.
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
+afterAll(forgetServerCatalog);
 
-/** The provider that relays every inventory this file packs. */
-const RELAYED_BY = providerAuthor("kubernetes");
+/**
+ * The provider that relays every inventory this file packs, an author the packers repeat as they are handed it. It was
+ * LibreDB's bundled provider until its move into its provider package (#3182).
+ */
+const RELAYED_BY = "Acme Stores provider, named by a test";
 
 const frozenClock = () => 1_000;
 
@@ -124,22 +135,33 @@ function stub(options: Stub = {}) {
     ...options.extra,
   };
   const provider = {
-    type: "mongodb",
+    type: WALKED_ENGINE,
     // The provider answers the object model the run's context states, which its session states and every read is held to.
     getCapabilities: () => capabilities,
+    // The engine is a SQL engine, whose grounding read takes the read-only profile, granted on a provider holding a
+    // read-only statement path; the walk sends no statement through it.
+    queryReadOnly: async () => {
+      throw new Error("the grounding walk sends no statement");
+    },
     listObjects,
     countObjects,
     listContainers,
     describeObjects,
     ...(options.needs === undefined ? {} : { inventoryNeedsConfiguration }),
   } as unknown as DatabaseProvider;
+  // The run's engine: a planted package engine whose model is the stub's, installed for this harness's capture.
+  const catalog = walkedEngineCatalog(capabilities);
+  forgetServerCatalog();
+  installServerCatalog(catalog);
+  const connection = { id: "conn-1", name: "Cluster", createdAt: new Date(0), ...options.connection };
+  const { sessions } = walkedEngineSessions(walkedEngineRecord(catalog), provider, connection);
   const context: AgentToolContext = {
     runId: "run-1",
     modelId: "unmeasured-model-for-tests",
     mode: "planning",
     workflowType: "investigation",
     actor: { sessionId: "session-1", role: "user" },
-    connection: { id: "conn-1", name: "Cluster", type: "mongodb", createdAt: new Date(0), ...options.connection },
+    connection: { ...connection, type: WALKED_ENGINE },
     capabilities,
     labels: TABLE_LABELS,
     registry: createCanonicalOperationRegistry(),
@@ -148,8 +170,7 @@ function stub(options: Stub = {}) {
     artifacts: new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 }),
     deadline: new AgentRunDeadline(AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets.maxTotalRunMs * 2, frozenClock),
     repairs: new AgentRepairLedger(),
-    sessions: LEGACY_RUN_SESSIONS,
-    acquireProvider: mock(async () => provider),
+    sessions,
     clock: frozenClock,
   };
   return { context, listObjects, countObjects, listContainers, describeObjects, inventoryNeedsConfiguration };
@@ -1078,33 +1099,12 @@ describe("an object with no columns", () => {
   });
 });
 
-describe("the run's read allowance on the walk's reads", () => {
-  test("each count, listing and bulk describe is handed the drive's allowance, so a billing engine can charge it", async () => {
-    const harness = stub({ kinds: [POD] });
-    const allowance = new RunReadAllowance(10);
-    const capture = await captureContextSnapshot({ ...harness.context, readAllowance: allowance });
-    expect(capture.kind).toBe("captured");
-    expect(harness.countObjects.mock.calls.map((call) => call[1])).toEqual([
-      { readAllowance: allowance },
-      { readAllowance: allowance },
-    ]);
-    expect(harness.listObjects.mock.calls.map((call) => call[2])).toEqual([
-      { readAllowance: allowance },
-      { readAllowance: allowance },
-    ]);
-    expect(harness.describeObjects.mock.calls.map((call) => call[3])).toEqual([
-      { readAllowance: allowance },
-      { readAllowance: allowance },
-    ]);
-  });
-
-  test("a context that carries no allowance hands the reads none, as before", async () => {
-    const { harness } = await captured({ kinds: [POD] });
-    expect(harness.countObjects.mock.calls.every((call) => call.length === 1)).toBe(true);
-    expect(harness.listObjects.mock.calls.every((call) => call.length === 2)).toBe(true);
-    expect(harness.describeObjects.mock.calls.every((call) => call.length === 3)).toBe(true);
-  });
-});
+// The cases "each count, listing and bulk describe is handed the drive's allowance, so a billing engine can charge
+// it", "a context that carries no allowance hands the reads none, as before" and "the drive's allowance reaches each
+// count, listing and bulk describe by reference through the host's tree call" read the trailing argument the legacy
+// bridge handed a provider's object members, which no engine's walk reads since LibreDB, the last legacy engine,
+// moved into its provider package (#3182); the bridge goes with PP398. A package engine's tree call is handed its
+// call context, which carries no read allowance.
 
 /** Runs `body` with a core that records every tree call around the real one installed, then puts the real one back. */
 async function withTreeCalls<T>(
@@ -1132,19 +1132,11 @@ async function withTreeCalls<T>(
 describe("the walk on the host core", () => {
   test("every read of the walk is a host core tree call on one deadline, the time its call was granted", async () => {
     const harness = stub({ kinds: [POD], describe: () => ({ details: [] }) });
-    let acquiredAt = 0;
-    const acquire = harness.context.acquireProvider;
-    const context: AgentToolContext = {
-      ...harness.context,
-      acquireProvider: async (...args) => {
-        const provider = await acquire(...args);
-        acquiredAt = Date.now();
-        return provider;
-      },
-    };
+    // The walk's session opens when the capture starts, so its grant is counted from no earlier than this.
+    const startedAt = Date.now();
 
     const { capture, seen, after } = await withTreeCalls(async (seen) => {
-      const capture = await captureContextSnapshot(context);
+      const capture = await captureContextSnapshot(harness.context);
       return { capture, seen, after: Date.now() };
     });
 
@@ -1169,35 +1161,9 @@ describe("the walk on the host core", () => {
     const deadlines = new Set(seen.map(({ ctx }) => ctx.deadline));
     expect(deadlines.size).toBe(1);
     const [deadline] = [...deadlines] as [number];
-    expect(deadline).toBeGreaterThanOrEqual(acquiredAt + granted);
+    expect(deadline).toBeGreaterThanOrEqual(startedAt + granted);
     expect(deadline).toBeLessThanOrEqual(after + granted);
     expect(harness.listContainers.mock.calls).toEqual([[undefined]]);
-  });
-
-  test("the drive's allowance reaches each count, listing and bulk describe by reference through the host's tree call", async () => {
-    const harness = stub({
-      kinds: [POD],
-      describe: (container) => ({
-        details: [{ path: [...container, "pod/web"], columns: [], indexes: [], foreignKeys: [] }],
-      }),
-    });
-    const allowance = new RunReadAllowance(10);
-
-    const { capture, seen } = await withTreeCalls(async (seen) => ({
-      capture: await captureContextSnapshot({ ...harness.context, readAllowance: allowance }),
-      seen,
-    }));
-
-    expect(capture.kind).toBe("captured");
-    const handed = [
-      ...harness.countObjects.mock.calls.map((call) => call[1]),
-      ...harness.listObjects.mock.calls.map((call) => call[2]),
-      ...harness.describeObjects.mock.calls.map((call) => call[3]),
-    ] as { readonly readAllowance: RunReadAllowance }[];
-    expect(handed).toHaveLength(6);
-    for (const options of handed) expect(options.readAllowance).toBe(allowance);
-    expect(new Set(handed).size).toBe(handed.length);
-    expect(seen.filter(({ request }) => request.action !== "containers")).toHaveLength(handed.length);
   });
 
   test("a walk whose grant ends sends no further read and answers timed-out, and the run counts only the read in flight until it settles", async () => {

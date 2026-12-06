@@ -2,9 +2,15 @@
  * The agent's admission of one request in a statement language an engine declares as data, read from the language's
  * declared request form (`statementLanguageData.agent.request` of the engine's declaration) and from nothing else: one
  * engine-neutral admission for every such language, so core holds no reader of any of them, exported by the SDK so a
- * provider package checks its own reader against the very admission Studio applies.
+ * provider package checks its own reader against the very admission Studio applies. Where the form names a package's
+ * reader (`reader`), this is the form's part of the admission, answered first: Studio hands a request the form admits to
+ * that reader, through its function table, and the reader's answer is the rest.
  *
- * The form is answered in one fixed order, the first failing step answering its declared refusal:
+ * A text form (kind `text`) is answered by its bound and a blank text alone: a text longer than `maxCharacters` is
+ * `tooLong`, a blank text `empty`, and any other text is admitted to the reader unparsed.
+ *
+ * An object form (kind `json-object`) is answered in one fixed order, the first failing step answering its declared
+ * refusal:
  * 1. a text longer than `maxCharacters`, counted in UTF-16 code units as `String.length` counts them: `tooLong`;
  * 2. a blank text: `empty`;
  * 3. a text `JSON.parse` refuses, or whose value is no plain object (null, an array or a scalar): `notAnObject`;
@@ -39,6 +45,7 @@ import { repeatsAKey } from "../values/json-repeated-key";
 import type {
   AgentRequestForm,
   AgentRequestKeyCheck,
+  AgentRequestObjectForm,
   AgentRequestRead,
   AgentRequestRefusal,
   AgentRequestRule,
@@ -131,8 +138,8 @@ type Admission =
       readonly read: AgentRequestRead | null;
     };
 
-/** The admission of `text` under `form`, in the order the module's docblock states. */
-function admission(form: AgentRequestForm, text: string): Admission {
+/** The admission of `text` under the object form `form`, in the order the module's docblock states. */
+function admission(form: AgentRequestObjectForm, text: string): Admission {
   const { refusals } = form;
   if (text.length > form.maxCharacters) return { refusal: refusals.tooLong };
   if (text.trim() === "") return { refusal: refusals.empty };
@@ -158,10 +165,15 @@ function admission(form: AgentRequestForm, text: string): Admission {
 }
 
 /**
- * The refusal an agent's request `text` in a data-declared language meets under `form`, or null where it is admitted.
- * Never throws on any text, and never quotes it.
+ * The refusal an agent's request `text` in a data-declared language meets under `form`, or null where the form admits
+ * it: under a text form, its bound and a blank text alone, the same blank rule as an object form's. Never throws on any
+ * text, and never quotes it.
  */
 export function admitDeclaredRequest(form: AgentRequestForm, text: string): DeclaredRequestRefusal | null {
+  if (form.kind === "text") {
+    if (text.length > form.maxCharacters) return answer(form.refusals.tooLong);
+    return text.trim() === "" ? answer(form.refusals.empty) : null;
+  }
   const { refusal } = admission(form, text);
   return refusal === null ? null : answer(refusal);
 }
@@ -174,7 +186,7 @@ export function admitDeclaredRequest(form: AgentRequestForm, text: string): Decl
  * out, or with a number spelled `5.0` or `-0`, has one identity. Null for a request the form refuses, which its caller
  * identifies by its text. Total over any text, as the admission is.
  */
-export function declaredRequestIdentity(form: AgentRequestForm, text: string): string | null {
+export function declaredRequestIdentity(form: AgentRequestObjectForm, text: string): string | null {
   const admitted = admission(form, text);
   if (admitted.refusal !== null) return null;
   const { request, read } = admitted;

@@ -16,17 +16,17 @@ import { filterByRoles } from "@/lib/seed/connection-filter";
 import type { SeedConnection } from "@/lib/seed/types";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 
-import { seedBase, seedIssues } from "../connection-string/fixtures";
+import { seedBase, seedFileIssues, seedIssues } from "../connection-string/fixtures";
 
 /**
  * Today's connection form per engine, with the real dialog, the real form hook and the real field declarations, as
- * `tests/components/ConnectionModal-snowflake.test.tsx` renders it: every label, box, button and hint line in document
+ * `tests/components/ConnectionModal-test-answer.test.tsx` renders it: every label, box, button and hint line in document
  * order, the Advanced accordion open and the connection-string mode where the engine draws them, the connection a
  * Test Connection sends, and, for each of Studio's own engines, the seed refusals of the fields another engine owns.
  * The dialog draws the form from the engine's entry in the catalog it is rendered in, the bundled catalog unless a
  * caller hands another.
  */
-export const FORM_KEYS: readonly DatabaseType[] = Object.freeze([...EXTERNAL_DATABASE_TYPES, "libredb"]);
+export const FORM_KEYS: readonly DatabaseType[] = Object.freeze([...EXTERNAL_DATABASE_TYPES]);
 
 const text = (element: Element): string => (element.textContent ?? "").replace(/\s+/g, " ").trim();
 const attr = (element: Element, name: string): string => {
@@ -128,7 +128,7 @@ function seedForeignLines(type: DatabaseType): string[] {
   const base = seedBase(type);
   return [
     JSON.stringify(
-      seedIssues({
+      seedFileIssues({
         ...base,
         securityMode: "Sign",
         serverCertificateThumbprint: "aa",
@@ -156,7 +156,7 @@ function isFormKey(type: string): type is DatabaseType {
  */
 export function renderPickerGolden(): string {
   try {
-    render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />);
+    render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />, { catalog: bundledClientCatalog() });
     const lines = Array.from(
       screen.getByRole("dialog").querySelectorAll("label, input, textarea, select, button, p.text-xs"),
     ).map(describeElement);
@@ -178,7 +178,7 @@ export async function renderFormGolden(
 ): Promise<string> {
   const { catalog = bundledClientCatalog() } = options;
   const engine = servedEngine(catalog, type);
-  // As in ConnectionModal-snowflake.test.tsx: without Element.animate motion drives its animations from its own frame
+  // As in ConnectionModal-test-answer.test.tsx: without Element.animate motion drives its animations from its own frame
   // loop rather than through happy-dom's Web Animations, so the Advanced accordion opens within the act below.
   const nativeAnimate = Element.prototype.animate;
   Reflect.deleteProperty(Element.prototype, "animate");

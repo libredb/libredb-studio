@@ -10,7 +10,6 @@ import { enabledProviderTypes } from "@/lib/db/factory";
 import { forgetServerCatalog, servedEngines } from "@/lib/db/server-catalog";
 import { forgetHostCore, HostCoreBootOrderError, hostCore } from "@/lib/provider-host/instance";
 import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { admitChannelEngines, channelEnabledEngines } from "../../src/backend/channel";
 import type { BackendFactory } from "../../src/backend/handlers";
 import {
@@ -54,8 +53,9 @@ function fakeFactory(clearProviderCache: () => Promise<void>) {
   const factory: BackendFactory = {
     getOrCreateEditorSession: () => Promise.reject(new Error("not called")),
     getOrCreateMetadataSession: () => Promise.reject(new Error("not called")),
-    getOrCreateProvider: () => Promise.reject(new Error("not called")),
-    getOrCreateMetadataProvider: () => Promise.reject(new Error("not called")),
+    getOrCreateServerSession: () => Promise.reject(new Error("not called")),
+    getOrCreateCatalogSession: () => Promise.reject(new Error("not called")),
+    findCachedCatalogEntries: () => [],
     removeProvider: () => Promise.reject(new Error("not called")),
     clearProviderCache: () => {
       clears += 1;
@@ -90,14 +90,14 @@ describe("startBackend", () => {
   it("answers initialize over the IPC channel with its runtime and its enabled providers", async () => {
     const proc = new FakeProcess();
     const connection = startBackend(proc, fakeFactory(async () => {}).factory, ">=24.0.0", ADMITTED);
-    proc.emit("message", { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: 3 } });
+    proc.emit("message", { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: 5 } });
     await settle();
     assert.deepEqual(proc.sent, [
       {
         jsonrpc: "2.0",
         id: 1,
         result: {
-          protocolVersion: 3,
+          protocolVersion: 5,
           runtime: { node: "24.21.0", electron: "43.7.7", modules: "148", platform: "linux", arch: "x64" },
           enabledProviders: ["postgres", "mssql", "mysql", "mongodb"],
         },
@@ -308,7 +308,7 @@ describe("the backend's admission", () => {
       await held;
       return admitChannelEngines();
     });
-    proc.emit("message", { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: 3 } });
+    proc.emit("message", { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: 5 } });
     await settle();
     // Sent before the admission settled: not answered until it has.
     assert.deepEqual(proc.sent, []);
@@ -329,10 +329,15 @@ describe("the backend's admission", () => {
     connection.dispose();
   });
 
-  it("with no bundled directory set, the backend serves the legacy catalog and enables its channel's engines", async () => {
-    assert.equal(await admitChannelEngines(), true);
-    assert.deepEqual([...servedEngines().keys()], [...LEGACY_ENGINES.keys()]);
-    assert.deepEqual(readEnabledProviders(), { kind: "listed", types: channelEnabledEngines(LEGACY_ENGINES) });
+  // A backend with no bundled directory serves no engine, so it refuses its empty enabled set by name rather than start
+  // with no engine to open.
+  it("with no bundled directory set, the backend serves no engine, enables none, and says so", async () => {
+    assert.deepEqual(channelEnabledEngines(servedEngines()), []);
+    await assert.rejects(
+      admitChannelEngines(),
+      new Error("The enabled providers set in process lists no engine, so no connection could open."),
+    );
+    assert.equal(servedEngines().size, 0);
   });
 
   it("an admission that throws exits 1 with a line naming the failure, and answers nothing before it", async () => {
@@ -347,7 +352,7 @@ describe("the backend's admission", () => {
     const connection = startBackend(proc, fakeFactory(async () => {}).factory, ">=24.0.0", () =>
       Promise.reject(failure),
     );
-    proc.emit("message", { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: 3 } });
+    proc.emit("message", { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: 5 } });
     await settle();
     assert.deepEqual(proc.exits, [1]);
     assert.deepEqual(sentAtExit, [0]);
@@ -378,7 +383,9 @@ describe("the child entry", () => {
 
     const core = hostCore();
     assert.deepEqual(Object.keys(core).sort(), [
+      "agentReadingCall",
       "cancelCall",
+      "editCall",
       "endScopeCall",
       "executeCall",
       "healthCall",
@@ -388,6 +395,7 @@ describe("the child entry", () => {
       "panelCall",
       "poolStatsCall",
       "sourceCall",
+      "testConnectionCheckCall",
       "transactionCall",
       "treeCall",
     ]);

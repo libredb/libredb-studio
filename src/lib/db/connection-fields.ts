@@ -16,12 +16,14 @@
  * a claim, and `SeedAgentCredential` below is the shape of Studio's grant of the agent credential claim, which
  * src/lib/db/claim-grants.ts reads from the grant register.
  *
- * `CONNECTION_FIELD_DESCRIPTORS` says how the dialog draws each field, as data its one renderer reads.
+ * `CONNECTION_FIELD_DESCRIPTORS` says how the dialog draws each core field, as data its one renderer reads; a field an
+ * engine declares for itself is drawn by the same renderer from its own declaration (src/lib/db/connection-form.ts).
  *
  * Pure, browser-safe and UI-free: it imports types and the generated records only. It is not in
  * src/lib/db-ui-config.ts because that module imports React icon components, which the seed loader must not load, the
  * reason src/lib/db/credential-warnings.ts is a module of its own.
  */
+import type { DeclaredFieldName } from "@libredb/provider-sdk/manifest";
 import type { DatabaseConnection } from "@/lib/types";
 import type { BundledEngineId } from "./engine-catalog/catalog.generated";
 import {
@@ -51,16 +53,11 @@ export type ConnectionField =
   // Elasticsearch only (#708): an API key pair, sent in preference to user/password.
   | "apiKeyId"
   | "apiKeySecret"
-  // Which SASL mechanism checks the user and password (#1088), a select of the choices the engine
-  // declares (`fieldOptions` in src/lib/db/connection-form.ts).
-  | "saslMechanism"
   // Db2 (#786), both InfluxDB types (InfluxDB spec I7), Oxia for its token, Databend for its password, and
   // S3-compatible object storage for the connection itself, and MQTT and RabbitMQ for their passwords: the consent
   // to connect without TLS, drawn as a checkbox while SSL Mode is disable, under the sentence the type declares in
   // `fieldHints`. The provider refuses a connection with no TLS unless it is set.
   | "allowInsecureAuth"
-  // Oxia only (O6): a cluster's data-server addresses, one text box.
-  | "dataServers"
   // Databend and Snowflake: the warehouse statements run on, one text box. Databend sends it as the
   // X-DATABEND-WAREHOUSE header, which Databend Cloud requires; Snowflake as the warehouse field of every request
   // body, optional, the user's default warehouse when empty.
@@ -74,43 +71,12 @@ export type ConnectionField =
   | "apiPath"
   | "namespaces"
   | "tlsServerName"
-  // An AMQP 0-9-1 port, one text box of digits; no engine declares it yet.
-  | "amqpPort"
   // Snowflake only: the sign-in method (a select), the pasted private key and its passphrase for a key pair, and
   // the role every statement runs as.
   | "authMethod"
   | "privateKey"
   | "privateKeyPassphrase"
-  | "role"
-  // OPC UA only: the security mode the server is asked for, and the server certificate pinned per
-  // connection, two text boxes. The mode is OPC UA's own name rather than a translation of
-  // Studio's SSL modes, which have no meaning to a server offering None, Sign and SignAndEncrypt.
-  | "securityMode"
-  | "serverCertificateThumbprint"
-  // Modbus only: the register map, a JSON document rather than a word, drawn as a text area. The
-  // protocol answers no discovery request, so this is the only thing that can name a point.
-  | "registerMap"
-  // NETCONF only: the device's SSH host key fingerprint, pasted from `ssh-keygen -lf`. A field of
-  // its own rather than `serverCertificateThumbprint`: a host key is not a certificate, the two
-  // are checked by different code, and one box for both would carry a label that is wrong half
-  // the time.
-  | "hostKeyFingerprint";
-/**
- * The fields a seed file may carry that no connection dialog draws: a deployment fact, named by a file path or a URI,
- * or an OPC UA seed's read roots. Only the operator's seed file or an embedder's own code sets one:
- * `resolveServedConnection` (src/lib/seed/resolve-connection.ts) refuses by name a connection a browser or a client
- * supplies inline that sets one, and the managed connection list (src/app/api/connections/managed/route.ts) never sends
- * one to the browser.
- */
-export const SEED_ONLY_FIELD_NAMES = Object.freeze([
-  "securityPolicyUri",
-  "clientCertificatePath",
-  "clientPrivateKeyPath",
-  "agentReadRoots",
-] as const);
-/** A field a seed file may carry that no connection dialog draws (`SEED_ONLY_FIELD_NAMES`). */
-export type SeedOnlyField = (typeof SEED_ONLY_FIELD_NAMES)[number];
-
+  | "role";
 /**
  * The fields the connection dialog draws either in the open or behind its Advanced accordion, as the engine's
  * `fieldPlacement` in src/lib/db/connection-form.ts says. Every other field is drawn in the open by the dialog's own
@@ -121,7 +87,10 @@ export type PlaceableField = (typeof PLACEABLE_FIELDS)[number];
 /** Where the connection dialog draws a placeable field. */
 export type FieldPlacement = "open" | "advanced";
 
-/** The icon drawn beside a field's label, named rather than imported so this module stays UI-free. */
+/**
+ * The icon drawn beside a field's label, named rather than imported so this module stays UI-free. A body field whose
+ * descriptor names none, a compact box or a declared field whose declaration says null, is drawn with no icon.
+ */
 export type ConnectionFieldIcon = "key" | "shield" | "server" | "globe" | "database";
 
 /**
@@ -149,9 +118,7 @@ export type ConnectionFieldInput =
     }
   /** A select of the engine's declared `fieldOptions`, after a None choice that stores nothing where `offerNone`. */
   | { readonly kind: "select"; readonly offerNone: boolean }
-  /** A row of buttons, one per choice; an empty value presses `unset`, the choice the provider makes for it. */
-  | { readonly kind: "toggle"; readonly choices: readonly string[]; readonly unset: string }
-  /** A verbatim multi-line box, for a document such as a register map. */
+  /** A verbatim multi-line box, for a document. */
   | { readonly kind: "textarea"; readonly rows: number }
   /** A pasted private key, drawn as text only while it is being typed or after Show key. */
   | { readonly kind: "key" };
@@ -193,9 +160,11 @@ export const CONNECTION_FIELD_GROUPS: Readonly<Record<ConnectionFieldGroupName, 
 
 /**
  * How the connection dialog draws one field: declared once, here, and drawn by one renderer
- * (src/components/ConnectionFieldControl.tsx), so a new field is a row of this table rather than markup in the dialog.
- * An engine's `fieldLabels`, `fieldPlaceholders`, `fieldHints`, `fieldOptions` and `fieldRules` in
- * src/lib/db/connection-form.ts win over the words here, which are the dialog's own.
+ * (src/components/ConnectionFieldControl.tsx), so a core field is a row of this table rather than markup in the
+ * dialog. A field an engine declares for itself has no row here: its descriptor is composed from its declaration and
+ * its granted class (`declaredFields` of a form in src/lib/db/connection-form.ts), and read through
+ * `dialogFieldDescriptor` there. An engine's `fieldLabels`, `fieldPlaceholders`, `fieldHints`, `fieldOptions` and
+ * `fieldRules` in src/lib/db/connection-form.ts win over the words here, which are the dialog's own.
  */
 export type ConnectionFieldDescriptor =
   /**
@@ -250,13 +219,6 @@ const CONNECTION_FIELD_DESCRIPTOR_ROWS = {
     group: "login",
     carriesCredentialWarning: true,
   },
-  saslMechanism: {
-    slot: "body",
-    save: "nonEmpty",
-    label: "SASL Mechanism",
-    icon: "key",
-    control: { kind: "select", offerNone: true },
-  },
   // Always saved, so a saved connection says how it signs in; a new form starts at the engine's declared start
   // (`connectionFieldStarts` in ./connection-form), since the select offers no None choice.
   authMethod: {
@@ -281,14 +243,6 @@ const CONNECTION_FIELD_DESCRIPTOR_ROWS = {
     icon: "shield",
     control: { kind: "text", typing: "secret" },
   },
-  hostKeyFingerprint: {
-    slot: "body",
-    save: "trimmed",
-    label: "Host key fingerprint",
-    placeholder: "SHA256:...",
-    icon: "shield",
-    control: VERBATIM_MONO,
-  },
   database: {
     slot: "body",
     save: "always",
@@ -297,7 +251,6 @@ const CONNECTION_FIELD_DESCRIPTOR_ROWS = {
     icon: "database",
     control: VERBATIM_MONO,
   },
-  dataServers: { slot: "body", save: "typed", label: "Data servers", icon: "server", control: UNCHECKED_MONO },
   warehouse: { slot: "body", save: "typed", label: "Warehouse", icon: "server", control: VERBATIM_MONO },
   location: {
     slot: "body",
@@ -317,41 +270,8 @@ const CONNECTION_FIELD_DESCRIPTOR_ROWS = {
     control: UNCHECKED_MONO,
   },
   namespaces: { slot: "body", save: "typed", label: "Namespaces", icon: "database", control: UNCHECKED_MONO },
-  amqpPort: {
-    slot: "body",
-    save: "typed",
-    label: "AMQP port",
-    placeholder: "",
-    icon: "server",
-    control: { kind: "text", typing: "unchecked", monospace: true, numeric: true },
-  },
   apiPath: { slot: "body", save: "typed", label: "API path", icon: "server", control: UNCHECKED_MONO },
   tlsServerName: { slot: "body", save: "typed", label: "TLS server name", icon: "server", control: UNCHECKED_MONO },
-  // Saved byte for byte: the provider parses the document and its refusals quote positions in what was written.
-  registerMap: {
-    slot: "body",
-    save: "nonEmpty",
-    label: "Register map",
-    placeholder: "",
-    icon: "database",
-    control: { kind: "textarea", rows: 6 },
-  },
-  // An empty mode is not saved, so the provider's own default, SignAndEncrypt, applies.
-  securityMode: {
-    slot: "body",
-    save: "trimmed",
-    label: "Security mode",
-    icon: "shield",
-    control: { kind: "toggle", choices: ["None", "Sign", "SignAndEncrypt"], unset: "SignAndEncrypt" },
-  },
-  serverCertificateThumbprint: {
-    slot: "body",
-    save: "trimmed",
-    label: "Server certificate",
-    placeholder: "",
-    icon: "shield",
-    control: UNCHECKED_MONO,
-  },
   schema: {
     slot: "body",
     save: "nonEmpty",
@@ -412,7 +332,7 @@ const CONNECTION_FIELD_DESCRIPTOR_ROWS = {
   },
 } as const satisfies Record<ConnectionField, ConnectionFieldDescriptor>;
 
-/** A field the renderer draws, as opposed to one the dialog's own layout draws. */
+/** A core field the renderer draws, as opposed to one the dialog's own layout draws. */
 export type BodyConnectionField = {
   [F in ConnectionField]: (typeof CONNECTION_FIELD_DESCRIPTOR_ROWS)[F] extends { readonly slot: "body" } ? F : never;
 }[ConnectionField];
@@ -436,7 +356,7 @@ type FieldWritingItsProperty = {
 }[BodyConnectionField];
 
 /**
- * Every field the renderer draws, in the registry's order: the fields the form holds in one record keyed by field,
+ * Every core field the renderer draws, in the registry's order: the fields the form holds in one record keyed by field,
  * and resets, loads, imports and saves by their descriptors.
  */
 export const BODY_CONNECTION_FIELDS: readonly FieldWritingItsProperty[] = Object.freeze(
@@ -447,18 +367,18 @@ export const BODY_CONNECTION_FIELDS: readonly FieldWritingItsProperty[] = Object
 
 const BODY_FIELD_SET: ReadonlySet<string> = new Set(BODY_CONNECTION_FIELDS);
 
-/** Whether a name is a field the renderer draws. */
+/** Whether a name is a core field the renderer draws. */
 export function isBodyConnectionField(name: string): name is BodyConnectionField {
   return BODY_FIELD_SET.has(name);
 }
 
-/** The value of each field the renderer draws, as the form holds it: text, whatever the control. */
+/** The value of each core field the renderer draws, as the form holds it: text, whatever the control. */
 export type BodyFieldValues = { [F in BodyConnectionField]: string };
 
 /**
- * Every field the renderer draws holding the empty box, as a fresh record: the form's values with no engine chosen. A
- * chosen engine's form starts from `connectionFieldStarts` (./connection-form), which also starts each select that
- * offers no None choice at a value the engine declares.
+ * Every core field the renderer draws holding the empty box, as a fresh record: the form's values with no engine
+ * chosen. A chosen engine's form starts from `connectionFieldStarts` (./connection-form), which also starts each select
+ * that offers no None choice at a value the engine declares.
  */
 export function initialFieldValues(): BodyFieldValues {
   return Object.fromEntries(BODY_CONNECTION_FIELDS.map((field) => [field, ""])) as BodyFieldValues;
@@ -466,7 +386,15 @@ export function initialFieldValues(): BodyFieldValues {
 
 /** What a save writes for a field the engine takes, by the field's `save` rule, or undefined where it writes nothing. */
 export function savedFieldValue(field: BodyConnectionField, value: string): string | undefined {
-  switch (bodyFieldDescriptor(field).save) {
+  return savedValueBy(bodyFieldDescriptor(field).save, value);
+}
+
+/**
+ * What a save writes for a box holding `value` under the save rule `save` (`ConnectionFieldSave`), or undefined where it
+ * writes nothing: the one reading of a save rule, for a core field's descriptor and a declared field's alike.
+ */
+export function savedValueBy(save: ConnectionFieldSave, value: string): string | undefined {
+  switch (save) {
     case "always":
       return value;
     case "nonEmpty":
@@ -493,16 +421,17 @@ export function savedFieldValues(values: BodyFieldValues): Partial<Record<BodyCo
 
 /**
  * Each type's connection fields, in the order the connection dialog draws them unless the entry says otherwise: each
- * engine's `connection.fields`, projected from its declaration. The generated record keeps each row's literals, so a
- * declared field outside `ConnectionField` fails the typecheck here.
+ * engine's `connection.fields`, projected from its declaration, each a field of `ConnectionField` or one the engine
+ * declares for itself (`connection.declaredFields`). The SDK's validator, which admits every declaration before the
+ * generator projects it, refuses a name that is neither (`field-not-declared`).
  */
-export const CONNECTION_FIELDS: Readonly<Record<BundledEngineId, readonly ConnectionField[]>> =
+export const CONNECTION_FIELDS: Readonly<Record<BundledEngineId, readonly (ConnectionField | DeclaredFieldName)[]>> =
   BUNDLED_CONNECTION_FIELDS;
 
 /** The fields only one engine's provider reads, and how a seed of another type that carries one is refused. */
 export interface SeedOnlyFields {
   /** The fields only this engine's provider reads, in the order a seed of another type is refused for them. */
-  readonly fields: readonly (ConnectionField | SeedOnlyField)[];
+  readonly fields: readonly (ConnectionField | DeclaredFieldName)[];
   /** "each": one issue per present field at its path; "set": one issue for the whole set at the first present field. */
   readonly kind: "each" | "set";
   /** The refusal's template, in which `{field}` stands for the field refused; `seedOnlyRefusal` renders it. */
@@ -563,8 +492,8 @@ export const REFUSED_CONNECTION_FIELDS: Readonly<Record<BundledEngineId, Refused
 
 /**
  * What an agent credential on a seed of one engine is: `agentUser` and `agentPassword`, the principal every agent
- * execution profile and every MCP call on a seed of an engine Studio bundles signs in as; a provider package's engine
- * opens with the connection's own credential and refuses one, `AGENT_CREDENTIAL_NOT_TAKEN`. It is a coarser view of the engine's granted
+ * execution profile and every MCP call on a seed signs in as, on a provider package's engine through its two read-only
+ * sessions, its agent user and password handed as the session's `user` and `password`. It is a coarser view of the engine's granted
  * `policy.agentCredentialForm` (src/lib/db/claim-grants.ts), which the factory checks again at open: "pair" is a user
  * and a password together, the form a null granted agent credential form takes; "dedicated-pair" is the same with a
  * user other than the connection's own; and "secret" is `agentPassword` alone, a bearer token or a service-account

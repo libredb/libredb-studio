@@ -50,10 +50,12 @@ export function mcpUrlFor(hostname, port) {
  * - SEED_CONFIG_PATH: src/lib/seed/sources/file.ts
  * - SEED_DISCOVERY_PATH: src/lib/seed/discovery-loader.ts
  * - STORAGE_SQLITE_PATH: src/lib/data-dir.ts, which the sqlite storage provider reads it through
- * - SQLITE_EMBEDDED_SAMPLE_PATH, LIBREDB_EMBEDDED_SAMPLE_PATH, SEED_ASSETS_DIR: src/lib/seed/samples.ts
+ * - every built-in sample's path override, `<ENGINE>_EMBEDDED_SAMPLE_PATH`: src/lib/seed/samples.ts, classified by
+ *   SAMPLE_PATH_VARIABLE_FORM rather than listed here
  * - VAULT_K8S_TOKEN_PATH: src/lib/seed/vault-client.ts
  * - WORKFLOW_LOCAL_DATA_DIR, AGENT_MODEL_TUNING_PATH: src/lib/agent/config.ts
- * - ORACLE_CLIENT_LIB_DIR: src/lib/db/providers/sql/oracle/index.ts (Thick mode libDir)
+ * - ORACLE_CLIENT_LIB_DIR: packages/provider-oracle/src/thick-mode.ts (Thick mode libDir), read through the open's
+ *   declared environment
  * - NODE_EXTRA_CA_CERTS: read by Node itself when server.js starts, and by src/lib/db/trust-material.ts, which the boot
  *   check src/lib/config/ca-bundle-preflight.ts runs and which keeps its CA certificates for Db2 (docs/OIDC.md)
  * - GOOGLE_APPLICATION_CREDENTIALS: src/lib/db/auth/google/credentials.ts, read only on a provider's
@@ -66,15 +68,13 @@ export function mcpUrlFor(hostname, port) {
  * - LIBREDB_PROVIDERS_DIR: src/lib/provider-host/providers-dir.ts, read once at boot
  *
  * The guard in tests/unit/launcher-utils.test.ts fails when .env.example documents a *_PATH, *_DIR
- * or *_FILE variable that is in none of this list, URL_PATH_VARIABLES and OTHER_PROGRAM_PATH_VARIABLES.
+ * or *_FILE variable that is in none of this list, URL_PATH_VARIABLES and OTHER_PROGRAM_PATH_VARIABLES, and is not of
+ * SAMPLE_PATH_VARIABLE_FORM.
  */
 export const PATH_VARIABLES = Object.freeze([
   "SEED_CONFIG_PATH",
   "SEED_DISCOVERY_PATH",
   "STORAGE_SQLITE_PATH",
-  "SQLITE_EMBEDDED_SAMPLE_PATH",
-  "LIBREDB_EMBEDDED_SAMPLE_PATH",
-  "SEED_ASSETS_DIR",
   "VAULT_K8S_TOKEN_PATH",
   "WORKFLOW_LOCAL_DATA_DIR",
   "AGENT_MODEL_TUNING_PATH",
@@ -89,6 +89,15 @@ export const PATH_VARIABLES = Object.freeze([
   "OPENSHIFT_API_CA_FILE",
   "LIBREDB_PROVIDERS_DIR",
 ]);
+
+/**
+ * The name of every built-in sample's path override: `<ENGINE>_EMBEDDED_SAMPLE_PATH`, `<ENGINE>` an engine id in upper
+ * case. A sample's variables follow from its engine id (src/lib/seed/sample-names.ts), and a sample may come from a
+ * provider package the server admits only once it runs, so the launcher, which runs before the server and ships
+ * without src, resolves every variable of this form. It is a copy of `SAMPLE_PATH_VARIABLE_FORM` in that module,
+ * which tests/unit/launcher-utils.test.ts holds equal to this one.
+ */
+export const SAMPLE_PATH_VARIABLE_FORM = /^[A-Z][A-Z0-9]{0,31}_EMBEDDED_SAMPLE_PATH$/;
 
 /**
  * Variables whose name looks like a filesystem path but whose value is a URL path, with the reason
@@ -110,8 +119,8 @@ export const OTHER_PROGRAM_PATH_VARIABLES = Object.freeze({
 });
 
 /**
- * A copy of `env` in which every relative value of a PATH_VARIABLES entry is resolved against
- * `cwd`, the directory the launcher was run from. Absolute and empty (or whitespace-only) values
+ * A copy of `env` in which every relative value of a PATH_VARIABLES entry, and of every variable of
+ * SAMPLE_PATH_VARIABLE_FORM, is resolved against `cwd`, the directory the launcher was run from. Absolute and empty (or whitespace-only) values
  * are left as they are, so the server's own default still applies to an empty one.
  *
  * @param {Record<string, string | undefined>} env
@@ -120,7 +129,8 @@ export const OTHER_PROGRAM_PATH_VARIABLES = Object.freeze({
  */
 export function resolvePathVariables(env, cwd) {
   const resolved = { ...env };
-  for (const name of PATH_VARIABLES) {
+  const samplePaths = Object.keys(env).filter((name) => SAMPLE_PATH_VARIABLE_FORM.test(name));
+  for (const name of [...PATH_VARIABLES, ...samplePaths]) {
     const value = resolved[name];
     if (value === undefined || value.trim() === "" || path.isAbsolute(value)) continue;
     resolved[name] = path.resolve(cwd, value);
@@ -214,29 +224,6 @@ export function isLoopbackBind(hostname) {
 export function loopbackPlaintextEnv(hostname, current) {
   if (envText(current) !== "" || !isLoopbackBind(hostname)) return {};
   return { [LOOPBACK_PLAINTEXT_FLAG]: "true" };
-}
-
-/**
- * The seed assets directory the launcher hands the server (docs/DISTRIBUTION.md, "Built-in sample assets"): the
- * payload's own `seed-assets`, unless the operator set a value. An empty or whitespace-only value counts as unset. The
- * value is always absolute: server.js changes into its own directory before it reads SEED_ASSETS_DIR, so a relative
- * payload directory (a relative HOME) is resolved here against the launcher's working directory, the same directory
- * spawn resolves the server's cwd against.
- *
- * Two launchers use it. bin/studio.js passes a value under the exact name SEED_ASSETS_DIR that resolvePathVariables
- * has already made absolute; on Windows, where environment names ignore letter case, a value under the name in another
- * letter case is passed on as given. scripts/next-with-seed-assets.mjs passes the checkout for `bun dev` and
- * `bun start`, and the value Next.js's own loader finds in the shell or a .env file, which it leaves for Next.js to
- * read.
- *
- * @param {string} payloadDir the directory that holds `seed-assets`: the payload server.js runs from, or the checkout;
- *   absolute or relative to the launcher's cwd
- * @param {unknown} current the variable's value in the launcher's environment
- * @returns {Record<string, string>}
- */
-export function seedAssetsEnv(payloadDir, current) {
-  if (envText(current) !== "") return {};
-  return { SEED_ASSETS_DIR: path.resolve(payloadDir, "seed-assets") };
 }
 
 /** The variable that names Studio's bundled providers directory (src/lib/provider-host/providers-dir.ts reads it). */
@@ -511,9 +498,9 @@ export function extractArchive(archivePath, destDir) {
  * for the agent runtime, which needs a modern Node and ESM).
  *
  * There is a floor but deliberately no ceiling. The payload carries two native
- * modules - better-sqlite3 (N-API since v13) and the DuckDB driver's
- * @duckdb/node-bindings-<platform>-<arch> addon (measured: it exports
- * napi_register_module_v1) - and both are therefore one prebuilt binary per
+ * modules - better-sqlite3 (N-API since v13) and the DuckDB driver's addon,
+ * which @libredb/provider-duckdb carries under its dist/duckdb/<target>/
+ * (measured: it exports napi_register_module_v1) - and both are therefore one prebuilt binary per
  * platform, valid across Node majors. Adding a THIRD native module that is not
  * N-API would reintroduce a ceiling; this reasoning does not generalise past
  * what is actually in the payload. So a payload built

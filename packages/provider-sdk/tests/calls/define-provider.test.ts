@@ -1,10 +1,10 @@
 /**
  * A package's entry default-exports the record `defineProvider` returns, and `checkProviderModule` refuses any other
- * value by a named rule (docs/providers/CONTRACT.md, clauses C-1, C-3, C-4, C-67 and C-71).
+ * value by a named rule (docs/providers/CONTRACT.md, clauses C-1, C-3, C-4, C-67, C-71 and M-32).
  *
  * Each case starts from a manifest and an implementation that match, changes one thing, and asserts the exact refusal
- * list. Every pointer is a JSON Pointer into the module record, `{ contract, manifest, impl }`, so a refusal of the
- * manifest's `contract` and one of the record's own are told apart.
+ * list. Every pointer is a JSON Pointer into the module record, `{ contract, manifest, impl, functions }`, so a refusal
+ * of the manifest's `contract` and one of the record's own are told apart.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
@@ -309,6 +309,181 @@ describe("checkProviderModule", () => {
     // A value outside the offer's vocabulary is unreadable, as for a facet the schema requires.
     expect(checkProviderModule(record((r) => (r.manifest.calls.objects.keyScan = "maybe")))).toEqual([
       refusal("manifest-unreadable", "/manifest/calls/objects/keyScan"),
+    ]);
+  });
+
+  test("an offered objects.edit with no function is refused, and a function with no offer", () => {
+    const edit = async () => ({ current: { text: "", language: "plaintext" } });
+    const name = "objects.edit";
+    const offered = manifest((m) => (m.calls.objects.edit = "offered"));
+    const implemented = impl((i) => (i.objects = { edit }));
+
+    // The minimal manifest leaves the facet out, as every manifest written before it does: it defines, not offered.
+    expect(Object.hasOwn(manifest().calls.objects, "edit")).toBe(false);
+    expect(checkProviderModule(record((r) => (r.manifest.calls.objects.edit = "not-offered")))).toEqual([]);
+    expect(checkProviderModule(record((r) => (r.impl = implemented)))).toEqual([
+      refusal("facet-undeclared", "/impl/objects/edit", { name }),
+    ]);
+    // Offered, its function is required, and a function is kept as given.
+    expect(defineProvider(offered, implemented).impl.objects?.edit).toBe(edit);
+    expect(checkProviderModule(record((r) => (r.manifest = offered)))).toEqual([
+      refusal("facet-unimplemented", "/impl/objects/edit", { name }),
+    ]);
+    expect(
+      checkProviderModule(
+        record((r) => {
+          r.manifest = offered;
+          r.impl.objects = { edit: "edit" };
+        }),
+      ),
+    ).toEqual([refusal("facet-unimplemented", "/impl/objects/edit", { name })]);
+    expect(checkProviderModule(record((r) => (r.manifest.calls.objects.edit = "maybe")))).toEqual([
+      refusal("manifest-unreadable", "/manifest/calls/objects/edit"),
+    ]);
+  });
+
+  test("a module's Test Connection check and its manifest's offer are held to each other both ways", () => {
+    const check = async () => ({ cautions: [] });
+    const name = "testConnection.check";
+    const pointer = "/impl/testConnection/check";
+    const offered = manifest((m) => (m.calls.testConnection = { check: "offered" }));
+    const implemented = impl((i) => (i.testConnection = { check }));
+
+    // The minimal manifest leaves the segment out, as every manifest written before it does: it offers no check.
+    expect(Object.hasOwn(manifest().calls, "testConnection")).toBe(false);
+    expect(checkProviderModule(record())).toEqual([]);
+    expect(checkProviderModule(record((r) => (r.impl.testConnection = undefined)))).toEqual([]);
+    expect(checkProviderModule(record((r) => (r.manifest.calls.testConnection = { check: "not-offered" })))).toEqual(
+      [],
+    );
+    // A function the manifest does not offer, by leaving the segment out or declaring it not-offered, is undeclared.
+    expect(checkProviderModule(record((r) => (r.impl = implemented)))).toEqual([
+      refusal("facet-undeclared", pointer, { name }),
+    ]);
+    expect(
+      checkProviderModule(
+        record((r) => {
+          r.manifest.calls.testConnection = { check: "not-offered" };
+          r.impl = implemented;
+        }),
+      ),
+    ).toEqual([refusal("facet-undeclared", pointer, { name })]);
+    // Offered, its function is required, and a function is kept as given, its segment frozen.
+    const defined = defineProvider(offered, implemented);
+    expect(defined.impl.testConnection?.check).toBe(check);
+    expect(Object.isFrozen(defined.impl.testConnection)).toBe(true);
+    expect(checkProviderModule(record((r) => (r.manifest = offered)))).toEqual([
+      refusal("facet-unimplemented", pointer, { name }),
+    ]);
+    expect(
+      checkProviderModule(
+        record((r) => {
+          r.manifest = offered;
+          r.impl.testConnection = { check: "check" };
+        }),
+      ),
+    ).toEqual([refusal("facet-unimplemented", pointer, { name })]);
+    // The segment is read as the other segments are: no record, an accessor, or a key the contract does not define.
+    for (const shape of [null, "calls", [check]]) {
+      expect(checkProviderModule(record((r) => (r.impl.testConnection = shape)))).toEqual([
+        refusal("impl-segment-not-a-record", "/impl/testConnection", { key: "testConnection" }),
+      ]);
+    }
+    let called = false;
+    const accessor = impl((i) =>
+      Object.defineProperty(i, "testConnection", {
+        enumerable: true,
+        get: () => {
+          called = true;
+          return { check };
+        },
+      }),
+    );
+    expect(checkProviderModule(record((r) => (r.impl = accessor)))).toEqual([
+      refusal("property-not-data", "/impl/testConnection"),
+    ]);
+    expect(called).toBe(false);
+    expect(
+      checkProviderModule(
+        record((r) => {
+          r.manifest = offered;
+          r.impl.testConnection = { check, probe: check };
+        }),
+      ),
+    ).toEqual([refusal("impl-key-unknown", "/impl/testConnection/probe", { key: "probe" })]);
+    // The manifest's segment is read defensively: a value outside the offer's vocabulary, or no record, is unreadable.
+    expect(checkProviderModule(record((r) => (r.manifest.calls.testConnection = { check: "maybe" })))).toEqual([
+      refusal("manifest-unreadable", "/manifest/calls/testConnection/check"),
+    ]);
+    expect(checkProviderModule(record((r) => (r.manifest.calls.testConnection = "offered")))).toEqual([
+      refusal("manifest-unreadable", "/manifest/calls/testConnection"),
+    ]);
+  });
+
+  test("the agent reading call is held to its manifest both ways", () => {
+    const reading = async () => ({ kind: "over-ceiling" as const });
+    const name = "agent.reading";
+    const pointer = "/impl/agent/reading";
+    const offered = manifest((m) => (m.calls.agent = { reading: "offered" }));
+    const implemented = impl((i) => (i.agent = { reading }));
+
+    // A manifest that leaves the segment out offers no agent call, and an implementation may leave it out too.
+    expect(Object.hasOwn(manifest().calls, "agent")).toBe(false);
+    expect(checkProviderModule(record((r) => (r.impl.agent = undefined)))).toEqual([]);
+    expect(checkProviderModule(record((r) => (r.manifest.calls.agent = { reading: "not-offered" })))).toEqual([]);
+    // A function the manifest does not offer, by leaving the segment out or declaring it not-offered, is undeclared.
+    expect(checkProviderModule(record((r) => (r.impl = implemented)))).toEqual([
+      refusal("facet-undeclared", pointer, { name }),
+    ]);
+    expect(
+      checkProviderModule(
+        record((r) => {
+          r.manifest.calls.agent = { reading: "not-offered" };
+          r.impl = implemented;
+        }),
+      ),
+    ).toEqual([refusal("facet-undeclared", pointer, { name })]);
+    // Offered, its function is required, and a function is kept as given, its segment frozen.
+    const defined = defineProvider(offered, implemented);
+    expect(defined.impl.agent?.reading).toBe(reading);
+    expect(Object.isFrozen(defined.impl.agent)).toBe(true);
+    expect(checkProviderModule(record((r) => (r.manifest = offered)))).toEqual([
+      refusal("facet-unimplemented", pointer, { name }),
+    ]);
+    expect(
+      checkProviderModule(
+        record((r) => {
+          r.manifest = offered;
+          r.impl.agent = { reading: "reading" };
+        }),
+      ),
+    ).toEqual([refusal("facet-unimplemented", pointer, { name })]);
+    // The segment is read as the other segments are, and the segments after it are still read.
+    expect(checkProviderModule(record((r) => (r.impl.agent = [reading])))).toEqual([
+      refusal("impl-segment-not-a-record", "/impl/agent", { key: "agent" }),
+    ]);
+    expect(
+      checkProviderModule(
+        record((r) => {
+          r.manifest = offered;
+          r.impl.agent = { reading, profile: reading };
+        }),
+      ),
+    ).toEqual([refusal("impl-key-unknown", "/impl/agent/profile", { key: "profile" })]);
+    expect(checkProviderModule(record((r) => (r.manifest.calls.agent = { reading: "maybe" })))).toEqual([
+      refusal("manifest-unreadable", "/manifest/calls/agent/reading"),
+    ]);
+    expect(checkProviderModule(record((r) => (r.manifest.calls.agent = "offered")))).toEqual([
+      refusal("manifest-unreadable", "/manifest/calls/agent"),
+    ]);
+    // Both optional segments are read whichever of them a manifest leaves out.
+    const both = manifest((m) => {
+      m.calls.agent = { reading: "offered" };
+      m.calls.testConnection = { check: "offered" };
+    });
+    expect(checkProviderModule(record((r) => (r.manifest = both)))).toEqual([
+      refusal("facet-unimplemented", "/impl/testConnection/check", { name: "testConnection.check" }),
+      refusal("facet-unimplemented", pointer, { name }),
     ]);
   });
 
@@ -676,9 +851,9 @@ describe("checkProviderModule", () => {
       });
 
     for (const honours of [
-      counted(["params", "offset", "readOnly", "params"]),
-      counted([1, 2, 3, 4, 5]),
-      ["params", "offset", "readOnly", "rows"],
+      counted(["params", "offset", "readOnly", "plan", "params"]),
+      counted([1, 2, 3, 4, 5, 6]),
+      ["params", "offset", "readOnly", "plan", "rows"],
     ]) {
       expect(checkProviderModule(record((r) => (r.manifest.calls.console.execute.honours = honours)))).toEqual([
         refusal("manifest-unreadable", "/manifest/calls/console/execute/honours"),
@@ -1140,6 +1315,395 @@ describe("checkProviderModule", () => {
   });
 });
 
+/** The pointer of the minimal manifest's one engine's SQL dialect, as the check names a manifest slot. */
+const DIALECT_AT = "/manifest/engines/0/agent/overlay/dialect";
+
+/**
+ * The minimal manifest's one engine as an SQL engine naming eight of the ten overlay functions Studio binds, its
+ * column and relation composers one function under one name, changed by `change`.
+ */
+function sqlManifest(change: (draft: Json) => void = () => {}): Json {
+  return manifest((m) => {
+    m.engines[0].agent = {
+      statementLanguage: "sql",
+      overlay: {
+        dialect: {
+          catalogRead: {
+            compose: {
+              columns: "catalogColumns",
+              relations: "catalogColumns",
+              indexes: "catalogIndexes",
+              statistics: "catalogStatistics",
+            },
+            declaredSchema: "declaredSchema",
+            retry: null,
+            commandShaped: false,
+            mapRows: null,
+          },
+          planEstimate: { kind: "prefix", prefix: "EXPLAIN QUERY PLAN" },
+          profileComposition: {
+            shapeTests: { email: "emailShapeTest", digitRun: "digitRunShapeTest" },
+            incomparableType: { source: "\\bjson\\b", flags: "i" },
+            uncountableType: null,
+          },
+          statistics: { probe: null, build: "statisticsBuild", limitNote: null },
+          catalogCapture: null,
+        },
+        grounding: null,
+      },
+    };
+    change(m);
+  });
+}
+
+/** One function per name `sqlManifest` states, keyed as a package's table keys them: by engine id, then by name. */
+function sqlTable(change: (draft: Json) => void = () => {}): Json {
+  const draft: Json = {
+    exampledb: {
+      catalogColumns: () => "SELECT 1",
+      catalogIndexes: () => "SELECT 2",
+      catalogStatistics: () => "SELECT 3",
+      declaredSchema: (schema: string) => schema,
+      emailShapeTest: () => "TRUE",
+      digitRunShapeTest: () => "TRUE",
+      statisticsBuild: () => new Map(),
+    },
+  };
+  change(draft);
+  return draft;
+}
+
+/** A record of `sqlManifest()` and `sqlTable()`, changed by `change`. */
+function sqlRecord(change: (draft: Json) => void = () => {}): Json {
+  return record((r) => {
+    r.manifest = sqlManifest();
+    r.functions = sqlTable();
+    change(r);
+  });
+}
+
+describe("the function table", () => {
+  test("a provider defined with a function table carries it as its record's functions, frozen, and one defined without carries none", () => {
+    const functions = sqlTable();
+    const defined = defineProvider(sqlManifest(), impl(), functions);
+
+    expect(Object.keys(defined)).toEqual(["contract", "manifest", "impl", "functions"]);
+    expect(defined.functions).toBe(functions);
+    expect(Object.isFrozen(functions)).toBe(true);
+    expect(Object.isFrozen(functions.exampledb)).toBe(true);
+    expect(checkProviderModule(defined)).toEqual([]);
+    expect(Object.hasOwn(defineProvider(manifest(), impl()), "functions")).toBe(false);
+  });
+
+  test("a function the manifest names and the table does not export is refused, and so is one it exports and does not name", () => {
+    expect(checkProviderModule(sqlRecord())).toEqual([]);
+    // One export serves every slot that states its name: libSQL-shaped engines name one function for two kinds.
+    expect(
+      checkProviderModule(
+        sqlRecord(
+          (r) => (r.manifest.engines[0].agent.overlay.dialect.catalogRead.compose.relations = "catalogRelations"),
+        ),
+      ),
+    ).toEqual([refusal("function-missing", `${DIALECT_AT}/catalogRead/compose/relations`)]);
+    expect(checkProviderModule(sqlRecord((r) => delete r.functions.exampledb.catalogColumns))).toEqual([
+      refusal("function-missing", `${DIALECT_AT}/catalogRead/compose/columns`),
+      refusal("function-missing", `${DIALECT_AT}/catalogRead/compose/relations`),
+    ]);
+    expect(checkProviderModule(sqlRecord((r) => (r.functions.exampledb.retryMatches = () => false)))).toEqual([
+      refusal("function-undeclared", "/functions/exampledb/retryMatches", { key: "retryMatches" }),
+    ]);
+    expect(checkProviderModule(sqlRecord((r) => (r.functions.exampledb.statisticsBuild = "statisticsBuild")))).toEqual([
+      refusal("function-not-a-function", "/functions/exampledb/statisticsBuild"),
+    ]);
+    expect(checkProviderModule(sqlRecord((r) => (r.functions.otherdb = {})))).toEqual([
+      refusal("functions-engine-unknown", "/functions/otherdb", { key: "otherdb" }),
+    ]);
+    expect(checkProviderModule(sqlRecord((r) => (r.functions = [])))).toEqual([
+      refusal("functions-not-a-record", "/functions"),
+    ]);
+    expect(checkProviderModule(sqlRecord((r) => (r.functions.exampledb = null)))).toEqual([
+      refusal("functions-not-a-record", "/functions/exampledb"),
+    ]);
+  });
+
+  test("every one of the thirteen overlay slots and the request reader slot is held to the table, and no other name is", () => {
+    const READER_AT = "/manifest/engines/0/statementLanguageData/agent/request/reader";
+    const everySlot = sqlRecord((r) => {
+      const dialect = r.manifest.engines[0].agent.overlay.dialect;
+      dialect.catalogRead.retry = { matches: "retryMatches", rewrite: "retryRewrite" };
+      dialect.catalogRead.mapRows = "mapRows";
+      dialect.catalogCapture = { kinds: ["columns"], build: "captureBuild", kindWords: [] };
+      r.manifest.engines[0].agent.overlay.grounding = "groundingOverride";
+      r.manifest.engines[0].statementLanguageData = { agent: { request: { reader: "readRequest" } } };
+    });
+
+    expect(checkProviderModule(everySlot)).toEqual([
+      refusal("function-missing", `${DIALECT_AT}/catalogRead/retry/matches`),
+      refusal("function-missing", `${DIALECT_AT}/catalogRead/retry/rewrite`),
+      refusal("function-missing", `${DIALECT_AT}/catalogRead/mapRows`),
+      refusal("function-missing", `${DIALECT_AT}/catalogCapture/build`),
+      refusal("function-missing", "/manifest/engines/0/agent/overlay/grounding"),
+      refusal("function-missing", READER_AT),
+    ]);
+    const reading = sqlRecord((r) => {
+      r.manifest.engines[0].statementLanguageData = { agent: { request: { reader: "readRequest" } } };
+      r.functions.exampledb.readRequest = () => ({ admitted: false, refusal: "unreadable" });
+    });
+    expect(checkProviderModule(reading)).toEqual([]);
+    expect(checkProviderModule(sqlRecord((r) => (r.functions.exampledb.readRequest = () => null)))).toEqual([
+      refusal("function-undeclared", "/functions/exampledb/readRequest", { key: "readRequest" }),
+    ]);
+    // A name in sqlWriting is one of Studio's shared functions, never the package's.
+    expect(sqlManifest().engines[0].sqlWriting.escapeLiteral).toBe("literalStandard");
+  });
+
+  test("a dialect's request functions are held to the table both ways", () => {
+    const withRequests = (change: (draft: Json) => void = () => {}): Json =>
+      record((r) => {
+        r.manifest = manifest((m) => {
+          m.engines[0].editor.dialect = {
+            name: "exampleql",
+            offersColumnProfiling: false,
+            offersCodeGeneration: false,
+            offersCountQuery: false,
+            offersSqlExport: false,
+            historyMask: null,
+            generators: null,
+            requestFunctions: { table: "treeClickRequest", select: "generateQueryRequest" },
+          };
+        });
+        r.functions = { exampledb: { treeClickRequest: () => "walk a", generateQueryRequest: () => "walk a" } };
+        change(r);
+      });
+    const REQUESTS_AT = "/manifest/engines/0/editor/dialect/requestFunctions";
+
+    expect(checkProviderModule(withRequests())).toEqual([]);
+    expect(checkProviderModule(withRequests((r) => delete r.functions.exampledb.generateQueryRequest))).toEqual([
+      refusal("function-missing", `${REQUESTS_AT}/select`),
+    ]);
+    expect(
+      checkProviderModule(withRequests((r) => delete r.manifest.engines[0].editor.dialect.requestFunctions)),
+    ).toEqual([
+      refusal("function-undeclared", "/functions/exampledb/treeClickRequest", { key: "treeClickRequest" }),
+      refusal("function-undeclared", "/functions/exampledb/generateQueryRequest", { key: "generateQueryRequest" }),
+    ]);
+  });
+
+  test("a seed check an engine names is a function of its table", () => {
+    const SEED_CHECK_AT = "/manifest/engines/0/connection/connectionString/seedCheck";
+    const withSeedCheck = (change: (draft: Json) => void = () => {}): Json =>
+      record((r) => {
+        r.manifest = manifest((m) => {
+          m.engines[0].connection.connectionString.seedCheck = "checkSeed";
+        });
+        r.functions = { exampledb: { checkSeed: () => [] } };
+        change(r);
+      });
+
+    expect(checkProviderModule(withSeedCheck())).toEqual([]);
+    expect(checkProviderModule(withSeedCheck((r) => delete r.functions.exampledb.checkSeed))).toEqual([
+      refusal("function-missing", SEED_CHECK_AT),
+    ]);
+    expect(checkProviderModule(withSeedCheck((r) => (r.functions.exampledb.checkSeed = "checkSeed")))).toEqual([
+      refusal("function-not-a-function", "/functions/exampledb/checkSeed"),
+    ]);
+    expect(
+      checkProviderModule(withSeedCheck((r) => (r.manifest.engines[0].connection.connectionString.seedCheck = null))),
+    ).toEqual([refusal("function-undeclared", "/functions/exampledb/checkSeed", { key: "checkSeed" })]);
+  });
+
+  test("a command redaction reader an engine names is a function of its table", () => {
+    const READER_AT = "/manifest/engines/0/sqlText/redaction/reader";
+    const withReader = (change: (draft: Json) => void = () => {}): Json =>
+      record((r) => {
+        r.manifest = manifest((m) => {
+          m.engines[0].sqlText.redaction = { kind: "command", reader: "redactionReader" };
+        });
+        r.functions = { exampledb: { redactionReader: (text: string) => text } };
+        change(r);
+      });
+
+    expect(checkProviderModule(withReader())).toEqual([]);
+    expect(checkProviderModule(withReader((r) => delete r.functions.exampledb.redactionReader))).toEqual([
+      refusal("function-missing", READER_AT),
+    ]);
+    expect(checkProviderModule(withReader((r) => (r.functions.exampledb.redactionReader = "redactionReader")))).toEqual(
+      [refusal("function-not-a-function", "/functions/exampledb/redactionReader")],
+    );
+    expect(
+      checkProviderModule(withReader((r) => (r.manifest.engines[0].sqlText.redaction = { kind: "none" }))),
+    ).toEqual([refusal("function-undeclared", "/functions/exampledb/redactionReader", { key: "redactionReader" })]);
+  });
+
+  test("an import's importer is held to the table both ways", () => {
+    const IMPORTER_AT = "/manifest/engines/0/connection/import/importer";
+    const withImporter = (change: (draft: Json) => void = () => {}): Json =>
+      record((r) => {
+        r.manifest = manifest((m) => {
+          m.engines[0].connection.import = { label: "Import a profile", importer: "importProfile" };
+        });
+        r.functions = { exampledb: { importProfile: () => ({ entries: [], refusals: [] }) } };
+        change(r);
+      });
+
+    expect(checkProviderModule(withImporter())).toEqual([]);
+    expect(checkProviderModule(withImporter((r) => delete r.functions.exampledb.importProfile))).toEqual([
+      refusal("function-missing", IMPORTER_AT),
+    ]);
+    expect(checkProviderModule(withImporter((r) => (r.functions.exampledb.importProfile = "importProfile")))).toEqual([
+      refusal("function-not-a-function", "/functions/exampledb/importProfile"),
+    ]);
+    expect(checkProviderModule(withImporter((r) => (r.manifest.engines[0].connection.import = null)))).toEqual([
+      refusal("function-undeclared", "/functions/exampledb/importProfile", { key: "importProfile" }),
+    ]);
+  });
+
+  test("a confirmation reader a statement language names is a function of its engine's table", () => {
+    const READER_AT = "/manifest/engines/0/statementLanguageData/confirmation/function";
+    const withReader = (change: (draft: Json) => void = () => {}): Json =>
+      record((r) => {
+        r.manifest = manifest((m) => {
+          m.engines[0].statementLanguageData = {
+            confirmation: { reader: "package-function", function: "confirmationReader" },
+            agent: null,
+          };
+        });
+        r.functions = { exampledb: { confirmationReader: () => ({ kind: "unreadable" }) } };
+        change(r);
+      });
+
+    expect(checkProviderModule(withReader())).toEqual([]);
+    expect(checkProviderModule(withReader((r) => delete r.functions.exampledb.confirmationReader))).toEqual([
+      refusal("function-missing", READER_AT),
+    ]);
+    expect(
+      checkProviderModule(withReader((r) => (r.functions.exampledb.confirmationReader = "confirmationReader"))),
+    ).toEqual([refusal("function-not-a-function", "/functions/exampledb/confirmationReader")]);
+    expect(
+      checkProviderModule(
+        withReader(
+          (r) => (r.manifest.engines[0].statementLanguageData.confirmation = { reader: "names-no-operation" }),
+        ),
+      ),
+    ).toEqual([
+      refusal("function-undeclared", "/functions/exampledb/confirmationReader", { key: "confirmationReader" }),
+    ]);
+  });
+
+  test("a card's check is held to the function table both ways", () => {
+    const CHECK_AT = "/manifest/engines/0/statementLanguageData/agent/card/check";
+    const withCheck = (change: (draft: Json) => void = () => {}): Json =>
+      record((r) => {
+        r.manifest = manifest((m) => {
+          m.engines[0].statementLanguageData = {
+            confirmation: { reader: "names-no-operation" },
+            agent: { request: { kind: "text" }, card: { check: "checkResize" } },
+          };
+        });
+        r.functions = { exampledb: { checkResize: () => ({ accepted: true }) } };
+        change(r);
+      });
+
+    expect(checkProviderModule(withCheck())).toEqual([]);
+    expect(checkProviderModule(withCheck((r) => delete r.functions.exampledb.checkResize))).toEqual([
+      refusal("function-missing", CHECK_AT),
+    ]);
+    expect(checkProviderModule(withCheck((r) => (r.functions.exampledb.checkResize = "checkResize")))).toEqual([
+      refusal("function-not-a-function", "/functions/exampledb/checkResize"),
+    ]);
+    expect(
+      checkProviderModule(withCheck((r) => delete r.manifest.engines[0].statementLanguageData.agent.card)),
+    ).toEqual([refusal("function-undeclared", "/functions/exampledb/checkResize", { key: "checkResize" })]);
+  });
+
+  test("a text form's inventory check is held to the function table both ways", () => {
+    const CHECK_AT = "/manifest/engines/0/statementLanguageData/agent/request/inventoryCheck";
+    const withCheck = (change: (draft: Json) => void = () => {}): Json =>
+      record((r) => {
+        r.manifest = manifest((m) => {
+          m.engines[0].statementLanguageData = {
+            confirmation: { reader: "names-no-operation" },
+            agent: { request: { kind: "text", reader: "readRequest", inventoryCheck: "checkInventory" } },
+          };
+        });
+        r.functions = {
+          exampledb: {
+            readRequest: () => ({ admitted: true, identity: "x" }),
+            checkInventory: () => ({ kind: "unread" }),
+          },
+        };
+        change(r);
+      });
+
+    expect(checkProviderModule(withCheck())).toEqual([]);
+    expect(checkProviderModule(withCheck((r) => delete r.functions.exampledb.checkInventory))).toEqual([
+      refusal("function-missing", CHECK_AT),
+    ]);
+    expect(checkProviderModule(withCheck((r) => (r.functions.exampledb.checkInventory = "checkInventory")))).toEqual([
+      refusal("function-not-a-function", "/functions/exampledb/checkInventory"),
+    ]);
+    expect(
+      checkProviderModule(
+        withCheck((r) => delete r.manifest.engines[0].statementLanguageData.agent.request.inventoryCheck),
+      ),
+    ).toEqual([refusal("function-undeclared", "/functions/exampledb/checkInventory", { key: "checkInventory" })]);
+  });
+
+  test("a function inherited from an object's prototype is never the export of a name the manifest states", () => {
+    const named = sqlRecord((r) => {
+      r.manifest.engines[0].agent.overlay.dialect.catalogRead.declaredSchema = "toString";
+      r.manifest.engines[0].agent.overlay.dialect.statistics.build = "constructor";
+      delete r.functions.exampledb.declaredSchema;
+      delete r.functions.exampledb.statisticsBuild;
+    });
+
+    expect(checkProviderModule(named)).toEqual([
+      refusal("function-missing", `${DIALECT_AT}/catalogRead/declaredSchema`),
+      refusal("function-missing", `${DIALECT_AT}/statistics/build`),
+    ]);
+  });
+
+  test("a table key that is an accessor is refused and its getter never called", () => {
+    let calls = 0;
+    const accessor = (target: object, key: string): void => {
+      Object.defineProperty(target, key, {
+        enumerable: true,
+        configurable: true,
+        get() {
+          calls += 1;
+          throw new Error(`the getter of ${key} was called`);
+        },
+      });
+    };
+
+    expect(checkProviderModule(sqlRecord((r) => accessor(r, "functions")))).toEqual([
+      refusal("property-not-data", "/functions"),
+    ]);
+    expect(checkProviderModule(sqlRecord((r) => accessor(r.functions, "exampledb")))).toEqual([
+      refusal("property-not-data", "/functions/exampledb"),
+    ]);
+    expect(checkProviderModule(sqlRecord((r) => accessor(r.functions.exampledb, "catalogIndexes")))).toEqual([
+      refusal("property-not-data", "/functions/exampledb/catalogIndexes"),
+    ]);
+    expect(
+      checkProviderModule(sqlRecord((r) => accessor(r.manifest.engines[0].agent.overlay.dialect, "statistics"))),
+    ).toEqual([
+      refusal("property-not-data", `${DIALECT_AT}/statistics`),
+      refusal("function-undeclared", "/functions/exampledb/statisticsBuild", { key: "statisticsBuild" }),
+    ]);
+    expect(calls).toBe(0);
+  });
+
+  test("a record with no table is admitted exactly where its manifest names no overlay function", () => {
+    expect(checkProviderModule(record())).toEqual([]);
+    expect(checkProviderModule(record((r) => (r.functions = {})))).toEqual([]);
+    const unnamed = sqlRecord((r) => delete r.functions);
+
+    expect(checkProviderModule(unnamed).map((item) => item.rule)).toEqual(Array(8).fill("function-missing"));
+    expect(() => defineProvider(sqlManifest(), impl())).toThrow(ProviderDefinitionError);
+  });
+});
+
 describe("definitionRefusalSentence", () => {
   test("every definition rule is worded in one sentence", () => {
     for (const rule of DEFINITION_REFUSAL_RULES) {
@@ -1170,10 +1734,10 @@ describe("definitionRefusalSentence", () => {
 
   test("names the top level for an empty pointer, and quotes a key as a JSON string", () => {
     expect(definitionRefusalSentence(refusal("module-not-a-record", ""))).toBe(
-      "The value at the top level is not a provider module record, a plain object with exactly the keys contract, manifest and impl.",
+      "The value at the top level is not a provider module record, a plain object with exactly the keys contract, manifest and impl, and functions where it has a function table.",
     );
     expect(definitionRefusalSentence(refusal("module-not-a-record", "", { key: "a\nb" }))).toBe(
-      'The key "a\\nb" is missing from the provider module record at the top level, or is not one of its keys contract, manifest and impl.',
+      'The key "a\\nb" is missing from the provider module record at the top level, or is not one of its keys contract, manifest, impl and functions.',
     );
   });
 

@@ -8,7 +8,18 @@
  * role, and only while the snapshot can be served. Snapshots are built directly with tests/helpers/governance/granted-snapshot.ts, so each
  * case states which subject holds which grant.
  */
-import { afterEach, beforeEach, describe, expect, mock, setSystemTime, spyOn, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  setSystemTime,
+  spyOn,
+  test,
+} from "bun:test";
 import path from "node:path";
 import { SETTINGS_REGISTRY } from "@/lib/governance/settings-registry";
 import { recordGovernanceFailure, recordGovernanceSnapshot, resetGovernanceState } from "@/lib/governance/state";
@@ -30,6 +41,13 @@ import {
   READ_CREDENTIAL,
   WRITE_CREDENTIAL,
 } from "../../../helpers/governance/granted-snapshot";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
+
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 const FIXTURES = path.resolve(import.meta.dir, "../../../fixtures/seed-connections");
 
@@ -41,7 +59,7 @@ const ENV: Readonly<Record<string, string | undefined>> = {
   GOVERNANCE_MAX_STALENESS_MS: undefined,
   SEED_CONFIG_PATH: path.join(FIXTURES, "multi-role-config.yaml"),
   ADMIN_PG_PASS: "admin-secret",
-  USER_MYSQL_PASS: "user-secret",
+  USER_ANALYTICS_PASS: "user-secret",
   SHARED_PG_PASS: "shared-secret",
   BOTH_PG_PASS: "both-secret",
 };

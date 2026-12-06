@@ -92,39 +92,42 @@ export function literalUnionsOver(text: string, ids: ReadonlySet<string>, min: n
 describe("the helpers read what they claim", () => {
   test("importedPaths resolves alias, relative and dynamic imports and leaves packages out", () => {
     const text = [
-      'import { a } from "@/lib/db/providers/keyvalue/etcd/lexer";',
+      'import { a } from "@/lib/db/providers/keyvalue/acmekv/lexer";',
       'import type * as Monaco from "monaco-editor";',
-      'import { b } from "../db/providers/objectstore/s3/names";',
+      'import { b } from "../db/providers/objectstore/acmeobject/names";',
       'const c = await import("./sql-completions");',
     ].join("\n");
     expect(importedPaths("src/lib/editor/x.ts", text)).toEqual([
-      "src/lib/db/providers/keyvalue/etcd/lexer",
-      "src/lib/db/providers/objectstore/s3/names",
+      "src/lib/db/providers/keyvalue/acmekv/lexer",
+      "src/lib/db/providers/objectstore/acmeobject/names",
       "src/lib/editor/sql-completions",
     ]);
   });
 
   test("registerLanguageCalls finds calls and skips a declaration", () => {
     const text = [
-      "export function registerEtcdLanguage(monaco) {}",
-      "registerEtcdLanguage(monaco);",
+      "export function registerAcmekvLanguage(monaco) {}",
+      "registerAcmekvLanguage(monaco);",
       "registerConsoleLanguage (monaco, language);",
     ].join("\n");
-    expect(registerLanguageCalls(text)).toEqual(["registerEtcdLanguage", "registerConsoleLanguage"]);
+    expect(registerLanguageCalls(text)).toEqual(["registerAcmekvLanguage", "registerConsoleLanguage"]);
   });
 
   test("registerCompletionCalls finds calls and skips a declaration", () => {
     const text = [
       "export function registerSQLCompletionProvider(monaco, cache) {}",
       "const disposable = registerSQLCompletionProvider(monaco, cache);",
-      "registerS3CompletionProvider (monaco, buckets);",
+      "registerAcmekvCompletionProvider (monaco, buckets);",
     ].join("\n");
-    expect(registerCompletionCalls(text)).toEqual(["registerSQLCompletionProvider", "registerS3CompletionProvider"]);
+    expect(registerCompletionCalls(text)).toEqual([
+      "registerSQLCompletionProvider",
+      "registerAcmekvCompletionProvider",
+    ]);
   });
 
   test("literalUnionsOver finds a run that spells the ids and ignores one that spells too few", () => {
-    const ids = new Set(["sql", "json", "redis"]);
-    expect(literalUnionsOver('type A = | "sql" | "json" | "redis";', ids, 3)).toEqual([["sql", "json", "redis"]]);
+    const ids = new Set(["sql", "json", "libredb"]);
+    expect(literalUnionsOver('type A = | "sql" | "json" | "libredb";', ids, 3)).toEqual([["sql", "json", "libredb"]]);
     expect(literalUnionsOver('type B = "x" | "sql" | "json";', ids, 3)).toEqual([]);
   });
 });

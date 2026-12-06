@@ -6,7 +6,7 @@ not invent a second one: every label, sentence and number quoted here is rendere
 `src/components/agent/AgentRail.tsx` or composed by `src/components/agent/timeline.ts`, and the
 citation is given so you can check any of it.
 
-It is a **separate page from [`docs/AGENT.md`](./AGENT.md) on purpose.** That document is the
+It is a **separate page from `docs/AGENT.md` on purpose.** That document is the
 behaviour reference — durability, the ledger, the policy, the module map, the deferrals — and it is
 written for someone changing the runtime. Folding a user guide into it would bury the four questions
 a user actually has (what is a run, what are the five workflows, what does *answered* mean, what
@@ -14,7 +14,6 @@ are the meter's numbers) inside eight hundred lines about resume semantics. Wher
 needs the mechanism behind it, it links there instead of restating it.
 
 - **What leaves your machine, and when:** [`docs/AGENT_DATA_FLOW.md`](./AGENT_DATA_FLOW.md).
-- **How the runtime behaves and what it defers:** [`docs/AGENT.md`](./AGENT.md).
 
 ---
 
@@ -65,8 +64,7 @@ nothing is composed around it on your behalf (`Studio` in `Studio.tsx`).
 flagged: the browser asks `GET /api/agent/config` once per mount
 (`src/hooks/use-agent-capability.ts`), and the rail renders only for `{"enabled": true}`. The same
 answer carries a `reason` naming which condition failed — no model configured, an unwritable ledger,
-an operator off-switch — so `curl` on that route is the diagnosis. The conditions and the reason
-codes are in [`docs/AGENT.md`](./AGENT.md#turning-it-on).
+an operator off-switch — so `curl` on that route is the diagnosis.
 
 ---
 
@@ -474,7 +472,7 @@ It is one of the readings below and not a mood, and the qualifier beside the pil
 | *Reads only* | *200 rows and 10 s per read, one read at a time per device, over a client that sends only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification* | **Agent** mode on Modbus, where auto-execute is not offered, so there is nothing to widen |
 | *Reads only* | *200 rows and 10 s per read, over a transport whose only POST is the instant query* | **Agent** mode on Prometheus, where auto-execute is not offered, so there is nothing to widen |
 | *Reads only* | *200 rows and 10 s per read, one session per read, over a client that sends only Browse, BrowseNext, Read and HistoryRead* | **Agent** mode on OPC UA, where auto-execute is not offered, so there is nothing to widen |
-| *Reads only* | *200 rows and 10 s per read, one request at a time on this connection's agent-mode handle and four MTConnect requests at once across Studio, over a client that sends only GET of nine routes* | **Agent** mode on MTConnect, where auto-execute is not offered, so there is nothing to widen |
+| *Reads only* | *200 rows and 10 s per read, one request at a time on this connection's agent-mode session and four MTConnect requests at once across Studio, over a client that sends only GET of nine routes* | **Agent** mode on MTConnect, where auto-execute is not offered, so there is nothing to widen |
 | *Reads only* | *metadata only, one row per read, each read one 3-second window within 10 s, over an encoder that cannot write a publish or a will* | **Agent** mode on MQTT, where auto-execute is not offered, so there is nothing to widen |
 | *Reads only* | *metadata only, one row per read, each read one 3-second window within 10 s, over an encoder that cannot write a publish, a command or a will* | **Agent** mode on Sparkplug B, where auto-execute is not offered, so there is nothing to widen |
 | *Cannot execute on `<engine>`* | *plan mode drafts here, and the operations workflow still runs* | **Agent** mode on any other engine. A run whose workflow sends a statement is refused when it is started, before a run is opened |
@@ -725,7 +723,7 @@ The status word — `succeeded`, `failed`, `cancelled` — says how the run ende
 whether you got an answer: a run whose model stopped without composing a report ends `succeeded`,
 and a run that ran out of turns ends `failed`, and neither answered anything. This was not a
 hypothesis; both were observed on live runs, which is why the verdict is a separate field
-(`describeEnding` in `timeline.ts`, and [`docs/AGENT.md`](./AGENT.md#whether-the-run-answered) for the mechanism).
+(`describeEnding` in `timeline.ts`).
 
 So the last line of a run reads **"Run answered"** or **"Run did not answer"**
 (`answeredHeadline`, `timeline.ts`). A ledger written before verdicts existed carries none,
@@ -1013,7 +1011,7 @@ Stated plainly, because a surface that hides its edges is the one that surprises
   write, an admission step that asks the optimizer to compile each statement without running it, a
   server-side row bound, and a transaction that is always rolled back.
   MongoDB has no read-only session or transaction either, so there the boundary is the connection's user: before a run that sends commands reaches its first model turn, the server must report that the user holds only read privileges on the bound database and must refuse a write from it, and a user that can write, a server without authorization or a server that is not MongoDB ends the run there.
-  To give agent mode a MongoDB connection, seed one whose own user holds `read` on one database, on a server with authorization on ([`docs/providers/mongodb.md`](./providers/mongodb.md#setting-up-the-agents-user)).
+  To give agent mode a MongoDB connection, seed one whose own user holds `read` on one database, on a server with authorization on.
   Acquiring the `agent-read-only` or `agent-handover` profile for any other engine raises `PROFILE_ENGINE_NOT_REVIEWED` (`src/lib/db/factory.ts`) before anything is built, because the engine's record does not grant agent execution (Studio's review record, the engine's row of the grant register), whatever its provider implements.
   The runtime reports that refusal as `engine-unsupported` (`src/lib/agent/runtime.ts`), and the rail says so in as many words (`src/components/agent/timeline.ts`).
   So on every other id in the `DatabaseType` union (`src/lib/types.ts`) an Agent-mode run cannot read anything.

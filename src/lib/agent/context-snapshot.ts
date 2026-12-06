@@ -70,24 +70,23 @@
  * cosmetic: PostgreSQL aggregates its columns into one projection per table and
  * keeps its relation and index projections flat, while SQLite has no structured
  * catalog on this path at all (the guard refuses every `pragma_*` function) and
- * its columns, keys and relations are read out of the DDL text the engine stored —
- * see `languages/sql/engines/sqlite-ddl.ts`.
+ * its columns, keys and relations are read out of the DDL text the engine stored, by
+ * its provider package's DDL reader (`packages/provider-sqlite/src/ddl.ts`).
  */
 
 import { createHash } from "node:crypto";
-import type { AgentCatalogCapture, ComposedKindResolver, TableIndex } from "./catalog-rows";
+import type { AgentCatalogCapture, CapturedTable, ComposedKindResolver } from "./catalog-rows";
 import type { AgentCatalogKind } from "./composed-sql-primitives";
 import { namedList } from "./engine-support";
 import { type AgentInventoryNoun, TABLE_INVENTORY_NOUN } from "./inventory-noun";
 import { unlistedInventoryReason } from "./inventory-objects";
-import { engineServerDialect } from "./languages/engines/server";
+import { engineServerDialect } from "./package-dialect";
 import {
   type AgentObjectInventoryRead,
   type AgentToolContext,
   readCatalogForGrounding,
   readObjectInventoryForGrounding,
   refusedErrorKind,
-  runEngine,
 } from "./tools";
 import type {
   AgentContextSnapshot,
@@ -98,12 +97,12 @@ import type {
 } from "./types";
 import { fenceUntrustedContent, quoteIdentifierForPrompt } from "./untrusted-content";
 import { DatabaseError, ExecutionProfileError, type ExecutionProfileDenyCode } from "@/lib/db/errors";
+import { spelledName } from "@libredb/provider-sdk/completion";
 import type { ErrorKind } from "@libredb/provider-sdk/errors";
 import { declaredKinds, isIndexesUnavailable } from "@/lib/db/object-kinds";
 import { type ProviderTextScrub, scrubProviderText } from "@/lib/db/operations/provider-text";
-import { languageGenerators } from "@/lib/db/query-generators";
-import { type EngineConnection, legacyProviderType } from "@/lib/db/server-catalog";
-import type { ColumnSchema, DatabaseType } from "@/lib/types";
+import type { EngineConnection } from "@/lib/db/server-catalog";
+import type { ColumnSchema } from "@/lib/types";
 import type { AgentEngineCapabilities } from "./engine-view";
 
 /**
@@ -327,7 +326,7 @@ function composedKinds(
 // ============================================================================
 
 /** Ordered so two identical inventories serialise identically. */
-function finalize(tables: TableIndex): AgentInventoryObject[] {
+function finalize(tables: ReadonlyMap<string, CapturedTable>): AgentInventoryObject[] {
   return [...tables.values()]
     .sort((left, right) => (left.name === right.name ? 0 : left.name < right.name ? -1 : 1))
     .map((table) => ({
@@ -416,15 +415,19 @@ export function fingerprintInventory(inventory: AgentInventory): string {
  * EXPORTED so the loop can be closed by a test rather than by a comment. The hazard is
  * silent: reword the provider's sentence and this returns `undefined` for ever, the
  * ledger quietly loses the pair, and B54 re-opens with nothing going red. So
- * `tests/integration/db/sqlite-provider.test.ts` drives a REAL over-budget read through
- * `bun:sqlite`, catches the error the provider itself threw, and feeds its kind and its
- * message through here, and pins PostgreSQL's copy of the same sentence against its source.
+ * `tests/unit/db/operations/budget-sentences.test.ts` holds every provider to the one
+ * shared sentence and reads it the way this does.
  */
 export function rowBudgetIn(kind: ErrorKind | undefined, detail: string): AgentContextRowBudget | undefined {
   if (kind !== "row-budget-refusal" && kind !== "studio-row-budget-refusal") return undefined;
   const matched = /row budget: (\d+) rows > (\d+) allowed/.exec(detail);
   if (matched === null) return undefined;
   return { projected: Number(matched[1]), allowed: Number(matched[2]) };
+}
+
+/** The detail of a capture on an engine whose read-only sessions withhold its inventory from agent mode. */
+function withheldInventorySentence(type: string): string {
+  return `This server reads no inventory for a ${type} connection: the engine withholds its object names from agent mode, so nothing is listed.`;
 }
 
 /**
@@ -579,6 +582,12 @@ export async function captureContextSnapshot(context: AgentToolContext): Promise
  * capture: every `return` in here and in `captureFromProvider` is inside the span.
  */
 async function readInventory(context: AgentToolContext): Promise<AgentContextCapture> {
+  // The engine states that every open whose policy is read-only answers no container and no object (its object
+  // model's agent walk scope, docs/providers/CONTRACT.md clause C-121), so neither path is read: nothing is acquired,
+  // sent, charged or audited, and the run is told so in Studio's words, which its language's ungrounded text follows.
+  if (context.capabilities.agentWalkScope?.mode === "none") {
+    return unavailable("CATALOG_READ_REFUSED", withheldInventorySentence(context.connection.type));
+  }
   const plan = engineServerDialect(context.connection.type).catalogCapture;
   const nowMs = context.clock?.() ?? Date.now();
   // No composed catalog for this dialect, which used to end the capture here with
@@ -625,7 +634,7 @@ async function readInventory(context: AgentToolContext): Promise<AgentContextCap
     `provider.query`: none routes them through `queryReadOnly`, so there is no read-only
     transaction for them to arrive inside. A dialect with a `catalogCapture` is precisely
     one whose provider HAS that path, and the run's posture on it is that every statement
-    it sends arrives inside `BEGIN READ ONLY` - `postgres.ts`'s connect declines even a
+    it sends arrives inside `BEGIN READ ONLY` - `packages/provider-postgres/src/session.ts`'s connect declines even a
     bare EXPLAIN-format probe to keep that true. Taking the object read here acquired a
     second provider under `agent-operations` and sent the walk's catalog SQL outside that
     envelope, which `tests/isolated/agent-investigation-e2e.test.ts` caught as two bare
@@ -636,7 +645,7 @@ async function readInventory(context: AgentToolContext): Promise<AgentContextCap
     word table, or under no word where every other engine has one, is the defect #414
     measured. So the kind is composed the way this path carries every other fact: the
     catalog statement selects the engine's own word for the relation - `pg_class.relkind`,
-    joined in `languages/sql/engines/postgres.ts`, and `sqlite_schema.type`, which that statement already
+    joined in PostgreSQL's overlay (packages/provider-postgres/src/overlay.ts), and `sqlite_schema.type`, which that statement already
     selected and this module used to discard - and `composedKindResolver` maps it onto the
     kind id the PROVIDER declares. No provider method is called, no second provider is
     acquired, and the envelope is untouched.
@@ -737,12 +746,7 @@ async function captureFromProvider(context: AgentToolContext, nowMs: number): Pr
     );
   }
 
-  const inventory = addressInventory(
-    read.inventory,
-    read.defaultContainer,
-    legacyProviderType(runEngine(context)),
-    context.capabilities,
-  );
+  const inventory = addressInventory(read.inventory, read.defaultContainer, context.capabilities);
   return {
     kind: "captured",
     snapshot: {
@@ -784,11 +788,10 @@ async function captureFromProvider(context: AgentToolContext, nowMs: number): Pr
 function addressInventory(
   inventory: AgentInventory,
   defaultContainer: readonly string[] | undefined,
-  type: DatabaseType | undefined,
   capabilities: AgentEngineCapabilities,
 ): AgentInventory {
   const objects = inventory.objects.map((object) => {
-    const name = qualifiedName(object, { type, capabilities });
+    const name = qualifiedName(object, capabilities);
     return {
       ...object,
       name,
@@ -805,32 +808,26 @@ function addressInventory(
 }
 
 /**
- * An object's segments as one qualified name: the dotted segments, except for an InfluxQL measurement of a legacy
- * engine, whose `[database, measurement]` path is written `"db".."m"` by its language's own address rule
- * (`languageGenerators(...).quotePath`): the dotted spelling reads as a retention policy, so a run that copied it wrote
- * a statement the server refuses. Any other path is no InfluxQL measurement address and keeps the dotted spelling every
- * engine shares, as does a provider package's engine, `type` undefined, whose own language is not read here yet.
+ * An object's segments as one qualified name: the dotted segments, except where the engine states how its addresses
+ * are spelled. An object of a kind the run's address spelling reads (`capabilities.addressSpelling`, the name list a
+ * package declaration names as its address name list) is written by that list as the editor's completion writes it
+ * (`spelledName`). Any other path keeps the dotted spelling every engine shares, as does a provider package's engine
+ * that states no address spelling.
  *
- * @throws {Error} A host defect, where the InfluxQL generators hold no `quotePath`: the dotted spelling is never answered
- * for a measurement address in its place.
+ * @throws {Error} Where the stated address spelling has no spelling of the object's path, naming the list and the kind
+ * and never the name: a run is not grounded on an address its language would read otherwise.
  */
-function qualifiedName(
-  object: AgentInventoryObject,
-  declaration?: { readonly type: DatabaseType | undefined; readonly capabilities: AgentEngineCapabilities },
-): string {
+function qualifiedName(object: AgentInventoryObject, capabilities?: AgentEngineCapabilities): string {
   if (object.path === undefined) return object.name;
-  if (
-    declaration?.type !== undefined &&
-    declaration.capabilities.queryLanguage === "influxql" &&
-    object.path.length === 2
-  ) {
-    const address = languageGenerators(declaration.capabilities)?.quotePath;
+  const spelling = capabilities?.addressSpelling;
+  if (spelling !== undefined && object.kind !== undefined && spelling.objectKinds.includes(object.kind)) {
+    const address = spelledName(spelling, object.path);
     if (address === undefined) {
       throw new Error(
-        `The InfluxQL generators hold no quotePath, which addresses a measurement of ${declaration.type} by its database and name: a host defect.`,
+        `The address name list "${spelling.name}" has no spelling of the path of a ${object.kind} object: a segment holds a control character no escape of the list names, the list's close character with no escape of it, or a lone surrogate, so the run is not grounded on an address its language would read otherwise.`,
       );
     }
-    return address(object.path);
+    return address;
   }
   return object.path.join(".");
 }
@@ -842,8 +839,8 @@ function qualifiedName(
  * holding four schemas cannot write a statement against it. `name` alone is the fallback,
  * and on an entry that never reached the object surface it is already qualified: that is
  * what the flat readings produce. An entry `addressInventory` qualified keeps its own name in
- * `label` and the qualified one in `name`, which is the spelling its engine writes (InfluxQL's
- * `"db".."m"` included), so that one is shown as it was stored.
+ * `label` and the qualified one in `name`, which is the spelling its engine writes (a stated
+ * address spelling's included), so that one is shown as it was stored.
  */
 function displayName(object: AgentInventoryObject): string {
   return object.label === undefined ? qualifiedName(object) : object.name;
@@ -898,8 +895,6 @@ const PROFILE_REFUSAL_ADVICE: Readonly<Record<ExecutionProfileDenyCode, string>>
     "This engine is read only under an agent credential of the connection's own, and its seed entry sets none, so nothing was sent to the database. Set agentUser and agentPassword on the seed entry to a read credential.",
   READ_ROOTS_REQUIRED:
     "This connection declares no read roots, so agent mode cannot read it. An operator adds agentReadRoots to its seed entry; plan mode still drafts requests for the editor.",
-  AGENT_CREDENTIAL_NOT_TAKEN:
-    "The connection configures an agent credential, and its engine's session opens through its provider package with the connection's own credential, so the agent credential cannot be applied and nothing was read.",
 });
 
 /**
@@ -1007,8 +1002,16 @@ const heldSnapshots = new Map<string, AgentContextSnapshot>();
  *
  * Hashed rather than concatenated because `connectionString` can carry a password, and a
  * process-lifetime map should not hold one as a key.
+ *
+ * A field the connection's engine declares for itself is in here where its declaration says another value of it is
+ * another catalog: `declaredFields` is the engine record's `connection.agentIdentityFields` (src/lib/db/server-catalog.ts),
+ * which holds no field Studio stores as secret. Each that holds a truthy value is a tagged `<name>=<value>` part, in
+ * declaration order, after the tunnel and before the role, the sign-in method and the location: the place core framed
+ * RabbitMQ's AMQP port in, so an identity a run stored keeps its bytes when the field moves into its engine's
+ * declaration, a follow-up does not read its connection as re-pointed.
  */
-export function connectionIdentity(connection: EngineConnection): string {
+export function connectionIdentity(connection: EngineConnection, declaredFields: readonly string[]): string {
+  const record = connection as unknown as Readonly<Record<string, unknown>>;
   // `apiKeyId` below is the identifier of WHICH pre-configured key is used (this
   // function's analogue of `user`, see #708 comment below), not the credential;
   // `apiKeySecret` is the actual secret and is excluded from this hash. This builds
@@ -1037,8 +1040,9 @@ export function connectionIdentity(connection: EngineConnection): string {
         // different indices. `apiKeySecret` is excluded on the password rule two lines
         // up - it admits you as that key, it does not decide what the key can see.
         connection.apiKeyId ?? "",
-        // Oxia's data servers: which servers answer is part of which catalog this is; over-keying is the safe direction.
-        connection.dataServers ?? "",
+        // A place a core field once held, kept as the empty text so the identity a run stored for any connection keeps
+        // its bytes; an engine that frames a field of its own does so at the declared place below.
+        "",
         // Databend's `warehouse` is deliberately absent: it picks compute, not the catalog. Every warehouse of a
         // tenant reads the same databases and tables, so a held inventory stays true across them; the provider
         // cache key frames it instead, because there it decides which servers a request reaches.
@@ -1068,9 +1072,9 @@ export function connectionIdentity(connection: EngineConnection): string {
               connection.sshTunnel.port,
               connection.sshTunnel.username,
             ],
-        // An AMQP port names the listener a read reaches, which can be another server; over-keying is the safe direction.
-        // Appended only when set and tagged, so every connection without it keeps the identity it had.
-        ...(connection.amqpPort ? [`amqpPort=${connection.amqpPort}`] : []),
+        // Each field the engine declares for the agent identity, only when set and tagged, in the place core framed
+        // RabbitMQ's AMQP port in before RabbitMQ declared it, so an identity a run stored keeps its bytes.
+        ...declaredFields.flatMap((field) => (record[field] ? [`${field}=${record[field]}`] : [])),
         // Snowflake's role and sign-in method, tagged and only when set, so no connection that has neither moves: a
         // role sees another catalog, and a method signs in as another principal. Its key and passphrase are excluded
         // on the password rule.
@@ -1272,7 +1276,7 @@ function renderColumn(table: AgentInventoryObject, column: ColumnSchema, sampled
  *    every machine surface, so the walk counted it and listed none of it. The note says how many were
  *    counted, as a floor where a count was sampled, refused or not given in some container, or that none
  *    was, and that none is below, and it is not gated on what was rendered, for the reason above.
- *  - **Containers a scoped walk did not read.** `ProviderCapabilities.agentWalkScope` reads the
+ *  - **Containers a scoped walk did not read.** A session-default `ProviderCapabilities.agentWalkScope` reads the
  *    session-default container and the ones the provider names, and the note says how many others exist and
  *    names the ones read, since a read that lists no object names none of them through its entries. A parent
  *    the scope reads nothing below whose listing failed is named with the provider's sentence, since its

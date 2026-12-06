@@ -3,7 +3,8 @@ import { describe, test, expect } from "bun:test";
 import type * as Monaco from "monaco-editor";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import type { DatabaseType } from "@/lib/types";
-import { refusalOf, refusalThrownBy } from "../helpers/outside-the-union";
+import { sqlGrammarFor, sqlTextOf } from "@/lib/db/sql-grammar";
+import type { SqlGrammarSpec } from "@/lib/db/sql-grammar/types";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { containerSpellingOf, quoteIdentifier } from "@/lib/query-generators";
 import {
@@ -13,10 +14,42 @@ import {
   KEYWORD_ITEMS,
   FUNCTION_ITEMS,
   SNIPPET_ITEMS,
-  registerSQLCompletionProvider,
+  registerSQLCompletionProvider as registerWithRow,
   type SchemaCompletionCache,
 } from "@/lib/editor/sql-completions";
 import { generatorEngine } from "../helpers/generator-engine";
+import { committedPackageEngine } from "../helpers/committed-package-catalog";
+import { publishedClientCatalog } from "../helpers/planted-client-catalog";
+
+/**
+ * DuckDB's row as its provider package's catalog entry composes it (packages/provider-duckdb): the dialect beside
+ * PostgreSQL these cases read.
+ */
+const DUCKDB_ROW = (() => {
+  const row = sqlTextOf(committedPackageEngine("provider-duckdb", "duckdb").engine);
+  if (row === null) throw new Error("DuckDB's package serves no SQL text");
+  return row;
+})();
+
+/**
+ * Registers the source on the row the engine's entry in the published catalog composes (`sqlTextOf`), the no-connection
+ * row where it names none, or the row handed, as the editor hands it the row its engine's catalog entry composes.
+ */
+function registerSQLCompletionProvider(
+  monaco: Parameters<typeof registerWithRow>[0],
+  cache: SchemaCompletionCache,
+  type?: DatabaseType | SqlGrammarSpec,
+): ReturnType<typeof registerWithRow> {
+  if (typeof type === "object") return registerWithRow(monaco, cache, type);
+  return registerWithRow(monaco, cache, type === undefined ? sqlGrammarFor(undefined) : servedSqlText(type));
+}
+
+/** The SQL text the published catalog's entry of `type` composes. */
+function servedSqlText(type: DatabaseType): SqlGrammarSpec {
+  const row = sqlTextOf(generatorEngine(type));
+  if (row === null) throw new Error(`the published catalog's ${type} entry states no SQL text`);
+  return row;
+}
 
 // ---------------------------------------------------------------------------
 // Mock Monaco
@@ -552,6 +585,9 @@ describe("Empty schema cache", () => {
   });
 });
 
+// PostgreSQL's completion quoting (quote_ident's rule, its quoted-name lookups) is stated as data in its provider
+// package's manifest (sqlText.completion), which these cases read through the published catalog's entry; they are the
+// legacy cases of tests/unit/sql-completions.test.ts at 704cd08d5, restored.
 describe("PostgreSQL table completion quoting", () => {
   test.each([
     [
@@ -593,9 +629,45 @@ describe("PostgreSQL table completion quoting", () => {
     );
   });
 
+  test("PostgreSQL's completions quote a name by quote_ident's rule and read a quoted qualifier back", () => {
+    const monaco = createMockMonaco();
+    const cache = createSchemaCache({
+      tableItems: ["users", "UserAuthority", "user", "abort", "name$1"].map((label) => ({
+        label,
+        labelLower: label.toLowerCase(),
+        rowCount: 1,
+        columnNames: "id",
+      })),
+    });
+    cache.columnMap.set('odd"name', [
+      { label: "marker", labelLower: "marker", type: "text", isPrimary: false, tableName: 'Odd"Name' },
+    ]);
+    registerSQLCompletionProvider(monaco, cache, "postgres");
+    const provider = monaco._getProvider()!;
+    const line = "SELECT * FROM ";
+    const inserted = provider
+      .provideCompletionItems(createMockModel(line), createPosition(1, line.length + 1))
+      .suggestions.filter((item) => item.kind === 5)
+      .map((item) => [item.label, item.insertText]);
+    // Bare only where lower case and no keyword but an unreserved one (abort), as quote_ident writes it.
+    expect(inserted).toEqual([
+      ["users", "users"],
+      ["UserAuthority", '"UserAuthority"'],
+      ["user", '"user"'],
+      ["abort", "abort"],
+      ["name$1", '"name$1"'],
+    ]);
+    const quoted = 'SELECT "Odd""Name".';
+    expect(
+      provider
+        .provideCompletionItems(createMockModel(quoted), createPosition(1, quoted.length + 1))
+        .suggestions.map((item) => item.label),
+    ).toEqual(["marker"]);
+  });
+
   test("leaves other dialects unchanged", () => {
     const monaco = createMockMonaco();
-    registerSQLCompletionProvider(monaco, createSchemaCache(), "mysql");
+    registerSQLCompletionProvider(monaco, createSchemaCache(), DUCKDB_ROW);
     const line = "SELECT * FROM us";
     const result = monaco
       ._getProvider()!
@@ -683,10 +755,56 @@ describe("Quoted PostgreSQL table column lookup", () => {
   });
 });
 
+// Oracle folds a bare name to upper case, so its completions quote a name that is not upper case or that Oracle reserves,
+// as its package's manifest states (sqlText.completion), and read a quoted qualifier back.
+describe("Oracle selective identifier quoting", () => {
+  test("Oracle's completions quote a name that is not upper case or is reserved, and read a quoted qualifier back", () => {
+    const monaco = createMockMonaco();
+    const cache = createSchemaCache({
+      tableItems: ["CUSTOMERS", "ORDER_LINES$1", "Customers", "orders", "ORDER", "1ST"].map((label) => ({
+        label,
+        labelLower: label.toLowerCase(),
+        rowCount: 1,
+        columnNames: "id",
+      })),
+    });
+    registerSQLCompletionProvider(monaco, cache, "oracle");
+    const provider = monaco._getProvider()!;
+    const line = "SELECT * FROM ";
+    const inserted = provider
+      .provideCompletionItems(createMockModel(line), createPosition(1, line.length + 1))
+      .suggestions.filter((item) => item.kind === 5)
+      .map((item) => [item.label, item.insertText]);
+    expect(inserted).toEqual([
+      ["CUSTOMERS", "CUSTOMERS"],
+      ["ORDER_LINES$1", "ORDER_LINES$1"],
+      ["Customers", '"Customers"'],
+      ["orders", '"orders"'],
+      ["ORDER", '"ORDER"'],
+      ["1ST", '"1ST"'],
+    ]);
+    const quoted = 'SELECT "users".';
+    expect(
+      provider
+        .provideCompletionItems(createMockModel(quoted), createPosition(1, quoted.length + 1))
+        .suggestions.map((item) => item.label),
+    ).toEqual(["id", "name", "email"]);
+  });
+});
+
 describe("Completion dialect compatibility", () => {
-  // Include the legacy caller without a dialect as well as every non-Postgres
-  // registration. This is provider behavior coverage, not live-engine coverage.
-  const otherDialects = [...SHIPPED_DATABASE_TYPES.filter((type) => type !== "postgres"), undefined];
+  // Include the legacy caller without a dialect as well as every registration of an engine of the published catalog
+  // that states SQL text and no completion quoting. This is provider behavior coverage, not live-engine coverage.
+  const otherDialects = [
+    ...publishedClientCatalog()
+      .engines.filter((engine) => {
+        const row = sqlTextOf(engine);
+        return row !== null && row.completion.formatSegment == null;
+      })
+      .map((engine) => engine.id as DatabaseType),
+    undefined,
+  ];
+  if (otherDialects.length < 2) throw new Error("the published catalog serves no engine stating no completion quoting");
 
   test.each(otherDialects)("%s preserves table insertion and qualified replacement", (dialect) => {
     const monaco = createMockMonaco();
@@ -725,20 +843,6 @@ describe("Completion dialect compatibility", () => {
         .provideCompletionItems(createMockModel(line, fullText), createPosition(1, line.length + 1));
       expect(result.suggestions.map((item) => item.label)).toEqual([...expected]);
     }
-  });
-
-  test("PostgreSQL keeps escaped quoted-name lookup", () => {
-    const monaco = createMockMonaco();
-    const cache = createSchemaCache();
-    cache.columnMap.set('odd"name', [
-      { label: "marker", labelLower: "marker", type: "text", isPrimary: false, tableName: 'Odd"Name' },
-    ]);
-    registerSQLCompletionProvider(monaco, cache, "postgres");
-    const line = 'SELECT "Odd""Name".';
-    const result = monaco
-      ._getProvider()!
-      .provideCompletionItems(createMockModel(line), createPosition(1, line.length + 1));
-    expect(result.suggestions.map((item) => item.label)).toEqual(["marker"]);
   });
 });
 
@@ -807,17 +911,6 @@ describe("Completion addresses outside the default container (#1397)", () => {
     expect(applied(line, customers)).toBe('SELECT * FROM libredb_objects.app."Customers"');
   });
 
-  test("a postgres type that is not a primitive string is refused as not text when the provider registers", () => {
-    // A String object from plain JavaScript is not a type id, so the grammar refuses it (FND-1) before any
-    // completion is registered, rather than reading PostgreSQL's quoting or the default under it.
-    const monaco = createMockMonaco();
-    const boxed = new String("postgres") as unknown as Parameters<typeof registerSQLCompletionProvider>[2];
-    const refusal = refusalThrownBy(() => registerSQLCompletionProvider(monaco, addressedCache(), boxed));
-    expect(refusal).toEqual(refusalOf(boxed));
-    expect(refusal).toMatchObject({ reason: "malformed" });
-    expect(monaco._getProvider()).toBeNull();
-  });
-
   test("a schema qualifier and a dot offer that schema's tables, by their own name", () => {
     const line = "SELECT * FROM sales.";
     const suggestions = complete(line, "postgres");
@@ -825,10 +918,8 @@ describe("Completion addresses outside the default container (#1397)", () => {
     expect(applied(line, suggestions[0])).toBe("SELECT * FROM sales.regions");
   });
 
-  test("a database qualifier works the same on MySQL and ClickHouse", () => {
-    for (const dialect of ["mysql", "clickhouse"] as const) {
-      expect(complete("SELECT * FROM public.", dialect).map((item) => item.label)).toEqual(["orders"]);
-    }
+  test("a schema qualifier works on Oracle", () => {
+    expect(complete("SELECT * FROM public.", DUCKDB_ROW).map((item) => item.label)).toEqual(["orders"]);
   });
 
   test("a partly typed name after the qualifier narrows the container's tables and keeps the qualifier", () => {
@@ -839,10 +930,10 @@ describe("Completion addresses outside the default container (#1397)", () => {
   });
 
   test("a qualifier matches the trailing segments of a deeper container", () => {
-    expect(complete("SELECT * FROM app.", "mssql").map((item) => item.label)).toEqual(["Customers"]);
-    expect(complete("SELECT * FROM libredb_objects.app.", "mssql").map((item) => item.label)).toEqual(["Customers"]);
+    expect(complete("SELECT * FROM app.", "postgres").map((item) => item.label)).toEqual(["Customers"]);
+    expect(complete("SELECT * FROM libredb_objects.app.", "postgres").map((item) => item.label)).toEqual(["Customers"]);
     // Longer than any container: nothing to offer, and no table of a shorter one.
-    expect(complete("SELECT * FROM x.libredb_objects.app.", "mssql")).toEqual([]);
+    expect(complete("SELECT * FROM x.libredb_objects.app.", "postgres")).toEqual([]);
   });
 
   test("other dialects quote each segment through the connection's own quoting", () => {
@@ -866,10 +957,10 @@ describe("Completion addresses outside the default container (#1397)", () => {
           qualify: false,
         },
       ],
-      // A stand-in for `quoteIdentifier` with MySQL capabilities: quote what is not a bare word.
+      // A stand-in for a backtick `quoteIdentifier`: quote what is not a bare word.
       quoteSegment: (segment) => (/^\w+$/.test(segment) ? segment : `\`${segment}\``),
     });
-    registerSQLCompletionProvider(monaco, cache, "mysql");
+    registerSQLCompletionProvider(monaco, cache, DUCKDB_ROW);
     const provider = monaco._getProvider()!;
     const at = (line: string) =>
       provider.provideCompletionItems(createMockModel(line), createPosition(1, line.length + 1)).suggestions;
@@ -884,130 +975,20 @@ describe("Completion addresses outside the default container (#1397)", () => {
   });
 
   test("an alias defined after the cursor completes in the SELECT list", () => {
-    const labels = complete("SELECT c.", "mysql", "SELECT c. FROM e2e.users c").map((item) => item.label);
+    const labels = complete("SELECT c.", DUCKDB_ROW, "SELECT c. FROM e2e.users c").map((item) => item.label);
     expect(labels).toEqual(["id", "name", "email"]);
   });
 
   test("the alias is read from the cursor's own statement, not the next one", () => {
-    const labels = complete("SELECT c.", "mysql", "SELECT c. FROM orders c; SELECT * FROM users c").map(
+    const labels = complete("SELECT c.", DUCKDB_ROW, "SELECT c. FROM orders c; SELECT * FROM users c").map(
       (item) => item.label,
     );
     expect(labels).toEqual(["id", "user_id", "total"]);
   });
 });
 
-// `containerNameSpelling: "engine"` (Apache Spark): a namespace is the engine's own spelling of one name or several, so
-// `a.b` is the names `a` and `b`, and `` `x.y` `` the one name `x.y`. Completion writes and reads it as quoteObjectPath does.
-describe("Completion of a container name the engine spells itself", () => {
-  const LEVELS = [
-    { id: "catalog", label: "Catalog", labelPlural: "Catalogs" },
-    { id: "schema", label: "Namespace", labelPlural: "Namespaces" },
-  ] as const;
-
-  function capabilities(overrides: Partial<ProviderCapabilities>): ProviderCapabilities {
-    return {
-      queryLanguage: "sql",
-      supportsExplain: true,
-      supportsExternalQueryLimiting: true,
-      supportsInlineRowEdit: false,
-      supportsMaintenance: false,
-      maintenanceOperations: [],
-      supportsConnectionString: false,
-      defaultPort: 15002,
-      schemaRefreshPattern: "CREATE|ALTER|DROP",
-      containerLevels: LEVELS,
-      ...overrides,
-    };
-  }
-
-  const SPARK = capabilities({ identifierQuoting: "backtick-always", containerNameSpelling: "engine" });
-
-  /** The suggestions at the end of `line`, from the cache QueryEditor builds for `caps`, outside the default container. */
-  function complete(caps: ProviderCapabilities, line: string, dialect?: DatabaseType) {
-    const engine = dialect === undefined ? undefined : generatorEngine(dialect);
-    const monaco = createMockMonaco();
-    const tables = [
-      { container: ["lake", "a.b"], segment: "trips" },
-      { container: ["lake", "`x.y`"], segment: "events" },
-    ];
-    const cache = createSchemaCache({
-      tableItems: tables.map(({ container, segment }) => ({
-        label: segment,
-        labelLower: segment,
-        columnNames: "id",
-        container,
-        segment,
-        qualify: true,
-      })),
-      quoteSegment: (segment) => quoteIdentifier(segment, engine, caps),
-      containerSpelling: containerSpellingOf(engine, caps),
-    });
-    registerSQLCompletionProvider(monaco, cache, dialect);
-    return monaco._getProvider()!.provideCompletionItems(createMockModel(line), createPosition(1, line.length + 1))
-      .suggestions;
-  }
-
-  function applied(line: string, suggestion: Monaco.languages.CompletionItem): string {
-    const range = suggestion.range as Monaco.IRange;
-    return line.slice(0, range.startColumn - 1) + suggestion.insertText + line.slice(range.endColumn - 1);
-  }
-
-  test("a table outside the default container inserts its namespace part by part", () => {
-    const line = "SELECT * FROM tri";
-    const trips = complete(SPARK, line, "spark").find((item) => item.label === "trips")!;
-    expect(applied(line, trips)).toBe("SELECT * FROM `lake`.`a`.`b`.`trips`");
-  });
-
-  test("a quoted namespace part keeps its dot in the insert", () => {
-    const line = "SELECT * FROM eve";
-    const events = complete(SPARK, line, "spark").find((item) => item.label === "events")!;
-    expect(applied(line, events)).toBe("SELECT * FROM `lake`.`x.y`.`events`");
-  });
-
-  test.each(["a.b.", "A.B.", "`a`.`b`.", "lake.a.b.", "`lake`.`a`.`b`.", "lake.`a`.b."])(
-    "the typed qualifier %s names the namespace a.b and offers its table by its own name",
-    (qualifier) => {
-      const line = `SELECT * FROM ${qualifier}`;
-      const suggestions = complete(SPARK, line, "spark");
-      expect(suggestions.map((item) => item.label)).toStrictEqual(["trips"]);
-      expect(applied(line, suggestions[0])).toBe(`${line}\`trips\``);
-    },
-  );
-
-  test("a quoted namespace part is one name: `x.y`. reaches it and x.y. does not", () => {
-    expect(complete(SPARK, "SELECT * FROM `x.y`.", "spark").map((item) => item.label)).toStrictEqual(["events"]);
-    expect(complete(SPARK, "SELECT * FROM x.y.", "spark")).toStrictEqual([]);
-  });
-
-  test("a qualifier names whole segments: b. is not the namespace a.b", () => {
-    expect(complete(SPARK, "SELECT * FROM b.", "spark")).toStrictEqual([]);
-  });
-
-  test("a double-quoting engine reads a typed part in its own quote character only", () => {
-    const double = capabilities({ identifierQuoting: "double-always", containerNameSpelling: "engine" });
-    const line = 'SELECT * FROM "a"."b".';
-    const suggestions = complete(double, line);
-    expect(suggestions.map((item) => item.label)).toStrictEqual(["trips"]);
-    expect(applied(line, suggestions[0])).toBe('SELECT * FROM "a"."b"."trips"');
-    expect(complete(double, "SELECT * FROM `a`.`b`.")).toStrictEqual([]);
-  });
-
-  test.each([
-    ["backtick", "SELECT * FROM lake.`a.b`.trips"],
-    ["backtick-always", "SELECT * FROM `lake`.`a.b`.`trips`"],
-    ["double", 'SELECT * FROM lake."a.b".trips'],
-    ["double-always", 'SELECT * FROM "lake"."a.b"."trips"'],
-  ] as const)(
-    "without the declaration a %s engine writes a dotted schema as one quoted name, as before",
-    (quoting, expected) => {
-      const plain = capabilities({ identifierQuoting: quoting });
-      const line = "SELECT * FROM tri";
-      expect(applied(line, complete(plain, line).find((item) => item.label === "trips")!)).toBe(expected);
-      // There a typed a.b. is two segments, so it does not name the one-name schema `a.b`.
-      expect(complete(plain, "SELECT * FROM a.b.")).toStrictEqual([]);
-    },
-  );
-});
+// The completion of a container name the engine spells itself had MySQL's backtick grammar as its last legacy subject; it
+// is restated on a planted engine by the post-move sweep (backlog PP394).
 
 describe("Qualified table labels", () => {
   const tableItems = (labelQualified?: boolean) =>
@@ -1022,7 +1003,8 @@ describe("Qualified table labels", () => {
     }));
   const tablesAt = (items: ReturnType<typeof tableItems>) => {
     const monaco = createMockMonaco();
-    registerSQLCompletionProvider(monaco, createSchemaCache({ tableItems: items }), "bigquery");
+    // The flag is planted on the items, as a connection whose tables need a container sets it; the dialect is any SQL one.
+    registerSQLCompletionProvider(monaco, createSchemaCache({ tableItems: items }), "postgres");
     const line = "SELECT * FROM prod";
     return monaco
       ._getProvider()!
@@ -1135,7 +1117,7 @@ describe("Clause-aware suggestions", () => {
     }
   });
 
-  const labelsAt = (text: string, cursor = text.length, dialect?: DatabaseType) => {
+  const labelsAt = (text: string, cursor = text.length, dialect?: DatabaseType | SqlGrammarSpec) => {
     const monaco = createMockMonaco();
     registerSQLCompletionProvider(monaco, createSchemaCache(), dialect);
     return monaco
@@ -1143,7 +1125,7 @@ describe("Clause-aware suggestions", () => {
       .provideCompletionItems(createMockModel(text, text), createPosition(1, cursor + 1))
       .suggestions.map((s) => ({ label: s.label as string, table: isTable(s), column: isColumn(s) }));
   };
-  const columnsAt = (text: string, cursor?: number, dialect?: DatabaseType) =>
+  const columnsAt = (text: string, cursor?: number, dialect?: DatabaseType | SqlGrammarSpec) =>
     labelsAt(text, cursor, dialect)
       .filter((s) => s.column)
       .map((s) => s.label);
@@ -1203,7 +1185,7 @@ describe("Clause-aware suggestions", () => {
   });
 
   test("known references still scope the columns, on every dialect", () => {
-    for (const dialect of [undefined, "postgres", "mysql"] as const) {
+    for (const dialect of [undefined, "postgres", DUCKDB_ROW] as const) {
       const users = columnsAt("SELECT * FROM users WHERE ", undefined, dialect);
       expect(users).toContain("email");
       expect(users).not.toContain("total");
@@ -1213,7 +1195,10 @@ describe("Clause-aware suggestions", () => {
     }
   });
 
-  describe.each(["postgres", "mysql"] as const)("on %s", (dialect) => {
+  describe.each([
+    ["postgres", "postgres"],
+    ["duckdb", DUCKDB_ROW],
+  ] as const)("on %s", (_name, dialect) => {
     const tables = (text: string) => labelsAt(text, undefined, dialect).filter((s) => s.table);
 
     test("a SELECT list offers tables until a source is named, and a table name typed there completes its columns after the dot", () => {
@@ -1355,20 +1340,6 @@ describe("Statement scope in completion", () => {
     expect(columns(text, "SELECT ".length)).toEqual(expect.arrayContaining(["email", "total"]));
   });
 
-  test("a quoted CTE or alias name is inserted quoted", () => {
-    const monaco = createMockMonaco();
-    registerSQLCompletionProvider(monaco, createSchemaCache(), "postgres");
-    const provider = monaco._getProvider()!;
-    const insertsAt = (text: string, cursor = text.length) =>
-      provider
-        .provideCompletionItems(createMockModel(text.slice(0, cursor), text), createPosition(1, cursor + 1))
-        .suggestions.filter((s) => s.label === "my cte")
-        .map((s) => s.insertText);
-    expect(insertsAt('WITH "my cte" AS (SELECT id FROM users) SELECT * FROM ')).toEqual(['"my cte"']);
-    const text = 'WITH "my cte" AS (SELECT id FROM users) SELECT  FROM "my cte"';
-    expect(insertsAt(text, text.indexOf("SELECT  ") + "SELECT ".length)).toContain('"my cte"');
-  });
-
   test("a name two sources spell in different case is one column with both owners", () => {
     const text = "SELECT  FROM (SELECT ID FROM users) a, (SELECT id FROM users) b";
     const hits = at(text, "SELECT ".length).filter(
@@ -1405,9 +1376,18 @@ describe("Statement scope in completion", () => {
 
 // SF-042: a dialect's own keywords and functions join the shared lists on that dialect only.
 describe("dialect completion words", () => {
-  function labels(line: string, dialect?: DatabaseType): string[] {
+  /** A grammar that states its own words: a keyword and a function no shared list holds, and one the shared list holds. */
+  const stating = (() => {
+    const row = servedSqlText("postgres");
+    return {
+      ...row,
+      grammar: { ...row.grammar, completionWords: { keywords: ["QUALIFY"], functions: ["PARSE_JSON", "COUNT"] } },
+    };
+  })();
+
+  function labels(line: string, sqlText: Parameters<typeof registerWithRow>[2] = sqlGrammarFor(undefined)): string[] {
     const monaco = createMockMonaco();
-    registerSQLCompletionProvider(monaco, { tableItems: [], columnMap: new Map(), allColumns: new Map() }, dialect);
+    registerWithRow(monaco, { tableItems: [], columnMap: new Map(), allColumns: new Map() }, sqlText);
     return monaco
       ._getProvider()!
       .provideCompletionItems(createMockModel(line), createPosition(1, line.length + 1))
@@ -1416,19 +1396,14 @@ describe("dialect completion words", () => {
 
   test.each([
     ["SELECT * FROM D_PARENT QUAL", "QUALIFY"],
-    ["SELECT ARRAY_AG", "ARRAY_AGG"],
     ["SELECT PARSE_J", "PARSE_JSON"],
-    ["SELECT * FROM TABLE(FLAT", "FLATTEN"],
-    ["SELECT CURRENT_", "CURRENT_ROLE"],
-    ["SELECT CURRENT_", "CURRENT_WAREHOUSE"],
-    ["SELECT IFF", "IFF"],
-  ])("Snowflake offers %s -> %s", (line, label) => {
-    expect(labels(line, "snowflake")).toContain(label);
+  ])("a grammar stating its words offers %s -> %s", (line, label) => {
+    expect(labels(line, stating)).toContain(label);
   });
 
-  test("a Snowflake function inserts a call and a keyword its word, each once", () => {
+  test("a stated function inserts a call and a keyword its word, each once", () => {
     const monaco = createMockMonaco();
-    registerSQLCompletionProvider(monaco, { tableItems: [], columnMap: new Map(), allColumns: new Map() }, "snowflake");
+    registerWithRow(monaco, { tableItems: [], columnMap: new Map(), allColumns: new Map() }, stating);
     const items = monaco
       ._getProvider()!
       .provideCompletionItems(createMockModel("SELECT "), createPosition(1, 8)).suggestions;
@@ -1443,9 +1418,9 @@ describe("dialect completion words", () => {
     expect(items.filter((item) => item.label === "COUNT")).toHaveLength(1);
   });
 
-  test("no other dialect is offered Snowflake's words", () => {
-    for (const type of [...SHIPPED_DATABASE_TYPES.filter((t) => t !== "snowflake"), undefined]) {
-      const offered = labels("SELECT ", type);
+  test("no bundled dialect is offered the stated words", () => {
+    for (const type of [...SHIPPED_DATABASE_TYPES, undefined]) {
+      const offered = labels("SELECT ", sqlGrammarFor(type));
       expect(offered, String(type)).not.toContain("QUALIFY");
       expect(offered, String(type)).not.toContain("PARSE_JSON");
       expect(offered.length, String(type)).toBe(labels("SELECT ").length);

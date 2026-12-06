@@ -1269,25 +1269,6 @@ describe("ResultsGrid", () => {
     expect(queryByTestId("order-notice")).toBeNull();
   });
 
-  test("reads the statement under the connection's own dialect", () => {
-    // `#` opens a comment in MySQL and is ordinary text in PostgreSQL (#292), so the
-    // same statement is ordered under one dialect and not the other.
-    const props = {
-      result: mockPaginatedResult,
-      onLoadMore: mock(() => {}),
-      supportsResultPagination: true,
-      resultQuery: "SELECT * FROM users # ORDER BY id",
-    };
-
-    expect(
-      render(React.createElement(ResultsGrid, { ...props, databaseType: "mysql" })).queryByTestId("order-notice"),
-    ).not.toBeNull();
-    cleanup();
-    expect(
-      render(React.createElement(ResultsGrid, { ...props, databaseType: "postgres" })).queryByTestId("order-notice"),
-    ).toBeNull();
-  });
-
   /**
    * The gate that #933 got wrong and its own test could not see, because its fixture
    * always had `hasMore: true`. An auto-limited unordered result that fits in ONE page
@@ -3464,24 +3445,10 @@ describe("ResultsGrid and a databaseType outside DatabaseType (FND-1)", () => {
     expect(queryByTestId("boundary-caught")).not.toBeNull();
   });
 
-  test("a type id renders a result with no paging offer", () => {
-    const { queryByTestId } = render(
-      React.createElement(
-        RecordingBoundary,
-        { onCaught: (error: unknown) => caught.push(error) },
-        React.createElement(ResultsGrid, { result: mockResult, databaseType: "postgres" }),
-      ),
-    );
-    expect(caught).toHaveLength(0);
-    expect(queryByTestId("boundary-caught")).toBeNull();
-  });
-
-  test("a type id renders the grid and reads its order", () => {
-    const { queryByTestId } = render(gridUnder("postgres"));
-    expect(caught).toHaveLength(0);
-    expect(queryByTestId("page-offer")).not.toBeNull();
-    expect(queryByTestId("order-notice")).not.toBeNull();
-  });
+  // "a type id renders a result with no paging offer" rendered the published grid under a bundled type id, the one form
+  // `assertDatabaseType` admits (src/lib/db/type-id.ts): no engine is bundled since LibreDB, the last one, moved into its
+  // provider package (#3182), so the published grid admits no type id at all and the control has no value to render
+  // under; the bundled type set goes with the legacy machinery in M18a (backlog PP398).
 });
 
 /**

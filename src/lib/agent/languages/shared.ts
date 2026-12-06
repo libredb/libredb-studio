@@ -6,6 +6,18 @@
 export const canonicalText = (raw: unknown): string | null => (typeof raw === "string" && raw.length > 0 ? raw : null);
 
 /**
+ * The close of every `data-analysis` tool rule, which a statement language declared as data is told after its declared
+ * rule and `AGENT_ANSWER_CONTRACT`, one space apart (`composeDeclaredServerPack` in `declared-server.ts` appends both):
+ * the report comes after the presentation, and one of its claims cites the presented artifact, the third arm of
+ * `agent-data-analysis.1` in the model's own terms, since a rule the model is never told is a rule live runs fail
+ * (#350). The two sentences every module language's `data-analysis` rule closes with, word for word.
+ */
+export const DATA_ANALYSIS_REPORT_RULE = [
+  "Then call compose_report. The presentation shows the result; the claims are what say what it means.",
+  "At least one of those claims must cite the artifact you presented: a report about other evidence entirely is prose beside a picture, and the run is scored as not having answered.",
+].join(" ");
+
+/**
  * The `operations` tool rules, which every language holds by reference: `operations` sends no statement in any
  * language, so its rules are the SQL ones, shared rather than restated.
  */

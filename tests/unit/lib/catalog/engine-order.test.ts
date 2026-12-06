@@ -3,8 +3,7 @@ import { inPickerOrder } from "@/lib/catalog/engine-order";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 import type { EditableEngine } from "../../../helpers/package-catalog";
-import { plantedClientCatalog } from "../../../helpers/planted-client-catalog";
-import { shippedEngines } from "../../../helpers/shipped-engines";
+import { plantedClientCatalog, publishedClientCatalog } from "../../../helpers/planted-client-catalog";
 import { valueImportsOf } from "../../../helpers/value-import-closure";
 
 /** A declaration edit that names the engine `displayName`, and places it `location` when one is given. */
@@ -33,18 +32,22 @@ describe("inPickerOrder", () => {
     const ordered = ids(inPickerOrder(engines));
 
     const bundled = inPickerOrder(bundledClientCatalog().engines);
-    const bundledExternal = ids(bundled.filter((engine) => engine.client.location === "external"));
-    const etcd = bundledExternal.indexOf("etcd");
-    expect(bundledExternal[etcd + 1]).toBe("firestore");
+    const external = bundled.filter((engine) => engine.client.location === "external");
+    const bundledExternal = ids(external);
+    // "ExampleDB" goes after every bundled name the collator src/lib/catalog/engine-order.ts names puts before it. No
+    // bundled external engine is left since PostgreSQL's and DuckDB's moves into their provider packages (#3177), so the
+    // planted engines sit beside no bundled one and the split is empty (backlog PP398).
+    const collator = new Intl.Collator("en", { sensitivity: "base" });
+    const split = external.filter((engine) => collator.compare(engine.client.displayName, "ExampleDB") < 0).length;
+    expect(bundledExternal).toEqual([]);
     expect(ordered).toEqual([
       "acmealpha",
       "acmealphb",
-      ...bundledExternal.slice(0, etcd + 1),
+      ...bundledExternal.slice(0, split),
       "acmeexample",
-      ...bundledExternal.slice(etcd + 1),
+      ...bundledExternal.slice(split),
       "acmezeta",
       "acmestore",
-      "libredb",
     ]);
     // The same list given in reverse comes out the same, and the input is a list the order never changes.
     expect(ids(inPickerOrder([...engines].reverse()))).toEqual(ordered);
@@ -72,17 +75,13 @@ describe("inPickerOrder", () => {
     expect(ids(inPickerOrder(swapped.engines)).filter((id) => id.startsWith("acme"))).toEqual(["acmeaaa", "acmezzz"]);
   });
 
-  test("the bundled catalog in the picker's order starts with Apache Cassandra and ends with the one embedded engine", () => {
-    const ordered = inPickerOrder(bundledClientCatalog().engines);
-    expect(ordered[0]?.client.displayName).toBe("Apache Cassandra");
-    expect(ordered.at(-1)?.id).toBe("libredb");
+  test("the published catalog in the picker's order ends with the one embedded engine, after every external one", () => {
+    const ordered = inPickerOrder(publishedClientCatalog().engines);
     const locations = ordered.map((engine) => engine.client.location);
-    const legacyExternal = shippedEngines().filter(
-      ({ layout, declaration }) => layout === "legacy" && declaration.location === "external",
-    ).length;
-    expect(legacyExternal).toBeGreaterThan(0);
-    expect(locations.filter((location) => location === "external")).toHaveLength(legacyExternal);
-    expect(locations.slice(legacyExternal)).toEqual(["embedded"]);
+    // Vacuity: the distribution publishes external engines, so the embedded one follows something.
+    expect(locations.filter((location) => location === "external").length).toBeGreaterThan(0);
+    expect(locations.indexOf("embedded")).toBe(locations.length - 1);
+    expect(ordered.at(-1)?.id).toBe("libredb");
   });
 
   test("the order loads nothing", () => {

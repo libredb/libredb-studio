@@ -3,8 +3,9 @@
 # Writes THIRD_PARTY_NOTICES.txt: the license notices for the code compiled
 # into db2-node's prebuilt addons (issue #786).
 #
-# The db2-node npm tarball ships eight `.node` files and no LICENSE, and the
-# Rust crates statically linked into those files carry their own notices,
+# The db2-node npm tarball, which the Db2 provider package
+# (packages/provider-db2) copies into its build, ships eight `.node` files and
+# no LICENSE, and the Rust crates statically linked into those files carry their own notices,
 # which no npm-level tool (npm audit, Dependabot, the CycloneDX SBOM) can see.
 # The file this writes is the one place those notices travel with every
 # artifact: the Dockerfiles COPY it into /app and
@@ -38,7 +39,7 @@ fi
 
 SRC=$(cd "$1" && pwd)
 OUT=${2:-"$(cd "$(dirname "$0")/.." && pwd)/THIRD_PARTY_NOTICES.txt"}
-VERSION=$(node -p "require('$(cd "$(dirname "$0")/.." && pwd)/package.json').dependencies['db2-node']")
+VERSION=$(node -p "require('$(cd "$(dirname "$0")/.." && pwd)/packages/provider-db2/package.json').dependencies['db2-node']")
 GIT_HEAD=$(git -C "$SRC" rev-parse --short=8 HEAD)
 REGISTRY=$(find "${CARGO_HOME:-$HOME/.cargo}/registry/src" -mindepth 1 -maxdepth 1 -type d | sort | head -n 1)
 

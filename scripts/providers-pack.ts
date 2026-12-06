@@ -35,8 +35,10 @@
  * 6. the artifact passes the lock command's walk, identity and import record over one directory (`artifactRecord`),
  *    refused with the sentence the lock command prints;
  * 7. every finding of admission's checks before import, each named: an import its closure judges outside the package
- *    (`closureOutside`, Node.js's built-in list), a TypeScript file, a native addon, a manifest declaring
- *    `runtime.native`;
+ *    (`closureOutside`, Node.js's built-in list), a TypeScript file, and a native addon, a `.node` file, other than one
+ *    its manifest declares as a target's `file` under `runtime.native` (`declaredNativeFiles`). A declared addon passes
+ *    here because admission admits it in Studio's bundled providers directory; in the operator's, admission still
+ *    refuses every `.node` file and every manifest declaring `runtime.native` (admission's step 8);
  * 8. no module file makes a runtime load the lock's record cannot hold (C-114), each named by file, line and form, as
  *    the lock's one scan of each module file found them (`runtimeLoads` in scripts/providers-lock.ts, over each reading
  *    of the lock's own parse): it names `createRequire` (an identifier in any position, or a string or a template
@@ -68,7 +70,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import path from "node:path";
-import { declaresNativePackages, isNativeAddonFile, isTypeScriptFile } from "../src/lib/provider-host/admission";
+import { declaredNativeFiles, isNativeAddonFile, isTypeScriptFile } from "../src/lib/provider-host/admission";
 import {
   decodeJson,
   MANIFEST_BYTE_CAP,
@@ -248,11 +250,6 @@ function admissionFindings(
       );
     }
   }
-  for (const file of walked.files) {
-    if (isNativeAddonFile(file.path)) {
-      findings.push(`${PREFIX}: ${label}: ${file.path} is a native addon, which this Studio does not admit yet`);
-    }
-  }
   const manifest = readBoundedFile(path.join(artifact, MANIFEST_FILE_NAME), MANIFEST_BYTE_CAP);
   const runtime = manifest.ok
     ? (decodeJson(manifest.bytes)?.value as { runtime?: unknown } | undefined)?.runtime
@@ -260,8 +257,14 @@ function admissionFindings(
   if (!isObject(runtime)) {
     throw new Error(`${PREFIX}: ${artifact}: the manifest changed after the lock's sequence read its runtime`);
   }
-  if (declaresNativePackages(runtime)) {
-    findings.push(`${PREFIX}: ${label}: its manifest declares runtime.native, which this Studio does not admit yet`);
+  const declared = declaredNativeFiles(runtime);
+  for (const file of walked.files) {
+    if (!isNativeAddonFile(file.path) || declared.has(file.path)) continue;
+    findings.push(
+      declared.size === 0
+        ? `${PREFIX}: ${label}: ${file.path} is a native addon, which this Studio does not admit yet`
+        : `${PREFIX}: ${label}: ${file.path} is a native addon its manifest does not declare under runtime.native`,
+    );
   }
   findings.push(...runtimeLoadRefusals(PREFIX, pkg, loads));
   return findings;

@@ -9,6 +9,7 @@
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import golden from "../../fixtures/kubernetes-discovery-golden.json";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
 import { GOLDEN_CASES, type GoldenCase, goldenEntry, goldenRow } from "../../helpers/kubernetes-discovery-fixture";
 import {
   CNPG_CLUSTER,
@@ -20,7 +21,7 @@ import {
   MONGODB_COMMUNITY,
   PGO_POSTGRES_CLUSTER,
 } from "@/lib/seed/kubernetes-discovery-contract";
-import { typeIdRefusal } from "@/lib/db/type-id";
+import { forgetServerCatalog, installServerCatalog, servedEngineRefusal } from "@/lib/db/server-catalog";
 import {
   KUBERNETES_DISCOVERY_KINDS,
   KUBERNETES_DISCOVERY_PROBLEMS,
@@ -38,13 +39,19 @@ const SVC_CLUSTER_DOMAIN =
 
 const savedClusterDomain = process.env[CLUSTER_DOMAIN];
 
+/**
+ * The MongoDB Community and CloudNativePG rows' engines are served by their provider packages, so every case runs under
+ * the catalog boot composes when those packages are admitted, as a deployment that bundles them does.
+ */
 beforeEach(() => {
   delete process.env[CLUSTER_DOMAIN];
+  installServerCatalog(servingCommittedPackages("provider-mongodb", "provider-postgres"));
 });
 
 afterEach(() => {
   if (savedClusterDomain === undefined) delete process.env[CLUSTER_DOMAIN];
   else process.env[CLUSTER_DOMAIN] = savedClusterDomain;
+  forgetServerCatalog();
 });
 
 function database(overrides: Partial<KubernetesDiscoveredDatabase> = {}): KubernetesDiscoveredDatabase {
@@ -839,6 +846,13 @@ describe("the MongoDB Community row", () => {
 
   const withUri = (uri: string) => mongo({ ...MONGO_DATA, "connectionString.standard": uri });
 
+  it("is refused, naming that no admitted provider package serves its engine, while no package is admitted", () => {
+    forgetServerCatalog();
+    const result = mapKubernetesDatabase(mongo());
+    expect(result.ok === false && result.reason).toBe("no admitted provider package serves the mongodb engine");
+    expect(JSON.stringify(result)).not.toContain(PASSWORD);
+  });
+
   it("is a per-user MongoDB row of MongoDBCommunity resources with Opaque Secrets", () => {
     expect(KUBERNETES_CONTRACT[3]).toBe(MONGODB_COMMUNITY);
     expect(MONGODB_COMMUNITY).toMatchObject({
@@ -1161,9 +1175,9 @@ describe("every kind the export admits", () => {
     expect<string[]>([...KUBERNETES_DISCOVERY_KINDS].sort()).toEqual(KUBERNETES_CONTRACT.map((row) => row.slug).sort());
   });
 
-  it("maps to a row whose type is a type id", () => {
+  it("maps to a row whose type is an engine the server serves, bundled or a provider package's", () => {
     for (const row of KUBERNETES_CONTRACT)
-      expect({ slug: row.slug, refusal: typeIdRefusal(row.type) }).toEqual({
+      expect({ slug: row.slug, refusal: servedEngineRefusal(row.type) }).toEqual({
         slug: row.slug,
         refusal: null,
       });

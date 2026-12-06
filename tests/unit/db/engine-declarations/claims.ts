@@ -14,6 +14,7 @@ export const SEGMENT_CLAIMS: readonly string[] = Object.freeze([
   "connection.serverLevelWithoutDatabase",
   "connection.sshTunnel",
   "connection.agentCredential",
+  "connection.declaredFields",
   "agent.statementLanguage",
   "facets.agentReadings",
   "sqlText.redaction",

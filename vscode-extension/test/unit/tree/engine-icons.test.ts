@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createElement, type SVGAttributes } from "react";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { DB_UI_CONFIG } from "@/lib/db-ui-config";
+import { LOCK_FILE_NAME, serializeProvidersLock } from "@/lib/provider-host/providers-lock-format";
 import { writeEngineIcons, writeShippedEngineIcons } from "../../../scripts/engine-icons";
 import { EngineIcons, readEngineIndex } from "../../../src/host/tree/icons";
 import { writePlantedPackages } from "../../fakes/planted-package";
@@ -29,6 +30,44 @@ function extensionRootWith(packages: Parameters<typeof writePlantedPackages>[1])
   const providers = join(root, "dist", "providers");
   mkdirSync(providers, { recursive: true });
   writePlantedPackages(providers, packages);
+  return root;
+}
+
+const REPOSITORY_ROOT = join(__dirname, "..", "..", "..", "..");
+
+/**
+ * An extension root whose dist/providers holds LibreDB's provider package's committed manifest under a lock pinning
+ * it, as the build's bundled providers step writes the package: the lock and the manifest are all the icon step reads
+ * of a bundled package, so no other file of it is copied.
+ */
+function extensionRootWithLibreDB(): string {
+  const root = freshDir();
+  const providers = join(root, "dist", "providers");
+  const source = join(REPOSITORY_ROOT, "packages", "provider-libredb");
+  const { name, version } = JSON.parse(readFileSync(join(source, "package.json"), "utf8")) as {
+    name: string;
+    version: string;
+  };
+  const directory = join(providers, ...name.split("/"), version);
+  mkdirSync(directory, { recursive: true });
+  copyFileSync(join(source, "libredb-provider.json"), join(directory, "libredb-provider.json"));
+  const digest = createHash("sha256")
+    .update(readFileSync(join(source, "libredb-provider.json")))
+    .digest("hex");
+  writeFileSync(
+    join(providers, LOCK_FILE_NAME),
+    serializeProvidersLock([
+      {
+        name,
+        version,
+        engines: ["libredb"],
+        entry: "dist/index.mjs",
+        digest: `sha256:${digest}`,
+        source: "local",
+        imports: [],
+      },
+    ]),
+  );
   return root;
 }
 
@@ -84,29 +123,23 @@ describe("engine-icons", () => {
     assert.ok(!existsSync(dir));
   });
 
-  it("writes every shipped type's logos and labels into media/engines", () => {
-    const dir = extensionRootWith([]);
+  it("writes every shipped type's logos and labels into media/engines: the bundled LibreDB package's, and no legacy one", () => {
+    // Studio ships no engine of its own since LibreDB, the last legacy engine, moved into its provider package (#3182):
+    // its logo and label are the ones its manifest declares.
+    assert.deepEqual(SHIPPED_DATABASE_TYPES, []);
+    const dir = extensionRootWithLibreDB();
     writeShippedEngineIcons(dir);
     const out = join(dir, "media", "engines");
-    assert.equal(readdirSync(out).length, 2 * SHIPPED_DATABASE_TYPES.length + 1);
+    assert.deepEqual(readdirSync(out).sort(), ["index.json", "libredb.dark.svg", "libredb.light.svg"]);
     const index = JSON.parse(readFileSync(join(out, "index.json"), "utf8")) as Record<string, { label: string }>;
-    assert.deepEqual(new Set(Object.keys(index)), new Set(SHIPPED_DATABASE_TYPES));
-    assert.ok(existsSync(join(out, "postgres.light.svg")));
-    assert.equal(index.postgres.label, DB_UI_CONFIG.postgres.label);
-    assert.equal(index.mssql.label, DB_UI_CONFIG.mssql.label);
-    assert.equal(index.mysql.label, DB_UI_CONFIG.mysql.label);
-    assert.equal(index.mongodb.label, DB_UI_CONFIG.mongodb.label);
-    assert.deepEqual(
-      [index.postgres.label, index.mssql.label, index.mysql.label, index.mongodb.label],
-      ["PostgreSQL", "SQL Server", "MySQL", "MongoDB"],
-    );
+    assert.deepEqual(index, { libredb: { label: "LibreDB" } });
   });
 
   it("writes the labels the host reads", () => {
-    const dir = extensionRootWith([]);
+    const dir = extensionRootWithLibreDB();
     writeShippedEngineIcons(dir);
     const index = readEngineIndex(readFileSync(join(dir, "media", "engines", "index.json"), "utf8"));
-    assert.equal(new EngineIcons(Uri.file(dir), index, { current: () => undefined }).label("mongodb"), "MongoDB");
+    assert.equal(new EngineIcons(Uri.file(dir), index, { current: () => undefined }).label("libredb"), "LibreDB");
   });
 
   it("a bundled package's declared icon is written as its tree logo", () => {
@@ -127,7 +160,7 @@ describe("engine-icons", () => {
     assert.deepEqual(index.acmeiconsdrawn, { label: "Acme Icons Drawn" });
     assert.equal(Object.hasOwn(index, "acmeiconsbare"), false);
     assert.equal(existsSync(join(out, "acmeiconsbare.light.svg")), false);
-    assert.equal(Object.keys(index).length, SHIPPED_DATABASE_TYPES.length + 1);
+    assert.equal(Object.keys(index).length, 1);
 
     const light = readFileSync(join(out, "acmeiconsdrawn.light.svg"), "utf8");
     assert.equal(
@@ -142,6 +175,33 @@ describe("engine-icons", () => {
       current: () => undefined,
     });
     assert.equal(icons.label("acmeiconsdrawn"), "Acme Icons Drawn");
+  });
+
+  it("a declared shape that states no stroke is written with none in both themes", () => {
+    const dir = extensionRootWith([
+      {
+        name: "acme-icons-dot",
+        engine: "acmeiconsdot",
+        displayName: "Acme Icons Dot",
+        commitKeyword: "COMMIT",
+        presentation: {
+          icon: { shapes: [{ circle: { cx: 19.5, cy: 16, r: 1.2, fill: "currentColor", stroke: "none" } }] },
+        },
+      },
+    ]);
+    writeShippedEngineIcons(dir);
+    const out = join(dir, "media", "engines");
+    for (const [theme, colour] of [
+      ["light", "#424242"],
+      ["dark", "#C5C5C5"],
+    ] as const) {
+      assert.equal(
+        readFileSync(join(out, `acmeiconsdot.${theme}.svg`), "utf8"),
+        `<svg viewBox="0 0 24 24" fill="none" stroke="${colour}" stroke-width="1.5" stroke-linecap="round" ` +
+          `stroke-linejoin="round" width="16" height="16"><circle cx="19.5" cy="16" r="1.2" fill="${colour}" ` +
+          'stroke="none"></circle></svg>',
+      );
+    }
   });
 
   it("a bundled providers directory the build did not write, or a manifest the validator refuses, is refused by name", () => {

@@ -1,6 +1,6 @@
-import { Database } from "bun:sqlite";
-import { describe, expect, test } from "bun:test";
-import { parseSqliteTableDdl } from "@/lib/agent/languages/sql/engines/sqlite-ddl";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { servedAvailabilityTables } from "@/lib/agent/languages/server";
+import { engineServerDialect } from "@/lib/agent/package-dialect";
 import {
   DIGIT_RUN_LENGTH,
   HIGH_NULL_RATIO,
@@ -12,6 +12,16 @@ import {
 import { inspectAgentStatement } from "@/lib/db/operations/statement-guard";
 import type { ColumnSchema } from "@/lib/types";
 import type { AgentInventoryObject } from "@/lib/agent/types";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackagesWithFunctions } from "../../../helpers/committed-package-catalog";
+
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest, and its overlay's functions from the package's function table.
+// LibreDB's package is served beside PostgreSQL's (#3182): an engine with no verified profile.
+beforeAll(async () =>
+  installServerCatalog(await servingCommittedPackagesWithFunctions("provider-postgres", "provider-libredb")),
+);
+afterAll(forgetServerCatalog);
 
 /**
  * Bounded per-table profiling (#330 T3).
@@ -27,16 +37,22 @@ const column = (name: string, type = "text"): ColumnSchema => ({ name, type, nul
 
 const COLUMNS: ColumnSchema[] = [column("id", "integer"), column("email", "character varying"), column("status")];
 
-describe("the composed statement", () => {
-  test.each(["postgres", "sqlite", "mssql"] as const)(
-    "%s: passes the same statement guard a model-drafted read does",
-    (dialect) => {
-      for (const depth of ["basic", "distribution", "pattern"] as const) {
-        const sql = composeTableProfile(dialect, { segments: ["employee"], depth }, COLUMNS);
-        expect(inspectAgentStatement(sql), `${dialect}/${depth}`).toBeNull();
-      }
-    },
+/**
+ * The engines whose dialect composes a table profile, read from the served catalog's requirement tables rather than
+ * listed, a package engine's dialect from its record, read when a case runs.
+ */
+const profiling = () =>
+  [...servedAvailabilityTables().requirementEngines["sql-catalog"]].filter(
+    (type) => engineServerDialect(type).profileComposition !== "unsupported",
   );
+
+describe("the composed statement", () => {
+  test.each(["postgres"] as const)("%s: passes the same statement guard a model-drafted read does", (dialect) => {
+    for (const depth of ["basic", "distribution", "pattern"] as const) {
+      const sql = composeTableProfile(dialect, { segments: ["employee"], depth }, COLUMNS);
+      expect(inspectAgentStatement(sql), `${dialect}/${depth}`).toBeNull();
+    }
+  });
 
   test("every projected expression is a count, so no value can come back", () => {
     const sql = composeTableProfile("postgres", { segments: ["employee"], depth: "pattern" }, COLUMNS);
@@ -71,22 +87,20 @@ describe("the composed statement", () => {
     expect(sql).not.toContain('count(CASE WHEN "id" ~ ');
   });
 
-  // B26: `LIKE` cannot express a run of digits — `_` means "any character", so a
-  // length test would match almost any text. Each engine spells it its own way, and
-  // both spellings were run against a live engine; see the live-execution test
-  // below and the module comment for the PostgreSQL 18 measurement.
+  // B26: `LIKE` cannot express a run of digits, since `_` means "any character", so a
+  // length test would match almost any text. Each engine spells it its own way; see the
+  // module comment for the PostgreSQL 18 measurement.
   test("the digit-run test is the dialect's own operator, not a shared LIKE", () => {
     const postgres = composeTableProfile("postgres", { segments: ["t"], depth: "pattern" }, COLUMNS);
-    const sqlite = composeTableProfile("sqlite", { segments: ["t"], depth: "pattern" }, COLUMNS);
 
     expect(postgres).toContain(`"email" ~ '[0-9]{${DIGIT_RUN_LENGTH},}'`);
     expect(postgres).not.toContain("GLOB");
-    expect(sqlite).toContain(`"email" GLOB '*${"[0-9]".repeat(DIGIT_RUN_LENGTH)}*'`);
-    expect(sqlite).not.toContain(" ~ ");
   });
 
   test("both shape tests still project a count and nothing else on every dialect", () => {
-    for (const dialect of ["postgres", "sqlite", "mssql"] as const) {
+    const engines = profiling();
+    expect(engines).toContain("postgres");
+    for (const dialect of engines) {
       const sql = composeTableProfile(dialect, { segments: ["t"], depth: "pattern" }, COLUMNS);
       const projection = sql.slice("SELECT ".length, sql.indexOf(" FROM "));
 
@@ -107,7 +121,7 @@ describe("the composed statement", () => {
     expect(composeTableProfile("postgres", { segments: ["public", "t"], depth: "basic" }, COLUMNS)).toContain(
       'FROM "public"."t"',
     );
-    expect(composeTableProfile("sqlite", { segments: ["t"], depth: "basic" }, COLUMNS)).toContain('FROM "t"');
+    expect(composeTableProfile("postgres", { segments: ["t"], depth: "basic" }, COLUMNS)).toContain('FROM "t"');
   });
 
   /**
@@ -131,7 +145,7 @@ describe("the composed statement", () => {
   });
 
   test("an unverified dialect and an empty column list are refused rather than composed", () => {
-    expect(() => composeTableProfile("oracle", { segments: ["t"], depth: "basic" }, COLUMNS)).toThrow(
+    expect(() => composeTableProfile("libredb", { segments: ["t"], depth: "basic" }, COLUMNS)).toThrow(
       /no verified profile/,
     );
     expect(() => composeTableProfile("postgres", { segments: ["t"], depth: "basic" }, [])).toThrow(/no columns/);
@@ -422,209 +436,7 @@ describe("types with no equality operator", () => {
   });
 });
 
-describe("a foreign key covered by a constraint-created index (#502)", () => {
-  /**
-   * The SQLite blind spot, end to end and against a real engine.
-   *
-   * SQLite stores NO DDL for the index it builds to enforce a `UNIQUE` constraint,
-   * so the composed index read (`sql IS NOT NULL`) returns nothing for it and the
-   * key looked uncovered. The covering index is declared in the table's own DDL, so
-   * the inventory is assembled here exactly as the SQLite capture assembles it —
-   * columns, foreign keys AND constraint-created indexes all out of one
-   * `CREATE TABLE` — and the control table proves the finding still fires when
-   * there really is no index.
-   */
-  const inventory = (statements: readonly string[], name: string): AgentInventoryObject => {
-    const database = new Database(":memory:");
-    try {
-      for (const statement of statements) database.run(statement);
-      const row = database.prepare("SELECT sql FROM sqlite_master WHERE name = ?").get(name) as { sql: string };
-      const definition = parseSqliteTableDdl(row.sql);
-      return {
-        name,
-        columns: [...definition.columns],
-        indexes: [...definition.indexes],
-        foreignKeys: [...definition.foreignKeys],
-      };
-    } finally {
-      database.close();
-    }
-  };
-
-  const SCHEMA = [
-    "CREATE TABLE parents (id INTEGER PRIMARY KEY)",
-    "CREATE TABLE covered (id INTEGER PRIMARY KEY, parent_id INTEGER UNIQUE REFERENCES parents (id))",
-    "CREATE TABLE composite (id INTEGER PRIMARY KEY, parent_id INTEGER, note TEXT, UNIQUE (parent_id, note), FOREIGN KEY (parent_id) REFERENCES parents (id))",
-    "CREATE TABLE trailing (id INTEGER PRIMARY KEY, note TEXT, parent_id INTEGER, UNIQUE (note, parent_id), FOREIGN KEY (parent_id) REFERENCES parents (id))",
-    "CREATE TABLE bare (id INTEGER PRIMARY KEY, parent_id INTEGER REFERENCES parents (id))",
-  ];
-
-  test("a UNIQUE constraint covers the key, and the covering index is not presented as a user index", () => {
-    const table = inventory(SCHEMA, "covered");
-
-    expect(findUnindexedForeignKeys(table)).toEqual([]);
-    expect(Array.isArray(table.indexes) ? table.indexes.map((index) => index.name) : []).toEqual([
-      "(unique constraint)",
-    ]);
-  });
-
-  test("a composite UNIQUE covers the key it LEADS on, and not one it merely mentions", () => {
-    expect(findUnindexedForeignKeys(inventory(SCHEMA, "composite"))).toEqual([]);
-    // Prefix, not membership: `UNIQUE (note, parent_id)` cannot serve a lookup on
-    // `parent_id` alone, so the finding stands.
-    expect(findUnindexedForeignKeys(inventory(SCHEMA, "trailing")).map((f) => f.code)).toEqual(["fk_unindexed"]);
-  });
-
-  test("the control: a key with no index at all is still reported", () => {
-    expect(findUnindexedForeignKeys(inventory(SCHEMA, "bare")).map((f) => f.code)).toEqual(["fk_unindexed"]);
-  });
-});
-
-describe("the shape tests against a live engine", () => {
-  /**
-   * The composed `pattern` statement, executed by SQLite itself.
-   *
-   * The point is the GRAMMAR: `GLOB '*[0-9]…*'` is SQLite's spelling of a digit run
-   * and `~ '[0-9]{9,}'` is PostgreSQL's, so neither can be established by reading the
-   * composed string. This runs the SQLite arm end to end — compose, execute, read
-   * back, derive findings. The PostgreSQL arm was run the same way against a live
-   * PostgreSQL 18 and returned the same counts for the same rows; the measurement is
-   * recorded beside the predicate in `src/lib/agent/table-profile.ts`.
-   */
-  const COLUMNS_LIVE: ColumnSchema[] = [column("id", "integer"), column("contact"), column("note")];
-
-  const profileLive = (rows: readonly (readonly [number, string | null, string])[]) => {
-    const database = new Database(":memory:");
-    try {
-      database.run('CREATE TABLE "people" (id INTEGER, contact TEXT, note TEXT)');
-      for (const row of rows) database.run('INSERT INTO "people" VALUES (?, ?, ?)', row as never);
-
-      const sql = composeTableProfile("sqlite", { segments: ["people"], depth: "pattern" }, COLUMNS_LIVE);
-      const aggregate = database.query(sql).get() as Record<string, unknown>;
-      return readTableProfile("people", "pattern", COLUMNS_LIVE, [aggregate]);
-    } finally {
-      database.close();
-    }
-  };
-
-  test("a column of national ids is counted as a digit run and suspected; a column of prose is not", () => {
-    // 24 rows, so the ratio findings apply at all (MIN_ROWS_FOR_RATIO_FINDINGS).
-    const rows = Array.from({ length: 24 }, (_, index) => {
-      const id = `1234567${String(index).padStart(2, "0")}`;
-      return [index, id, `note number ${index}`] as const;
-    });
-
-    const profile = profileLive(rows);
-
-    expect(profile?.rowCount).toBe(24);
-    // Nine consecutive digits in every `contact`, none in a `note` — SQLite agrees.
-    expect(profile?.columns[1]?.digitRun).toBe(24);
-    expect(profile?.columns[2]?.digitRun).toBe(0);
-    expect(profile?.columns[1]?.shaped).toBe(0);
-
-    const suspected = profile?.findings.filter((finding) => finding.code === "suspected_pii") ?? [];
-    expect(suspected.map((finding) => finding.column)).toEqual(["contact"]);
-    expect(suspected[0]?.detail).toContain(`a run of ${DIGIT_RUN_LENGTH} or more digits`);
-  });
-
-  test("a run one digit short of the bound does not match, so a year or a price is not a suspicion", () => {
-    // Eight digits, and a four-digit year in the note.
-    const rows = Array.from({ length: 24 }, (_, index) => [index, `1234567${index % 10}`, "sold in 2026"] as const);
-
-    const profile = profileLive(rows);
-
-    expect(profile?.columns[1]?.digitRun).toBe(0);
-    expect(profile?.columns[2]?.digitRun).toBe(0);
-    expect(profile?.findings.map((finding) => finding.code)).not.toContain("suspected_pii");
-  });
-
-  test("the email shape still matches on the live engine, beside the digit run", () => {
-    const rows = Array.from({ length: 24 }, (_, index) => [index, `user${index}@example.com`, "hello"] as const);
-
-    const profile = profileLive(rows);
-
-    expect(profile?.columns[1]?.shaped).toBe(24);
-    expect(profile?.columns[1]?.digitRun).toBe(0);
-    expect(profile?.findings.filter((finding) => finding.code === "suspected_pii")[0]?.detail).toContain(
-      "an email address",
-    );
-  });
-});
-
-/**
- * The SQL Server arm, pinned rather than covered incidentally.
- *
- * Every test above this block runs `postgres` or `sqlite`, so the mssql predicates,
- * the per-dialect incomparable map and the bracket quoting were only ever executed as
- * a by-product of the 100% line gate: every line ran, and nothing asserted what any of
- * them produced. The cases here assert the composed text literally, and each exclusion
- * carries the engine's own refusal as its reason. All of them were measured on
- * SQL Server 2022 CU26 against AdventureWorks2022 before they were written down.
- */
-describe("the SQL Server arm of the composition", () => {
-  test("the digit run is spelled as nine repeated T-SQL character classes, not a regex", () => {
-    // T-SQL has no regular expressions and no GLOB, and its LIKE has no quantifier,
-    // so the run is nine `[0-9]`s between two `%`s. Asserted literally, because a
-    // count of classes could pass while the spelling was wrong.
-    const sql = composeTableProfile("mssql", { segments: ["t"], depth: "pattern" }, COLUMNS);
-
-    expect(sql).toContain("[email] LIKE '%[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]%'");
-    expect(sql).not.toContain("GLOB");
-    expect(sql).not.toContain(" ~ ");
-  });
-
-  test("the email shape is the same LIKE all three dialects spell alike", () => {
-    const sql = composeTableProfile("mssql", { segments: ["t"], depth: "pattern" }, COLUMNS);
-
-    expect(sql).toContain("count(CASE WHEN [email] LIKE '%_@_%._%' THEN 1 END)");
-    // And the integer column beside it gets neither shape test.
-    expect(sql).not.toContain("[id] LIKE");
-  });
-
-  test("every segment of a three-part address is bracket-quoted on its own", () => {
-    const sql = composeTableProfile(
-      "mssql",
-      { segments: ["AdventureWorks2022", "Person", "PersonPhone"], depth: "basic" },
-      COLUMNS,
-    );
-
-    expect(sql).toContain("FROM [AdventureWorks2022].[Person].[PersonPhone]");
-    expect(sql).not.toContain("[AdventureWorks2022.Person]");
-  });
-
-  test("a closing bracket in an identifier is escaped, not interpolated", () => {
-    // Typed `nvarchar` rather than the file's default `text`, which SQL Server will
-    // not count at all and which is therefore left out of the projection.
-    const sql = composeTableProfile("mssql", { segments: ["we]ird"], depth: "basic" }, [column("c]1", "nvarchar")]);
-
-    expect(sql).toContain("[we]]ird]");
-    expect(sql).toContain("[c]]1]");
-    expect(inspectAgentStatement(sql)).toBeNull();
-  });
-
-  // Msg 8117, "Operand data type text is invalid for count operator", for a PLAIN
-  // count on each of the three. One such column in the projection fails the single
-  // aggregate, so it would cost the whole table its profile.
-  test.each(["text", "ntext", "image"])("a %s column is left out of the projection entirely", (type) => {
-    const sql = composeTableProfile("mssql", { segments: ["t"], depth: "pattern" }, [
-      column("body", type),
-      column("name", "nvarchar"),
-    ]);
-
-    expect(sql).not.toContain("[body]");
-    // No presence, no distinct count and no shape test - and the column beside it
-    // keeps all three.
-    expect(sql).toContain("count([name]) AS present_1");
-    expect(sql).toContain("count(DISTINCT [name]) AS distinct_1");
-    expect(sql).toContain("count(CASE WHEN [name] LIKE");
-  });
-
-  test("a table of nothing but uncountable columns still composes its row count", () => {
-    const sql = composeTableProfile("mssql", { segments: ["t"], depth: "pattern" }, [column("body", "text")]);
-
-    expect(sql).toBe("SELECT count(*) AS row_count FROM [t]");
-  });
-
+describe("a per-dialect uncountable type", () => {
   test("PostgreSQL still counts its own text columns, which SQL Server refuses", () => {
     // The reason the uncountable set is per dialect: `text` is PostgreSQL's ordinary
     // string type and SQL Server's deprecated large-object one.
@@ -632,47 +444,6 @@ describe("the SQL Server arm of the composition", () => {
 
     expect(sql).toContain('count("body")');
     expect(sql).toContain('count(DISTINCT "body")');
-  });
-
-  // Msg 8117 again, this time only for count(DISTINCT ...): presence still counts.
-  test.each(["xml", "geography", "geometry"])("%s keeps its presence count and loses only its distinct one", (type) => {
-    const sql = composeTableProfile("mssql", { segments: ["t"], depth: "distribution" }, [column("shape", type)]);
-
-    expect(sql).toContain("count([shape]) AS present_0");
-    expect(sql).not.toContain("count(DISTINCT [shape])");
-  });
-
-  // Measured, not assumed: `count(DISTINCT DocumentNode)` over `Production.Document`
-  // answers 13 for 13 rows, and the same probe counts varbinary(max) and
-  // uniqueidentifier. hierarchyid was listed as incomparable and is not.
-  test.each(["hierarchyid", "varbinary", "uniqueidentifier"])("%s is counted DISTINCT, not excluded", (type) => {
-    const sql = composeTableProfile("mssql", { segments: ["t"], depth: "distribution" }, [column("v", type)]);
-
-    expect(sql).toContain("count(DISTINCT [v]) AS distinct_0");
-  });
-
-  /**
-   * The alias-type limitation, stated as a test so it cannot drift silently.
-   *
-   * SQL Server reports an ALIAS type by its own name, so AdventureWorks2022's
-   * `Person.PersonPhone.PhoneNumber` arrives as `Phone` and `Person.Person.FirstName`
-   * as `Name` while their base types are `nvarchar`. No pattern over a user-chosen
-   * alias name can tell a text alias from a numeric one, so the shape tests can only
-   * be as good as the type spelling the catalog read reports: given the BASE type they
-   * fire, given the alias name they do not. The fix therefore belongs in the catalog
-   * composer, which must report `TYPE_NAME(c.system_type_id)`.
-   */
-  test("a shape test follows the type spelling the catalog reports, so it needs the base type", () => {
-    const aliased = composeTableProfile("mssql", { segments: ["Person", "PersonPhone"], depth: "pattern" }, [
-      column("PhoneNumber", "Phone"),
-    ]);
-    const base = composeTableProfile("mssql", { segments: ["Person", "PersonPhone"], depth: "pattern" }, [
-      column("PhoneNumber", "nvarchar"),
-    ]);
-
-    expect(aliased).not.toContain("LIKE");
-    expect(aliased).toContain("count([PhoneNumber]) AS present_0");
-    expect(base).toContain("count(CASE WHEN [PhoneNumber] LIKE");
   });
 
   test("a column the composer left out is absent from the profile, never reported empty", () => {
@@ -697,49 +468,46 @@ describe("the SQL Server arm of the composition", () => {
  * `Person.PersonPhone.PhoneNumber` is declared `Phone` over `nvarchar`, and the provider's
  * own object read reports the declared name, so this is the path `profile_table` actually
  * takes - the catalog composer's own base-type projection feeds `inspect_schema` and never
- * reaches here.
+ * reaches here. Read on PostgreSQL's dialect, since deciding on the base type is Studio's
+ * own; SQL Server's dialect, and its uncountable types, left with its move into its
+ * provider package.
  */
 describe("composeTableProfile - an alias type is decided on by what it is built on", () => {
   const aliasText = (): ColumnSchema => ({
     name: "PhoneNumber",
     type: "Phone",
-    baseType: "nvarchar",
+    baseType: "varchar",
     nullable: true,
     isPrimary: false,
   });
 
   test("an alias over a text type still gets its shape tests", () => {
-    const sql = composeTableProfile("mssql", { segments: ["Person", "PersonPhone"], depth: "pattern" }, [aliasText()]);
+    const sql = composeTableProfile("postgres", { segments: ["Person", "PersonPhone"], depth: "pattern" }, [
+      aliasText(),
+    ]);
 
     expect(sql).toContain("LIKE '%_@_%._%'");
-    expect(sql).toContain(`LIKE '%${"[0-9]".repeat(9)}%'`);
+    expect(sql).toContain("~ '[0-9]{9,}'");
   });
 
   test("the declared name alone is not enough, which is what the base type is for", () => {
     const { baseType: _dropped, ...declaredOnly } = aliasText();
 
-    const sql = composeTableProfile("mssql", { segments: ["Person", "PersonPhone"], depth: "pattern" }, [declaredOnly]);
+    const sql = composeTableProfile("postgres", { segments: ["Person", "PersonPhone"], depth: "pattern" }, [
+      declaredOnly,
+    ]);
 
     // `Phone` matches no spelling this module knows, so nothing can fire for it.
     expect(sql).not.toContain("LIKE '%_@_%._%'");
   });
 
-  test("an alias over an uncountable type is left out whole, as the base type is", () => {
-    const column: ColumnSchema = { name: "body", type: "Article", baseType: "text", nullable: true, isPrimary: false };
-
-    const sql = composeTableProfile("mssql", { segments: ["dbo", "t"], depth: "basic" }, [column]);
-
-    expect(sql).not.toContain("[body]");
-    expect(sql).toContain("count(*) AS row_count");
-  });
-
   test("an alias over an incomparable type keeps its presence and loses its distinct count", () => {
     const column: ColumnSchema = { name: "doc", type: "Payload", baseType: "xml", nullable: true, isPrimary: false };
 
-    const sql = composeTableProfile("mssql", { segments: ["dbo", "t"], depth: "distribution" }, [column]);
+    const sql = composeTableProfile("postgres", { segments: ["public", "t"], depth: "distribution" }, [column]);
 
-    expect(sql).toContain("count([doc]) AS present_0");
-    expect(sql).not.toContain("count(DISTINCT [doc])");
+    expect(sql).toContain('count("doc") AS present_0');
+    expect(sql).not.toContain('count(DISTINCT "doc")');
   });
 
   test("an engine that draws no such distinction is unchanged, because the field is absent there", () => {

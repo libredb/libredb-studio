@@ -12,6 +12,7 @@
  * then forgotten in `finally`, so no case leaves a catalog behind for the next.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
 import { ExecutionProfileError } from "@/lib/db/errors";
 import { serverCatalogInstalled } from "@/lib/db/server-catalog";
@@ -26,9 +27,9 @@ import { MCP_READ_ONLY_ANNOTATIONS } from "@/lib/mcp/output";
 import { metadataReadAnnotations } from "@/lib/mcp/tools/annotations";
 import { mcpStatementEngines } from "@/lib/mcp/tools/served-engines";
 import { mcpStatementToolFor, mcpWithholdsDatabase } from "@/lib/mcp/tools/statement-arms";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
 import { mcpPackageLanguageCatalog } from "../../helpers/agent-package-catalog";
 import { acmereadData } from "../../helpers/declared-agent-language";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import type { ManagedConnection } from "@/lib/seed";
 import { filterByRoles } from "@/lib/seed/connection-filter";
 import { seedRolesOf } from "@/lib/seed/roles";
@@ -88,13 +89,13 @@ function denyCode(read: () => unknown): string {
 }
 
 /**
- * The loosest claims, with an agent segment requesting etcdctl, a module language whose arm does not withhold the
+ * The loosest claims, with an agent segment requesting libredbkv, a module language whose arm does not withhold the
  * database, so a withheld database is the grant's doing and never the requested language's.
  */
 function withModuleLanguageAgent(engine: EditableEngine): void {
   withLoosestClaims(engine);
   (engine as Record<string, unknown>).agent = {
-    statementLanguage: "etcdctl",
+    statementLanguage: "libredbkv",
     overlay: { dialect: null, grounding: null },
   };
 }
@@ -114,32 +115,40 @@ afterEach(() => {
 
 describe("the MCP readers of a grant", () => {
   test("each MCP reader answers the engine record's installed grant, not Studio's table", async () => {
-    // Studio's grants, read with nothing installed: what each crafted grant below differs from.
-    expect(mcpConnectionUnavailable(USER, userCopy("sqlite"))).toBe(MCP_CONNECTION_UNAVAILABLE_TEXT);
-    expect(thrownBy(() => assertAgentCredentialWhereRequired(listed("postgres")))).toBeNull();
-    expect(thrownBy(() => assertReadRootsWhereRequired(listed("postgres")))).toBeNull();
-    expect(metadataReadAnnotations(new Set<DatabaseType>(["postgres"]))).toBe(MCP_READ_ONLY_ANNOTATIONS);
-    expect(mcpStatementEngines("sql").map((engine) => engine.id)).toEqual(expect.arrayContaining(["duckdb", "mysql"]));
-    expect(mcpStatementToolFor("mysql")).toBe("run_read_query");
-    expect(mcpWithholdsDatabase("mysql")).toBe(false);
-
-    const catalog = craftedCatalog({
-      sqlite: { deniedFileAccessRefusal: null },
-      postgres: { agentCredentialRequired: true, readRootsRequired: true, metadataReadChangesState: true },
-      duckdb: { statementRead: false },
-      mysql: { statementLanguage: null },
+    // PostgreSQL's grants and LibreDB's, each served from its provider package (#3177, #3182): what each crafted grant
+    // below differs from.
+    const servingPostgres = servingCommittedPackages("provider-postgres", "provider-libredb");
+    await withCatalog(servingPostgres, () => {
+      expect(mcpConnectionUnavailable(USER, userCopy("libredb" as BundledEngineId))).toBeNull();
+      expect(thrownBy(() => assertAgentCredentialWhereRequired(listed("postgres")))).toBeNull();
+      expect(thrownBy(() => assertReadRootsWhereRequired(listed("postgres")))).toBeNull();
+      expect(metadataReadAnnotations(new Set<DatabaseType>(["postgres"]))).toBe(MCP_READ_ONLY_ANNOTATIONS);
+      expect(mcpStatementEngines("sql").map((engine): string => engine.id)).toContain("postgres");
+      expect<string | null>(mcpStatementToolFor("libredb" as BundledEngineId)).toBe("run_libredb_read");
+      expect(mcpWithholdsDatabase("libredb")).toBe(false);
     });
+
+    const catalog = craftedCatalog(
+      {
+        postgres: { agentCredentialRequired: true, readRootsRequired: true, metadataReadChangesState: true },
+        libredb: { statementLanguage: null, deniedFileAccessRefusal: `A refusal ${randomUUID()}.` },
+      },
+      {},
+      servingPostgres,
+    );
     await withCatalog(catalog, () => {
-      expect(mcpConnectionUnavailable(USER, userCopy("sqlite"))).toBeNull();
+      expect(mcpConnectionUnavailable(USER, userCopy("libredb" as BundledEngineId))).toBe(
+        MCP_CONNECTION_UNAVAILABLE_TEXT,
+      );
       expect(denyCode(() => assertAgentCredentialWhereRequired(listed("postgres")))).toBe("AGENT_CREDENTIAL_REQUIRED");
       expect(denyCode(() => assertReadRootsWhereRequired(listed("postgres")))).toBe("READ_ROOTS_REQUIRED");
       expect(metadataReadAnnotations(new Set<DatabaseType>(["postgres"]))).toEqual(STATE_CHANGING);
       const served: readonly string[] = mcpStatementEngines("sql").map((engine) => engine.id);
-      expect(served).not.toContain("duckdb");
-      expect(served).not.toContain("mysql");
-      expect(mcpStatementToolFor("mysql")).toBeNull();
+      // The statement read row's own reader is held in tests/unit/mcp/served-engines.test.ts: no legacy SQL engine but
+      // PostgreSQL, which stays as it is for the vacuity check below, is left to craft it on.
+      expect(mcpStatementToolFor("libredb" as BundledEngineId)).toBeNull();
       // An engine granted no statement language has its database withheld, whatever its language's facet said.
-      expect(mcpWithholdsDatabase("mysql")).toBe(true);
+      expect(mcpWithholdsDatabase("libredb")).toBe(true);
       // Vacuity: an engine the crafted catalog leaves as it is reads its own grant.
       expect(served).toContain("postgres");
       expect(mcpStatementToolFor("postgres")).toBe("run_read_query");
@@ -160,13 +169,10 @@ describe("the MCP readers of a grant", () => {
       readRootsRequired: false,
       deniedFileAccessRefusal: null,
     };
-    const register = parseGrantRegister([packageRow(rowed, "acmerowed", granted)], LEGACY_ENGINE_IDS);
+    const register = parseGrantRegister([packageRow(rowed, "acmerowed", granted)], []);
     // A package engine states no data for a module language, so a row granting it one is refused by name (M-87).
     expect(() =>
-      parseGrantRegister(
-        [packageRow(rowed, "acmerowed", { ...granted, statementLanguage: "etcdctl" })],
-        LEGACY_ENGINE_IDS,
-      ),
+      parseGrantRegister([packageRow(rowed, "acmerowed", { ...granted, statementLanguage: "libredbkv" })], []),
     ).toThrow("package-language-unreviewed at /0/grants/languageSha256");
     const catalog = composeServerCatalog([rowed, bare] as readonly AdmittedForCatalog[], [], register);
 

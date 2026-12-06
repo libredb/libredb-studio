@@ -36,6 +36,5 @@ export const SQL_PACK = Object.freeze({
         run: profileTableTool,
       }),
     }),
-    evidenceTools: Object.freeze({}),
   }),
 } satisfies AgentLanguagePack);

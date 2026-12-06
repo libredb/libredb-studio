@@ -2,16 +2,10 @@
  * The shape of a statement language's pack (#1821). Types only: nothing here is evaluated, so every tier may read it.
  */
 import type { CuratedOperationKind } from "@/lib/db/operations/descriptors";
-import type { ClusterUsageInput } from "@/lib/db/types";
 import type { DatabaseType } from "@/lib/types";
-import type { StatementLanguageRequest } from "@/lib/db/claim-grants";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
-import type {
-  AgentLanguageCopy,
-  AgentModuleLanguageId,
-  AgentStatementLanguageId,
-  AgentWorkflowVariant,
-} from "../agent-manifest";
+import type { ClientAgentReadingWords } from "@/lib/catalog/client-catalog";
+import type { EngineRecord } from "@/lib/db/server-catalog";
+import type { AgentLanguageCopy, AgentStatementLanguageId, AgentWorkflowVariant } from "../agent-manifest";
 import type { AgentCatalogCapture } from "../catalog-rows";
 import type { AgentCatalogRead, AgentPlanEstimate } from "../composed-sql-primitives";
 import type { AgentGoalShortfall, VerifiableAgentRun } from "../goal-verifier";
@@ -39,14 +33,6 @@ import type {
   AgentRunWorkflowType,
   AgentToolRefusal,
 } from "../types";
-import type {
-  KubectlEvidenceEvent,
-  KubectlEvidenceToolName,
-  KubectlReadingDenyCode,
-  KubectlShortfall,
-  KubectlVariantRequirement,
-} from "./kubectl/client";
-import type { ENGINE_OVERRIDABLE_SERVER_MEMBERS } from "./overlay";
 
 /** SQL's operations. `sql.explain.analyze` is a member for the reason `AgentOperationId` in `tools.ts` gives. */
 type SqlOperationId =
@@ -56,217 +42,17 @@ type SqlOperationId =
   /** Bounded per-table profiling; #330 T3 reopened the three-descriptor decision. */
   | "sql.table.profile";
 
-/** kubectl's operations: its reads and its two curated cluster readings. */
-type KubectlOperationId =
-  /** One kubectl read the model wrote, on a `kubernetes` connection; see `kubectlQueryReadDescriptor` for its id. */
-  | "kubectl.query.read"
-  /** Container usage in one namespace, a curated cluster reading; see `clusterUsageReadDescriptor` for its id. */
-  | "cluster.usage.read"
-  /** One namespace's workload profile, a curated cluster reading; see `clusterWorkloadsReadDescriptor` for its id. */
-  | "cluster.workloads.read";
-
-/** MongoDB's operations. */
-type MongoOperationId =
-  /** One MongoDB command the model wrote, on a `mongodb` connection; see `mongoQueryReadDescriptor` for its id. */
-  | "mongo.query.read"
-  /** A scoped MongoDB catalog read from the provider's own inventory; see `mongoSchemaReadDescriptor` for its id. */
-  | "mongo.schema.read"
-  /** The estimating plan of one MongoDB command; see `mongoPlanEstimateDescriptor` for its id. */
-  | "mongo.plan.estimate"
-  /** A MongoDB collection profile composed as an aggregation; see `mongoTableProfileDescriptor` for its id. */
-  | "mongo.table.profile";
-
-/** The LibreDB command language's operation: its one read. */
-type LibredbkvOperationId =
-  /** One LibreDB read command the model wrote, on a `libredb` connection; see `libredbkvQueryReadDescriptor`. */
-  "libredbkv.query.read";
-
-/** The InfluxQL language's operation: its one read. */
-type InfluxqlOperationId =
-  /** One InfluxQL read statement the model wrote, on an `influxdb` connection; see `influxqlQueryReadDescriptor`. */
-  "influxql.query.read";
-
-/** The Weaviate request language's operation: its one read. */
-type WeaviateapiOperationId =
-  /** One Weaviate metadata read the model wrote, on a `weaviate` connection; see `weaviateapiQueryReadDescriptor`. */
-  "weaviateapi.query.read";
-
-/** The Qdrant request language's operation: its one read. */
-type QdrantapiOperationId =
-  /** One Qdrant metadata read the model wrote, on a `qdrant` connection; see `qdrantapiQueryReadDescriptor`. */
-  "qdrantapi.query.read";
-
-/** The Cypher language's operation: its one read. */
-type CypherOperationId =
-  /** One Cypher read statement the model wrote, on a `neo4j` connection; see `cypherQueryReadDescriptor`. */
-  "cypher.query.read";
-
-/** The Milvus request language's operation: its one read. */
-type MilvusrpcOperationId =
-  /** One Milvus metadata read the model wrote, on a `milvus` connection; see `milvusrpcQueryReadDescriptor`. */
-  "milvusrpc.query.read";
-
-/** The Redis command language's operation: its one read. */
-type RediscliOperationId =
-  /** One Redis metadata read the model wrote, on a `redis` connection; see `rediscliQueryReadDescriptor`. */
-  "rediscli.query.read";
-
-/** The etcdctl command language's operation: its one read. */
-type EtcdctlOperationId =
-  /** One etcd metadata read the model wrote, on an `etcd` connection; see `etcdctlQueryReadDescriptor`. */
-  "etcdctl.query.read";
-
-/** The oxiacli command language's operation: its one read. */
-type OxiacliOperationId =
-  /** One Oxia metadata read the model wrote, on an `oxia` connection; see `oxiacliQueryReadDescriptor`. */
-  "oxiacli.query.read";
-
-/** The rabbitread request language's operation: its one read. */
-type RabbitreadOperationId =
-  /** One RabbitMQ stream read the model wrote, on a `rabbitmq` connection; see `rabbitreadQueryReadDescriptor`. */
-  "rabbitread.query.read";
-
-/** The fsquery statement language's operation: its one read. */
-type FsqueryOperation =
-  /** One Firestore metadata read the model wrote, on a `firestore` connection; see `fsqueryQueryReadDescriptor`. */
-  "fsquery.query.read";
-
-/** The snmpget command language's operation: its one read. */
-type SnmpgetOperation =
-  /** One SNMP read the model wrote, on an `snmp` connection; see `snmpgetQueryReadDescriptor`. */
-  "snmpget.query.read";
-
-/** The netconfrpc request language's operation: its one read. */
-type NetconfrpcOperation =
-  /** One NETCONF read the model wrote, on a `netconf` connection; see `netconfrpcQueryReadDescriptor`. */
-  "netconfrpc.query.read";
-
-/** The modbusread request language's operation: its one read. */
-type ModbusreadOperation =
-  /** One Modbus read the model wrote, on a `modbus` connection; see `modbusreadQueryReadDescriptor`. */
-  "modbusread.query.read";
-
-/** The PromQL language's operation: its one read. */
-type PromqlOperation =
-  /** One PromQL read the model wrote, on a `prometheus` connection; see `promqlQueryReadDescriptor`. */
-  "promql.query.read";
-
-/** The opcuaread request language's operation: its one read. */
-type OpcuareadOperation =
-  /** One OPC UA read the model wrote, on an `opcua` connection; see `opcuareadQueryReadDescriptor`. */
-  "opcuaread.query.read";
-
-/** The mtconnectread request language's operation: its one read. */
-type MtconnectreadOperation =
-  /** One MTConnect read the model wrote, on an `mtconnect` connection; see `mtconnectreadQueryReadDescriptor`. */
-  "mtconnectread.query.read";
-
-/** The s3api command language's operation: its one read. */
-type S3apiOperation =
-  /** One S3 metadata read the model wrote, on an `s3` connection; see `s3apiQueryReadDescriptor`. */
-  "s3api.query.read";
-
 /**
- * The canonical operations each family's tools drive, by family. `AgentOperationId` in `tools.ts` is the core's two
- * curated ids and every row here, so a family's ids are written once, beside the family's other types.
+ * The canonical operations each family's tools drive, by family: SQL's, the one module language. `AgentOperationId` in `tools.ts` is the core's two curated ids and every row here, so a family's ids are written
+ * once, beside the family's other types.
  */
-export interface AgentFamilyOperationIds {
-  readonly sql: SqlOperationId;
-  readonly kubectl: KubectlOperationId;
-  readonly mongo: MongoOperationId;
-  readonly libredbkv: LibredbkvOperationId;
-  readonly influxql: InfluxqlOperationId;
-  readonly weaviateapi: WeaviateapiOperationId;
-  readonly qdrantapi: QdrantapiOperationId;
-  readonly cypher: CypherOperationId;
-  readonly milvusrpc: MilvusrpcOperationId;
-  readonly rediscli: RediscliOperationId;
-  readonly etcdctl: EtcdctlOperationId;
-  readonly oxiacli: OxiacliOperationId;
-  readonly rabbitread: RabbitreadOperationId;
-  readonly s3api: S3apiOperation;
-  readonly fsquery: FsqueryOperation;
-  readonly snmpget: SnmpgetOperation;
-  readonly netconfrpc: NetconfrpcOperation;
-  readonly modbusread: ModbusreadOperation;
-  readonly promql: PromqlOperation;
-  readonly opcuaread: OpcuareadOperation;
-  readonly mtconnectread: MtconnectreadOperation;
-}
-
-/** kubectl's goal verifiers. */
-type KubectlVerifierId =
-  /**
-   * Resource efficiency on a cluster, the kubectl query optimization: a usage reading of this run, cited by a
-   * resources recommendation or by a report that recommends nothing.
-   *
-   * Its own id rather than a new version of the SQL one, because it is a different bar and not a revision of it:
-   * a statement and a container are different subjects, and both rules stay live side by side.
-   */
-  | "agent-query-optimization-kubectl.1"
-  /**
-   * Cluster health, the kubectl database assessment: the investigation baseline, with a workload profile counted as
-   * meaningful even when it holds no row, then at least one workload profile of this run. The report need not cite it.
-   *
-   * Its own id for the reason the kubectl optimization has one: a workload is not a table, and both rules stay live.
-   */
-  | "agent-database-assessment-kubectl.1";
+export type AgentFamilyOperationIds = { readonly sql: SqlOperationId };
 
 /**
  * The goal verifiers each family's rules judge under, by family. `AgentGoalVerifierId` in `goal-verifier.ts` is the
  * core's ids and every row here. SQL has none of its own: its runs are judged by the core's rules.
  */
-export interface AgentFamilyVerifierIds {
-  readonly sql: never;
-  readonly kubectl: KubectlVerifierId;
-  /**
-   * The MongoDB query optimization, which has no `compare_plans`: an index recommendation citing a plan of this run,
-   * as `.3`'s index arm, or a report citing a plan of this run and recommending nothing, because a command whose plan
-   * already reaches its documents through an index needs no change. Under `.3` such a run was held until it
-   * recommended something, and a live run on 2026-10-17 recommended the index its plan was already using.
-   *
-   * Its own id, as the kubectl rule has one: `.3` judged MongoDB runs before this existed. Such a run's header carries
-   * no verifier, because `.3` is the SQL one and is never persisted, so it is read as the variant's verifier of the day
-   * and judged by this rule as well.
-   */
-  readonly mongo: "agent-query-optimization-mongo.1";
-  /** None: its workflows are judged by the core's own rules. */
-  readonly libredbkv: never;
-  /** None: its workflows are judged by the core's own rules. */
-  readonly influxql: never;
-  /** None: its workflows are judged by the core's own rules. */
-  readonly weaviateapi: never;
-  /** None: its workflows are judged by the core's own rules. */
-  readonly qdrantapi: never;
-  /** None: its workflows are judged by the core's own rules. */
-  readonly cypher: never;
-  /** None: its workflows are judged by the core's own rules. */
-  readonly milvusrpc: never;
-  /** None: its workflows are judged by the core's own rules. */
-  readonly rediscli: never;
-  /** None: its workflows are judged by the core's own rules. */
-  readonly etcdctl: never;
-  /** None: its workflows are judged by the core's own rules. */
-  readonly oxiacli: never;
-  /** None: its workflows are judged by the core's own rules. */
-  readonly rabbitread: never;
-  /** None: its workflows are judged by the core's own rules. */
-  readonly s3api: never;
-  /** None: its workflows are judged by the core's own rules. */
-  readonly fsquery: never;
-  /** None: its workflows are judged by the core's own rules. */
-  readonly snmpget: never;
-  /** None: its workflows are judged by the core's own rules. */
-  readonly netconfrpc: never;
-  /** None: its workflows are judged by the core's own rules. */
-  readonly modbusread: never;
-  /** None: its workflows are judged by the core's own rules. */
-  readonly promql: never;
-  /** None: its workflows are judged by the core's own rules. */
-  readonly opcuaread: never;
-  /** None: its workflows are judged by the core's own rules. */
-  readonly mtconnectread: never;
-}
+export type AgentFamilyVerifierIds = { readonly sql: never };
 
 /** The operation a family's model-written reads are evaluated under: its row's `<family>.query.read`. */
 type AgentFamilyReadOperation = {
@@ -280,6 +66,12 @@ declare const declaredRead: unique symbol;
  * of its server facet (`composeDeclaredServerPack` in `declared-server.ts`) builds one.
  */
 export type AgentDeclaredReadOperation = `${string}.query.read` & { readonly [declaredRead]: true };
+
+/** A mistake the run's inventory shows in an admitted statement: the sentence the model is told, and who wrote it. */
+export interface AgentInventoryProblem {
+  readonly author: "studio" | "package";
+  readonly sentence: string;
+}
 
 export interface AgentLanguageServerAdapter {
   /** The descriptor this language's model-written reads are evaluated under. */
@@ -300,15 +92,19 @@ export interface AgentLanguageServerAdapter {
   readonly shapeAdvice?: string;
   /**
    * The check of an admitted statement against the run's captured inventory, for a language whose engine answers a
-   * mistake the inventory already shows with an empty result instead of an error: the model's sentence, or null when
-   * the inventory sees nothing wrong or cannot tell. Absent for SQL and kubectl, whose engines refuse such a statement
-   * themselves. See `mongo/inventory-check.ts`.
+   * mistake the inventory already shows with an empty result instead of an error: the sentence the model is told and
+   * who wrote it, or null when the inventory sees nothing wrong or cannot tell. A declared language whose text request
+   * form states an inventory check (`statementLanguageData.agent.request.inventoryCheck`) has one, composed by
+   * `./declared-inventory-check.ts`: its package's sentence (`package`), which the caller fences as the provider's
+   * text, or Studio's own where the check failed (`studio`). Absent for SQL, whose engines refuse such a statement
+   * themselves, and for every declared language whose form states no check.
    */
-  readonly inventoryProblem?: (text: string, inventory: AgentInventory | null) => string | null;
+  readonly inventoryProblem?: (text: string, inventory: AgentInventory | null) => AgentInventoryProblem | null;
   /**
    * The names a plan-mode draft in this language uses, read against the inventory, for a language whose drafts this
-   * server can read for names although the SQL guard cannot read them. Absent for SQL, whose drafts the SQL reader in
-   * `plan-statement.ts` checks, and for kubectl.
+   * server can read for names although the SQL guard cannot read them: a declared language whose form states an
+   * inventory check, whose package reads them. Absent for SQL, whose drafts the SQL reader in `plan-statement.ts`
+   * checks, and for every declared language whose form states no check.
    */
   readonly planDraftIdentifiers?: (text: string, inventory: AgentInventory | null) => PlanStatementIdentifiers;
 }
@@ -316,7 +112,8 @@ export interface AgentLanguageServerAdapter {
 /**
  * A `recommend_change` card: the schema a call is parsed with, and how a parsed call is recorded. SQL's statement card
  * (`sql/recommendation.ts`) is the reference one, a change stated as a statement an editor runs; a language whose change
- * is no such statement offers its own card, a change stated as data. `recommendChangeTool` in `tools.ts` reads a call
+ * is no such statement offers its own card, a change stated as data, which a language declared as data states in its
+ * data (`declared-card.ts` composes it). `recommendChangeTool` in `tools.ts` reads a call
  * with the card that owns the offered definition's schema, and checks every evidence reference against the run's
  * ledger and refuses an unverifiable one before `record` is called, so `record` only ever sees verified evidence.
  */
@@ -346,9 +143,16 @@ export interface AgentRecommendationCard<
   ): AgentRecommendationOutcome | undefined;
   /**
    * Called after the core verified the card's evidence; returns the outcome verbatim. `relayedBy` names the provider
-   * of the run's connection (`providerAuthor`), for a card whose answer fences a name that provider relayed.
+   * of the run's connection (`providerAuthor`), for a card whose answer fences a name that provider relayed, and
+   * `engine` is the run's engine, whose provider package checks a card its statement language declares
+   * (`declared-card.ts`).
    */
-  record(events: readonly AgentRunEvent[], card: Card, relayedBy: string): AgentRecommendationOutcome;
+  record(
+    events: readonly AgentRunEvent[],
+    card: Card,
+    relayedBy: string,
+    engine: EngineRecord,
+  ): AgentRecommendationOutcome;
 }
 
 /**
@@ -459,15 +263,11 @@ export interface AgentLanguageServerPack {
    */
   readonly shortfallNotices: Readonly<Partial<Record<AgentGoalShortfall, ShortfallNotice>>>;
   /**
-   * What a run is told the moment it holds a usage reading, for the one language whose workflow is judged on one.
-   * Read through `LANGUAGE_USAGE_BAR_NOTICE` in `server.ts`, which exactly one pack supplies.
+   * The words a declared language's statements are written in, its data's `agent.text.writtenIn`, said by
+   * `planningEngine` in `investigation.ts` for a run in that language; absent on every module language and on a
+   * declared one whose text states none.
    */
-  readonly usageBarNotice?: string;
-  /**
-   * The evidence tool whose reading makes the usage bar due, supplied with `usageBarNotice`. Read through
-   * `LANGUAGE_USAGE_BAR_TOOL` in `server.ts`.
-   */
-  readonly usageBarTool?: EvidenceToolName;
+  readonly writtenIn?: string;
 }
 
 /** A catalog arm: the selector it parses, and the read. `snapshot` is the inventory this run captured, or null. */
@@ -530,118 +330,20 @@ export interface LanguageToolArms {
   readonly profile_table?: ProfileArm;
 }
 
-/**
- * The readings each family offers whose result is EVIDENCE of a kind a verdict asks for, so the drive writes an event of
- * that kind beside the settled step. They reach the engine through `service.runStep` like any database tool and are
- * handled apart only because of that event; see `readEvidence` in `investigation.ts`.
- */
-export interface AgentFamilyEvidenceTools {
-  readonly sql: never;
-  readonly kubectl: KubectlEvidenceToolName;
-  readonly mongo: never;
-  readonly libredbkv: never;
-  readonly influxql: never;
-  readonly weaviateapi: never;
-  readonly qdrantapi: never;
-  readonly cypher: never;
-  readonly milvusrpc: never;
-  readonly rediscli: never;
-  readonly etcdctl: never;
-  readonly oxiacli: never;
-  readonly rabbitread: never;
-  readonly s3api: never;
-  readonly fsquery: never;
-  readonly snmpget: never;
-  readonly netconfrpc: never;
-  readonly modbusread: never;
-  readonly promql: never;
-  readonly opcuaread: never;
-  readonly mtconnectread: never;
-}
-
-/** Every pack's evidence tool: a member of the core's `AgentToolName`, declared by the pack that offers it. */
-export type EvidenceToolName = AgentFamilyEvidenceTools[keyof AgentFamilyEvidenceTools];
-
 /** The reading refusal codes only one family's readings raise, by family; the core's own are in `types.ts`. */
-export interface AgentFamilyReadingDenyCodes {
-  readonly sql: never;
-  readonly kubectl: KubectlReadingDenyCode;
-  readonly mongo: never;
-  readonly libredbkv: never;
-  readonly influxql: never;
-  readonly weaviateapi: never;
-  readonly qdrantapi: never;
-  readonly cypher: never;
-  readonly milvusrpc: never;
-  readonly rediscli: never;
-  readonly etcdctl: never;
-  readonly oxiacli: never;
-  readonly rabbitread: never;
-  readonly s3api: never;
-  readonly fsquery: never;
-  readonly snmpget: never;
-  readonly netconfrpc: never;
-  readonly modbusread: never;
-  readonly promql: never;
-  readonly opcuaread: never;
-  readonly mtconnectread: never;
-}
+export type AgentFamilyReadingDenyCodes = { readonly sql: never };
 
 /** Every pack's reading refusal code: a member of the core's `AgentReadingDenyCode`, declared by its pack. */
 export type AgentPackReadingDenyCode = AgentFamilyReadingDenyCodes[keyof AgentFamilyReadingDenyCodes];
 
 /** The verdict shortfalls only one family's verifiers report, by family; the core's own are in `goal-verifier.ts`. */
-export interface AgentFamilyShortfalls {
-  readonly sql: never;
-  readonly kubectl: KubectlShortfall;
-  readonly mongo: never;
-  readonly libredbkv: never;
-  readonly influxql: never;
-  readonly weaviateapi: never;
-  readonly qdrantapi: never;
-  readonly cypher: never;
-  readonly milvusrpc: never;
-  readonly rediscli: never;
-  readonly etcdctl: never;
-  readonly oxiacli: never;
-  readonly rabbitread: never;
-  readonly s3api: never;
-  readonly fsquery: never;
-  readonly snmpget: never;
-  readonly netconfrpc: never;
-  readonly modbusread: never;
-  readonly promql: never;
-  readonly opcuaread: never;
-  readonly mtconnectread: never;
-}
+export type AgentFamilyShortfalls = { readonly sql: never };
 
 /** Every pack's verdict shortfall: a member of the core's `AgentGoalShortfall`, declared by its pack. */
 export type AgentPackShortfall = AgentFamilyShortfalls[keyof AgentFamilyShortfalls];
 
 /** What one family's workflow variants need of an engine beyond its language, by family. */
-export interface AgentFamilyVariantRequirements {
-  readonly sql: never;
-  readonly kubectl: KubectlVariantRequirement;
-  readonly mongo: never;
-  readonly libredbkv: never;
-  readonly influxql: never;
-  readonly weaviateapi: never;
-  readonly qdrantapi: never;
-  readonly cypher: never;
-  readonly milvusrpc: never;
-  readonly rediscli: never;
-  readonly etcdctl: never;
-  readonly oxiacli: never;
-  readonly rabbitread: never;
-  readonly s3api: never;
-  readonly fsquery: never;
-  readonly snmpget: never;
-  readonly netconfrpc: never;
-  readonly modbusread: never;
-  readonly promql: never;
-  readonly opcuaread: never;
-  readonly mtconnectread: never;
-}
+export type AgentFamilyVariantRequirements = { readonly sql: never };
 
 /** Every pack's variant requirement: a member of the core's `AgentVariantRequirement`, declared by its pack. */
 export type AgentPackVariantRequirement = AgentFamilyVariantRequirements[keyof AgentFamilyVariantRequirements];
@@ -653,57 +355,13 @@ export interface AgentVariantRequirementSpec {
   readonly sentence: string;
 }
 
-/** One evidence tool, as the run loop executes it. */
-export interface AgentEvidenceTool {
-  /**
-   * The argument schema, which names the namespace the event records. Typed as the usage reading's input because it is
-   * the wider of the two: a profile's namespace alone is one with no selector.
-   */
-  readonly input: z.ZodType<ClusterUsageInput>;
-  readonly run: (context: AgentToolContext, input: unknown) => Promise<AgentToolOutcome>;
-  /**
-   * The kind of the event the tool writes when it completes. Typed through the packs' evidence events, so a kind the
-   * ledger does not admit cannot be named here.
-   */
-  readonly event: Extract<AgentPackEvidenceEvent, { readonly artifact: AgentArtifactReference }>["kind"];
-  /** The event a completed reading writes: its artifact and what the parsed `input` covered. Of the kind `event`. */
-  readonly completed: (artifact: AgentArtifactReference, input: ClusterUsageInput) => AgentPackEvidenceEvent;
-  /**
-   * The event a refused reading writes, or null for none: a refusal that is a fact about the engine rather than about
-   * the call, which a verdict reads to tell the engine apart from the run.
-   */
-  readonly refused: (refusal: AgentToolRefusal, input: ClusterUsageInput) => AgentPackEvidenceEvent | null;
-}
-
 /**
  * The evidence events each family writes on the ledger, by family, each without its timestamp. `AgentRunEvent` in
  * `types.ts` holds every row here beside the core's own kinds, so a family's events are written once, in its pack, and
  * the core names none of them. Every one is narrative: it is written beside a step that settles on its own, so none
  * settles one.
  */
-export interface AgentFamilyEvidenceEvents {
-  readonly sql: never;
-  readonly kubectl: KubectlEvidenceEvent;
-  readonly mongo: never;
-  readonly libredbkv: never;
-  readonly influxql: never;
-  readonly weaviateapi: never;
-  readonly qdrantapi: never;
-  readonly cypher: never;
-  readonly milvusrpc: never;
-  readonly rediscli: never;
-  readonly etcdctl: never;
-  readonly oxiacli: never;
-  readonly rabbitread: never;
-  readonly s3api: never;
-  readonly fsquery: never;
-  readonly snmpget: never;
-  readonly netconfrpc: never;
-  readonly modbusread: never;
-  readonly promql: never;
-  readonly opcuaread: never;
-  readonly mtconnectread: never;
-}
+export type AgentFamilyEvidenceEvents = { readonly sql: never };
 
 /** Every pack's evidence event, as the ledger stores it less its timestamp. */
 export type AgentPackEvidenceEvent = AgentFamilyEvidenceEvents[keyof AgentFamilyEvidenceEvents];
@@ -742,8 +400,6 @@ export type AgentGoalRule = (run: VerifiableAgentRun) => readonly AgentGoalShort
 /** What a language executes, above `tools.ts`. Reached through `agentLanguagePack` in `index.ts`. */
 export interface AgentLanguageExecutionPack {
   readonly arms: LanguageToolArms;
-  /** Global by tool name: merged into `AGENT_EVIDENCE_TOOLS` in `index.ts`, where a name two packs hold fails. */
-  readonly evidenceTools: Readonly<Partial<Record<EvidenceToolName, AgentEvidenceTool>>>;
 }
 
 /** The per-statement bounds a posture or a consent sentence names: rows and seconds, from one policy row. */
@@ -799,6 +455,13 @@ export interface AgentLanguageClientPack {
    */
   readonly readingRefusalHeadlines: Readonly<Record<string, string>>;
   /**
+   * The words of the curated readings a language declared as data states and of its recommendation card
+   * (`composeDeclaredClientPack` in `declared-client.ts`), present exactly where it states a reading: the server carries
+   * them in its engines' catalog entries (`agentRailOf` in `posture.ts`), and the timeline shows a run's declared events,
+   * refusals, shortfalls and recorded cards in them. A module language states none: its words are the members above.
+   */
+  readonly readingWords?: ClientAgentReadingWords;
+  /**
    * The requirements only this language's workflow variants name: `AGENT_PACK_REQUIREMENTS` in `client.ts` merges every
    * language's, total over `AgentPackVariantRequirement`, and `agent-manifest.ts` reads the merge.
    */
@@ -830,8 +493,8 @@ export interface AgentLanguageClientPack {
     readonly handoverTerms: (budgets: StatementBudgets) => string;
     /**
      * What plan mode says in this language, where the shared plan posture is not true of it. Absent on every language
-     * whose grounding is a schema read of the engine; Modbus's grounding is the register map, which sends the device
-     * nothing, while opening the connection dials it, so "nothing else reaches the database" would be false there.
+     * whose grounding is a schema read of the engine; an engine grounded on configuration the connection keeps sends the
+     * engine nothing while opening the connection dials it, so "nothing else reaches the database" would be false there.
      */
     readonly plan?: () => AgentPostureCopy;
   };
@@ -851,38 +514,12 @@ export interface AgentLanguagePack {
   readonly execution: AgentLanguageExecutionPack;
 }
 
-/** What an engine overlay says of a dialect-bound member it has no verified composition for. */
+/** What an engine's dialect says of a dialect-bound member it has no verified composition for. */
 export type Unsupported = "unsupported";
-
-/** What a client overlay says of a server member: present or not, as data a browser may hold. */
-export type Supported = "supported" | Unsupported;
-
-/**
- * One member of a facet as an overlay may give it: the value itself, or a derivation from the base value. A function
- * in an overlay is always a derivation, so a member whose value is a function is only ever derived.
- */
-export type MemberOverride<V> =
-  | ((base: V) => Exclude<V, undefined>)
-  | (Exclude<V, undefined> extends (...args: never[]) => unknown ? never : Exclude<V, undefined>);
-
-/** What an overlay may give of a facet: any of its members, each as a `MemberOverride`. Read by `defineOverlay`. */
-export type FacetOverrides<Facet> = { readonly [K in keyof Facet]?: MemberOverride<Facet[K]> };
-
-/**
- * The engines that speak a module language: those whose generated claim request names a language that is a module of
- * Studio's (`AgentModuleLanguageId`), as its literal type. An engine whose language its declaration states as data
- * has no overlay row: it reads its family's facets themselves.
- */
-export type AgentEngineType = {
-  [T in BundledEngineId]: StatementLanguageRequest<T> extends AgentModuleLanguageId ? T : never;
-}[BundledEngineId];
-
-/** The statement language an engine speaks, its family: its generated claim request's language, as its literal type. */
-export type AgentEngineFamily<T extends AgentEngineType> = NonNullable<StatementLanguageRequest<T>>;
 
 /**
  * The members of a SQL engine's server facet that are bound to its dialect: each one a verified composition, or
- * `"unsupported"`, which the core refuses in its own words. Every SQL engine's overlay says one or the other for every
+ * `"unsupported"`, which the core refuses in its own words. Every SQL engine's dialect says one or the other for every
  * member, so an engine that composes nothing has to say so.
  */
 export interface SqlServerDialect {
@@ -899,100 +536,7 @@ export interface SqlServerDialect {
 }
 
 /**
- * The client view of a server dialect: the members a browser asks about, each only as present or not, so a client
- * learns which engines compose a catalog read or capture without loading the composition. Typed from the server
- * overlay itself (`languages/sql/engines/client.ts`), so a client `"unsupported"` beside a supplied member, or a
- * `"supported"` beside an unsupported one, does not compile.
+ * The core's view of an engine's server dialect: SQL's dialect-bound members, the only family with any. An engine whose
+ * record states no dialect answers `"unsupported"` for every member (`engineServerDialect` in ../package-dialect.ts).
  */
-export type ClientDialectOf<D> = {
-  readonly [K in keyof D as K extends "catalogRead" | "planEstimate" | "catalogCapture"
-    ? K
-    : never]: D[K] extends Unsupported ? Unsupported : "supported";
-};
-
-/** The client view of a SQL engine's dialect: which of its catalog read, plan estimate and catalog capture it supplies. */
-export interface SqlClientDialect {
-  readonly catalogRead: Supported;
-  readonly planEstimate: Supported;
-  readonly catalogCapture: Supported;
-}
-
-/**
- * One explicit row per module family, no default branch: a further `AgentModuleLanguageId` fails to compile until its
- * row exists. A language declared as data has no dialect-bound member and no engine overlay, so it has no row.
- */
-export interface AgentFamilyDialectRows {
-  sql: { client: SqlClientDialect; server: SqlServerDialect };
-  mongo: { client: Record<never, never>; server: Record<never, never> };
-  kubectl: { client: Record<never, never>; server: Record<never, never> };
-  libredbkv: { client: Record<never, never>; server: Record<never, never> };
-  influxql: { client: Record<never, never>; server: Record<never, never> };
-  weaviateapi: { client: Record<never, never>; server: Record<never, never> };
-  qdrantapi: { client: Record<never, never>; server: Record<never, never> };
-  cypher: { client: Record<never, never>; server: Record<never, never> };
-  milvusrpc: { client: Record<never, never>; server: Record<never, never> };
-  rediscli: { client: Record<never, never>; server: Record<never, never> };
-  etcdctl: { client: Record<never, never>; server: Record<never, never> };
-  oxiacli: { client: Record<never, never>; server: Record<never, never> };
-  rabbitread: { client: Record<never, never>; server: Record<never, never> };
-  s3api: { client: Record<never, never>; server: Record<never, never> };
-  fsquery: { client: Record<never, never>; server: Record<never, never> };
-  snmpget: { client: Record<never, never>; server: Record<never, never> };
-  netconfrpc: { client: Record<never, never>; server: Record<never, never> };
-  modbusread: { client: Record<never, never>; server: Record<never, never> };
-  promql: { client: Record<never, never>; server: Record<never, never> };
-  opcuaread: { client: Record<never, never>; server: Record<never, never> };
-  mtconnectread: { client: Record<never, never>; server: Record<never, never> };
-}
-
-/** The dialect-bound members of each family, client and server. */
-export type AgentFamilyDialect = { readonly [F in AgentModuleLanguageId]: AgentFamilyDialectRows[F] };
-
-/** A family with no dialect-bound member gives its engines no `dialect` at all. */
-type DialectSlot<D> = keyof D extends never ? { readonly dialect?: never } : { readonly dialect: D };
-
-/** The server members an engine overlay may override, as `ENGINE_OVERRIDABLE_SERVER_MEMBERS` names them. */
-export type AgentEngineOverridableServer = Pick<
-  AgentLanguageServerPack,
-  (typeof ENGINE_OVERRIDABLE_SERVER_MEMBERS)[number]
->;
-
-/**
- * What an engine's server overlay holds: its family's dialect-bound members, and any of the members
- * `ENGINE_OVERRIDABLE_SERVER_MEMBERS` names, each a value or a derivation from the family's (`MemberOverride`). Only
- * those are overridable, because only those are read through the run resolver everywhere they are read; an override
- * of any other member would compile and reach no reader, so it does not compile.
- */
-export type AgentEngineServerOverlay<F extends AgentModuleLanguageId> = FacetOverrides<AgentEngineOverridableServer> &
-  DialectSlot<AgentFamilyDialect[F]["server"]>;
-
-/** The client counterpart of `AgentEngineServerOverlay`. */
-export type AgentEngineClientOverlay<F extends AgentModuleLanguageId> = DialectSlot<AgentFamilyDialect[F]["client"]>;
-
-/** Every engine's server overlay, total over `AgentEngineType`: the registry in `engines/server.ts`. */
-export type AgentEngineServerOverlays = {
-  readonly [T in AgentEngineType]: AgentEngineServerOverlay<AgentEngineFamily<T>>;
-};
-
-/** Every engine's client overlay, with the family it overlays, total over `AgentEngineType`: the registry in `engines/client.ts`. */
-export type AgentEngineClientOverlays = {
-  readonly [T in AgentEngineType]: {
-    readonly family: AgentEngineFamily<T>;
-    readonly overlay: AgentEngineClientOverlay<AgentEngineFamily<T>>;
-  };
-};
-
-/** The core's merged view of the server dialect: every member of every family; an engine without one answers `"unsupported"`. */
-export type AgentEngineServerDialect = AgentFamilyDialectRows["sql"]["server"];
-
-/** The core's merged view of the client dialect. */
-export type AgentEngineClientDialect = AgentFamilyDialectRows["sql"]["client"];
-
-/**
- * One engine's pack: its family's pack, with the engine's dialect on the client and server facets. An engine whose
- * overlays are empty is its family's pack itself (`agentEnginePack` in `engines/index.ts`).
- */
-export interface AgentEnginePack extends Omit<AgentLanguagePack, "server" | "client"> {
-  readonly server: AgentLanguageServerPack & { readonly dialect?: AgentEngineServerDialect };
-  readonly client: AgentLanguageClientPack & { readonly dialect?: AgentEngineClientDialect };
-}
+export type AgentEngineServerDialect = SqlServerDialect;

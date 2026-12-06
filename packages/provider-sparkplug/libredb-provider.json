@@ -39,6 +39,7 @@
           "port",
           "database"
         ],
+        "declaredFields": [],
         "defaults": {
           "port": 1883
         },
@@ -175,9 +176,10 @@
         "containersNameKinds": false,
         "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": false,
-        "agentWalkScope": null,
+        "agentWalkScope": { "mode": "none", "alsoWalk": [], "whenNoDefault": null },
         "schemaDiffScope": null,
-        "maskedNameKinds": []
+        "maskedNameKinds": [],
+        "declaresForeignKeys": false
       },
       "agent": {
         "statementLanguage": "sparkplugread",
@@ -669,7 +671,8 @@
                 " rows: a Sparkplug read answers one row, the window's totals or one group's, edge node's or device's counts, so a row budget of 1 holds every read."
               ],
               "shape": "The request's shape falls outside what a bounded Sparkplug read may be, which is a decision about the contract rather than about a valid read request; a differently shaped read may still be admitted."
-            }
+            },
+            "writtenIn": "json"
           },
           "mcp": {
             "tool": "run_sparkplug_read",
@@ -714,7 +717,44 @@
           "offersCountQuery": false,
           "offersSqlExport": true,
           "historyMask": null,
-          "generators": null
+          "generators": {
+            "table": {
+              "objectMember": null,
+              "segments": [
+                {
+                  "name": "group",
+                  "segment": 0
+                },
+                {
+                  "name": "edgeNode",
+                  "segment": 1
+                },
+                {
+                  "name": "device",
+                  "segment": 2
+                }
+              ],
+              "members": []
+            },
+            "select": {
+              "objectMember": null,
+              "segments": [
+                {
+                  "name": "group",
+                  "segment": 0
+                },
+                {
+                  "name": "edgeNode",
+                  "segment": 1
+                },
+                {
+                  "name": "device",
+                  "segment": 2
+                }
+              ],
+              "members": []
+            }
+          }
         },
         "language": {
           "queryLanguage": "json",
@@ -1340,7 +1380,9 @@
           "confirmExemptForms": [],
           "decidesAlone": true,
           "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-          "languageSha256": "14033ed0b440ca448d50cff7a24530156fb3a6172602f27afd07c0b17b6bfd67"
+          "languageSha256": "be1cb0daf11c3d6317e9dbe86e395d13eaacdf6baf9db7d5be56a62a57c22d24",
+          "connectionFieldClasses": [],
+          "metadataEndpoint": false
         },
         "reasons": {
           "writeReach": "Structural rather than a mode, and the structure is an absence: `encoder.ts` encodes CONNECT, SUBSCRIBE, UNSUBSCRIBE, PINGREQ and DISCONNECT and has no function that writes a PUBLISH, while the CONNECT takes no will parameter at all, so no later edit can register a death certificate by passing a value (5.4).",
@@ -1352,6 +1394,93 @@
           "decidesAlone": "The encoder has no function that writes a PUBLISH, so no console text can change a plant (#1720).",
           "languageSha256": "Sparkplug: the provider's structural closed table: one read of a closed table of four, the window read, one subscription to the whole spBv1.0 namespace for one window, and the group, edge node and device reads, one subscription to the one object the request names in full, each a fresh session written by an encoder of five packets (CONNECT, SUBSCRIBE, UNSUBSCRIBE, PINGREQ and DISCONNECT) with no function that writes a PUBLISH and a CONNECT with no Will parameter, so no PUBLISH, command, rebirth request, host state, Will, $sparkplug or STATE subscription, shared subscription or filter of the model's own can be sent. Group, edge node, device and host application ids, metric names, values, properties and stored certificates are withheld: every answer is projected to counts and flags (agent-read.ts), with the window it listened for, its stop reason and that an edge node or device not seen may still exist; a time budget that cannot hold a whole window is refused before anything is sent, and a result past the byte budget is refused, never truncated."
         }
+      },
+      "cautions": [
+        {
+          "id": "quiet-plant",
+          "sentence": "The broker accepted the connection and sent nothing for {seconds} seconds: no birth certificate and no data message arrived on the subscribed filters. An edge node republishes its birth on every reconnect and on every rebirth request, so a window this quiet is either an idle plant or a group that no edge node publishes under.",
+          "sentenceOne": "The broker accepted the connection and sent nothing for {seconds} second: no birth certificate and no data message arrived on the subscribed filters. An edge node republishes its birth on every reconnect and on every rebirth request, so a window this quiet is either an idle plant or a group that no edge node publishes under.",
+          "values": [
+            {
+              "name": "seconds",
+              "kind": "count"
+            }
+          ]
+        }
+      ],
+      "presentation": {
+        "labels": {
+          "entityName": "Edge node",
+          "entityNamePlural": "Edge nodes",
+          "rowName": "Metric value",
+          "rowNamePlural": "Metric values",
+          "selectAction": "Read",
+          "generateAction": "Draft a read",
+          "analyzeAction": "Not available",
+          "vacuumAction": "Not available",
+          "searchPlaceholder": "Filter metrics",
+          "analyzeGlobalLabel": "Not available",
+          "analyzeGlobalTitle": "A broker publishes no statistics to collect",
+          "analyzeGlobalDesc": "Sparkplug carries plant metrics over MQTT, and a broker keeps no catalog and no statistics a client can read. What this connection knows is what one subscription delivered, plus the birth certificates an aware broker had stored, and nothing more.",
+          "vacuumGlobalLabel": "Not available",
+          "vacuumGlobalTitle": "This connection writes nothing",
+          "vacuumGlobalDesc": "Maintenance would be a write, and on a Sparkplug system a write is an actuation: a command writes device outputs, and a host state message makes the edge nodes waiting for that host disconnect. This provider has no code that can write to a broker."
+        },
+        "icon": {
+          "shapes": [
+            {
+              "circle": {
+                "cx": 12,
+                "cy": 6,
+                "r": 2.5
+              }
+            },
+            {
+              "rect": {
+                "x": 15,
+                "y": 3.5,
+                "width": 5.5,
+                "height": 5,
+                "rx": 1
+              }
+            },
+            {
+              "path": {
+                "d": "M12 8.5 V13"
+              }
+            },
+            {
+              "path": {
+                "d": "M7 13 H17"
+              }
+            },
+            {
+              "path": {
+                "d": "M7 13 V16"
+              }
+            },
+            {
+              "path": {
+                "d": "M17 13 V16"
+              }
+            },
+            {
+              "circle": {
+                "cx": 7,
+                "cy": 18.5,
+                "r": 2
+              }
+            },
+            {
+              "circle": {
+                "cx": 17,
+                "cy": 18.5,
+                "r": 2
+              }
+            }
+          ]
+        },
+        "color": "hue-olive"
       }
     }
   ],

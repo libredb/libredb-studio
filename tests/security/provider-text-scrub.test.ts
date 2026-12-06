@@ -6,7 +6,8 @@
  * that holds one whole. This is the cross-path absence matrix: a provider whose engine error, pre-send refusal, profile
  * refusal and warnings each carry one form of the password, and no form anywhere a reader or a model could see it.
  * Each site's own shape (fence, notice, author, status) is held beside its code; the hand-over's is in
- * tests/api/agent/handover.test.ts.
+ * tests/api/agent/handover.test.ts, and MCP's, on a provider package's engine, in
+ * tests/integration/mcp/run-statement-package-engine.test.ts.
  *
  * The password is generated at run time, so no source line holds one.
  */
@@ -14,13 +15,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, te
 import { foldLedgerEntries } from "@/components/agent/timeline";
 import type { AgentLedgerEntry } from "@/lib/agent/run-store";
 import { createErrorResponse } from "@/lib/api/errors";
-import {
-  ConnectionError,
-  ExecutionProfileError,
-  ProviderTextWithheldError,
-  QueryError,
-  RefusedBeforeSendError,
-} from "@/lib/db/errors";
+import { ConnectionError, ProviderTextWithheldError, QueryError, RefusedBeforeSendError } from "@/lib/db/errors";
 import {
   errorRecord,
   PROVIDER_TEXT_WITHHELD,
@@ -39,25 +34,27 @@ import {
   scrubSourceDocument,
   withholdProviderError,
 } from "@/lib/db/operations/provider-text";
-import type { DatabaseProvider, ObjectEditOutcome, ObjectEditPlan, ObjectSourceDocument } from "@/lib/db/types";
+import type { ObjectEditOutcome, ObjectEditPlan, ObjectSourceDocument } from "@/lib/db/types";
 import { secretForms } from "@/lib/db/utils/server-text";
 import { logger } from "@/lib/logger";
-import type { McpConnectionContext } from "@/lib/mcp/context";
-import { InspectSchemaInputSchema, inspectSchema } from "@/lib/mcp/tools/inspect-schema";
-import { type McpStatementInput, runStatement } from "@/lib/mcp/tools/run-statement";
-import { mcpStatementArm } from "@/lib/mcp/tools/statement-arms";
-import type { ManagedConnection } from "@/lib/seed";
 import type { QueryResult } from "@/lib/types";
-import { type EvalRun, openEvalRun } from "../isolated/fixtures/agent-eval-harness";
+import {
+  type EvalRun,
+  forgetEvalPostgres,
+  openEvalRun,
+  serveEvalPostgres,
+} from "../isolated/fixtures/agent-eval-harness";
 import { answersProse, callsTool } from "../isolated/fixtures/agent-scripted-model";
-import { RunReadQueryInputSchema, runReadQuery } from "../helpers/run-read-query";
-import { fakeTextScrub, pinMcpTestEnvironment, resetMcpTestState } from "../helpers/mcp-fixtures";
+import { pinMcpTestEnvironment, resetMcpTestState } from "../helpers/mcp-fixtures";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 
 // The agent's statements run through the host core's read-only execute, so this file installs one for its runs.
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
+// A run on PostgreSQL reads the record and agent functions of its committed provider package.
+beforeAll(serveEvalPostgres);
+afterAll(forgetEvalPostgres);
 
 pinMcpTestEnvironment();
 
@@ -182,131 +179,10 @@ describe("on the agent path", () => {
   );
 });
 
-describe("on MCP", () => {
-  const connection = {
-    id: "seed:fake",
-    name: "fake",
-    type: "postgres",
-    seedId: "fake",
-    managed: true,
-    mcp: true,
-    roles: ["admin"],
-    password,
-    createdAt: new Date(),
-  } as ManagedConnection;
-
-  /** A context over the credentialed connection whose open and provider do what `provider` and `open` say. */
-  function context(
-    provider: Partial<DatabaseProvider>,
-    open?: (form: string) => Error,
-    form = "",
-  ): McpConnectionContext {
-    return {
-      caller: { username: "alice", role: "admin" },
-      visibleConnections: async () => [connection],
-      resolve: async () => connection,
-      textScrub: fakeTextScrub,
-      acquire: async () => {
-        if (open !== undefined) throw open(form);
-        return provider as DatabaseProvider;
-      },
-    } as unknown as McpConnectionContext;
-  }
-
-  const answering = (failure?: Error, warnings?: { message: string }[]): Partial<DatabaseProvider> => ({
-    type: "postgres",
-    getCapabilities: () => ({}) as never,
-    prepareQuery: (query: string) => ({ query, wasLimited: true, limit: 101, offset: 0 }),
-    queryReadOnly: async () => {
-      if (failure !== undefined) throw failure;
-      return { rows: [{ n: 1 }], fields: ["n"], rowCount: 1, executionTime: 1, ...(warnings ? { warnings } : {}) };
-    },
-  });
-
-  const read = (mcpContext: McpConnectionContext) =>
-    runReadQuery(RunReadQueryInputSchema.parse({ connection_id: "seed:fake", sql: "SELECT 1" }) as McpStatementInput, {
-      context: mcpContext,
-      signal: new AbortController().signal,
-    });
-  const inspect = (mcpContext: McpConnectionContext) =>
-    inspectSchema(InspectSchemaInputSchema.parse({ connection_id: "seed:fake" }), {
-      context: mcpContext,
-      signal: new AbortController().signal,
-    });
-
-  const failures: [string, (form: string) => McpConnectionContext][] = [
-    [
-      "a profile refusal at the open",
-      (form) =>
-        context({}, (text) => new ExecutionProfileError(`refused ${text}`, "PROFILE_PRIVILEGES_TOO_BROAD"), form),
-    ],
-    ["an error at the open", (form) => context({}, (text) => new Error(`could not connect as ${text}`), form)],
-    ["an engine error", (form) => context(answering(new QueryError(`failed for ${form}`, "postgres")))],
-    [
-      "a refusal before sending",
-      (form) => context(answering(new RefusedBeforeSendError(`refused ${form}`, "postgres"))),
-    ],
-    [
-      "a profile refusal by the statement call",
-      (form) => context(answering(new ExecutionProfileError(`refused ${form}`, "PROFILE_PRIVILEGES_TOO_BROAD"))),
-    ],
-  ];
-
-  test.each(failures.flatMap(([label, make]) => forms.map((form) => [label, form, make] as const)))(
-    "%s holding %s reaches no answer of either tool and no log line",
-    async (label, form, make) => {
-      const answers = [await read(make(form))];
-      // inspect_schema sends no statement, so it meets the provider's text at the open.
-      if (label.endsWith("at the open")) answers.push(await inspect(make(form)));
-
-      for (const answer of answers) {
-        expect(answer.isError).toBe(true);
-        expectNoForm("an answer", JSON.stringify(answer));
-        expect(JSON.stringify(answer)).toContain(PROVIDER_TEXT_WITHHELD);
-      }
-      expectNoForm("a log line", written.join("\n"));
-    },
-  );
-
-  test.each(forms.map((form) => [form]))("notes holding %s are withheld", async (form) => {
-    // run_s3_read's facet answers the provider's warnings as notes; run_read_query's answers none.
-    const store = {
-      ...connection,
-      type: "s3",
-      host: "127.0.0.1",
-      port: 9000,
-      user: crypto.randomUUID(),
-      agentUser: crypto.randomUUID(),
-      agentPassword: password,
-    } as ManagedConnection;
-    const provider = {
-      getCapabilities: () => ({}),
-      queryReadOnly: async () => ({
-        rows: [{ bucket: "sales" }],
-        fields: ["bucket"],
-        rowCount: 1,
-        executionTime: 1,
-        warnings: [{ message: `signed with ${form}` }, { message: "a note of its own" }],
-      }),
-    };
-    const mcpContext = {
-      caller: { username: "alice", role: "admin" },
-      resolve: async () => store,
-      textScrub: fakeTextScrub,
-      acquire: async () => provider,
-    } as unknown as McpConnectionContext;
-    const arm = mcpStatementArm("run_s3_read");
-    const answer = await runStatement(
-      arm,
-      arm.inputSchema.parse({ connection_id: store.id, statement: "aws s3api list-buckets" }) as McpStatementInput,
-      { context: mcpContext, signal: new AbortController().signal },
-    );
-
-    expect(answer.structuredContent?.notes).toEqual([PROVIDER_TEXT_WITHHELD, "a note of its own"]);
-    expectNoForm("an answer", JSON.stringify(answer));
-    expectNoForm("a log line", written.join("\n"));
-  });
-});
+// The MCP cases stood a legacy provider in for run_read_query's and inspect_schema's acquisition, and left with
+// PostgreSQL's legacy provider (#3177): no legacy engine left serves run_read_query. On a provider package's engine,
+// an open or execute failure holding the connection's secret, and a warning holding it as a note, are withheld on MCP
+// in tests/integration/mcp/run-statement-package-engine.test.ts.
 
 describe("an error's SQLSTATE", () => {
   test("a credential in an error's SQLSTATE is withheld with the error", () => {

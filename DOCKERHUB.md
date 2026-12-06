@@ -119,7 +119,7 @@ The forty-third row is the embedded LibreDB store: it ships inside the image.
 | **Oracle** | `oracledb` (thin) | `FETCH FIRST` pagination, `V$` monitoring, `ANALYZE`, transactions |
 | **Db2 LUW** | `db2-node` | `FETCH FIRST` paging, RUNSTATS and REORG; TLS required |
 | **SQL Server** | `mssql` | `OFFSET FETCH`, `sys.dm_*` DMVs, `DBCC CHECKDB`, Azure SQL auto-detect |
-| **SQLite** | `bun:sqlite` / `node:sqlite` | File-based or in-memory databases; the driver follows the runtime, with a `LIBREDB_SQLITE_DRIVER` override |
+| **SQLite** | `node:sqlite` | File-based or in-memory databases; a file's statements run in a child process a cancel can stop |
 | **libSQL** | none, HTTP | Full SQL IDE over the Hrana protocol against a libSQL server or Turso Cloud; SQLite's dialect across a network, with real per-table bytes from `dbstat` and an auth token instead of a password |
 | **DuckDB** | `@duckdb/node-api` | Full SQL IDE on a DuckDB file or `:memory:` on the server this image runs on: `EXPLAIN (FORMAT JSON)` plans, `duckdb_*` introspection, real per-table bytes, cancellation through `interrupt()`. No slow-query or session panel (DuckDB has none). One process may hold the file |
 | **MongoDB** | `mongodb` | JSON query editor, find/aggregate/insert/update/delete |
@@ -186,8 +186,6 @@ Twenty-seven further engines speak the wire protocol of one of the forty-two dri
 | VictoriaMetrics | `prometheus` | Partial |
 | Redpanda | `kafka` | Full |
 | Materialize · RisingWave | `postgres` | Partial |
-
-Details, probed versions and each caveat: [`docs/providers/README.md`](https://github.com/libredb/libredb-studio/blob/main/docs/providers/README.md).
 
 ---
 

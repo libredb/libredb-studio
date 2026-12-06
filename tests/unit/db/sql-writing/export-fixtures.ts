@@ -15,6 +15,7 @@
  * because `columnTypes` carries strings only.
  */
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { BUNDLED_SQL_TEXT } from "@/lib/db/engine-catalog/sql-text.generated";
 import { BUNDLED_SQL_WRITING } from "@/lib/db/engine-catalog/sql-writing.generated";
 import { buildResultExport, type ResultExportSource } from "@/lib/export/result-export";
 
@@ -108,7 +109,7 @@ export const DECLARED_DDL_NAMES: readonly string[] = Object.freeze([
   "year",
 ]);
 
-/** Every Snowflake VECTOR sample shape, including no value to read and one it cannot read. */
+/** Every VECTOR sample shape a declaration from a sample reads, including no value to read and one it cannot read. */
 const VECTOR_SAMPLES: readonly unknown[] = [[1.5, 2], "[1,2,3]", null, { bad: 1 }];
 
 const NON_FINITE_WORDS = ["NaN", "Infinity", "-Infinity"];
@@ -404,12 +405,24 @@ function typed(declared: string | undefined): Pick<ResultExportSource, "columnTy
   return declared === undefined ? {} : { columnTypes: { c: declared } };
 }
 
-export function renderExportGolden(type: string | undefined): string {
+/**
+ * The export lines of `type`: each call made over its bundled entry, or over `served` where it is given, an engine as
+ * the browser holds it from a composed catalog, so the same inputs can be read through a provider package's entry.
+ */
+export function renderExportGolden(type: string | undefined, served?: ResultExportSource["engine"]): string {
   const dialect = type as BundledEngineId | undefined;
-  // The entry the legacy record's client facts hold by reference, so a child that mocks the generated module reads its
-  // sentinel entries here too, and no catalog is loaded to read it.
+  // The entries the legacy record's client facts and SQL text hold by reference, so a child that mocks the generated
+  // module reads its sentinel entries here too, and no catalog is loaded to read it.
   const engine =
-    dialect === undefined ? undefined : { id: dialect, client: { sqlWriting: BUNDLED_SQL_WRITING[dialect] } };
+    served !== undefined
+      ? served
+      : dialect === undefined
+        ? undefined
+        : {
+            id: dialect,
+            client: { sqlWriting: BUNDLED_SQL_WRITING[dialect] },
+            sqlText: { declared: BUNDLED_SQL_TEXT[dialect] },
+          };
   const lines: string[] = [];
   const line = (call: string, build: () => string) => {
     let result: string;

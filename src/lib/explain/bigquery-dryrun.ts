@@ -1,10 +1,10 @@
 import type { ExplainStrategy } from "./types";
 
 /**
- * BigQuery has no EXPLAIN statement. The marker tells the provider to send the statement with `dryRun: true`,
- * which validates it and reports the bytes it would scan without running or billing anything.
+ * BigQuery has no EXPLAIN statement. Its plan is asked by request: the statement is sent unchanged with the execute
+ * request field `plan`, and the package sends it as a dry-run job, which validates it and reports the bytes it would
+ * scan without running or billing anything, answering one row of those bytes.
  */
-export const BIGQUERY_DRY_RUN_MARKER = "-- libredb:bigquery-dry-run\n";
 
 interface DryRunRow {
   bytes_processed: number;
@@ -24,9 +24,11 @@ export const bigqueryDryRunStrategy: ExplainStrategy = {
   format: "bigquery-dryrun",
   // A dry run is free, so the editor prices the statement while it is typed.
   liveEstimate: true,
+  // The statement is the caller's text, sent with the execute request field plan.
+  planByRequest: true,
   // A dry run never executes, so every statement kind is safe and estimate equals analyze.
   buildSql(sql) {
-    return `${BIGQUERY_DRY_RUN_MARKER}${sql}`;
+    return sql;
   },
   extractPlan(result) {
     return result.rows?.[0] ?? null;

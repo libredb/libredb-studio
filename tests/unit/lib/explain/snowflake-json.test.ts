@@ -7,6 +7,15 @@ import {
   SNOWFLAKE_EXPLAIN_GATED_DECLINE,
   snowflakeJsonStrategy,
 } from "@/lib/explain/snowflake-json";
+import {
+  grammarDeclaring,
+  SELECT_BEHIND_A_FLAT_COMMENT,
+  WRITE_BEHIND_A_NESTED_COMMENT,
+  withBlockComment,
+} from "../../../helpers/strategy-grammar";
+
+/** The statement grammar of the engines that declare the format, the grammar the route and the browser hand the strategy. */
+const HANDED_GRAMMAR = grammarDeclaring("snowflake-json");
 
 const MODES = ["estimate", "analyze"] as const;
 
@@ -43,23 +52,25 @@ describe("the snowflake-json strategy", () => {
 
   // On the trial (Snowflake 10.37.100, 2026-10-12) EXPLAIN USING JSON left a suspended warehouse suspended.
   test("builds the background estimate as the same EXPLAIN USING JSON the Explain button sends", () => {
-    expect(snowflakeJsonStrategy.buildSql("SELECT 1", "estimate")).toBe("EXPLAIN USING JSON SELECT 1");
-    expect(snowflakeJsonStrategy.buildSql("WITH a AS (SELECT 1) SELECT * FROM a", "estimate")).toBe(
-      snowflakeJsonStrategy.buildSql("WITH a AS (SELECT 1) SELECT * FROM a", "analyze"),
+    expect(snowflakeJsonStrategy.buildSql("SELECT 1", "estimate", HANDED_GRAMMAR)).toBe("EXPLAIN USING JSON SELECT 1");
+    expect(snowflakeJsonStrategy.buildSql("WITH a AS (SELECT 1) SELECT * FROM a", "estimate", HANDED_GRAMMAR)).toBe(
+      snowflakeJsonStrategy.buildSql("WITH a AS (SELECT 1) SELECT * FROM a", "analyze", HANDED_GRAMMAR),
     );
-    expect(snowflakeJsonStrategy.declineReason?.("SELECT 1", "estimate")).toBeNull();
+    expect(snowflakeJsonStrategy.declineReason?.("SELECT 1", "estimate", HANDED_GRAMMAR)).toBeNull();
   });
 
   test("builds EXPLAIN USING JSON for the Explain button, never an executing form", () => {
-    expect(snowflakeJsonStrategy.buildSql("SELECT 1", "analyze")).toBe("EXPLAIN USING JSON SELECT 1");
-    expect(snowflakeJsonStrategy.buildSql("WITH a AS (SELECT 1) SELECT * FROM a", "analyze")).toBe(
+    expect(snowflakeJsonStrategy.buildSql("SELECT 1", "analyze", HANDED_GRAMMAR)).toBe("EXPLAIN USING JSON SELECT 1");
+    expect(snowflakeJsonStrategy.buildSql("WITH a AS (SELECT 1) SELECT * FROM a", "analyze", HANDED_GRAMMAR)).toBe(
       "EXPLAIN USING JSON WITH a AS (SELECT 1) SELECT * FROM a",
     );
-    expect(snowflakeJsonStrategy.declineReason?.("SELECT 1", "analyze")).toBeNull();
+    expect(snowflakeJsonStrategy.declineReason?.("SELECT 1", "analyze", HANDED_GRAMMAR)).toBeNull();
   });
 
   test("reads a // comment as Snowflake does, so a //-led SELECT builds", () => {
-    expect(snowflakeJsonStrategy.buildSql("// c\nSELECT 1", "analyze")).toBe("EXPLAIN USING JSON // c\nSELECT 1");
+    expect(snowflakeJsonStrategy.buildSql("// c\nSELECT 1", "analyze", HANDED_GRAMMAR)).toBe(
+      "EXPLAIN USING JSON // c\nSELECT 1",
+    );
   });
 
   test.each([
@@ -71,8 +82,8 @@ describe("the snowflake-json strategy", () => {
     ["-- x\ncall p()"],
   ])("declines %s in both modes with the decline sentence", (sql) => {
     for (const mode of MODES) {
-      expect(snowflakeJsonStrategy.buildSql(sql, mode)).toBeNull();
-      expect(snowflakeJsonStrategy.declineReason?.(sql, mode)).toBe(SNOWFLAKE_EXPLAIN_DECLINE);
+      expect(snowflakeJsonStrategy.buildSql(sql, mode, HANDED_GRAMMAR)).toBeNull();
+      expect(snowflakeJsonStrategy.declineReason?.(sql, mode, HANDED_GRAMMAR)).toBe(SNOWFLAKE_EXPLAIN_DECLINE);
     }
   });
 
@@ -89,8 +100,8 @@ describe("the snowflake-json strategy", () => {
     ["SELECT a FROM t WHERE b = SYSTEM$TYPEOF(a)"],
   ])("declines %s in both modes, because Snowflake evaluates it while explaining", (sql) => {
     for (const mode of MODES) {
-      expect(snowflakeJsonStrategy.buildSql(sql, mode)).toBeNull();
-      expect(snowflakeJsonStrategy.declineReason?.(sql, mode)).toBe(SNOWFLAKE_EXPLAIN_GATED_DECLINE);
+      expect(snowflakeJsonStrategy.buildSql(sql, mode, HANDED_GRAMMAR)).toBeNull();
+      expect(snowflakeJsonStrategy.declineReason?.(sql, mode, HANDED_GRAMMAR)).toBe(SNOWFLAKE_EXPLAIN_GATED_DECLINE);
     }
   });
 
@@ -102,8 +113,8 @@ describe("the snowflake-json strategy", () => {
     ["SELECT MY_SYSTEM$X FROM t"],
   ])("still explains %s, which names no SYSTEM$ function in its code", (sql) => {
     for (const mode of MODES) {
-      expect(snowflakeJsonStrategy.buildSql(sql, mode)).toBe(`EXPLAIN USING JSON ${sql}`);
-      expect(snowflakeJsonStrategy.declineReason?.(sql, mode)).toBeNull();
+      expect(snowflakeJsonStrategy.buildSql(sql, mode, HANDED_GRAMMAR)).toBe(`EXPLAIN USING JSON ${sql}`);
+      expect(snowflakeJsonStrategy.declineReason?.(sql, mode, HANDED_GRAMMAR)).toBeNull();
     }
   });
 
@@ -121,8 +132,8 @@ describe("the snowflake-json strategy", () => {
 
   test("a statement that is not a query declines without a sentence of its own", () => {
     for (const mode of MODES) {
-      expect(snowflakeJsonStrategy.buildSql("INSERT INTO t VALUES (1)", mode)).toBeNull();
-      expect(snowflakeJsonStrategy.declineReason?.("INSERT INTO t VALUES (1)", mode)).toBeNull();
+      expect(snowflakeJsonStrategy.buildSql("INSERT INTO t VALUES (1)", mode, HANDED_GRAMMAR)).toBeNull();
+      expect(snowflakeJsonStrategy.declineReason?.("INSERT INTO t VALUES (1)", mode, HANDED_GRAMMAR)).toBeNull();
     }
   });
 });
@@ -241,14 +252,14 @@ describe("reading the plan", () => {
   });
 
   test("the plan the trial captured for M26 is drawn whole", () => {
-    // EXPLAIN USING JSON SELECT * FROM every_type, Snowflake 10.37.100, 2026-10-12: one row, the plan as its text.
-    const item = JSON.parse(
+    // EXPLAIN USING JSON SELECT * FROM every_type, Snowflake 10.37.100, 2026-10-12: one row, the plan as its text, kept
+    // here from the trial capture its provider package holds (the fixture's source names it).
+    const { content } = JSON.parse(
       readFileSync(
-        join(import.meta.dir, "..", "..", "..", "fixtures", "snowflake", "trial-2026-10-12-v10.37.100", "M26.json"),
+        join(import.meta.dir, "..", "..", "..", "fixtures", "explain", "snowflake-json-m26-plan.json"),
         "utf8",
       ),
-    ) as { exchanges: { response: { rows?: { firstRow: string[] } } }[] };
-    const content = item.exchanges[1].response.rows?.firstRow[0];
+    ) as { content: string };
     const plan = snowflakeJsonStrategy.extractPlan({ rows: [{ content }] });
     const model = snowflakeJsonStrategy.toRenderModel(plan);
     const root = model?.kind === "tree" ? model.root : null;
@@ -298,4 +309,18 @@ describe("reading the plan", () => {
     const model = snowflakeJsonStrategy.toRenderModel({ Operations: [[{ id: 0, operation: "Result" }]] });
     expect(model?.kind === "tree" ? model.root.detail : "x").toBeUndefined();
   });
+});
+
+describe("snowflakeJsonStrategy grammar", () => {
+  test.each(["estimate", "analyze"] as const)(
+    "reads the statement under the grammar it is handed, not under one its module resolves (%s)",
+    (mode) => {
+      const nesting = withBlockComment(HANDED_GRAMMAR, "nesting");
+      const flat = withBlockComment(HANDED_GRAMMAR, "flat");
+      expect(snowflakeJsonStrategy.buildSql(WRITE_BEHIND_A_NESTED_COMMENT, mode, nesting)).toBeNull();
+      expect(snowflakeJsonStrategy.buildSql(SELECT_BEHIND_A_FLAT_COMMENT, mode, flat)).toBe(
+        `EXPLAIN USING JSON ${SELECT_BEHIND_A_FLAT_COMMENT}`,
+      );
+    },
+  );
 });

@@ -39,7 +39,12 @@ const GOLDEN_DIR = join(import.meta.dir, "golden");
 const FIXTURES = join(import.meta.dir, "fixtures.ts");
 const GENERATED = join(ROOT, "src", "lib", "db", "engine-catalog", "sql-writing.generated.ts");
 const IDS = Object.keys(SQL_WRITING);
-const GROUPS = separatingGroups(IDS);
+/**
+ * The groups each child replaces. `separatingGroups` of one engine is no group at all, and LibreDB is the one legacy
+ * engine left since PostgreSQL's and DuckDB's moves into their provider packages (#3177), so it is replaced alone and
+ * the no-connection key is the output held real (backlog PP398).
+ */
+const GROUPS = IDS.length === 1 ? [[...IDS]] : separatingGroups(IDS);
 
 const keyOf = (key: string): string | undefined => (key === "no-connection" ? undefined : key);
 
@@ -62,7 +67,7 @@ const SENTINEL_ENTRY = `(entry) => ({
   },
 })`;
 
-function scriptFor(group: readonly string[]): string {
+function scriptFor(group: readonly string[], output: string): string {
   return `
 import { mock } from "bun:test";
 const real = await import(${JSON.stringify(GENERATED)});
@@ -74,8 +79,10 @@ const { GOLDEN_KEYS, renderGolden } = await import(${JSON.stringify(FIXTURES)});
 const keyOf = ${keyOf.toString()};
 const out = {};
 for (const key of GOLDEN_KEYS) out[key] = await renderGolden(keyOf(key));
-// Awaited: console.log of this much output into the pipe is cut at 64 KiB when the process exits.
-await Bun.write(Bun.stdout, JSON.stringify(out));
+// Into a file, not the pipe: console.log of this much output is cut at 64 KiB when the process exits, and
+// Bun.write(Bun.stdout) of about 200 KiB was measured writing a first part, then the whole text again after it, so the
+// parent read two copies run together.
+await Bun.write(${JSON.stringify(output)}, JSON.stringify(out));
 `;
 }
 
@@ -93,17 +100,24 @@ let dir = "";
  * largest group, past Windows' 32,767-character command line, and the spawn failed there with
  * ENAMETOOLONG before the child ran. The script imports by absolute path, so where the file
  * sits does not change what it resolves.
+ *
+ * The child writes its rendering to a file of its own, never to its stdout pipe. Through the pipe, console.log of this
+ * much output was cut at 64 KiB when the process exited, and an awaited `Bun.write(Bun.stdout, ...)` of a group's
+ * 221,468 bytes arrived as a 219,196-byte prefix followed by the whole text again (measured 2026-12-05 on Bun 1.4.4 with
+ * this file's import graph; the same text written by a process that imports nothing arrived once), so the parent's
+ * JSON.parse failed. A file holds what the child wrote, once.
  */
 async function render(group: readonly string[], index: number): Promise<Run> {
   const script = join(dir, `group-${index}.ts`);
-  writeFileSync(script, scriptFor(group));
-  const child = Bun.spawn(["bun", script], { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
-  const [stdout, stderr, exitCode] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
-  return { exitCode, stderr, rendered: exitCode === 0 ? (JSON.parse(stdout) as Record<string, string>) : {} };
+  const output = join(dir, `group-${index}.json`);
+  writeFileSync(script, scriptFor(group, output));
+  const child = Bun.spawn(["bun", script], { cwd: ROOT, stdout: "ignore", stderr: "pipe" });
+  const [stderr, exitCode] = await Promise.all([new Response(child.stderr).text(), child.exited]);
+  return {
+    exitCode,
+    stderr,
+    rendered: exitCode === 0 ? (JSON.parse(readFileSync(output, "utf8")) as Record<string, string>) : {},
+  };
 }
 
 const runs = new Map<number, Run>();

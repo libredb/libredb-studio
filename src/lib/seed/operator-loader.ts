@@ -15,6 +15,7 @@
  * The failure is never cached and drops the previous load, so the next call reads again. A fill that resetCache()
  * or a fill for the other literal mode superseded while it ran stores neither its load nor its status.
  */
+import { servedEngineRecord } from "@/lib/db/server-catalog";
 import { quoteTypeId, unknownTypeSentence } from "@/lib/db/type-id";
 import { logger } from "@/lib/logger";
 import { resolveConnectionCredentials, seedValuesAreLiteral, UndefinedSeedVariableError } from "./credential-resolver";
@@ -148,7 +149,8 @@ export async function getOperatorSourceStatus(): Promise<OperatorSourceReport[]>
 /** The entry with its `${NAME}` references resolved, or null after recording why it was dropped. */
 function resolveEntry(entry: OperatorEntry, skips: OperatorSkip[]): OperatorEntry | null {
   try {
-    return { ...entry, connection: resolveConnectionCredentials(entry.connection) };
+    const { resolvableFields } = servedEngineRecord(entry.connection.type).connection;
+    return { ...entry, connection: resolveConnectionCredentials(entry.connection, resolvableFields) };
   } catch (err) {
     if (!(err instanceof UndefinedSeedVariableError)) throw err;
     const reason = `Environment variable ${err.variable} is not defined`;

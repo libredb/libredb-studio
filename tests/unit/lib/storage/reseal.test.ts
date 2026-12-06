@@ -2,8 +2,9 @@
  * `resealStore`, the operator re-seal (docs/STORAGE.md, "Re-sealing the store"), over the in-memory store that keeps
  * rows as a real provider does. The provider's own transaction and backup are tested with each provider.
  */
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
+import { storedFieldClasses } from "@/lib/db/stored-field-classes";
 import { decryptConnections } from "@/lib/storage/connection-secrets";
 import {
   openSecret,
@@ -17,6 +18,13 @@ import type { StoredAccount } from "@/lib/storage/types";
 import type { DatabaseConnection } from "@/lib/types";
 import { MemoryStorageProvider } from "../../../helpers/memory-storage-provider";
 import { sealVersionOne } from "../../../helpers/storage-envelope-v1";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
+
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 const NOW = new Date("2026-11-22T05:30:00.123Z");
 const snapshot: Record<string, string | undefined> = {};
@@ -83,8 +91,10 @@ describe("resealStore", () => {
     expect(store.marker).toBe("v2");
     expect(rowOf(store, "alice")[0].password).toStartWith("v2:");
     expect(rowOf(store, "bob")[0].sshTunnel?.password).toStartWith("v2:");
-    expect(decryptConnections("alice", rowOf(store, "alice"), "v1-retired").connections[0].password).toBe(first);
-    const bob = decryptConnections("bob", rowOf(store, "bob"), "v1-retired");
+    expect(
+      decryptConnections("alice", rowOf(store, "alice"), "v1-retired", storedFieldClasses).connections[0].password,
+    ).toBe(first);
+    const bob = decryptConnections("bob", rowOf(store, "bob"), "v1-retired", storedFieldClasses);
     expect([bob.connections[0].password, bob.connections[0].sshTunnel?.password]).toEqual([second, third]);
     expect(bob.omitted).toEqual([]);
   });
@@ -113,8 +123,8 @@ describe("resealStore", () => {
   test("keeps a v2 value that opens, and leaves and names a malformed claim or a v2 value that does not, without blocking the run", async () => {
     const store = new MemoryStorageProvider();
     const record = connection("c1", { agentUser: "ro" });
-    const bound = sealSecret(randomUUID(), connectionBinding("alice", record).field("password"));
-    const elsewhere = sealSecret(randomUUID(), connectionBinding("bob", record).field("agentPassword"));
+    const bound = sealSecret(randomUUID(), connectionBinding("alice", record, null).field("password"));
+    const elsewhere = sealSecret(randomUUID(), connectionBinding("bob", record, null).field("agentPassword"));
     store.putRow("alice", "connections", JSON.stringify([{ ...record, password: bound, agentPassword: elsewhere }]));
     const factor = sealSecret(randomUUID(), accountBinding("ada@example.com").field("totpSecret"));
     const broken = `v1:${randomUUID()}`;
@@ -132,6 +142,29 @@ describe("resealStore", () => {
     expect(rowOf(store, "alice")[0]).toMatchObject({ password: bound, agentPassword: elsewhere });
     expect(store.accounts.get("ada@example.com")).toMatchObject({ totpSecret: factor, totpPending: broken });
     expect(store.marker).toBe("v2");
+  });
+
+  test("the re-seal leaves a record of an unserved engine as it is and names it", async () => {
+    const store = new MemoryStorageProvider();
+    // A record of a package engine no catalog serves here, holding a field only its engine classifies and a password
+    // sealed by a server that served it: kept exactly as stored, never re-sealed under a guessed binding.
+    const unserved = connection("p1", {
+      type: "acmeunserved",
+      plannedRoute: "route-a",
+      password: `v2:${randomUUID()}`,
+    });
+    const shipped = connection("c1", { password: randomUUID() });
+    store.putRow("alice", "connections", JSON.stringify([unserved, shipped]));
+
+    const report = await resealStore(store, NOW);
+
+    expect(report).toMatchObject({
+      kind: "rewritten",
+      resealed: 1,
+      refused: ["alice p1 plannedRoute (engine-unserved)"],
+    });
+    expect(rowOf(store, "alice")[0]).toEqual(JSON.parse(JSON.stringify(unserved)));
+    expect(String(rowOf(store, "alice")[1]?.password).startsWith("v2:")).toBe(true);
   });
 
   test("a version 1 value the key in use does not open refuses the run by name and leaves the store as it was", async () => {
@@ -183,7 +216,9 @@ describe("resealStore", () => {
     expect(store.row("bob", "connections")).toBe(JSON.stringify({ id: "c1" }));
     const carol = rowOf(store, "carol");
     expect(carol.slice(0, 2)).toEqual([7, null] as never);
-    expect(decryptConnections("carol", [carol[2]], "v1-retired").connections[0].password).toBe(plain);
+    expect(decryptConnections("carol", [carol[2]], "v1-retired", storedFieldClasses).connections[0].password).toBe(
+      plain,
+    );
   });
 
   test("a row with nothing to re-seal is not written", async () => {
@@ -254,7 +289,7 @@ describe("resealStore", () => {
   test("leaves and names a value that is not text or sits beside a v2 value, and a connection that has no binding", async () => {
     const store = new MemoryStorageProvider();
     const record = connection("c1");
-    const password = sealSecret(randomUUID(), connectionBinding("alice", record).field("password"));
+    const password = sealSecret(randomUUID(), connectionBinding("alice", record, null).field("password"));
     const unsealedValue = randomUUID();
     let deep: unknown = "x";
     for (let level = 0; level < 3000; level++) deep = [deep];
@@ -278,7 +313,7 @@ describe("resealStore", () => {
     const [first, second, third] = rowOf(store, "alice");
     expect(first).toEqual(JSON.parse(row)[0]);
     expect(second).toEqual(JSON.parse(row)[1]);
-    expect(decryptConnections("alice", [third], "v1-retired").connections[0].password).toBe(plain);
+    expect(decryptConnections("alice", [third], "v1-retired", storedFieldClasses).connections[0].password).toBe(plain);
   });
 
   test("names a connection nested deeper than JSON.stringify can write, leaves its row as it is, and completes", async () => {
@@ -381,7 +416,7 @@ describe("resealStore", () => {
     resetStorageEncryptionKey();
     const [stillStored] = rowOf(store, "alice");
     // The key alone does not bring it back: version 1 is retired, and a second re-seal finds nothing to do.
-    expect(decryptConnections("alice", [stillStored], "v1-retired").omitted).toEqual([
+    expect(decryptConnections("alice", [stillStored], "v1-retired", storedFieldClasses).omitted).toEqual([
       { id: "c1", path: "password", reason: "retired" },
     ]);
     expect(await resealStore(store, NOW)).toEqual({ kind: "already-retired" });
@@ -393,7 +428,7 @@ describe("resealStore", () => {
       unopenedVersionOne: [],
     });
     const [after] = rowOf(store, "alice");
-    expect(decryptConnections("alice", [after], "v1-retired").connections[0].password).toBe(secret);
+    expect(decryptConnections("alice", [after], "v1-retired", storedFieldClasses).connections[0].password).toBe(secret);
   });
 
   test("the backup label is pre-reseal- and the UTC time to the second", () => {

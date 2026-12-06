@@ -16,22 +16,16 @@
  * note in the file itself: a file that audits itself against a false line is worse than
  * one that does not.
  *
- * The explain-capable set is DERIVED from the providers, never listed here. The UI hides
- * the Explain tab unless the provider declares `explainFormat`
- * (`src/components/studio/BottomPanel.tsx`), so the set of files declaring it IS the set
- * of engines the copy may name - and an engine that gains or loses a plan format moves
- * this test's expectation on its own, the way `src/lib/agent/posture.ts` derives every
- * engine name it prints.
+ * The gates that held the engines a listing names in its explanation and data-management
+ * claims to the providers' declarations left the repository with the documents parked until
+ * M18b (owner, 2026-12-04): an engine sentence in a kept document is no longer pinned to the
+ * engine set, so an engine switch edits no listing.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync, readdirSync, statSync } from "node:fs";
-import { basename, dirname, join, relative, sep } from "node:path";
-import { DB_UI_CONFIG, getDBConfig } from "@/lib/db-ui-config";
-import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
-import type { DatabaseType } from "@/lib/types";
+import { join, relative, sep } from "node:path";
 
 const REPO_ROOT = join(import.meta.dir, "../..");
-const PROVIDER_ROOT = join(REPO_ROOT, "src/lib/db/providers");
 
 const LISTINGS = {
   railway: "deploy/railway/TEMPLATE_OVERVIEW.md",
@@ -63,107 +57,6 @@ function submittedCopy(path: string): string {
   expect(to).toBeGreaterThan(from);
   return content.slice(from, to);
 }
-
-/** Every `.ts` file under the provider tree, at any depth. */
-function providerFiles(dir: string): string[] {
-  return readdirSync(dir).flatMap((entry) => {
-    const full = join(dir, entry);
-    if (statSync(full).isDirectory()) return providerFiles(full);
-    return full.endsWith(".ts") ? [full] : [];
-  });
-}
-
-/**
- * The canonical type-id a provider file implements, from its own path: `postgres.ts` is
- * `postgres`, `druid/index.ts` is `druid`. The repo's 1:1 rule between a type-id and
- * `providers/<family>/<type-id>.ts` is what makes the path readable as an id.
- */
-function typeIdOf(file: string): string {
-  const name = basename(file, ".ts");
-  return name === "index" ? basename(dirname(file)) : name;
-}
-
-/**
- * A provider file that declares a plan format, in either of the two forms one is written
- * in. Both alternatives are anchored to the start of a line so the several comment lines
- * that discuss a MISSING `explainFormat` (the search provider explains at length why it
- * declares none) are not read as declarations.
- *
- * The second alternative is the MEASURED form. MySQL serves every MySQL-wire relative and
- * they do not share one EXPLAIN grammar, so its provider probes the server at connect and
- * spreads the result in rather than writing a literal (#574). It returns a plan on every
- * engine measured, so a listing may name it; a literal-only match read it as plan-less.
- */
-const DECLARES_EXPLAIN_FORMAT = /^\s*explainFormat:\s*"|^\s*\.\.\..*\bexplainFormat: this\./m;
-
-/** The engines whose provider declares a plan format. */
-const explainCapable: DatabaseType[] = providerFiles(PROVIDER_ROOT)
-  .filter((file) => DECLARES_EXPLAIN_FORMAT.test(readFileSync(file, "utf8")))
-  .map(typeIdOf)
-  .filter((id): id is DatabaseType => id in DB_UI_CONFIG)
-  .sort();
-
-/**
- * The engines a listing may NOT name in an explain sentence. `libredb` is excluded from
- * both sides: it is the embedded engine, not one of the engines a listing counts, and
- * its label is a substring of the product name in every one of these files.
- */
-const explainIncapable = (Object.keys(DB_UI_CONFIG) as DatabaseType[])
-  .filter((type) => type !== "libredb" && !explainCapable.includes(type))
-  .sort();
-
-/**
- * The sentences (or list items) of a markdown file that make an explanation claim.
- *
- * `plain[\s-]English` and not `plain English`: the Rancher key-features bullet writes it
- * attributively — "plain-English query explanation" — and a space-only match left that
- * bullet, which is submitted copy naming engines, outside the gate entirely.
- */
-function explainClaims(content: string): string[] {
-  return content
-    .replace(/\n(?![\n\-*|>])/g, " ")
-    .split(/(?<=\.)\s+|\n/)
-    .filter((sentence) => /plain[\s-]English|plain language/i.test(sentence));
-}
-
-describe("the explanation claim names only engines that return a plan", () => {
-  test("the derived capable set is non-trivial and excludes the plan-less engines", () => {
-    // A regex that matched nothing would make every assertion below vacuous.
-    expect(explainCapable.length).toBeGreaterThan(0);
-    expect(explainCapable.length).toBeLessThan(explainIncapable.length + explainCapable.length);
-    for (const type of ["oracle", "mssql", "mongodb", "redis", "cassandra", "elasticsearch", "opensearch"]) {
-      expect(explainCapable).not.toContain(type as DatabaseType);
-    }
-  });
-
-  test("Databend declares its plan format in its directory's index.ts, so it counts as capable", () => {
-    // `providers/sql/databend/index.ts` reads as `databend`; its sibling modules name no type-id DB_UI_CONFIG has.
-    expect(explainCapable).toContain("databend");
-  });
-
-  test("Snowflake declares its plan format in its directory's index.ts, so a listing's explain claim names it", () => {
-    expect(explainCapable).toContain("snowflake");
-  });
-
-  for (const [name, path] of Object.entries(LISTINGS)) {
-    test(`${name} scopes its explanation claim to those engines`, () => {
-      const content = submittedCopy(path);
-
-      // "on any connection" / "everywhere" / "on any of the engines above" are the three
-      // forms the false claim took. None of them can be true while the tab is gated.
-      expect(content).not.toMatch(/explanation everywhere|on any connection|on any of the engines above/i);
-
-      for (const claim of explainClaims(content)) {
-        for (const type of explainCapable) {
-          expect(claim).toContain(getDBConfig(type).label);
-        }
-        for (const type of explainIncapable) {
-          expect(claim).not.toContain(getDBConfig(type).label);
-        }
-      }
-    });
-  }
-});
 
 describe("no listing says the agent runs in a read-only session", () => {
   for (const [name, path] of Object.entries(LISTINGS)) {
@@ -205,115 +98,6 @@ describe("no listing claims the agent never runs what it recommends", () => {
       // nothing it DRAFTS", and the hand-over is "reads only, and one statement in your
       // editor". "never writes" / "read-only" stay accurate and are enough.
       expect(submittedCopy(path)).not.toMatch(/\bwhat it recommends\b|\bnothing it recommends\b/i);
-    });
-  }
-});
-
-/**
- * A provider file that declares inline row editing, anchored to the start of a line for
- * the same reason `DECLARES_EXPLAIN_FORMAT` is.
- */
-const DECLARES_INLINE_ROW_EDIT = /^\s*supportsInlineRowEdit:\s*true/m;
-
-/** The engines whose provider declares inline row editing. */
-const editable: DatabaseType[] = providerFiles(PROVIDER_ROOT)
-  .filter((file) => DECLARES_INLINE_ROW_EDIT.test(readFileSync(file, "utf8")))
-  .map(typeIdOf)
-  .filter((id): id is DatabaseType => id in DB_UI_CONFIG)
-  .sort();
-
-/**
- * The engines a data-management claim may NOT name. Taken as the complement of the `true`
- * declarations rather than by scanning for the `false` ones: `providers/sql/search/index.ts`
- * serves TWO type-ids and its path reads as neither, so scanning the false side would leave
- * Elasticsearch and OpenSearch out of the set a listing is checked against.
- *
- * `supportsInlineRowEdit` defaults to true in `base-provider.ts`, so a provider declaring
- * nothing lands here even though it can edit. That direction is deliberate: its cost is a
- * failing gate somebody reads, where the other direction's cost is an overclaim standing in
- * somebody else's catalog, which is the thing this file exists to prevent.
- */
-const notEditable = EXTERNAL_DATABASE_TYPES.filter((type) => !editable.includes(type)).sort();
-
-/**
- * The sentences claiming the product MANAGES data, which is the one phrase
- * `deploy/rancher/CATALOG_LISTING.md` singles out by name: browsing and querying reach
- * every engine, editing does not, so "manage data across ..." must never be written over
- * the whole list.
- *
- * Only that phrase, not "editing data": the canonical long description opens an editing
- * sentence with "Editing data follows the engine rather than the IDE" and then names the
- * engines that CANNOT edit, one reason each, which is the nuance the gate asks for rather
- * than the overclaim it forbids.
- */
-function manageDataClaims(content: string): string[] {
-  return content
-    .replace(/\n(?![\n\-*|>])/g, " ")
-    .split(/(?<=\.)\s+|\n/)
-    .filter((sentence) => /manag(?:e|es|ing)\s+(?:your\s+)?data/i.test(sentence));
-}
-
-/** The engines a manage-data sentence names that cannot edit. */
-function overclaimed(claim: string): DatabaseType[] {
-  return notEditable.filter((type) => claim.includes(getDBConfig(type).label));
-}
-
-describe("no listing claims data management on an engine that cannot edit", () => {
-  test("the derived editable set is a real, non-trivial subset", () => {
-    // A regex that matched nothing would make every assertion below vacuous, and one that
-    // matched every provider would make the complement empty.
-    expect(editable.length).toBeGreaterThan(0);
-    expect(notEditable.length).toBeGreaterThan(0);
-    for (const type of ["postgres", "mysql", "sqlite"]) {
-      expect<readonly string[]>(editable).toContain(type);
-    }
-    for (const type of ["mongodb", "redis", "elasticsearch", "opensearch"]) {
-      expect<readonly string[]>(notEditable).toContain(type);
-    }
-  });
-
-  test("the checker rejects the sentence that reached rancher/partner-charts#1168", () => {
-    // The submitted wording, verbatim. The two gates above passed on it: the count was
-    // right and it made no explanation claim, so nothing here read the verb. It named
-    // nine engines that report the editing controls as unsupported.
-    const submitted =
-      "Browse schemas, run queries and manage data across sixteen engines: PostgreSQL, MySQL, " +
-      "Oracle, SQL Server, SQLite, libSQL, DuckDB, MongoDB, Redis, Couchbase, ClickHouse, " +
-      "Apache Druid, Elasticsearch, OpenSearch, Apache Trino and Apache Cassandra.";
-    const claims = manageDataClaims(submitted);
-    expect(claims).toHaveLength(1);
-    // The nine it named, by id. Pinned rather than read from `notEditable`, which grows with every
-    // engine that ships unable to edit: Prometheus (#1085) is in that set and was never in this
-    // sentence, which predates it.
-    expect(overclaimed(claims[0])).toEqual([
-      "cassandra",
-      "clickhouse",
-      "couchbase",
-      "druid",
-      "elasticsearch",
-      "mongodb",
-      "opensearch",
-      "redis",
-      "trino",
-    ]);
-    expect(notEditable).toContain("prometheus");
-  });
-
-  test("an editing sentence that names what cannot edit is left alone", () => {
-    // The canonical form. It names the engines that cannot edit ON PURPOSE, and the phrase
-    // gate must not read that as the claim it bans.
-    expect(
-      manageDataClaims(
-        "Editing data follows the engine rather than the IDE: inline row editing on PostgreSQL, and Elasticsearch SQL has no mutation in its grammar at all.",
-      ),
-    ).toEqual([]);
-  });
-
-  for (const [name, path] of Object.entries(LISTINGS)) {
-    test(`${name} claims no data management it cannot deliver`, () => {
-      for (const claim of manageDataClaims(submittedCopy(path))) {
-        expect(overclaimed(claim)).toEqual([]);
-      }
     });
   }
 });

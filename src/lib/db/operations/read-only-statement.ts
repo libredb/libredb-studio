@@ -6,21 +6,24 @@
  * `queryReadOnly` through the host core's read-only execute (`runReadOnlyExecute` in src/lib/api/read-only-execute.ts,
  * on the legacy bridge's read-only statement session), and no other module reads it, which
  * `tests/unit/db/operations/read-only-statement-callers.test.ts` holds. `holdReadOnlyRows` is the row and byte check
- * below, which `runReadOnlyReading` and the host core's read-only execute both read, so the measure, the order and the
- * sentences are one; the time below is the readings' own, since the host core's execute stops at its own deadline.
+ * below, which `runReadOnlyReading`, the host core's read-only execute and the agent reading facade of a provider
+ * package's curated reading (`runAgentReading` in src/lib/api/agent-reading.ts, its bytes alone, in the reading's own
+ * refusal) all read, so the measure, the order and the sentences are one; the time below is the readings' own, since
+ * the host core's execute stops at its own deadline.
  * Each provider already refuses a result past the row or byte budget it is handed, and bounds its read by the budget's
  * timeout as its engine allows; this module holds the provider's answer to the same budget again, so the caps are
- * Studio's and not only a claim each provider makes. The agent's other budgeted reads, its catalog read on an engine
- * whose catalog is not a composed statement (`readCatalogReadOnly`) and the two cluster readings (`readClusterUsage`,
- * `readWorkloadProfile`), go through `runReadOnlyReading`, the same check over the rows the caller serves from an answer
- * that is not a `QueryResult`, and the same test holds each to its one agent caller:
+ * Studio's and not only a claim each provider makes. The agent's other budgeted read, its catalog read on an engine
+ * whose catalog is not a composed statement (`readCatalogReadOnly`), goes through `runReadOnlyReading`, the same check
+ * over the rows the caller serves from an answer that is not a `QueryResult`, and the same test holds it to its agent
+ * callers. A provider package's curated readings are not provider methods: Studio asks them through the reading call
+ * (`runAgentReading`), and the provider members the cluster readings once were left the published interface with the
+ * Kubernetes provider that implemented them:
  *
  * - **Rows.** An answer with more rows than the read's `maxRows` is refused in the row sentence every provider raises
  *   (`rowBudgetSentence`). A read whose rows are not data rows is held to the byte budget only (`maxRows: null`), as the
  *   host core's read-only execute holds an estimating plan (`mode: "estimate-plan"`), whose rows are the optimizer's
  *   operators (SQL Server's SHOWPLAN answers one per operator, 340 for an ordinary union of one view with itself). A
- *   reading documented with a row ceiling of its own is held to that ceiling instead (the cluster readings carry up to
- *   500 rows, above the run's 200).
+ *   reading documented with a row ceiling of its own is held to that ceiling instead.
  * - **Bytes.** The UTF-8 JSON bytes of each served row are summed (`measureRowBytes`, a bigint cell counting as its
  *   decimal text), stopping at the row that carries the sum past `maxResultBytes`, which is refused in the byte
  *   sentence (`byteBudgetSentence`); a row after that one is never serialised. The per-row sum is never more than the
@@ -54,8 +57,10 @@
  * first for every agent, hand-over and MCP statement. The one composed statement that passes neither is plan mode's
  * statistics read on an engine whose catalog read is not a composed statement (`readStatisticsForGrounding` under
  * `agent-operations`, through the plain `query()` of the host core's composed statement session,
- * `runComposedStatement`), which stays on reviewed engines only because its composer belongs to an engine overlay, an
- * overlay needs a statement language, and the language census ties every language to the record.
+ * `runComposedStatement`, and on a provider package's engine as a plain execute on its read-only metadata session,
+ * `runComposedSessionStatement`), which stays on reviewed engines only because its composer belongs to an engine
+ * overlay, a bundled one or one composed where a register row grants the SQL language, an overlay needs a statement
+ * language, and the language census ties every language to the record.
  */
 
 import { StudioByteBudgetRefusal, StudioRowBudgetRefusal, StudioTimeBudgetRefusal } from "@/lib/db/errors";
@@ -73,9 +78,9 @@ import { logger } from "@/lib/logger";
 import type { DatabaseType } from "@/lib/types";
 
 /**
- * One budgeted provider read that is not a statement (`readCatalogReadOnly`, `readClusterUsage`,
- * `readWorkloadProfile`), with the budget core holds the rows it serves to. Its answer is the provider's own shape, so
- * the caller names the rows it serves from it, and those rows, the ones a prompt carries, are what is measured.
+ * One budgeted provider read that is not a statement (`readCatalogReadOnly`), with the budget core holds the rows it
+ * serves to. Its answer is the provider's own shape, so the caller names the rows it serves from it, and those rows,
+ * the ones a prompt carries, are what is measured.
  */
 export interface ReadOnlyReadingCall<T> {
   /**
@@ -149,8 +154,8 @@ export interface ReadOnlyRowsHold {
  * Holds `rows`, the rows a read serves, to `hold`: more rows than `maxRows` are refused in the row sentence, and the
  * UTF-8 JSON bytes of each row are summed (`measureRowBytes`), stopping at the row that carries the sum past
  * `maxBytes`, which is refused in the byte sentence; a row after that one is never serialised. The one hold of
- * `runReadOnlyReading` and of the agent's and the hand-over's read-only execute (`runReadOnlyExecute`), so the measure,
- * the order and the sentences are one.
+ * `runReadOnlyReading`, of the agent's and the hand-over's read-only execute (`runReadOnlyExecute`) and of a provider
+ * package's curated reading (`runAgentReading`), so the measure, the order and the sentences are one.
  *
  * @throws {StudioRowBudgetRefusal} Past the rows, unless `refuseRows` raises its own.
  * @throws {StudioByteBudgetRefusal} Past the bytes, unless `refuseBytes` raises its own.

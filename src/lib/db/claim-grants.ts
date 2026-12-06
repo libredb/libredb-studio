@@ -1,9 +1,8 @@
 /**
  * Studio's grant of each policy, MCP, connection, agent mode and SQL text claim an engine declaration requests, its
  * agent overlay's claim that its catalog read is a command among them (docs/providers/CONTRACT.md, clauses M-54, M-82
- * and M-83): the one module that reads a request, `BUNDLED_CLAIM_REQUESTS` and a legacy engine's SQL text in
- * `BUNDLED_SQL_TEXT`, and Studio's review of each claim for each engine, and the module every gate reads in their
- * place.
+ * and M-83): the one module that reads a request and Studio's review of each claim for each engine, and the module
+ * every gate reads in their place.
  *
  * A claim is a request, never a fact Studio believes as declared (clause M-52). So each claim is granted as the more
  * restrictive of the engine's request and the row of Studio's record, and at the claim's restrictive value (clause
@@ -22,15 +21,28 @@
  *   and one handle shared between users both overreach: the row where the request equals it, false where no row exists;
  *   any other request leaves the engine refused at every open with `UNGRANTED_SINGLE_WRITER_FILE_SENTENCE`, which the
  *   engine's `ungrantedRefusals` holds and the open check's `assertClaimsGranted` raises before anything is touched.
+ * - `runtime.stateDirectory`, a claim of the package's manifest and not of an engine's request, which no row grants:
+ *   honoured only for a package Studio's own distribution ships, and any other package that states one leaves each of
+ *   its engines refused at every open with `UNGRANTED_STATE_DIRECTORY_SENTENCE`, held in `ungrantedRefusals` after the
+ *   single-writer refusal (`StateDirectoryClaim`).
+ * - `runtime.metadataEndpoint`, a claim of the package's manifest and not of an engine's request, restrictive when
+ *   false: `metadataEndpoint` is true only where the manifest states a metadata endpoint and the engine's row grants
+ *   `metadataEndpoint`, and false where no row exists. Only the open
+ *   context reads it (`metadataEgressOf` in src/lib/provider-host/open-context.ts), and only together with the
+ *   operator's opt-in and an operator-seeded connection.
  * - `agentCredentialForm`, unordered: the row where the request equals it, the record's null row read as `pair`, and
  *   `none` otherwise or where no row exists. The grant keeps the record's vocabulary, null for the pair.
  * - `maskingExemptColumns`, unordered: the row where the request equals it, column pattern and reason, and null
  *   otherwise or where no row exists.
  * - `connection.opensLocalFile`, restrictive when true: true where the request or the row is, or no row exists.
- * - `connection.hostPathFields`, a set a gate admits: the union of the request and the row, the row's fields first and
- *   the request's others after them in its order, the row itself where the request adds nothing; where no row exists,
- *   the union of the request and every host path field among the engine's seed-only fields, the claim's restrictive
- *   value, which `grantEngineClaims` reads from the seed-only rows it is handed.
+ * - `connection.hostPathFields`, a set a gate admits, each a field the engine declares for itself by its own name: the
+ *   union of the request and the row, the row's fields first and the request's others after them in its order, the row
+ *   itself where the request adds nothing; the request alone where no row exists. Whether a row reviewed those fields,
+ *   which a package engine's offer of host files follows, is `hostFilesGranted`: the union cannot say it. A granted
+ *   host path field that the engine does not declare with no dialog, or, under a row, that the row grants no class
+ *   other than secret, leaves the engine refused at every open with `UNGRANTED_HOST_PATH_SENTENCE`, held in
+ *   `ungrantedRefusals` after the single-writer and state-directory refusals, so Studio admits a file only for a field
+ *   no browser or client can set and stores readable.
  * - `connection.serverLevelWithoutDatabase`, read per gate, since its two gates refuse at opposite values: at
  *   governance admission, which never grants a definition with no database of such an engine, restrictive when true,
  *   true where the request or the row is or no row exists; at the choice of database, which honours a caller's choice
@@ -40,6 +52,10 @@
  *   where no row exists. The grant keeps the record's vocabulary, the sentence or null.
  * - `connection.agentCredential`, unordered: the row where the request equals it, form and superseding fields in order,
  *   and null otherwise or where no row exists.
+ * - `connection.declaredFields`, the storage class of each connection field the engine declares for itself, restrictive
+ *   at `secret`: the requested class where it is `secret` or where the row's `connectionFieldClasses` lists the field
+ *   with that same class, and `secret` otherwise or where no row exists, granted as `connectionFieldClasses` in the
+ *   request's order.
  * - `agent.statementLanguage`, unordered: the row where the request equals it and the row reviewed the engine's
  *   statement language data, and null, agent mode sending the engine no statement, otherwise or where no row exists.
  * - `facets.agentReadings`, a set a gate offers: the intersection of the request and the row, in the row's order,
@@ -55,14 +71,16 @@
  *   data and the row reviewed it, `sqlText.readsSqlText` and `decidesAlone` are the row's under the language digest
  *   alone, and `reviewedGrammar` stays false (`grantSqlText`).
  * - The statement language data an engine states is reviewed by digest too: the row reviewed it only where the digest
- *   the language data request carries, `languageSha256` (the SHA-256 of the data's canonical text, ./language-digest),
+ *   the language data request carries, `languageSha256` (the SHA-256 of the data's canonical text, together with the console the engine states as data
+ *   where it states one, ./language-digest),
  *   is the row's `languageSha256`, null equal to null, a row's null reviewing the engine as stating none. Under any
  *   other data, or where no row exists, `agent.statementLanguage`, `sqlText.readsSqlText` and `decidesAlone` are read
  *   at their restrictive values; `sqlText.redaction` and the exempt forms stay under the grammar digest alone.
  * - `sqlText.redaction`, unordered: the row's where the grammar is reviewed and the request equals it, kind, name quote
  *   and command reader's name, always a fresh frozen copy, and `none`, under which the query event log's redacted
- *   capture keeps nothing of a statement's text, otherwise. The register refuses a package row granting a `command`
- *   redaction, so a package's `command` request is read as `none`.
+ *   capture keeps nothing of a statement's text, otherwise. A `command` redaction is granted where the engine's row
+ *   reviewed the grammar and grants the reader name the request names, whose function the package's table exports at
+ *   `sqlText.redaction.reader`.
  * - `sqlText.readsSqlText`, restrictive when true: false only where the grammar and the language data are reviewed
  *   and the request and the row both are false, or, for an engine that states no SQL text, where its language data is
  *   reviewed and the row is false.
@@ -77,47 +95,35 @@
  * its claim's vocabulary is refused by name, naming the claim and the engine, never read at a default; a write reach
  * or host path fields value of a register row outside it is refused naming Studio's record, the claim and the engine; an
  * agent credential row naming a superseding field that is not a text field a connection form draws is refused by
- * `legacyAgentCredentials` when the row is read, naming the engine and the field; and every other value is the
+ * `rowAgentCredential` when the row is read, naming the engine and the field; and every other value is the
  * register's own, validated against its schema when it was read.
  *
  * Studio's review of each policy, MCP and connection claim, of the agent mode claims `agent.statementLanguage` and
  * `facets.agentReadings`, of the agent overlay's claim and of the SQL text claims for an engine is the engine's row of
  * the grant register, `@libredb/grant-register` (clause M-54): one call, `grantEngineClaims`, grants every claim of
- * one engine against its row, or at each claim's restrictive value where no row exists, for a legacy engine and a
- * package's alike. A legacy engine's SQL
- * text request is its bundled `readsSqlText` and exempt forms with its row's redaction and grammar digest
- * (`legacySqlTextRequest`), and its language data request its row's language digest (`legacyLanguageDataRequest`); a
- * package engine's are its admitted declaration's, with the digests of its grammar and of its statement language data
- * computed on the server by the server catalog's composer, so no module the browser loads hashes either, its SQL text
- * request being the restrictive one, with no digest, where it states no SQL text. A legacy engine's row is its legacy
- * row, keyed by `LEGACY_KEY` and the engine id: the register is read once, when this module loads, with
- * `SHIPPED_DATABASE_TYPES`, the legacy adapter's served set, and `legacyGrantRows` refuses by name a served engine the
- * register holds no legacy row for, so no served engine is read at a restrictive value by omission. A row's review
+ * one engine against its row, or at each claim's restrictive value where no row exists. An engine's SQL text request
+ * and language data request are its admitted declaration's, with the digests of its grammar and of its statement
+ * language data computed on the server by the server catalog's composer, so no module the browser loads hashes either,
+ * its SQL text request being the restrictive one, with no digest, where it states no SQL text. A row's review
  * notes say why it holds its value. The rows are hand-reviewed data, never a projection of the declarations (clauses
  * M-52, M-53 and M-83). A register its schema or its code rules refuse fails this module's load, in the browser as on
  * the server. Studio's review of whether an engine's connections serve one session and whether agent mode executes
- * statements on it, two host facts no declaration requests, is the same legacy rows' `servesOneSession` and
+ * statements on it, two host facts no declaration requests, is the same row's `servesOneSession` and
  * `agentExecution`, which each engine's grants carry; no claim is granted from them. tests/unit/db/claim-record-readers.test.ts holds
  * that no other module of Studio's source loads the register, that none but the claim projection and the listed
  * readers of an engine record's grant reads a member named `agentReadings`, that none but the claim projection and the
  * catalog generator reads a member named `commandShaped` and none but this module and the catalog read's admission one
  * named `catalogReadCommandShaped`, and
- * tests/unit/db/engine-declaration-readers.test.ts that no other module reads a request. For every engine Studio ships
- * each request is its review row, so each grant equals that row there.
+ * tests/unit/db/engine-declaration-readers.test.ts that no other module reads a request.
  *
  * A built provider's own declaration of its write reach, its file-access posture, a single-writer file, its agent
  * credential form, its masking exemption or its catalog sessions reaches no gate (clause M-57): each gate reads the
  * grant of the connection's engine record, `EngineRecord["grants"]` in ./server-catalog, which this module's
- * `grantEngineClaims` answers, and `catalogChoice` (./catalog-scope) honours the catalog sessions a provider declares
- * only where the record's grant at the choice of database, `serverLevelAtCatalogChoice`, holds.
+ * `grantEngineClaims` answers.
  *
- * Each legacy engine's grants are granted once, when this module loads, from its bundled request and its legacy row,
- * and read through `legacyEngineGrants`, which every legacy record holds. The browser reads every grant from the
- * engine's entry in the page's engine catalog (src/lib/catalog/client-catalog.ts), never from this module. The server
- * catalog's composer grants an admitted provider package's engine through the same `grantEngineClaims`. The module holds
- * literals, generated data and the register's rows only, and the register's reader compiles no code, so the one browser
- * module that still loads it, the published library's records (src/lib/provider-host/legacy-adapter/records.ts,
- * composed when the library's bundle loads), loads it as it loads the records.
+ * The server catalog's composer grants each admitted provider package's engine through `grantEngineClaims`. The
+ * browser reads every grant from the engine's entry in the page's engine catalog (src/lib/catalog/client-catalog.ts),
+ * never from this module.
  */
 import type {
   AgentCredentialFormClaim,
@@ -129,30 +135,17 @@ import type {
 } from "@libredb/provider-sdk/manifest";
 import {
   type GrantRegister,
-  LEGACY_KEY,
+  type RegisterConnectionFieldClass,
   type RegisterGrants,
   type RegisterRedaction,
   type RegisterRow,
   readGrantRegister,
 } from "@libredb/grant-register";
-import type { DatabaseConnection, HostPathField } from "@/lib/types";
-import { SHIPPED_DATABASE_TYPES } from "./compatibility";
-import { BODY_CONNECTION_FIELDS, SEED_ONLY_FIELDS, type SeedAgentCredential } from "./connection-fields";
-import type { BundledEngineId } from "./engine-catalog/catalog.generated";
-import { BUNDLED_CLAIM_REQUESTS } from "./engine-catalog/claims.generated";
-import { BUNDLED_SQL_TEXT } from "./engine-catalog/sql-text.generated";
+import type { DatabaseConnection } from "@/lib/types";
+import { BODY_CONNECTION_FIELDS, type SeedAgentCredential } from "./connection-fields";
 import type { AgentClaims, ClaimRequestEntry, ConnectionClaims, FacetClaims } from "./engine-catalog/projection";
 import type { AgentCredentialForm, ProviderCapabilities } from "./types";
 import type { WriteReach } from "./write-reach";
-
-/**
- * The statement language bundled engine `T` requests, `agent.statementLanguage` of its generated claim request, as its
- * literal type. It carries no value to any gate: the agent packs' engine types read it. For every bundled engine the
- * request equals the engine's legacy row in the grant register (tests/unit/db/engine-declarations.test.ts), so the
- * type is the engine's granted statement language.
- */
-export type StatementLanguageRequest<T extends BundledEngineId> =
-  (typeof BUNDLED_CLAIM_REQUESTS)[T]["agent"]["statementLanguage"];
 
 /** A masking exemption as Studio's record holds it: a column pattern and a reason, or null. */
 type MaskingExemption = NonNullable<ProviderCapabilities["maskingExemptColumns"]> | null;
@@ -183,7 +176,7 @@ interface ClaimRecords {
   readonly metadataReadChangesState: Rows<boolean>;
   readonly agentCredentialRequired: Rows<boolean>;
   readonly opensLocalFile: Rows<boolean>;
-  readonly hostPathFields: Rows<readonly HostPathField[]>;
+  readonly hostPathFields: Rows<readonly string[]>;
   readonly serverLevelWithoutDatabase: Rows<boolean>;
   /** The sentence a tunnel that is on is refused with, or null where the engine takes one. */
   readonly sshTunnel: Rows<string | null>;
@@ -191,10 +184,8 @@ interface ClaimRecords {
   readonly statementLanguage: Rows<StatementLanguage>;
   readonly agentReadings: Rows<readonly AgentReading[]>;
   readonly catalogReadCommandShaped: Rows<boolean>;
+  readonly connectionFieldClasses: Rows<readonly RegisterConnectionFieldClass[]>;
 }
-
-/** An engine's seed-only fields as `grantEngineClaims` reads them, or null where it has none. */
-type SeedOnlyRow = { readonly fields: readonly string[] } | null;
 
 /** Studio's grant of each claim for every engine of a set, each table keyed by the set's engines. */
 interface ClaimGrants<K extends string> {
@@ -214,7 +205,7 @@ interface ClaimGrants<K extends string> {
   /** The sentence every open of the engine is refused with, or null where its claims leave none. */
   readonly ungrantedRefusals: Readonly<Record<K, string | null>>;
   readonly opensLocalFile: Readonly<Record<K, boolean>>;
-  readonly hostPathFields: Readonly<Record<K, readonly HostPathField[]>>;
+  readonly hostPathFields: Readonly<Record<K, readonly string[]>>;
   /** `connection.serverLevelWithoutDatabase` as governance admission reads it. */
   readonly serverLevelAtAdmission: Readonly<Record<K, boolean>>;
   /** `connection.serverLevelWithoutDatabase` as the choice of database reads it. */
@@ -227,86 +218,49 @@ interface ClaimGrants<K extends string> {
 }
 
 /**
- * The legacy row of each engine of `engines` in `register`, keyed by engine in `engines`' order: the register's own
- * rows, deep-frozen by its reader, in a frozen record.
- *
- * @throws {Error} Naming the engine, for an engine of `engines` the register holds no legacy row for: such an engine is
- * never read at a restrictive value, since the legacy adapter serves it and its review is missing.
+ * The grant register Studio reads, once, when this module loads. Its committed rows are keyed by a package, and it is
+ * read with no engine served by a legacy adapter, so the register's reader refuses a committed legacy row
+ * (`legacy-engine-not-served`). Boot admission (src/lib/provider-host/boot.ts) adds each operator package's lock grants
+ * and each bundled package's manifest grants to it as package rows and hands that register to the server catalog's
+ * composer, which looks up each admitted package engine's row in it, so no other module of Studio's source loads the
+ * register.
  */
-export function legacyGrantRows(
-  register: GrantRegister,
-  engines: readonly string[],
-): Readonly<Record<string, RegisterRow>> {
-  return Object.freeze(
-    Object.fromEntries(
-      engines.map((engine) => {
-        const row = register.rowFor({ legacy: LEGACY_KEY, engine });
-        if (row === null) {
-          throw new Error(`the grant register holds no legacy row for ${engine}, an engine the legacy adapter serves`);
-        }
-        return [engine, row];
-      }),
-    ),
-  );
-}
+export const STUDIO_GRANT_REGISTER: GrantRegister = readGrantRegister([]);
 
 /**
- * The grant register Studio reads, once, when this module loads, with `SHIPPED_DATABASE_TYPES`, the legacy adapter's
- * served set: its `LEGACY_ENGINE_IDS` is defined as it. It holds legacy rows only: boot admission
- * (src/lib/provider-host/boot.ts) adds each operator package's lock grants and each bundled package's manifest
- * grants to it as package rows and hands that
- * register to the server catalog's composer, which looks up each admitted package engine's row in it, so no other
- * module of Studio's source loads the register.
- */
-export const STUDIO_GRANT_REGISTER: GrantRegister = readGrantRegister(SHIPPED_DATABASE_TYPES);
-
-/** The grant register's legacy rows of every engine Studio ships. */
-const LEGACY_GRANT_ROWS = legacyGrantRows(STUDIO_GRANT_REGISTER, SHIPPED_DATABASE_TYPES);
-
-/**
- * The agent credential of each engine of `rows`, the grants of a register row of either key, legacy or package, in
- * `rows`' order, its superseding fields narrowed to `fields`: a null grant stays null, and every other is a fresh
- * frozen form and list. The register holds a superseding field as plain text, so each is found by name in `fields` and
- * taken from there, never cast. Studio hands it `BODY_CONNECTION_FIELDS`, the text fields a connection form draws, and
- * never an engine's own row of `CONNECTION_FIELDS`, so reading a row reads no engine's connection row; that each legacy
- * row's superseding fields are among its engine's own connection fields is held by the agent credential census,
- * tests/unit/db/agent-credential-capability.test.ts.
+ * The agent credential `grants`, engine `engine`'s register row's grants, grant it, its superseding fields narrowed to
+ * `fields`: a null grant stays null, and every other is a fresh frozen form and list. The register holds a superseding
+ * field as plain text, so each is found by name in `fields` and taken from there, never cast. Studio hands it
+ * `BODY_CONNECTION_FIELDS`, the text fields a connection form draws, and never an engine's own row of
+ * `CONNECTION_FIELDS`, so reading a row reads no engine's connection row.
  *
  * @throws {Error} Naming the engine and the field, for a superseding field `fields` does not hold: a misspelt field
  * would otherwise never equal a request, closing the engine to an agent credential silently.
  */
-export function legacyAgentCredentials(
-  rows: Readonly<Record<string, RegisterGrants>>,
+function rowAgentCredential(
+  engine: string,
+  grants: RegisterGrants,
   fields: readonly (keyof DatabaseConnection)[],
-): Rows<SeedAgentCredential | null> {
-  return Object.freeze(
-    Object.fromEntries(
-      Object.entries(rows).map(([engine, grants]) => {
-        const credential = grants.agentCredential;
-        if (credential === null) return [engine, null];
-        const supersededBy = credential.supersededBy.map((name) => {
-          const field = fields.find((candidate) => candidate === name);
-          if (field === undefined) {
-            throw new Error(
-              `the grant register's row for ${engine} names ${JSON.stringify(name)} among the fields superseding its agent credential, which is not a text field a connection form draws`,
-            );
-          }
-          return field;
-        });
-        return [engine, Object.freeze({ form: credential.form, supersededBy: Object.freeze(supersededBy) })];
-      }),
-    ),
-  );
+): SeedAgentCredential | null {
+  const credential = grants.agentCredential;
+  if (credential === null) return null;
+  const supersededBy = credential.supersededBy.map((name) => {
+    const field = fields.find((candidate) => candidate === name);
+    if (field === undefined) {
+      throw new Error(
+        `the grant register's row for ${engine} names ${JSON.stringify(name)} among the fields superseding its agent credential, which is not a text field a connection form draws`,
+      );
+    }
+    return field;
+  });
+  return Object.freeze({ form: credential.form, supersededBy: Object.freeze(supersededBy) });
 }
 
 /**
- * The host path fields a declaration may name, the schema's `hostPathField` enum, in its order: the vocabulary of
- * `connection.hostPathFields`.
+ * The form of a host path field a declaration or a row may name, the SDK manifest's `declaredFieldName` pattern: a
+ * lower-case letter, then up to 63 letters or digits, the name of a field the engine declares for itself.
  */
-export const HOST_PATH_FIELD_NAMES: readonly HostPathField[] = Object.freeze([
-  "clientCertificatePath",
-  "clientPrivateKeyPath",
-]);
+export const HOST_PATH_FIELD_NAME_FORM = /^[a-z][A-Za-z0-9]{0,63}$/;
 
 /**
  * The form of a statement language a declaration may request, the schema's `statementLanguage` pattern: a lower-case
@@ -332,7 +286,7 @@ export const AGENT_READING_NAMES: readonly AgentReading[] = Object.freeze([
  * The name quotes a `sql` redaction may name, the schema's `nameQuote` enum, in its order: the vocabulary of a `sql`
  * redaction's `nameQuote`.
  */
-export const SQL_NAME_QUOTES: readonly NameQuote[] = Object.freeze(['"', "`", "[", null]);
+const SQL_NAME_QUOTES: readonly NameQuote[] = Object.freeze(['"', "`", "[", null]);
 
 /** Core's sentence for a connection whose file access is denied, on an engine Studio holds no refusal row for. */
 export const UNGRANTED_DENIED_FILE_ACCESS_SENTENCE =
@@ -341,6 +295,51 @@ export const UNGRANTED_DENIED_FILE_ACCESS_SENTENCE =
 /** The sentence every open of an engine whose single-writer file request is not its grant is refused with. */
 export const UNGRANTED_SINGLE_WRITER_FILE_SENTENCE =
   "Studio opens no connection of this engine because its request for how many handles one file may hold is not the one Studio granted, and a second read-write handle on one file can lose committed rows";
+
+/**
+ * The sentence every open of an engine is refused with whose granted host path fields (`grants.hostPathFields`) name a
+ * field its declaration does not declare with no dialog, or, under a register row, one the row grants no class other
+ * than secret: a field a browser or a client could set, or one stored sealed, so Studio admits no file for it.
+ */
+export const UNGRANTED_HOST_PATH_SENTENCE =
+  "This engine's grant names a host path field that its declaration does not declare as set only by the operator's seed file and stored readable, so Studio admits no file for it and opens no connection of it.";
+
+/**
+ * Whether every field of `hostPathFields`, an engine's granted host path fields, is one its declaration declares with
+ * no dialog (`connectionFields`), so only the operator's seed file or an embedder's own code sets it, and, where `row`
+ * exists, one its granted classes (`classes`) do not store as secret, so the path it holds is stored readable. With no
+ * row every declared field is stored as secret and no host file is offered (`hostFilesGranted`), so the class is not
+ * read: the open check refuses a host path field such a connection sets.
+ */
+function hostPathFieldsFit(
+  hostPathFields: readonly string[],
+  connectionFields: ConnectionFieldRequest,
+  classes: readonly GrantedFieldClass[],
+  row: RegisterRow | null,
+): boolean {
+  return hostPathFields.every((field) => {
+    const declared = connectionFields.declaredFields.find(({ name }) => name === field);
+    if (declared === undefined || declared.dialog !== null) return false;
+    return row === null || classes.some((entry) => entry.field === field && entry.class !== "secret");
+  });
+}
+
+/**
+ * The sentence every open of an engine is refused with whose provider package states a state directory
+ * (`runtime.stateDirectory`) and is not one Studio's own distribution ships.
+ */
+export const UNGRANTED_STATE_DIRECTORY_SENTENCE =
+  "Studio opens no connection of this engine because its provider package states a state directory, and this LibreDB Studio hands one only to a provider package its own distribution ships";
+
+/**
+ * Whether an engine's provider package states a state directory in its manifest (`runtime.stateDirectory`), and
+ * whether Studio's own distribution ships the package (`ServingPackage.bundled` in ./server-catalog), as
+ * `grantEngineClaims` reads them: the server catalog's composer hands a package engine's.
+ */
+export interface StateDirectoryClaim {
+  readonly stated: boolean;
+  readonly shipped: boolean;
+}
 
 /** Core's sentence for a connection whose tunnel is on, on an engine Studio holds no tunnel row for. */
 export const UNGRANTED_SSH_TUNNEL_SENTENCE =
@@ -406,11 +405,10 @@ function maskingExemptionRequest(engine: string, value: unknown): MaskingExempti
   return refused(engine, "policy.maskingExemptColumns", value);
 }
 
-/** Whether `value` is a list of host path fields, each of `HOST_PATH_FIELD_NAMES`. */
-function isHostPathFieldList(value: unknown): value is readonly HostPathField[] {
+/** Whether `value` is a list of host path fields, each a text of `HOST_PATH_FIELD_NAME_FORM`. */
+function isHostPathFieldList(value: unknown): value is readonly string[] {
   return (
-    Array.isArray(value) &&
-    value.every((field) => typeof field === "string" && (HOST_PATH_FIELD_NAMES as readonly string[]).includes(field))
+    Array.isArray(value) && value.every((field) => typeof field === "string" && HOST_PATH_FIELD_NAME_FORM.test(field))
   );
 }
 
@@ -589,21 +587,36 @@ function grantPolicy(engine: string, policy: PolicyClaims, records: ClaimRecords
 
 /**
  * The host path fields granted to `engine` requesting `requested`: the union of the request and the row of `records`,
- * or of the request and every host path field among `seedOnly`'s fields where no row exists, the row's or those fields
- * first; the row itself where the request adds nothing.
+ * the row's fields first, the row itself where the request adds nothing; the request alone where no row exists.
  */
-function grantedHostPathFields(
-  engine: string,
-  requested: unknown,
-  records: ClaimRecords,
-  seedOnly: SeedOnlyRow,
-): readonly HostPathField[] {
+function grantedHostPathFields(engine: string, requested: unknown, records: ClaimRecords): readonly string[] {
   if (!isHostPathFieldList(requested)) refused(engine, "connection.hostPathFields", requested);
-  const row = rowOf<readonly HostPathField[], undefined>(records.hostPathFields, engine, undefined);
+  const row = rowOf<readonly string[], undefined>(records.hostPathFields, engine, undefined);
   if (row !== undefined && !isHostPathFieldList(row)) refusedRow(engine, "connection.hostPathFields", row);
-  const base = row ?? Object.freeze(HOST_PATH_FIELD_NAMES.filter((field) => (seedOnly?.fields ?? []).includes(field)));
+  const base: readonly string[] = row ?? Object.freeze([]);
   const added = requested.filter((field, index) => !base.includes(field) && requested.indexOf(field) === index);
   return added.length === 0 ? base : Object.freeze([...base, ...added]);
+}
+
+/**
+ * Whether `row`, an engine's register row or null, grants it the host files it requests: true exactly where a row
+ * exists, `requested`, the host path fields its declaration names (`connection.hostPathFields`), names at least one
+ * field, and the row's `hostPathFields` names every field of `granted`, the engine's `grants.hostPathFields`. All or
+ * nothing: a grant holding a field the row does not name, which the union holds where the declaration requests it,
+ * turns no host file on, and an engine whose declaration requests none is offered none whatever its row names. The
+ * grant's value cannot answer this alone, since with no row it is the request, the same names a row naming them
+ * answers. The server catalog's composer reads it for a package
+ * engine's `offers.hostFiles` and for the claims an operator's lock grant loosens (`loosenedClaims` in
+ * ./server-catalog-compose).
+ */
+export function hostFilesGranted(
+  requested: readonly string[],
+  granted: readonly string[],
+  row: RegisterRow | null,
+): boolean {
+  if (row === null || requested.length === 0) return false;
+  const reviewed: readonly string[] = row.grants.hostPathFields;
+  return granted.every((field) => reviewed.includes(field));
 }
 
 /** Whether a request and a row are the same form with the same superseding fields, by name, in the same order. */
@@ -615,15 +628,66 @@ function sameAgentCredential(requested: AgentCredentialRequest, row: SeedAgentCr
   );
 }
 
+/**
+ * One connection field an engine declares for itself and the class Studio grants it: how a stored value of the field is
+ * kept (src/lib/storage/secret-fields.ts reads it): `secret` sealed, `public` readable, `identity` readable and bound
+ * into every sealed value of its record.
+ */
+export interface GrantedFieldClass {
+  readonly field: string;
+  readonly class: "secret" | "public" | "identity";
+}
+
+/** The storage classes a declared field may request, `secret` the restrictive one. */
+const DECLARED_FIELD_CLASSES: readonly GrantedFieldClass["class"][] = Object.freeze(["secret", "public", "identity"]);
+
+/**
+ * Whether `value` is a list of declared fields, each a name, a class of `DECLARED_FIELD_CLASSES` and a dialog, an object
+ * or null.
+ */
+function isDeclaredFieldList(value: unknown): value is ConnectionFieldRequest["declaredFields"] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (entry) =>
+        typeof entry === "object" &&
+        entry !== null &&
+        typeof entry.name === "string" &&
+        DECLARED_FIELD_CLASSES.includes(entry.class) &&
+        typeof entry.dialog === "object",
+    )
+  );
+}
+
+/**
+ * The class granted to each field `engine` declares for itself, `requested`, against `records`, in the request's
+ * order, frozen: the requested class where it is `secret`, or where the row lists the field with that same class, and
+ * `secret` otherwise and where no row exists.
+ */
+function grantedFieldClasses(engine: string, requested: unknown, records: ClaimRecords): readonly GrantedFieldClass[] {
+  if (!isDeclaredFieldList(requested)) refused(engine, "connection.declaredFields", requested);
+  const row = rowOf<readonly RegisterConnectionFieldClass[], readonly RegisterConnectionFieldClass[]>(
+    records.connectionFieldClasses,
+    engine,
+    [],
+  );
+  return Object.freeze(
+    requested.map(({ name, class: asked }) => {
+      const granted = asked === "secret" || row.some((entry) => entry.field === name && entry.class === asked);
+      return Object.freeze({ field: name, class: granted ? asked : "secret" });
+    }),
+  );
+}
+
 /** The grant of the connection claims `connection` that `engine` requests, against `records`. */
-function grantConnection(engine: string, connection: ConnectionClaims, records: ClaimRecords, seedOnly: SeedOnlyRow) {
+function grantConnection(engine: string, connection: ConnectionClaims, records: ClaimRecords) {
   const tunnel = sshTunnelRequest(engine, connection.sshTunnel);
   const credential = agentCredentialRequest(engine, connection.agentCredential);
   const credentialRow = rowOf<SeedAgentCredential | null, null>(records.agentCredential, engine, null);
   const serverLevel = "connection.serverLevelWithoutDatabase";
   return {
     opensLocalFile: grantedTrue(engine, "connection.opensLocalFile", connection.opensLocalFile, records.opensLocalFile),
-    hostPathFields: grantedHostPathFields(engine, connection.hostPathFields, records, seedOnly),
+    hostPathFields: grantedHostPathFields(engine, connection.hostPathFields, records),
     serverLevelAtAdmission: grantedTrue(
       engine,
       serverLevel,
@@ -662,18 +726,10 @@ function grantAgentMode(engine: string, facets: FacetClaims, agent: AgentClaims,
   } as const;
 }
 
-/** The grant of every claim `requested` by `engine`, against `records`, its seed-only fields `seedOnly`. */
-function grantEngine(
-  engine: string,
-  requested: ClaimRequestEntry,
-  records: ClaimRecords,
-  seedOnly: Rows<SeedOnlyRow>,
-): EngineGrant {
-  if (!Object.hasOwn(seedOnly, engine)) {
-    throw new Error(`${engine} has no seed-only row, so Studio cannot grant its host path fields`);
-  }
+/** The grant of every claim `requested` by `engine`, against `records`. */
+function grantEngine(engine: string, requested: ClaimRequestEntry, records: ClaimRecords): EngineGrant {
   const policy = grantPolicy(engine, requested.policy, records);
-  const connection = grantConnection(engine, requested.connection, records, seedOnly[engine] ?? null);
+  const connection = grantConnection(engine, requested.connection, records);
   const mcp: McpClaims = requested.mcp;
   const agentCredentialRequired = grantedTrue(
     engine,
@@ -713,8 +769,7 @@ function grantEngine(
  * states them, and `grammarSha256`, the digest of the grammar the declaration states (src/lib/db/grammar-digest.ts),
  * or null for none. The server catalog's composer hands a package engine's from its admitted declaration, the digest
  * computed on the server, or the restrictive request with a null digest where its `sqlText` is null, which
- * `grantSqlText` reads as an engine that states no SQL text; a legacy engine's is its bundled readsSqlText and exempt
- * forms with its legacy row's redaction and digest (`legacySqlTextRequest`).
+ * `grantSqlText` reads as an engine that states no SQL text.
  */
 export interface SqlTextRequest {
   readonly readsSqlText: boolean;
@@ -725,12 +780,29 @@ export interface SqlTextRequest {
 
 /**
  * The statement language data of one engine as `grantEngineClaims` reads it: `languageSha256`, the digest of the data
- * the declaration states (src/lib/db/language-digest.ts), or null where it states none. The server catalog's composer
- * hands a package engine's from its admitted declaration, the digest computed on the server; a legacy engine's is its
- * legacy row's digest (`legacyLanguageDataRequest`).
+ * the declaration states, and of the console it states as data beside it (`engineLanguageSha256`,
+ * src/lib/db/language-digest.ts), or null where it states no data. The server catalog's composer
+ * hands a package engine's from its admitted declaration, the digest computed on the server.
  */
 export interface LanguageDataRequest {
   readonly languageSha256: string | null;
+}
+
+/**
+ * The connection fields one engine declares for itself as `grantEngineClaims` reads them, each its name and the class
+ * it asks to be stored as: `connection.declaredFields` of the declaration. The server catalog's composer hands a
+ * package engine's from its admitted declaration.
+ */
+export interface ConnectionFieldRequest {
+  /**
+   * Each field the engine declares for itself: its name, the class it asks for, and its dialog, null where no
+   * connection dialog draws it and only the operator's seed file sets it, which a host path field must be.
+   */
+  readonly declaredFields: readonly {
+    readonly name: string;
+    readonly class: GrantedFieldClass["class"];
+    readonly dialog: object | null;
+  }[];
 }
 
 /**
@@ -807,13 +879,23 @@ function grantSqlText(
  * statement language data it reviewed, or for the language data alone for an engine that states no SQL text:
  * - `decidesAlone`: whether the engine's statement vocabulary may decide the confirmation gate's answer alone, false
  *   where no grant covers it; a vocabulary row's own flag is its request;
- * and two members that are no grant:
+ * and three members that are no grant:
  * - `reviewedGrammar`: whether the row reviewed the grammar the request carries the digest of;
+ * - `reviewedLanguage`: whether the engine states statement language data and the row reviewed the digest of exactly
+ *   that data, which is what binds a package's confirmation reader the data names (`readPackageConfirmation` in
+ *   src/lib/provider-host/package-functions.ts);
  * - `requestsStatementLanguage`: whether the declaration requests a statement language, whatever the row grants, which
  *   workflow availability reads to tell an engine whose requested language Studio has not reviewed from one that states
  *   none.
  */
 export type EngineGrants = EngineGrant & {
+  /** The class granted to each connection field the engine declares for itself, in its declaration's order. */
+  readonly connectionFieldClasses: readonly GrantedFieldClass[];
+  /**
+   * Studio's grant of the metadata endpoint its package's manifest states (`runtime.metadataEndpoint`): true only where
+   * the manifest states one and the engine's register row grants `metadataEndpoint`.
+   */
+  readonly metadataEndpoint: boolean;
   readonly ownWords: RegisterGrants["ownWords"];
   readonly servesOneSession: string | null;
   /**
@@ -843,6 +925,7 @@ export type EngineGrants = EngineGrant & {
   readonly confirmExemptForms: readonly (readonly string[])[];
   readonly decidesAlone: boolean;
   readonly reviewedGrammar: boolean;
+  readonly reviewedLanguage: boolean;
 };
 
 /** One engine's records of every claim, each holding no row: every claim is read at its restrictive value. */
@@ -866,11 +949,12 @@ const NO_ROW: ClaimRecords = Object.freeze({
   statementLanguage: Object.freeze({}),
   agentReadings: Object.freeze({}),
   catalogReadCommandShaped: Object.freeze({}),
+  connectionFieldClasses: Object.freeze({}),
 });
 
 /**
  * Engine `engine`'s records of every claim from `grants`, the grants of its register row: each member a record of that
- * engine's row alone, the agent credential narrowed by `legacyAgentCredentials` to the text fields a connection form
+ * engine's row alone, the agent credential narrowed by `rowAgentCredential` to the text fields a connection form
  * draws.
  */
 function rowRecords(engine: string, grants: RegisterGrants): ClaimRecords {
@@ -891,111 +975,64 @@ function rowRecords(engine: string, grants: RegisterGrants): ClaimRecords {
     hostPathFields: one(grants.hostPathFields),
     serverLevelWithoutDatabase: one(grants.serverLevelWithoutDatabase),
     sshTunnel: one(grants.sshTunnel),
-    agentCredential: legacyAgentCredentials({ [engine]: grants }, BODY_CONNECTION_FIELDS),
+    agentCredential: one(rowAgentCredential(engine, grants, BODY_CONNECTION_FIELDS)),
     statementLanguage: one(grants.statementLanguage),
     agentReadings: one(grants.agentReadings),
     catalogReadCommandShaped: one(grants.catalogReadCommandShaped),
+    connectionFieldClasses: one(grants.connectionFieldClasses),
   });
 }
 
 /**
  * Studio's grant of every policy, MCP, connection, agent mode and SQL text claim `requested` and `sqlText` by engine
- * `engine`, with `languageData` the digest of the statement language data it states, against `row`, the engine's row of
+ * `engine`, with `languageData` the digest of the statement language data it states and `connectionFields` the fields it
+ * declares for itself, against `row`, the engine's row of
  * the grant register, or null where the register holds none, so every claim is read at its restrictive value; with
- * `seedOnly` the seed-only fields of every engine, read for the host path fields where no row exists. The one call that
- * grants an engine's claims, for a legacy engine and a package's alike: a legacy engine is handed its legacy row, a
- * package's engine its row keyed by the package's name, version and digest. The answer is frozen, each value the
+ * `stateDirectory` whether its package states a state directory and is one Studio's distribution ships; and with
+ * `metadataEndpointStated` whether its package's manifest states a metadata endpoint. The one call
+ * that grants an engine's claims: an engine is handed its row keyed by its package's name, version and digest. The
+ * answer is frozen, each value the
  * register's own deep-frozen value or a fresh frozen one.
  *
  * @throws {Error} Naming both engines, for a row of another engine: a host defect, the row is never read. Naming the
  * engine, the claim and the value, for a request value outside its claim's vocabulary, the language data digest among
  * them; naming Studio's record, the claim, the value and the engine, for a row value outside it; naming the engine and
- * the field, for a row's superseding field that is not a text field a connection form draws; naming the engine, for an
- * engine `seedOnly` holds no row for.
+ * the field, for a row's superseding field that is not a text field a connection form draws.
  */
 export function grantEngineClaims(
   engine: string,
   requested: ClaimRequestEntry,
   sqlText: SqlTextRequest,
   languageData: LanguageDataRequest,
+  connectionFields: ConnectionFieldRequest,
   row: RegisterRow | null,
-  seedOnly: Rows<SeedOnlyRow>,
+  stateDirectory: StateDirectoryClaim,
+  metadataEndpointStated: boolean,
 ): EngineGrants {
   if (row !== null && row.engine !== engine) {
     throw new Error(`grantEngineClaims was handed the register row of ${row.engine} for ${engine}`);
   }
   const languageSha256 = languageSha256Request(engine, languageData.languageSha256);
   const reviewedLanguage = row !== null && languageSha256 === row.grants.languageSha256;
-  const granted = grantEngine(engine, requested, row === null ? NO_ROW : rowRecords(engine, row.grants), seedOnly);
+  const records = row === null ? NO_ROW : rowRecords(engine, row.grants);
+  const granted = grantEngine(engine, requested, records);
+  const unshippedState = stateDirectory.stated && !stateDirectory.shipped;
+  const connectionFieldClasses = grantedFieldClasses(engine, connectionFields.declaredFields, records);
+  const hostPathUnfit = !hostPathFieldsFit(granted.hostPathFields, connectionFields, connectionFieldClasses, row);
   return Object.freeze({
     ...granted,
+    ungrantedRefusals:
+      granted.ungrantedRefusals ??
+      (unshippedState ? UNGRANTED_STATE_DIRECTORY_SENTENCE : null) ??
+      (hostPathUnfit ? UNGRANTED_HOST_PATH_SENTENCE : null),
+    connectionFieldClasses,
+    metadataEndpoint: metadataEndpointStated && row !== null && row.grants.metadataEndpoint,
     statementLanguage: reviewedLanguage ? granted.statementLanguage : null,
     ownWords: row === null ? "code-only" : row.grants.ownWords,
     servesOneSession: row === null ? null : row.grants.servesOneSession,
     agentExecution: row === null ? false : row.grants.agentExecution,
     requestsStatementLanguage: requested.agent.statementLanguage !== null,
+    reviewedLanguage: reviewedLanguage && languageSha256 !== null,
     ...grantSqlText(engine, sqlText, row, reviewedLanguage, languageSha256 !== null),
   });
-}
-
-/**
- * Legacy engine `id`'s SQL text request: the readsSqlText and exempt forms of its bundled SQL text, and its legacy
- * row's redaction and grammar digest. No projection carries a declaration's redaction or grammar digest, so the request
- * holds its row's own; tests/unit/db/engine-declarations.test.ts holds every legacy declaration's redaction, and the
- * digest of its grammar, equal to its row's, so the request is the declaration's by construction, and a changed
- * legacy grammar fails CI until its row is reviewed again.
- */
-function legacySqlTextRequest(id: BundledEngineId): SqlTextRequest {
-  const { grants } = LEGACY_GRANT_ROWS[id];
-  const declared = BUNDLED_SQL_TEXT[id];
-  return {
-    readsSqlText: declared.readsSqlText,
-    confirmExemptForms: declared.grammar.confirmExemptForms,
-    redaction: grants.redaction,
-    grammarSha256: grants.grammarSha256,
-  };
-}
-
-/**
- * Legacy engine `id`'s statement language data request: its legacy row's language digest. No projection carries a
- * declaration's language data digest, so the request holds its row's own;
- * tests/unit/db/grant-register-legacy-rows.test.ts holds every legacy row's digest equal to the digest of its
- * declaration's statement language data, null for null.
- */
-function legacyLanguageDataRequest(id: BundledEngineId): LanguageDataRequest {
-  return { languageSha256: LEGACY_GRANT_ROWS[id].grants.languageSha256 };
-}
-
-/** Every legacy engine's grants, keyed by its id in `SHIPPED_DATABASE_TYPES`' order, granted once at load. */
-const LEGACY_ENGINE_GRANTS: ReadonlyMap<string, EngineGrants> = new Map(
-  SHIPPED_DATABASE_TYPES.map((id) => [
-    id,
-    grantEngineClaims(
-      id,
-      BUNDLED_CLAIM_REQUESTS[id],
-      legacySqlTextRequest(id),
-      legacyLanguageDataRequest(id),
-      LEGACY_GRANT_ROWS[id],
-      SEED_ONLY_FIELDS,
-    ),
-  ]),
-);
-
-/**
- * Studio's grant of each claim of legacy engine `id`: `grantEngineClaims` with its bundled request, its SQL text
- * request (`legacySqlTextRequest`), its language data request (`legacyLanguageDataRequest`) and its legacy row, which
- * the legacy adapter's record of the engine holds (src/lib/provider-host/legacy-adapter/records.ts). The browser's
- * confirmation gate reads the grants the engine's catalog entry carries, composed from the record's
- * (src/lib/catalog/client-catalog-of.ts).
- *
- * @throws {Error} Naming the id, for an id the legacy adapter does not serve: a host defect.
- */
-export function legacyEngineGrants(id: string): EngineGrants {
-  const grants = LEGACY_ENGINE_GRANTS.get(id);
-  if (grants === undefined) {
-    throw new Error(
-      `the grant reader holds no legacy grants for ${id}: the legacy adapter serves no engine of that id`,
-    );
-  }
-  return grants;
 }

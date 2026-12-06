@@ -20,9 +20,14 @@ import type { ExportSpec, ScalarLiteral } from "@/lib/db/sql-writing/types";
  * has no form for, answers `undefined` and is written by the generic writer exactly as
  * before.
  *
- * Each engine's writer lives beside its provider under `src/lib/db/providers/sql/`, its
+ * A bundled engine's writer lives beside its provider under `src/lib/db/providers/sql/`, its
  * declaration names it as `export.typedLiteral`, and Studio's SQL writing function table
- * binds that name to it.
+ * binds that name to it. An engine whose declaration states composite literal forms
+ * (`export.compositeLiterals`) has its row's writer built from those forms
+ * (src/lib/db/sql-writing/composite-literals.ts). A provider package's engine may name a writer of
+ * its own, beside those forms or alone, which only Studio's server calls and asks first
+ * (src/lib/provider-host/server-sql-writing.ts), so that engine's SQL INSERT is written there
+ * (src/lib/export/sql-export-chunks.ts).
  */
 
 // The two names the tests and `result-export.ts` read from here, now declared in the

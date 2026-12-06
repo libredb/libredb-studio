@@ -9,11 +9,10 @@ import type { BottomPanelMode } from "@/components/studio/BottomPanel";
 import { useToast } from "@/hooks/use-toast";
 import { storage } from "@/lib/storage";
 import { isDangerousQuery } from "@/components/QuerySafetyDialog";
-import { statementRefusal } from "@/lib/db/destructive-commands";
+import { confirmationReadByServer, statementRefusal } from "@/lib/db/destructive-commands";
 import { runsAsScript, type TypedConfirmation, typedConfirmationFor } from "@/lib/editor/statement-analysis";
 import { countCodeStatements } from "@/lib/sql/statement-splitter";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
-import { heldSqlText } from "@/lib/sql/held-grammar";
+import { sqlTextOf } from "@/lib/db/sql-grammar";
 import { hasLoneCarriageReturnInLineComment, hasUnterminatedSpan } from "@/lib/sql/spans";
 import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
 import { shouldRefreshSchema } from "@/lib/query-generators";
@@ -105,6 +104,13 @@ interface UseQueryExecutionParams {
    * connection whose requests resume billed compute (`useConnectionManager`, CL-CORE-2).
    */
   onStatementSent?: () => void;
+  /**
+   * Reads the connection's run controls again where they are still the declared ones (`readRunControls` of
+   * `useProviderMetadata`), so the Cancel control of a run sent after a provider package's session opened is the one
+   * that session states. Awaited once per run, after `onStatementSent` and before the run's first request; it never
+   * rejects. A run cancelled while it waits sends nothing.
+   */
+  readRunControls?: () => Promise<void>;
   queryEditorRef: RefObject<QueryEditorRef | null>;
 }
 
@@ -160,6 +166,15 @@ const RUN_NOT_CANCELLABLE = {
   description:
     "A statement inside a transaction cannot be cancelled on the server, so it keeps running there until it ends.",
   variant: "destructive" as const,
+};
+
+/**
+ * Cancel of a run that has sent nothing yet: it was still waiting for the connection's run controls
+ * (`readRunControls`), so no statement reached the server and no cancel is posted there.
+ */
+const RUN_NOT_SENT = {
+  title: "Query Cancelled",
+  description: "The run was cancelled before it was sent, so nothing ran on the server.",
 };
 
 /** Whether one `POST /api/db/cancel` answer says the engine stopped the statement. */
@@ -280,6 +295,7 @@ export function useQueryExecution({
   onObjectsChanged,
   onTransactionEnded,
   onStatementSent,
+  readRunControls,
   queryEditorRef,
 }: UseQueryExecutionParams) {
   /**
@@ -301,6 +317,8 @@ export function useQueryExecution({
         planQueryId: string | undefined;
         /** Whether the run went to the one route that hands the provider its `queryId`. */
         serverCancellable: boolean;
+        /** Whether the run is past its run controls read and sends its requests; until then a Cancel sends nothing. */
+        sent: boolean;
       }
     >(),
   );
@@ -469,6 +487,29 @@ export function useQueryExecution({
       // The connection manager opens only a served engine's connection, so any other type is refused by name here,
       // with the server's error. The confirmation gate's readers below read the engine's entry.
       const engine = servedEngine(engineCatalog, activeConnection.type);
+      // The grammar row its entry's served SQL text composes, null where it serves none (`sqlTextOf`), read once.
+      const sqlText = sqlTextOf(engine);
+
+      /**
+       * Shows `refusal` as the refusal of this run's statement, written to the tab by `commit`: the tab's results give
+       * way to the sentence, the "Statement Refused" toast says it, and the caller's `onFailure` hears it. Nothing here
+       * writes history, so a refused statement never enters it, whether this editor refused it before any request or
+       * the server's run gate refused it (`STATEMENT_REFUSED`) before anything reached the engine.
+       */
+      const showRefusal = (refusal: string, commit: (update: (tab: QueryTab) => QueryTab) => void) => {
+        commit((t) => ({
+          ...t,
+          result: null,
+          resultQuery: undefined,
+          allRows: undefined,
+          currentOffset: 0,
+          runError: refusal,
+          isExecuting: false,
+          isLoadingMore: false,
+        }));
+        toast({ title: "Statement Refused", description: refusal, variant: "destructive" });
+        executionOptions?.onFailure?.(refusal);
+      };
 
       // A statement this connection type's editor refuses never becomes a request and never enters history. The
       // check runs before the confirmation gate and before every condition that Proceed (`skipSafety`), an explain
@@ -477,14 +518,15 @@ export function useQueryExecution({
       // answer cannot land over the refusal.
       //
       // SANDBOX adds its own refusal on the same terms: a statement that would commit the
-      // transaction SANDBOX is about to roll back (see `sandboxRefusal`). Asked only of a
+      // transaction SANDBOX is about to roll back (see `sandboxRefusal`), read under the grammar
+      // the engine's entry serves, and every statement where it serves none. Asked only of a
       // run that will open that transaction, the same condition `isPlaygroundRun` reads below.
       const refusal =
         statementRefusal(queryToExecute, engine) ??
         (playgroundMode && !transactionActive && !isExplain && !executionOptions?.offset
           ? sandboxRefusal(
               queryToExecute,
-              resolveSqlGrammar(activeConnection.type),
+              sqlText?.grammar ?? null,
               metadata?.capabilities.implicitCommitStatements,
               metadata?.capabilities.implicitCommitExceptions,
             )
@@ -493,24 +535,7 @@ export function useQueryExecution({
         runsRef.current.get(targetTabId)?.controller.abort();
         runsRef.current.delete(targetTabId);
         lastRunRef.current.set(targetTabId, `refused-${newLocalId()}`);
-        setTabs((prev) =>
-          prev.map((t) =>
-            t.id === targetTabId
-              ? {
-                  ...t,
-                  result: null,
-                  resultQuery: undefined,
-                  allRows: undefined,
-                  currentOffset: 0,
-                  runError: refusal,
-                  isExecuting: false,
-                  isLoadingMore: false,
-                }
-              : t,
-          ),
-        );
-        toast({ title: "Statement Refused", description: refusal, variant: "destructive" });
-        executionOptions?.onFailure?.(refusal);
+        showRefusal(refusal, (update) => setTabs((prev) => prev.map((t) => (t.id === targetTabId ? update(t) : t))));
         return false;
       }
 
@@ -524,12 +549,18 @@ export function useQueryExecution({
       if (catalog !== undefined) runPayload.catalog = catalog;
 
       // Safety check for dangerous queries (skip for explain, load-more, playground, and force-execute)
+      //
+      // And skipped for an engine whose confirmation reader is its package's (`confirmationReadByServer`): that reader
+      // runs on the server only, so this editor's copy of the row cannot tell what the statement runs and would ask
+      // about every one. The run below carries `confirmation: "ask"`, and the server's answer is the verdict: its 428
+      // opens the safety dialog (typed or not) and its 400 `STATEMENT_REFUSED` is shown as a refused statement.
       const skipSafety = executionOptions?.skipSafety ?? false;
       if (
         !skipSafety &&
         !isExplain &&
         !executionOptions?.offset &&
         !playgroundMode &&
+        !confirmationReadByServer(engine) &&
         // The connection's engine is the dialect the statement is about to run
         // under, and the gate reads the statement under it (#292).
         isDangerousQuery(queryToExecute, engine)
@@ -587,8 +618,8 @@ export function useQueryExecution({
       // And only of ONE statement. An EXPLAIN prefixes one, so `EXPLAIN SELECT 1; INSERT
       // ...` explains the SELECT and then RUNS the INSERT: measured on Materialize 26.44.1,
       // AlloyDB Omni 17.9 and Cloudberry 2.1.0, a RUN of that text applied the INSERT twice
-      // through its background plan request (#1311). Read under the connection's own
-      // dialect, the same reading that sends a run to `/api/db/multi-query` below, and the
+      // through its background plan request (#1311). Read under the grammar the engine's entry
+      // serves, the same reading that sends a run to `/api/db/multi-query` below, and the
       // same count `POST /api/db/query` refuses an explain by. A fragment of comments only
       // is not counted: `SELECT 1; -- note` is one statement to explain, though the run
       // route below still splits it in two. A text with a run the grammar cannot close
@@ -596,14 +627,14 @@ export function useQueryExecution({
       // `SELECT E'\''; INSERT ...` is two statements to PostgreSQL. Nor is a text whose
       // line comment holds a lone carriage return, which ends the comment on PostgreSQL
       // and not on CockroachDB, so the code after it is a second statement to one. A text read with no grammar (an engine
-      // whose grammar Studio does not hold, every provider package's) is not counted as one statement, so it is never
-      // explained and asks no plan beside its run.
-      const sqlText = heldSqlText(engine.id);
-      // An engine whose text is not SQL enforces one statement in its own parser, where the SQL counter would read a `;`
-      // inside its comment or string as a boundary, so only SQL text is counted here.
+      // whose entry serves none, its grammar reviewed by no register row) is not counted as one statement, so it is
+      // never explained and asks no plan beside its run.
+      // An engine whose text Studio reads as not SQL enforces one statement in its own parser, where the SQL counter would
+      // read a `;` inside its comment or string as a boundary, so only SQL text is counted here, as Studio grants it
+      // (`engine.grants.readsSqlText`, the value the server's count reads), never as the engine declares it.
       const oneStatement =
         sqlText !== null &&
-        (!sqlText.readsSqlText ||
+        (!engine.grants.readsSqlText ||
           (countCodeStatements(queryToExecute, sqlText.grammar) <= 1 &&
             !hasUnterminatedSpan(queryToExecute, sqlText.grammar) &&
             !hasLoneCarriageReturnInLineComment(queryToExecute, sqlText.grammar)));
@@ -612,9 +643,15 @@ export function useQueryExecution({
         isExplain &&
         explainSupported &&
         oneStatement &&
-        (explainStrategy?.buildSql(queryToExecute, "analyze") ?? null) !== null;
+        sqlText !== null &&
+        (explainStrategy?.buildSql(queryToExecute, "analyze", sqlText.grammar) ?? null) !== null;
       if (isExplain && !explainAccepted) {
-        const strategyReason = explainStrategy?.declineReason?.(queryToExecute, "analyze") ?? null;
+        // The strategy reads the statement under the grammar the entry composes, the one the server's record holds; a
+        // text read with no grammar has no reason of the strategy's.
+        const strategyReason =
+          sqlText === null
+            ? null
+            : (explainStrategy?.declineReason?.(queryToExecute, "analyze", sqlText.grammar) ?? null);
         toast({
           ...explainRefusal(metadata, Boolean(explainStrategy), oneStatement, strategyReason),
           variant: "destructive",
@@ -657,11 +694,12 @@ export function useQueryExecution({
         !isExplain &&
         !isLoadMore &&
         oneStatement &&
+        sqlText !== null &&
         explainStrategy !== null &&
         explainStrategy.backgroundPlan !== false &&
-        explainStrategy.buildSql(queryToExecute, "estimate") !== null;
+        explainStrategy.buildSql(queryToExecute, "estimate", sqlText.grammar) !== null;
       const planQueryId = sendsPlan ? `${queryId}-plan` : undefined;
-      const run = { controller: abortController, queryId, planQueryId, serverCancellable: false };
+      const run = { controller: abortController, queryId, planQueryId, serverCancellable: false, sent: false };
       runsRef.current.set(targetTabId, run);
       lastRunRef.current.set(targetTabId, queryId);
 
@@ -744,6 +782,15 @@ export function useQueryExecution({
 
       onStatementSent?.();
       try {
+        // Awaited only where a reader is handed, so a run with none sends its first request in the same turn.
+        if (readRunControls !== undefined) await readRunControls();
+        // Cancelled (or superseded) while the read was pending: nothing was sent, so nothing is sent now, a SANDBOX
+        // run's transaction begin included, and there is nothing to roll back. `cancelQuery` said so already.
+        if (abortController.signal.aborted) {
+          commitToTab((t) => ({ ...t, isExecuting: false, isLoadingMore: false }));
+          return false;
+        }
+        run.sent = true;
         if (isPlaygroundRun) {
           const beginRes = await appFetch("/api/db/transaction", {
             method: "POST",
@@ -895,8 +942,9 @@ export function useQueryExecution({
         //
         // Where it asks for no typed value, and this editor's own gate did not ask about the run because the person had
         // already confirmed it (Proceed, an inline edit), or because it skips the gate for it (a page, a SANDBOX run),
-        // the run is sent once more with the server's token. Where this editor's gate let the statement through, the
-        // safety dialog opens for it, and its Proceed sends the token.
+        // the run is sent once more with the server's token. Where this editor's gate let the statement through, or
+        // left it to the server because the engine's reader is its package's, the safety dialog opens for it, and its
+        // Proceed sends the token.
         //
         // A 428 to a request that carried a token, or a second 428, is a failure below.
         if (response.status === 428 && confirmationToken === undefined) {
@@ -940,6 +988,15 @@ export function useQueryExecution({
           const retryAfter = response.status === 429 ? retryAfterSeconds(response) : null;
           const errorMessage =
             retryAfter !== null ? `Too many requests. Try again in ${retryAfter}s.` : error.error || "Query failed";
+
+          // The server's run gate refused the statement with its engine's reader's sentence before anything reached the
+          // engine (an engine whose reader is its package's), so it is shown as this editor shows its own refusal and
+          // enters no history. A SANDBOX run had opened its transaction, which is rolled back.
+          if (errorCode === ApiErrorCode.STATEMENT_REFUSED) {
+            if (isPlaygroundRun) await rollBackSandboxRun();
+            showRefusal(errorMessage, commitToTab);
+            return false;
+          }
 
           storage.addToHistory({
             id: newLocalId(),
@@ -1274,6 +1331,7 @@ export function useQueryExecution({
       onObjectsChanged,
       onTransactionEnded,
       onStatementSent,
+      readRunControls,
       metadata,
       transactionActive,
       activeCatalog,
@@ -1322,8 +1380,8 @@ export function useQueryExecution({
    * that calls a VOLATILE function performing an `INSERT` is refused there and
    * performed here. No inspection of the text can tell those apart, so the replay is
    * no longer served by a route that lacks the boundary: it goes to
-   * `POST /api/agent/runs/[runId]/handover`, which runs it through `queryReadOnly`
-   * under `AGENT_HANDOVER_PROFILE` at the editor's default row limit and with no
+   * `POST /api/agent/runs/[runId]/handover`, which runs it on the engine's read-only
+   * statement session at the editor's default row limit and with no
    * statement timeout — the bounds the checkbox names, enforced by the database.
    *
    * The route is named as a literal rather than imported: `src/lib/agent/*` is out of
@@ -1423,6 +1481,12 @@ export function useQueryExecution({
       // The abort's own `AbortError` branch says nothing: the toast below waits for the
       // server's answer, because the abort stops nothing but this tab's wait for the response.
       run.controller.abort();
+
+      // The run had sent nothing yet, so the abort stopped all of it and there is nothing on the server to ask.
+      if (!run.sent) {
+        if (!silent) toast(RUN_NOT_SENT);
+        return;
+      }
 
       // Nothing on the server can be asked: say what the abort did, and that the statement
       // goes on. Asked of the declared capability first, so a provider with no cancel at

@@ -31,11 +31,12 @@ import {
   resolveCacheDir,
   resolveLedgerDir,
   resolvePathVariables,
-  seedAssetsEnv,
+  SAMPLE_PATH_VARIABLE_FORM as LAUNCHER_SAMPLE_PATH_VARIABLE_FORM,
   sha256File,
   URL_PATH_VARIABLES,
   OTHER_PROGRAM_PATH_VARIABLES,
 } from "../../bin/lib/launcher-utils.mjs";
+import { SAMPLE_PATH_VARIABLE_FORM, samplePathVariable } from "@/lib/seed/sample-names";
 import { MANUAL_SIGNAL_HANDLING_VARIABLE as SERVER_MANUAL_SIGNAL_HANDLING_VARIABLE } from "@/lib/shutdown-handler";
 import { type SpawnProbeOptions, spawnProbe, untilPrinted } from "../helpers/launcher-spawn-probe";
 import { describeIf, missingUnixTool, resolveUnixTool, testIf } from "../helpers/posix-tools";
@@ -678,6 +679,28 @@ describe("resolvePathVariables", () => {
     ]);
   });
 
+  test("a served sample's path variable is classified as a path", () => {
+    // Every sample's path override follows from its engine id (src/lib/seed/sample-names.ts), so the launcher, which
+    // runs before the server and ships without src, classifies it by the same name form rather than by a list.
+    expect(LAUNCHER_SAMPLE_PATH_VARIABLE_FORM.source).toBe(SAMPLE_PATH_VARIABLE_FORM.source);
+    expect(LAUNCHER_SAMPLE_PATH_VARIABLE_FORM.flags).toBe(SAMPLE_PATH_VARIABLE_FORM.flags);
+
+    const planted = samplePathVariable("acmelauncher");
+    const absolute = path.resolve(tempDir, "sample.db");
+    const resembling = [`${planted}S`, `X_${planted}`, planted.toLowerCase(), "ACME_STORE_EMBEDDED_SAMPLE_PATH"];
+    const env: Record<string, string> = { [planted]: "./samples/acme.db", ABSOLUTE_EMBEDDED_SAMPLE_PATH: absolute };
+    for (const name of resembling) env[name] = "./not/resolved";
+    env.EMPTY_EMBEDDED_SAMPLE_PATH = "  ";
+
+    const resolved = resolvePathVariables(env, cwd);
+    expect(resolved[planted]).toBe(path.join(cwd, "samples", "acme.db"));
+    expect(resolved.ABSOLUTE_EMBEDDED_SAMPLE_PATH).toBe(absolute);
+    expect(resolved.EMPTY_EMBEDDED_SAMPLE_PATH).toBe("  ");
+    for (const name of resembling) expect(resolved[name]).toBe("./not/resolved");
+    // No sample's path is listed by name.
+    expect(PATH_VARIABLES.filter((name) => SAMPLE_PATH_VARIABLE_FORM.test(name))).toEqual([]);
+  });
+
   test("resolves the Kubernetes discovery export path, which the server reads", () => {
     expect(PATH_VARIABLES).toContain("SEED_KUBERNETES_DISCOVERY_PATH");
   });
@@ -723,38 +746,15 @@ describe("resolvePathVariables", () => {
       ...Object.keys(URL_PATH_VARIABLES),
       ...Object.keys(OTHER_PROGRAM_PATH_VARIABLES),
     ]);
-    expect(documented.filter((name) => !classified.has(name))).toEqual([]);
+    // A sample's path override is classified by its name's form.
+    const byForm = documented.filter((name) => LAUNCHER_SAMPLE_PATH_VARIABLE_FORM.test(name));
+    expect(byForm.length).toBeGreaterThan(0);
+    expect(documented.filter((name) => !classified.has(name) && !byForm.includes(name))).toEqual([]);
   });
 
   test("no variable is both resolved and excluded", () => {
     expect(PATH_VARIABLES.filter((name) => Object.hasOwn(URL_PATH_VARIABLES, name))).toEqual([]);
     expect(PATH_VARIABLES.filter((name) => Object.hasOwn(OTHER_PROGRAM_PATH_VARIABLES, name))).toEqual([]);
-  });
-});
-
-describe("seedAssetsEnv", () => {
-  const payloadDir = path.join(tempDir, "payload");
-
-  test("points the server at the payload's seed-assets when the operator set none", () => {
-    expect(seedAssetsEnv(payloadDir, undefined)).toEqual({ SEED_ASSETS_DIR: path.join(payloadDir, "seed-assets") });
-  });
-
-  test("treats an empty or whitespace-only value as unset", () => {
-    for (const current of ["", "   ", "\t\n"]) {
-      expect(seedAssetsEnv(payloadDir, current)).toEqual({ SEED_ASSETS_DIR: path.join(payloadDir, "seed-assets") });
-    }
-  });
-
-  test("keeps the operator's own value", () => {
-    expect(seedAssetsEnv(payloadDir, path.join(tempDir, "own-assets"))).toEqual({});
-  });
-
-  test("hands an absolute path when the payload directory is relative", () => {
-    // A relative HOME gives a relative payload directory, and server.js changes into it before it reads
-    // SEED_ASSETS_DIR, so the value is resolved here against the launcher's directory, as spawn resolves cwd.
-    expect(seedAssetsEnv(path.join("rel-home", "payload"), undefined)).toEqual({
-      SEED_ASSETS_DIR: path.resolve("rel-home", "payload", "seed-assets"),
-    });
   });
 });
 
@@ -1114,95 +1114,8 @@ describe("launcher path variables", () => {
 });
 
 /**
- * The seed assets directory the launcher hands the server (docs/DISTRIBUTION.md, "Built-in sample
- * assets"), read back from a real launcher process on the harness of `launcher MCP URL` above: the
- * stub payload prints what it was given.
- */
-describe("launcher seed assets directory", () => {
-  /**
-   * With `relativeHome`, os.homedir() reports the fixture home by its bare name and the launcher runs from
-   * the home's parent directory, as with a relative HOME on POSIX, where os.homedir() returns HOME as given.
-   */
-  function launch(
-    overrides: Record<string, string> = {},
-    cwd?: string,
-    { relativeHome = false } = {},
-  ): { output: string; payload: string } {
-    const node = Bun.which("node");
-    expect(node).not.toBeNull();
-    const ambient = Bun.spawnSync([node!, "-p", "process.versions.node"]).stdout.toString().trim();
-    expect(assessNodeRuntime(ambient).message).toBeNull();
-
-    const home = fs.mkdtempSync(path.join(tempDir, "seed-assets-"));
-    if (relativeHome) cwd = path.dirname(home);
-    const root = path.resolve(import.meta.dir, "../..");
-    const version = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).version;
-    const payload = path.join(home, ".libredb-studio", version, "payload");
-    fs.mkdirSync(payload, { recursive: true });
-    fs.writeFileSync(path.join(payload, "server.js"), 'console.log("SEED_ASSETS=" + process.env.SEED_ASSETS_DIR);');
-    const preload = path.join(home, "home-fixture.mjs");
-    fs.writeFileSync(
-      preload,
-      'import os from "node:os"; import { syncBuiltinESMExports } from "node:module"; ' +
-        `os.homedir = () => ${JSON.stringify(relativeHome ? path.basename(home) : home)}; syncBuiltinESMExports();`,
-    );
-    const env = { ...process.env };
-    for (const name of ["PORT", "LIBREDB_STUDIO_ARCHIVE", "LIBREDB_BIND", "HOSTNAME", "SEED_ASSETS_DIR"])
-      delete env[name];
-    Object.assign(env, overrides);
-    const run = Bun.spawnSync([node!, "--import", pathToFileURL(preload).href, path.join(root, "bin/studio.js")], {
-      cwd,
-      env,
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    expect(run.exitCode, `launcher stderr: ${run.stderr.toString()}`).toBe(0);
-    return { output: run.stdout.toString(), payload };
-  }
-
-  test("hands the server the payload's seed-assets when the operator set none", () => {
-    const { output, payload } = launch();
-    expect(output).toContain(`SEED_ASSETS=${path.join(payload, "seed-assets")}\n`);
-  });
-
-  test("hands an absolute seed-assets path when the home directory is relative", () => {
-    const { output, payload } = launch({}, undefined, { relativeHome: true });
-    // realpath: on macOS the temp directory is a symlink, and process.cwd() reports its target.
-    expect(output).toContain(`SEED_ASSETS=${path.join(fs.realpathSync(payload), "seed-assets")}\n`);
-  });
-
-  test("treats a whitespace-only SEED_ASSETS_DIR as unset", () => {
-    const { output, payload } = launch({ SEED_ASSETS_DIR: "   " });
-    expect(output).toContain(`SEED_ASSETS=${path.join(payload, "seed-assets")}\n`);
-  });
-
-  test("leaves an operator's absolute SEED_ASSETS_DIR untouched", () => {
-    const own = path.join(tempDir, "operator-seed-assets");
-    expect(launch({ SEED_ASSETS_DIR: own }).output).toContain(`SEED_ASSETS=${own}\n`);
-  });
-
-  test("resolves an operator's relative SEED_ASSETS_DIR against the directory the launcher was run from", () => {
-    const invokedFrom = fs.mkdtempSync(path.join(tempDir, "invoked-"));
-    const { output } = launch({ SEED_ASSETS_DIR: "./my-assets" }, invokedFrom);
-    // realpath: on macOS the temp directory is a symlink, and process.cwd() reports its target.
-    expect(output).toContain(`SEED_ASSETS=${path.join(fs.realpathSync(invokedFrom), "my-assets")}\n`);
-  });
-
-  // Only Windows reads environment names without letter case, and only there does spawn keep one of two names
-  // differing in case: a plain-object read of SEED_ASSETS_DIR would miss this value, and the default would win.
-  testIf(
-    process.platform === "win32" ? null : "letter case in environment names: only Windows ignores it",
-    "keeps an operator's seed_assets_dir in another letter case",
-    () => {
-      const own = path.join(tempDir, "operator-seed-assets-lowercase");
-      expect(launch({ seed_assets_dir: own }).output).toContain(`SEED_ASSETS=${own}\n`);
-    },
-  );
-});
-
-/**
  * The bundled providers directory the launcher hands the server (docs/DISTRIBUTION.md, "Bundled providers
- * directory"), read back from a real launcher process on the harness of `launcher seed assets directory` above: the
+ * directory"), read back from a real launcher process on the harness of `launcher MCP URL` above: the
  * stub payload prints what it was given. The launcher always sets it, and refuses a value the caller set.
  */
 describe("launcher bundled providers directory", () => {
@@ -1316,8 +1229,7 @@ describe("launcher NEXT_MANUAL_SIG_HANDLE", () => {
     for (const name of Object.keys(env)) {
       if (name.toUpperCase() === "NEXT_MANUAL_SIG_HANDLE") delete env[name];
     }
-    for (const name of ["PORT", "LIBREDB_STUDIO_ARCHIVE", "LIBREDB_BIND", "HOSTNAME", "SEED_ASSETS_DIR"])
-      delete env[name];
+    for (const name of ["PORT", "LIBREDB_STUDIO_ARCHIVE", "LIBREDB_BIND", "HOSTNAME"]) delete env[name];
     Object.assign(env, { HOME: home, USERPROFILE: home }, overrides);
     return env;
   }

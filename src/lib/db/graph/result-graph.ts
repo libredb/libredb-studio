@@ -17,9 +17,10 @@
  * the element was found under, before a caption is chosen, so a masked value never
  * reaches a caption, the inspector or an export.
  *
- * Pure and browser-safe: no import beyond `values.ts`, no I/O, no canvas library.
+ * Pure and browser-safe: no import beyond the SDK's graph value forms (`@libredb/provider-sdk/values`), no I/O, no
+ * canvas library.
  */
-import { type GraphNodeJson, type GraphRelationshipJson, isGraphValueJson } from "@/lib/db/graph/values";
+import { type GraphNodeJson, type GraphRelationshipJson, isGraphValueJson } from "@libredb/provider-sdk/values";
 
 export interface GraphViewNode {
   readonly id: string;

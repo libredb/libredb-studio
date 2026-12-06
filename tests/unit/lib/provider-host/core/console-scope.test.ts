@@ -20,7 +20,6 @@ import {
 } from "@libredb/provider-sdk/calls";
 import type { Calls } from "@libredb/provider-sdk/manifest";
 import { type ConsoleSession, endScopeCall, type HostCallPorts } from "@/lib/provider-host/core/console";
-import { bridgedConsole } from "@/lib/provider-host/legacy-bridge";
 import { createMockProvider } from "../../../../helpers/mock-provider";
 
 const HOUR = 3_600_000;
@@ -274,14 +273,7 @@ describe("endScopeCall's answer check", () => {
       expect(record).not.toBe(answered);
     }
 
-    // A legacy provider's answer through the bridge is held to the same form.
-    const provider = createMockProvider();
-    Object.assign(provider, { endOpenQueryTransaction: async () => "maybe" });
-    const bridged = await endScopeCall(bridgedConsole(provider, {}).session, { scope: marker() }, contextOf(), ports);
-    expect(bridged).toEqual({
-      kind: "refused",
-      called: true,
-      refusals: [{ rule: "end-scope-answer-unreadable", pointer: "/openTransaction" }],
-    });
+    // A legacy provider's answer through the bridge was held to the same form until LibreDB, the last engine the bridge
+    // served, moved into its provider package (#3182); the bridge goes with the legacy machinery (backlog PP398).
   });
 });

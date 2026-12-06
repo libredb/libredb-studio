@@ -1,4 +1,5 @@
-import { isExplainableUnderPostgresGrammar } from "./postgres-json";
+import type { SqlGrammar } from "@libredb/provider-sdk/sql";
+import { isExplainableUnderGrammar } from "./postgres-json";
 import { INDENT, buildTree, cellText, isRecord, withRoot, type PlanLine } from "./text-plan";
 import type { ExplainMode, ExplainPlanInput, ExplainStrategy, ExplainTreeNode } from "./types";
 
@@ -152,22 +153,22 @@ const readsTextPlans = {
  * refuse the same statements, or which engine you happen to be connected to would
  * decide whether the Explain button appears.
  */
-function buildPlain(sql: string): string | null {
-  return isExplainableUnderPostgresGrammar(sql) ? `EXPLAIN ${sql}` : null;
+function buildPlain(sql: string, grammar: SqlGrammar): string | null {
+  return isExplainableUnderGrammar(sql, grammar) ? `EXPLAIN ${sql}` : null;
 }
 
 /** Bare `EXPLAIN`, the only plan grammar Materialize publishes. */
 export const postgresTextStrategy: ExplainStrategy = {
   format: "postgres-text",
-  buildSql: buildPlain,
+  buildSql: (sql, _mode, grammar) => buildPlain(sql, grammar),
   ...readsTextPlans,
 };
 
 /** The same, plus CockroachDB's unparenthesised `EXPLAIN ANALYZE` when one is asked for. */
 export const postgresTextAnalyzeStrategy: ExplainStrategy = {
   format: "postgres-text-analyze",
-  buildSql(sql: string, mode: ExplainMode) {
-    const plain = buildPlain(sql);
+  buildSql(sql: string, mode: ExplainMode, grammar: SqlGrammar) {
+    const plain = buildPlain(sql, grammar);
     return plain !== null && mode === "analyze" ? `EXPLAIN ANALYZE ${sql}` : plain;
   },
   ...readsTextPlans,

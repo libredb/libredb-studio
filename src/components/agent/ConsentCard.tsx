@@ -4,6 +4,7 @@ import React, { useEffect, useState, type RefObject } from "react";
 import { Info, Play } from "lucide-react";
 import type { AgentModuleLanguageId } from "@/lib/agent/agent-manifest";
 import { AGENT_HANDOVER_BUDGET } from "@/lib/agent/execution-policy";
+import { projectClientPacks } from "@/lib/agent/languages/client";
 import { autoExecuteTerms } from "@/lib/agent/posture";
 import { servedEngine } from "@/lib/catalog/client-catalog";
 import { executionUiOf } from "@/lib/catalog/editor-facts";
@@ -92,6 +93,9 @@ interface HandoverChip {
   readonly tone: "neutral" | "warn";
 }
 
+/** The chips of a language that hands no answer over: none. */
+const NO_HANDOVER_CHIPS: readonly HandoverChip[] = Object.freeze([]);
+
 /**
  * What the editor hand-over costs, in chips, per language, and keyed rather than compared, like
  * the terms they label, with every figure read from the budget the server enforces rather than
@@ -99,8 +103,8 @@ interface HandoverChip {
  * the same numbers `AGENT_HANDOVER_BUDGET` hands the replay.
  *
  * Only SQL hands an answer over, and replays it in the same database-enforced read-only
- * session the run's own read used. A kubectl or MongoDB answer is never run in the editor, as
- * their terms say, so there is no editor run to bound and no chip to show.
+ * session the run's own read used. Every other module language's answer is never run in the
+ * editor, as its terms say, so there is no editor run to bound and no chip to show.
  *
  * "no time limit" is the word for the ceiling, not for an absent field: the plumbing cannot
  * express an absent timeout, so `AGENT_HANDOVER_BUDGET` carries PostgreSQL's own 32-bit
@@ -108,33 +112,14 @@ interface HandoverChip {
  * "no" is the part of the promise that does not hold literally. The terms popover carries
  * that full claim; the chip is its label, and sits beside it.
  */
-const HANDOVER_CHIPS: Readonly<Record<AgentModuleLanguageId, readonly HandoverChip[]>> = {
+const HANDOVER_CHIPS: Readonly<Record<AgentModuleLanguageId, readonly HandoverChip[]>> = Object.freeze({
+  ...projectClientPacks(() => NO_HANDOVER_CHIPS),
   sql: [
     { text: "same read-only session", tone: "neutral" },
     { text: `${AGENT_HANDOVER_BUDGET.maxResultRows} rows`, tone: "neutral" },
     { text: "no time limit", tone: "warn" },
   ],
-  kubectl: [],
-  mongo: [],
-  libredbkv: [],
-  influxql: [],
-  weaviateapi: [],
-  qdrantapi: [],
-  cypher: [],
-  milvusrpc: [],
-  rediscli: [],
-  etcdctl: [],
-  oxiacli: [],
-  rabbitread: [],
-  s3api: [],
-  fsquery: [],
-  snmpget: [],
-  netconfrpc: [],
-  modbusread: [],
-  promql: [],
-  opcuaread: [],
-  mtconnectread: [],
-};
+});
 
 export function ConsentCard({
   workflowType,

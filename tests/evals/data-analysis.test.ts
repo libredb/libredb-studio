@@ -1,5 +1,10 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { type EvalRun, openEvalRun } from "../isolated/fixtures/agent-eval-harness";
+import {
+  type EvalRun,
+  forgetEvalPostgres,
+  serveEvalPostgres,
+  openEvalRun,
+} from "../isolated/fixtures/agent-eval-harness";
 import {
   type Turn,
   callsTool,
@@ -15,6 +20,9 @@ import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 // The agent's statements run through the host core's read-only execute, so this file installs one for its runs.
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
+// A run on PostgreSQL reads the record and agent functions of its committed provider package.
+beforeAll(serveEvalPostgres);
+afterAll(forgetEvalPostgres);
 
 /**
  * The `data-analysis` template, driven end to end (see the "The data-analysis template"

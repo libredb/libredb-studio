@@ -252,9 +252,7 @@ import React from "react";
 
 import { mockRouterPush } from "../../helpers/mock-navigation";
 import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
-import { ENGINE_FACETS } from "@/lib/db/engine-facets";
-import type { MonitoringPanel } from "@/lib/db/engine-facets/types";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import type { MonitoringPanel, MonitoringPanelOffer } from "@/lib/db/engine-facets/types";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 
 // Dynamic import AFTER the mock.module() calls above: a static import would be
@@ -262,7 +260,9 @@ import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 // records for files this test never exercises.
 const { MonitoringDashboard } = await import("@/components/monitoring/MonitoringDashboard");
 const { packageEngineCapabilities } = await import("../../helpers/package-engine-capabilities");
-const { plantedClientCatalog } = await import("../../helpers/planted-client-catalog");
+const { plantedClientCatalog, publishedClientCatalog, publishedEngine, publishedPlantedClientCatalog } = await import(
+  "../../helpers/planted-client-catalog"
+);
 const { maintenanceControl, offersSessionTermination } = await import("@/lib/db/types");
 
 // =============================================================================
@@ -844,10 +844,12 @@ describe("MonitoringDashboard draws only the panels an engine offers", () => {
     ["Storage", "storage"],
   ];
 
-  test.each(Object.keys(ENGINE_FACETS) as BundledEngineId[])(
+  // Every engine the published catalog serves, each offer as its provider package declares it: the bundled engines'
+  // facets rows stood here before LibreDB, the last bundled engine, moved into its provider package (#3182).
+  test.each(publishedClientCatalog().engines.map((engine) => engine.id))(
     "a %s connection draws a tab for exactly the panels its engine offers",
     async (type) => {
-      const offer = ENGINE_FACETS[type].monitoring;
+      const offer = publishedEngine(type).record.client.monitoring;
       const offered = PANEL_OF_TAB.filter(([, panel]) => offer[panel] === "offered").map(([title]) => title);
       const view = await openOn([ofType("e1", type)], "e1");
 
@@ -855,11 +857,19 @@ describe("MonitoringDashboard draws only the panels an engine offers", () => {
     },
   );
 
-  test("the engines above include Cassandra and Druid, whose offers tell the tabs apart", () => {
-    const titles = (type: BundledEngineId) =>
-      PANEL_OF_TAB.filter(([, panel]) => ENGINE_FACETS[type].monitoring[panel] === "offered").map(([title]) => title);
-    expect(titles("cassandra")).toEqual(["Overview", "Performance", "Sessions"]);
-    expect(titles("druid")).toEqual(["Overview", "Sessions", "Tables", "Storage"]);
+  test("LibreDB's offer and PostgreSQL's tell the tabs apart", () => {
+    // LibreDB's offer and PostgreSQL's, each as its package declares it in the published catalog.
+    const titles = (offer: MonitoringPanelOffer) =>
+      PANEL_OF_TAB.filter(([, panel]) => offer[panel] === "offered").map(([title]) => title);
+    expect(titles(publishedEngine("libredb").record.client.monitoring)).toEqual(["Overview", "Tables", "Storage"]);
+    expect(titles(publishedEngine("postgres").record.client.monitoring)).toEqual([
+      "Overview",
+      "Performance",
+      "Queries",
+      "Sessions",
+      "Tables",
+      "Storage",
+    ]);
   });
 
   test("draws every tab and no not-offered line for an engine that offers every panel", async () => {
@@ -869,22 +879,11 @@ describe("MonitoringDashboard draws only the panels an engine offers", () => {
     expect(view.queryByTestId("monitoring-not-offered")).toBeNull();
   });
 
-  test("an S3 connection draws that its engine offers no monitoring panel and requests no monitoring data", async () => {
-    const view = await openOn([ofType("s1", "s3")], "s1");
-
-    expect(view.queryByText("No Monitoring Panels")).not.toBeNull();
-    expect(view.queryByText("This engine offers no monitoring panel in LibreDB Studio.")).not.toBeNull();
-    expect(view.container.querySelectorAll('[role="tab"]')).toHaveLength(0);
-    const handed = mockUseMonitoringData.mock.calls.map((call) => (call as unknown[])[0]);
-    expect(handed.length).toBeGreaterThan(0);
-    expect(handed.filter((connection) => connection !== null)).toEqual([]);
-  });
-
   test("a connection whose engine does not offer the open tab opens on the first tab it offers", async () => {
     const user = userEvent.setup();
     // The planted engine is the SDK's minimal declaration: overview offered, every other panel, Sessions with them, not.
     const planted = "acmemonfirsttab";
-    const catalog = plantedClientCatalog([planted]).client;
+    const catalog = publishedPlantedClientCatalog([planted]).client;
     const view = await openOn([ofType("p1", "postgres"), ofType("k1", planted)], "p1", catalog);
     const sessions = Array.from(view.container.querySelectorAll('[role="tab"]')).find(
       (tab) => tab.getAttribute("title") === "Sessions",

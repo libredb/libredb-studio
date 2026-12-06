@@ -5,7 +5,9 @@
  * The test runs the script `bun run sdk:pack` runs, `bun scripts/sdk-pack.ts`, from the repository root into a
  * temporary directory, with no `bun run` between it and the test, so the step's timeout kills the process that builds.
  * It lists and extracts the tarball it writes, installs it with npm into an empty directory beside it, offline, and
- * imports and type-checks the installed package there. Every step is a child process with a timeout of its own, run once and shared by the tests that need
+ * imports and type-checks the installed package there. That consumer also holds the SDK's optional peer, grpc-js, so
+ * every subpath imports there; a second consumer installs the SDK without it, where every subpath but `/grpc` imports
+ * and `/grpc` fails naming the peer. Every step is a child process with a timeout of its own, run once and shared by the tests that need
  * it; the steps' machinery is packages/provider-sdk/tests/helpers/packed-sdk.ts. The build runs in the child, from the
  * SDK's source, every time, so the tarball can never be stale.
  *
@@ -33,6 +35,7 @@ import {
   childEnvironment,
   dependencyClosure,
   npmCommand,
+  npmLogTail,
   runChild,
   succeeded,
 } from "./helpers/packed-sdk";
@@ -49,8 +52,20 @@ const SOURCE_MANIFEST = JSON.parse(SOURCE_MANIFEST_TEXT) as {
 const MODULE_SUBPATHS = Object.entries(SOURCE_MANIFEST.exports)
   .filter(([, target]) => target.endsWith(".ts"))
   .map(([subpath]) => subpath);
-/** How long one test may wait on the shared steps; each step's own timeout is shorter, so it fails first, by name. */
-const TEST_TIMEOUT_MS = 200_000;
+/** The specifier a consumer imports the SDK's gRPC entry by, the one entry that needs the optional peer. */
+const GRPC_SUBPATH = "./grpc";
+/**
+ * How long one npm install of a consumer may take. On Linux it takes under a second; on GitHub's windows-latest runner,
+ * beside three other test files, it took about a minute: the former 60 s bound killed it on eight of the twelve
+ * pushes to main on 2026-12-03 that ran the Windows leg, the smaller consumer's install in two of them. The bound is four times that
+ * minute, and a step that fails shows the tail of npm's debug log, which says what npm was doing when it stopped.
+ */
+const INSTALL_TIMEOUT_MS = 240_000;
+/**
+ * How long one test may wait on the shared steps: at least the pack, the closure's pack, an install and a probe, each
+ * at its own timeout, so the step fails first, by name.
+ */
+const TEST_TIMEOUT_MS = 450_000;
 
 /** The specifier that imports `subpath` of the SDK. */
 function specifierOf(subpath: string): string {
@@ -268,44 +283,74 @@ function packed(): Promise<Packed> {
   return packedStep;
 }
 
+/** The names of a manifest field that maps package names to versions. */
+function namesOf(field: unknown): string[] {
+  return Object.keys((field ?? {}) as Record<string, string>);
+}
+
+/**
+ * Installs the tarball and the closure of `packages`, packed from the repository's install, into an empty directory
+ * named `name`, with an npm cache of its own.
+ */
+async function install(name: string, packages: readonly string[]): Promise<string> {
+  const { tarball } = await packed();
+  const cache = path.join(temp, `${name}-npm-cache`);
+  const directories = dependencyClosure(packages, PACKAGE_ROOT, existsSync, (directory) =>
+    JSON.parse(readFileSync(path.join(directory, "package.json"), "utf8")),
+  );
+  const deps = path.join(temp, `${name}-deps`);
+  mkdirSync(deps);
+  const npmLog = () => npmLogTail(path.join(cache, "_logs"), 20);
+  const pack = succeeded(
+    `npm pack of the ${name} closure`,
+    await npm(["pack", ...directories, "--json", "--pack-destination", deps, ...npmFlags(cache)], deps, 60_000),
+    npmLog,
+  );
+  const closure = (JSON.parse(pack.stdout) as { filename: string }[]).map((item) => path.join(deps, item.filename));
+  const consumer = consumerDirectory(name);
+  succeeded(
+    `npm install of the SDK tarball into ${name}`,
+    await npm(["install", tarball, ...closure, "--no-save", ...npmFlags(cache)], consumer, INSTALL_TIMEOUT_MS),
+    npmLog,
+  );
+  return consumer;
+}
+
 let installedStep: Promise<string> | undefined;
 
-/** Installs the tarball and its dependencies' closure, packed from the repository's install, into an empty directory. */
+/** The consumer with the SDK, its dependencies' closure, its optional peer's closure and @types/node installed. */
 function installed(): Promise<string> {
   installedStep ??= (async () => {
-    const { tarball, manifest } = await packed();
-    const cache = path.join(temp, "npm-cache");
-    const directories = dependencyClosure(
-      [...Object.keys((manifest.dependencies ?? {}) as Record<string, string>), "@types/node"],
-      PACKAGE_ROOT,
-      existsSync,
-      (directory) => JSON.parse(readFileSync(path.join(directory, "package.json"), "utf8")),
-    );
-    const deps = path.join(temp, "deps");
-    mkdirSync(deps);
-    const pack = succeeded(
-      "npm pack of the dependency closure",
-      await npm(["pack", ...directories, "--json", "--pack-destination", deps, ...npmFlags(cache)], deps, 60_000),
-    );
-    const closure = (JSON.parse(pack.stdout) as { filename: string }[]).map((item) => path.join(deps, item.filename));
-    const consumer = consumerDirectory("consumer");
-    succeeded(
-      "npm install of the SDK tarball",
-      await npm(["install", tarball, ...closure, "--no-save", ...npmFlags(cache)], consumer, 60_000),
-    );
-    return consumer;
+    const { manifest } = await packed();
+    return install("consumer", [
+      ...namesOf(manifest.dependencies),
+      ...namesOf(manifest.peerDependencies),
+      "@types/node",
+    ]);
   })();
   return installedStep;
 }
 
+let installedWithoutPeerStep: Promise<string> | undefined;
+
+/** The consumer with the SDK and its dependencies' closure only: no optional peer. */
+function installedWithoutPeer(): Promise<string> {
+  installedWithoutPeerStep ??= (async () => {
+    const { manifest } = await packed();
+    return install("consumer-without-peer", namesOf(manifest.dependencies));
+  })();
+  return installedWithoutPeerStep;
+}
+
 const probeSteps = new Map<string, Promise<ProbeReport>>();
 
-/** The probe's report under `runtime`, run in the installed consumer. */
-function probe(runtime: "node" | "bun"): Promise<ProbeReport> {
-  let step = probeSteps.get(runtime);
+/** The probe's report under `runtime`, run in the installed consumer, or in the one without the peer. */
+function probe(runtime: "node" | "bun", consumerOf: () => Promise<string> = installed): Promise<ProbeReport> {
+  const key = `${runtime} ${consumerOf === installed ? "consumer" : "consumer-without-peer"}`;
+  let step = probeSteps.get(key);
   if (step === undefined) {
     step = (async () => {
-      const consumer = await installed();
+      const consumer = await consumerOf();
       const file = path.join(consumer, `probe-${runtime}.mjs`);
       writeFileSync(file, PROBE);
       const command =
@@ -318,7 +363,7 @@ function probe(runtime: "node" | "bun"): Promise<ProbeReport> {
       );
       return JSON.parse(result.stdout.trim().split("\n").at(-1) as string) as ProbeReport;
     })();
-    probeSteps.set(runtime, step);
+    probeSteps.set(key, step);
   }
   return step;
 }
@@ -338,9 +383,11 @@ function withoutEntryPoints(manifest: Readonly<Record<string, unknown>>): Record
 }
 
 /** The probe's report under Node and under Bun, run side by side. */
-async function probeReports(): Promise<{ runtime: "node" | "bun"; report: ProbeReport }[]> {
+async function probeReports(
+  consumerOf: () => Promise<string> = installed,
+): Promise<{ runtime: "node" | "bun"; report: ProbeReport }[]> {
   const runtimes = ["node", "bun"] as const;
-  const reports = await Promise.all(runtimes.map((runtime) => probe(runtime)));
+  const reports = await Promise.all(runtimes.map((runtime) => probe(runtime, consumerOf)));
   return runtimes.map((runtime, index) => ({ runtime, report: reports[index] as ProbeReport }));
 }
 
@@ -460,6 +507,8 @@ describe("the SDK tarball", () => {
       expect(manifest.types).toBe("./dist/index.d.ts");
       expect(manifest.type).toBe("module");
       expect(Object.keys(manifest.dependencies as object)).toEqual(["ajv"]);
+      expect(manifest.peerDependencies).toEqual({ "@grpc/grpc-js": "1.14.7" });
+      expect(manifest.peerDependenciesMeta).toEqual({ "@grpc/grpc-js": { optional: true } });
     },
     TEST_TIMEOUT_MS,
   );
@@ -483,15 +532,18 @@ describe("the SDK tarball", () => {
   );
 
   test(
-    "the packed dist imports only its declared dependencies and Node builtins, imports each of them by name, and every relative import names a file of the dist",
+    "the packed dist imports only its declared dependencies, its declared peers and Node builtins, imports each of them by name, reaches a peer only from the grpc entry, and every relative import names a file of the dist",
     async () => {
       const { manifest, packageDirectory } = await packed();
-      const declared = Object.keys(manifest.dependencies as object);
+      const peers = namesOf(manifest.peerDependencies);
+      const declared = [...namesOf(manifest.dependencies), ...peers];
       const dist = path.join(packageDirectory, "dist");
       const files = filesUnder(dist).filter((file) => file.endsWith(".js") || file.endsWith(".d.ts"));
       const imported = new Set<string>();
       const failures: string[] = [];
       const bare: { file: string; specifier: string }[] = [];
+      /** Each JavaScript file's relative imports, as dist paths. */
+      const relativeImports = new Map<string, string[]>();
       for (const file of files) {
         const text = readFileSync(path.join(dist, file), "utf8");
         for (const { fileName: specifier } of ts.preProcessFile(text, true, true).importedFiles) {
@@ -499,19 +551,47 @@ describe("the SDK tarball", () => {
             const target = path.posix.join(path.posix.dirname(file), specifier);
             const onDisk = file.endsWith(".d.ts") ? target.replace(/\.js$/, ".d.ts") : target;
             if (!existsSync(path.join(dist, onDisk))) failures.push(`${file} imports ${specifier}, not in dist`);
+            if (file.endsWith(".js")) relativeImports.set(file, [...(relativeImports.get(file) ?? []), target]);
           } else bare.push({ file, specifier });
         }
       }
       const builtins = await nodeBuiltins([...new Set(bare.map(({ specifier }) => specifier))]);
+      /** The JavaScript files that import a peer by name. */
+      const peerImporters = new Set<string>();
       for (const { file, specifier } of bare) {
         if (builtins.has(specifier)) continue;
         const parts = specifier.split("/");
         const name = specifier.startsWith("@") ? parts.slice(0, 2).join("/") : (parts[0] as string);
         if (declared.includes(name)) imported.add(name);
         else failures.push(`${file} imports ${specifier}, which the packed package.json does not declare`);
+        if (peers.includes(name) && file.endsWith(".js")) peerImporters.add(file);
+      }
+      // Each JavaScript entry's static closure through relative imports, chunks included: only the grpc entry's may hold
+      // a file that imports a peer, so a consumer that never imports /grpc loads no peer.
+      const entries = Object.entries(manifest.exports).flatMap(([subpath, target]) =>
+        typeof target === "string"
+          ? []
+          : [{ subpath, file: (target as { default: string }).default.slice("./dist/".length) }],
+      );
+      for (const { subpath, file } of entries) {
+        const seen = new Set<string>();
+        const pending = [file];
+        while (pending.length > 0) {
+          const next = pending.pop() as string;
+          if (seen.has(next)) continue;
+          seen.add(next);
+          pending.push(...(relativeImports.get(next) ?? []));
+        }
+        const reached = [...seen].filter((reachedFile) => peerImporters.has(reachedFile));
+        if (subpath !== GRPC_SUBPATH && reached.length > 0) {
+          failures.push(`the ${subpath} entry reaches ${reached.join(", ")}, which imports a peer`);
+        }
+        if (subpath === GRPC_SUBPATH && reached.length === 0) failures.push(`the ${subpath} entry reaches no peer`);
       }
 
       expect(files.length).toBeGreaterThan(MODULE_SUBPATHS.length * 2);
+      expect(peers).toEqual(["@grpc/grpc-js"]);
+      expect(entries.map(({ subpath }) => subpath)).toContain(GRPC_SUBPATH);
       expect(failures).toEqual([]);
       expect([...imported].sort()).toEqual([...declared].sort());
     },
@@ -603,6 +683,28 @@ describe("the installed SDK", () => {
   );
 
   test(
+    "without its optional peer the packed SDK imports every subpath but /grpc, which fails naming @grpc/grpc-js, under Node and under Bun",
+    async () => {
+      const consumer = await installedWithoutPeer();
+      expect(existsSync(path.join(consumer, "node_modules", "@grpc", "grpc-js"))).toBe(false);
+      for (const { runtime, report } of await probeReports(installedWithoutPeer)) {
+        expect({ runtime, subpaths: Object.keys(report.entries) }).toEqual({
+          runtime,
+          subpaths: MODULE_SUBPATHS.filter((subpath) => subpath !== GRPC_SUBPATH),
+        });
+        expect({ runtime, failed: Object.keys(report.failures) }).toEqual({ runtime, failed: [GRPC_SUBPATH] });
+        const failure = report.failures[GRPC_SUBPATH] as string;
+        expect({ runtime, code: failure.split(":")[0], namesPeer: failure.includes("@grpc/grpc-js") }).toEqual({
+          runtime,
+          code: "ERR_MODULE_NOT_FOUND",
+          namesPeer: true,
+        });
+      }
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  test(
     "an offline install of the SDK tarball alone is refused for ajv, so these installs reach no registry",
     async () => {
       const { tarball } = await packed();
@@ -676,6 +778,42 @@ describe("the pack test's machinery", () => {
         "/empty",
       ),
     ).toEqual({ PATH: "/bin", HOME: "/empty", USERPROFILE: "/empty" });
+  });
+
+  test("a failed step names its exit and its standard error, and adds the detail it is given; a step that succeeded reads no detail", () => {
+    const failed: ChildResult = { exitCode: 143, signalCode: "SIGTERM", stdout: "", stderr: "first\nsecond\n" };
+    let read = 0;
+    const detail = () => {
+      read++;
+      return "npm's log says where it was";
+    };
+
+    expect(() => succeeded("npm install", failed, detail)).toThrow(
+      "npm install exited 143 (signal SIGTERM): first\nsecond\nnpm's log says where it was",
+    );
+    expect(() => succeeded("npm install", failed)).toThrow(
+      /^npm install exited 143 \(signal SIGTERM\): first\nsecond$/,
+    );
+    const done: ChildResult = { exitCode: 0, signalCode: null, stdout: "ok", stderr: "" };
+    expect(succeeded("npm install", done, detail)).toBe(done);
+    expect(read).toBe(1);
+  });
+
+  test("npm's log tail is the last lines of the newest debug log in its logs directory, and a directory with none says so", () => {
+    const logs = path.join(temp, "machinery-logs");
+    expect(npmLogTail(logs, 2)).toBe(`npm wrote no debug log in ${logs}`);
+    mkdirSync(logs);
+    writeFileSync(path.join(logs, "2026-12-03T10_00_00_000Z-timing.json"), "{}");
+    expect(npmLogTail(logs, 2)).toBe(`npm wrote no debug log in ${logs}`);
+    writeFileSync(path.join(logs, "2026-12-03T10_00_00_000Z-debug-0.log"), "0 old\n1 old\n");
+    writeFileSync(
+      path.join(logs, "2026-12-03T11_00_00_000Z-debug-0.log"),
+      "0 a\r\n1 b\r\n2 timing reify Completed in 5ms\r\n",
+    );
+
+    expect(npmLogTail(logs, 2)).toBe(
+      `the last 2 lines of ${path.join(logs, "2026-12-03T11_00_00_000Z-debug-0.log")}:\n1 b\n2 timing reify Completed in 5ms`,
+    );
   });
 
   test("a consumer directory with node_modules above it is refused, naming the ancestor", () => {

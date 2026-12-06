@@ -1,21 +1,23 @@
 /**
  * The library's providers steps (scripts/library-providers.ts): the stage step packs, locks, admits and composes the
  * packages `distribution/bundled-providers.json` lists into the staging directory `.lib-build/` before the library's
- * tsup build, and the place step copies the staged providers directory and the library's two CommonJS files into
- * `dist/` after it.
+ * tsup build, with the module listing each package it admitted as a literal import of its staged entry, and the place
+ * step copies the staged providers directory alone into `dist/` after it.
  *
  * Every planted package lives in a planted root under the system's temporary directory, never under the repository's
- * packages/: the isolation ratchet counts any `packages/provider-<id>/` directory there as an engine. A planted
- * package's build is a fixed script the test writes, run by Node.js on PATH, and its manifest and entry are the session
- * fixture's (tests/helpers/package-session-fixture.ts), so the stage step admits it through Studio's own boot
- * admission. Each package has its own name and engine id, since the loader's registry keeps every package a process
- * admitted. Paths are compared by real path, since macOS reaches the temporary directory through `/var`, a link to
- * `/private/var`. No file mode is asserted, so every step is reached alike on Linux, macOS and Windows.
+ * packages/: the isolation ratchet reads any `packages/provider-<name>/` directory there as an engine package serving
+ * the engines its manifest declares. A planted package's build is a fixed script the test writes, run by Node.js on
+ * PATH, and its manifest and entry are the session fixture's (tests/helpers/package-session-fixture.ts), so the stage
+ * step admits it through Studio's own boot admission. Each package has its own name and engine id, since the loader's
+ * registry keeps every package a process admitted. Paths are compared by real path, since macOS reaches the temporary
+ * directory through `/var`, a link to `/private/var`. No file mode is asserted, so every step is reached alike on
+ * Linux, macOS and Windows.
  */
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import type { ComposedPackage } from "@/lib/provider-host/composed-admission";
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
 import { readProvidersLock } from "@/lib/provider-host/providers-lock";
 import { LOCK_FILE_NAME } from "@/lib/provider-host/providers-lock-format";
@@ -30,8 +32,9 @@ import {
   writeLock,
 } from "../../helpers/provider-artifacts";
 import { BUNDLED_LIST } from "../../../scripts/bundled-providers";
+import { moduleSpecifiers } from "../../../scripts/check-lib-load.mjs";
 import {
-  LIBRARY_COMMONJS_FILES,
+  BUNDLED_PACKAGES_MODULE,
   PACKAGE_ENGINES_MODULE,
   placeLibraryProviders,
   STAGING_DIRECTORY,
@@ -124,6 +127,15 @@ interface StagedEngine {
   readonly grants: { readonly agentExecution: boolean };
 }
 
+/** The packages the staged composed module of `repositoryRoot` exports. */
+async function stagedPackages(repositoryRoot: string): Promise<readonly ComposedPackage[]> {
+  const file = path.join(repositoryRoot, STAGING_DIRECTORY, BUNDLED_PACKAGES_MODULE);
+  const imported = (await import(pathToFileURL(file).href)) as {
+    LIBRARY_BUNDLED_PACKAGES: readonly ComposedPackage[];
+  };
+  return imported.LIBRARY_BUNDLED_PACKAGES;
+}
+
 /** The engines the staged data module of `repositoryRoot` exports. */
 async function stagedEngines(repositoryRoot: string): Promise<readonly StagedEngine[]> {
   const file = path.join(repositoryRoot, STAGING_DIRECTORY, PACKAGE_ENGINES_MODULE);
@@ -154,7 +166,7 @@ describe("the library's stage step", () => {
     });
     const staging = path.join(planted, STAGING_DIRECTORY);
     // A stale staging directory from an earlier run is replaced as a whole.
-    expect(fs.readdirSync(staging).sort()).toEqual([PACKAGE_ENGINES_MODULE, "providers"]);
+    expect(fs.readdirSync(staging).sort()).toEqual([BUNDLED_PACKAGES_MODULE, PACKAGE_ENGINES_MODULE, "providers"]);
     const lock = readProvidersLock(path.join(staging, "providers"), []);
     if (!lock.read) throw new Error(lock.refusal.sentence);
     expect(lock.packages.map((entry) => [entry.name, entry.version, entry.verified, entry.engines])).toEqual([
@@ -175,6 +187,73 @@ describe("the library's stage step", () => {
     const emptyLock = readProvidersLock(path.join(empty, STAGING_DIRECTORY, "providers"), []);
     expect(emptyLock.read && emptyLock.packages).toEqual([]);
     expect(await stagedEngines(empty)).toEqual([]);
+  }, 120_000);
+
+  test("the stage step writes each admitted package's name, version, digest, engines and manifest and a literal import of its staged entry", async () => {
+    const pkg: SessionPackage = { name: "@acme/provider-composed", engine: "acmecomposed" };
+    const planted = root({
+      ...sessionPackage("provider-composed", pkg),
+      [BUNDLED_LIST]: list(["packages/provider-composed"]),
+    });
+    const { answer, lines } = await captured(() => stageLibraryProviders(options(planted)));
+    expect({ refusals: answer.refusals, lines: answer.refusals.length > 0 ? lines : [] }).toEqual({
+      refusals: [],
+      lines: [],
+    });
+    const providers = path.join(planted, STAGING_DIRECTORY, "providers");
+    const lock = readProvidersLock(providers, []);
+    if (!lock.read) throw new Error(lock.refusal.sentence);
+    const staged = path.join(providers, "@acme", "provider-composed", "1.0.0");
+    const manifest = JSON.parse(fs.readFileSync(path.join(staged, MANIFEST_FILE_NAME), "utf8"));
+    const packages = await stagedPackages(planted);
+    expect(
+      packages.map(({ name, version, digest, engines, manifest: composed }) => ({
+        name,
+        version,
+        digest,
+        engines,
+        manifest: composed,
+      })),
+    ).toEqual(
+      lock.packages.map((pkg) => {
+        if (!pkg.verified) throw new Error(pkg.refusal.sentence);
+        return { name: pkg.name, version: pkg.version, digest: pkg.digest, engines: pkg.engines, manifest };
+      }),
+    );
+    expect(Object.isFrozen(packages)).toBe(true);
+    expect(Object.isFrozen(packages[0]?.manifest)).toBe(true);
+    // Its load imports the staged entry: the namespace answers the record the staged entry exports.
+    const namespace = (await packages[0]?.load()) as { default: { manifest: unknown } };
+    expect(namespace.default.manifest).toEqual(manifest);
+    const staging = path.join(planted, STAGING_DIRECTORY);
+    expect(fs.readFileSync(path.join(staging, BUNDLED_PACKAGES_MODULE), "utf8")).toStartWith(
+      "// Written by `bun scripts/library-providers.ts stage`",
+    );
+
+    // An empty list writes an empty list.
+    const empty = root({ [BUNDLED_LIST]: list([]) });
+    expect((await captured(() => stageLibraryProviders(options(empty)))).answer.refusals).toEqual([]);
+    expect(await stagedPackages(empty)).toEqual([]);
+  }, 120_000);
+
+  test("every import the composed module holds is a staged providers path of an admitted package", async () => {
+    const scoped: SessionPackage = { name: "@acme/provider-imported", engine: "acmeimported" };
+    const unscoped: SessionPackage = { name: "acme-provider-imported", engine: "acmeimportedplain" };
+    const planted = root({
+      ...sessionPackage("provider-imported", scoped),
+      ...sessionPackage("provider-imported-plain", unscoped),
+      [BUNDLED_LIST]: list(["packages/provider-imported", "packages/provider-imported-plain"]),
+    });
+    const { answer } = await captured(() => stageLibraryProviders(options(planted)));
+    expect(answer.refusals).toEqual([]);
+    const text = fs.readFileSync(path.join(planted, STAGING_DIRECTORY, BUNDLED_PACKAGES_MODULE), "utf8");
+    expect(moduleSpecifiers(text, BUNDLED_PACKAGES_MODULE)).toEqual({
+      specifiers: [
+        "./providers/@acme/provider-imported/1.0.0/dist/index.mjs",
+        "./providers/acme-provider-imported/1.0.0/dist/index.mjs",
+      ],
+      computed: 0,
+    });
   }, 120_000);
 
   test("the staged engines carry the grants of each bundled package's manifest", async () => {
@@ -222,11 +301,8 @@ describe("the library's stage step", () => {
 });
 
 describe("the library's place step", () => {
-  test("the place step copies the staged providers directory and the library's CommonJS files into dist, and refuses a missing stage by name", () => {
-    const commonJs = Object.fromEntries(
-      LIBRARY_COMMONJS_FILES.map(({ source }) => [source, `// ${source}\nmodule.exports = {};\n`]),
-    );
-    const planted = root({ ...commonJs, "dist/index.mjs": "export {};\n" }, false);
+  test("the place step copies the staged providers directory and nothing else, and refuses a missing stage by name", () => {
+    const planted = root({ "dist/index.mjs": "export {};\n" }, false);
     const dist = path.join(planted, "dist");
 
     // Nothing staged: refused by name, nothing placed.
@@ -240,12 +316,7 @@ describe("the library's place step", () => {
     writeArtifact(staged, fixture);
     writeLock(staged, [lockEntryOf(staged, fixture)]);
     expect(placeLibraryProviders(planted).refusals).toEqual([]);
-    expect(fs.readdirSync(dist).sort()).toEqual(
-      ["index.mjs", "providers", ...LIBRARY_COMMONJS_FILES.map(({ placed }) => placed)].sort(),
-    );
-    for (const { source, placed } of LIBRARY_COMMONJS_FILES) {
-      expect(fs.readFileSync(path.join(dist, placed), "utf8")).toBe(commonJs[source] ?? "");
-    }
+    expect(fs.readdirSync(dist).sort()).toEqual(["index.mjs", "providers"]);
     const lock = readProvidersLock(path.join(dist, "providers"), []);
     expect(lock.read && lock.packages.map((entry) => [entry.name, entry.verified])).toEqual([
       ["@acme/provider-placed", true],
@@ -259,7 +330,7 @@ describe("the library's place step", () => {
     expect(fs.readdirSync(path.join(dist, "providers")).sort()).toEqual(["@acme", LOCK_FILE_NAME]);
 
     // A placed lock that does not verify is refused by its package.
-    const broken = root({ ...commonJs, "dist/index.mjs": "export {};\n" }, false);
+    const broken = root({ "dist/index.mjs": "export {};\n" }, false);
     const brokenStaged = path.join(broken, STAGING_DIRECTORY, "providers");
     writeArtifact(brokenStaged, fixture);
     writeLock(brokenStaged, [lockEntryOf(brokenStaged, fixture)]);

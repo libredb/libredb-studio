@@ -1,6 +1,6 @@
 /**
  * The host page benchmark (scripts/host-page-benchmark.ts; docs/TOOLCHAIN.md, "The host page benchmark") cannot drift
- * from the path it measures: its case module imports the production facade, bridge and core and declares no pump,
+ * from the path it measures: its case module imports the production facade, session target and core and declares no pump,
  * source or measure of its own, both of its paths answer the same text, and its thresholds are the owner-signed T1 to
  * T5. The benchmark itself runs only when the lead runs it, never in the default test run.
  *
@@ -44,15 +44,11 @@ function declaredNames(text: string): string[] {
 }
 
 describe("the host page benchmark", () => {
-  test("the benchmark runs the production facade, bridge and core, with no pump of its own", () => {
+  test("the benchmark runs the production facade, session target and core, with no pump of its own", () => {
     const text = readFileSync(CASE_FILE, "utf8");
 
     expect(moduleSpecifiers(text)).toEqual(
-      expect.arrayContaining([
-        "@/lib/api/editor-query",
-        "@/lib/provider-host/legacy-bridge",
-        "@/lib/provider-host/instance",
-      ]),
+      expect.arrayContaining(["@/lib/api/editor-query", "@/lib/api/session-target", "@/lib/provider-host/instance"]),
     );
     expect(declaredNames(text).filter((name) => OWN_PUMP.has(name))).toEqual([]);
     expect(declaredNames("function pumpPage() {}\nconst rowsSource = () => 1;")).toEqual(["pumpPage", "rowsSource"]);

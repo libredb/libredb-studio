@@ -6,13 +6,13 @@
  * line, the channel an operator's log pipeline consumes. The two cancellation exits need a signal
  * the test controls, so they call the tool handlers with a context built for the token's user.
  */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as route from "@/app/api/mcp/route";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
-import { SQLiteProvider } from "@/lib/db/providers/sql/sqlite";
 import { logger } from "@/lib/logger";
 import { McpConnectionContext } from "@/lib/mcp/context";
 import { InspectSchemaInputSchema, inspectSchema } from "@/lib/mcp/tools/inspect-schema";
@@ -20,8 +20,6 @@ import { RunReadQueryInputSchema, runReadQuery } from "../helpers/run-read-query
 import type { McpStatementInput } from "@/lib/mcp/tools/run-statement";
 import {
   countMethod,
-  createDuckdbFile,
-  createSqliteFile,
   failNextCall,
   gateMethod,
   pinMcpTestEnvironment,
@@ -33,6 +31,41 @@ import { mintTestToken, useMcpChannel } from "../helpers/mcp-token";
 import { registeredMcpToolNames } from "../helpers/mcp-tool-names";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import {
+  type PlantedMcpSqlSeeds,
+  plantMcpSqlSeeds,
+  plantedRows,
+  servePlantedSql,
+} from "../helpers/mcp-planted-sql-seed";
+import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
+import {
+  openedPackageStandIn,
+  FakePackageProvider,
+  fakePackageBeside,
+  PACKAGE_STAND_IN,
+  resetFakePackage,
+} from "../helpers/fake-package-provider";
+
+/**
+ * The fake's read answers one row; a case that reads rows reads these. The `warehouse` database has one schema level
+ * holding `main`, so a schema named outside it is not found.
+ */
+beforeEach(() => {
+  FakePackageProvider.answer = () => ({ rows: [{ id: 1 }], fields: ["id"], rowCount: 1, executionTime: 1 });
+  FakePackageProvider.tree = {
+    warehouse: {
+      containers: [{ name: "main", path: ["main"], level: 0, isSessionDefault: true }],
+      objects: [],
+      details: [],
+    },
+  };
+});
+afterEach(resetFakePackage);
+
+test("the provider the factory built is the fake", async () => {
+  expect(await openedPackageStandIn()).toBeInstanceOf(FakePackageProvider);
+});
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
@@ -42,18 +75,24 @@ pinMcpTestEnvironment();
 const serve = routeServe(route);
 const dir = mkdtempSync(join(tmpdir(), "libredb-mcp-audit-"));
 const AUDIT_FAILURE = "The call was not run because its audit record could not be written.";
-/** The audit actions an MCP call writes: each registered tool's name, and the token mint. */
-const TOOL_ACTIONS = new Set([...registeredMcpToolNames(), "mint_token"]);
+/**
+ * The audit actions an MCP call writes: each registered tool's name, and the token mint. Read when a case runs, under
+ * the catalog the planted SQL engine is served in, since no legacy engine serves run_read_query (#3177).
+ */
+const toolActions = (): Set<string> => new Set([...registeredMcpToolNames(), "mint_token"]);
 let token = "";
 let restoreChannel: () => void = () => {};
 let sink: ReturnType<typeof spyOn<Console, "log">>;
 
+/**
+ * The planted SQL engine (tests/helpers/mcp-planted-sql-seed.ts) is run_read_query's subject here: run_read_query does
+ * not serve LibreDB, the fake package session's engine.
+ */
+const planting = scratchDirectory("studio-mcp-audit-planted-");
+let planted: PlantedMcpSqlSeeds;
+
 beforeAll(async () => {
-  createSqliteFile(join(dir, "shop.db"), [
-    "CREATE TABLE numbers (id INTEGER PRIMARY KEY)",
-    "INSERT INTO numbers VALUES (1), (2)",
-  ]);
-  await createDuckdbFile(join(dir, "warehouse.duckdb"), ["CREATE TABLE facts (id INTEGER)"]);
+  planted = await plantMcpSqlSeeds(planting, [], await fakePackageBeside());
 });
 
 beforeEach(async () => {
@@ -61,9 +100,11 @@ beforeEach(async () => {
   restoreChannel = useMcpChannel();
   token = await mintTestToken({ username: "alice", role: "admin" });
   writeSeedFile(dir, [
-    { id: "shop", type: "sqlite", database: join(dir, "shop.db") },
-    { id: "warehouse", type: "duckdb", database: join(dir, "warehouse.duckdb") },
+    { id: "shop", type: PACKAGE_STAND_IN.type, database: "shop" },
+    { id: "warehouse", type: PACKAGE_STAND_IN.type, database: "warehouse" },
+    { id: "sqlshop", type: planted.sql.id, host: "db.example.test" },
   ]);
+  servePlantedSql(planted.sql.id, () => plantedRows(["id"], [[1]]));
   sink = spyOn(console, "log").mockImplementation(() => {});
 });
 
@@ -74,6 +115,8 @@ afterEach(async () => {
 });
 
 afterAll(() => {
+  forgetServerCatalog();
+  removeScratch(planting);
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -109,7 +152,7 @@ async function callTool(name: string, args: Record<string, unknown>, id: number 
 describe("a call whose decision cannot be recorded does not run", () => {
   test("run_read_query never reaches queryReadOnly, and the client reads only the fixed sentence", async () => {
     failAuditLines("audit sink unavailable at the log volume");
-    const reads = countMethod(SQLiteProvider.prototype, "queryReadOnly");
+    const reads = countMethod(FakePackageProvider.prototype, "queryReadOnly");
     const errorLog = spyOn(logger, "error").mockImplementation(() => {});
     try {
       const reply = await callTool("run_read_query", { connection_id: "seed:shop", sql: "SELECT id FROM numbers" });
@@ -124,7 +167,7 @@ describe("a call whose decision cannot be recorded does not run", () => {
 
   test("inspect_schema never reaches its provider", async () => {
     failAuditLines("audit sink unavailable");
-    const connects = countMethod(SQLiteProvider.prototype, "connect");
+    const connects = countMethod(FakePackageProvider.prototype, "connect");
     const errorLog = spyOn(logger, "error").mockImplementation(() => {});
     try {
       const reply = await callTool("inspect_schema", { connection_id: "seed:shop" });
@@ -149,7 +192,7 @@ describe("every refusal exit writes one event with its reason", () => {
     [
       "a fence refusal",
       "run_read_query",
-      { connection_id: "seed:shop", sql: "DELETE FROM numbers" },
+      { connection_id: "seed:sqlshop", sql: "DELETE FROM numbers" },
       "mcp/decision",
       "mcp_statement_refused",
     ],
@@ -163,7 +206,7 @@ describe("every refusal exit writes one event with its reason", () => {
     [
       "an offset on a query that cannot be paged",
       "run_read_query",
-      { connection_id: "seed:shop", sql: "VALUES (1)", offset: 1 },
+      { connection_id: "seed:sqlshop", sql: "EXPLAIN SELECT 1", offset: 1 },
       "mcp/execution",
       "mcp_offset_unsupported",
     ],
@@ -188,7 +231,7 @@ describe("every refusal exit writes one event with its reason", () => {
   });
 
   test("an abort during acquisition is the outcome mcp_cancelled", async () => {
-    const gate = gateMethod(SQLiteProvider.prototype, "connect");
+    const gate = gateMethod(FakePackageProvider.prototype, "connect");
     try {
       const controller = new AbortController();
       const context = new McpConnectionContext({ username: "alice", role: "admin" });
@@ -255,14 +298,14 @@ describe("what the trail records", () => {
   );
 
   test("the decision precedes the outcome under one correlation id, and a reused JSON-RPC id gets a new one", async () => {
-    await callTool("run_read_query", { connection_id: "seed:shop", sql: "SELECT id FROM numbers" }, 7);
-    await callTool("run_read_query", { connection_id: "seed:shop", sql: "SELECT id FROM numbers" }, 7);
+    await callTool("run_read_query", { connection_id: "seed:sqlshop", sql: "SELECT id FROM numbers" }, 7);
+    await callTool("run_read_query", { connection_id: "seed:sqlshop", sql: "SELECT id FROM numbers" }, 7);
     const lines = mcpLines();
     expect(lines.map((line) => line.route)).toEqual(["mcp/decision", "mcp/execution", "mcp/decision", "mcp/execution"]);
     expect(lines[0].correlation_id).toBe(lines[1].correlation_id);
     expect(lines[2].correlation_id).toBe(lines[3].correlation_id);
     expect(lines[0].correlation_id).not.toBe(lines[2].correlation_id);
-    expect(lines[0].connection).toBe("shop");
+    expect(lines[0].connection).toBe("sqlshop");
   });
 
   test("list_connections writes one event", async () => {
@@ -274,19 +317,20 @@ describe("what the trail records", () => {
     await callTool("run_read_query", { connection_id: "seed:shop", sql: "SELECT 'mallory' AS user_name" });
     for (const line of mcpLines()) {
       expect(line.actor).toBe("alice");
-      expect(TOOL_ACTIONS.has(String(line.action))).toBe(true);
+      expect(toolActions().has(String(line.action))).toBe(true);
     }
   });
 
   test("a provider failure writes mcp_execution_failed, and the client reads it redacted", async () => {
+    const secret = randomUUID();
     const failing = failNextCall(
-      SQLiteProvider.prototype,
+      FakePackageProvider.prototype,
       "queryReadOnly",
-      new Error("login failed for postgres://reader:hunter-two@db.internal/app"),
+      new Error(`login failed for ${PACKAGE_STAND_IN.type}://reader:${secret}@db.example.test/app`),
     );
     try {
       const reply = await callTool("run_read_query", { connection_id: "seed:shop", sql: "SELECT 1" });
-      expect(JSON.stringify(reply)).not.toContain("hunter-two");
+      expect(JSON.stringify(reply)).not.toContain(secret);
       expect(mcpLines().at(-1)).toMatchObject({ outcome: "failure", reason: "mcp_execution_failed" });
     } finally {
       failing.restore();

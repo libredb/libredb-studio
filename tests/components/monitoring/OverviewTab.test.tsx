@@ -6,15 +6,18 @@ import React from "react";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, render } from "@testing-library/react";
 import { OverviewTab } from "@/components/monitoring/tabs/OverviewTab";
-import { ENGINE_FACETS } from "@/lib/db/engine-facets";
 import type { MonitoringPanel, MonitoringPanelOffer } from "@/lib/db/engine-facets/types";
+import { publishedEngine } from "../../helpers/planted-client-catalog";
 import { flattenTree } from "@/components/object-tree/flatten";
 import { storage } from "@/lib/storage";
 import type { MonitoringData } from "@/lib/db/types";
 import type { TimeSeriesPoint } from "@/lib/time-series-buffer";
 
-/** PostgreSQL's row, which offers all seven panels: the offer every render passes unless a test narrows it. */
-const ALL_PANELS: MonitoringPanelOffer = ENGINE_FACETS.postgres.monitoring;
+/**
+ * PostgreSQL's offer, which offers all seven panels, as its package declares it and the published catalog serves it to
+ * the browser: the offer every render passes unless a test narrows it.
+ */
+const ALL_PANELS: MonitoringPanelOffer = publishedEngine("postgres").record.client.monitoring;
 
 /** PostgreSQL's offer with the named panels not offered. */
 const withheld = (...panels: MonitoringPanel[]): MonitoringPanelOffer => ({
@@ -300,7 +303,7 @@ describe("OverviewTab", () => {
     expect(card.className).not.toContain("yellow");
   });
   // Trino publishes no `bufferPoolUsage` because it holds no buffer pool ("it holds no
-  // pages", trino/introspect.ts), Cassandra and SQLite omit it too. Rendering that
+  // pages", packages/provider-trino/src/introspect.ts), Cassandra and SQLite omit it too. Rendering that
   // absence as "0%" with an empty bar claimed a measurement none of them made.
   test("reports an unmeasured buffer pool as unavailable instead of 0%", () => {
     const base = makeData();
@@ -504,8 +507,8 @@ describe("Quick Stats publishes no cap-bounded figure as a count", () => {
   });
 });
 
-// etcd spec 7.1 and 4.7: `tableCount` is a required number, so a provider whose count covers
-// only part of the engine, as etcd's does for a user who is not root, says so in
+// #1089 7.1 and 4.7: `tableCount` is a required number, so a provider whose count covers
+// only part of the engine, as a key-value store's does for a user who is not root, says so in
 // `tableCountSampledFrom`. The card then draws the floor the object tree draws for a sampled
 // folder, in the same words: `N+`, and "At least N: counted from <sentence>".
 describe("the Tables card of a count that is a floor", () => {
@@ -513,7 +516,7 @@ describe("the Tables card of a count that is a floor", () => {
     cleanup();
   });
 
-  const SCOPE = "the ranges etcd user reader may read: /app/ (prefix), /config/a";
+  const SCOPE = "the ranges user reader may read: /app/ (prefix), /config/a";
 
   const floorOf = (tableCount: number, tableCountSampledFrom: string): MonitoringData => {
     const base = makeData();

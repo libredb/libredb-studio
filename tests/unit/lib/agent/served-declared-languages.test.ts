@@ -22,10 +22,9 @@ import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { type AgentDeclaredLanguageId } from "@/lib/agent/agent-manifest";
 import { composeDeclaredLanguages } from "@/lib/agent/languages/declared-registry";
 import { agentLanguagePack, languageToolArms } from "@/lib/agent/languages/index";
-import { agentEnginePack } from "@/lib/agent/languages/engines/index";
 import { agentLanguageMcpFacets } from "@/lib/agent/languages/mcp";
 import { OPERATIONS_TOOL_RULE } from "@/lib/agent/languages/shared";
-import { languageServer, languageServerPack, workflowToolRules } from "@/lib/agent/languages/server";
+import { languageServer, languageServerPack, runServerPack, workflowToolRules } from "@/lib/agent/languages/server";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
 import { languageDataSha256 } from "@/lib/db/language-digest";
@@ -44,7 +43,6 @@ import {
   servedEngines,
 } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import {
   McpCatalogBootUnfinishedError,
   McpCompositionOrderError,
@@ -57,7 +55,6 @@ import {
   admittedManifest,
   declaredLanguageSha256,
   packageRow,
-  withEngineRecord,
   withStatementLanguageData,
 } from "../../../helpers/package-catalog";
 import {
@@ -66,11 +63,12 @@ import {
   languageClientPack,
 } from "../../../helpers/bundled-agent-registry";
 import { shippedEngines } from "../../../helpers/shipped-engines";
+import { legacyRows } from "../../../helpers/legacy-rows";
 
 const ROOT = path.resolve(import.meta.dir, "../../../..");
 const ACME = "acmeread" as AgentDeclaredLanguageId;
 /** The names of the statement languages the bundled declarations state, which the server serves with no package. */
-const BUNDLED_NAMES: string[] = Object.values(BUNDLED_STATEMENT_LANGUAGE_DATA).flatMap((data) =>
+const BUNDLED_NAMES: string[] = Object.values(legacyRows(BUNDLED_STATEMENT_LANGUAGE_DATA)).flatMap((data) =>
   data === null ? [] : [data.name],
 );
 
@@ -102,7 +100,7 @@ function catalogOf(planted: readonly LanguagePackage[], rows: readonly RegisterR
   return composeServerCatalog(
     planted.map(({ pkg }) => pkg),
     [],
-    parseGrantRegister([...rows], LEGACY_ENGINE_IDS),
+    parseGrantRegister([...rows], []),
   );
 }
 
@@ -136,7 +134,7 @@ describe("the server's declared language registries", () => {
     expect(pack.server).toBe(server);
     expect(pack.client.copy.noun).toBe(agent.text.copy.noun as string);
     expect(pack.client.copy.argument).toBe("statement");
-    expect(pack.execution).toEqual({ arms: {}, evidenceTools: {} });
+    expect(pack.execution).toEqual({ arms: {} });
     expect(workflowToolRules()[ACME]).toBe(server.workflowToolRules);
     expect(workflowToolRules()[ACME]).toEqual({
       investigation: agent.text.investigation.toolRule as string,
@@ -210,14 +208,14 @@ describe("the server's declared language registries", () => {
       expect(served.map(({ id }) => id)).toEqual(DECLARED_AGENT_LANGUAGES.map(({ id }) => id));
       served.forEach((language, index) => expect(language.agent).toBe(DECLARED_AGENT_LANGUAGES[index]?.agent));
       // No legacy engine states data its record does not grant: every stated agent part is served.
-      const stated = Object.values(BUNDLED_STATEMENT_LANGUAGE_DATA).filter((data) => data !== null);
+      const stated = Object.values(legacyRows(BUNDLED_STATEMENT_LANGUAGE_DATA)).filter((data) => data !== null);
       expect(servedLanguageData()).toEqual(stated);
       servedLanguageData().forEach((data, index) => expect(data).toBe(stated[index]));
       for (const { id } of served) {
         expect(agentLanguagePack(id).client).toBe(languageClientPack(id));
         const engines = [...servedEngines().values()].filter((engine) => engine.grants.statementLanguage === id);
         expect(engines.length).toBeGreaterThan(0);
-        for (const engine of engines) expect(agentEnginePack(engine.id)).toBe(agentLanguagePack(id));
+        for (const engine of engines) expect(runServerPack(id, engine.id)).toBe(agentLanguagePack(id).server);
       }
       // The tables keyed by language are the bundled registry's languages, in its order.
       expect(Object.keys(workflowToolRules())).toEqual(Object.keys(AGENT_LANGUAGE_COPY));
@@ -315,7 +313,7 @@ describe("the server's declared language registries", () => {
     expect(languageToolArms()).not.toBe(first.arms);
   });
 
-  test("a granted language two served engines declare, or one a module language holds, fails the registries' first read by name", () => {
+  test("a granted language two served engines declare fails the registries' first read by name", () => {
     // The catalog's set rules refuse both compositions at boot (`statement-language`). The registries' named error
     // remains the host defect for a catalog composed past the rule, crafted here, and for bundled declarations.
     // One name, each its own MCP tool (generated), so only the language rule reads the pair.
@@ -336,29 +334,9 @@ describe("the server's declared language registries", () => {
     }
     forgetServerCatalog();
 
-    // The module language's name is read from the registry, never written here; the first id is the default family,
-    // whose name no declaration may state.
-    const moduleLanguage = Object.keys(languageToolArms())[1] as string;
-    const named = languagePackage("acme-module", "acmemodule", acmereadData(moduleLanguage));
-    expect(() => catalogOf([named], [grantingRow(named)])).toThrow(
-      "the admitted packages still conflict (acme-module 1.0.0 statement-language)",
-    );
-    // Composed with no row, its record then given the grant the rule refuses.
-    installServerCatalog(
-      withEngineRecord(catalogOf([named], []), named.engine, (engine) => ({
-        ...engine,
-        grants: Object.freeze({ ...engine.grants, statementLanguage: moduleLanguage }),
-      })),
-    );
-    for (const read of [
-      () => languageServerPack(moduleLanguage as AgentDeclaredLanguageId),
-      () => agentLanguageMcpFacets(),
-      () => languageToolArms(),
-    ]) {
-      expect(read).toThrow(
-        `The statement language ${JSON.stringify(moduleLanguage)} is declared as data and is also a module language of this build.`,
-      );
-    }
+    // A language a module language holds had LibreDB's libredbkv as its last subject: the default family, SQL, is the
+    // one module language since that language became its provider package's data (#3182), and no declaration may state
+    // its name.
   });
 
   test("no server registry composes a declared language when its module loads", () => {
@@ -370,6 +348,8 @@ describe("the server's declared language registries", () => {
       "composeDeclaredServerPack",
       "declaredMcpFacets",
       "declaredLanguageReadDescriptor",
+      "servedLanguageAdmission",
+      "composeDeclaredAdmission",
       "BUNDLED_STATEMENT_LANGUAGE_DATA",
       "DECLARED_AGENT_LANGUAGES",
     ]);

@@ -4,8 +4,9 @@
  * A composition root creates the core (`createHostCore`, src/lib/provider-host/core/host-core.ts) and installs it once
  * when its process starts: `register()` in src/instrumentation.ts for the server, the VS Code backend child's entry
  * (vscode-extension/src/backend/main.ts) for its child, the host page benchmark's child entry for each case, and a test
- * that runs the editor query in its own setup. The published library's session opener
- * (src/lib/provider-host/library-sessions.ts) installs it on its first `openSession`, never at import. The caller
+ * that runs the editor query in its own setup. The published library's session-backed provider
+ * (src/lib/provider-host/session-backed-provider.ts) installs it when the first one is built, never at import, and builds
+ * it only then (`installHostCoreOf`). The caller
  * facade (src/lib/api/editor-query.ts) reads it at the start of every call. Next.js loads instrumentation and every route handler as separate module instances, so the slot is a
  * global under `Symbol.for`, which every bundle of the process resolves to one key, as src/lib/db/owner-removal.ts
  * keeps its registry.
@@ -22,8 +23,9 @@
  * when either is edited, so a change under src/lib/provider-host/core needs a restart of the dev server.
  *
  * The module imports only the core's types, so the calling bundle holds no copy of the core's calls. The library
- * entries (src/exports) reach it only through the library's session opener and the caller facades it reads through, so
- * an embedder of the npm package that never opens a session installs none; the factory never reads the slot.
+ * entries (src/exports) reach it only through the library's session-backed provider and the caller facades it reads
+ * through, so an embedder of the npm package that never builds a package engine's provider installs none; the factory
+ * never reads the slot.
  */
 import type { HostCore } from "@/lib/provider-host/core/host-core";
 
@@ -32,8 +34,8 @@ export const HOST_CORE_KEY = Symbol.for("libredb-studio.provider-host-core");
 
 /**
  * The composition roots that install the host core: the server's `register()` (src/instrumentation.ts), the VS Code
- * backend child's entry, the host page benchmark's case child, the published library's session opener, and a test's own
- * setup or child process.
+ * backend child's entry, the host page benchmark's case child, the published library's session-backed provider, and a
+ * test's own setup or child process.
  */
 export type HostCoreRoot = "server" | "vscode-backend" | "benchmark-case" | "library" | "test";
 
@@ -63,10 +65,19 @@ function installedByAnotherRoot(first: HostCoreRoot, second: HostCoreRoot): stri
  * root stays and `core` is not used; one installed from another root is refused by name and stays.
  */
 export function installHostCore(core: HostCore, root: HostCoreRoot): void {
+  installHostCoreOf(() => core, root);
+}
+
+/**
+ * Installs the core `build` answers from the composition root `root`, as `installHostCore` installs one, calling `build`
+ * only when no core is installed: a root that installs on every build of what reads the core, as the published
+ * library's session-backed provider does, builds one core for the process and no core that is never used.
+ */
+export function installHostCoreOf(build: () => HostCore, root: HostCoreRoot): void {
   const holder = globalThis as HostCoreHolder;
   const installed = holder[HOST_CORE_KEY];
   if (installed === undefined) {
-    holder[HOST_CORE_KEY] = Object.freeze({ root, core });
+    holder[HOST_CORE_KEY] = Object.freeze({ root, core: build() });
     return;
   }
   if (installed.root !== root) throw new HostCoreBootOrderError(installedByAnotherRoot(installed.root, root));

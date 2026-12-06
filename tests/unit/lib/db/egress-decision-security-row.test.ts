@@ -15,7 +15,7 @@ const [, control, , enforcedIn, verifiedBy] = ROW.split(" | ");
 const LIMITS = SECURITY.slice(SECURITY.indexOf("## Known limits"));
 const GUARD_BULLET = LIMITS.slice(
   LIMITS.indexOf("- **The HTTP destination guard is opt-in and address-based.**"),
-  LIMITS.indexOf("- **A PostgreSQL-wire cancel"),
+  LIMITS.indexOf("- **Browser `localStorage` holds"),
 );
 
 describe("control 0.6 names the egress decision", () => {
@@ -24,38 +24,20 @@ describe("control 0.6 names the egress decision", () => {
     "src/lib/config/egress-preflight.ts",
     "src/instrumentation.ts",
     "src/lib/db/factory.ts",
-    "src/lib/provider-host/legacy-adapter/open.ts",
-    "src/lib/db/providers/network/snmp/client.ts",
-    "src/lib/db/providers/industrial/modbus/client.ts",
-    "src/lib/db/providers/network/netconf/dial.ts",
-    "packages/provider-sparkplug/src/session.ts",
-    "src/lib/db/providers/industrial/mtconnect/connection-options.ts",
-    "src/lib/db/providers/vector/qdrant/connection-options.ts",
-    "src/lib/db/providers/vector/weaviate/connection-options.ts",
-    "src/lib/db/providers/objectstore/s3/connection-options.ts",
-    "src/lib/db/providers/stream/rabbitmq/connection-options.ts",
     "src/lib/db/auth/google/token-source.ts",
     "src/lib/db/auth/lanes.ts",
-    "src/lib/db/providers/document/firestore/transport.ts",
-    "src/lib/db/providers/timeseries/influxdb/connection-options.ts",
-    "src/lib/db/providers/platform/kubernetes/connection-options.ts",
   ])("enforced in %s", (file) => {
     expect(enforcedIn).toContain(`[\`${file}\`](../${file})`);
   });
 
   test.each([
     "tests/unit/lib/db/egress-decision.test.ts",
-    "tests/unit/db/snmp/client.test.ts",
-    "tests/integration/db/snmp-provider.test.ts",
     "tests/unit/lib/config/egress-preflight.test.ts",
     "tests/unit/instrumentation.test.ts",
     "tests/isolated/factory.test.ts",
     "tests/unit/lib/db/egress-decision-security-row.test.ts",
     "tests/unit/lib/db/provider-environment-scan.test.ts",
     "tests/security/provider-egress-decision.test.ts",
-    "tests/unit/db/http/egress-policy-socket-dials.test.ts",
-    "tests/unit/db/http/egress-policy-origins.test.ts",
-    "tests/unit/db/http/egress-policy-origins-named-hosts.test.ts",
   ])("verified by %s", (file) => {
     expect(verifiedBy).toContain(`[\`${file}\`](../${file})`);
   });
@@ -70,9 +52,9 @@ describe("control 0.6 names the egress decision", () => {
     expect(control).toContain("logs the decision once, at info level,");
   });
 
-  test("the control says the factory hands the decision to every provider but Spark, and which origins and requests are checked against it", () => {
+  test("the control says the factory hands the decision to the providers it builds, core's gRPC binding reads it, and which origins and requests are checked against it", () => {
     expect(control).toContain(
-      "refuses such a value by name, and the factory hands the decision to every provider but Spark, which passes no guard, so every guarded connection is checked against the decision its provider was handed: the address literal of each origin it builds, its HTTP requests and node transports, the AMQP, MQTT, Modbus, NETCONF and Sparkplug B dials and SNMP's name lookup",
+      "refuses such a value by name, and the factory hands the decision to the providers it builds, and core's gRPC binding reads it at each channel open, so every guarded connection is checked against the process's decision: the address literal of each origin it builds, its HTTP requests and node transports, its socket dials, its gRPC dials and the name lookups of the socket egress service",
     );
     expect(control).not.toContain("on the provider's behalf");
   });
@@ -84,15 +66,15 @@ describe("control 0.6 names the egress decision", () => {
     expect(GUARD_BULLET).toContain("A change to the variable takes effect when the process restarts.");
   });
 
-  test("Known limits names SNMP's agent lookup as covered, as row 0.6 does", () => {
-    expect(GUARD_BULLET).toContain("SNMP's agent lookup is covered too");
-  });
-
-  test("Known limits lists every engine whose connections pass the guard, and row 0.6 points to it", () => {
+  test("Known limits says the guard covers core's transports and the egress service, as row 0.6 does", () => {
     expect(GUARD_BULLET).toContain(
-      "When enabled, it covers ClickHouse, Druid, Elasticsearch, OpenSearch, Trino, libSQL, Databend, BigQuery, Snowflake, Couchbase, Firestore, Prometheus, MTConnect, RabbitMQ's management API, Qdrant, Weaviate, InfluxDB (InfluxQL), InfluxDB 3 (SQL), S3-compatible object storage and Kubernetes HTTP requests, the dials of RabbitMQ's AMQP, MQTT, Modbus, NETCONF and Sparkplug B, and SNMP's agent lookup,",
+      "When enabled, it covers every dial made through core's HTTP, byte and node transports, the SDK's net and gRPC entries, core's gRPC binding and the socket egress service a provider package's open receives,",
     );
-    expect(GUARD_BULLET).toContain("That list is complete: an engine it does not name, Kafka included,");
-    expect(control).toContain("the engines that Known limits lists under the HTTP destination guard");
+    expect(GUARD_BULLET).toContain(
+      "A provider whose driver dials on its own, and the SSH tunnel host, are outside this guard;",
+    );
+    expect(control).toContain(
+      "every dial made through core's HTTP, byte and node transports, the SDK's net and gRPC entries, core's gRPC binding and the socket egress service a provider package's open receives (Known limits, under the HTTP destination guard)",
+    );
   });
 });

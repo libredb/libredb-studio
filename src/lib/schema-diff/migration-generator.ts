@@ -1,8 +1,11 @@
 /**
  * Migration SQL from a schema diff. Each engine's statements, and the comment that names a limitation where the
- * engine has no statement to write (#284), are declared by its own module beside its provider and collected in
- * `src/lib/db/migration-ddl/` (spec 5.3); this file only orders them and quotes every identifier. The live
- * regression probe is tests/live/schema-diff-dialects.ts.
+ * engine has no statement to write (#284), are what its catalog entry's migration DDL states: Studio's shared
+ * functions by name, declined changes and column statements as data, or for an engine Studio still serves through its
+ * legacy adapter its own functions beside its provider, composed by `migrationDdlOf` in `src/lib/db/migration-ddl/`
+ * (spec 5.3, docs/providers/CONTRACT.md, clause S-19); this file only orders them and quotes every identifier with the
+ * engine's declared identifier quoting. It reads the served engine and never a type id. The live regression probe was
+ * tests/live/schema-diff-dialects.ts (at 06446c4c0), deleted with Oracle's move into its package, its last engine.
  *
  * A diff is not a complete migration plan: source constraint names and
  * cross-table dependency order are not recorded here, and a foreign key's
@@ -11,33 +14,62 @@
  * (a view, a materialized view) is named in a comment rather than altered.
  * Review the generated SQL before executing it against the target database.
  */
-import { migrationDdlFor, migrationDialectHeader } from "@/lib/db/migration-ddl";
+import { MIGRATION_DDL_NOT_STATED_REFUSAL, type MigrationDdlEngine, migrationDdlOf } from "@/lib/db/migration-ddl";
+import { NO_CONNECTION_MIGRATION_DDL } from "@/lib/db/migration-ddl/no-connection";
 import { commentName } from "@/lib/db/migration-ddl/shared";
-import type { ForeignKeyDdl, IndexDdl, InsideOrAfter, TableDdlWritten } from "@/lib/db/migration-ddl/types";
-import type { DatabaseType } from "@/lib/types";
-// The shared quoter, which also escapes an embedded closing quote character — this
-// file used to carry its own copy that did not, so a schema object named with one
-// produced SQL that ended the quoted span early (PR #289 review).
-import { quoteIdentifier as escapeIdentifier } from "@/lib/sql/identifier";
+import type {
+  ForeignKeyDdl,
+  IndexDdl,
+  InsideOrAfter,
+  MigrationDdlSpec,
+  TableDdlWritten,
+} from "@/lib/db/migration-ddl/types";
+import { type SqlWritingEngine, sqlWritingOf } from "@/lib/db/sql-writing";
 import type { SchemaDiff, TableDiff, ForeignKeyDiff, IndexDiff } from "./types";
+
+/**
+ * The engine a migration is written for, as the browser's catalog serves it (a `ClientEngine` is one): its id, which
+ * the header names, and its entry's migration DDL and SQL writing.
+ */
+export type MigrationEngine = MigrationDdlEngine & SqlWritingEngine;
+
+/** A name quoted as the engine's declared identifier quoting quotes it. */
+type Quote = (name: string) => string;
+
+/**
+ * The identifier quoting a written migration of `engine` quotes every name with: its SQL writing's `quoteIdentifier`,
+ * which also escapes an embedded closing quote character, and Studio's no-connection quoting for no connection.
+ *
+ * @throws {Error} Naming the engine, where its entry states a written migration DDL and no SQL writing: the manifest
+ * validator refuses that declaration, so this is a host defect, and no default quoting is written.
+ */
+function quoteOf(engine: MigrationEngine | undefined): Quote {
+  const writing = sqlWritingOf(engine);
+  if (writing === null) {
+    throw new Error(
+      `${engine?.id} states a written migration DDL and no SQL writing, so Studio has no identifier quoting to write its migration with.`,
+    );
+  }
+  return (name) => writing.quoteIdentifier(name);
+}
 
 /**
  * The table as the statement names it: every segment of its path quoted on its own, container first, so
  * `b2a.t1` is `"b2a"."t1"` and never the `"t1"` that a search path resolves to another schema's table (SF-047,
  * backlog D150). A diff with no paths, a snapshot taken before the object model, names it by `tableName` as before.
  */
-function tableId(table: TableDiff, dialect: DatabaseType | undefined): string {
-  if (table.path === undefined || table.path.length < 2) return escapeIdentifier(table.tableName, dialect);
-  return table.path.map((segment) => escapeIdentifier(segment, dialect)).join(".");
+function tableId(table: TableDiff, quote: Quote): string {
+  if (table.path === undefined || table.path.length < 2) return quote(table.tableName);
+  return table.path.map((segment) => quote(segment)).join(".");
 }
 
 /**
  * An index named in a `DROP INDEX` with no `ON <table>`: in the table's container, which is where the engine created
  * it, rather than wherever the session's search path points.
  */
-function indexId(table: TableDiff, indexName: string, dialect: DatabaseType | undefined): string {
-  if (table.path === undefined || table.path.length < 2) return escapeIdentifier(indexName, dialect);
-  return [...table.path.slice(0, -1), indexName].map((segment) => escapeIdentifier(segment, dialect)).join(".");
+function indexId(table: TableDiff, indexName: string, quote: Quote): string {
+  if (table.path === undefined || table.path.length < 2) return quote(indexName);
+  return [...table.path.slice(0, -1), indexName].map((segment) => quote(segment)).join(".");
 }
 
 /** What a comment calls the object: its label in the diff, else its name. */
@@ -65,37 +97,37 @@ function skippedObject(table: TableDiff): string {
 }
 
 /** The quoted parts of one index, as every module's index statements take them. */
-function indexDdl(table: TableDiff, idx: IndexDiff, dialect: DatabaseType | undefined): IndexDdl {
+function indexDdl(table: TableDiff, idx: IndexDiff, quote: Quote): IndexDdl {
   return {
-    name: escapeIdentifier(idx.indexName, dialect),
-    qualifiedName: indexId(table, idx.indexName, dialect),
+    name: quote(idx.indexName),
+    qualifiedName: indexId(table, idx.indexName, quote),
     unique: idx.targetUnique === true,
-    columns: (idx.targetColumns || []).map((c) => escapeIdentifier(c, dialect)),
+    columns: (idx.targetColumns || []).map((c) => quote(c)),
   };
 }
 
 /** The quoted parts of one foreign key; the `fk_<table>_<column>` name is this generator's own. */
-function foreignKeyDdl(table: TableDiff, fk: ForeignKeyDiff, dialect: DatabaseType | undefined): ForeignKeyDdl {
+function foreignKeyDdl(table: TableDiff, fk: ForeignKeyDiff, quote: Quote): ForeignKeyDdl {
   return {
-    constraint: escapeIdentifier(`fk_${table.tableName}_${fk.columnName}`, dialect),
-    column: escapeIdentifier(fk.columnName, dialect),
-    references: `${escapeIdentifier(fk.targetReferencedTable || "", dialect)}(${escapeIdentifier(fk.targetReferencedColumn || "", dialect)})`,
+    constraint: quote(`fk_${table.tableName}_${fk.columnName}`),
+    column: quote(fk.columnName),
+    references: `${quote(fk.targetReferencedTable || "")}(${quote(fk.targetReferencedColumn || "")})`,
   };
 }
 
-function generateCreateTable(table: TableDiff, spec: TableDdlWritten, dialect: DatabaseType | undefined): string {
+function generateCreateTable(table: TableDiff, spec: TableDdlWritten, quote: Quote): string {
   const lines: string[] = [];
-  const id = tableId(table, dialect);
+  const id = tableId(table, quote);
 
   if (spec.createTable.kind === "refused") return spec.createTable.createTableRefusal(id);
   const create = spec.createTable;
 
   const colDefs = table.columns
     .filter((c) => c.action === "added")
-    .map((c) => `  ${spec.columnDef(c, escapeIdentifier(c.columnName, dialect))}`);
+    .map((c) => `  ${spec.columnDef(c, quote(c.columnName))}`);
 
   // Add primary key constraint
-  const pkCols = table.columns.filter((c) => c.targetIsPrimary).map((c) => escapeIdentifier(c.columnName, dialect));
+  const pkCols = table.columns.filter((c) => c.targetIsPrimary).map((c) => quote(c.columnName));
   // An engine with no primary-key constraint answers `after`, a comment that declines the key.
   const key: InsideOrAfter | undefined = pkCols.length > 0 ? create.primaryKey(pkCols) : undefined;
   const keyWritten = key !== undefined && "inside" in key;
@@ -104,7 +136,7 @@ function generateCreateTable(table: TableDiff, spec: TableDdlWritten, dialect: D
   // written until the constraint list is complete.
   const foreignKeys = table.foreignKeys
     .filter((fk) => fk.action === "added")
-    .map((fk) => create.foreignKey(foreignKeyDdl(table, fk, dialect), id));
+    .map((fk) => create.foreignKey(foreignKeyDdl(table, fk, quote), id));
 
   lines.push(`CREATE TABLE ${id} (`);
   lines.push(colDefs.join(",\n"));
@@ -140,7 +172,7 @@ function generateCreateTable(table: TableDiff, spec: TableDdlWritten, dialect: D
   };
   table.indexes
     .filter((i) => i.action === "added" && !backsTheKey(i))
-    .forEach((idx) => lines.push(spec.createIndex(indexDdl(table, idx, dialect), id)));
+    .forEach((idx) => lines.push(spec.createIndex(indexDdl(table, idx, quote), id)));
 
   // Foreign keys. Already emitted above for the engines that can only declare one inside the
   // statement; for everyone else this separate statement is the shape that has always been emitted here.
@@ -151,9 +183,9 @@ function generateCreateTable(table: TableDiff, spec: TableDdlWritten, dialect: D
   return lines.join("\n");
 }
 
-function generateAlterTable(table: TableDiff, spec: TableDdlWritten, dialect: DatabaseType | undefined): string {
+function generateAlterTable(table: TableDiff, spec: TableDdlWritten, quote: Quote): string {
   const lines: string[] = [];
-  const id = tableId(table, dialect);
+  const id = tableId(table, quote);
 
   lines.push(`-- Alter table: ${tableLabel(table)}`);
 
@@ -162,63 +194,90 @@ function generateAlterTable(table: TableDiff, spec: TableDdlWritten, dialect: Da
   table.foreignKeys
     .filter((fk) => fk.action === "removed")
     .forEach((fk) => {
-      lines.push(spec.dropForeignKey(escapeIdentifier(`fk_${table.tableName}_${fk.columnName}`, dialect), id));
+      lines.push(spec.dropForeignKey(quote(`fk_${table.tableName}_${fk.columnName}`), id));
     });
 
   // Changed indexes need replacement too. Drop the old definition before column
   // changes, then recreate it with the target columns and uniqueness below.
   table.indexes
     .filter((i) => i.action === "removed" || i.action === "modified")
-    .forEach((idx) => lines.push(spec.dropIndex(indexDdl(table, idx, dialect), id)));
+    .forEach((idx) => lines.push(spec.dropIndex(indexDdl(table, idx, quote), id)));
 
   // Added columns
   table.columns
     .filter((c) => c.action === "added")
     .forEach((col) => {
-      lines.push(spec.addColumn(spec.columnDef(col, escapeIdentifier(col.columnName, dialect)), id));
+      lines.push(spec.addColumn(spec.columnDef(col, quote(col.columnName)), id));
     });
 
   // Removed columns
   table.columns
     .filter((c) => c.action === "removed")
-    .forEach((col) => lines.push(spec.dropColumn(col, escapeIdentifier(col.columnName, dialect), id)));
+    .forEach((col) => lines.push(spec.dropColumn(col, quote(col.columnName), id)));
 
   // Modified columns
   table.columns
     .filter((c) => c.action === "modified")
-    .forEach((col) => lines.push(...spec.modifyColumn(col, escapeIdentifier(col.columnName, dialect), id)));
+    .forEach((col) => lines.push(...spec.modifyColumn(col, quote(col.columnName), id)));
 
   // Added and replaced indexes
   table.indexes
     .filter((i) => i.action === "added" || i.action === "modified")
-    .forEach((idx) => lines.push(spec.createIndex(indexDdl(table, idx, dialect), id)));
+    .forEach((idx) => lines.push(spec.createIndex(indexDdl(table, idx, quote), id)));
 
   // Added foreign keys
   table.foreignKeys
     .filter((fk) => fk.action === "added")
-    .forEach((fk) => lines.push(spec.addForeignKey(foreignKeyDdl(table, fk, dialect), id)));
+    .forEach((fk) => lines.push(spec.addForeignKey(foreignKeyDdl(table, fk, quote), id)));
 
   return lines.join("\n");
 }
 
-export function generateMigrationSQL(diff: SchemaDiff, dialect: DatabaseType | undefined): string {
+/**
+ * The migration of `diff` for `engine`, the served engine of the connection, or for no connection when undefined: a
+ * header naming the engine's id, or naming no engine with no connection, then the statements its migration
+ * DDL writes, each name quoted by `quoteOf`. An engine whose entry states no migration DDL is written as a refused one,
+ * with Studio's own line, `MIGRATION_DDL_NOT_STATED_REFUSAL`. An engine whose migration Studio's server writes
+ * (`migrationWrittenOnServer`) is refused by `migrationDdlOf`, naming its package's function: the schema diff asks the
+ * server for that migration instead.
+ */
+export function generateMigrationSQL(diff: SchemaDiff, engine: MigrationEngine | undefined): string {
   if (!diff.hasChanges) {
     return "-- No schema changes detected.";
   }
+  return generateMigrationWith(
+    diff,
+    engine,
+    engine === undefined ? NO_CONNECTION_MIGRATION_DDL : migrationDdlOf(engine),
+  );
+}
 
-  const spec = migrationDdlFor(dialect);
+/**
+ * The migration of `diff` for `engine` as `generateMigrationSQL` writes it, with `spec` as the engine's migration DDL
+ * row in place of the one its catalog entry composes: Studio's server hands the row it composes with a provider
+ * package's own functions bound (src/lib/provider-host/server-sql-writing.ts).
+ */
+export function generateMigrationWith(
+  diff: SchemaDiff,
+  engine: MigrationEngine | undefined,
+  spec: MigrationDdlSpec | null,
+): string {
+  if (!diff.hasChanges) {
+    return "-- No schema changes detected.";
+  }
   const sections: string[] = [];
   sections.push(`-- Migration generated at ${new Date().toISOString()}`);
-  sections.push(`-- Dialect: ${migrationDialectHeader(dialect)}`);
+  sections.push(`-- Dialect: ${engine === undefined ? "none (no connection open)" : engine.id}`);
   sections.push(
     `-- Changes: ${diff.summary.added} added, ${diff.summary.removed} removed, ${diff.summary.modified} modified`,
   );
   sections.push("");
 
-  if (spec.tableDdl === "refused") {
-    sections.push(spec.refusal);
+  if (spec === null || spec.tableDdl === "refused") {
+    sections.push(spec === null ? MIGRATION_DDL_NOT_STATED_REFUSAL : spec.refusal);
     return sections.join("\n");
   }
+  const quote = quoteOf(engine);
 
   // ONE definition, read twice: the opening and the closing halves of this wrapper used
   // to be two independent conditions, which is a shape that can diverge into a `BEGIN;`
@@ -242,7 +301,7 @@ export function generateMigrationSQL(diff: SchemaDiff, dialect: DatabaseType | u
   const droppedTables = diff.tables.filter((t) => t.action === "removed" && isTableDdlTarget(t));
   if (droppedTables.length > 0) {
     sections.push("-- Drop removed tables");
-    droppedTables.forEach((t) => sections.push(spec.dropTable(tableId(t, dialect))));
+    droppedTables.forEach((t) => sections.push(spec.dropTable(tableId(t, quote))));
     sections.push("");
   }
 
@@ -251,7 +310,7 @@ export function generateMigrationSQL(diff: SchemaDiff, dialect: DatabaseType | u
   if (addedTables.length > 0) {
     sections.push("-- Create new tables");
     addedTables.forEach((t) => {
-      sections.push(generateCreateTable(t, spec, dialect));
+      sections.push(generateCreateTable(t, spec, quote));
       sections.push("");
     });
   }
@@ -261,7 +320,7 @@ export function generateMigrationSQL(diff: SchemaDiff, dialect: DatabaseType | u
   if (modifiedTables.length > 0) {
     sections.push("-- Modify existing tables");
     modifiedTables.forEach((t) => {
-      sections.push(generateAlterTable(t, spec, dialect));
+      sections.push(generateAlterTable(t, spec, quote));
       sections.push("");
     });
   }

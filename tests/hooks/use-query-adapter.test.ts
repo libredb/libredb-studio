@@ -1,11 +1,8 @@
 import "../setup-dom";
 import "../helpers/mock-sonner";
 
-import { describe, test, expect, mock, beforeEach, afterEach } from "bun:test";
-import { installStandInVocabulary, STAND_IN_TYPE } from "../helpers/stand-in-vocabulary";
-import qdrantDocs from "../fixtures/vector/corpus/qdrant-docs.json";
-import { qdrantRefusal } from "@/lib/db/providers/vector/qdrant/guard";
-import { influxqlRefusal } from "@/lib/languages/influxql/policy";
+import { describe, test, expect, mock, beforeEach } from "bun:test";
+import { STAND_IN_TYPE, standInClientCatalog } from "../helpers/stand-in-vocabulary";
 import { act } from "@testing-library/react";
 import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 import { PLANTED_GATE_IDS, plantedGateCatalog } from "../helpers/planted-gate-catalog";
@@ -577,23 +574,18 @@ describe("useQueryAdapter", () => {
     expect(params.onQueryExecute).not.toHaveBeenCalled();
   });
 
-  // A row's loosening claim counts only where the engine's register row grants it: the stand-in row decides alone and
-  // Trino's register row does not grant that claim, so its text is still read as SQL under Trino's grammar.
+  // A row's loosening claim counts only where the engine's register row grants it: the stand-in's part decides alone
+  // and the stand-in's grants do not grant that claim, so its text is still read as SQL under the stand-in's grammar.
   test("asks about a statement a row's unlisted claim would spare", async () => {
-    const remove = installStandInVocabulary({});
-    try {
-      const params = makeHookParams({ activeConnection: makeConnection({ type: STAND_IN_TYPE }) });
-      const { result } = renderHook(() => useQueryAdapter(params as never));
+    const params = makeHookParams({ activeConnection: makeConnection({ type: STAND_IN_TYPE }) });
+    const { result } = renderHook(() => useQueryAdapter(params as never), { catalog: standInClientCatalog() });
 
-      await act(async () => {
-        await result.current.executeQuery("DROP TABLE t");
-      });
+    await act(async () => {
+      await result.current.executeQuery("DROP TABLE t");
+    });
 
-      expect(result.current.safetyCheckQuery).toBe("DROP TABLE t");
-      expect(params.onQueryExecute).not.toHaveBeenCalled();
-    } finally {
-      remove();
-    }
+    expect(result.current.safetyCheckQuery).toBe("DROP TABLE t");
+    expect(params.onQueryExecute).not.toHaveBeenCalled();
   });
 
   // The confirmation is bound to the connection it was raised on (FND-1 slice 4 review). A host re-render can close or
@@ -712,16 +704,17 @@ describe("useQueryAdapter", () => {
    * another's, and only the connection says which.
    */
   test("executeQuery reads the statement under the active connection's dialect", async () => {
-    const hidden = "WITH t AS (\n  #- drop the ) SELECT here\n  SELECT id FROM logs\n) DELETE FROM users";
+    // PostgreSQL nests block comments, so the `)` inside this one is comment text and the DELETE is the statement's.
+    const hidden = "WITH t AS (\n  /* a /* b */ ) SELECT here */\n  SELECT id FROM logs\n) DELETE FROM users";
 
-    const onMysql = makeHookParams({ activeConnection: makeConnection({ type: "mysql" }) });
-    const { result: mysql } = renderHook(() => useQueryAdapter(onMysql));
+    const onPostgres = makeHookParams({ activeConnection: makeConnection({ type: "postgres" }) });
+    const { result: postgres } = renderHook(() => useQueryAdapter(onPostgres));
     await act(async () => {
-      await mysql.current.executeQuery(hidden);
+      await postgres.current.executeQuery(hidden);
     });
 
-    expect(mysql.current.safetyCheckQuery).toBe(hidden);
-    expect(onMysql.onQueryExecute).not.toHaveBeenCalled();
+    expect(postgres.current.safetyCheckQuery).toBe(hidden);
+    expect(onPostgres.onQueryExecute).not.toHaveBeenCalled();
   });
 
   /**
@@ -1740,21 +1733,14 @@ describe("useQueryAdapter", () => {
 // is never called. `handleLoadMore` calls `onQueryExecute` itself and never re-enters `executeQuery`, so it makes the
 // check on its own, on the statement it pages.
 describe("a statement the connection type's editor refuses", () => {
-  const REFUSAL = "The stand-in dialect refuses FORBIDDEN.";
+  // The stand-in's entry bounds a statement at 16 bytes, so a longer text is refused by its size.
+  const BOUND = 16;
   const REFUSED = '{"FORBIDDEN": true}';
-  let remove: () => void = () => {};
+  const REFUSAL = consoleTextOverLimit(REFUSED, BOUND) as string;
+  const catalog = standInClientCatalog({ maxTextBytes: BOUND });
 
   beforeEach(() => {
-    remove = installStandInVocabulary({
-      refuse: (text) => (text.includes("FORBIDDEN") ? REFUSAL : undefined),
-      maxTextBytes: 64,
-    });
     mockToastError.mockClear();
-  });
-
-  afterEach(() => {
-    remove();
-    remove = () => {};
   });
 
   function mount(
@@ -1772,7 +1758,7 @@ describe("a statement the connection type's editor refuses", () => {
       setTabs,
       onQueryExecute,
     });
-    const { result } = renderHook(() => useQueryAdapter(params as never));
+    const { result } = renderHook(() => useQueryAdapter(params as never), { catalog });
     return { result, tabs, onQueryExecute };
   }
 
@@ -1837,12 +1823,12 @@ describe("a statement the connection type's editor refuses", () => {
   test("a text over the declared byte bound is refused with its size", async () => {
     const { result, tabs, onQueryExecute } = mount();
     await act(async () => {
-      await result.current.executeQuery("x".repeat(65));
+      await result.current.executeQuery("x".repeat(17));
     });
     expectRefused(
       tabs,
       onQueryExecute,
-      "The statement is 65 bytes in UTF-8, over the 64-byte limit for this connection type. Shorten it to run it.",
+      "The statement is 17 bytes in UTF-8, over the 16-byte limit for this connection type. Shorten it to run it.",
     );
   });
 
@@ -1891,7 +1877,7 @@ describe("a statement the connection type's editor refuses", () => {
       setTabs,
       onQueryExecute,
     });
-    const { result } = renderHook(() => useQueryAdapter(params as never));
+    const { result } = renderHook(() => useQueryAdapter(params as never), { catalog });
 
     await act(async () => {
       await result.current.executeQuery(REFUSED);
@@ -1899,152 +1885,6 @@ describe("a statement the connection type's editor refuses", () => {
 
     expectRefused(tabs, onQueryExecute);
     expect(tabs[1]).toBe(other);
-  });
-});
-
-// =============================================================================
-// The real qdrant row in the embedded workspace (vector-family spec 4.2)
-// =============================================================================
-//
-// The host owns the fetch behind `onQueryExecute`, so a refused statement must never reach it, on any of the four
-// paths a host's user can take.
-describe("the real qdrant row in the embedded workspace", () => {
-  const NON_LOCAL_MODEL = /"model"\s*:\s*"(?!(?:qdrant\/bm25|bm25)")/;
-  const HOSTED = (qdrantDocs as { blocks: { text: string }[] }).blocks.find(
-    (block) => NON_LOCAL_MODEL.test(block.text) && /^\s*POST /.test(block.text),
-  )?.text;
-  if (HOSTED === undefined) throw new Error("the corpus holds no hosted-model request");
-  const sentence = qdrantRefusal(HOSTED);
-
-  function mount(tab: QueryTab = makeTab({ query: HOSTED, type: "qdrant" })) {
-    const onQueryExecute = mock(() => Promise.resolve(makeQueryResult()));
-    const { tabs, setTabs } = createMutableTabs([tab]);
-    const params = makeHookParams({
-      activeConnection: makeConnection({ type: "qdrant" }),
-      tabs,
-      currentTab: tabs[0],
-      setTabs,
-      onQueryExecute,
-    });
-    const { result } = renderHook(() => useQueryAdapter(params as never));
-    return { result, tabs, onQueryExecute };
-  }
-
-  test.each(["executeQuery", "forceExecuteQuery", "unlimited"] as const)(
-    "%s hands the host nothing and writes Studio's sentence to the tab",
-    async (run) => {
-      expect(sentence).toBeDefined();
-      const { result, tabs, onQueryExecute } = mount();
-      await act(async () => {
-        if (run === "executeQuery") await result.current.executeQuery(HOSTED);
-        else if (run === "forceExecuteQuery") result.current.forceExecuteQuery(HOSTED);
-        else {
-          result.current.setUnlimitedWarningOpen(true);
-          result.current.setPendingUnlimitedQuery({ query: HOSTED, tabId: "tab-1" });
-        }
-      });
-      if (run === "unlimited") {
-        await act(async () => {
-          result.current.handleUnlimitedQuery();
-        });
-      }
-      expect(onQueryExecute).not.toHaveBeenCalled();
-      expect(tabs[0].runError).toBe(sentence);
-    },
-  );
-
-  test("Load More refuses the request it pages", async () => {
-    const { result, tabs, onQueryExecute } = mount(
-      makeTab({
-        query: "GET /collections",
-        resultQuery: HOSTED,
-        type: "qdrant",
-        result: {
-          rows: [{ id: 1 }],
-          fields: ["id"],
-          rowCount: 1,
-          executionTime: 1,
-          pagination: { limit: 50, offset: 0, hasMore: true, totalReturned: 50, wasLimited: true },
-        },
-        currentOffset: 50,
-      }),
-    );
-    await act(async () => {
-      result.current.handleLoadMore();
-    });
-    expect(onQueryExecute).not.toHaveBeenCalled();
-    expect(tabs[0].runError).toBe(sentence);
-  });
-});
-
-// =============================================================================
-// The real influxdb row in the embedded workspace (InfluxDB spec E2)
-// =============================================================================
-//
-// The InfluxQL policy is the influxdb row's `refuse`, so the embedded surface must stop a refused statement before
-// the host's fetch on the same four paths as the qdrant row above; influxdb3 is SQL and its provider refuses it.
-describe("the real influxdb row in the embedded workspace", () => {
-  const REFUSED = 'SHOW DATABASES DROP MEASUREMENT "home"';
-  const sentence = influxqlRefusal(REFUSED);
-
-  function mount(tab: QueryTab = makeTab({ query: REFUSED, type: "influxql" })) {
-    const onQueryExecute = mock(() => Promise.resolve(makeQueryResult()));
-    const { tabs, setTabs } = createMutableTabs([tab]);
-    const params = makeHookParams({
-      activeConnection: makeConnection({ type: "influxdb" }),
-      tabs,
-      currentTab: tabs[0],
-      setTabs,
-      onQueryExecute,
-    });
-    const { result } = renderHook(() => useQueryAdapter(params as never));
-    return { result, tabs, onQueryExecute };
-  }
-
-  test.each(["executeQuery", "forceExecuteQuery", "unlimited"] as const)(
-    "%s hands the host nothing and writes Studio's sentence to the tab",
-    async (run) => {
-      expect(sentence).toBeDefined();
-      const { result, tabs, onQueryExecute } = mount();
-      await act(async () => {
-        if (run === "executeQuery") await result.current.executeQuery(REFUSED);
-        else if (run === "forceExecuteQuery") result.current.forceExecuteQuery(REFUSED);
-        else {
-          result.current.setUnlimitedWarningOpen(true);
-          result.current.setPendingUnlimitedQuery({ query: REFUSED, tabId: "tab-1" });
-        }
-      });
-      if (run === "unlimited") {
-        await act(async () => {
-          result.current.handleUnlimitedQuery();
-        });
-      }
-      expect(onQueryExecute).not.toHaveBeenCalled();
-      expect(tabs[0].runError).toBe(sentence);
-    },
-  );
-
-  test("Load More refuses the statement it pages", async () => {
-    const { result, tabs, onQueryExecute } = mount(
-      makeTab({
-        query: "SHOW DATABASES",
-        resultQuery: REFUSED,
-        type: "influxql",
-        result: {
-          rows: [{ name: "home" }],
-          fields: ["name"],
-          rowCount: 1,
-          executionTime: 1,
-          pagination: { limit: 50, offset: 0, hasMore: true, totalReturned: 50, wasLimited: true },
-        },
-        currentOffset: 50,
-      }),
-    );
-    await act(async () => {
-      result.current.handleLoadMore();
-    });
-    expect(onQueryExecute).not.toHaveBeenCalled();
-    expect(tabs[0].runError).toBe(sentence);
   });
 });
 

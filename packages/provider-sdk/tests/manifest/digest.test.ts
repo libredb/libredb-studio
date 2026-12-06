@@ -39,6 +39,7 @@ import {
   PAGE_MAX_BYTES,
   pumpPage,
   rowsSource,
+  sparseRowsSource,
   sessionCalls,
 } from "@libredb/provider-sdk/calls";
 
@@ -113,6 +114,7 @@ describe("the manifest schema digest", () => {
     expect(packageRoot.freezeData).toBe(freezeData);
     expect(packageRoot.pumpPage).toBe(pumpPage);
     expect(packageRoot.rowsSource).toBe(rowsSource);
+    expect(packageRoot.sparseRowsSource).toBe(sparseRowsSource);
     expect(packageRoot.encodedRowBytes).toBe(encodedRowBytes);
     expect(packageRoot.BATCH_MAX_BYTES).toBe(BATCH_MAX_BYTES);
     expect(packageRoot.PAGE_MAX_BYTES).toBe(PAGE_MAX_BYTES);
@@ -126,13 +128,28 @@ describe("the manifest schema digest", () => {
     const surface = Object.keys(testing).sort();
 
     expect(surface).toEqual([
+      "CONFIRMATION_READER_BUDGET_FLOOR_MS",
+      "CONFIRMATION_READER_BUDGET_MS_PER_KIB",
       "FRAME_PARTS",
       "FRAME_REFUSAL_RULES",
       "FrameRefusalError",
+      "REQUEST_READER_BUDGET_FLOOR_MS",
+      "REQUEST_READER_BUDGET_MS_PER_KIB",
       "SERVED_CALLS",
+      "checkAgentCard",
+      "checkAgentReading",
+      "checkConfirmationReader",
+      "checkDeclaredCompletions",
+      "checkRequestReader",
+      "completionCorpus",
+      "confirmationReaderCorpus",
       "frameRefusalSentence",
+      "memoryByteTransport",
       "readFrame",
+      "requestReaderCorpus",
       "roundTripRefusals",
+      "runConfirmationReaderCheck",
+      "runRequestReaderCheck",
       "serve",
     ]);
     expect(surface.filter((name) => Object.hasOwn(packageRoot, name))).toEqual([]);

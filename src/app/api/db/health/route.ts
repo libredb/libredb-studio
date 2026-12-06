@@ -9,7 +9,6 @@ import { metadataMonitoringTarget } from "@/lib/api/editor-provider";
 import { livenessResponse } from "@/lib/api/liveness";
 import { type PackageAnswers, packageAnswers } from "@/lib/api/package-errors";
 import { providerMonitoring } from "@/lib/api/provider-monitoring";
-import { legacyProviderType } from "@/lib/db/server-catalog";
 
 const ROUTE = "api/db/health";
 
@@ -29,7 +28,8 @@ export function GET() {
  * host core's health call (docs/providers/CONTRACT.md, clause C-75), under its own deadline, the statement timeout
  * plus 10 s, and the request's signal, on the record's metadata session (clause C-66), never behind the editor's
  * statements, for any engine the server serves: a legacy provider's bridged session or a provider package's own
- * (clause C-107). A catalog the record does not offer is refused by name before any open (clause C-111). A package's
+ * (clause C-107). A catalog is read in that catalog's session on a connection that serves catalog sessions, and is
+ * refused by name before any open on every other (`metadataMonitoringTarget`, clause C-111). A package's
  * failure, of its open or of the read, is answered and logged once through the request's `PackageAnswers` (clause
  * C-112), so the route writes no second line for it.
  */
@@ -51,7 +51,7 @@ export async function POST(req: NextRequest) {
     }
 
     const { connection, engine } = await resolveServedConnection(body, guard.session);
-    scrub = connectionTextScrub(connection, legacyProviderType(engine), "any");
+    scrub = connectionTextScrub(connection, undefined, "any");
     answers = packageAnswers(engine, scrub, ROUTE);
     const opening = answers;
 

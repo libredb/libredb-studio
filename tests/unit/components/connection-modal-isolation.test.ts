@@ -9,13 +9,15 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { BODY_CONNECTION_FIELDS, type BodyConnectionField } from "@/lib/db/connection-fields";
+import { publishedEngineIds } from "../../helpers/served-subjects";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 const MODAL = "src/components/ConnectionModal.tsx";
 const FORM_HOOK = "src/hooks/use-connection-form.ts";
-const TYPE_IDS: ReadonlySet<string> = new Set([...EXTERNAL_DATABASE_TYPES, "libredb"]);
+// Every published engine id, each served by its provider package: the bundled external list holds none since LibreDB,
+// the last bundled engine, moved into its provider package (#3182).
+const TYPE_IDS: ReadonlySet<string> = new Set(publishedEngineIds());
 
 function source(path: string): string {
   return readFileSync(join(ROOT, path), "utf8");
@@ -60,20 +62,15 @@ const isBodyField = (text: string) => (BODY_CONNECTION_FIELDS as readonly string
 
 /**
  * The drawn fields the form hook still reads by name, each for logic of its own rather than for holding the value:
- * a pasted connection string fills these by name, the probe and the credential warning read the login, and the
- * sign-in method decides which credential a paste keeps. `privateKey` is spelled only as the SSH tunnel's sign-in
- * method, a word of the tunnel's own. Every other drawn field is held, reset, loaded, imported and saved through the
+ * a pasted connection string fills these by name, and the probe and the credential warning read the login.
+ * `privateKey` is spelled only as the SSH tunnel's sign-in method, a word of the tunnel's own. Every other drawn field is held, reset, loaded, imported and saved through the
  * descriptor registry, so a new one is a descriptor row and never an edit of the hook.
  */
 const NAMED_IN_FORM_HOOK: ReadonlySet<BodyConnectionField> = new Set<BodyConnectionField>([
   "user",
   "password",
   "database",
-  "schema",
   "warehouse",
-  "role",
-  "privateKeyPassphrase",
-  "authMethod",
   "privateKey",
 ]);
 
@@ -115,8 +112,9 @@ describe("the connection dialog's isolation from engines", () => {
   test("the scans find what they look for where it is written", () => {
     // Held to known positives through the same functions, so a scan that stopped matching would not pass the cases
     // above in silence.
-    expect(literals('const a = "postgres"; const b = `s3`;', isTypeId)).toEqual(["1: postgres", "1: s3"]);
-    expect(literals('const c = "registerMap";', isBodyField)).toEqual(["1: registerMap"]);
+    // The second type id sits in a template literal of the scanned text.
+    expect(literals('const a = "postgres"; const b = `postgres`;', isTypeId)).toEqual(["1: postgres", "1: postgres"]);
+    expect(literals('const c = "namespaces";', isBodyField)).toEqual(["1: namespaces"]);
     expect([...identifiers("const registerMap = setRegisterMap; const o = { region: a.namespaces };")]).toEqual([
       "registerMap",
       "setRegisterMap",

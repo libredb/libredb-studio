@@ -27,7 +27,7 @@ import {
   type DiscoverySourceDeps,
   type DiscoveryState,
 } from "./discovery-source";
-import type { SeedConnection } from "./types";
+import type { SeedFileConnection } from "./types";
 
 const ROUTE = "seed/kubernetes-discovery-loader";
 const DEFAULT_MAX_AGE_MS = 180_000;
@@ -55,7 +55,7 @@ export interface KubernetesDiscoveryStatus {
 
 /** A discovered database's seed connection, with the Secret its credentials came from. */
 export interface KubernetesDiscoveredConnection {
-  readonly connection: SeedConnection;
+  readonly connection: SeedFileConnection;
   readonly secret: KubernetesSecretRef;
 }
 

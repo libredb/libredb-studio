@@ -41,6 +41,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_WORKSPACE_FEATURES } from "@/workspace/types";
+import { censusOf } from "../helpers/engine-census";
+import { legacyEngineIds } from "../helpers/shipped-engines";
 
 // Anchored to this file, not to process.cwd(): the test is then correct whoever launches it.
 const ROOT = path.resolve(import.meta.dir, "../..");
@@ -222,36 +224,16 @@ const declared = walkFrom("values-and-types");
  * `AgentRail.tsx` filed outside an `agent/` directory both match. Deliberately
  * over-broad — a false positive here is a conversation, a false negative is the
  * hole this file exists to close — and it costs nothing today: no module under
- * `src/` matches it except the agent modules themselves and the ones
- * `NOT_AGENT_CODE` names.
+ * `src/` matches it except the agent modules themselves.
  */
 function isAgentModule(file: string): boolean {
   const name = relative(file);
-  return !NOT_AGENT_CODE.has(name) && /(^|\/)(agent|use-agent)/i.test(name);
+  return /(^|\/)(agent|use-agent)/i.test(name);
 }
 
-/**
- * The false positives that conversation settled, by rule rather than by category: provider code under
- * `src/lib/db/providers/`, or a statement language's reader in its core family module under `src/lib/languages/`, which
- * the provider runs, whose file name starts with `agent` and which imports nothing from `src/lib/agent`. Such a module
- * is a provider's read-only profile (its bounded read, the boundary it proves at open, its curated readings), split out
- * of the provider beside it and shipped in the package with the provider. Only its own name is excused, and every
- * module it reaches is still walked and still checked. Read from the tree, so the set follows the providers that are
- * in it.
- */
-const NOT_AGENT_CODE: ReadonlySet<string> = new Set(
-  ["src/lib/db/providers", "src/lib/languages"].flatMap((directory) =>
-    (fs.readdirSync(path.join(ROOT, directory), { recursive: true }) as string[])
-      .map((entry) => `${directory}/${entry.split(path.sep).join("/")}`)
-      .filter((file) => /\/agent[^/]*\.ts$/.test(file))
-      .filter((file) =>
-        edgesOf(fs.readFileSync(path.join(ROOT, file), "utf8")).every(({ specifier }) => {
-          const resolved = resolveToSource(specifier, path.join(ROOT, file));
-          return resolved === null || !relative(resolved).startsWith("src/lib/agent/");
-        }),
-      ),
-  ),
-);
+// The false positives that conversation settled, provider code under src/lib/db/providers/ whose file name starts with
+// `agent` and which imports nothing from src/lib/agent, left with that directory's last files in M18a (#3204): every
+// provider's read-only profile ships in its provider package, outside src/.
 
 // ---------------------------------------------------------------------------
 // The scanner itself, before anything is concluded from it
@@ -340,22 +322,14 @@ describe("the scanner reads what it claims to read", () => {
     ]) {
       expect(isAgentModule(path.join(ROOT, agentFile))).toBe(true);
     }
+    // A provider's own agent read and agent boundary files are not agent modules: each legacy engine's census module
+    // lists its own (`agentBoundaryFiles`, tests/helpers/engine-census/). No legacy engine lists one since Db2's move
+    // into its provider package (backlog PP397).
+    const providerAgentFiles = legacyEngineIds().flatMap((id) => censusOf(id).agentBoundaryFiles);
     for (const ordinaryFile of [
       "src/components/studio/BottomPanel.tsx",
       "src/lib/db/operations/execution.ts",
-      "src/lib/db/providers/platform/kubernetes/agent-readings.ts",
-      "src/lib/db/providers/document/mongodb/agent-read.ts",
-      "src/lib/db/providers/document/mongodb/agent-boundary.ts",
-      "src/lib/db/providers/sql/clickhouse/agent-read.ts",
-      "src/lib/db/providers/sql/clickhouse/agent-boundary.ts",
-      "src/lib/db/providers/sql/libsql/agent-read.ts",
-      "src/lib/db/providers/sql/libsql/agent-boundary.ts",
-      "src/lib/db/providers/sql/oracle/agent-read.ts",
-      "src/lib/db/providers/sql/db2/agent-read.ts",
-      "src/lib/db/providers/sql/cassandra/agent-boundary.ts",
-      "src/lib/db/providers/document/couchbase/agent-boundary.ts",
-      "src/lib/db/providers/sql/druid/agent-boundary.ts",
-      "src/lib/db/providers/sql/trino/agent-boundary.ts",
+      ...providerAgentFiles,
       "src/workspace/StudioWorkspace.tsx",
     ]) {
       expect(isAgentModule(path.join(ROOT, ordinaryFile))).toBe(false);

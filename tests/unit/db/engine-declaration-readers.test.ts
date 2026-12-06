@@ -19,7 +19,7 @@
  * declaration or its projection by names, in a string literal, a template literal with no substitution, or the head, a
  * middle or the tail of a template literal with substitutions; when it reaches the SDK's `EngineDeclaration` type, by
  * importing or re-exporting it by name, naming it through a namespace import of the SDK, naming it in an inline import
- * type, or re-exporting with `export *` an SDK entry that exports it; or when it lies under
+ * type, or re-exporting with `export *` an SDK entry that exports it; when it lies under
  * `src/lib/db/engine-catalog/`, where the projection is built and generated. A comment is trivia the parser attaches to
  * no node, so a path written in a comment is passed over whatever its quoting. The scan finds a reader, not what it
  * reads: each listed reader's members are declared here by hand.
@@ -169,7 +169,7 @@ const CLAIM_READERS: Readonly<Record<string, readonly string[]>> = {
   "src/lib/db/claim-grants.ts": CLAIM_REQUEST_MEMBERS,
   "src/lib/db/engine-catalog/claims.generated.ts": CLAIM_REQUEST_MEMBERS,
   "src/lib/db/engine-catalog/projection.ts": CLAIM_REQUEST_MEMBERS,
-  "src/lib/db/server-catalog-compose.ts": [...CLAIM_REQUEST_MEMBERS, "sqlText.redaction"],
+  "src/lib/db/server-catalog-compose.ts": [...CLAIM_REQUEST_MEMBERS, "sqlText.redaction", "connection.declaredFields"],
 };
 
 /** The paths `CLAIM_READERS` lists, in its order, written out so a reader added to it is a reviewed change here too. */
@@ -192,15 +192,9 @@ const STATEMENT_LANGUAGE_MEMBERS = ["statementLanguageData"] as const;
 const DECLARATION_READERS: readonly DeclarationReader[] = [
   {
     path: "src/lib/agent/engine-view.ts",
-    members: ["objects", "editor.explainFormat", "editor.language"],
+    members: ["objects", "editor.language"],
     reason:
-      "the agent's view of a provider package's engine, read from its admitted declaration: the object model its grounding walks, the query language and explain format its prose and plans name, and its first relation kind's noun; none a claim, and each name held to Studio's tables",
-  },
-  {
-    path: "src/lib/agent/languages/pack.ts",
-    members: ["id"],
-    reason:
-      "the engines whose generated claim request names a module language, keyed by the bundled engines' ids, `BundledEngineId`, read as a type only",
+      "the agent's view of a provider package's engine, read from its admitted declaration: the object model its grounding walks and whose foreign key claim it states, the name list of its completion table its model names as its grounding's address spelling, the query language its prose names, and its first relation kind's noun, its explain answer composed from the record as provider-meta composes it; none a claim, and each name held to Studio's tables",
   },
   {
     path: "src/lib/db-ui-config.ts",
@@ -260,10 +254,16 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
     reason: "each engine's credential warnings, read from the connection tables",
   },
   {
+    path: "src/lib/db/declared-field-roles.ts",
+    members: [],
+    reason:
+      "the role lists of the fields an engine declares for itself, composed onto its record by ./server-catalog-compose and the legacy adapter from the entries each hands it and Studio's grant of their classes; it reads no member of a declaration by path and never an entry's class",
+  },
+  {
     path: "src/lib/db/editor-language/index.ts",
     members: ["editor.language"],
     reason:
-      "each editor language's accent and console, read from the generated editor language record and composed with Studio's code of each language",
+      "each editor language's accent, console and console data, read from the generated editor language record and composed with Studio's code of each language or, for a console stated as data, from that data",
   },
   {
     path: "src/lib/db/engine-catalog/catalog.generated.ts",
@@ -300,6 +300,18 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
     path: "src/lib/db/engine-catalog/editor.generated.ts",
     members: [...EXECUTION_UI_MEMBERS, ...FENCE_ALIAS_MEMBERS],
     reason: "each engine's execution UI and the fence aliases, generated from the admitted declarations",
+  },
+  {
+    path: "src/lib/db/engine-catalog/legacy-engine-facets.generated.ts",
+    members: ["id"],
+    reason:
+      "the legacy module index: each legacy engine's facets row, keyed by its declaration's id and imported from the module beside its provider",
+  },
+  {
+    path: "src/lib/db/engine-catalog/legacy-migration-ddl.generated.ts",
+    members: ["id", ...MIGRATION_DDL_MEMBERS],
+    reason:
+      "the legacy module index: each legacy engine's own migration DDL functions, at each slot its declaration names by the slot's own name",
   },
   {
     path: "src/lib/db/engine-catalog/migration-ddl.generated.ts",
@@ -365,6 +377,12 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
     reason: "each engine's execution UI, read from the generated execution UI record",
   },
   {
+    path: "src/lib/db/held-editor-languages.ts",
+    members: ["editor.language"],
+    reason:
+      "the editor languages Studio holds, with the accent and console each is drawn with: the generated editor language record's facts beside Studio's own json, read by the editor registry, admission's held names and the catalog's editor-language set rule",
+  },
+  {
     path: "src/lib/db/migration-ddl/index.ts",
     members: MIGRATION_DDL_MEMBERS,
     reason:
@@ -396,10 +414,16 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
       "facets.monitoring",
       "sqlText.readsSqlText",
       "sqlText.grammar",
+      "sqlText.updateTarget",
+      "sqlText.completion",
       "sqlText.redaction",
+      "sqlText.paging",
+      "sqlText.readQueryForms",
+      "editor.schemaRefresh",
+      "connection.hostEndpoint",
     ],
     reason:
-      "composes the server's engine catalog from the admitted packages' declarations, with the projections Studio's own declarations are projected by, the bundled fence aliases and editor facts its set rules read them against, the claim requests and SQL text requests, the latter with its grammar's digest, it hands unread to Studio's grant reader, which grants each against Studio's review record, the maintenance and monitoring facets the host core checks a package session's calls against, and the statement grammar the query route's gate reads a package engine's statements under, with only the exempt forms the engine's record grants (statementAsks); a null sqlText is read as the restrictive SQL text request, with no grammar digest, and no statement grammar",
+      "composes the server's engine catalog from the admitted packages' declarations, with the projections Studio's own declarations are projected by, the bundled fence aliases and editor facts its set rules read them against, the claim requests and SQL text requests, the latter with its grammar's digest, it hands unread to Studio's grant reader, which grants each against Studio's review record, the maintenance and monitoring facets the host core checks a package session's calls against, the statement grammar the query route's gate reads a package engine's statements under, with only the exempt forms the engine's record grants (statementAsks), and the paging Studio writes, honoured only where those grants say a register row reviewed the grammar and read the text as SQL (composeHostPaging), the statements run_read_query says it runs, composed with that paging's words only where Studio writes its pages (composeReadQueryForms), the source of the pattern a statement re-reads the engine's object tree by, and the endpoint URL form of the engine's host, a form fact copied onto its record that loosens no gate; a null sqlText is read as the restrictive SQL text request, with no grammar digest, no statement grammar and no paging",
   },
   {
     path: "src/lib/db/server-catalog-slot.ts",
@@ -438,11 +462,6 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
       "the type-id check's admitted type, the bundled engines' ids, `BundledEngineId`, read as a type only; the ids themselves it reads through compatibility.ts",
   },
   {
-    path: "src/lib/editor/dialect-editors.ts",
-    members: QUERY_EDITOR_MEMBERS,
-    reason: "each tab type's editor language, read from the generated tab type editor record",
-  },
-  {
     path: "src/lib/engine-presentation.ts",
     members: ["id"],
     reason:
@@ -460,26 +479,6 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
       "the check that each name a declaration states only Studio's tables give meaning to is one of the names it is handed, which admission and the declaration generator run",
   },
   {
-    path: "src/lib/provider-host/legacy-adapter/identity.ts",
-    members: ["id"],
-    reason:
-      "the ids of the engines the legacy adapter serves, typed as the bundled engines' ids, `BundledEngineId`, read as a type only; the ids themselves it reads through compatibility.ts",
-  },
-  {
-    path: "src/lib/provider-host/legacy-adapter/records.ts",
-    members: [
-      ...CATALOG_MEMBERS,
-      ...CONNECTION_TABLE_MEMBERS,
-      ...CONNECTION_FLAG_MEMBERS,
-      "connection.tls",
-      ...STATEMENT_LANGUAGE_MEMBERS,
-      ...SQL_GENERATOR_MEMBERS,
-      ...SQL_WRITING_MEMBERS,
-    ],
-    reason:
-      "composes the legacy adapter's record of each of Studio's own engines from the generated catalog, connection tables and flags, its declared TLS modes, its statement language data and, for its client facts, its SQL generator forms and SQL writing, the members the server catalog's composer projects or holds of a package's declaration; its field rules, grants, grammar and its record's SQL writing row it reads from Studio's composed tables, never from a projection, and the server's agent registries compose its language data only where its grants grant that language",
-  },
-  {
     path: "src/lib/provider-host/sql-writing-names.ts",
     members: SQL_WRITING_MEMBERS,
     reason:
@@ -487,9 +486,9 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
   },
   {
     path: "src/lib/sql/read-query-forms.ts",
-    members: ["id"],
+    members: ["id", "sqlText.readQueryForms"],
     reason:
-      "the accepted forms of each bundled engine, keyed by the bundled engines' ids, `BundledEngineId`, read as a type only",
+      "the read query forms of each bundled engine, keyed by the bundled engines' ids, `BundledEngineId`, read as a type only, and a package engine's composed from the statements its declaration states, read as a type and handed by the composer",
   },
 ];
 
@@ -704,11 +703,13 @@ function authoredClaims(authored: readonly string[], claims: readonly string[]):
 }
 
 /**
- * The problems `authoredClaims` names, in `AUTHORED_MEMBERS` order, for the authored connection and agent mode claims,
- * the authored SQL text redaction and the authored `policy` and `mcp` segments holding the claims `requested`.
+ * The problems `authoredClaims` names, in `AUTHORED_MEMBERS` order, for the authored declared connection fields, the
+ * authored connection and agent mode claims, the authored SQL text redaction and the authored `policy` and `mcp`
+ * segments holding the claims `requested`.
  */
 function authoredRequests(requested: readonly string[]): string[] {
-  return [...CONNECTION_CLAIMS, ...AGENT_MODE_CLAIMS, "sqlText.redaction", "policy", "mcp"].flatMap((member) =>
+  const members = ["connection.declaredFields", ...CONNECTION_CLAIMS, ...AGENT_MODE_CLAIMS, "sqlText.redaction"];
+  return [...members, "policy", "mcp"].flatMap((member) =>
     requested
       .filter((claim) => claim === member || claim.startsWith(`${member}.`))
       .map((claim) => `${member} is authored, and it holds the claim ${claim}, ${AUTHORED_CLAIM_RULE}`),
@@ -863,13 +864,16 @@ describe("engine declaration readers", () => {
     expect(claimReaders(widened, claims)).toEqual([
       `src/lib/db/engine-catalog/projection.ts reads sqlText.redaction, which holds the claim sqlText.redaction, ${CLAIM_READ_RULE}`,
     ]);
-    // The authored claims are exactly the policy, MCP, connection and agent mode claims and the SQL text's redaction,
-    // which no projection reads: the server catalog's composition hands an admitted declaration's to the grant reader,
-    // and a legacy engine's request is its register row's. Any other claim authored still fails.
-    expect(authoredClaims(AUTHORED_MEMBERS, claims)).toEqual(authoredRequests([...requested, "sqlText.redaction"]));
+    // The authored claims are exactly the policy, MCP, connection and agent mode claims, the SQL text's redaction and
+    // the classes of the declared connection fields, which no projection reads: the server catalog's composition hands
+    // an admitted declaration's to the grant reader, and a legacy engine's request is its register row's, or none for
+    // the declared fields, which the catalog generator refuses in a bundled declaration. Any other claim authored still
+    // fails.
+    const unprojected = ["sqlText.redaction", "connection.declaredFields"];
+    expect(authoredClaims(AUTHORED_MEMBERS, claims)).toEqual(authoredRequests([...requested, ...unprojected]));
     // Vacuity: a whole segment authored holds every claim inside it.
     expect(authoredClaims([...AUTHORED_MEMBERS, "agent"], claims)).toEqual([
-      ...authoredRequests([...requested, "sqlText.redaction"]),
+      ...authoredRequests([...requested, ...unprojected]),
       `agent is authored, and it holds the claim agent.statementLanguage, ${AUTHORED_CLAIM_RULE}`,
       `agent is authored, and it holds the claim agent.overlay.dialect.catalogRead.commandShaped, ${AUTHORED_CLAIM_RULE}`,
     ]);
@@ -890,7 +894,7 @@ describe("engine declaration readers", () => {
     ]);
   });
 
-  test("the confirmation gate's claims are authored only in the SQL text, read only by its projection, its module, the SQL grammar, the server catalog's composition and the grant reader, and counted by the gate only as its engine's grant, which only the legacy records read by id", () => {
+  test("the confirmation gate's claims are authored only in the SQL text, read only by its projection, its module, the SQL grammar, the two composers of the server's engine records and the grant reader, and counted by the gate only as its engine's grant, which only the legacy records read by id", () => {
     const gateClaims = (member: string) =>
       CONFIRMATION_GATE_CLAIMS.filter((claim) => overlaps(member, claim)).map(
         (claim) => `${member} is authored, and it holds the claim ${claim}, ${AUTHORED_CLAIM_RULE}`,
@@ -902,9 +906,10 @@ describe("engine declaration readers", () => {
     ]);
     expect(authoredClaims(AUTHORED_MEMBERS, CONFIRMATION_GATE_CLAIMS)).toHaveLength(2);
     // The only readers of them: the projection, its generated module and the SQL grammar that composes each row, the
-    // server catalog's composition, which hands an admitted package's grammar to the gate, which counts only the claims
-    // the engine's record grants (statementAsks in src/lib/sql/dangerous-query.ts), and hands its SQL text
-    // request to the grant reader, which grants each claim against the engine's register row.
+    // two composers of the server's engine records, the server catalog's composition, which hands an admitted
+    // package's grammar to the gate, which counts only the claims the engine's record grants (statementAsks in
+    // src/lib/sql/dangerous-query.ts), and hands its SQL text request to the grant reader, which grants each claim
+    // against the engine's register row.
     const readers = [
       ...new Set(claimReaders(DECLARATION_READERS, CONFIRMATION_GATE_CLAIMS).map((problem) => problem.split(" ")[0])),
     ];
@@ -916,9 +921,8 @@ describe("engine declaration readers", () => {
       "src/lib/db/sql-grammar/index.ts",
     ]);
     // The gate counts each as its engine's grant: the server's gate reads it from the engine's record and the browser's
-    // from the engine's catalog entry, which the record's grants compose. A legacy engine's grants are read by id
-    // (`legacyEngineGrants`) only where the legacy records are composed. No module imports a review record of the
-    // gate's claims.
+    // from the engine's catalog entry, which the record's grants compose. No engine's grants are read by id, and no
+    // module imports a review record of the gate's claims.
     const vscodeFiles = readdirSync(path.join(ROOT, "vscode-extension/src"), { recursive: true, withFileTypes: true })
       .filter((entry) => entry.isFile() && /\.tsx?$/.test(entry.name))
       .map((entry) => path.relative(ROOT, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"))
@@ -940,7 +944,7 @@ describe("engine declaration readers", () => {
         .filter((entry) => entry.names.includes("legacyEngineGrants"))
         .map((entry) => entry.path)
         .sort(),
-    ).toEqual(["src/lib/provider-host/legacy-adapter/records.ts"]);
+    ).toEqual([]);
     expect(vscodeFiles.length).toBeGreaterThan(0);
     expect(importsOf("@/lib/db/confirmation-claim-review")).toEqual([]);
   }, 60_000);

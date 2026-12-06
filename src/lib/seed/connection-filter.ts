@@ -1,11 +1,14 @@
-import { SEED_ONLY_FIELDS, seedOnlyProjectionRefusal } from "@/lib/db/connection-fields";
-import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
+import { seedOnlyProjectionRefusal } from "@/lib/db/connection-fields";
+import { type EngineRecord, servedEngineRecord, servedEngines, serverEngine } from "@/lib/db/server-catalog";
+import { storedFieldClasses } from "@/lib/db/stored-field-classes";
+import { withoutSecretFields } from "@/lib/storage/secret-fields";
 import type { DatabaseConnection, DatabaseType, SSLConfig } from "@/lib/types";
 import { KUBERNETES_REVIEWED_ROLE } from "./roles";
 import {
   isBundledSeedConnection,
   type ManagedConnection,
   type PackageSeedConnection,
+  packageSeedFields,
   type SeedConnection,
   type SeedDefaults,
   type SeedFileConnection,
@@ -33,10 +36,15 @@ export function rolesMatch(connectionRoles: string[], userRoles: string[]): bool
   return connectionRoles.some((r) => userRoles.includes(r));
 }
 
-/** The mapper's own gate on a field only one engine reads: why, at that engine's row of SEED_ONLY_FIELDS in src/lib/db/connection-fields.ts. */
+/**
+ * The mapper's own gate on a field only one engine reads: why, at that engine's `connection.seedOnly` row, which every
+ * engine the server serves states on its record (`servedEngines` in src/lib/db/server-catalog.ts), a bundled engine's
+ * from its declaration and a provider package engine's from its manifest, as the seed schema reads them at load.
+ */
 function assertSeedOnlyFieldsBelong(conn: SeedConnection): void {
   const fields = conn as Readonly<Record<string, unknown>>;
-  for (const [owner, row] of Object.entries(SEED_ONLY_FIELDS)) {
+  for (const [owner, engine] of servedEngines()) {
+    const row = engine.connection.seedOnly;
     if (!row?.projectionRefusal || owner === conn.type) continue;
     if (!row.fields.some((field) => fields[field])) continue;
     throw new Error(seedOnlyProjectionRefusal(row, conn.id, conn.type));
@@ -92,6 +100,15 @@ function assertAgentCredentialNotSuperseded(conn: SeedFileConnection): void {
 }
 
 /**
+ * A copy of `connection`, a listed connection, without every secret field: core's, and those its engine declares
+ * secret under Studio's grant (`storedFieldClasses`). What GET /api/connections/managed hands a reader that may use a
+ * connection but must not hold its credentials, as `withoutSecretFields` (src/lib/storage/secret-fields.ts) walks it.
+ */
+export function withoutListedSecrets(connection: ManagedConnection): ManagedConnection {
+  return withoutSecretFields(connection, storedFieldClasses(connection.type));
+}
+
+/**
  * The connections of `connections` these roles may see, each projected for them: a bundled engine's by
  * `projectSeedConnection`, a provider package engine's by `projectPackageSeedConnection` with the record its type names.
  *
@@ -102,11 +119,21 @@ function assertAgentCredentialNotSuperseded(conn: SeedFileConnection): void {
 export function filterByRoles(connections: readonly SeedFileConnection[], userRoles: string[]): ManagedConnection[] {
   return connections
     .filter((conn) => rolesMatch(conn.roles, userRoles))
-    .map((conn) =>
-      isBundledSeedConnection(conn)
-        ? projectSeedConnection(conn, userRoles)
-        : projectPackageSeedConnection(conn, servedEngineRecord(conn.type), userRoles),
-    );
+    .map((conn) => projectSeedFileConnection(conn, userRoles));
+}
+
+/**
+ * The managed connection `conn` becomes for a caller holding `userRoles`, whether or not its roles select it: a bundled
+ * engine's by `projectSeedConnection`, a provider package engine's by `projectPackageSeedConnection` with the record
+ * its type names.
+ *
+ * @throws {UnknownProviderError} When a provider package engine's connection names no engine the server serves.
+ * @throws {ProviderUnavailableError} When every package naming such a connection's engine was refused at boot.
+ */
+export function projectSeedFileConnection(conn: SeedFileConnection, userRoles: string[]): ManagedConnection {
+  return isBundledSeedConnection(conn)
+    ? projectSeedConnection(conn, userRoles)
+    : projectPackageSeedConnection(conn, servedEngineRecord(conn.type), userRoles);
 }
 
 /**
@@ -129,7 +156,19 @@ export function projectSeedConnection(conn: SeedConnection, userRoles: string[])
   assertReadOnlySeedIsManaged(conn);
   assertAgentCredentialSeedIsManaged(conn);
   assertAgentCredentialNotSuperseded(conn);
+  // Each field the connection's engine declares for itself that the entry sets, drawn by the dialog or not, read by its
+  // name, and no other: its engine's seed schema took exactly these besides core's fields (`packageSeedSchema` in
+  // ./types), and its grant lists every one (`grants.connectionFieldClasses`). A field declared with no dialog stays on
+  // the server's copy: the managed list withholds it from the browser. A connection built in memory with a type the
+  // catalog serves no record of has no engine to declare one, so it carries none.
+  const declared: Record<string, unknown> = {};
+  const written = conn as Readonly<Record<string, unknown>>;
+  const served = serverEngine(conn.type);
+  for (const { field } of served.kind === "served" ? served.engine.grants.connectionFieldClasses : []) {
+    if (written[field] !== undefined) declared[field] = written[field];
+  }
   return {
+    ...declared,
     id: `seed:${conn.id}`,
     name: conn.name,
     type: conn.type,
@@ -157,16 +196,13 @@ export function projectSeedConnection(conn: SeedConnection, userRoles: string[])
     // about for skipObjectScan below.
     apiKeyId: conn.apiKeyId,
     apiKeySecret: conn.apiKeySecret,
-    // The SASL mechanism of an engine that takes the field (#1088). Dropping it here would list a
-    // seeded connection's user and password with no mechanism to send them by.
-    saslMechanism: conn.saslMechanism,
     schema: conn.schema,
     // The agent credential, copied for the reason skipObjectScan is: dropped here, a seed that declared an agent
     // credential would run its agent and MCP calls under its own login, the wider principal.
     agentUser: conn.agentUser,
     agentPassword: conn.agentPassword,
-    // OPC UA's read roots, copied for the reason skipObjectScan is: dropped here, a seed that declared read roots
-    // would answer every agent and MCP read with a refusal for roots the file did declare.
+    // The read roots, copied for the reason skipObjectScan is: dropped here, a seed of an engine whose grant states
+    // readRootsRequired would answer every agent and MCP read with a refusal for roots the file did declare.
     agentReadRoots: conn.agentReadRoots,
     // The second half of the seed round-trip, and the half a zod field cannot cover:
     // this mapper is a hand-written field list, so a field validated above and not
@@ -182,9 +218,6 @@ export function projectSeedConnection(conn: SeedConnection, userRoles: string[])
     // Db2's consent to a cleartext password (#786), copied for the reason skipObjectScan is:
     // dropped here, a seed the operator declared it for would be refused by the provider.
     allowInsecureAuth: conn.allowInsecureAuth,
-    // Oxia's data servers (O6), copied for the reason skipObjectScan is: dropped here, a seeded cluster would be
-    // refused by the provider for leaders the file did list.
-    dataServers: conn.dataServers,
     // The warehouse, copied for the reason skipObjectScan is: dropped here, a seeded Databend Cloud connection
     // would be refused for the warehouse the file did name, and a seeded Snowflake one would run on the user's
     // default warehouse instead.
@@ -205,27 +238,6 @@ export function projectSeedConnection(conn: SeedConnection, userRoles: string[])
     apiPath: conn.apiPath,
     namespaces: conn.namespaces,
     tlsServerName: conn.tlsServerName,
-    // The AMQP port, copied for the reason skipObjectScan is: dropped here, a seeded port would never reach the
-    // connection the file declared it for.
-    amqpPort: conn.amqpPort,
-    // OPC UA's mode and certificate pin (#1677), copied for the reason skipObjectScan is, and
-    // this is the pair where dropping them is worst: the seeded connection would still open, to
-    // the right address, and it would trust whatever certificate the server presented. A
-    // connection listed as pinned that is not pinned is the failure the pin exists to prevent.
-    securityMode: conn.securityMode,
-    serverCertificateThumbprint: conn.serverCertificateThumbprint,
-    // NETCONF's host key pin, copied for the reason skipObjectScan is: dropped here, the provider would refuse the
-    // seeded connection for an empty pin, so neither the editor nor a run could open it.
-    hostKeyFingerprint: conn.hostKeyFingerprint,
-    // Modbus's register map, copied for the reason skipObjectScan is: dropped here, a seeded connection would have no
-    // map, so the console and agent mode would refuse every named-point read for a map the file did carry.
-    registerMap: conn.registerMap,
-    // And the three with no dialog box, copied for the same reason: dropped here, a deployment
-    // that mounted a client certificate would dial with a freshly generated one instead, which
-    // a server holding a trust list refuses with BadSecurityChecksFailed.
-    securityPolicyUri: conn.securityPolicyUri,
-    clientCertificatePath: conn.clientCertificatePath,
-    clientPrivateKeyPath: conn.clientPrivateKeyPath,
     createdAt: new Date(),
     managed: conn.managed ?? true,
     // Send only the roles the caller holds (plus wildcard), so browser never sees other teams' roles
@@ -240,9 +252,10 @@ export function projectSeedConnection(conn: SeedConnection, userRoles: string[])
 
 /**
  * The managed connection a seed connection of `engine`, a provider package's engine, becomes for a caller holding
- * `userRoles`, whether or not its roles select it: the members every seed carries, each field the engine declares
- * (`connection.fields`) and each seed-only name it declares (`connection.seedOnly.fields`) that the connection sets,
- * and nothing else, so no field of another engine reaches the listing or the open. Its roles are narrowed and
+ * `userRoles`, whether or not its roles select it: the members every seed carries, and each of the engine's own seed
+ * members (`packageSeedFields` in ./types: its declared fields, its declared seed-only names, and `connectionString`
+ * where its record accepts one and grants `opensLocalFile`) that the connection sets, and nothing else, so no field of another engine reaches the
+ * listing or the open. Its roles are narrowed and
  * `sharedWithNonAdminRoles` set as `projectSeedConnection` does, and it runs the same managed and supersession gates;
  * the bundled engines' seed-only gate (`assertSeedOnlyFieldsBelong`) is Studio's table of its own engines, which a
  * package's seed schema never reads.
@@ -260,8 +273,9 @@ function projectPackageSeedConnection(
   assertAgentCredentialSeedIsManaged(conn);
   assertAgentCredentialNotSuperseded(conn);
   const declared: Record<string, unknown> = {};
-  for (const field of [...engine.connection.fields, ...(engine.connection.seedOnly?.fields ?? [])]) {
-    if (conn[field] !== undefined) declared[field] = conn[field];
+  const written = conn as Readonly<Record<string, unknown>>;
+  for (const field of packageSeedFields(engine)) {
+    if (written[field] !== undefined) declared[field] = written[field];
   }
   return {
     ...declared,
@@ -280,6 +294,7 @@ function projectPackageSeedConnection(
     readOnly: conn.readOnly,
     agentUser: conn.agentUser,
     agentPassword: conn.agentPassword,
+    agentReadRoots: conn.agentReadRoots,
     createdAt: new Date(),
     managed: conn.managed ?? true,
     roles: conn.roles.filter((r) => r === "*" || userRoles.includes(r)),

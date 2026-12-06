@@ -1,7 +1,8 @@
 /**
  * Where the connection dialog draws a field, and what it calls it, as each engine declares it on `DB_UI_CONFIG`
- * (engine contract design, row 8). Oracle's service name and SQL Server's instance name are the two fields drawn
- * behind the Advanced accordion; every other field is drawn in the open. The labels, placeholders and hints the
+ * (engine contract design, row 8). No engine Studio bundles draws a field behind the Advanced accordion since Oracle's
+ * service name and SQL Server's instance name left with their moves into their provider packages; every field is drawn
+ * in the open. The labels, placeholders and hints the
  * dialog used to choose by type id are declarations now, so neither the dialog nor `buildConnection` compares the
  * type with an engine's id: the last case parses both files and holds them to that.
  */
@@ -13,27 +14,23 @@ import { CONNECTION_FIELDS, PLACEABLE_FIELDS } from "@/lib/db/connection-fields"
 import {
   DB_UI_CONFIG,
   type DatabaseUIConfig,
-  connectionFieldLabel,
   connectionFieldPlacement,
   connectionFieldPlaceholder,
+  engineConnectionForm,
 } from "@/lib/db-ui-config";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { publishedClientCatalog } from "../../helpers/planted-client-catalog";
+import { shippedEngineIds } from "../../helpers/shipped-engines";
+import { legacyRows } from "../../helpers/legacy-rows";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
-const ADVANCED: Readonly<Record<string, string>> = { oracle: "serviceName", mssql: "instanceName" };
-
 describe("connectionFieldPlacement", () => {
-  test("Oracle's service name and SQL Server's instance name are drawn behind Advanced", () => {
-    expect(connectionFieldPlacement(DB_UI_CONFIG.oracle, "serviceName")).toBe("advanced");
-    expect(connectionFieldPlacement(DB_UI_CONFIG.mssql, "instanceName")).toBe("advanced");
-  });
-
-  test("every other placeable field an engine takes is drawn in the open", () => {
+  test("every placeable field an engine takes is drawn in the open", () => {
     const misplaced: string[] = [];
-    for (const [id, fields] of Object.entries(CONNECTION_FIELDS)) {
+    for (const [id, fields] of Object.entries(legacyRows(CONNECTION_FIELDS))) {
       for (const field of PLACEABLE_FIELDS) {
-        if (!fields.includes(field) || ADVANCED[id] === field) continue;
-        const placement = connectionFieldPlacement(DB_UI_CONFIG[id as BundledEngineId], field);
+        if (!fields.includes(field)) continue;
+        const placement = connectionFieldPlacement(legacyRows(DB_UI_CONFIG)[id as BundledEngineId], field);
         if (placement !== "open") misplaced.push(`${id}.${field}=${placement}`);
       }
     }
@@ -43,8 +40,8 @@ describe("connectionFieldPlacement", () => {
   test("each engine declares a placement for exactly the placeable fields it takes, and no other", () => {
     const declared: Record<string, string[]> = {};
     const taken: Record<string, string[]> = {};
-    for (const [id, fields] of Object.entries(CONNECTION_FIELDS)) {
-      const config: DatabaseUIConfig = DB_UI_CONFIG[id as BundledEngineId];
+    for (const [id, fields] of Object.entries(legacyRows(CONNECTION_FIELDS))) {
+      const config: DatabaseUIConfig = legacyRows(DB_UI_CONFIG)[id as BundledEngineId];
       declared[id] = Object.keys(config.fieldPlacement ?? {}).sort();
       taken[id] = PLACEABLE_FIELDS.filter((field) => fields.includes(field)).sort();
     }
@@ -52,26 +49,20 @@ describe("connectionFieldPlacement", () => {
   });
 
   test("a field with no declared placement is refused, not drawn in the open by default", () => {
-    expect(() => connectionFieldPlacement(DB_UI_CONFIG.postgres, "serviceName")).toThrow(
-      "PostgreSQL declares no placement for serviceName",
+    // LibreDB's published form, which takes no service name.
+    const form = engineConnectionForm(publishedClientCatalog(), "libredb");
+    expect(() => connectionFieldPlacement(form, "serviceName")).toThrow(
+      `${form.label} declares no placement for serviceName`,
     );
   });
 });
 
-describe("the labels and placeholders the dialog used to choose by type id", () => {
-  test("Cassandra's database box is its keyspace", () => {
-    expect(connectionFieldLabel(DB_UI_CONFIG.cassandra, "database", "x")).toBe("Keyspace Name");
-  });
-
-  test("ClickHouse's connection URI box keeps the MongoDB example it has always shown", () => {
-    expect(connectionFieldPlaceholder(DB_UI_CONFIG.clickhouse, "connectionString", "")).toBe(
-      "mongodb://localhost:27017/mydb  or  mongodb+srv://...",
-    );
-  });
-});
+// The labels the dialog used to choose by type id have no legacy subject since Apache Cassandra, the last legacy engine
+// whose declaration names one, moved into its provider package (backlog PP393).
 
 describe("no comparison with an engine's id", () => {
-  const TYPE_IDS = new Set(Object.keys(CONNECTION_FIELDS));
+  // Every shipped engine's id, a package engine's included: no engine is bundled since LibreDB's move.
+  const TYPE_IDS = new Set(shippedEngineIds());
   const EQUALITY = new Set([
     ts.SyntaxKind.EqualsEqualsEqualsToken,
     ts.SyntaxKind.ExclamationEqualsEqualsToken,
@@ -107,8 +98,8 @@ describe("no comparison with an engine's id", () => {
 
   test("the planted sample is found, so an empty answer below means something", () => {
     expect(
-      typeIdComparisons("s.tsx", 'const a = <p>{type === "mongodb" && "x"}</p>; const b = "oracle" !== t;'),
-    ).toEqual(['type === "mongodb"', '"oracle" !== t']);
+      typeIdComparisons("s.tsx", 'const a = <p>{type === "libredb" && "x"}</p>; const b = "libredb" !== t;'),
+    ).toEqual(['type === "libredb"', '"libredb" !== t']);
     expect(typeIdComparisons("s.ts", 'const a = mode === "connectionString";')).toEqual([]);
   });
 

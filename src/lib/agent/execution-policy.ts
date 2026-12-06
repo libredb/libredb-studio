@@ -32,61 +32,14 @@
  *   (the providers throw on an over-budget result, and on the read-only statement
  *   path, the model's statements, the composed catalog, plan and profile reads and
  *   the hand-over, `runReadOnlyExecute` refuses one again in core, as
- *   `runReadOnlyReading` does for the MongoDB catalog read and the two cluster
- *   readings), which is what lets a caller trust that a delivered result is complete.
+ *   `runReadOnlyReading` does for the two cluster readings), which is what lets a caller trust that a delivered result is complete.
  */
 
-import type { ExecutionProfile } from "@/lib/db/factory";
 import type { ExecutionBudget } from "@/lib/db/operations/budgets";
 import type { ExecutionPolicy } from "@/lib/db/operations/policy";
 import type { ReadOnlyStatementBudget } from "@/lib/db/types";
 import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
 import type { AgentRunWorkflowType } from "./types";
-
-/**
- * The only profile an agent execution may be served under. Named here so the
- * tool layer cannot be handed the shared writable path by a caller that supplies
- * its own profile string; `acquireExecutionProfileProvider` refuses anything else
- * anyway, and the type keeps the two in step at compile time.
- */
-export const AGENT_EXECUTION_PROFILE: ExecutionProfile = "agent-read-only";
-
-/**
- * The profile a CURATED operational read is served under.
- *
- * A second profile rather than a second acquirer, so the operations path keeps every
- * property the read-only one has — the profiled cache, the `agentUser` credential,
- * the `readOnly: true` open — and differs in exactly one thing: it does not require
- * the engine to offer a read-only statement path, because it sends no statement.
- * That single difference is what lets this workflow run on MySQL, Oracle, SQL Server,
- * MongoDB and Redis, and it is expressed once, in `factory.ts`'s profile table.
- */
-export const AGENT_OPERATIONS_PROFILE: ExecutionProfile = "agent-operations";
-
-/**
- * The profile the EDITOR HAND-OVER is served under (#373 review).
- *
- * The hand-over replays the answer's statement where the user works, and it used to
- * do that through the ordinary editor route — a plain read-write session whose only
- * protection was `isDangerousQuery`, a syntactic check. That is not the boundary the
- * checkbox promises. A `SELECT` may call a VOLATILE function that performs an
- * `INSERT`: inside the agent's own `BEGIN READ ONLY` the engine raises SQLSTATE
- * 25006, and in a read-write session it succeeds. So the same statement text was
- * harmless where the run proved it and harmful where it was replayed, and no
- * inspection of the text could tell the two apart.
- *
- * A THIRD profile rather than a widened first one. `AGENT_EXECUTION_PROFILE` keeps
- * its 10 s statement timeout and 200-row cap unchanged — those bound what a MODEL may
- * spend on a run, and the hand-over is not that. What the two share is the whole of
- * the boundary: `PROFILE_ACQUISITION` gives both the same `readOnly: true` open, the
- * same optional `agentUser` credential, the same profiled cache (never the editor's
- * writable pool), and the same demand that the provider expose a read-only
- * statement path (`queryReadOnly`), which is what makes `BEGIN READ ONLY` and
- * `PRAGMA query_only` apply to a replayed statement exactly as they do to the run's
- * own. They differ in one thing, the budget below, and they are separate names so
- * that a later change to one cannot silently move the other.
- */
-export const AGENT_HANDOVER_PROFILE: ExecutionProfile = "agent-handover";
 
 /**
  * The largest `statementTimeoutMs` the read-only path admits, which is how "no time
@@ -103,8 +56,8 @@ export const AGENT_HANDOVER_PROFILE: ExecutionProfile = "agent-handover";
  * 32-bit limit for the setting, and the same figure the check tops out at — which is
  * a little over 24 days. Nothing a user waits for reaches it, so the promise holds in
  * practice; what does not hold is the word "no", and that is stated here rather than
- * implied. On SQLite the field is a post-execution reading rather than a preemption
- * (`sqlite.ts` has no interrupt to call), so at this value it never refuses either.
+ * implied. On SQLite's in-process sessions the field is a post-execution reading rather than a
+ * preemption (the driver has no interrupt to call), so at this value it never refuses either.
  */
 const HANDOVER_STATEMENT_TIMEOUT_MS = 2_147_483_647;
 
@@ -233,9 +186,9 @@ function workflowBudget(input: {
         the number that produced it, which is the whole job of the field. Bump the
         trailing number whenever a row's fields change. The `agent-read-only` prefix
         names the POSTURE every one of these policies expresses — risk class 1, agent
-        mode, no write — and not the execution profile a call is served under; the
-        `operations` workflow is served under `AGENT_OPERATIONS_PROFILE` and carries
-        exactly the same posture.
+        mode, no write — and not the session a call is served on; the `operations`
+        workflow, served on the read-only metadata session, carries exactly the same
+        posture.
       */
       version: `agent-read-only.${input.workflowType}.${input.policyRevision ?? 1}`,
       /** A bounded data read is risk class 1; nothing above it is registrable at all. */

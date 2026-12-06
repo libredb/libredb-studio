@@ -89,7 +89,7 @@ describe("declaredEntityOperations (spec 3.11)", () => {
     expect(declaredEntityOperations(capabilities({ maintenanceOperationSpecs: {} }))).toEqual([]);
   });
 
-  test("etcd's own declaration, whole-database cards only, lists nothing", () => {
+  test("a declaration of whole-database cards only lists nothing", () => {
     expect(
       declaredEntityOperations(
         capabilities({

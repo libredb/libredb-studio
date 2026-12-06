@@ -13,14 +13,15 @@
  * src/lib/db/execution-ui/index.ts, the legacy adapter's records and the catalog's set rules read, so no connection
  * reader loads them; and
  * src/lib/db/engine-catalog/query-editor.generated.ts, the query dialects, the tab type editors and the editor languages
- * (clause M-77), which src/lib/db/query-dialects.ts, src/lib/editor/dialect-editors.ts,
+ * (clause M-77), which src/lib/db/query-dialects.ts, src/lib/db/held-editor-languages.ts,
  * src/lib/db/editor-language/index.ts and src/lib/db/studio-held-names.ts read, so neither the server routes that read a dialect row nor the execution UI's
  * readers load another's records; and src/lib/db/engine-catalog/sql-text.generated.ts, each engine's SQL text (clause
  * M-78), which only src/lib/db/sql-grammar/index.ts reads, so no other module's readers load its grammar data; and
  * src/lib/db/engine-catalog/sql-writing.generated.ts, each engine's SQL writing (clause M-79), which only
  * src/lib/db/sql-writing/index.ts reads, so no grammar reader loads the export's type vocabulary; and
- * src/lib/db/engine-catalog/migration-ddl.generated.ts, each engine's migration DDL (clause M-80), which only
- * src/lib/db/migration-ddl/index.ts reads, so only the schema diff loads it; and
+ * src/lib/db/engine-catalog/migration-ddl.generated.ts, each engine's migration DDL (clause M-80), which
+ * src/lib/db/migration-ddl/index.ts composes and the legacy adapter's records serve as declared client facts, so only
+ * the schema diff composes a row of it; and
  * src/lib/db/engine-catalog/sql-generators.generated.ts, each SQL engine's generator forms (clause M-81), which only
  * src/lib/db/query-generators/index.ts reads, so the schema diff never loads them; and
  * src/lib/db/engine-catalog/claims.generated.ts, each engine's policy, MCP, connection and agent mode claim requests
@@ -29,6 +30,16 @@
  * data (clause M-85), which src/lib/provider-host/legacy-adapter/records.ts compiles into each legacy record's
  * confirmation row and holds on each legacy record, whose data the agent's server registries compose the declared
  * languages from, so no reader of another module loads the languages' text.
+ *
+ * It also writes the legacy module index, which `projectLegacyModules` (scripts/legacy-module-index.ts) projects from
+ * the declarations and the file paths of src/lib/db/providers rather than from the declarations alone:
+ * src/lib/db/engine-catalog/legacy-engine-facets.generated.ts, each legacy engine's facets row imported from the module
+ * beside its provider, which only src/lib/db/engine-facets/index.ts reads, and
+ * src/lib/db/engine-catalog/legacy-migration-ddl.generated.ts, each legacy engine's own migration DDL functions, which
+ * only src/lib/db/migration-ddl/index.ts reads. The
+ * facets and migration DDL modules import modules by value, and the provider index
+ * imports them on demand, so unlike every other module here they are not literals and type imports only; each mode
+ * writes or checks them as it does the rest.
  *
  * Admission happens here, once for every module, in `--check`: every `.json` file of src/lib/db/engine-declarations is
  * parsed and admitted through the SDK's `compileManifestValidator`, which checks the SHA-256 of the schema's bytes
@@ -61,7 +72,7 @@
  * as the repository's formatter lays them out: a value that fits within the line width stays on one line, one that
  * does not breaks one element or member per line, and a member whose string does not fit puts the string on the next
  * line. A string is written in the formatter's quotes, a backslash doubled and a printable character outside ASCII as
- * itself, a member's key bare where it is an identifier and in the formatter's quotes where it is not (`graph-cypher`),
+ * itself, a member's key bare where it is an identifier and in the formatter's quotes where it is not (`acme-series`),
  * and a number is an integer written as its decimal text. A line feed is written as its escape, `\n`, since the
  * schema's comment lines, an SQL writing note, end each line with one; any other control character, and another
  * number, is refused by name.
@@ -69,9 +80,7 @@
  * `bun run engines:generate` runs `--write` before scripts/generate-engine-declarations.ts, `--write` again after it,
  * and `--check` last. The declaration generator builds every provider through the factory, which builds only an engine
  * the catalog holds, so the projections come first; they read only the members a declaration authors, which the
- * declaration generator writes back unchanged but for `agent.overlay`, which it writes from Studio's agent overlay
- * registry and whose command flag the claim requests project, so the second `--write` projects the overlay it wrote
- * and one run is exact; and `--check` then admits the whole written set, so the run exits 1 with the
+ * declaration generator writes back unchanged, so one run is exact; and `--check` then admits the whole written set, so the run exits 1 with the
  * validator's refusal sentences when the authored members leave the declaration inconsistent, such as a placeable field
  * with no placement in the authored dialog, or when they and Studio's tables still disagree, such as a host path field
  * Studio's record lists that the authored seed-only fields no longer hold. A function name Studio holds no function for
@@ -118,6 +127,14 @@ import {
   projectSqlWriting,
   projectStatementLanguageData,
 } from "../src/lib/db/engine-catalog/projection";
+import {
+  LEGACY_ENGINE_FACETS_MODULE,
+  LEGACY_MIGRATION_DDL_MODULE,
+  projectLegacyModules,
+  providerFiles,
+  renderLegacyEngineFacets,
+  renderLegacyMigrationDdl,
+} from "./legacy-module-index";
 
 /** The declarations' directory in the repository. */
 export const ENGINE_DECLARATIONS_DIRECTORY = "src/lib/db/engine-declarations";
@@ -149,7 +166,7 @@ export const ENGINE_EDITOR_MODULE = "src/lib/db/engine-catalog/editor.generated.
 
 /**
  * The generated query editor module in the repository: the query dialects, which src/lib/db/query-dialects.ts reads,
- * the tab type editors, which src/lib/editor/dialect-editors.ts reads, and the editor languages, which
+ * the tab type editors, which src/lib/db/held-editor-languages.ts reads, and the editor languages, which
  * src/lib/db/editor-language/index.ts reads.
  */
 export const ENGINE_QUERY_EDITOR_MODULE = "src/lib/db/engine-catalog/query-editor.generated.ts";
@@ -167,7 +184,7 @@ export const ENGINE_SQL_WRITING_MODULE = "src/lib/db/engine-catalog/sql-writing.
 
 /**
  * The generated migration DDL module in the repository: each engine's migration DDL, which
- * src/lib/db/migration-ddl/index.ts reads.
+ * src/lib/db/migration-ddl/index.ts composes and the legacy adapter's records serve as declared client facts.
  */
 export const ENGINE_MIGRATION_DDL_MODULE = "src/lib/db/engine-catalog/migration-ddl.generated.ts";
 
@@ -211,6 +228,7 @@ export const AUTHORED_MEMBERS = [
   "displayName",
   "location",
   "connection.fields",
+  "connection.declaredFields",
   "connection.defaults",
   "connection.seedOnly",
   "connection.refused",
@@ -349,6 +367,7 @@ export function authoredMembersOf(value: unknown, file: string): AuthoredMembers
     location: read("location") as EngineDeclaration["location"],
     connection: {
       fields: read("connection.fields") as Connection["fields"],
+      declaredFields: read("connection.declaredFields") as Connection["declaredFields"],
       defaults: read("connection.defaults") as Connection["defaults"],
       seedOnly: read("connection.seedOnly") as Connection["seedOnly"],
       refused: read("connection.refused") as Connection["refused"],
@@ -415,12 +434,15 @@ export function authoredMembersOf(value: unknown, file: string): AuthoredMembers
 }
 
 /**
- * The parsed text of every entry of `directory`, in file name order, with its file name.
+ * The parsed text of every entry of `directory`, in file name order, with its file name; none when the directory does
+ * not exist, which is how git holds a declaration set with no entry (no engine has been served by a committed
+ * declaration since LibreDB's move into its provider package, #3182), as scripts/generate-engine-declarations.ts reads
+ * it too.
  *
  * @throws {Error} Naming the entry, for an entry that is not a `.json` file and a file that is not JSON.
  */
 function declarationFiles(directory: string): { readonly file: string; readonly value: unknown }[] {
-  return readdirSync(directory)
+  return entriesOf(directory)
     .sort()
     .map((file) => {
       if (!file.endsWith(".json")) throw new Error(`${file} is not a declaration`);
@@ -431,6 +453,16 @@ function declarationFiles(directory: string): { readonly file: string; readonly 
         throw new Error(`${file} is not JSON: ${(error as Error).message}`, { cause: error });
       }
     });
+}
+
+/** The directory's entries, or none when it does not exist. */
+function entriesOf(directory: string): string[] {
+  try {
+    return readdirSync(directory);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
 }
 
 /**
@@ -494,9 +526,14 @@ export function renderCatalog(catalog: EngineCatalog): string {
     'import type { CatalogEntry } from "./projection";',
     "",
     "/** Studio's engine catalog, projected from the admitted declarations (M-70); its keys are `BundledEngineId`. */",
-    "export const BUNDLED_CATALOG = Object.freeze({",
-    ...entries,
-    "}) satisfies Readonly<Record<string, CatalogEntry>>;",
+    // An empty catalog is written on one line, as the formatter lays it out.
+    ...(entries.length === 0
+      ? ["export const BUNDLED_CATALOG = Object.freeze({}) satisfies Readonly<Record<string, CatalogEntry>>;"]
+      : [
+          "export const BUNDLED_CATALOG = Object.freeze({",
+          ...entries,
+          "}) satisfies Readonly<Record<string, CatalogEntry>>;",
+        ]),
     "export type BundledEngineId = keyof typeof BUNDLED_CATALOG;",
     "",
   ].join("\n");
@@ -546,7 +583,7 @@ function quoted(text: string): string {
 
 /**
  * `key` as a record member: bare where it is an identifier, as every engine id and field name is, and otherwise in the
- * formatter's quotes, as the Monaco language `graph-cypher` is.
+ * formatter's quotes, as a hyphenated Monaco language id such as `acme-series` is.
  *
  * @throws {Error} For a key holding a character `UNQUOTED_CHARACTER` names, as `quoted` refuses it.
  */
@@ -610,12 +647,18 @@ function laidOut(module: string, value: unknown, indent: number, head: string, t
   ];
 }
 
+/** What follows a record as ` satisfies Outer<Inner>`: the outer type's name and its one argument. */
+const SATISFIES_OUTER = /^ satisfies (\w+)<(.+)>$/;
+
 /**
  * One exported record of the generated module `module`: its docblock, its declaration up to the record, the record
- * frozen by `freeze`, `Object.freeze` or that call with a type argument, and what follows it.
+ * frozen by `freeze`, `Object.freeze` or that call with a type argument, and what follows it. An empty record is
+ * written `{}` on its declaration's line, as the formatter writes it; where that line is too wide and what follows the
+ * record is ` satisfies Outer<Inner>`, the formatter breaks the outer type's argument onto its own line, and so does
+ * this.
  *
  * @throws {Error} Naming `module`, when the docblock's or the declaration's line is wider than the line width, which
- * the formatter would break.
+ * the formatter would break, an empty record's line included where what follows it is not that one shape.
  */
 function renderedRecord(
   module: string,
@@ -625,9 +668,18 @@ function renderedRecord(
   after = "",
   freeze = "Object.freeze",
 ): string[] {
-  const lines = [`/** ${doc} */`, `${declaration} ${freeze}({`];
+  const empty = Object.keys(record).length === 0;
+  const whole = `${declaration} ${freeze}({})${after};`;
+  const broken = empty && whole.length > LINE_WIDTH ? SATISFIES_OUTER.exec(after) : null;
+  const lines = [
+    `/** ${doc} */`,
+    ...(broken !== null
+      ? [`${declaration} ${freeze}({}) satisfies ${broken[1]}<`, `  ${broken[2]}`, ">;"]
+      : [empty ? whole : `${declaration} ${freeze}({`]),
+  ];
   const wide = lines.find((line) => line.length > LINE_WIDTH);
   if (wide !== undefined) throw new Error(`A line of the generated module ${module} is too wide: ${wide}`);
+  if (empty) return lines;
   return [
     ...lines,
     ...Object.entries(record).flatMap(([id, row]) => laidOut(module, row, 2, `  ${memberKey(id)}: `, ",", id)),
@@ -642,16 +694,26 @@ function renderedRecord(
 export function renderConnectionTables(tables: ConnectionTables): string {
   return [
     ...HEADER,
-    'import type { CredentialWarning, FieldName } from "@libredb/provider-sdk/manifest";',
+    'import type { CredentialWarning, DialogFieldName, EngineDeclaration } from "@libredb/provider-sdk/manifest";',
     'import type { RefusedFieldRow, SeedOnlyFields } from "@/lib/db/connection-fields";',
     'import type { BundledEngineId } from "./catalog.generated";',
+    "",
+    "/** One engine's own connection fields, as its declaration states them. */",
+    'type DeclaredFields = EngineDeclaration["connection"]["declaredFields"];',
     "",
     ...renderedRecord(
       ENGINE_CONNECTION_MODULE,
       "Each engine's connection fields, `connection.fields`, read by `CONNECTION_FIELDS` (CONTRACT.md, M-71).",
       "export const BUNDLED_CONNECTION_FIELDS =",
       tables.fields,
-      " satisfies Readonly<Record<BundledEngineId, readonly FieldName[]>>",
+      " satisfies Readonly<Record<BundledEngineId, readonly DialogFieldName[]>>",
+    ),
+    "",
+    ...renderedRecord(
+      ENGINE_CONNECTION_MODULE,
+      "Each engine's own fields, `connection.declaredFields`, read by the legacy records and the grant reader.",
+      "export const BUNDLED_DECLARED_FIELDS: Readonly<Record<BundledEngineId, DeclaredFields>> =",
+      tables.declaredFields,
     ),
     "",
     ...renderedRecord(
@@ -809,9 +871,9 @@ export function renderEditorFacts(facts: EditorFacts): string {
 
 /**
  * The text of the generated query editor module for `facts`: a header and three frozen records with no annotation, the
- * query dialects, read by src/lib/db/query-dialects.ts, the tab type editors, read by src/lib/editor/dialect-editors.ts,
- * and the editor languages, read by src/lib/db/editor-language/index.ts; each reader types its record over the
- * record's own keys, and src/lib/db/studio-held-names.ts reads the editor languages' keys.
+ * query dialects, read by src/lib/db/query-dialects.ts, the tab type editors, read by
+ * src/lib/db/held-editor-languages.ts, and the editor languages, read by src/lib/db/editor-language/index.ts; each
+ * reader types its record over the record's own keys, and src/lib/db/studio-held-names.ts reads the editor languages' keys.
  */
 export function renderQueryEditorFacts(facts: QueryEditorFacts): string {
   return [
@@ -826,14 +888,14 @@ export function renderQueryEditorFacts(facts: QueryEditorFacts): string {
     "",
     ...renderedRecord(
       ENGINE_QUERY_EDITOR_MODULE,
-      "Each tab type's editor language, `editor.language.monacoId`, read by `DIALECT_EDITORS` (CONTRACT.md, M-77).",
+      "Each tab type's editor language, `editor.language.monacoId`, read by `HELD_DIALECT_EDITORS` (CONTRACT.md, M-77).",
       "export const BUNDLED_DIALECT_EDITORS =",
       facts.dialectEditors,
     ),
     "",
     ...renderedRecord(
       ENGINE_QUERY_EDITOR_MODULE,
-      "Each editor language's accent and console, `editor.language`, read by `EDITOR_LANGUAGES` (CONTRACT.md, M-77).",
+      "Each editor language's accent, console and console, tokenizer and completion data, read by `EDITOR_LANGUAGES`.",
       "export const BUNDLED_EDITOR_LANGUAGES =",
       facts.editorLanguages,
     ),
@@ -903,7 +965,7 @@ export function renderSqlGenerators(forms: SqlGeneratorForms): string {
  * read only by src/lib/db/claim-grants.ts, which grants each request against Studio's review of its claim for the
  * engine, which src/lib/db/claim-grants.ts states (clause M-54).
  * The record is checked against the entry type with `satisfies` rather than annotated with it, so each request keeps
- * its literal type, which the agent packs read through claim-grants.ts's `StatementLanguageRequest`.
+ * its literal type.
  */
 export function renderClaimRequests(requests: ClaimRequests): string {
   return renderedEntryModule(
@@ -967,6 +1029,8 @@ function main(argv: readonly string[]): number {
   const declarations: readonly SqlFamilyDeclaration[] =
     mode === "--check" ? admittedDeclarations() : authoredDeclarations();
   const tables = projectConnectionTables(declarations);
+  const files = providerFiles(REPO_ROOT);
+  const legacyModules = projectLegacyModules(declarations, files);
   const modules = [
     { file: fileOf(ENGINE_CATALOG_MODULE), text: renderCatalog(projectCatalog(declarations)) },
     { file: fileOf(ENGINE_CONNECTION_MODULE), text: renderConnectionTables(tables) },
@@ -990,6 +1054,8 @@ function main(argv: readonly string[]): number {
       file: fileOf(ENGINE_STATEMENT_LANGUAGE_MODULE),
       text: renderStatementLanguageData(projectStatementLanguageData(declarations)),
     },
+    { file: fileOf(LEGACY_ENGINE_FACETS_MODULE), text: renderLegacyEngineFacets(legacyModules) },
+    { file: fileOf(LEGACY_MIGRATION_DDL_MODULE), text: renderLegacyMigrationDdl(legacyModules) },
   ];
 
   if (mode === "--check") {

@@ -2,10 +2,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spy
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import type { RegisterGrants } from "@libredb/grant-register";
 import { createLocalWorld } from "@workflow/world-local";
 import { streamText, tool } from "ai";
 import { persistedRunFacts } from "@/lib/agent/agent-manifest";
-import { legacyAgentEngine } from "../helpers/legacy-agent-engine";
 import { unreadStopAsksFor } from "@/lib/agent/models";
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
@@ -18,7 +18,6 @@ import {
   runInvestigation,
 } from "@/lib/agent/investigation";
 import { type AgentModel, PLAN_NO_REASONING_EFFORT } from "@/lib/agent/model-adapter";
-import { resolveAgentProviderAdapter } from "@/lib/agent/provider-registry";
 import * as providerRegistry from "@/lib/agent/provider-registry";
 import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import { AgentRunService, AgentRunServiceError } from "@/lib/agent/run-service";
@@ -26,16 +25,11 @@ import { AgentRunStore } from "@/lib/agent/run-store";
 import { AGENT_TOOL_DEFINITIONS, type AgentToolContext, groundsUnderExecutionProfile } from "@/lib/agent/tools";
 import type { AgentRunActor, AgentRunEvent, AgentRunRecord, AgentRunWorkflowType } from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/agent/untrusted-content";
-import { ExecutionProfileError, QueryError } from "@/lib/db/errors";
+import { ExecutionProfileError, QueryError, StudioProfileRefusal } from "@/lib/db/errors";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import { createTargetScope } from "@/lib/db/operations/policy";
-import { OPCUA_CAPABILITIES } from "@/lib/db/providers/industrial/opcua/capabilities";
-import { OPCUA_LABELS } from "@/lib/db/providers/industrial/opcua/labels";
-import { languageServerPack } from "@/lib/agent/languages/server";
-import { EtcdProvider } from "@/lib/db/providers/keyvalue/etcd/index";
-import { InfluxDB3Provider, InfluxDBProvider } from "@/lib/db/providers/timeseries/influxdb/index";
 import type { DatabaseProvider, ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
 import { KEY_PATTERN_LABELS, SEARCH_INDEX_LABELS, TABLE_LABELS } from "../fixtures/provider-labels";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
@@ -49,7 +43,19 @@ import type {
   IndexSchema,
   QueryResult,
 } from "@/lib/types";
-import type { EngineConnection } from "@/lib/db/server-catalog";
+import {
+  forgetServerCatalog,
+  installServerCatalog,
+  type ServerCatalog,
+  servedEngineRecord,
+} from "@/lib/db/server-catalog";
+import {
+  type CommittedPackages,
+  committedPackagesWithFunctions,
+  servingCommittedPackagesWithFunctions,
+} from "../helpers/committed-package-catalog";
+import { packageEngineSessions } from "../helpers/planted-sql-overlay";
+import { asExecuteAnswer } from "./fixtures/agent-eval-package";
 import {
   type Turn,
   answersProse,
@@ -75,8 +81,15 @@ import {
   responsesTextStream,
   responsesToolCallStream,
 } from "./fixtures/agent-transport";
-import { LEGACY_RUN_SESSIONS } from "../helpers/agent-engine-sessions";
-import { AGENT_WORKFLOW_VARIANTS, workflowAvailability } from "../helpers/bundled-agent-registry";
+import { PLANTED_FENCE_ALIAS, plantedFenceCatalog } from "../helpers/planted-fence-alias";
+import { withCatalogInPlaceOf } from "../helpers/committed-package-catalog";
+import {
+  WALKED_ENGINE as WALKED_ENGINE_ID,
+  walkedEngineCatalog,
+  walkedEngineRecord,
+  walkedEngineSessions,
+} from "../helpers/walked-package-engine";
+import { workflowAvailability } from "../helpers/bundled-agent-registry";
 
 /**
  * The investigation workflow (#329 T7b): the loop that turns one objective into a
@@ -106,8 +119,34 @@ import { AGENT_WORKFLOW_VARIANTS, workflowAvailability } from "../helpers/bundle
 // A run that takes a curated reading reaches its provider through the host core's monitoring calls.
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
+// PostgreSQL is served from its provider package (#3177): a run on it reads the package's record and runs its agent
+// functions (its catalog composers and capture builder), over sessions stood in for by fake session entries whose one
+// execute is the spy `queryReadOnly` (`packageEngineSessions`), since the package's own open would dial a database.
+let SERVED: ServerCatalog;
+/** PostgreSQL's package admitted for a catalog composed beside the walked engine (`Boot.walked`). */
+let POSTGRES_PACKAGES: CommittedPackages;
+beforeAll(async () => {
+  SERVED = await servingCommittedPackagesWithFunctions("provider-postgres");
+  POSTGRES_PACKAGES = await committedPackagesWithFunctions("provider-postgres");
+  installServerCatalog(SERVED);
+});
+afterAll(forgetServerCatalog);
+// A case on the walked engine installs its catalog in place of the served one (`Boot.walked`): the next case starts
+// from the served one again.
+afterEach(() => {
+  forgetServerCatalog();
+  installServerCatalog(SERVED);
+});
 
 const ACTOR: AgentRunActor = { sessionId: "sess_1", role: "admin" };
+
+/**
+ * The engine a run grounds through its provider's own inventory: a planted provider package engine whose agent dialect
+ * composes no catalog capture, whose object model is the capabilities the case hands it, and whose read-only metadata
+ * session's tree reads answer what the boot's provider double answers (`Boot.walked`). A legacy engine's walk read its
+ * provider through the run's acquirer until LibreDB, the last legacy engine, moved into its provider package (#3182).
+ */
+const WALKED_ENGINE = WALKED_ENGINE_ID as DatabaseType;
 
 const CONNECTION: DatabaseConnection = {
   id: "conn_1",
@@ -174,7 +213,17 @@ interface Boot {
   readonly store: AgentRunStore;
   readonly resources: AgentToolResources;
   readonly queryReadOnly: ReturnType<typeof mock>;
-  readonly acquireProvider: ReturnType<typeof mock>;
+  /**
+   * The resources of a run on the walked engine (`WALKED_ENGINE`) whose object model is `capabilities`: installs the
+   * catalog serving it beside PostgreSQL's package in place of the served one, and answers its connection, those
+   * capabilities and its sessions, whose tree reads are the boot's provider double's (`describesSchema`) and whose
+   * opens ask `acquireFails` under the profile each is opened with, as the PostgreSQL sessions do. `grants` changes its
+   * register row (`walkedEngineCatalog`).
+   */
+  readonly walked: (
+    capabilities: ProviderCapabilities,
+    grants?: Partial<RegisterGrants>,
+  ) => Pick<AgentToolResources, "connection" | "capabilities" | "sessions">;
 }
 
 interface BootOptions {
@@ -235,11 +284,33 @@ function boot(dataDir: string, options: BootOptions = {}): Boot {
       })),
     }),
   } as unknown as DatabaseProvider;
-  const acquireProvider = mock(async (_connection: EngineConnection, profile: string) => {
-    const failure = options.acquireFails?.(profile);
-    if (failure) throw failure;
-    return provider;
-  });
+  // The provider carries the type of the connection it is acquired for, as a real one does: a case that runs on a
+  // legacy engine hands the run a connection of that engine.
+  // A run on PostgreSQL's package opens these in place of an acquisition: each open asks `acquireFails` under the
+  // profile its session is opened with, the metadata session's agent-operations and the statement session's
+  // agent-read-only, and its execute is the same spy. Like the stub provider, which holds no panel member, the
+  // metadata session offers no monitoring panel, and its health read is refused.
+  const engine = servedEngineRecord(CONNECTION.type);
+  const declaredPanels = engine.source.package?.session.panels;
+  if (declaredPanels === undefined) throw new Error("PostgreSQL's package declares no monitoring panels");
+  const stoodIn = packageEngineSessions(engine, {
+    connection: { id: CONNECTION.id, name: CONNECTION.name, createdAt: CONNECTION.createdAt },
+    answer: async (request) => asExecuteAnswer(await queryReadOnly(request.statement)),
+    monitoring: {
+      panels: Object.freeze(
+        Object.fromEntries(Object.keys(declaredPanels).map((panel) => [panel, "not-offered"])),
+      ) as unknown as typeof declaredPanels,
+      panel: () => Promise.reject(new Error("the stood-in session offers no monitoring panel")),
+      health: () => Promise.reject(new QueryError("this database reports no health reading")),
+    },
+  }).sessions;
+  const opening =
+    <T>(profile: string, open: () => Promise<T>) =>
+    async (): Promise<T> => {
+      const failure = options.acquireFails?.(profile);
+      if (failure) throw failure;
+      return open();
+    };
 
   const store = new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }) });
   const tracker = new ExecutionBudgetTracker();
@@ -257,6 +328,27 @@ function boot(dataDir: string, options: BootOptions = {}): Boot {
     return startedAtMs + (options.spentMs ?? 0);
   };
 
+  const walked = (capabilities: ProviderCapabilities, grants?: Partial<RegisterGrants>) => {
+    const catalog = walkedEngineCatalog(capabilities, POSTGRES_PACKAGES, grants);
+    forgetServerCatalog();
+    installServerCatalog(catalog);
+    const sessions = walkedEngineSessions(walkedEngineRecord(catalog), provider, {
+      id: CONNECTION.id,
+      name: CONNECTION.name,
+      createdAt: CONNECTION.createdAt,
+    }).sessions;
+    return {
+      connection: { ...CONNECTION, type: WALKED_ENGINE },
+      capabilities,
+      sessions: {
+        metadataTree: opening("agent-operations", sessions.metadataTree),
+        monitoring: opening("agent-operations", sessions.monitoring),
+        readOnlyStatements: opening("agent-read-only", sessions.readOnlyStatements),
+        composedStatements: opening("agent-operations", sessions.composedStatements),
+      },
+    };
+  };
+
   return {
     service: new AgentRunService({ store, resources: { tracker, artifacts } }),
     store,
@@ -270,11 +362,15 @@ function boot(dataDir: string, options: BootOptions = {}): Boot {
       artifacts,
       deadline: new AgentRunDeadline(AGENT_WORKFLOW_BUDGETS.investigation.runDeadlineMs, deadlineClock),
       repairs: new AgentRepairLedger(),
-      sessions: LEGACY_RUN_SESSIONS,
-      acquireProvider,
+      sessions: {
+        metadataTree: opening("agent-operations", stoodIn.metadataTree),
+        monitoring: opening("agent-operations", stoodIn.monitoring),
+        readOnlyStatements: opening("agent-read-only", stoodIn.readOnlyStatements),
+        composedStatements: opening("agent-operations", stoodIn.composedStatements),
+      },
     },
     queryReadOnly,
-    acquireProvider,
+    walked,
   };
 }
 
@@ -1403,11 +1499,7 @@ describe("planning mode runs no statement of the user's", () => {
         // `OBJECT_CAPABILITIES` so the walk REACHES the provider and is refused by it. With no
         // kind declared it would be refused one step earlier, by this server, and the run would
         // be told something true about the declaration instead of about the database.
-        resources: {
-          ...b.resources,
-          connection: { ...CONNECTION, type: "mongodb" },
-          capabilities: OBJECT_CAPABILITIES,
-        },
+        resources: { ...b.resources, ...b.walked(OBJECT_CAPABILITIES) },
       });
 
       const rules = rulesOf(script.turns[0] as Turn);
@@ -1421,7 +1513,7 @@ describe("planning mode runs no statement of the user's", () => {
       expect(script.turns[0]?.transcript).not.toContain("table(s) read at epoch");
       // It is told WHY, in the capture's own words and without naming a tool it does
       // not have (#350). Until #414 this note was written by `investigation.ts` and
-      // named the engine ("on this mongodb connection"), because the engine WAS the
+      // named the engine ("on this neo4j connection"), because the engine WAS the
       // reason: `CATALOG_PLANS` refused the dialect before touching anything. Now the
       // dialect only decides which of two readings is taken, and what this run is told
       // is the thing that actually stopped it — the same forwarding `operations` has
@@ -1446,8 +1538,9 @@ describe("planning mode runs no statement of the user's", () => {
       taken, what language to answer in, what an empty relations block means, and what
       the statistics block's absence means.
 
-      The fixture is deliberately a `mongodb` connection with `queryLanguage: "json"`
-      and `declaresForeignKeys: false`, which is what that provider really declares.
+      The fixture is a `neo4j` connection handed `queryLanguage: "json"` and
+      `declaresForeignKeys: false`: the type reaches only the sentences that name the
+      engine, and the language it is handed selects the arm under test.
     */
     describe("a plan run grounded through the engine's own schema inspection", () => {
       const column = (name: string): ColumnSchema => ({ name, type: "string", nullable: true, isPrimary: false });
@@ -1459,7 +1552,6 @@ describe("planning mode runs no statement of the user's", () => {
       const planOnProvider = async (
         language: ProviderCapabilities["queryLanguage"],
         labels?: ProviderLabels,
-        type: DatabaseType = "mongodb",
       ): Promise<{ readonly rules: string; readonly transcript: string }> => {
         const b = boot(freshDataDir(), { describesSchema: async () => PROVIDER_INVENTORY });
         const run = await startRun(b, "planning");
@@ -1470,8 +1562,7 @@ describe("planning mode runs no statement of the user's", () => {
           model: await modelOver(script.fetch),
           resources: {
             ...b.resources,
-            connection: { ...CONNECTION, type },
-            capabilities: { ...OBJECT_CAPABILITIES, queryLanguage: language, declaresForeignKeys: false },
+            ...b.walked({ ...OBJECT_CAPABILITIES, queryLanguage: language, declaresForeignKeys: false }),
             ...(labels === undefined ? {} : { labels }),
           },
         });
@@ -1525,7 +1616,7 @@ describe("planning mode runs no statement of the user's", () => {
       });
 
       /*
-        The bound nobody had stated. MongoDB stops at 200 collections, Redis scans 1000
+        The bound nobody had stated. MongoDB stops at 200 collections, a key-value scan at 1000
         keys, LibreDB 10000 — so a provider inventory can be a PARTIAL reading carrying
         a whole-looking table count, and a model told only "here is the inventory" would
         conclude from a table's absence that it does not exist. The clause also refuses
@@ -1548,9 +1639,9 @@ describe("planning mode runs no statement of the user's", () => {
       test("a json engine is asked for its own language, in a block still tagged with its type-id", async () => {
         const { rules } = await planOnProvider("json");
 
-        expect(rules).toContain("written in this mongodb database's own query language");
+        expect(rules).toContain(`written in this ${WALKED_ENGINE} database's own query language`);
         expect(rules).toContain("This engine speaks no SQL");
-        expect(rules).toContain("Put it in a single fenced block tagged `mongodb`");
+        expect(rules).toContain(`Put it in a single fenced block tagged \`${WALKED_ENGINE}\``);
         // The SQL arm's own opening, which must not also be present: one message with
         // two contracts in it leaves the model to pick (the #350 failure).
         expect(rules).not.toContain("Produce ONE runnable statement: the statement that answers the question.");
@@ -1561,7 +1652,7 @@ describe("planning mode runs no statement of the user's", () => {
 
       /*
         #1085: a third language takes the non-SQL arm of `planningStatementContract`, and that arm
-        says nothing that is only true of JSON. The connection stays this describe's `mongodb`
+        says nothing that is only true of JSON. The connection stays this describe's `neo4j`
         fixture, because the type reaches only the two sentences that name the engine; what is
         under test is which arm the LANGUAGE selects.
       */
@@ -1574,54 +1665,6 @@ describe("planning mode runs no statement of the user's", () => {
         // The SQL arm's opening and its SQL-only name rule, neither of which may also be present.
         expect(rules).not.toContain("Produce ONE runnable statement: the statement that answers the question.");
         expect(rules).not.toContain("and no column name that is not in that inventory");
-      });
-
-      /*
-        InfluxDB spec 6.5 and A.11: `influxdb` declares `"influxql"`, which is not `"sql"`, so it takes the
-        neutral arm with its fence tag `influxdb` and its `statementLanguage` label after the opening. The
-        labels are the ones the provider ships, and the connection is an `influxdb` one, because the tag
-        the block must carry is the type-id.
-      */
-      test("an InfluxQL engine takes the neutral contract, its own language sentence and the influxdb tag", async () => {
-        const labels = new InfluxDBProvider({
-          id: "influxdb-plan",
-          name: "InfluxDB",
-          type: "influxdb",
-          host: "127.0.0.1",
-          port: 8086,
-          createdAt: new Date(0),
-        }).getLabels();
-        const { rules } = await planOnProvider("influxql", labels, "influxdb");
-
-        expect(rules).toContain("written in this influxdb database's own query language");
-        expect(rules).toContain("This engine speaks no SQL");
-        expect(rules).toContain(`Write it in ${labels.statementLanguage}.`);
-        expect(rules).toContain("Put it in a single fenced block tagged `influxdb`");
-        expect(rules.indexOf("own query language")).toBeLessThan(rules.indexOf("Write it in InfluxQL"));
-        expect(rules).not.toContain("Produce ONE runnable statement: the statement that answers the question.");
-        expect(rules).not.toContain("and no column name that is not in that inventory");
-      });
-
-      /*
-        InfluxDB spec I13: `influxdb3` declares `"sql"`, so it takes the SQL contract, and its
-        `statementLanguage` sentence says which SQL: DataFusion as InfluxDB 3 runs it, not InfluxQL.
-      */
-      test("an InfluxDB 3 engine takes the SQL contract plus its DataFusion sentence and the influxdb3 tag", async () => {
-        const labels = new InfluxDB3Provider({
-          id: "influxdb3-plan",
-          name: "InfluxDB 3",
-          type: "influxdb3",
-          host: "127.0.0.1",
-          port: 8181,
-          createdAt: new Date(0),
-        }).getLabels();
-        const { rules } = await planOnProvider("sql", labels, "influxdb3");
-
-        expect(rules).toContain("Produce ONE runnable statement: the statement that answers the question.");
-        expect(rules).toContain(`Write it in ${labels.statementLanguage}.`);
-        expect(rules).toContain("Apache DataFusion SQL as InfluxDB 3 runs it, not InfluxQL and not Flux");
-        expect(rules).toContain("Put it in a single fenced block tagged `influxdb3`");
-        expect(rules).not.toContain("This engine speaks no SQL");
       });
 
       /*
@@ -1646,35 +1689,6 @@ describe("planning mode runs no statement of the user's", () => {
         expect(rules.indexOf("own query language")).toBeLessThan(
           rules.indexOf(`Write it in ${labels.statementLanguage}`),
         );
-        // The SQL arm's opening and its SQL-only name rule, neither of which may also be present.
-        expect(rules).not.toContain("Produce ONE runnable statement: the statement that answers the question.");
-        expect(rules).not.toContain("and no column name that is not in that inventory");
-      });
-
-      /*
-        #1089: etcd declares `"json"` too, so it takes the same neutral arm, and the one fact about how its
-        statement is written is its provider's `statementLanguage` label, stated verbatim after that arm's
-        opening (spec 6.3): one etcdctl command per run, the reads plan mode drafts, the prefix rule, two
-        read examples, and that every write is the user's to type. The labels are the ones the provider ships.
-      */
-      test("an etcd engine is told its etcdctl subset, after the neutral contract (#1089)", async () => {
-        const labels = new EtcdProvider({
-          id: "etcd-plan",
-          name: "etcd",
-          type: "etcd",
-          host: "127.0.0.1",
-          port: 2379,
-          createdAt: new Date(0),
-        }).getLabels();
-        const { rules } = await planOnProvider("json", labels);
-
-        expect(rules).toContain("database's own query language");
-        expect(rules).toContain(`Write it in ${labels.statementLanguage}.`);
-        expect(rules).toContain("exactly one command per run");
-        expect(rules).toContain("get /app/config/ --prefix --limit=50");
-        expect(rules).toContain("is typed by the user in the editor and never drafted");
-        // The label adds to the contract rather than replacing it: the neutral opening comes first.
-        expect(rules.indexOf("own query language")).toBeLessThan(rules.indexOf("the etcdctl command this editor runs"));
         // The SQL arm's opening and its SQL-only name rule, neither of which may also be present.
         expect(rules).not.toContain("Produce ONE runnable statement: the statement that answers the question.");
         expect(rules).not.toContain("and no column name that is not in that inventory");
@@ -1821,7 +1835,7 @@ describe("planning mode runs no statement of the user's", () => {
     /*
       #414, second finding, and it came from a browser rather than from any gate here.
 
-      Plan mode grounded on a seeded local Redis read 17 real key prefixes through the
+      Plan mode grounded on a seeded local key-value store read 17 real key prefixes through the
       provider — the grounding worked — and then drafted `KEYS user:*` in one run and
       `ZCARD user:*` in another. Both name a key that does not exist: `user:*` is a
       GROUPING this server synthesised, by SCANning a bounded slice of the keyspace and
@@ -1861,13 +1875,12 @@ describe("planning mode runs no statement of the user's", () => {
           model: await modelOver(script.fetch),
           resources: {
             ...b.resources,
-            connection: { ...CONNECTION, type: "redis" },
-            capabilities: {
+            ...b.walked({
               ...OBJECT_CAPABILITIES,
               queryLanguage: "json",
               declaresForeignKeys: false,
               tablesAreDerivedGroupings: true,
-            },
+            }),
             labels: KEY_PATTERN_LABELS,
           },
         });
@@ -1934,7 +1947,7 @@ describe("planning mode runs no statement of the user's", () => {
       /*
         The prose deliverable is the other half of the plan surface and reads the same
         inventory, so the noun and the nature of the rows have to reach it as well —
-        `operations` is the workflow a user is most likely to open on a Redis connection.
+        `operations` is the workflow a user is most likely to open on a key-value connection.
       */
       test("an operations plan on the same engine is told both things too", async () => {
         const { rules, transcript } = await planOnKeyspace("operations");
@@ -2285,7 +2298,7 @@ describe("planning mode runs no statement of the user's", () => {
         // The engine decides it: grounding is served for the dialects
         // that supply a `catalogCapture`, and on anything else the run has no inventory
         // at all.
-        resources: { ...b.resources, connection: { ...CONNECTION, type: "mongodb" } },
+        resources: { ...b.resources, ...b.walked(CAPABILITIES) },
       });
 
       const rules = rulesOfTurn(script.turns[0] as Turn);
@@ -2318,51 +2331,6 @@ describe("planning mode runs no statement of the user's", () => {
         would invent a different one.
       */
       expect(rules).not.toContain("NO STATEMENT AT ALL");
-    });
-
-    /*
-      OPC UA is never grounded: an address space is browsed one level at a time rather than listed, so no
-      inventory reaches a plan. Measured in a browser on OPC PLC 2.15.10, a plan asked for the read of two
-      node ids its question named was given the refusal above, answered "NO STATEMENT" and asked for the
-      inventory, although the posture says the request is drafted from the question and the node ids it
-      names. A language that drafts from the question's own names says so (`ungroundedPlanning`), and its
-      plan is given the statement contract and those rules in place of the refusal, with no sentence about
-      an inventory it does not have.
-    */
-    test("an ungrounded OPC UA plan is given the statement contract and told to use only the node ids its question names", async () => {
-      const b = boot(freshDataDir());
-      const run = await b.service.start({
-        mode: "planning",
-        actor: ACTOR,
-        connectionId: "conn_1",
-        objective: OBJECTIVE,
-        statementLanguage: "opcuaread",
-      });
-      const script = scriptedModel(answersProse("a plan"), answersProse("a plan"));
-
-      await runInvestigation(run.runId, {
-        service: b.service,
-        model: await modelOver(script.fetch),
-        resources: {
-          ...b.resources,
-          connection: { ...CONNECTION, type: "opcua" },
-          capabilities: OPCUA_CAPABILITIES,
-          labels: OPCUA_LABELS,
-        },
-      });
-
-      const rules = rulesOfTurn(script.turns[0] as Turn);
-      expect(rules).not.toContain("No schema inventory is available to this run");
-      expect(rules).toContain("written in this opcua database's own query language");
-      expect(rules).toContain(`Write it in ${OPCUA_LABELS.statementLanguage}.`);
-      expect(rules).toContain("Put it in a single fenced block tagged `opcua`");
-      for (const rule of languageServerPack("opcuaread").grounding.ungroundedPlanning ?? [])
-        expect(rules).toContain(rule);
-      expect(languageServerPack("opcuaread").grounding.ungroundedPlanning?.length).toBeGreaterThan(0);
-      // No sentence sends it to an inventory it was never shown.
-      expect(rules).not.toContain("that is not in that inventory");
-      expect(rules).not.toContain("built only from names in the inventory");
-      expect(rules).toContain("begin a line with `NO STATEMENT:`");
     });
 
     /*
@@ -2402,7 +2370,7 @@ describe("planning mode runs no statement of the user's", () => {
       expect(rules).toContain("A reading is not always prose");
       expect(rules).toContain("fenced block tagged `postgres`");
       // Welcome is not required: an engine that expresses no reading as a statement
-      // must be able to answer with none, which is the Redis and MongoDB case.
+      // must be able to answer with none, which is the key-value and MongoDB case.
       expect(rules).toContain("a plan with no block in it is a complete answer here");
       // The bound that keeps this from becoming a fifth statement workflow.
       expect(rules).toContain("READ WHAT THE ENGINE REPORTS ABOUT ITSELF");
@@ -2425,11 +2393,7 @@ describe("planning mode runs no statement of the user's", () => {
       await runInvestigation(run.runId, {
         service: b.service,
         model: await modelOver(script.fetch),
-        resources: {
-          ...b.resources,
-          connection: { ...CONNECTION, type: "mongodb" },
-          capabilities: OBJECT_CAPABILITIES,
-        },
+        resources: { ...b.resources, ...b.walked(OBJECT_CAPABILITIES) },
       });
 
       const rules = rulesOfTurn(script.turns[0] as Turn);
@@ -2477,7 +2441,7 @@ describe("planning mode runs no statement of the user's", () => {
       await runInvestigation(run.runId, {
         service: b.service,
         model: await modelOver(script.fetch),
-        resources: { ...b.resources, connection: { ...CONNECTION, type: "mysql" } },
+        resources: { ...b.resources, ...b.walked(CAPABILITIES) },
       });
 
       const rules = rulesOfTurn(script.turns[0] as Turn);
@@ -2485,7 +2449,7 @@ describe("planning mode runs no statement of the user's", () => {
       // The same permission the grounded path carries, spelled with this connection's
       // own tag so the hand-off is offered here too.
       expect(rules).toContain("A reading is not always prose");
-      expect(rules).toContain("fenced block tagged `mysql`");
+      expect(rules).toContain(`fenced block tagged \`${WALKED_ENGINE}\``);
       expect(rules).toContain("READ WHAT THE ENGINE REPORTS ABOUT ITSELF");
       // And the line the permission may not cross: the engine's reporting objects are
       // not this database's schema, so naming one invents nothing — naming a table of
@@ -2570,50 +2534,18 @@ describe("planning mode runs no statement of the user's", () => {
       SPECIFIC without making them right: a grounded plan on a SQLite connection named
       the eight real tables of the inventory and then proposed reading
       `pg_stat_user_indexes` and `pg_total_relation_size`, and an ungrounded plan on a
-      Redis connection correctly said it could name no object and then proposed wait
+      key-value connection correctly said it could name no object and then proposed wait
       event statistics, lock management views and a blocking chain dependency tree.
-      Redis has no locks and no wait events; SQLite has neither of those views. The
+      That engine has no locks and no wait events; SQLite has neither of those views. The
       confident half of the answer was about a different database engine.
 
       Naming the type is measurably not enough on its own: `planningUngroundedNote`
-      already interpolates "on this redis connection" and that run still proposed lock
+      already interpolated the engine's type into its sentence and that run still proposed lock
       trees. So the rule asserted here is about the READINGS — that a named one must be
       one this engine offers — and it is asserted on both the grounded and the
       ungrounded path, because the live defect appeared on one of each.
     */
     describe("an operations plan is told which engine its readings would come from", () => {
-      /**
-       * A SQLite catalog, keyed the way `composed-sql.ts` composes it.
-       *
-       * The statistics probe answers with NO ROW, which on this engine means the
-       * database has never been analysed rather than that anything failed — so this
-       * fixture also holds the grounded-without-statistics arm, which is the arm a real
-       * SQLite file most often presents.
-       */
-      const sqliteCatalog = async (sql: string): Promise<QueryResult> => {
-        if (sql.includes("type IN ('table', 'view')")) {
-          return queryResult({
-            rows: [{ name: "payment", type: "table", sql: "CREATE TABLE payment (amount NUMERIC)" }],
-            fields: ["name", "type", "sql"],
-            rowCount: 1,
-          });
-        }
-        if (sql.includes("type = 'index'")) {
-          return queryResult({
-            rows: [
-              {
-                name: "idx_payment_amount",
-                tbl_name: "payment",
-                sql: "CREATE INDEX idx_payment_amount ON payment (amount)",
-              },
-            ],
-            fields: ["name", "tbl_name", "sql"],
-            rowCount: 1,
-          });
-        }
-        return queryResult({ rows: [], fields: [], rowCount: 0 });
-      };
-
       /** The rules of an operations plan opened on one engine, with that engine's catalog. */
       const operationsPlanRulesOn = async (
         type: DatabaseType,
@@ -2627,21 +2559,42 @@ describe("planning mode runs no statement of the user's", () => {
         await runInvestigation(run.runId, {
           service: b.service,
           model: await modelOver(script.fetch),
-          resources: { ...b.resources, connection: { ...CONNECTION, type }, capabilities },
+          resources: {
+            ...b.resources,
+            ...(type === WALKED_ENGINE
+              ? b.walked(capabilities)
+              : { connection: { ...CONNECTION, type }, capabilities }),
+          },
         });
 
         const turn = script.turns[0] as Turn;
         return { rules: rulesOfTurn(turn), transcript: turn.transcript };
       };
 
-      test("a grounded operations plan on SQLite may name only readings SQLite offers", async () => {
-        const { rules } = await operationsPlanRulesOn("sqlite", { answer: sqliteCatalog });
+      // LibreDB was this case's engine until its move into its provider package (#3182): the walked engine is grounded
+      // through its provider's own description of its objects as LibreDB was.
+      test("a grounded operations plan on an engine that describes its own objects may name only readings that engine offers", async () => {
+        // Grounded through the provider's own description of its objects (`OBJECT_CAPABILITIES`), so the
+        // inventory holds one table whatever the engine's catalog SQL would be.
+        const { rules } = await operationsPlanRulesOn(
+          WALKED_ENGINE,
+          {
+            describesSchema: async () => [
+              {
+                name: "payment",
+                columns: [{ name: "amount", type: "numeric", nullable: true, isPrimary: false }],
+                indexes: [],
+              },
+            ],
+          },
+          OBJECT_CAPABILITIES,
+        );
 
         // Grounded, so this is the arm that produced the live defect: it names the real
         // tables AND the wrong engine's views.
         expect(rules).toContain("A schema inventory for this database is in this conversation");
-        expect(rules).toContain("This database is sqlite and nothing else");
-        expect(rules).toContain("every reading you name must be one a sqlite engine actually offers");
+        expect(rules).toContain(`This database is ${WALKED_ENGINE} and nothing else`);
+        expect(rules).toContain(`every reading you name must be one a ${WALKED_ENGINE} engine actually offers`);
         // The constraint has to bite on the readings rather than on the engine's name,
         // because naming the engine alone is what was already happening.
         expect(rules).toContain("belongs to a different engine");
@@ -2652,7 +2605,7 @@ describe("planning mode runs no statement of the user's", () => {
 
       /*
         The same rule on the other grounded engine, so the type is spliced from the
-        connection rather than written into the sentence. A rule that said "sqlite" for
+        connection rather than written into the sentence. A rule that said the walked engine's id for
         every engine would pass the test above and be worse than saying nothing.
       */
       test("the same plan on PostgreSQL names PostgreSQL, and no other engine", async () => {
@@ -2660,26 +2613,27 @@ describe("planning mode runs no statement of the user's", () => {
 
         expect(rules).toContain("This database is postgres and nothing else");
         expect(rules).toContain("every reading you name must be one a postgres engine actually offers");
-        expect(rules).not.toContain("sqlite");
+        expect(rules).not.toContain(WALKED_ENGINE);
       });
 
       /*
-        The ungrounded arm, and the one the live Redis run failed. A run that has seen no
+        The ungrounded arm, and the one the live key-value run failed. A run that has seen no
         inventory is MORE exposed to this, not less: it has no real object to be
         specific about, so everything it can be specific about is the mechanism it names.
       */
-      test("an ungrounded operations plan on Redis is told the engine as well as that it saw nothing", async () => {
+      test("an ungrounded operations plan is told the engine as well as that it saw nothing", async () => {
         // `OBJECT_CAPABILITIES` so the walk reaches this fixture's provider and is refused BY
         // IT, which is what "this server cannot ground this engine" means here.
-        const { rules, transcript } = await operationsPlanRulesOn("redis", {}, OBJECT_CAPABILITIES);
+        const engine = WALKED_ENGINE;
+        const { rules, transcript } = await operationsPlanRulesOn(engine, {}, OBJECT_CAPABILITIES);
 
         expect(rules).toContain("No schema inventory is available to this run");
-        expect(rules).toContain("This database is redis and nothing else");
-        expect(rules).toContain("every reading you name must be one a redis engine actually offers");
+        expect(rules).toContain(`This database is ${engine} and nothing else`);
+        expect(rules).toContain(`every reading you name must be one a ${engine} engine actually offers`);
         expect(rules).not.toContain("inspect_operations");
         // The capture's own diagnosis still reaches the model, unchanged by this rule.
-        // It names the reading rather than the dialect since #414: Redis takes the
-        // provider path now, and this fixture's object reads reject.
+        // It names the reading rather than the dialect since #414: the engine takes the
+        // provider path, and this fixture's object reads reject.
         expect(transcript).toContain("this database refused to describe its own objects");
       });
 
@@ -2756,7 +2710,7 @@ describe("planning mode runs no statement of the user's", () => {
 
     /*
       `language` is separate from `type` because the two are separate facts and this
-      suite's fixture proves it: overriding the connection's type to `mongodb` leaves
+      suite's fixture proves it: overriding the connection's type to `neo4j` leaves
       `CAPABILITIES.queryLanguage` at `"sql"`, so a test that only swaps the type is
       still driving a SQL-speaking engine. What decides whether the validation judges a
       draft is the capability the provider declares, never the type-id (#414).
@@ -2765,11 +2719,14 @@ describe("planning mode runs no statement of the user's", () => {
       closing: string,
       options: {
         readonly workflowType?: AgentRunWorkflowType;
-        readonly type?: DatabaseType;
+        /** The run is on the walked engine (`Boot.walked`), not on the suite's PostgreSQL connection. */
+        readonly walked?: true;
         readonly language?: ProviderCapabilities["queryLanguage"];
       } = {},
     ): Promise<readonly AgentRunEvent[]> => {
       const b = boot(freshDataDir(), { answer: catalog });
+      const capabilities =
+        options.language === undefined ? CAPABILITIES : { ...CAPABILITIES, queryLanguage: options.language };
       const run = await startRun(b, "planning", options.workflowType);
       // Two turns of the same prose: the drive now asks a grounded plan run that named no
       // statement to write one, and a model with nothing new to say repeats itself. The
@@ -2781,10 +2738,7 @@ describe("planning mode runs no statement of the user's", () => {
         model: await modelOver(script.fetch),
         resources: {
           ...b.resources,
-          ...(options.type === undefined ? {} : { connection: { ...CONNECTION, type: options.type } }),
-          ...(options.language === undefined
-            ? {}
-            : { capabilities: { ...CAPABILITIES, queryLanguage: options.language } }),
+          ...(options.walked === true ? b.walked(capabilities) : { capabilities }),
         },
       });
 
@@ -2840,13 +2794,13 @@ describe("planning mode runs no statement of the user's", () => {
     test("a run with no inventory records that it checked nothing, not that nothing was wrong", async () => {
       // Tagged `sql`, which names no engine: a `postgres` tag here would be the model
       // writing for one database while connected to another, and is refused as such.
-      const drafted = draftedIn(await planWith(fenced("SELECT * FROM anything", "sql"), { type: "mongodb" }));
+      const drafted = draftedIn(await planWith(fenced("SELECT * FROM anything", "sql"), { walked: true }));
 
-      // The type is `mongodb` and the CAPABILITIES are still SQL's, which is what makes
+      // The type is `neo4j` and the CAPABILITIES are still SQL's, which is what makes
       // this the no-inventory case rather than #414's: the validation asks the
       // provider's declared language, so this run is a SQL engine with no inventory.
       expect(drafted).toMatchObject({
-        dialect: "mongodb",
+        dialect: WALKED_ENGINE,
         guardApplicable: true,
         identifiers: { kind: "no-inventory" },
       });
@@ -2862,10 +2816,10 @@ describe("planning mode runs no statement of the user's", () => {
     */
     test("a draft on an engine whose statements are not SQL is recorded as unjudged, not as an objection", async () => {
       const aggregation = 'db.orders.aggregate([{ $group: { _id: "$customerId", n: { $sum: 1 } } }])';
-      const drafted = draftedIn(await planWith(fenced(aggregation, "mongodb"), { type: "mongodb", language: "json" }));
+      const drafted = draftedIn(await planWith(fenced(aggregation, WALKED_ENGINE), { walked: true, language: "json" }));
 
       expect(drafted).toMatchObject({
-        dialect: "mongodb",
+        dialect: WALKED_ENGINE,
         sql: aggregation,
         guardApplicable: false,
         // `false`, because a guard that read nothing established nothing — and no
@@ -2876,7 +2830,7 @@ describe("planning mode runs no statement of the user's", () => {
       expect(drafted).not.toHaveProperty("guardViolation");
       // Still recorded, and still the run's deliverable: declining to judge a draft is
       // not declining to keep it.
-      expect(kindsOf(await planWith(fenced(aggregation, "mongodb"), { type: "mongodb", language: "json" }))).toContain(
+      expect(kindsOf(await planWith(fenced(aggregation, WALKED_ENGINE), { walked: true, language: "json" }))).toContain(
         "plan-statement-drafted",
       );
     });
@@ -2884,24 +2838,30 @@ describe("planning mode runs no statement of the user's", () => {
     /*
       The tag is the model saying which engine it wrote for, and the recorder stamps the
       event with the CONNECTION's engine. Taking a block that names another one would
-      file the model's MySQL as PostgreSQL and report the run as answered (#396 review).
+      file the model's Oracle SQL as PostgreSQL and report the run as answered (#396 review).
     */
     test("a block tagged for another engine is not recorded as this run's statement", async () => {
-      const events = await planWith(fenced("SELECT * FROM film", "mysql"));
+      const events = await planWith(fenced("SELECT * FROM film", "duckdb"));
 
       expect(draftedIn(events)).toBeUndefined();
     });
 
     /*
-      #1085. `promql` is a language tag that names the `prometheus` type-id, the one every PromQL
-      server this product reaches connects through, so on this suite's PostgreSQL connection a
-      PromQL block is written for another engine exactly as the `mysql` one above is. Read as
-      naming no engine, it was recorded as this run's statement: stamped `postgres`, judged by
-      the SQL guard, its identifier check reporting no unknown table in a text that names none,
-      and the run scored answered without ever being asked for the SQL.
+      #1085. A tag that is not a type-id can still name one: an alias or a language tag one type-id
+      runs. On this suite's PostgreSQL connection a block under a tag naming another engine is
+      written for that engine exactly as the `duckdb` one above is. Read as naming no engine, such a
+      block was recorded as this run's statement: stamped `postgres`, judged by the SQL guard, its
+      identifier check reporting no unknown table in a text that names none, and the run scored
+      answered without ever being asked for the SQL. The tag is a planted package engine's alias
+      (tests/helpers/planted-fence-alias.ts): no bundled engine states an alias since LibreDB's
+      moved into its provider package (#3182).
     */
-    test("a PromQL block is not recorded as a PostgreSQL run's statement, and the run is asked for one", async () => {
-      const events = await planWith(fenced("pg_replication_lag_seconds > 30", "promql"));
+    test("a block in a tag that names another engine by alias is not recorded as a PostgreSQL run's statement, and the run is asked for one", async () => {
+      const events = await withCatalogInPlaceOf(
+        () => SERVED,
+        plantedFenceCatalog(POSTGRES_PACKAGES).server,
+        () => planWith(fenced("read everything", PLANTED_FENCE_ALIAS)),
+      );
 
       expect(draftedIn(events)).toBeUndefined();
       expect(events.filter((event) => event.kind === "guidance-issued").map((event) => event.notice)).toContain(
@@ -2927,34 +2887,6 @@ describe("planning mode runs no statement of the user's", () => {
         readOnly: true,
       });
     });
-
-    /*
-      InfluxDB spec 6.5: `influxql` is a language tag that names the `influxdb` type-id (the `promql`
-      rule), so on this suite's PostgreSQL connection an InfluxQL block is written for another engine.
-    */
-    test("an InfluxQL block is not recorded as a PostgreSQL run's statement, and the run is asked for one", async () => {
-      const events = await planWith(fenced("SELECT mean(temp) FROM home WHERE time > now() - 1h", "influxql"));
-
-      expect(draftedIn(events)).toBeUndefined();
-      expect(events.filter((event) => event.kind === "guidance-issued").map((event) => event.notice)).toContain(
-        "plan-statement",
-      );
-    });
-
-    test.each(["influxdb", "influxql"])(
-      "an InfluxQL block on an InfluxDB run is recorded as unjudged, under its tag %s",
-      async (tag) => {
-        const statement = "SELECT mean(temp) FROM home WHERE time > now() - 1h GROUP BY time(5m)";
-        const drafted = draftedIn(await planWith(fenced(statement, tag), { type: "influxdb", language: "influxql" }));
-        expect(drafted).toMatchObject({
-          dialect: "influxdb",
-          sql: statement,
-          guardApplicable: false,
-          readOnly: false,
-          identifiers: { kind: "not-applicable" },
-        });
-      },
-    );
 
     test("an explicit refusal drafts no statement, and is not recorded as one", async () => {
       const events = await planWith("NO STATEMENT: nothing in the inventory records payments.");
@@ -5162,7 +5094,6 @@ describe("a failure the loop cannot decide leaves the run resumable", () => {
     // a text match while telling a caller nothing it can branch on.
     expect(error).toBeInstanceOf(AgentRunServiceError);
     expect((error as AgentRunServiceError).reasonCode).toBe("RUN_CONNECTION_MISMATCH");
-    expect(b.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("a run cannot be driven with a provider connection other than its own", async () => {
@@ -5179,7 +5110,6 @@ describe("a failure the loop cannot decide leaves the run resumable", () => {
     }).catch((thrown: unknown) => thrown);
 
     expect((error as AgentRunServiceError).reasonCode).toBe("RUN_CONNECTION_MISMATCH");
-    expect(b.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("a run that has already ended cannot be driven again", async () => {
@@ -5418,11 +5348,12 @@ describe("the run reads its schema context through the catalog tool", () => {
     });
 
     // Server-composed, every one of them: nothing here takes a statement from a
-    // model, and each went through the same acquisition seam as any tool call.
+    // model, and each went through the package's read-only statement session, as any tool call does, with no
+    // provider acquired.
     expect(catalogStatements(b)[0]).toContain("information_schema.columns");
     expect(catalogStatements(b)[1]).toContain("pg_constraint");
     expect(catalogStatements(b)[2]).toContain("pg_index");
-    expect(b.acquireProvider).toHaveBeenCalledTimes(CONTEXT_READS);
+    expect(b.queryReadOnly).toHaveBeenCalledTimes(CONTEXT_READS);
     /*
       "Before the first turn" as an ORDER rather than an index. This read `kinds[1]`, which said
       the same thing only for as long as exactly one event preceded it — and the day another
@@ -5564,7 +5495,6 @@ describe("the run reads its schema context through the catalog tool", () => {
     });
 
     expect(second.queryReadOnly).not.toHaveBeenCalled();
-    expect(second.acquireProvider).not.toHaveBeenCalled();
     const captures = (await eventsOf(second.store, run.runId)).filter((event) => event.kind === "context-captured");
     expect(captures).toHaveLength(1);
     // And the reused inventory is what the resumed model is shown.
@@ -5733,349 +5663,6 @@ describe("a run opened with auto-execute is told what the gate needs", () => {
 });
 
 /*
-  A MongoDB run is offered no `compare_plans` (`languages/mongo/client.ts` says why), so every sentence it is told must name only
-  the tools it holds. Its plans are recorded under `mongo.plan.estimate`, and a count of plans taken over the SQL id
-  alone told a run that had inspected one plan that it had "inspected none", and sent it to a tool it does not have.
-*/
-describe("a MongoDB run is told only what its own tools can do", () => {
-  const column = (name: string): ColumnSchema => ({ name, type: "string", nullable: true, isPrimary: false });
-  const ORDERS: GroundedObject = { name: "orders", columns: [column("customerId")], indexes: [], foreignKeys: [] };
-
-  const mongoResources = (b: Boot): AgentToolResources => ({
-    ...b.resources,
-    connection: { ...CONNECTION, type: "mongodb" },
-    capabilities: { ...OBJECT_CAPABILITIES, queryLanguage: "json", declaresForeignKeys: false },
-  });
-
-  async function startMongoRun(
-    b: Boot,
-    workflowType: AgentRunWorkflowType,
-    autoExecute = false,
-    verifier?: "agent-query-optimization.3",
-  ): Promise<AgentRunRecord> {
-    const availability = workflowAvailability("agent", workflowType, legacyAgentEngine("mongodb"));
-    if (!availability.open) throw new Error(`${workflowType} does not open on mongodb`);
-    return b.service.start({
-      mode: "agent",
-      workflowType,
-      autoExecute,
-      ...persistedRunFacts("agent", workflowType, "mongodb", availability),
-      // A ledger opened before `agent-query-optimization-mongo.1` existed carries `.3`, and keeps its rule.
-      ...(verifier === undefined ? {} : { verifier }),
-      actor: ACTOR,
-      connectionId: "conn_1",
-      objective: OBJECTIVE,
-    });
-  }
-
-  /** A report whose one claim cites only the captured inventory, never an artifact the run read. */
-  const reportOnTheInventory =
-    (claim: string) =>
-    (turn: Turn): Response =>
-      chatToolCallStream(
-        "compose_report",
-        JSON.stringify({
-          claims: [
-            {
-              claim,
-              evidence: [{ source: "context-snapshot", fingerprint: /ctx_[0-9a-f]+/.exec(turn.transcript)?.[0] }],
-            },
-          ],
-        }),
-        "call_report",
-      );
-
-  test("a run whose plan already uses an index answers by citing that plan and recommending nothing", async () => {
-    const b = boot(freshDataDir(), { describesSchema: async () => [ORDERS] });
-    const run = await startMongoRun(b, "query-optimization");
-    const script = scriptedModel(
-      callsTool("inspect_plan", { command: { collection: "orders", operation: "find", filter: { customerId: 7 } } }),
-      reportOn("The plan already reaches the orders through an index, so nothing needs to change."),
-    );
-
-    await runInvestigation(run.runId, {
-      service: b.service,
-      model: await modelOver(script.fetch),
-      resources: mongoResources(b),
-    });
-
-    const events = await eventsOf(b.store, run.runId);
-    expect(events.find((event) => event.kind === "call-held")).toBeUndefined();
-    expect(events.find((event) => event.kind === "recommendation")).toBeUndefined();
-    expect(events.find((event) => event.kind === "run-finished")).toMatchObject({
-      goalVerdict: { outcome: "answered", verifier: "agent-query-optimization-mongo.1" },
-    });
-  });
-
-  test("a run that holds a plan and reports off the inventory is told both routes, naming the plan, and narrowed to them", async () => {
-    const b = boot(freshDataDir(), { describesSchema: async () => [ORDERS] });
-    const run = await startMongoRun(b, "query-optimization");
-    const script = scriptedModel(
-      callsTool("inspect_plan", { command: { collection: "orders", operation: "find", filter: { customerId: 7 } } }),
-      reportOnTheInventory("The orders collection holds a customerId field."),
-      answersProse("No report."),
-      answersProse("No report."),
-    );
-
-    await runInvestigation(run.runId, {
-      service: b.service,
-      model: await modelOver(script.fetch),
-      resources: mongoResources(b),
-    }).catch(() => undefined);
-
-    const events = await eventsOf(b.store, run.runId);
-    const plan = events.find(
-      (event) => event.kind === "tool-completed" && event.artifact.operationId === "mongo.plan.estimate",
-    );
-    if (plan?.kind !== "tool-completed") throw new Error("the run took no plan");
-    const held = events.find((event) => event.kind === "call-held");
-    if (held?.kind !== "call-held") throw new Error("the report was not held");
-    expect(held).toMatchObject({ tool: "compose_report", shortfall: "no-plan-cited" });
-    expect(held.reason).toContain(`call recommend_change for an index citing it`);
-    expect(held.reason).toContain("nothing needs to change");
-    expect(held.reason).toContain(plan.artifact.correlationId);
-    expect(held.reason).not.toContain("compare_plans");
-    const declared = (script.turns[2]?.body.tools ?? []) as { function?: { name?: string } }[];
-    expect(declared.map((entry) => entry.function?.name)).toEqual(["recommend_change", "compose_report"]);
-  });
-
-  test("a run that reports holding no plan is sent to plan its command, then to either route", async () => {
-    const b = boot(freshDataDir(), { describesSchema: async () => [ORDERS] });
-    const run = await startMongoRun(b, "query-optimization");
-    const script = scriptedModel(
-      callsTool("run_read_query", {
-        command: { collection: "orders", operation: "find", filter: { customerId: 7 }, options: { limit: 5 } },
-      }),
-      reportOn("The orders read returns few documents."),
-      answersProse("No report."),
-      answersProse("No report."),
-    );
-
-    await runInvestigation(run.runId, {
-      service: b.service,
-      model: await modelOver(script.fetch),
-      resources: mongoResources(b),
-    }).catch(() => undefined);
-
-    const held = (await eventsOf(b.store, run.runId)).find((event) => event.kind === "call-held");
-    if (held?.kind !== "call-held") throw new Error("the report was not held");
-    expect(held).toMatchObject({ tool: "compose_report", shortfall: "no-plan-cited" });
-    expect(held.reason).toContain(
-      "Call inspect_plan on the command in question, then either recommend_change for an index citing that plan's artifact id, or, if the plan already uses an index, cite it in a claim that nothing needs to change",
-    );
-  });
-
-  test("a run opened under agent-query-optimization.3 that inspected one plan is asked for an index citing that plan, never told it has none", async () => {
-    const b = boot(freshDataDir(), { describesSchema: async () => [ORDERS] });
-    const run = await startMongoRun(b, "query-optimization", false, "agent-query-optimization.3");
-    const script = scriptedModel(
-      callsTool("inspect_plan", { command: { collection: "orders", operation: "find", filter: { customerId: 7 } } }),
-      reportOn("The orders read scans the whole collection."),
-      answersProse("No report."),
-      answersProse("No report."),
-    );
-
-    // A script that runs out is the driving process dying, which the drive surfaces as a rejection; the ledger it
-    // left is what this reads.
-    await runInvestigation(run.runId, {
-      service: b.service,
-      model: await modelOver(script.fetch),
-      resources: mongoResources(b),
-    }).catch(() => undefined);
-
-    const events = await eventsOf(b.store, run.runId);
-    const plan = events.find(
-      (event) => event.kind === "tool-completed" && event.artifact.operationId === "mongo.plan.estimate",
-    );
-    if (plan?.kind !== "tool-completed") throw new Error("the run took no plan");
-    const held = events.find((event) => event.kind === "call-held");
-    if (held?.kind !== "call-held") throw new Error("the report was not held");
-    expect(held).toMatchObject({ tool: "compose_report", shortfall: "no-plan-comparison" });
-    expect(held.reason).toContain("recommend_change");
-    expect(held.reason).toContain(plan.artifact.correlationId);
-    expect(held.reason).not.toContain("inspected none");
-    expect(held.reason).not.toContain("compare_plans");
-    // The model reads the same sentence the ledger records.
-    expect(promptText(script.turns[2] as Turn)).toContain(plan.artifact.correlationId);
-    // And holds only what the sentence asks for: the run is narrowed to the variant's `narrowedExtras` and the report.
-    const declared = (script.turns[2]?.body.tools ?? []) as { function?: { name?: string } }[];
-    expect(declared.map((entry) => entry.function?.name)).toEqual(["recommend_change", "compose_report"]);
-  });
-
-  test("a run whose index rests on a read rather than a plan is sent to plan the slow command, in its own noun", async () => {
-    const b = boot(freshDataDir(), { describesSchema: async () => [ORDERS] });
-    const run = await startMongoRun(b, "query-optimization");
-    const recommendsOnTheRead = (turn: Turn): Response =>
-      chatToolCallStream(
-        "recommend_change",
-        JSON.stringify({
-          change: "document-index",
-          collection: "orders",
-          keys: { customerId: 1 },
-          evidence: [{ source: "artifact", correlationId: correlationIdIn(turn.transcript) }],
-        }),
-        "call_recommend",
-      );
-    const script = scriptedModel(
-      callsTool("run_read_query", {
-        command: { collection: "orders", operation: "find", filter: { customerId: 7 }, options: { limit: 5 } },
-      }),
-      recommendsOnTheRead,
-      reportOn("The orders read needs an index on customerId."),
-      answersProse("No report."),
-      answersProse("No report."),
-    );
-
-    await runInvestigation(run.runId, {
-      service: b.service,
-      model: await modelOver(script.fetch),
-      resources: mongoResources(b),
-    }).catch(() => undefined);
-
-    const events = await eventsOf(b.store, run.runId);
-    expect(events.find((event) => event.kind === "recommendation")).toMatchObject({ change: "document-index" });
-    const held = events.find((event) => event.kind === "call-held");
-    if (held?.kind !== "call-held") throw new Error("the report was not held");
-    expect(held).toMatchObject({ tool: "compose_report", shortfall: "no-plan-evidence" });
-    expect(held.reason).toContain("Call inspect_plan on the slow command, then call recommend_change again");
-  });
-
-  test("a run opened under agent-query-optimization.3 that reports holding no plan is sent to plan its command and recommend an index, never to compare", async () => {
-    const b = boot(freshDataDir(), { describesSchema: async () => [ORDERS] });
-    const run = await startMongoRun(b, "query-optimization", false, "agent-query-optimization.3");
-    const script = scriptedModel(
-      callsTool("run_read_query", {
-        command: { collection: "orders", operation: "find", filter: { customerId: 7 }, options: { limit: 5 } },
-      }),
-      reportOn("The orders read returns few documents."),
-      answersProse("No report."),
-      answersProse("No report."),
-    );
-
-    await runInvestigation(run.runId, {
-      service: b.service,
-      model: await modelOver(script.fetch),
-      resources: mongoResources(b),
-    }).catch(() => undefined);
-
-    const held = (await eventsOf(b.store, run.runId)).find((event) => event.kind === "call-held");
-    if (held?.kind !== "call-held") throw new Error("the report was not held");
-    expect(held).toMatchObject({ tool: "compose_report", shortfall: "no-plan-comparison" });
-    // In the language's own noun, and by the one route its variant holds.
-    expect(held.reason).toContain(
-      "Call inspect_plan on the command in question, then recommend_change for an index citing that plan's artifact id",
-    );
-    expect(held.reason).not.toContain("compare_plans");
-  });
-
-  // Every workflow whose variant writes a command, read off the variants rather than listed, so a workflow added later
-  // is held to the rule by being offered the read.
-  const commandWorkflows = Object.entries(AGENT_WORKFLOW_VARIANTS.mongo).flatMap(([workflow, variant]) =>
-    variant?.tools.includes("run_read_query") === true ? [workflow as AgentRunWorkflowType] : [],
-  );
-
-  test.each(commandWorkflows)(
-    "a %s run is told a command names the collection alone, not as the inventory spells it",
-    async (workflowType) => {
-      // Written whole, the inventory's app.orders names a collection of that name inside the bound database, which does
-      // not exist, and the read answers empty rather than failing, so nothing else would tell the run its spelling.
-      const b = boot(freshDataDir(), { describesSchema: async () => [ORDERS] });
-      const run = await startMongoRun(b, workflowType);
-      const script = scriptedModel(answersProse("ok"), answersProse("ok"));
-
-      await runInvestigation(run.runId, {
-        service: b.service,
-        model: await modelOver(script.fetch),
-        resources: mongoResources(b),
-      });
-
-      expect(rulesOfTurn(script.turns[0] as Turn)).toContain(
-        'a command names the collection alone, as in "collection": "orders", and reads the database this run\'s connection is bound to.',
-      );
-    },
-  );
-
-  test.each(commandWorkflows)(
-    "a %s run is told an aggregation reads a field with its dollar sign, and a filter names it without",
-    async (workflowType) => {
-      // A real model summed {"$sum": "total"} on the browser pass: the server answers 0 for a string it cannot add, so
-      // the run reported every customer's total as 0 and was scored answered, and nothing else would have told it.
-      const b = boot(freshDataDir(), { describesSchema: async () => [ORDERS] });
-      const run = await startMongoRun(b, workflowType);
-      const script = scriptedModel(answersProse("ok"), answersProse("ok"));
-
-      await runInvestigation(run.runId, {
-        service: b.service,
-        model: await modelOver(script.fetch),
-        resources: mongoResources(b),
-      });
-
-      const rules = rulesOfTurn(script.turns[0] as Turn);
-      expect(rules).toContain('write "$<field>", with the dollar sign, as in {"$sum": "$total"}');
-      expect(rules).toContain('a bare "total" is the string itself, which $sum ignores, so the sum reads 0');
-      expect(rules).toContain("A filter, in a find or a $match stage, names its fields without the dollar sign.");
-    },
-  );
-
-  test("its rules name neither a plan comparison nor an untouched document", async () => {
-    // A plan with several candidates runs each for a bounded trial, so "no document touched" is not true of it, and
-    // a comparison tool the run does not hold is a rule its tool set cannot satisfy (#350).
-    const b = boot(freshDataDir(), { describesSchema: async () => [ORDERS] });
-    const run = await startMongoRun(b, "query-optimization");
-    const script = scriptedModel(answersProse("ok"), answersProse("ok"));
-
-    await runInvestigation(run.runId, {
-      service: b.service,
-      model: await modelOver(script.fetch),
-      resources: mongoResources(b),
-    });
-
-    const rules = rulesOfTurn(script.turns[0] as Turn);
-    expect(rules).toContain("recommend_change");
-    expect(rules).not.toContain("compare_plans");
-    expect(rules).not.toContain("no document touched");
-  });
-
-  test("a data-analysis run is told a plan returns none of the command's documents, never that it runs nothing", async () => {
-    // The variant offers inspect_plan as well, and a plan with several candidates runs each for a bounded trial, so
-    // "without running it" is not true of it: what a plan never does is answer with the command's documents. The
-    // opening turn says so in both places it states the rule, the rules and the answer tool's own description, and
-    // the refusal a presented plan meets says so too (`mongo-tools.test.ts`).
-    const b = boot(freshDataDir(), { describesSchema: async () => [ORDERS] });
-    const run = await startMongoRun(b, "data-analysis");
-    const script = scriptedModel(answersProse("ok"), answersProse("ok"));
-
-    await runInvestigation(run.runId, {
-      service: b.service,
-      model: await modelOver(script.fetch),
-      resources: mongoResources(b),
-    });
-
-    const rules = rulesOfTurn(script.turns[0] as Turn);
-    expect(rules).toContain("a plan returns none of the command's documents");
-    expect(rules).not.toContain("without running it");
-    const declared = (script.turns[0]?.body.tools ?? []) as { function?: { name?: string; description?: string } }[];
-    const answer = declared.find((entry) => entry.function?.name === "present_answer")?.function?.description;
-    expect(answer).toContain("a plan returns none of the command's documents");
-    expect(answer).not.toContain("without running it");
-  });
-
-  test("a data-analysis record carrying auto-execute is not told it is on, because no mongo variant hands over", async () => {
-    const b = boot(freshDataDir(), { describesSchema: async () => [ORDERS] });
-    const run = await startMongoRun(b, "data-analysis", true);
-    const script = scriptedModel(answersProse("ok"), answersProse("ok"));
-
-    await runInvestigation(run.runId, {
-      service: b.service,
-      model: await modelOver(script.fetch),
-      resources: mongoResources(b),
-    });
-
-    expect(rulesOfTurn(script.turns[0] as Turn)).not.toContain("AUTO-EXECUTE IS ON");
-  });
-});
-
-/*
   A run that sends statements and whose grounding the execution profile refuses ends before its first model turn, on
   every engine (#1614). Every database tool such a run holds acquires the same profile and would be refused the same
   way, so a model turn there buys nothing but a drafted statement that never runs. Plan mode and the operations workflow
@@ -6084,13 +5671,17 @@ describe("a MongoDB run is told only what its own tools can do", () => {
 describe("a run whose grounding the execution profile refuses", () => {
   const column = (name: string): ColumnSchema => ({ name, type: "string", nullable: true, isPrimary: false });
   const ORDERS: GroundedObject = { name: "orders", columns: [column("customerId")], indexes: [], foreignKeys: [] };
+  // Studio's own refusal, which is what a package engine's session opener raises and its record answers as raised.
   const tooBroad = () =>
-    new ExecutionProfileError("this user can write, so the profile will not run as it", "PROFILE_PRIVILEGES_TOO_BROAD");
+    new StudioProfileRefusal("this user can write, so the profile will not run as it", "PROFILE_PRIVILEGES_TOO_BROAD");
 
-  const mongoResources = (b: Boot): AgentToolResources => ({
+  const clusterResources = (b: Boot): AgentToolResources => ({
     ...b.resources,
-    connection: { ...CONNECTION, type: "mongodb" },
-    capabilities: { ...OBJECT_CAPABILITIES, queryLanguage: "json", declaresForeignKeys: false },
+    // A curated reading granted, so the operations workflow opens in agent mode as it did on LibreDB's legacy record.
+    ...b.walked(
+      { ...OBJECT_CAPABILITIES, queryLanguage: "json", declaresForeignKeys: false },
+      { agentReadings: ["health"] },
+    ),
   });
 
   test("an engine's own inventory is read under the profile its statements take exactly when the run sends them", () => {
@@ -6098,10 +5689,12 @@ describe("a run whose grounding the execution profile refuses", () => {
     // statement-sending agent run on a language of its own, so its refusal lands at the grounding, before any turn.
     const run = (fields: Pick<AgentToolContext, "mode" | "workflowType" | "statementLanguage">) =>
       groundsUnderExecutionProfile(fields as AgentToolContext);
-    expect(run({ mode: "agent", workflowType: "investigation", statementLanguage: "mongo" })).toBe(true);
-    expect(run({ mode: "agent", workflowType: "data-analysis", statementLanguage: "kubectl" })).toBe(true);
-    expect(run({ mode: "agent", workflowType: "operations", statementLanguage: "mongo" })).toBe(false);
-    expect(run({ mode: "planning", workflowType: "investigation", statementLanguage: "mongo" })).toBe(false);
+    // A language of its own, as a package engine's declared language is: no module language but SQL is left.
+    const own = "acmeread" as AgentToolContext["statementLanguage"];
+    expect(run({ mode: "agent", workflowType: "investigation", statementLanguage: own })).toBe(true);
+    expect(run({ mode: "agent", workflowType: "data-analysis", statementLanguage: own })).toBe(true);
+    expect(run({ mode: "agent", workflowType: "operations", statementLanguage: own })).toBe(false);
+    expect(run({ mode: "planning", workflowType: "investigation", statementLanguage: own })).toBe(false);
     expect(run({ mode: "agent", workflowType: "investigation" })).toBe(false);
   });
 
@@ -6111,7 +5704,7 @@ describe("a run whose grounding the execution profile refuses", () => {
     workflowType: AgentRunWorkflowType,
     type: DatabaseType,
   ): Promise<AgentRunRecord> {
-    const availability = workflowAvailability(mode, workflowType, legacyAgentEngine(type));
+    const availability = workflowAvailability(mode, workflowType, servedEngineRecord(type));
     if (!availability.open) throw new Error(`${workflowType} does not open on ${type}`);
     return b.service.start({
       mode,
@@ -6123,50 +5716,14 @@ describe("a run whose grounding the execution profile refuses", () => {
     });
   }
 
-  /** What every refused statement-sending run must show: no turn, no statement, the code recorded, the error thrown. */
-  async function expectEndedBeforeAnyTurn(b: Boot, run: AgentRunRecord, resources: AgentToolResources): Promise<void> {
-    const script = scriptedModel(answersProse("never asked"), answersProse("never asked"));
-    const refused = await runInvestigation(run.runId, {
-      service: b.service,
-      model: await modelOver(script.fetch),
-      resources,
-    }).catch((error: unknown) => error);
+  // A statement-sending run on a legacy engine of a language of its own had LibreDB as its last subject: its provider
+  // package serves it since #3182, and a package engine's statement-sending grounding is held by
+  // agent-package-engine-grounding.test.ts.
 
-    expect(refused).toBeInstanceOf(ExecutionProfileError);
-    expect((refused as ExecutionProfileError).reasonCode).toBe("PROFILE_PRIVILEGES_TOO_BROAD");
-    expect(script.turns).toHaveLength(0);
-    const events = await eventsOf(b.store, run.runId);
-    expect(kindsOf(events)).not.toContain("statement-drafted");
-    expect(kindsOf(events)).not.toContain("tool-invoked");
-    const unavailable = events.filter((event) => event.kind === "context-unavailable");
-    expect(unavailable).toHaveLength(1);
-    expect(unavailable[0]).toMatchObject({
-      reasonCode: "CATALOG_READ_REFUSED",
-      profileReasonCode: "PROFILE_PRIVILEGES_TOO_BROAD",
-    });
-  }
-
-  test("a MongoDB run ends before its first model turn, its grounding taken under the profile its reads take", async () => {
-    // Only the read-only profile refuses here: a grounding taken under the operations profile, which sends no
-    // statement and so proves nothing, would be granted, and the run would go on to a turn it cannot use.
-    const b = boot(freshDataDir(), {
-      describesSchema: async () => [ORDERS],
-      acquireFails: (profile) => (profile === "agent-read-only" ? tooBroad() : undefined),
-    });
-    const run = await startRunIn(b, "agent", "investigation", "mongodb");
-
-    await expectEndedBeforeAnyTurn(b, run, mongoResources(b));
-    expect(b.acquireProvider.mock.calls.map((call) => call[1])).toEqual(["agent-read-only"]);
-  });
-
-  test("a PostgreSQL run ends the same way: the drive decides it, never the engine", async () => {
-    // A superuser on PostgreSQL is refused at the composed catalog read, which acquires the read-only profile like
-    // every statement does. Before #1614 it spent a paid turn and drafted a statement first.
-    const b = boot(freshDataDir(), { acquireFails: () => tooBroad() });
-    const run = await startRun(b, "agent");
-
-    await expectEndedBeforeAnyTurn(b, run, b.resources);
-  });
+  // The PostgreSQL case left with its legacy provider (#3177): a provider package engine whose package refuses its
+  // read-only session under a deny code ends before its first model turn, in tests/isolated/agent-package-engine-drive.test.ts
+  // ("an agent-mode run whose package refuses its read-only session under a deny code ends before its first model turn
+  // ...").
 
   test.each([
     ["planning", "investigation"],
@@ -6175,13 +5732,15 @@ describe("a run whose grounding the execution profile refuses", () => {
     "a %s %s run records the refusal and goes on to its first turn, ungrounded",
     async (mode, workflowType) => {
       const b = boot(freshDataDir(), { describesSchema: async () => [ORDERS], acquireFails: () => tooBroad() });
-      const run = await startRunIn(b, mode, workflowType, "mongodb");
+      // The walked engine's catalog is installed first, so the run opens on its record.
+      const resources = clusterResources(b);
+      const run = await startRunIn(b, mode, workflowType, WALKED_ENGINE);
       const script = scriptedModel(answersProse("a plan"), answersProse("a plan"));
 
       await runInvestigation(run.runId, {
         service: b.service,
         model: await modelOver(script.fetch),
-        resources: mongoResources(b),
+        resources,
       });
 
       expect(script.turns.length).toBeGreaterThan(0);
@@ -6710,17 +6269,20 @@ describe("agent mode is no wider than it was, on an engine grounding now reaches
 
   test("a schema workflow is grounded and still refused at its first read", async () => {
     // The acquisition the CAPTURE makes is granted — it asks for `agent-operations`,
-    // and Redis serves it. Every acquisition after it is the tool path asking for
+    // and the engine serves it. Every acquisition after it is the tool path asking for
     // `agent-read-only`, which is what `factory.ts` refuses on a provider with no
     // `queryReadOnly`. One fixture, both real behaviours, in the order a live run meets
     // them.
+    // An engine whose plan grounds on the provider's own inventory, as the key-value run this pins did.
+    const engine = WALKED_ENGINE;
     let acquisitions = 0;
     const b = boot(freshDataDir(), {
       describesSchema: async () => [{ name: "orders", columns: [column("customerId")], indexes: [], foreignKeys: [] }],
       acquireFails: () =>
         ++acquisitions > 1
-          ? new ExecutionProfileError(
-              'Provider type "redis" implements no read-only statement path (queryReadOnly)',
+          ? // Studio's own refusal, which is what a package engine's session opener raises.
+            new StudioProfileRefusal(
+              `Provider type "${engine}" implements no read-only statement path (queryReadOnly)`,
               "PROFILE_UNSUPPORTED_BY_PROVIDER",
             )
           : undefined,
@@ -6729,7 +6291,7 @@ describe("agent mode is no wider than it was, on an engine grounding now reaches
     const script = scriptedModel(
       // `run_read_query` rather than `inspect_schema`: both are refused, but for
       // different reasons and only this one reaches the profile. `inspect_schema`
-      // composes a catalog statement per dialect and there is none for Redis, so it
+      // composes a catalog statement per dialect and there is none for this engine, so it
       // is refused before a provider is asked for. The statement tool is where a
       // schema-workflow agent run really meets the engine limit.
       callsTool("run_read_query", { sql: "SELECT 1", rationale: "size the collection" }),
@@ -6741,8 +6303,7 @@ describe("agent mode is no wider than it was, on an engine grounding now reaches
         model: await modelOver(script.fetch),
         resources: {
           ...b.resources,
-          connection: { ...CONNECTION, type: "redis" },
-          capabilities: { ...OBJECT_CAPABILITIES, queryLanguage: "json", declaresForeignKeys: false },
+          ...b.walked({ ...OBJECT_CAPABILITIES, queryLanguage: "json", declaresForeignKeys: false }),
         },
       }),
     ).rejects.toThrow(ExecutionProfileError);

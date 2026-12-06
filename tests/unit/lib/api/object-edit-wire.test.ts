@@ -567,8 +567,8 @@ describe("the refusals that had no population", () => {
 
 // D80. Every host-supplied string these four predicates accept is bounded, and each case below
 // feeds ONE CHARACTER over the bound with a control sitting exactly on it. The strings are not
-// this application's prose: a refusal sentence is the engine's own message and `libraryFact` in
-// `src/lib/db/providers/keyvalue/redis.ts` builds a consequence's `observed` from `FUNCTION LIST`.
+// this application's prose: a refusal sentence is the engine's own message and a provider's catalog
+// read builds a consequence's `observed`.
 
 const PROSE_AT_LIMIT = "x".repeat(SOURCE_CHARACTER_LIMIT);
 const PROSE_OVER_LIMIT = `${PROSE_AT_LIMIT}x`;
@@ -896,21 +896,29 @@ describe("the wire module's import closure stays free of the server", () => {
     // pass for the wrong reason: the two value imports this module's docblock names, and what THEY
     // reach, must all be in it.
     expect([...walked].map(repoRelative).sort()).toEqual([
+      "packages/provider-sdk/src/agent/composed-sql.ts",
+      "packages/provider-sdk/src/calls/agent-card.ts",
       "packages/provider-sdk/src/calls/answers.ts",
+      "packages/provider-sdk/src/calls/cautions.ts",
       "packages/provider-sdk/src/calls/deadline.ts",
       "packages/provider-sdk/src/calls/define-provider.ts",
       "packages/provider-sdk/src/calls/env.ts",
       "packages/provider-sdk/src/calls/freeze.ts",
+      "packages/provider-sdk/src/calls/functions.ts",
       "packages/provider-sdk/src/calls/index.ts",
       "packages/provider-sdk/src/calls/metadata-only.ts",
+      "packages/provider-sdk/src/calls/object-edit.ts",
       "packages/provider-sdk/src/calls/records.ts",
       "packages/provider-sdk/src/calls/refusals.ts",
       "packages/provider-sdk/src/calls/results.ts",
       "packages/provider-sdk/src/calls/session.ts",
       "packages/provider-sdk/src/calls/source.ts",
+      "packages/provider-sdk/src/calls/test-connection-check.ts",
       "packages/provider-sdk/src/calls/transaction.ts",
       "packages/provider-sdk/src/calls/types.ts",
       "packages/provider-sdk/src/errors/index.ts",
+      "packages/provider-sdk/src/sql/migration-ddl.ts",
+      "packages/provider-sdk/src/sql/sql-writing.ts",
       "packages/provider-sdk/src/values/codec.ts",
       "src/lib/api/object-edit-wire.ts",
       "src/lib/db/object-edit.ts",
@@ -919,9 +927,9 @@ describe("the wire module's import closure stays free of the server", () => {
 });
 
 /**
- * The command arm's two optional fields (etcd spec 3.4, 4.5).
+ * The command arm's two optional fields (#1089 3.4, 4.5).
  *
- * etcd's value edit is one `Txn` whose failure branch reads the key back, so its unit carries
+ * A key-value store's value edit is one `Txn` whose failure branch reads the key back, so its unit carries
  * literal tokens AFTER the payload, `trailing`, and names its payload for the preview's summary,
  * `payloadLabel`, which the dialog otherwise calls "library code". Both are optional, so Redis's
  * unit, which sets neither, is the shape it has always been, and each is held to the rules the

@@ -6,14 +6,27 @@ import React from "react";
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { cleanup, fireEvent, render as renderBare, waitFor } from "@testing-library/react";
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
-import { PLANTED_REFUSAL_CODE, plantedClientCatalog } from "../helpers/planted-client-catalog";
+import {
+  PLANTED_REFUSAL_CODE,
+  plantedClientCatalog,
+  publishedEngine,
+  publishedLibraryPackageEngines,
+} from "../helpers/planted-client-catalog";
+import { plantedSqlEngine, withBacktickSqlWriting, withPlantedSqlWriting } from "../helpers/planted-sql-engine";
 import { TestDataGenerator } from "@/components/TestDataGenerator";
-import { TestDataGenerator as PublishedTestDataGenerator } from "@/exports/components";
 import { unavailableTypeSentence } from "@/lib/db/type-id-sentences";
 import type { DetailedObject } from "@/lib/db/detailed-object";
 import { UNTYPED_CAPABILITIES_SENTENCE } from "@/lib/db/type-id";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { OUTSIDE_THE_UNION, refusalOf } from "../helpers/outside-the-union";
+
+// The library's build carries the packages the distribution lists, PostgreSQL's among them, so `LIBRARY_CATALOG` serves
+// their engines; the published component is imported after the mock and dynamically, for the reason
+// tests/components/studio/embedded-object-tree.test.tsx gives.
+mock.module("@/workspace/library-package-engines", () => ({
+  LIBRARY_PACKAGE_ENGINES: Object.freeze(publishedLibraryPackageEngines()),
+}));
+const { TestDataGenerator: PublishedTestDataGenerator } = await import("@/exports/components");
 
 /**
  * The declaration this modal now takes instead of a bare `queryLanguage` string: the
@@ -23,14 +36,12 @@ import { OUTSIDE_THE_UNION, refusalOf } from "../helpers/outside-the-union";
 function capsOf(overrides: Partial<ProviderCapabilities>): ProviderCapabilities {
   return { queryLanguage: "sql", ...overrides } as unknown as ProviderCapabilities;
 }
-// MongoDB's declaration: one container level, the database (`MONGODB_CONTAINER_LEVELS`).
+// A JSON language's declaration with one container level, the database.
 const jsonCaps = capsOf({
   queryLanguage: "json",
   containerLevels: [{ id: "schema", label: "Database", labelPlural: "Databases" }],
 });
 const postgresCaps = capsOf({ defaultPort: 5432 });
-const mssqlCaps = capsOf({ defaultPort: 1433 });
-const oracleCaps = capsOf({ defaultPort: 1521 });
 
 // The insecure-context harness, as in tests/components/copy-button.test.tsx: an absent
 // `navigator.clipboard` is what plain HTTP off loopback actually hands the page, and an
@@ -97,22 +108,6 @@ describe("TestDataGenerator", () => {
     expect(container.textContent).toBe("");
   });
 
-  test("closed with no object chosen, as StudioModals mounts it, it renders nothing on an InfluxQL connection", () => {
-    // The InfluxQL quoting of the empty path threw during this render and took the whole Studio down
-    // for every influxdb connection, in the standalone app and in the embedded StudioWorkspace.
-    const { container } = render(
-      <TestDataGenerator
-        isOpen={false}
-        onClose={mock(() => {})}
-        tablePath={[]}
-        tableSchema={null}
-        capabilities={capsOf({ queryLanguage: "influxql" })}
-        onExecuteQuery={mock(() => {})}
-      />,
-    );
-    expect(container.textContent).toBe("");
-  });
-
   test("renders header, row controls, and SQL preview", () => {
     const { queryByText, container } = render(
       <TestDataGenerator
@@ -130,7 +125,8 @@ describe("TestDataGenerator", () => {
   });
 
   // CQL's INSERT takes one row: on Cassandra 5.0.9 a multi-row VALUES list answered "mismatched input ','
-  // expecting EOF" (#1410), so an engine declaring no multi-row insert gets one statement per row.
+  // expecting EOF" (#1410), so an engine declaring no multi-row insert gets one statement per row. The declaration is
+  // the capability alone, so the rows restate it on PostgreSQL's dialect since Cassandra moved into its provider package.
   test("writes one INSERT per row where the engine declares no multi-row insert", () => {
     const renderWith = (databaseType: string, capabilities: ProviderCapabilities): string => {
       const { container } = render(
@@ -148,7 +144,7 @@ describe("TestDataGenerator", () => {
       cleanup();
       return text;
     };
-    const single = renderWith("cassandra", capsOf({ defaultPort: 9042, supportsMultiRowInsert: false }));
+    const single = renderWith("postgres", { ...postgresCaps, supportsMultiRowInsert: false });
     const inserts = single.match(/INSERT INTO shop\.employees/g) ?? [];
     expect(inserts.length).toBeGreaterThan(1);
     expect(single.match(/VALUES/g)?.length).toBe(inserts.length);
@@ -162,27 +158,30 @@ describe("TestDataGenerator", () => {
   test("quotes COLUMN names the way the connected engine reads an identifier", () => {
     // The target moved onto `quoteObjectPath` (#789) while the column list kept a
     // hardcoded `"`, so the two halves of one statement spoke different dialects.
-    // A column whose name needs quoting is what separates them: MySQL backticks it,
-    // SQL Server brackets it, and `"order date"` is what MySQL reads as a string
-    // literal rather than a column, so the INSERT did not parse at all.
+    // A column whose name needs quoting is what separates them: an engine that quotes
+    // names in backticks (a planted package engine here, as MySQL's package declares)
+    // backticks it, PostgreSQL double-quotes it, and `"order date"` is what MySQL reads
+    // as a string literal rather than a column, so the INSERT did not parse at all.
     const awkward: DetailedObject = {
       ...schema,
       columns: [{ name: "order date", type: "VARCHAR(50)", nullable: false, isPrimary: false }],
     };
+    const planted = plantedSqlEngine({ edit: withBacktickSqlWriting });
     const render1 = render(
       <TestDataGenerator
         isOpen
         onClose={mock(() => {})}
         tablePath={["shop", "employees"]}
         tableSchema={awkward}
-        databaseType="mysql"
-        capabilities={capsOf({ defaultPort: 3306 })}
+        databaseType={planted.engine.id}
+        capabilities={planted.capabilities}
         onExecuteQuery={mock(() => {})}
       />,
+      { catalog: planted.catalog },
     );
-    const mysql = render1.container.textContent ?? "";
-    expect(mysql).toContain("`order date`");
-    expect(mysql).not.toContain('"order date"');
+    const backticked = render1.container.textContent ?? "";
+    expect(backticked).toContain("`order date`");
+    expect(backticked).not.toContain('"order date"');
     cleanup();
 
     // The control: the same column, a different engine, a different spelling. Without
@@ -193,33 +192,12 @@ describe("TestDataGenerator", () => {
         onClose={mock(() => {})}
         tablePath={["shop", "employees"]}
         tableSchema={awkward}
-        databaseType="mssql"
-        capabilities={mssqlCaps}
+        databaseType="postgres"
+        capabilities={postgresCaps}
         onExecuteQuery={mock(() => {})}
       />,
     );
-    expect(container.textContent ?? "").toContain("[order date]");
-  });
-
-  test("quotes by the connection's type, never the port its declaration names", () => {
-    const awkward: DetailedObject = {
-      ...schema,
-      columns: [{ name: "order date", type: "VARCHAR(50)", nullable: false, isPrimary: false }],
-    };
-    const { container } = render(
-      <TestDataGenerator
-        isOpen
-        onClose={mock(() => {})}
-        tablePath={["shop", "Order Items"]}
-        tableSchema={awkward}
-        databaseType="mysql"
-        capabilities={capsOf({ defaultPort: 5432 })}
-        onExecuteQuery={mock(() => {})}
-      />,
-    );
-    const text = container.textContent ?? "";
-    expect(text).toContain("INSERT INTO shop.`Order Items` (`order date`)");
-    expect(text).not.toContain('"order date"');
+    expect(container.textContent ?? "").toContain('"order date"');
   });
 
   test("capabilities without a databaseType draw the refusal by name, whatever port or quoting they declare", () => {
@@ -441,11 +419,73 @@ describe("TestDataGenerator", () => {
     expect(autoIncrSpan).not.toBeNull();
   });
 
-  // ── MongoDB insertMany JSON generation ──────────────────────────────────────
+  // ── A package SQL engine's SQL writing from its catalog entry ───────────────
+
+  describe("a package SQL engine", () => {
+    const textAndDate: DetailedObject = {
+      name: "events",
+      kind: "table",
+      path: ["events"],
+      indexes: [],
+      columns: [
+        { name: "title", type: "VARCHAR(100)", nullable: false, isPrimary: false },
+        { name: "created_at", type: "TIMESTAMP", nullable: false, isPrimary: false },
+      ],
+    };
+
+    test("a package SQL engine's rows are written under its declared SQL writing", () => {
+      const { engine, catalog } = plantedSqlEngine({ edit: withPlantedSqlWriting });
+      const { container } = render(
+        <TestDataGenerator
+          isOpen
+          onClose={mock(() => {})}
+          tablePath={["events"]}
+          tableSchema={textAndDate}
+          databaseType={engine.id}
+          onExecuteQuery={mock(() => {})}
+        />,
+        { catalog },
+      );
+      const text = container.textContent ?? "";
+      expect(text).toContain("INSERT INTO events");
+      // Every value is the engine's declared literal, the text and the timestamp alike, which it writes as text.
+      const values = [...text.matchAll(/\(([^()]*)\)/g)]
+        .map((match) => match[1] ?? "")
+        .filter((row) => row.includes("'"));
+      expect(values.length).toBeGreaterThan(0);
+      for (const row of values) expect(row).toMatch(/^N'[^']*', N'[^']*'$/);
+    });
+
+    test("an engine whose entry states no SQL writing is refused test data by name", () => {
+      const { engine, catalog } = plantedSqlEngine({
+        edit: (declared) => {
+          (declared as Record<string, unknown>).sqlWriting = null;
+          (declared as Record<string, unknown>).migrationDdl = null;
+        },
+      });
+      expect(() =>
+        render(
+          <TestDataGenerator
+            isOpen
+            onClose={mock(() => {})}
+            tablePath={["events"]}
+            tableSchema={textAndDate}
+            databaseType={engine.id}
+            onExecuteQuery={mock(() => {})}
+          />,
+          { catalog },
+        ),
+      ).toThrow("Cannot generate test data: this engine's provider states no SQL writing.");
+    });
+  });
+
+  // ── A JSON language's document insert ─────────────────────────────────────
 
   // The JSON request is the engine's own grammar, written by its sql-writing row; a JSON engine whose row declares
   // none is refused in words rather than handed another engine's request.
   test("refuses a JSON language whose engine's writing row declares no document insert", () => {
+    // A planted package engine whose declared SQL writing states no document insert, its provider speaking JSON.
+    const { engine, catalog } = plantedSqlEngine({ edit: withPlantedSqlWriting });
     expect(() =>
       render(
         <TestDataGenerator
@@ -459,155 +499,13 @@ describe("TestDataGenerator", () => {
             indexes: [],
             columns: [{ name: "name", type: "VARCHAR(100)", nullable: false, isPrimary: false }],
           }}
-          databaseType="redis"
+          databaseType={engine.id}
           capabilities={capsOf({ queryLanguage: "json" })}
           onExecuteQuery={mock(() => {})}
         />,
+        { catalog },
       ),
-    ).toThrow("Cannot generate test data: the redis writing row declares no document insert.");
-  });
-
-  test("generates MongoDB insertMany JSON when queryLanguage is json", () => {
-    const { container } = render(
-      <TestDataGenerator
-        isOpen
-        onClose={mock(() => {})}
-        tablePath={["shop", "users"]}
-        tableSchema={{
-          name: "users",
-          kind: "table",
-          path: ["shop", "users"],
-          indexes: [],
-          columns: [
-            { name: "name", type: "VARCHAR(100)", nullable: false, isPrimary: false },
-            { name: "email", type: "VARCHAR(255)", nullable: false, isPrimary: false },
-          ],
-        }}
-        databaseType="mongodb"
-        capabilities={jsonCaps}
-        onExecuteQuery={mock(() => {})}
-      />,
-    );
-    const text = container.textContent || "";
-    // The database rides as its own key (#843): without it the insert landed in the
-    // connected database's same-named collection, a write to the wrong place.
-    expect(text).toContain('"database": "shop"');
-    expect(text).toContain('"collection": "users"');
-    expect(text).toContain('"operation": "insertMany"');
-    expect(text).toContain('"documents"');
-    expect(text).not.toContain("INSERT INTO");
-  });
-
-  test("rebuilds MongoDB dotted columns as nested documents", () => {
-    const nestedSchema: DetailedObject = {
-      name: "customers",
-      kind: "table",
-      path: ["shop", "customers"],
-      indexes: [],
-      columns: [
-        { name: "_id", type: "OBJECTID", nullable: false, isPrimary: true },
-        { name: "name", type: "VARCHAR(100)", nullable: false, isPrimary: false },
-        { name: "address", type: "object", nullable: true, isPrimary: false },
-        { name: "address.city", type: "VARCHAR(100)", nullable: true, isPrimary: false },
-        { name: "address.geo", type: "object", nullable: true, isPrimary: false },
-        { name: "address.geo.lat", type: "DOUBLE", nullable: true, isPrimary: false },
-      ],
-    };
-    const onExecuteQuery = mock((q: string) => {
-      void q;
-    });
-
-    const { queryByText } = render(
-      <TestDataGenerator
-        isOpen
-        onClose={mock(() => {})}
-        tablePath={["shop", "customers"]}
-        tableSchema={nestedSchema}
-        databaseType="mongodb"
-        capabilities={jsonCaps}
-        onExecuteQuery={onExecuteQuery}
-      />,
-    );
-
-    fireEvent.click(queryByText("Execute")!);
-    const raw = onExecuteQuery.mock.calls[0][0] as string;
-    const doc = (JSON.parse(raw) as { documents: Record<string, unknown>[] }).documents[0];
-    const address = doc.address as Record<string, unknown>;
-    const geo = address.geo as Record<string, unknown>;
-
-    expect(address.city).toBeDefined();
-    expect(geo.lat).toBeDefined();
-    expect(Object.keys(doc).some((key) => key.includes("."))).toBe(false);
-    expect(doc.address).not.toBe("value_0");
-  });
-
-  test("treats __proto__ as a normal MongoDB field", () => {
-    const nestedSchema: DetailedObject = {
-      name: "profiles",
-      kind: "table",
-      path: ["shop", "profiles"],
-      indexes: [],
-      columns: [
-        { name: "__proto__", type: "object", nullable: true, isPrimary: false },
-        { name: "__proto__.isAdmin", type: "BOOLEAN", nullable: true, isPrimary: false },
-      ],
-    };
-    const onExecuteQuery = mock((q: string) => {
-      void q;
-    });
-
-    expect(({} as Record<string, unknown>).isAdmin).toBeUndefined();
-
-    const { queryByText } = render(
-      <TestDataGenerator
-        isOpen
-        onClose={mock(() => {})}
-        tablePath={["shop", "profiles"]}
-        tableSchema={nestedSchema}
-        databaseType="mongodb"
-        capabilities={jsonCaps}
-        onExecuteQuery={onExecuteQuery}
-      />,
-    );
-
-    fireEvent.click(queryByText("Execute")!);
-    const raw = onExecuteQuery.mock.calls[0][0] as string;
-    const doc = (JSON.parse(raw) as { documents: Record<string, unknown>[] }).documents[0];
-
-    expect(({} as Record<string, unknown>).isAdmin).toBeUndefined();
-    expect(doc).toHaveProperty("__proto__");
-    expect(doc["__proto__"]).toEqual({ isAdmin: expect.any(Boolean) });
-  });
-
-  test("generates an empty object for a standalone MongoDB object field", () => {
-    const nestedSchema: DetailedObject = {
-      name: "profiles",
-      kind: "table",
-      path: ["shop", "profiles"],
-      indexes: [],
-      columns: [{ name: "metadata", type: "object", nullable: true, isPrimary: false }],
-    };
-    const onExecuteQuery = mock((q: string) => {
-      void q;
-    });
-
-    const { queryByText } = render(
-      <TestDataGenerator
-        isOpen
-        onClose={mock(() => {})}
-        tablePath={["shop", "profiles"]}
-        tableSchema={nestedSchema}
-        databaseType="mongodb"
-        capabilities={jsonCaps}
-        onExecuteQuery={onExecuteQuery}
-      />,
-    );
-
-    fireEvent.click(queryByText("Execute")!);
-    const raw = onExecuteQuery.mock.calls[0][0] as string;
-    const doc = (JSON.parse(raw) as { documents: Record<string, unknown>[] }).documents[0];
-
-    expect(doc.metadata).toEqual({});
+    ).toThrow(`Cannot generate test data: the ${engine.id} writing row declares no document insert.`);
   });
 
   // ── Copy button writes to clipboard ─────────────────────────────────────────
@@ -903,71 +801,30 @@ describe("TestDataGenerator", () => {
         { name: "ip", type: "VARCHAR(45)", nullable: true, isPrimary: false },
       ],
     };
-    const onExecuteQuery = mock((q: string) => {
-      void q;
-    });
-    const { queryByText } = render(
+    const { container } = render(
       <TestDataGenerator
         isOpen
         onClose={mock(() => {})}
-        tablePath={["shop", "profiles"]}
+        tablePath={richSchema.path}
         tableSchema={richSchema}
-        databaseType="mongodb"
-        capabilities={jsonCaps}
-        onExecuteQuery={onExecuteQuery}
+        capabilities={postgresCaps}
+        onExecuteQuery={mock(() => {})}
       />,
     );
-    fireEvent.click(queryByText("Execute")!);
-    const raw = onExecuteQuery.mock.calls[0][0] as string;
-    const doc = (JSON.parse(raw) as { documents: Record<string, string>[] }).documents[0];
-
-    expect(doc.shipping_address).toMatch(/^\d+ (Main|Oak|Pine|Elm|Maple) St$/);
-    expect([
-      "New York",
-      "Los Angeles",
-      "Chicago",
-      "Houston",
-      "Phoenix",
-      "London",
-      "Paris",
-      "Berlin",
-      "Tokyo",
-      "Sydney",
-    ]).toContain(doc.city);
-    expect([
-      "United States",
-      "United Kingdom",
-      "Canada",
-      "Germany",
-      "France",
-      "Japan",
-      "Australia",
-      "Brazil",
-    ]).toContain(doc.country);
-    expect(doc.zip_code).toMatch(/^\d{5}$/);
-    expect(["California", "New York", "Texas", "Florida", "Illinois", "Pennsylvania", "Ohio", "Georgia"]).toContain(
-      doc.state,
-    );
-    expect([
-      "Acme Corp",
-      "TechStart",
-      "GlobalSync",
-      "NovaTech",
-      "DataFlow",
-      "CloudPeak",
-      "ByteWise",
-      "NetSphere",
-    ]).toContain(doc.company_name);
-    expect([
-      "Quick update needed",
-      "New feature request",
-      "Bug fix applied",
-      "Performance review",
-      "System maintenance",
-    ]).toContain(doc.subject);
-    expect(doc.description).toContain("Lorem ipsum");
-    expect(doc.color).toMatch(/^#[0-9a-f]{6}$/i);
-    expect(doc.ip).toMatch(/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/);
+    for (const chip of [
+      "shipping_address: address",
+      "city: city",
+      "country: country",
+      "zip_code: zipCode",
+      "state: state",
+      "company_name: company",
+      "subject: sentence",
+      "description: paragraph",
+      "color: color",
+      "ip: ip",
+    ]) {
+      expect(container.textContent).toContain(chip);
+    }
   });
 
   // ── Type-based fake generators: date/timestamp/uuid/json + default fallback ─
@@ -986,34 +843,25 @@ describe("TestDataGenerator", () => {
         { name: "misc_value", type: "CHAR(1)", nullable: true, isPrimary: false },
       ],
     };
-    const onExecuteQuery = mock((q: string) => {
-      void q;
-    });
-    const { queryByText } = render(
+    const { container } = render(
       <TestDataGenerator
         isOpen
         onClose={mock(() => {})}
-        tablePath={["shop", "events"]}
+        tablePath={typedSchema.path}
         tableSchema={typedSchema}
-        databaseType="mongodb"
-        capabilities={jsonCaps}
-        onExecuteQuery={onExecuteQuery}
+        capabilities={postgresCaps}
+        onExecuteQuery={mock(() => {})}
       />,
     );
-    fireEvent.click(queryByText("Execute")!);
-    const raw = onExecuteQuery.mock.calls[0][0] as string;
-    const doc = (JSON.parse(raw) as { documents: Record<string, unknown>[] }).documents[0];
-
-    // A date and a UUID are written as the Extended JSON the provider reads into those BSON types (#1468).
-    expect(doc.birth_date).toEqual({ $date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) });
-    expect(doc.updated_at).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
-    expect(doc.record_uuid).toEqual({
-      $uuid: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i),
-    });
-    expect(doc.metadata).toBe("{}");
-    expect(["Sample text", "Test data", "Example value", "Test content", "Placeholder"]).toContain(
-      doc.misc_value as string,
-    );
+    for (const chip of [
+      "birth_date: date",
+      "updated_at: datetime",
+      "record_uuid: uuid",
+      "metadata: json",
+      "misc_value: text",
+    ]) {
+      expect(container.textContent).toContain(chip);
+    }
   });
 
   // ── The address the statement names (#789, Task 35) ────────────────────────
@@ -1021,7 +869,8 @@ describe("TestDataGenerator", () => {
   // This modal's product is a statement it can RUN. `INSERT INTO customers` is not a
   // statement about the object that was clicked wherever two containers hold that label -
   // measured live on SQL Server, which holds `libredb_objects.app.customers` and
-  // `shop.dbo.customers` - so it wrote rows into whichever one the connection defaulted to.
+  // `shop.dbo.customers` - so it wrote rows into whichever one the connection defaulted to. Read here on PostgreSQL's
+  // record, since the statement's address is Studio's own.
 
   const customers: DetailedObject = {
     name: "customers",
@@ -1038,8 +887,8 @@ describe("TestDataGenerator", () => {
         onClose={mock(() => {})}
         tablePath={["shop", "dbo", "customers"]}
         tableSchema={customers}
-        databaseType="mssql"
-        capabilities={mssqlCaps}
+        databaseType="postgres"
+        capabilities={postgresCaps}
         onExecuteQuery={mock(() => {})}
       />,
     );
@@ -1081,25 +930,6 @@ describe("TestDataGenerator", () => {
     expect(text).toContain("INSERT INTO shop.dbo.customers (");
     expect(text).not.toContain("INSERT INTO customers (");
   });
-
-  test("MongoDB takes the collection's own segment, not the joined address", () => {
-    const { container } = render(
-      <TestDataGenerator
-        isOpen
-        onClose={mock(() => {})}
-        tablePath={["sample_shop", "customers"]}
-        tableSchema={{ ...customers, path: ["sample_shop", "customers"] }}
-        databaseType="mongodb"
-        capabilities={jsonCaps}
-        onExecuteQuery={mock(() => {})}
-      />,
-    );
-    const text = container.textContent || "";
-    expect(text).toContain('"collection": "customers"');
-    // The header does name the address; the STATEMENT must not, because the driver is
-    // connected to the database already.
-    expect(text).not.toContain('"collection": "sample_shop');
-  });
 });
 
 /**
@@ -1125,7 +955,7 @@ function withDeterministicRandom<T>(run: () => T): T {
 function executed(
   tableSchema: DetailedObject,
   capabilities: ProviderCapabilities | undefined,
-  databaseType: string = capabilities === jsonCaps ? "mongodb" : "postgres",
+  databaseType = "postgres",
 ): string {
   const onExecuteQuery = mock((query: string) => {
     void query;
@@ -1196,161 +1026,6 @@ describe("TestDataGenerator value typing (#1468)", () => {
     );
     expect(container.textContent).toContain("address.zip: address");
   });
-
-  /** A collection as `inferSchemaFromDocuments` reports it, with its own type spellings. */
-  const customers: DetailedObject = {
-    name: "customers",
-    kind: "collection",
-    path: ["shop", "customers"],
-    indexes: [],
-    columns: [
-      { name: "_id", type: "objectId", nullable: false, isPrimary: true },
-      { name: "address", type: "object", nullable: true, isPrimary: false },
-      { name: "address.city", type: "string", nullable: true, isPrimary: false },
-      { name: "address.zip", type: "string", nullable: true, isPrimary: false },
-      { name: "address.street", type: "string", nullable: true, isPrimary: false },
-      { name: "address.geo", type: "object", nullable: true, isPrimary: false },
-      { name: "address.geo.lat", type: "number", nullable: true, isPrimary: false },
-      { name: "email", type: "string", nullable: true, isPrimary: false },
-    ],
-  };
-
-  test("a dotted MongoDB path picks its generator by its leaf, not by an ancestor's name", () => {
-    const { container } = render(
-      <TestDataGenerator
-        isOpen
-        onClose={mock(() => {})}
-        tablePath={customers.path}
-        tableSchema={customers}
-        databaseType="mongodb"
-        capabilities={jsonCaps}
-        onExecuteQuery={mock(() => {})}
-      />,
-    );
-    const text = container.textContent || "";
-    // Before #1468 every one of these matched the `address` name rule and got a street address.
-    expect(text).toContain("address.city: city");
-    expect(text).toContain("address.zip: zipCode");
-    expect(text).toContain("address.street: address");
-    expect(text).toContain("address.geo.lat: integer");
-    expect(text).toContain("email: email");
-  });
-
-  test("a dotted MongoDB path is generated from its leaf's generator", () => {
-    const doc = (
-      JSON.parse(withDeterministicRandom(() => executed(customers, jsonCaps))) as {
-        documents: Record<string, Record<string, unknown>>[];
-      }
-    ).documents[0];
-    const address = doc.address;
-    expect(address.street).toMatch(/^\d+ \w+ St$/);
-    expect(address.city).not.toMatch(/ St$/);
-    expect(address.zip).toMatch(/^\d{5}$/);
-    expect(typeof (address.geo as Record<string, unknown>).lat).toBe("number");
-    // `_id` is left to the server, as the SQL arm leaves a serial column to the engine.
-    expect(doc).not.toHaveProperty("_id");
-  });
-
-  /** One field per type spelling `getMongoType` answers that the dialog writes a typed value for. */
-  const typed: DetailedObject = {
-    name: "typed",
-    kind: "collection",
-    path: ["shop", "typed"],
-    indexes: [],
-    columns: [
-      { name: "qty", type: "number", nullable: true, isPrimary: false },
-      { name: "price", type: "number", nullable: true, isPrimary: false },
-      { name: "phone", type: "number", nullable: true, isPrimary: false },
-      { name: "count", type: "int", nullable: true, isPrimary: false },
-      { name: "ratio", type: "double", nullable: true, isPrimary: false },
-      { name: "views", type: "long", nullable: true, isPrimary: false },
-      { name: "balance", type: "decimal", nullable: true, isPrimary: false },
-      { name: "active", type: "boolean", nullable: true, isPrimary: false },
-      { name: "tags", type: "array", nullable: true, isPrimary: false },
-      { name: "createdAt", type: "date", nullable: true, isPrimary: false },
-      { name: "owner", type: "objectId", nullable: true, isPrimary: false },
-      { name: "ref", type: "uuid", nullable: true, isPrimary: false },
-      { name: "gone", type: "null", nullable: true, isPrimary: false },
-      { name: "note", type: "mixed(null|string)", nullable: true, isPrimary: false },
-      { name: "score", type: "mixed(undefined|number|string)", nullable: true, isPrimary: false },
-      { name: "nothing", type: "mixed(null|undefined)", nullable: true, isPrimary: false },
-      { name: "pattern", type: "regex", nullable: true, isPrimary: false },
-    ],
-  };
-
-  test("MongoDB values are written in the JSON type their inferred field type names", () => {
-    const docs = (JSON.parse(executed(typed, jsonCaps)) as { documents: Record<string, unknown>[] }).documents;
-    expect(docs).toHaveLength(10);
-    for (const doc of docs) {
-      expect(typeof doc.qty).toBe("number");
-      expect(Number.isInteger(doc.qty)).toBe(true);
-      expect(typeof doc.price).toBe("number");
-      // A name generator whose text is not a number gives way to the field's own type.
-      expect(typeof doc.phone).toBe("number");
-      expect(Number.isInteger(doc.count)).toBe(true);
-      expect(typeof doc.ratio).toBe("number");
-      expect(doc.views).toEqual({ $numberLong: expect.stringMatching(/^\d+$/) });
-      expect(doc.balance).toEqual({ $numberDecimal: expect.stringMatching(/^\d+\.\d{2}$/) });
-      expect(typeof doc.active).toBe("boolean");
-      expect(doc.tags).toEqual([]);
-      const createdAt = doc.createdAt as { $date: string };
-      expect(Object.keys(createdAt)).toEqual(["$date"]);
-      expect(Number.isNaN(Date.parse(createdAt.$date))).toBe(false);
-      expect(createdAt.$date).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
-      expect(doc.owner).toEqual({ $oid: expect.stringMatching(/^[0-9a-f]{24}$/) });
-      expect(doc.ref).toEqual({
-        $uuid: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/),
-      });
-      expect(doc.gone).toBeNull();
-      expect(typeof doc.note).toBe("string");
-      expect(typeof doc.score).toBe("number");
-      expect(doc.nothing).toBeNull();
-      // A type with no typed spelling here keeps the text value it always had.
-      expect(typeof doc.pattern).toBe("string");
-    }
-  });
-
-  test("MongoDB ObjectId and UUID values come from crypto.getRandomValues, not Math.random", () => {
-    const original = Math.random;
-    Math.random = () => 0;
-    try {
-      const docs = (JSON.parse(executed(typed, jsonCaps)) as { documents: Record<string, unknown>[] }).documents;
-      const oids = new Set(docs.map((doc) => (doc.owner as { $oid: string }).$oid));
-      const uuids = new Set(docs.map((doc) => (doc.ref as { $uuid: string }).$uuid));
-      expect(oids.size).toBe(docs.length);
-      expect(uuids.size).toBe(docs.length);
-      for (const uuid of uuids) {
-        expect(uuid).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
-      }
-    } finally {
-      Math.random = original;
-    }
-  });
-
-  test("the column chips name the generator each MongoDB value is written with", () => {
-    const { container } = render(
-      <TestDataGenerator
-        isOpen
-        onClose={mock(() => {})}
-        tablePath={typed.path}
-        tableSchema={typed}
-        databaseType="mongodb"
-        capabilities={jsonCaps}
-        onExecuteQuery={mock(() => {})}
-      />,
-    );
-    const text = container.textContent || "";
-    expect(text).toContain("qty: integer");
-    expect(text).toContain("price: price");
-    expect(text).toContain("phone: integer");
-    expect(text).toContain("ratio: decimal");
-    expect(text).toContain("active: boolean");
-    expect(text).toContain("tags: array");
-    expect(text).toContain("createdAt: datetime");
-    expect(text).toContain("owner: objectId");
-    expect(text).toContain("ref: uuid");
-    expect(text).toContain("gone: null");
-  });
 });
 
 describe("TestDataGenerator name rules for people, pictures and secrets", () => {
@@ -1392,22 +1067,6 @@ describe("TestDataGenerator name rules for people, pictures and secrets", () => 
     const statement = executed(profile, postgresCaps);
     const firstRow = statement.split("\n")[2];
     expect(firstRow).toMatch(/^ {2}\('[A-Z][a-z]+', 'https:\/\/picsum\.photos\/200\?id=\d+', '[0-9a-f]+'\),$/);
-  });
-
-  test("a MongoDB double whose name picks a text generator is written as a decimal", () => {
-    const doubles: DetailedObject = {
-      name: "devices",
-      kind: "collection",
-      path: ["shop", "devices"],
-      indexes: [],
-      columns: [{ name: "phone", type: "double", nullable: true, isPrimary: false }],
-    };
-    const docs = (JSON.parse(executed(doubles, jsonCaps)) as { documents: Record<string, unknown>[] }).documents;
-    for (const doc of docs) {
-      // The phone generator writes "+1-555-0123"-style text, which is no number at all.
-      expect(typeof doc.phone).toBe("number");
-      expect(doc.phone as number).toBeLessThan(1000);
-    }
   });
 });
 
@@ -1604,33 +1263,6 @@ describe("TestDataGenerator foreign keys and unique columns (#1400)", () => {
     }
   });
 
-  const mongoUsers = (indexes: DetailedObject["indexes"]): DetailedObject => ({
-    name: "users",
-    kind: "table",
-    path: ["shop", "users"],
-    indexes,
-    columns: [column("name", "VARCHAR(100)"), column("email", "VARCHAR(255)"), column("age", "int")],
-  });
-
-  const mongoEmails = (schema: DetailedObject): string[] =>
-    (JSON.parse(executed(schema, jsonCaps)).documents as { email: string }[]).map((doc) => doc.email);
-
-  test("the MongoDB insertMany arm gives a UNIQUE index's field distinct values, within a run and between runs", () => {
-    const schema = mongoUsers([{ name: "email_1", columns: ["email"], unique: true }]);
-    const first = mongoEmails(schema);
-    cleanup();
-    const second = mongoEmails(schema);
-    for (const email of first) expect(email).toMatch(/^user\d+\.[0-9a-f]{6}@example\.com$/);
-    expect(new Set(first).size).toBe(10);
-    expect(first.filter((email) => second.includes(email))).toEqual([]);
-  });
-
-  test("the MongoDB insertMany arm keeps the plain email where no unique index names the field", () => {
-    const emails = mongoEmails(mongoUsers([{ name: "email_1", columns: ["email"], unique: false }]));
-    expect(emails[0]).toBe("user1@example.com");
-    expect(emails[9]).toBe("user10@example.com");
-  });
-
   /**
    * Math.random answers every value twice in a row, so each row's first draw repeats the row
    * before it: a generator that does not look at what the column already holds writes duplicates.
@@ -1661,21 +1293,6 @@ describe("TestDataGenerator foreign keys and unique columns (#1400)", () => {
     }
   });
 
-  test("the MongoDB insertMany arm gives a numeric UNIQUE index's field distinct values within one run", () => {
-    const random = pairedRandom();
-    try {
-      const ages = (
-        JSON.parse(executed(mongoUsers([{ name: "age_1", columns: ["age"], unique: true }]), jsonCaps)).documents as {
-          age: number;
-        }[]
-      ).map((doc) => doc.age);
-      expect(ages).toHaveLength(10);
-      expect(new Set(ages).size).toBe(10);
-    } finally {
-      random.mockRestore();
-    }
-  });
-
   test("a UNIQUE column whose generator has only two values gives up after a few draws instead of looping", () => {
     const flags: DetailedObject = {
       name: "flags",
@@ -1693,81 +1310,49 @@ describe("TestDataGenerator foreign keys and unique columns (#1400)", () => {
   });
 });
 
-describe("TestDataGenerator Oracle literals (#1400)", () => {
+// A date and a timestamp are written as the engine's SQL writing states a temporal literal: an engine reading quoted ISO
+// text the same way under every session setting states none and writes the quoted text; Oracle (#1400) and SQL Server
+// state the literal that reads it under none of the session's formats.
+describe("TestDataGenerator temporal literals", () => {
   afterEach(() => {
     cleanup();
   });
 
-  /**
-   * `APP.EMP` as the Oracle provider reports it: `type` is the declaration and `baseType` is
-   * `DATA_TYPE` where the two differ, so `NUMBER(10,2)` and `NUMBER(5)` both reach the generator
-   * as `NUMBER` and the scale is not in view. `DATE` and `TIMESTAMP(6)` carry no `baseType`.
-   */
-  const emp: DetailedObject = {
-    name: "EMP",
+  const events: DetailedObject = {
+    name: "events",
     kind: "table",
-    path: ["APP", "EMP"],
+    path: ["APP", "EVENTS"],
     indexes: [],
     columns: [
-      { name: "NAME", type: "VARCHAR2(100 BYTE)", baseType: "VARCHAR2", nullable: false, isPrimary: false },
-      { name: "SALARY", type: "NUMBER(10,2)", baseType: "NUMBER", nullable: true, isPrimary: false },
-      { name: "QTY", type: "NUMBER(5)", baseType: "NUMBER", nullable: true, isPrimary: false },
-      { name: "RATIO", type: "NUMBER", nullable: true, isPrimary: false },
-      { name: "HIRED", type: "DATE", nullable: true, isPrimary: false },
-      { name: "UPDATED", type: "TIMESTAMP(6)", nullable: true, isPrimary: false },
+      { name: "on_day", type: "date", nullable: true, isPrimary: false },
+      { name: "at", type: "timestamp", nullable: true, isPrimary: false },
     ],
   };
 
-  test("a NUMBER column is generated as a number and written unquoted", () => {
-    const { container } = render(
-      <TestDataGenerator
-        isOpen
-        onClose={mock(() => {})}
-        tablePath={emp.path}
-        tableSchema={emp}
-        databaseType="oracle"
-        capabilities={oracleCaps}
-        onExecuteQuery={mock(() => {})}
-      />,
-    );
-    const text = container.textContent || "";
-    expect(text).toContain("QTY: integer");
-    expect(text).toContain("RATIO: integer");
-    expect(text).toContain("SALARY: price");
-    cleanup();
-    const statement = executed(emp, oracleCaps, "oracle");
-    // NAME quoted, then SALARY, QTY and RATIO as bare numbers: before #1400 SALARY was
-    // `'88.24'` and QTY and RATIO were `'Sample text'`, which is ORA-01722 on a NUMBER.
-    const rows = statement.split("\n").filter((line) => line.startsWith("  ("));
-    expect(rows).toHaveLength(10);
-    for (const row of rows) expect(row).toMatch(/^ {2}\('[^']+', \d+\.\d{2}, \d+, \d+, TO_DATE\(/);
-  });
-
-  test("a DATE value is written through TO_DATE and a TIMESTAMP through TO_TIMESTAMP", () => {
-    const statement = executed(emp, oracleCaps, "oracle");
-    expect(statement.match(/TO_DATE\('\d{4}-\d{2}-\d{2}', 'YYYY-MM-DD'\)/g)).toHaveLength(10);
-    expect(
-      statement.match(/TO_TIMESTAMP\('\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}', 'YYYY-MM-DD HH24:MI:SS'\)/g),
-    ).toHaveLength(10);
-    // No date reaches the statement as the quoted text Oracle refuses (ORA-01861).
-    expect(statement).not.toMatch(/, '\d{4}-\d{2}-\d{2}/);
-  });
-
-  test("every other dialect keeps writing a date and a timestamp as quoted text", () => {
-    const events: DetailedObject = {
-      name: "events",
-      kind: "table",
-      path: ["public", "events"],
-      indexes: [],
-      columns: [
-        { name: "on_day", type: "date", nullable: true, isPrimary: false },
-        { name: "at", type: "timestamp without time zone", nullable: true, isPrimary: false },
-      ],
-    };
+  test("an engine stating no temporal literal writes a date and a timestamp as quoted text", () => {
     const statement = executed(events, postgresCaps);
     expect(statement).not.toContain("TO_DATE");
     expect(statement).not.toContain("TO_TIMESTAMP");
     expect(statement.match(/\('\d{4}-\d{2}-\d{2}', '\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}'\)/g)).toHaveLength(10);
+  });
+
+  test("Oracle's Generate Test Data writes a date through TO_DATE and a timestamp through TO_TIMESTAMP", () => {
+    const statement = executed(events, publishedEngine("oracle").capabilities, "oracle");
+    // ORACLE_TEMPORAL_LITERAL's output at 06446c4c0, so the session's NLS_DATE_FORMAT reads nothing.
+    expect(
+      statement.match(
+        /\(TO_DATE\('\d{4}-\d{2}-\d{2}', 'YYYY-MM-DD'\), TO_TIMESTAMP\('\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}', 'YYYY-MM-DD HH24:MI:SS'\)\)/g,
+      ),
+    ).toHaveLength(10);
+  });
+
+  test("SQL Server's Generate Test Data writes a timestamp through CONVERT style 120, and a date as quoted ISO text", () => {
+    const statement = executed(events, publishedEngine("mssql").capabilities, "mssql");
+    // Style 120 reads yyyy-mm-dd hh:mi:ss under every SET LANGUAGE and SET DATEFORMAT, which quoted text read into a
+    // datetime or smalldatetime does not; a date column reads quoted yyyy-mm-dd the same way under every setting.
+    expect(
+      statement.match(/\(N?'\d{4}-\d{2}-\d{2}', CONVERT\(DATETIME2, N?'\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}', 120\)\)/g),
+    ).toHaveLength(10);
   });
 });
 
@@ -1870,7 +1455,7 @@ describe("TestDataGenerator and a databaseType outside the union (FND-1)", () =>
   });
 
   test("the published TestDataGenerator renders inside the catalog the library serves", () => {
-    // Rendered alone, as a host renders it: no catalog value above it, so it reads the bundled catalog it carries.
+    // Rendered alone, as a host renders it: no catalog value above it, so it reads the library's catalog it carries.
     const published = (databaseType: string) => (
       <PublishedTestDataGenerator
         isOpen

@@ -26,9 +26,8 @@ starting with the first release that includes the release-artifacts workflow —
 have Docker images only.
 
 > **Runtime note:** every channel here runs the production server under Node (`node server.js`), including the Docker image: the default tag's runner stage is the official Node 26 `trixie-slim` image, the `-alpine` tag's is the official Node 26 `alpine3.23` image (each pinned to one Node 26 release by its Dockerfile's `FROM` line) and the `-alpine-slim` tag's is Alpine's own `nodejs` package (see [Image tag model](#image-tag-model)), and in all three `CMD` execs `node server.js`; Bun is only used to install dependencies and pack the bundled providers during the Docker build (see [Bundled providers directory](#bundled-providers-directory)) and for local development (`bun dev`).
-> The SQLite DB provider adapts to whichever runtime it finds
-> (`bun:sqlite` under Bun, `node:sqlite` under Node) — see
-> [docs/providers/sqlite.md, Runtime & driver selection](providers/sqlite.md#runtime--driver-selection).
+> The SQLite DB provider opens every database through `node:sqlite`, under Bun and under Node alike; see
+> [packages/provider-sqlite/docs/sqlite.md, Where a statement runs](../packages/provider-sqlite/docs/sqlite.md#where-a-statement-runs).
 
 ## Zero-config first run
 
@@ -226,7 +225,7 @@ A promise rejection that nothing handles does not stop the server: Next.js logs 
 That is Next.js's own choice: a server component may start a request early and drop its promise when the answer turns out not to be needed, and the rejection of such a promise is no fault.
 Node.js started with `--unhandled-rejections=strict`, for example through `NODE_OPTIONS`, is the one case where it does: Node.js then raises every unhandled rejection as an uncaught exception before Next.js's rejection handling sees it, so the server exits with 70 for it too, and the line begins `Unhandled rejection raised as an uncaught exception`.
 Whether Studio stops on an unhandled rejection too is open until such rejections have been counted in real sessions.
-How a provider's failure ends, by kind and by runtime, is the failure matrix of the provider contract ([C-34](providers/CONTRACT.md#c-34-informative-the-failure-matrix)).
+How a provider's failure ends, by kind and by runtime, is the failure matrix of the provider contract, clause C-34, parked outside the repository during the provider plugins program.
 
 How each channel brings the server back after code 70:
 
@@ -292,7 +291,7 @@ On the first signal it logs one line naming the signal and the owner of the exit
 1. Where Studio owns the exit, it first drains the HTTP server: it closes every HTTP server that has received a request since the boot to new connections, answers the last request in flight on each connection with `Connection: close` when its headers have not gone out, and moves that header to each request that starts behind it from then on, ends each kept-alive connection as its last response ends, and waits at most 5 s for the requests in flight, those that start meanwhile on a connection already open included, so the query events they record are queued before the hooks run.
 2. It runs the shutdown hooks, which insert the governance query events still queued and close the governance pool, all at once and for at most 5 s.
 3. Where Studio owns the exit, it then closes every cached database provider, all at once and for at most 15 s, logs one end line and exits with the code below.
-   Each provider, whether every caller shares it or it is one user's own, is torn down alike: an open transaction on it is rolled back within 5 s, then it is closed within 10 s, inside those 15 s ([C-45](providers/CONTRACT.md#c-45-normative-teardown-under-fixed-deadlines)).
+   Each provider, whether every caller shares it or it is one user's own, is torn down alike: an open transaction on it is rolled back within 5 s, then it is closed within 10 s, inside those 15 s (the provider contract, clause C-45, parked outside the repository during the provider plugins program).
    A provider that did not close is logged at its own cut and named in the close's failure line by its connection, its author and Studio's version, for example `Providers not closed: seed:orders (PostgreSQL provider, bundled with Studio 1.4.0)`.
    A provider still opening is closed as soon as it has connected and never kept.
 4. Where Next.js owns the exit, it closes no server and no provider and never exits: Next.js closes the HTTP server, waits for the connections open at the signal to end and exits, and the process takes the open connections with it.
@@ -378,8 +377,10 @@ The npm package and the VS Code extension's backend child run no Next.js server:
 
 ## Built-in sample assets
 
-The two built-in samples are copied at boot from the `seed-assets` directory every payload ships beside `server.js` ([SEED_CONNECTIONS.md](SEED_CONNECTIONS.md#built-in-sample-connections)).
+The built-in samples of Studio's own sample table are copied at boot from the `seed-assets` directory every payload ships beside `server.js` ([SEED_CONNECTIONS.md](SEED_CONNECTIONS.md#built-in-sample-connections)).
 The server finds that directory only through `SEED_ASSETS_DIR`, which every launcher sets to its own payload's `seed-assets` directory, as an absolute path.
+`SEED_ASSETS_DIR` serves the table's samples only: a sample a bundled provider package declares ships inside that package's artifact in the bundled providers directory and is copied from there ([Bundled providers directory](#bundled-providers-directory)).
+`scripts/build-standalone-payload.sh` checks that every file the repository tracks under `seed-assets/` is in the checkout before it copies the directory, and names no asset, so a sample that moves into its provider package leaves the script as it is.
 
 | Channel | What sets it | Where it points |
 |---|---|---|
@@ -547,8 +548,8 @@ ships English-only ICU data — safe here because every server-side locale call 
 `en-US` explicitly.
 
 Oracle **Thick** mode needs Oracle Instant Client, which has no musl build, so it is reachable on
-the default tag only — see [providers/oracle.md](providers/oracle.md).
-The darwin-x64 standalone tarball, which `npx @libredb/studio` and Homebrew install on an Intel Mac, has no Thick mode either: node-oracledb 26.0.0 ships no addon for that target ([providers/oracle.md §4.4](providers/oracle.md#44-thick-mode-opt-in-oracle_client_lib_dir)).
+the default tag only.
+The darwin-x64 standalone tarball, which `npx @libredb/studio` and Homebrew install on an Intel Mac, has no Thick mode either: node-oracledb 26.0.0 ships no addon for that target.
 
 **All three prune the payload.** Next's output file tracing sweeps the repository root into
 `.next/standalone`, so every image used to unpack `src/`, `scripts/`, the lockfile and the tooling
@@ -974,7 +975,7 @@ Studio's bundled providers directory holds the provider packages a distribution 
 Each payload `scripts/build-standalone-payload.sh` builds holds it as `providers/`, beside `server.js` and `seed-assets/`.
 Which packages it holds is the list [`distribution/bundled-providers.json`](../distribution/bundled-providers.json), a JSON object whose one key, `packages`, names provider packages of the repository by their directory, such as `packages/provider-<name>`, and the bundled lock holds one entry for each package it names.
 `scripts/bundled-providers.ts --out <absolute directory>` packs the listed packages with the pack step into an empty directory outside the repository and writes its lock with the lock command, so the bundled lock is written as an operator's is.
-The bundled lock carries no grant: a bundled package's grants are each engine's `grants` member in its own manifest, reviewed with the manifest's change ([`docs/providers/CONTRACT.md`](providers/CONTRACT.md), M-84), and Studio refuses a bundled lock whose entry holds one.
+The bundled lock carries no grant: a bundled package's grants are each engine's `grants` member in its own manifest, reviewed with the manifest's change (the provider contract, clause M-84, parked outside the repository during the provider plugins program), and Studio refuses a bundled lock whose entry holds one.
 The server reads the directory from `LIBREDB_BUNDLED_PROVIDERS_DIR`, which is Studio's own, set by a launcher, and not an operator setting.
 Every launcher sets it to its payload's `providers/` as an absolute path: `bin/studio.js` for npx, `/usr/bin/libredb-studio` of the .deb, .rpm and AUR packages, the Homebrew wrapper, the snap's launcher, `libredb-studio.exe` of the Windows zip that winget, Chocolatey and Scoop install, and the desktop shell that the AppImage, the GUI Debian package and FlatPark run.
 Each of them refuses a `LIBREDB_BUNDLED_PROVIDERS_DIR` set in the environment it starts in, the empty value included, by one sentence naming it, before a server starts: with exit code 1, and in the desktop shell's failure report.
@@ -990,6 +991,9 @@ In a checkout, a `LIBREDB_BUNDLED_PROVIDERS_DIR` set in the shell or in a `.env`
 At boot the bundled directory's packages are admitted before the operator's (`LIBREDB_PROVIDERS_DIR`), each directory's in package-name order, under the same admission and catalog rules.
 A package of the operator's directory that serves an engine a bundled package serves, or that has a bundled package's name, is refused as `PROVIDER_ID_COLLISION`, naming the bundled package, so an operator cannot replace a shipped engine or package.
 A bundled directory that is set but missing, or whose lock cannot be read, stops the boot with exit 1 and a line naming the bundled lock.
+A bundled package's built-in sample, which its manifest's `sample` member declares, is a file of its artifact that the package's own build writes, with its attribution beside it, so it travels in every channel that carries the directory: the payload's `providers/`, the images' `/app/providers`, the published library's `dist/providers` and the VSIX's `dist/providers`, none of which names it.
+The lock's digest covers it as it covers every file of the artifact.
+Only a server seeds it, after boot admitted its package ([SEED_CONNECTIONS.md](SEED_CONNECTIONS.md#a-sample-a-provider-package-declares)); the published library and the VS Code extension seed no sample.
 
 ### Launcher provenance check
 
@@ -1644,7 +1648,6 @@ LibreDB Studio for VS Code lives in [`vscode-extension/`](../vscode-extension), 
 It has been on the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=libredb.libredb-studio) since 21 October 2026, under the publisher `libredb`: 0.1.0 and 0.1.1 as pre-releases, then 0.2.0 as its first release.
 A listing with pre-releases only refuses a plain install (`code --install-extension libredb.libredb-studio` fails with "it has no release version"), which is why 0.2.0 is a release.
 This section is its release runbook.
-Its build, tests and CI job are in [docs/TOOLCHAIN.md, "VS Code extension"](TOOLCHAIN.md#vs-code-extension-vscode-extension).
 
 ### The version line
 
@@ -1776,8 +1779,9 @@ macOS, missing artifact) and prints a summary. Where each channel runs in CI:
 | homebrew | not in CI (linux runners) — run locally on macOS |
 
 The next-dev row's servers get this checkout's `seed-assets` from `playwright.config.ts`, the tarball channel, which has no launcher, gets it from the script, as a user running `server.js` directly would, and the docker channel runs on the image's `ENV`.
+The tarball channel sets `LIBREDB_BUNDLED_PROVIDERS_DIR` to the extracted `providers/` the same way ([Bundled providers directory](#bundled-providers-directory)), since SQLite and its sample are served by a bundled provider package; every other channel runs on the value its launcher or image sets.
 Every channel the script starts through a launcher runs with no inherited `SEED_ASSETS_DIR`, so it runs on the value its launcher sets ([Built-in sample assets](#built-in-sample-assets)), and a wrong value fails it.
-A launcher that sets nothing fails it as well: the server never takes the assets from its working directory, so both samples are listed unavailable as `asset-directory-unset`, never as connections, and the spec's two query tests fail on them; its sidebar test still passes, since an Unavailable row shows the sample's name.
+A launcher that sets nothing fails it as well: the server never takes the assets from its working directory, so the sample of Studio's own table, LibreDB's, is listed unavailable as `asset-directory-unset`, never as a connection, and the spec's query test on it fails; its sidebar test still passes, since an Unavailable row shows the sample's name.
 The default `scripts/next-with-seed-assets.mjs` sets for `bun dev` and `bun start` when neither the shell nor a `.env` file sets one is not exercised here, since `playwright.config.ts` sets the variable; that launcher's own unit test proves it.
 
 ### First-release validation runbook
@@ -1896,7 +1900,7 @@ setups still publish the rest:
 | `AUR_SSH_PRIVATE_KEY` | The aur job: render, build and `git push` of `libredb-studio-bin` to `ssh://aur@aur.archlinux.org/libredb-studio-bin.git`. The private half of the SSH key registered on the project's AUR account (`channels@libredb.org`). Runs only while the `aur` channel is `live` | AUR push skipped |
 | `WINGETCREATE_GITHUB_TOKEN` | The winget job: `wingetcreate update --submit` PRs to `microsoft/winget-pkgs`. Classic PAT with `public_repo` scope — wingetcreate does not support fine-grained PATs | winget submission skipped |
 | `CAPROVER_CATALOG_TOKEN` | `caprover-fork.yml`: fast-forwarding the `libredb/caprover-one-click-apps` fork, creating it first when `update.fork.mode` is `create_or_update`, and pushing the `libredb-studio-<version>` branch a member opens the CapRover catalog PR from. For `mode: update`, a fine-grained PAT with access to `libredb/caprover-one-click-apps` only and Contents read and write; `create_or_update` also needs GitHub's fork endpoint (Administration write on the org's repositories). See [Staging an upstream catalog change on a fork](#staging-an-upstream-catalog-change-on-a-fork) | The workflow validates the templates and pushes nothing |
-| `PLUGIN_MIRROR_TOKEN` | `claude-plugin-mirror.yml`: pushing `plugins/libredb-studio` and `LICENSE` from `main` to the root of `libredb/libredb-studio-claude-plugin`, the read-only copy for Anthropic's plugin directory ([docs/MCP.md, "Plugin and skill"](MCP.md#plugin-and-skill)). A fine-grained PAT, resource owner `libredb`, access to `libredb/libredb-studio-claude-plugin` only, Contents read and write, with an expiry, stored in the `claude-plugin-mirror` environment, which only `main` can deploy to. A run with nothing to push still proves it with a dry-run push, so after replacing it, run the workflow on `main` | The run fails with an error naming the secret, and nothing is pushed |
+| `PLUGIN_MIRROR_TOKEN` | `claude-plugin-mirror.yml`: pushing `plugins/libredb-studio` and `LICENSE` from `main` to the root of `libredb/libredb-studio-claude-plugin`, the read-only copy for Anthropic's plugin directory. A fine-grained PAT, resource owner `libredb`, access to `libredb/libredb-studio-claude-plugin` only, Contents read and write, with an expiry, stored in the `claude-plugin-mirror` environment, which only `main` can deploy to. A run with nothing to push still proves it with a dry-run push, so after replacing it, run the workflow on `main` | The run fails with an error naming the secret, and nothing is pushed |
 
 `PLUGIN_MIRROR_TOKEN` is the exception: the plugin's copy is no channel, and its run fails without the token, because a copy that quietly stopped following `main` would be submitted stale.
 
@@ -2217,9 +2221,10 @@ hold it — the Sealos template in `labring-actions/templates`, the Unraid CA te
 [App catalogs](#app-catalogs-unraid-sealos); TrueNAS SCALE is pinned the same way against
 `truenas/apps`, CasaOS against `IceWhaleTech/CasaOS-AppStore`, YunoHost against
 `YunoHost-Apps/libredb_studio_ynh`, the [Dokku plugin](#dokku-plugin) against
-`libredb/dokku-libredb-studio`, and Pethost against `pethost-dev/templates`, where Pethost
-authors the template. The three open submissions (Umbrel, Easypanel, Portainer) have nothing to
-pin until their upstream PR merges, and each entry's note names the pin to add on that day.
+`libredb/dokku-libredb-studio`, Pethost against `pethost-dev/templates`, where Pethost
+authors the template, Umbrel against `getumbrel/umbrel-apps` and Easypanel against
+`easypanel-io/templates`. The open Portainer submission has nothing to
+pin until its upstream PR merges, and its entry's note names the pin to add on that day.
 [Google Cloud Marketplace](#google-cloud-marketplace) and [Railyard](https://railyard.run/templates/libredb-studio) have nothing to pin even in principle: Google holds the artefacts in its Producer Portal and a private Artifact Registry, and Railyard keeps the template on its own side and says it builds `main` at deploy time.
 Neither Fly.io nor
 Render has a marketplace or template gallery to publish into, which is why the repo file itself is the

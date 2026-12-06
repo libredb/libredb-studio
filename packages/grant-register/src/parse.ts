@@ -26,10 +26,14 @@
  * members, `redaction`, `readsSqlText`, `confirmExemptForms` and `decidesAlone`, are reviewed for one grammar, the one
  * whose digest the row's `grammarSha256` states (the SHA-256 of the grammar's canonical text, which the schema's
  * description of the member defines), and grant nothing under any other. A row's `languageSha256` states the digest of
- * the statement language data it reviewed the engine with, or null where it reviewed the engine as stating none, and
+ * the statement language data it reviewed the engine with, together with the console the engine states as data
+ * where it states one, or null where it reviewed the engine as stating none, and
  * for an engine that states such data `statementLanguage`, `decidesAlone` and `readsSqlText: false` are granted only
  * under that digest. `statementLanguage` is a name of the engine id's form, not a list of Studio's languages, so a row
  * may grant a language Studio holds no module for.
+ *
+ * A row's `connectionFieldClasses` grants a class looser than secret to a connection field an engine declares for
+ * itself, by the field's name: `public` or `identity`, each field at most once.
  *
  * The reader validates the register against its schema when it reads it (`./schema-subset`, which compiles no code,
  * so it runs in the browser and the VS Code webview as on the server), then refuses four code rules:
@@ -37,12 +41,12 @@
  *   digest and engine;
  * - `legacy-engine-not-served`: a legacy row of an engine the legacy adapter does not serve. The served set is the
  *   caller's, since this package imports nothing of Studio's;
- * - `package-command-redaction`: a package row granting a `command` redaction, whose reader Studio binds only for an
- *   engine its legacy adapter serves, through its own grammar function table, so a package row grants `sql` or `none`;
  * - `package-language-unreviewed`: a package row granting a statement language other than SQL, `readsSqlText: false`
  *   or `decidesAlone: true` with a null `languageSha256`, so a package engine that states no statement language data
  *   is never granted any of the three. A legacy row is not subject to it: a legacy engine's language is Studio's own
- *   module, reviewed with Studio's code.
+ *   module, reviewed with Studio's code;
+ * - `connection-field-repeated`: a row granting one connection field a class twice, which would leave the field's
+ *   class to the order a reader reads the list in.
  * `registerRefusals` answers every refusal of one read, each its rule, the JSON Pointer of the value and a sentence,
  * naming no value of the register beyond a key's name, and the key for `unknown-key` and `missing-key`;
  * `parseGrantRegister` reports them together in one error, one line each, `<rule> at <JSON Pointer>: <sentence>`. The
@@ -75,7 +79,8 @@ export type RegisterAgentReading = "sessions" | "slow-queries" | "table-stats" |
 
 /**
  * A statement redaction a row may grant: the schema's `redaction` enum, held equal to it by tests/types.test.ts. A
- * `command` redaction names Studio's command reader of the engine, which only a legacy row may grant.
+ * `command` redaction names the engine's command reader: for a legacy row Studio's own, and for a package row the
+ * function the package's table exports at its SQL text's `redaction.reader`.
  */
 export type RegisterRedaction =
   | { readonly kind: "none" }
@@ -103,7 +108,7 @@ export interface RegisterGrants {
   readonly metadataReadChangesState: boolean;
   readonly agentCredentialRequired: boolean;
   readonly opensLocalFile: boolean;
-  readonly hostPathFields: readonly ("clientCertificatePath" | "clientPrivateKeyPath")[];
+  readonly hostPathFields: readonly string[];
   readonly serverLevelWithoutDatabase: boolean;
   readonly sshTunnel: string | null;
   readonly agentCredential: {
@@ -122,6 +127,17 @@ export interface RegisterGrants {
   readonly decidesAlone: boolean;
   readonly grammarSha256: string | null;
   readonly languageSha256: string | null;
+  readonly connectionFieldClasses: readonly RegisterConnectionFieldClass[];
+  readonly metadataEndpoint: boolean;
+}
+
+/**
+ * The class a row grants one connection field its engine declares for itself: the schema's `connectionFieldClass`,
+ * held equal to it by tests/types.test.ts. `secret` is never listed, since it is what a field no row names is stored as.
+ */
+export interface RegisterConnectionFieldClass {
+  readonly field: string;
+  readonly class: "public" | "identity";
 }
 
 /** A package's key: its name, version and digest, in the providers lock's forms. */
@@ -207,13 +223,19 @@ function readRegister(value: unknown, legacyEngines: readonly string[]): Registe
     if ("legacy" in row && !legacyEngines.includes(row.engine)) {
       refuse("legacy-engine-not-served", `/${index}/engine`, "the legacy adapter serves no engine of this id");
     }
-    if ("package" in row && row.grants.redaction.kind === "command") {
-      refuse(
-        "package-command-redaction",
-        `/${index}/grants/redaction`,
-        "a package row grants no command redaction, since Studio binds a command reader only for an engine its legacy adapter serves",
-      );
-    }
+    const fieldAt = new Map<string, number>();
+    row.grants.connectionFieldClasses.forEach(({ field }, position) => {
+      const first = fieldAt.get(field);
+      const pointer = `/${index}/grants/connectionFieldClasses`;
+      if (first === undefined) fieldAt.set(field, position);
+      else {
+        refuse(
+          "connection-field-repeated",
+          `${pointer}/${position}`,
+          `the row grants this connection field a class at ${pointer}/${first} already`,
+        );
+      }
+    });
     if (
       "package" in row &&
       row.grants.languageSha256 === null &&

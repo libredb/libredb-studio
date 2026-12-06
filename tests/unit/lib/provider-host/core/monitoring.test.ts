@@ -31,7 +31,6 @@ import {
   panelCall,
   poolStatsCall,
 } from "@/lib/provider-host/core/monitoring";
-import { bridgedConsole } from "@/lib/provider-host/legacy-bridge";
 import { createMockProvider } from "../../../../helpers/mock-provider";
 
 const HOUR = 3_600_000;
@@ -441,7 +440,7 @@ function healthOf(): HealthInfo {
 }
 
 describe("the answer of a panel, pool statistics or health call", () => {
-  test("a malformed panel, pool statistics or health answer is refused at the core after the call, for a package's session and a bridged one alike", async () => {
+  test("a malformed panel, pool statistics or health answer is refused at the core after the call, for a package's session", async () => {
     const { ports, late } = portsOf();
     const key = marker();
     const value = marker();
@@ -491,31 +490,8 @@ describe("the answer of a panel, pool statistics or health call", () => {
     });
     expect(JSON.stringify([panel, limited, pooled, health])).not.toContain(value);
 
-    // A legacy provider's own answers through the bridge, held to the same forms.
-    const provider = createMockProvider({
-      overview: { ...OVERVIEW, maxConnections: undefined } as never,
-      health: { ...healthOf(), uptime: value } as never,
-    });
-    Object.assign(provider, { getPoolStats: mock(async () => ({ total: -1, idle: 0, active: 0, waiting: 0 })) });
-    const { session } = bridgedConsole(provider, {});
-    const bridged = [
-      await panelCall(session, { panel: "overview" }, contextOf(), ports),
-      await poolStatsCall(session, contextOf(), ports),
-      await healthCall(session, contextOf(), ports),
-    ];
-    expect(bridged).toEqual([
-      {
-        kind: "refused",
-        called: true,
-        refusals: [{ rule: "panel-answer-unreadable", pointer: "/overview/maxConnections" }],
-      },
-      { kind: "refused", called: true, refusals: [{ rule: "pool-stats-answer-unreadable", pointer: "/total" }] },
-      {
-        kind: "refused",
-        called: true,
-        refusals: [{ rule: "health-answer-unreadable", pointer: "/uptime", name: "uptime" }],
-      },
-    ]);
+    // A legacy provider's answer through the bridge was held to the same form until LibreDB, the last engine the bridge
+    // served, moved into its provider package (#3182); the bridge goes with the legacy machinery (backlog PP398).
     expect(late).toEqual([]);
   });
 });

@@ -108,7 +108,7 @@ npx @libredb/studio
 
 **http://localhost:3000** を開くだけです。初回起動時に管理者パスワードがログに出力されるので、設定ファイルは要りません。
 
-> localhostでもHTTPSでもない経路（LAN内の `http://192.168.x.x:3000` など）でアクセスする場合は、`AUTH_COOKIE_SECURE=false` を設定してください。設定しないと、ヘルスチェックは正常なのにログインだけが黙って失敗し、ログイン画面に戻され続けます。
+> localhostでもHTTPSでもない経路（LAN内の `http://192.168.x.x:3000` など）でアクセスする場合は、StudioをHTTPSで提供するか、信頼できるネットワークであれば `AUTH_COOKIE_SECURE=false` を設定してください。どちらもないとブラウザがセッションCookieを破棄し、ヘルスチェックは正常なのに、パスワードでのログインは理由を示すエラーで止まります。
 
 Helm、Homebrew、Snap、winget、deb/rpm は[インストール方法](#インストール方法)を参照してください。
 
@@ -147,7 +147,7 @@ PostgreSQL · MySQL · Oracle · Db2 LUW · SQL Server · SQLite · libSQL · Du
 | **PostgreSQL** | `pg` | フルSQL IDE、EXPLAIN、トランザクション、クエリキャンセル（`pg_cancel_backend`） |
 | **MySQL** | `mysql2` | フルSQL IDE、EXPLAIN、トランザクション、クエリキャンセル（`KILL QUERY`） |
 | **Oracle** | `oracledb`（Thinモード） | フルSQL IDE、`FETCH FIRST N ROWS`、`V$`監視ビュー、`ANALYZE TABLE`、`ALTER INDEX REBUILD`、トランザクション |
-| **Db2 LUW** | `db2-node`（RustのDRDAクライアント、ネイティブN-APIアドオン、IBMクライアント不要） | Db2 for Linux, UNIX and Windows向けSQL IDE、テーブル・ビュー・マテリアライズ照会表・別名・シーケンス・モジュール・ルーチン・トリガーのスキーマブラウザ、保存された定義、`FETCH FIRST` / `OFFSET`ページング、テーブル単位のRUNSTATSとREORG。ドライバーはTLSなしではパスワードを平文で送るため、明示的に無効化しない限りTLS必須。一部の型（非ASCIIテキスト、2^53を超えるBIGINT、BOOLEAN、XML、LOB）を誤読するため、インライン編集・インポート・EXPLAIN・トランザクション・キャンセルは無効。既知の問題は[`docs/providers/db2.md`](docs/providers/db2.md) |
+| **Db2 LUW** | `db2-node`（RustのDRDAクライアント、ネイティブN-APIアドオン、IBMクライアント不要） | Db2 for Linux, UNIX and Windows向けSQL IDE、テーブル・ビュー・マテリアライズ照会表・別名・シーケンス・モジュール・ルーチン・トリガーのスキーマブラウザ、保存された定義、`FETCH FIRST` / `OFFSET`ページング、テーブル単位のRUNSTATSとREORG。ドライバーはTLSなしではパスワードを平文で送るため、明示的に無効化しない限りTLS必須。一部の型（非ASCIIテキスト、2^53を超えるBIGINT、BOOLEAN、XML、LOB）を誤読するため、インライン編集・インポート・EXPLAIN・トランザクション・キャンセルは無効。 |
 | **SQL Server** | `mssql` (tedious) | フルSQL IDE、`TOP N` / `OFFSET FETCH`、`sys.dm_*` DMV、`UPDATE STATISTICS`、`DBCC CHECKDB`、トランザクション、Azure SQL自動判別 |
 | **SQLite** | `bun:sqlite` / `node:sqlite`（実行時選択） | フルSQL IDE、ファイル型・インメモリ型 |
 | **libSQL** | ドライバなし、HTTPのみ（Hranaプロトコル、`POST /v2/pipeline`、8080） | フルSQL IDE。自前運用のlibSQLサーバー（`sqld`）とTurso Cloudの両方に同じtype-idで接続します。ネットワーク越しのSQLite方言で、`dbstat`による実測のテーブル・インデックスサイズが読めます。認証情報はパスワードではなくauthトークンです。メンテナンスはReindexと整合性チェックのみ。`VACUUM`、`ANALYZE`、`PRAGMA optimize`はサーバー側が拒否します |
@@ -235,7 +235,7 @@ StudioのAIの中心は、エディタの隣にあるエージェントレール
   提案した文を実行することもありません。適用するかどうかはあなたのクリックです。
 - **根拠がなければ主張もない**：引用のない主張は記録できません。Runの最後には「Run answered」または
   「Run did not answer」と明示されます。
-- **上限があり、画面に出ています**：ワークフローにより1Runあたり18〜45文、実行時間360〜900秒、1読み取り200行。ワークフローごとの正確な数値は [docs/AGENT.md](docs/AGENT.md) を参照してください。
+- **上限があり、画面に出ています**：ワークフローにより1Runあたり18〜45文、実行時間360〜900秒、1読み取り200行。
 - **モデルは自分のもの**：Gemini（既定）、OpenAI、Ollama、またはOpenAI互換の任意のエンドポイント。
   **Agent**モードにはツール呼び出しに対応したモデルが必要で、Ollamaではそれをベンダーの資料ではなく実際の
   プローブで確かめます。**Plan**モードはツールを必要とせず、プローブも行われないため
@@ -248,8 +248,7 @@ StudioのAIの中心は、エディタの隣にあるエージェントレール
 
 スタンドアロン版のみ：埋め込み用の`@libredb/studio`パッケージにエージェントのUIは含まれません。
 ガイド：[`docs/AGENT_GUIDE.md`](docs/AGENT_GUIDE.md) ·
-何が外部に出るか：[`docs/AGENT_DATA_FLOW.md`](docs/AGENT_DATA_FLOW.md) ·
-挙動と制限：[`docs/AGENT.md`](docs/AGENT.md)
+何が外部に出るか：[`docs/AGENT_DATA_FLOW.md`](docs/AGENT_DATA_FLOW.md)
 
 ### その他のAI機能（任意・自分のモデルで）
 
@@ -355,7 +354,6 @@ bun run test:coverage  # カバレッジレポート
 
 詳細ドキュメントは現在のところ英語のみです。
 
-- [データベースプロバイダ](docs/DATABASE_PROVIDERS.md) · [エンジン別リファレンス](docs/providers/README.md)
 - [OIDC設定](docs/OIDC.md) · [ストレージ](docs/STORAGE.md)
 - [Helm Chart](docs/HELM_CHART.md) · [配布チャネル](docs/CHANNELS.md)
 

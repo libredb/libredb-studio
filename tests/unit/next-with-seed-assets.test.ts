@@ -1,11 +1,10 @@
 /**
  * Tests for scripts/next-with-seed-assets.mjs, the launcher `bun dev` and `bun start` run the Next.js CLI through.
  *
- * The server never takes the seed assets directory from its working directory (src/lib/seed/samples.ts), so a
- * checkout's server gets it from this launcher: SEED_ASSETS_DIR set to the checkout's own seed-assets, unless the
- * shell or a .env file Next.js loads sets one (docs/DISTRIBUTION.md, "Built-in sample assets"). The launcher also
- * writes Studio's bundled providers directory for each run, through scripts/bundled-providers.ts, and names it to the
- * server with LIBREDB_BUNDLED_PROVIDERS_DIR (docs/DISTRIBUTION.md, "Bundled providers directory"). The launcher is
+ * The launcher writes Studio's bundled providers directory for each run, through scripts/bundled-providers.ts, and
+ * names it to the server with LIBREDB_BUNDLED_PROVIDERS_DIR (docs/DISTRIBUTION.md, "Bundled providers directory"); a
+ * value the caller or a .env file Next.js loads sets is refused by name, which is how the cases below see which .env
+ * files the launcher's loader reads. The launcher is
  * outside the line coverage gate, which counts src/ only, so these spawned tests are its proof. Every fixture case runs
  * a copy of the launcher in a checkout-shaped temp directory that holds a copy of this checkout's @next/env, a `next`
  * package whose CLI is a stub that reports what it was given, or obeys its arguments, and a stub bundled step, run by
@@ -29,7 +28,8 @@ const tempDir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "ne
 afterAll(() => fs.rmSync(tempDir, { recursive: true, force: true }));
 
 /**
- * The stub Next.js CLI. With no mode it prints `{ seedAssets, manualSignalHandling, runtime, argv, cwd, keys }`, where
+ * The stub Next.js CLI. With no mode it prints `{ manualSignalHandling, bundledProviders, bundledLock, runtime, argv,
+ * cwd, keys }`, where
  * runtime is `bun` or `node` and keys are its environment's names. `exit <code>` exits with that code;
  * `die <signal>` ends itself with that signal; `wait` prints `ready` once its SIGINT and SIGTERM handlers are
  * installed and exits 130 or 143 on them; `sleep` installs no handler, so either signal ends it. Each mode that waits
@@ -52,7 +52,7 @@ if (mode === "exit") {
 } else {
   const bundledProviders = process.env.LIBREDB_BUNDLED_PROVIDERS_DIR ?? null;
   const bundledLock = bundledProviders !== null && require("node:fs").existsSync(require("node:path").join(bundledProviders, "providers.lock.json"));
-  console.log(JSON.stringify({ seedAssets: process.env.SEED_ASSETS_DIR ?? null, manualSignalHandling: process.env.NEXT_MANUAL_SIG_HANDLE ?? null, bundledProviders, bundledLock, runtime: typeof process.versions.bun === "string" ? "bun" : "node", argv: process.argv.slice(2), cwd: process.cwd(), keys: Object.keys(process.env) }));
+  console.log(JSON.stringify({ manualSignalHandling: process.env.NEXT_MANUAL_SIG_HANDLE ?? null, bundledProviders, bundledLock, runtime: typeof process.versions.bun === "string" ? "bun" : "node", argv: process.argv.slice(2), cwd: process.cwd(), keys: Object.keys(process.env) }));
 }
 `;
 
@@ -108,8 +108,8 @@ function copyNextEnv(directory: string): void {
 }
 
 /**
- * A checkout-shaped fixture: the launcher and its helper copied in at the same relative paths, an empty seed-assets,
- * a stub next package, and a copy of this checkout's @next/env at the top of node_modules.
+ * A checkout-shaped fixture: the launcher and its helper copied in at the same relative paths, a stub next package,
+ * and a copy of this checkout's @next/env at the top of node_modules.
  */
 function checkout({
   withNext = true,
@@ -125,7 +125,6 @@ function checkout({
   const root = fs.mkdtempSync(path.join(parent, "checkout-"));
   fs.mkdirSync(path.join(root, "scripts"));
   fs.mkdirSync(path.join(root, "bin", "lib"), { recursive: true });
-  fs.mkdirSync(path.join(root, "seed-assets"));
   fs.copyFileSync(path.join(ROOT, LAUNCHER), path.join(root, LAUNCHER));
   fs.writeFileSync(path.join(root, "scripts", "bundled-providers.ts"), bundledStep);
   fs.copyFileSync(
@@ -146,17 +145,11 @@ function checkout({
 }
 
 /**
- * The test's environment, plus the case's own values. Five keys are left out: SEED_ASSETS_DIR, NEXT_MANUAL_SIG_HANDLE
- * and LIBREDB_BUNDLED_PROVIDERS_DIR, which the cases set themselves; NODE_PATH, a further place Node.js looks for
+ * The test's environment, plus the case's own values. Four keys are left out: NEXT_MANUAL_SIG_HANDLE and
+ * LIBREDB_BUNDLED_PROVIDERS_DIR, which the cases set themselves; NODE_PATH, a further place Node.js looks for
  * packages; and NODE_ENV, which bun test sets to test and which picks the .env files Next.js reads.
  */
-const LEFT_OUT = new Set([
-  "SEED_ASSETS_DIR",
-  "NEXT_MANUAL_SIG_HANDLE",
-  "LIBREDB_BUNDLED_PROVIDERS_DIR",
-  "NODE_PATH",
-  "NODE_ENV",
-]);
+const LEFT_OUT = new Set(["NEXT_MANUAL_SIG_HANDLE", "LIBREDB_BUNDLED_PROVIDERS_DIR", "NODE_PATH", "NODE_ENV"]);
 function envWith(overrides: Record<string, string> = {}): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
@@ -217,7 +210,6 @@ function run(root: string, args: string[], overrides: Record<string, string> = {
 
 /** What the stub reported, from a run that printed its report. */
 function report(result: ReturnType<typeof run>): {
-  seedAssets: string | null;
   manualSignalHandling: string | null;
   bundledProviders: string | null;
   bundledLock: boolean;
@@ -244,9 +236,8 @@ describe("bun dev and bun start run Next.js through scripts/next-with-seed-asset
     expect(direct).toEqual([]);
   });
 
-  // The launcher packs the repository's own list: 1.15 s idle; its CI time was recorded only as past 5,000 ms
-  // (runs 46315514848, 46293183962), so its 60 s comes from the idle time and the CI-to-idle ratio of about
-  // seven measured on the bundled-providers test.
+  // The launcher packs the repository's own list: about 2.3 s per listed package on CI (run 47429514601, 2026-12-05),
+  // so 150 s holds the bundled-providers test's 45-package bound with about a third to spare.
   test("the launcher runs the Next.js CLI this checkout installs", () => {
     const { version } = JSON.parse(fs.readFileSync(path.join(ROOT, "node_modules", "next", "package.json"), "utf8"));
     const proc = Bun.spawnSync([node(), path.join(ROOT, LAUNCHER), "--version"], {
@@ -258,7 +249,7 @@ describe("bun dev and bun start run Next.js through scripts/next-with-seed-asset
     expect(proc.stderr.toString()).toBe("");
     expect(proc.exitCode).toBe(0);
     expect(proc.stdout.toString().trim()).toBe(`Next.js v${version}`);
-  }, 60_000);
+  }, 150_000);
 });
 
 describe("scripts/next-with-seed-assets.mjs on a checkout fixture with a stub Next.js CLI", () => {
@@ -364,29 +355,6 @@ ${exit}
     expect(stepRuns(fromFile)).toEqual([]);
   });
 
-  test("points SEED_ASSETS_DIR at the checkout's own seed-assets, computed from the script's location, whatever the working directory holds", () => {
-    const root = checkout();
-    const elsewhere = fs.mkdtempSync(path.join(tempDir, "cwd-"));
-    fs.mkdirSync(path.join(elsewhere, "seed-assets"));
-    const { seedAssets } = report(run(root, ["dev"], {}, elsewhere));
-    expect(seedAssets).not.toBeNull();
-    expect(path.isAbsolute(seedAssets as string)).toBe(true);
-    expect(real(seedAssets as string)).toBe(real(path.join(root, "seed-assets")));
-  });
-
-  test.each(["", "   "])("treats a SEED_ASSETS_DIR of %p as unset", (value) => {
-    const root = checkout();
-    const { seedAssets } = report(run(root, ["start"], { SEED_ASSETS_DIR: value }));
-    expect(real(seedAssets as string)).toBe(real(path.join(root, "seed-assets")));
-  });
-
-  test("keeps a SEED_ASSETS_DIR the caller set, as given, a relative one included", () => {
-    const root = checkout();
-    const own = path.join(tempDir, "own-assets");
-    expect(report(run(root, ["start"], { SEED_ASSETS_DIR: own })).seedAssets).toBe(own);
-    expect(report(run(root, ["start"], { SEED_ASSETS_DIR: "./rel" })).seedAssets).toBe("./rel");
-  });
-
   test("passes every argument to the Next.js CLI unchanged, and runs it in the launcher's working directory", () => {
     const root = checkout();
     const cwd = fs.mkdtempSync(path.join(tempDir, "cwd-"));
@@ -458,6 +426,15 @@ ${exit}
     return cwd;
   }
 
+  /** A .env file line that sets the bundled providers directory, which the launcher refuses by the file's name. */
+  const BUNDLED_LINE = `LIBREDB_BUNDLED_PROVIDERS_DIR=${path.join(tempDir, "from-the-file")}\n`;
+
+  /** Holds that `result` is the launcher's refusal of the bundled providers directory the .env file `name` sets. */
+  function expectFileRefusal(result: ReturnType<typeof run>, name: string): void {
+    expect([result.exitCode, result.stdout]).toEqual([1, ""]);
+    expect(result.stderr).toContain(`LIBREDB_BUNDLED_PROVIDERS_DIR is set in a .env file Next.js loads (${name})`);
+  }
+
   /** The names in the stub's environment that the launcher was not given; on Windows names ignore letter case. */
   function added(keys: string[], given: Record<string, string>): string[] {
     const fold = (key: string) => (process.platform === "win32" ? key.toUpperCase() : key);
@@ -479,19 +456,12 @@ ${exit}
     ["dev", ".env", { NODE_ENV: "test" }],
     ["start", ".env.test", { NODE_ENV: "test" }],
   ] as const)(
-    "%s keeps a SEED_ASSETS_DIR in %s (%o) for Next.js to read, and passes nothing it loaded",
+    "%s reads %s (%o) as Next.js does, so a bundled providers directory it sets is refused by its name",
     (command, name, overrides) => {
-      const cwd = withEnvFile(name, "OTHER_SETTING=1\nSEED_ASSETS_DIR=/from/the/file\n");
-      const reported = report(run(checkout(), [command], overrides, cwd));
-      expect(reported.seedAssets).toBeNull();
-      // Under start on Node.js the launcher adds the one key of its own (docs/DISTRIBUTION.md, "Stopping the server").
-      // The launcher always adds the bundled providers directory it wrote (docs/DISTRIBUTION.md, "Bundled providers
-      // directory").
-      expect(added(reported.keys, envWith(overrides)).sort()).toEqual(
-        command === "start"
-          ? ["LIBREDB_BUNDLED_PROVIDERS_DIR", "NEXT_MANUAL_SIG_HANDLE"]
-          : ["LIBREDB_BUNDLED_PROVIDERS_DIR"],
-      );
+      const root = checkout();
+      const cwd = withEnvFile(name, `OTHER_SETTING=1\n${BUNDLED_LINE}`);
+      expectFileRefusal(run(root, [command], overrides, cwd), name);
+      expect(stepRuns(root)).toEqual([]);
     },
   );
 
@@ -503,58 +473,51 @@ ${exit}
     ["dev", ".env.development", { NODE_ENV: "test" }],
     ["start", ".env.production", { NODE_ENV: "test" }],
   ] as const)(
-    "%s sets the checkout's seed-assets over a SEED_ASSETS_DIR in %s (%o), which Next.js does not load for it",
+    "%s does not read %s (%o), which Next.js does not load for it, and names its own bundled providers directory",
     (command, name, overrides) => {
-      const root = checkout();
-      const cwd = withEnvFile(name, "SEED_ASSETS_DIR=/from/the/file\n");
-      const reported = report(run(root, [command], overrides, cwd));
-      expect(real(reported.seedAssets as string)).toBe(real(path.join(root, "seed-assets")));
+      const cwd = withEnvFile(name, BUNDLED_LINE);
+      const reported = report(run(checkout(), [command], overrides, cwd));
+      expect(reported.bundledLock).toBe(true);
+      expect(reported.bundledProviders).not.toBe(path.join(tempDir, "from-the-file"));
     },
   );
 
   test("loads the production .env files for a command other than dev", () => {
-    const cwd = withEnvFile(".env.production", "SEED_ASSETS_DIR=/from/the/file\n");
-    expect(report(run(checkout(), ["build"], {}, cwd)).seedAssets).toBeNull();
+    const cwd = withEnvFile(".env.production", BUNDLED_LINE);
+    expectFileRefusal(run(checkout(), ["build"], {}, cwd), ".env.production");
   });
 
-  test("sets the checkout's seed-assets and its bundled providers directory, and passes nothing else, when no .env file Next.js loads sets the seed assets", () => {
-    const root = checkout();
-    const cwd = withEnvFile(".env.local", "OTHER_SETTING=1\n");
-    const reported = report(run(root, ["dev"], {}, cwd));
-    expect(real(reported.seedAssets as string)).toBe(real(path.join(root, "seed-assets")));
-    expect(added(reported.keys, envWith()).sort()).toEqual(["LIBREDB_BUNDLED_PROVIDERS_DIR", "SEED_ASSETS_DIR"]);
-  });
-
-  test("treats a blank SEED_ASSETS_DIR in a .env file as unset, as it does a blank one from the shell", () => {
-    const root = checkout();
-    const reported = report(run(root, ["dev"], {}, withEnvFile(".env.local", "SEED_ASSETS_DIR=\n")));
-    expect(real(reported.seedAssets as string)).toBe(real(path.join(root, "seed-assets")));
-  });
-
-  test("keeps a SEED_ASSETS_DIR the caller exported over one in a .env file, as Next.js does", () => {
-    const own = path.join(tempDir, "own-assets");
-    const cwd = withEnvFile(".env.local", "SEED_ASSETS_DIR=/from/the/file\n");
-    expect(report(run(checkout(), ["dev"], { SEED_ASSETS_DIR: own }, cwd)).seedAssets).toBe(own);
+  test("sets its bundled providers directory, and passes nothing it loaded, under dev and under start", () => {
+    for (const command of ["dev", "start"]) {
+      const cwd = withEnvFile(".env.local", "OTHER_SETTING=1\n");
+      const reported = report(run(checkout(), [command], {}, cwd));
+      // Under start on Node.js the launcher adds the one key of its own (docs/DISTRIBUTION.md, "Stopping the server").
+      expect(added(reported.keys, envWith()).sort()).toEqual(
+        command === "start"
+          ? ["LIBREDB_BUNDLED_PROVIDERS_DIR", "NEXT_MANUAL_SIG_HANDLE"]
+          : ["LIBREDB_BUNDLED_PROVIDERS_DIR"],
+      );
+    }
   });
 
   test("skips a .env that is a directory, as Next.js does, such as the one python -m venv .env makes", () => {
     const root = checkout();
     const cwd = fs.mkdtempSync(path.join(tempDir, "env-"));
     fs.mkdirSync(path.join(cwd, ".env"));
-    const { seedAssets } = report(run(root, ["dev"], {}, cwd));
-    expect(real(seedAssets as string)).toBe(real(path.join(root, "seed-assets")));
+    expect(report(run(root, ["dev"], {}, cwd)).bundledLock).toBe(true);
   });
 
   test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
-    "leaves a .env file it cannot read to Next.js, which reports it, and sets the checkout's seed-assets",
+    "leaves a .env file it cannot read to Next.js, which reports it, and names its own bundled providers directory",
     () => {
       const root = checkout();
-      const cwd = withEnvFile(".env.local", "SEED_ASSETS_DIR=/from/the/file\n");
+      const cwd = withEnvFile(".env.local", BUNDLED_LINE);
       const file = path.join(cwd, ".env.local");
       fs.chmodSync(file, 0o000);
       try {
-        const { seedAssets } = report(run(root, ["dev"], {}, cwd));
-        expect(real(seedAssets as string)).toBe(real(path.join(root, "seed-assets")));
+        const reported = report(run(root, ["dev"], {}, cwd));
+        expect(reported.bundledLock).toBe(true);
+        expect(reported.bundledProviders).not.toBe(path.join(tempDir, "from-the-file"));
       } finally {
         fs.chmodSync(file, 0o600);
       }
@@ -576,8 +539,8 @@ ${exit}
     const marker = path.join(root, "ran");
     copyNextEnv(path.join(root, "node_modules", "next", "node_modules", "@next", "env"));
     strayNextEnv(path.join(root, "node_modules"), marker);
-    const cwd = withEnvFile(".env.local", "SEED_ASSETS_DIR=/from/the/file\n");
-    expect(report(run(root, ["dev"], {}, cwd)).seedAssets).toBeNull();
+    const cwd = withEnvFile(".env.local", BUNDLED_LINE);
+    expectFileRefusal(run(root, ["dev"], {}, cwd), ".env.local");
     expect(fs.existsSync(marker)).toBe(false);
   });
 
@@ -603,8 +566,8 @@ ${exit}
       copyNextEnv(envPackage);
       fs.mkdirSync(path.join(store, "@next"));
       fs.symlinkSync(envPackage, path.join(store, "@next", "env"), "junction");
-      const cwd = withEnvFile(".env.local", "SEED_ASSETS_DIR=/from/the/file\n");
-      expect(report(run(root, ["dev"], {}, cwd)).seedAssets).toBeNull();
+      const cwd = withEnvFile(".env.local", BUNDLED_LINE);
+      expectFileRefusal(run(root, ["dev"], {}, cwd), ".env.local");
     },
   );
 
@@ -615,8 +578,8 @@ ${exit}
     fs.renameSync(path.join(root, "node_modules", "next"), path.join(moved, "next"));
     fs.symlinkSync(path.join(moved, "next"), path.join(root, "node_modules", "next"), "junction");
     strayNextEnv(moved, marker);
-    const cwd = withEnvFile(".env.local", "SEED_ASSETS_DIR=/from/the/file\n");
-    expect(report(run(root, ["dev"], {}, cwd)).seedAssets).toBeNull();
+    const cwd = withEnvFile(".env.local", BUNDLED_LINE);
+    expectFileRefusal(run(root, ["dev"], {}, cwd), ".env.local");
     expect(fs.existsSync(marker)).toBe(false);
   });
 

@@ -6,7 +6,7 @@
  * loader's refusals by name.
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { DatabaseType } from "@/lib/types";
@@ -54,12 +54,13 @@ describe("the loader refuses by name", () => {
     expect(() => censusOf("planted")).toThrow(/planted has no census module/);
 
     // A copy of the directory plus one module named for no legacy engine. The loader checks every file's id before it
-    // imports any module, so nothing in the copy is imported.
+    // imports any module, so nothing in the copy is imported. The module is written here: no legacy engine's module is
+    // left to copy since LibreDB, the last legacy engine, moved into its provider package (#3182).
     const root = mkdtempSync(path.join(tmpdir(), "engine-census-"));
     roots.push(root);
     const copy = path.join(root, "engine-census");
     cpSync(DIRECTORY, copy, { recursive: true });
-    cpSync(path.join(copy, `${legacyEngineIds()[0]}.ts`), path.join(copy, "planted.ts"));
+    writeFileSync(path.join(copy, "planted.ts"), "export {};\n");
     await expect(loadEngineCensus(copy, legacyEngineIds())).rejects.toThrow(
       /planted\.ts .*planted.*not a legacy engine/,
     );

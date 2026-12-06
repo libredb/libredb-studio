@@ -303,7 +303,12 @@ describe("the Connections tree against PostgreSQL, SQL Server, MySQL and MongoDB
       log: window.createOutputChannel("LibreDB tree test", { log: true }),
     });
     opened = new OpenConnections();
-    client = new BackendClient(link, new ProfileConnectionSource({ store, window, workspace }), opened);
+    // Read only at an open, once the catalog below is set.
+    client = new BackendClient(
+      link,
+      new ProfileConnectionSource({ store, catalog: () => catalog.read(), window, workspace }),
+      opened,
+    );
     const index = readEngineIndex(readFileSync(join(EXTENSION_ROOT, "media", "engines", "index.json"), "utf8"));
     catalog = new BackendCatalog(link, () => client.servedCatalog());
     icons = new EngineIcons(Uri.file(EXTENSION_ROOT), index, catalog);

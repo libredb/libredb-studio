@@ -42,8 +42,9 @@ import {
  * (`GateGrants` in src/lib/db/statement-language-row.ts): whether the engine's statement language decides the gate's
  * answer alone and whether its text is read as SQL, which stand beside the declared confirmation part of its client facts
  * (`languageConfirmation`), whether its register row reviewed the grammar it declares, and the exempt forms it grants,
- * served only where the browser's gate reads them, an engine whose grammar Studio's grammar table holds, and empty for
- * every other engine (`clientCatalogOf` in ./client-catalog-of).
+ * empty for every engine whose grammar no register row reviewed; and the storage class granted to each field the engine
+ * declares for itself (`connectionFieldClasses`, in declaration order), which the connection dialog reads to mask and
+ * require a declared secret, empty for an engine that declares none.
  */
 export type ClientEngineGrants = Pick<
   EngineGrants,
@@ -57,6 +58,7 @@ export type ClientEngineGrants = Pick<
   | "readsSqlText"
   | "reviewedGrammar"
   | "confirmExemptForms"
+  | "connectionFieldClasses"
 >;
 
 /**
@@ -71,16 +73,113 @@ export type ClientEngineGrants = Pick<
 export interface ClientAgentRail {
   readonly reads: { readonly qualifier: string; readonly title: string; readonly body: string };
   readonly plan?: { readonly qualifier: string; readonly title: string; readonly body: string };
+  /**
+   * The words of the curated readings the language states and of its recommendation card, present exactly where it
+   * states a reading: the timeline shows a run's declared events, refusals, shortfalls and recorded cards in them
+   * (`foldLedgerEntries` in src/components/agent/timeline.ts).
+   */
+  readonly readings?: ClientAgentReadingWords;
 }
 
 /**
- * One served engine as the browser reads it: its id, its client facts as its record holds them, its grants, its agent
- * rail's words, its declared relatives and its declared presentation.
+ * A text of a provider package's declared words as the package wrote it: a string, or parts joined with nothing between
+ * them, each a string or a fill naming the value the browser writes in its place (`fillAgentText` in
+ * src/lib/agent/languages/declared-client.ts, the one filler of declared texts). Written out rather than imported from
+ * the SDK, for the reason the rail's members are.
+ */
+export type ClientAgentText = string | readonly (string | { readonly fill: string })[];
+
+/**
+ * What the timeline says of one event a curated reading writes: its headline and detail as declared, and the names of
+ * the reading's input fields, which fill them by the values the event stores, a field the model left out as the empty
+ * string. An evidence event's texts are also filled with `rows`, the rows the reading answered.
+ */
+export interface ClientAgentEventWords {
+  readonly fields: readonly string[];
+  readonly headline: ClientAgentText;
+  readonly detail: ClientAgentText;
+}
+
+/**
+ * The words of the curated readings a statement language declared as data states, by their stored spellings, each
+ * read with `Object.hasOwn`: `evidence`, the event a reading that answered rows writes, by its kind; `refusalEvents`, the
+ * event a refusal writes, by its kind; `refusalHeadlines`, what a refusal is called, by its code; and `shortfalls`,
+ * what a verdict says of a shortfall, by its id. Every text but an event's is filled with no value.
+ */
+export interface ClientAgentReadingWords {
+  readonly evidence: Readonly<Record<string, ClientAgentEventWords>>;
+  readonly refusalEvents: Readonly<Record<string, ClientAgentEventWords>>;
+  readonly refusalHeadlines: Readonly<Record<string, ClientAgentText>>;
+  readonly shortfalls: Readonly<Record<string, ClientAgentText>>;
+  /** The words of the language's recommendation card, present exactly where it states one. */
+  readonly card?: ClientAgentCardWords;
+}
+
+/**
+ * What the timeline says of a recommendation a statement language's card recorded: `change`, the word the card's stored
+ * event carries; `fields`, the card's fields as it states them, by which the browser reads a stored event's values
+ * (`readAgentCardValues` of the SDK); `headline` and `caveat`, lines filled with no value, the caveat shown after the
+ * event's rationale; and `quoted`, the change as the person reads it, filled with the card's leaves and its groups of
+ * leaves by path (`declaredCardFills` in src/lib/agent/languages/declared-client.ts). Written out rather than imported
+ * from the SDK, for the reason the rail's members are.
+ */
+export interface ClientAgentCardWords {
+  readonly change: string;
+  readonly fields: readonly ClientAgentCardField[];
+  readonly headline: ClientAgentText;
+  readonly caveat: ClientAgentText;
+  readonly quoted: ClientAgentText;
+}
+
+/** A value of a recommendation card the model writes: a text of at most `maxLength` code units, or a DNS label. */
+export interface ClientAgentCardLeaf {
+  readonly name: string;
+  readonly kind: "text" | "dnsLabel";
+  readonly required: boolean;
+  readonly maxLength?: number;
+}
+
+/** A group of a card's leaves, the deepest a card's fields go. */
+export interface ClientAgentCardLeafGroup {
+  readonly name: string;
+  readonly kind: "group";
+  readonly fields: readonly ClientAgentCardLeaf[];
+}
+
+/** A field at the top of a card: a leaf, or a group of leaves and groups of leaves. */
+export type ClientAgentCardField =
+  | ClientAgentCardLeaf
+  | {
+      readonly name: string;
+      readonly kind: "group";
+      readonly fields: readonly (ClientAgentCardLeaf | ClientAgentCardLeafGroup)[];
+    };
+
+/**
+ * The SQL text of an engine the browser reads, served where its record's grant says a register row reviewed the grammar
+ * it declares (docs/providers/CONTRACT.md, clause C-116): the record's declared SQL text, by reference, which holds no
+ * redaction, and how the confirmation gate reads its grammar's explain claim. The browser composes its grammar row from
+ * `declared` (`sqlTextOf` in src/lib/db/sql-grammar), and the gate reads it with the grants the entry serves beside it.
+ */
+export interface ClientSqlText {
+  readonly declared: NonNullable<EngineRecord["sqlText"]>;
+  readonly explainReading: EngineRecord["explainReading"];
+}
+
+/**
+ * One served engine as the browser reads it: its id, its client facts as its record holds them, its grants, its SQL
+ * text where a register row reviewed its grammar, its agent rail's words, its declared relatives, its declared
+ * presentation and whether its package declares a catalog capture.
  */
 export interface ClientEngine {
   readonly id: string;
   readonly client: EngineRecord["client"];
   readonly grants: ClientEngineGrants;
+  /**
+   * The engine's declared SQL text and explain reading, served only where `grants.reviewedGrammar` holds and its record
+   * states SQL text; null otherwise, and every browser reader of its statements then reads them with no grammar.
+   */
+  readonly sqlText: ClientSqlText | null;
   /**
    * The compatible products the engine's package declares as its relatives, as its record holds them (declared data):
    * each product, its tested versions and its notes. Empty for a bundled engine, whose relatives are Studio's rows
@@ -93,6 +192,12 @@ export interface ClientEngine {
    * engine, whose icon and colour are its `DB_UI_CONFIG` row (src/lib/db-ui-config.ts) until it moves into its package.
    */
   readonly presentation: EngineRecord["presentation"];
+  /**
+   * Whether the engine's package declares a catalog capture on the dialect its register row grants (declared data,
+   * `grantedDialect` in src/lib/db/granted-dialect.ts), which is exactly where the server composes the engine's
+   * grounding as a composed catalog read. Plan mode's posture names the engines whose grounding is a composed catalog read from it.
+   */
+  readonly declaredCatalogCapture: boolean;
   /**
    * Null where the engine is granted no statement language or a module language, whose words are Studio's code.
    * The published library's catalog (`LIBRARY_CATALOG` in src/workspace/library-catalog.ts) serves null for every
@@ -242,6 +347,18 @@ export function servedEngine(catalog: ClientCatalog, value: unknown): ClientEngi
   const engine = engineOf(catalog, value);
   if (engine !== null) return engine;
   throw engineRefusalError(unservedRefusal(catalog, value));
+}
+
+/**
+ * The names of the connection fields the engine `value` names in `catalog` declares for itself
+ * (`client.connection.declaredFields`), in declaration order: what a connection of that engine holds beside core's
+ * fields that decides where it reaches, so the payload's resolution key reads them (`connectionResolutionKey` in
+ * src/hooks/use-connection-payload.ts). Empty for an engine that declares none, every bundled engine among them, and
+ * for a value `catalog` does not serve, whose connection is read by core's fields alone.
+ */
+export function declaredFieldNames(catalog: ClientCatalog, value: unknown): readonly string[] {
+  const engine = engineOf(catalog, value);
+  return engine === null ? [] : engine.client.connection.declaredFields.map(({ name }) => name);
 }
 
 /**

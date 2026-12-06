@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import {
   canonicalPath,
   DEFAULT_STORAGE_SQLITE_PATH,
+  directoryTreeCheck,
   foldPathKey,
   forgetStorageLocation,
   getDataDir,
@@ -642,4 +643,66 @@ describe("data-dir canonicalPath() looks up each ancestor of a missing path once
 
     expect(() => canonicalPath(path.join(scratch, "a", "b"))).toThrow(`ENOENT: no such file or directory, '${root}'`);
   });
+});
+
+/**
+ * The directory tree check (`directoryTreeCheck`), which the providers directory check and the state directory check
+ * share: a directory and everything in it, by folded key as configured and as real path, and by the identity of the
+ * candidate's existing ancestors. The scratch is named by its real path (macOS's temporary directory is a link). The
+ * cases that make a symbolic link run off Windows only, where making one needs a privilege the runner may lack; the
+ * letter case case is key-based and holds on every platform.
+ */
+describe("data-dir directoryTreeCheck()", () => {
+  const onWindows = process.platform === "win32";
+  let scratch: string;
+
+  beforeEach(() => {
+    scratch = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), "libredb-directory-tree-")));
+  });
+
+  afterEach(() => {
+    fs.rmSync(scratch, { recursive: true, force: true });
+  });
+
+  test("a directory tree check holds the directory and everything in it, by key and by identity, and nothing beside it", () => {
+    const tree = path.join(scratch, "tree");
+    fs.mkdirSync(path.join(tree, "inner"), { recursive: true });
+    const check = directoryTreeCheck(tree);
+
+    // By key, as configured: the directory, anything in it, another letter case; never a sibling sharing its prefix.
+    for (const inside of [tree, path.join(tree, "inner", "x.db"), path.join(scratch, "TREE", "x.db")]) {
+      expect([inside, check.byKey(inside)]).toEqual([inside, true]);
+    }
+    for (const beside of [path.join(scratch, "tree-other", "x.db"), path.join(scratch, "treex"), scratch]) {
+      expect([beside, check.byKey(beside), check.byIdentity(beside)]).toEqual([beside, false, false]);
+    }
+
+    // By identity: the directory, and a path under it whether or not it exists.
+    expect(check.byIdentity(tree)).toBe(true);
+    expect(check.byIdentity(path.join(tree, "inner", "missing", "x.db"))).toBe(true);
+
+    // Nothing there: a directory that does not exist reserves its keys and no identity.
+    const absent = directoryTreeCheck(path.join(scratch, "absent"));
+    expect(absent.byKey(path.join(scratch, "absent", "x.db"))).toBe(true);
+    expect(absent.byIdentity(path.join(scratch, "absent", "x.db"))).toBe(false);
+  });
+
+  test.skipIf(onWindows)(
+    "a directory tree check reads the directory's real path as a key, and an ancestor's identity under a canonicalizer that keeps every spelling",
+    () => {
+      const tree = path.join(scratch, "tree");
+      fs.mkdirSync(tree);
+      const alias = path.join(scratch, "alias");
+      fs.symlinkSync(tree, alias);
+
+      // Configured through the link: the real path is a key too.
+      expect(directoryTreeCheck(alias).byKey(path.join(tree, "x.db"))).toBe(true);
+
+      // A canonicalizer that keeps the link's spelling leaves the key blind, and the ancestor's identity still sees it.
+      const keeping = directoryTreeCheck(tree, (file) => file);
+      const spelled = path.join(alias, "missing", "x.db");
+      expect(keeping.byKey(spelled)).toBe(false);
+      expect(keeping.byIdentity(spelled)).toBe(true);
+    },
+  );
 });

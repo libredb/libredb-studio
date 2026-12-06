@@ -6,10 +6,9 @@
  * The gate's modules are the entries below; each is walked with tests/helpers/value-import-closure.ts, so a type-only
  * import is left out and a re-export is counted. The declared languages are read from the committed declarations and
  * from every provider package's manifest (tests/helpers/declared-language-census.ts), so a language a package states
- * is held the day the package lands. A language's modules are every file under `src/lib/languages/<name>/` and
- * `src/lib/db/graph/<name>/` (Cypher's family module), and the `destructive.ts` beside the engine's legacy provider or,
- * for a package's engine, every file under the package's directory. That package branch matches a closure member by
- * its path, so it sees a package module the gate reaches by a path; a gate module importing the package by its name is
+ * is held the day the package lands. A language's modules are every file under `src/lib/languages/<name>/`, and the
+ * `destructive.ts` beside the engine's legacy provider or, for a package's engine, every file under the package's
+ * directory. That package branch matches a closure member by its path, so it sees a package module the gate reaches by a path; a gate module importing the package by its name is
  * refused by tests/unit/package-imports.test.ts ("core imports no provider package, by name or by path"), and the two
  * tests hold the package case together. The check runs on every declaration, committed or a package's, that states its
  * language as data, a census the test pins; the controls below plant other engines' languages to show it names a gate
@@ -23,7 +22,7 @@ import { shippedStatementLanguages } from "../../helpers/declared-language-censu
 import { ACME_LANGUAGE_DATA } from "../../helpers/package-catalog";
 import { plantedRoot, removePlantedRoot } from "../../helpers/planted-package";
 import { providerTriad } from "../../helpers/provider-layout";
-import { valueImportClosure } from "../../helpers/value-import-closure";
+import { valueImportClosure, valueImportsOf } from "../../helpers/value-import-closure";
 import { shippedEngines } from "../../helpers/shipped-engines";
 
 const ROOT = path.join(import.meta.dir, "..", "..", "..");
@@ -39,7 +38,6 @@ const GATE_MODULES = [
   "src/lib/sql/dangerous-query.ts",
   "src/lib/db/destructive-commands.ts",
   "src/lib/db/statement-language-row.ts",
-  "src/lib/provider-host/legacy-adapter/records.ts",
   "src/lib/db/server-catalog-compose.ts",
   "src/lib/api/editor-query.ts",
 ] as const;
@@ -89,6 +87,12 @@ function declaredLanguages(root: string = ROOT): DeclaredLanguage[] {
   );
 }
 
+/** The statement languages whose family directory under src/lib/languages/ `closure` reaches, in closure order. */
+function familyLanguages(closure: readonly string[]): string[] {
+  const names = closure.flatMap((member) => /^src\/lib\/languages\/([^/]+)\//.exec(member)?.[1] ?? []);
+  return [...new Set(names)];
+}
+
 /** `file` repository-relative, with forward slashes on every platform. */
 function repoRelative(file: string): string {
   return path.relative(ROOT, file).split(path.sep).join("/");
@@ -104,9 +108,7 @@ function repoRelative(file: string): string {
 function declaredLanguageModules(closure: readonly string[], declared: readonly DeclaredLanguage[]): string[] {
   return closure.filter((member) =>
     declared.some(({ engine, name, packageDirectory }) => {
-      if (member.startsWith(`src/lib/languages/${name}/`) || member.startsWith(`src/lib/db/graph/${name}/`)) {
-        return true;
-      }
+      if (member.startsWith(`src/lib/languages/${name}/`)) return true;
       if (packageDirectory !== undefined) return member.startsWith(`${packageDirectory}/`);
       const code = providerTriad(ROOT, engine as DatabaseType).code;
       if (!existsSync(code)) {
@@ -140,9 +142,7 @@ describe("the confirmation gate's imports", () => {
     const closure = gateClosure();
     expect(declaredLanguageModules(closure, declared)).toEqual([]);
 
-    // Vacuity: the walk reaches the language modules the gate imports today, so an empty answer is not an empty walk.
-    expect(closure).toContain("src/lib/languages/rabbitread/destructive.ts");
-    expect(closure).toContain("src/lib/db/providers/keyvalue/etcd/destructive.ts");
+    // The gate reaches no language family module since MongoDB's move took the last (backlog PP380 plants one).
     for (const entry of GATE_MODULES) expect(closure).toContain(entry);
   });
 
@@ -153,81 +153,57 @@ describe("the confirmation gate's imports", () => {
       expect([entry, closure.unresolved]).toEqual([entry, []]);
       expect([entry, closure.modules.includes(data)]).toEqual([entry, false]);
     }
-    // Vacuity: each React reader's walk reaches the browser's catalog store, which it reads the entry from, and the
-    // legacy records, which read the data, do reach it.
+    // Vacuity: each React reader's walk reaches the browser's catalog store, which it reads the entry from.
     for (const entry of BROWSER_GATE_READERS) {
       expect([entry, valueImportClosure(entry).modules.includes("src/lib/catalog/client-catalog.ts")]).toEqual([
         entry,
         true,
       ]);
     }
-    expect(valueImportClosure("src/lib/provider-host/legacy-adapter/records.ts").modules).toContain(data);
   }, 30_000); // Eleven walks of the browser's module graph, each a few hundred modules read and scanned.
 
-  test("the check names a gate module of a crafted declared language", () => {
-    const closure = gateClosure();
-    expect(declaredLanguageModules(closure, [{ engine: "rabbitmq", name: "rabbitread" }])).toContain(
-      "src/lib/languages/rabbitread/destructive.ts",
-    );
-    expect(declaredLanguageModules(closure, [{ engine: "etcd", name: "etcdctl" }])).toEqual([
-      "src/lib/db/providers/keyvalue/etcd/destructive.ts",
-    ]);
-    expect(declaredLanguageModules(closure, [{ engine: "neo4j", name: "cypher" }])).toContain(
-      "src/lib/db/graph/cypher/destructive.ts",
-    );
-    // A language the gate reaches no module of is not named.
-    expect(existsSync(path.join(ROOT, "src", "lib", "languages", "nolanguage"))).toBe(false);
-    expect(declaredLanguageModules(closure, [{ engine: "postgres", name: "nolanguage" }])).toEqual([]);
-  });
-
-  test("a statement language a provider package's manifest states is read as a declared language", () => {
-    const planted = plantedRoot({
-      copy: [],
-      workspaces: true,
-      linkNodeModules: false,
-      files: {
-        "src/lib/db/engine-declarations/acme.json": JSON.stringify({ id: "acme", statementLanguageData: null }),
-        "packages/provider-sdk/package.json": JSON.stringify({ name: "@libredb/provider-sdk" }),
-        "packages/provider-alpha/package.json": JSON.stringify({ name: "@libredb/provider-alpha" }),
-        "packages/provider-alpha/libredb-provider.json": JSON.stringify({
-          engines: [
-            { id: "alpha", statementLanguageData: { ...ACME_LANGUAGE_DATA, name: "alpharead" } },
-            { id: "alphatwo", statementLanguageData: null },
-          ],
-        }),
-      },
-    });
-    try {
-      expect(declaredLanguages(planted)).toEqual([
-        { engine: "alpha", name: "alpharead", packageDirectory: "packages/provider-alpha" },
-      ]);
-      // A package language's modules are the gate's closure members under its package's directory.
-      expect(
-        declaredLanguageModules(gateClosure(), [
-          { engine: "alpha", name: "alpharead", packageDirectory: "src/lib/api" },
-        ]),
-      ).toContain("src/lib/api/run-confirmation.ts");
-
-      rmSync(path.join(planted, "packages/provider-alpha/libredb-provider.json"));
-      expect(() => declaredLanguages(planted)).toThrow(
-        "The provider package packages/provider-alpha has no libredb-provider.json",
-      );
-      writeFileSync(
-        path.join(planted, "packages/provider-alpha/libredb-provider.json"),
-        JSON.stringify({ engines: {} }),
-      );
-      expect(() => declaredLanguages(planted)).toThrow(
-        "packages/provider-alpha/libredb-provider.json has no engines array",
-      );
-      writeFileSync(
-        path.join(planted, "packages/provider-alpha/libredb-provider.json"),
-        JSON.stringify({ engines: [{ id: "alpha" }] }),
-      );
-      expect(() => declaredLanguages(planted)).toThrow(
-        "packages/provider-alpha/libredb-provider.json states no statementLanguageData for the engine alpha",
-      );
-    } finally {
-      removePlantedRoot(planted);
+  test("the console-route reader is the one confirmation gate module that reads a console stated as data", () => {
+    const modules = new Set(gateClosure());
+    for (const entry of BROWSER_GATE_MODULES) {
+      const closure = valueImportClosure(entry);
+      expect([entry, closure.unresolved]).toEqual([entry, []]);
+      for (const reached of closure.modules) modules.add(reached);
     }
-  });
+    const closure = [...modules].sort();
+    // A console an engine states as data is registered by the editor's console language from
+    // src/lib/db/editor-language/; no gate module reaches either.
+    expect(
+      closure.filter(
+        (member) => member.startsWith("src/lib/db/editor-language/") || member === "src/lib/editor/console-language.ts",
+      ),
+    ).toEqual([]);
+    // The gate reads a console stated as data only through the console-route reader, which builds its table with the
+    // editor's own builder from the engine's own admitted data, handed by the row's composers; a module added here is
+    // a second reader of stated route classes, which reach confirmation only under a language's grant and the digest
+    // that covers its console (src/lib/db/language-digest.ts).
+    const table = "src/lib/db/declared-console-table.ts";
+    expect(closure).toContain(table);
+    expect(closure.filter((member) => /\.tsx?$/.test(member) && valueImportsOf(member).includes(table))).toEqual([
+      "src/lib/db/console-route-reader.ts",
+    ]);
+    // No gate module parses or classifies a console text over a route table its own code holds: the last two, a legacy
+    // provider's guard and request reader, left with its provider, and the shared console guard, which only they
+    // reached, left the gate's closure with them. A module added here is read for where its table comes from: a route
+    // class stated as data reaches confirmation only through the console-route reader above.
+    const consoleReaders = closure.filter(
+      (member) =>
+        /\.tsx?$/.test(member) &&
+        valueImportsOf(member).some(
+          (imported) => imported === "src/lib/db/console/guard.ts" || imported === "src/lib/db/console/parser.ts",
+        ),
+    );
+    expect(consoleReaders).toEqual([]);
+    // Vacuity: the editor, which is no gate module, reaches the reader of a console stated as data.
+    expect(valueImportClosure("src/components/QueryEditor.tsx").modules).toContain(
+      "src/lib/db/editor-language/declared-console.ts",
+    );
+  }, 30_000); // Twelve walks of the module graph, each a few hundred modules read and scanned.
+
+  // The check naming a gate module of a crafted declared language left: the gate reaches no family module since
+  // MongoDB's move (backlog PP380).
 });

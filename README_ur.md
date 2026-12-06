@@ -116,7 +116,7 @@ npx @libredb/studio
 
 <span dir="rtl">پھر **<span dir="ltr">http://localhost:3000</span>** کھولیں۔ پہلی بار چلنے پر administrator کا password کسی configuration file کے بغیر log میں پرنٹ ہو جاتا ہے۔</span>
 
-> <span dir="rtl">اگر browser localhost یا HTTPS سے نہیں کھلتا (مثلاً مقامی network پر `http://192.168.x.x:3000`)، تو `AUTH_COOKIE_SECURE=false` شامل کرنا ہوگا۔ ورنہ health check تو کامیاب ہو جاتا ہے، لیکن login خاموشی سے ناکام ہو کر بار بار login screen پر واپس لے آتا ہے۔</span>
+> <span dir="rtl">اگر browser localhost یا HTTPS سے نہیں کھلتا (مثلاً مقامی network پر `http://192.168.x.x:3000`)، تو Studio کو HTTPS پر چلائیں، یا بھروسہ مند network پر `AUTH_COOKIE_SECURE=false` شامل کریں۔ دونوں نہ ہوں تو browser session cookie کو رد کر دیتا ہے: health check تو کامیاب ہو جاتا ہے، لیکن password login وجہ بتانے والی error کے ساتھ رک جاتا ہے۔</span>
 
 <span dir="rtl">کیا آپ کو Helm، Homebrew، Snap، winget یا deb/rpm چاہیے؟ نیچے [انسٹالیشن](#انسٹالیشن) دیکھیں۔</span>
 
@@ -163,7 +163,7 @@ PostgreSQL · MySQL · Oracle · Db2 LUW · SQL Server · SQLite · libSQL · Du
 | **PostgreSQL** | `pg` | <span dir="rtl">مکمل SQL IDE، EXPLAIN execution plans، transactions، query cancellation (`pg_cancel_backend`)</span> |
 | **MySQL** | `mysql2` | <span dir="rtl">مکمل SQL IDE، EXPLAIN، transactions، query cancellation (`KILL QUERY`)</span> |
 | **Oracle** | <span dir="rtl">`oracledb` (Thin موڈ)</span> | <span dir="rtl">مکمل SQL IDE، `FETCH FIRST N ROWS` کے ساتھ pagination، `V$` monitoring views، `ANALYZE TABLE`، `ALTER INDEX REBUILD`، transactions</span> |
-| **Db2 LUW** | <span dir="rtl">`db2-node` (Rust میں لکھا DRDA client، native N-API addon، IBM client کے بغیر)</span> | <span dir="rtl">Db2 for Linux, UNIX and Windows کے لیے SQL IDE: tables، views، materialized query tables، aliases، sequences، modules، routines اور triggers کا schema browser، محفوظ definitions، `FETCH FIRST` / `OFFSET` pagination، ہر table پر RUNSTATS اور REORG۔ TLS لازمی ہے جب تک آپ جان بوجھ کر اسے بند نہ کریں، کیونکہ اس کے بغیر driver password کو cleartext میں بھیجتا ہے۔ Driver کچھ types غلط پڑھتا ہے (non-ASCII text، 2^53 سے بڑا BIGINT، BOOLEAN، XML، LOBs)، اس لیے inline editing، import، EXPLAIN، transactions اور cancel بند ہیں؛ معلوم مسائل [`docs/providers/db2.md`](docs/providers/db2.md) میں ہیں</span> |
+| **Db2 LUW** | <span dir="rtl">`db2-node` (Rust میں لکھا DRDA client، native N-API addon، IBM client کے بغیر)</span> | <span dir="rtl">Db2 for Linux, UNIX and Windows کے لیے SQL IDE: tables، views، materialized query tables، aliases، sequences، modules، routines اور triggers کا schema browser، محفوظ definitions، `FETCH FIRST` / `OFFSET` pagination، ہر table پر RUNSTATS اور REORG۔ TLS لازمی ہے جب تک آپ جان بوجھ کر اسے بند نہ کریں، کیونکہ اس کے بغیر driver password کو cleartext میں بھیجتا ہے۔ Driver کچھ types غلط پڑھتا ہے (non-ASCII text، 2^53 سے بڑا BIGINT، BOOLEAN، XML، LOBs)، اس لیے inline editing، import، EXPLAIN، transactions اور cancel بند ہیں</span> |
 | **SQL Server** | <span dir="rtl">`mssql` (tedious)</span> | <span dir="rtl">مکمل SQL IDE، `TOP N` / `OFFSET FETCH` کے ساتھ pagination، `sys.dm_*` DMV، `UPDATE STATISTICS`، `DBCC CHECKDB`، transactions، Azure SQL کی خودکار شناخت</span> |
 | **SQLite** | <span dir="rtl">`bun:sqlite` / `node:sqlite` (runtime کے مطابق)</span> | <span dir="rtl">file یا memory میں مکمل SQL IDE</span> |
 | **libSQL** | <span dir="rtl">کوئی مخصوص driver نہیں؛ براہِ راست HTTP (Hrana protocol، `POST /v2/pipeline`، port 8080)</span> | <span dir="rtl">مکمل SQL IDE۔ یہی type-id آپ کے اپنے libSQL server (`sqld`) اور Turso Cloud، دونوں سے connect کرتا ہے۔ یہ network پر SQLite dialect ہے، اور `dbstat` کے ساتھ tables اور indexes کا اصل size bytes میں دیتا ہے۔ credential password نہیں بلکہ auth token ہے۔ صرف دو maintenance operations ہیں، Reindex اور integrity check: server `VACUUM`، `ANALYZE` اور `PRAGMA optimize` کو رد کرتا ہے</span> |
@@ -335,7 +335,6 @@ bun run test:coverage  # coverage report
 <span dir="rtl">ابھی تفصیلی مواد صرف English میں دستیاب ہے:</span>
 
 <ul dir="rtl" align="right">
-<li><span dir="rtl"><a href="docs/DATABASE_PROVIDERS.md">Database providers</a> · <a href="docs/providers/README.md">Engine reference</a></span></li>
 <li><span dir="rtl"><a href="docs/OIDC.md">OIDC configuration</a> · <a href="docs/STORAGE.md">Storage layer</a></span></li>
 <li><span dir="rtl"><a href="docs/HELM_CHART.md">Helm Chart</a> · <a href="docs/CHANNELS.md">Distribution channels</a></span></li>
 </ul>

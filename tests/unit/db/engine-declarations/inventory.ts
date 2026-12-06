@@ -44,16 +44,8 @@ function projected(member: string): string {
  */
 export const GRANTED_DESTINATION =
   "core-owned: Studio's grant of a claim, computed from the engine's request and Studio's grant for the engine (docs/providers/CONTRACT.md, clause M-54)";
-const STATEMENT_FAMILY =
-  "core-owned: the vocabulary of a statement language family, which core keeps once for every engine that speaks it";
 
 export const ENGINE_TABLE_INVENTORY: readonly InventoryEntry[] = [
-  {
-    module: "src/lib/agent/languages/engines/server.ts",
-    name: "ENGINE_SERVER_FACETS",
-    destination:
-      "core-owned: a cache of each engine's server facet, derived on first read from its agent language overlay, which holds the facts",
-  },
   {
     module: "src/lib/db-ui-config.ts",
     name: "DB_UI_CONFIG",
@@ -109,11 +101,6 @@ export const ENGINE_TABLE_INVENTORY: readonly InventoryEntry[] = [
     destination: "engine declaration: connection.credentialWarnings",
   },
   {
-    module: "src/lib/db/destructive-commands.ts",
-    name: "NON_SQL_DESTRUCTIVE_VOCABULARY",
-    destination: STATEMENT_FAMILY,
-  },
-  {
     module: "src/lib/db/engine-catalog/catalog.generated.ts",
     name: "BUNDLED_CATALOG",
     destination:
@@ -165,6 +152,11 @@ export const ENGINE_TABLE_INVENTORY: readonly InventoryEntry[] = [
   },
   {
     module: CONNECTION_MODULE,
+    name: "BUNDLED_DECLARED_FIELDS",
+    destination: projected("connection.declaredFields"),
+  },
+  {
+    module: CONNECTION_MODULE,
     name: "BUNDLED_REFUSED_FIELDS",
     destination: projected("connection.refused"),
   },
@@ -177,6 +169,12 @@ export const ENGINE_TABLE_INVENTORY: readonly InventoryEntry[] = [
     module: "src/lib/db/engine-catalog/editor.generated.ts",
     name: "BUNDLED_EXECUTION_UI",
     destination: projected("editor.commitKeyword and editor.consentDeadline"),
+  },
+  {
+    module: "src/lib/db/engine-catalog/legacy-engine-facets.generated.ts",
+    name: "LEGACY_ENGINE_FACETS",
+    destination:
+      "core-owned: the legacy module index, each legacy engine's facets row imported from the module beside its provider and read by ENGINE_FACETS; it leaves with the last legacy engine's move",
   },
   {
     module: "src/lib/db/engine-catalog/migration-ddl.generated.ts",
@@ -215,7 +213,6 @@ export const ENGINE_TABLE_INVENTORY: readonly InventoryEntry[] = [
     destination:
       "engine declaration: editor.commitKeyword and editor.consentDeadline, authored in each declaration and read from the generated execution UI record",
   },
-  { module: "src/lib/db/graph-policy-profiles.ts", name: "GRAPH_POLICY_PROFILES", destination: STATEMENT_FAMILY },
   {
     module: "src/lib/db/migration-ddl/index.ts",
     name: "MIGRATION_DDL",
@@ -233,11 +230,6 @@ export const ENGINE_TABLE_INVENTORY: readonly InventoryEntry[] = [
     name: "SQL_WRITING",
     destination:
       "engine declaration: sqlWriting, authored in each declaration and composed with Studio's SQL writing function table",
-  },
-  {
-    module: "src/lib/seed/samples.ts",
-    name: "SAMPLES",
-    destination: "core-owned: the sample databases are Studio's own, whichever provider serves them",
   },
   {
     module: "src/lib/sql/read-query-forms.ts",

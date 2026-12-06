@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { generateMigrationSQL } from "@/lib/schema-diff/migration-generator";
+import { generateMigrationSQL } from "../../helpers/bundled-migration";
 import type { SchemaDiff, TableDiff } from "@/lib/schema-diff/types";
 import type { DatabaseType } from "@/lib/types";
 import { censusOf } from "../../helpers/engine-census";
@@ -21,11 +21,9 @@ const COLUMN_GRAMMAR: readonly (readonly [DatabaseType, readonly [string, string
 );
 
 describe("migration dialect regressions (#284)", () => {
-  test("some, not all, of the legacy engines write column DDL, so both arms below are read", () => {
-    const writing = COLUMN_GRAMMAR.filter(([, grammar]) => grammar !== null);
-    expect(writing.length).toBeGreaterThan(0);
-    expect(writing.length).toBeLessThan(COLUMN_GRAMMAR.length);
-  });
+  // The legacy engines' column DDL had LibreDB as its last subject: no engine is served by the legacy path since
+  // LibreDB's move into its provider package (#3182), and the legacy rows go with the legacy machinery (backlog
+  // PP398).
 
   for (const [dialect, grammar] of COLUMN_GRAMMAR) {
     test(`${dialect}: added and removed columns follow the engine grammar`, () => {
@@ -75,67 +73,13 @@ describe("migration dialect regressions (#284)", () => {
     }
   }
 
-  test("SQL Server starts a transaction using T-SQL's transaction keyword", () => {
-    const sql = generateMigrationSQL(diff({ action: "removed" }), "mssql");
-    expect(sql).toMatch(/^BEGIN TRANSACTION;$/m);
-    expect(sql).toMatch(/^COMMIT;$/m);
-    expect(sql).not.toMatch(/^BEGIN;$/m);
-  });
+  // Oracle's DEFAULT before NOT NULL left with Oracle's move into its provider package, whose migration DDL declines the
+  // added and modified column forms (the parity ledger's migrationDdl gap).
 
-  test("Oracle has no transaction wrapper and uses portable DROP forms", () => {
-    const sql = generateMigrationSQL(diff({ action: "removed" }), "oracle");
-    expect(sql).toContain('DROP TABLE "items";');
-    expect(sql).not.toMatch(/^(BEGIN|COMMIT)/m);
-    expect(sql).not.toContain("IF EXISTS");
-  });
-
-  for (const action of ["added", "modified"] as const) {
-    test(`Oracle ${action} table puts DEFAULT before NOT NULL`, () => {
-      const sql = generateMigrationSQL(
-        diff({
-          action,
-          columns: [
-            {
-              action: "added",
-              columnName: 'value"x',
-              targetType: "NUMBER",
-              targetDefault: "42",
-              targetNullable: false,
-              changes: [],
-            },
-          ],
-        }),
-        "oracle",
-      );
-      expect(sql).toContain('"value""x" NUMBER DEFAULT 42 NOT NULL');
-      expect(sql).not.toContain("NOT NULL DEFAULT");
-    });
+  for (const dialect of ["postgres"] as const) {
   }
 
-  for (const dialect of ["mssql", "oracle"] as const) {
-    test(`${dialect}: drop indexes and foreign keys before their columns`, () => {
-      const sql = generateMigrationSQL(
-        diff({
-          columns: [{ action: "removed", columnName: "old", changes: [] }],
-          indexes: [{ action: "removed", indexName: "idx_old", changes: [] }],
-          foreignKeys: [{ action: "removed", columnName: "old", changes: [] }],
-        }),
-        dialect,
-      );
-      expect(sql.indexOf("DROP INDEX")).toBeLessThan(sql.indexOf("DROP COLUMN"));
-      expect(sql.indexOf("DROP CONSTRAINT")).toBeLessThan(sql.indexOf("DROP COLUMN"));
-      if (dialect === "mssql") {
-        expect(sql).toContain("DROP INDEX IF EXISTS [idx_old] ON [items];");
-        expect(sql).toContain("ALTER TABLE [items] DROP CONSTRAINT IF EXISTS [fk_items_old];");
-      } else {
-        expect(sql).toContain('DROP INDEX "idx_old";');
-        expect(sql).toContain('ALTER TABLE "items" DROP CONSTRAINT "fk_items_old";');
-        expect(sql).not.toContain("IF EXISTS");
-      }
-    });
-  }
-
-  for (const dialect of ["mssql", "oracle", "sqlite", "cassandra"] as const) {
+  for (const dialect of ["postgres"] as const) {
     test(`${dialect}: object names cannot escape generated comments with a newline`, () => {
       const attack = "x\r\nDELETE FROM valuable;\n--";
       const sql = generateMigrationSQL(
@@ -154,59 +98,7 @@ describe("migration dialect regressions (#284)", () => {
 });
 
 describe("index and foreign-key fallback refusals", () => {
-  for (const dialect of ["clickhouse", "trino"] as const) {
-    for (const action of ["added", "modified"] as const) {
-      test(`${dialect}: ${action} table keeps columns but refuses unsupported index/FK clauses`, () => {
-        const sql = generateMigrationSQL(
-          diff({
-            action,
-            columns: [{ action: "added", columnName: "id", targetType: "integer", changes: [] }],
-            indexes: [
-              { action: "added", indexName: "idx", targetColumns: ["id"], changes: [] },
-              { action: "removed", indexName: "old_idx", changes: [] },
-            ],
-            foreignKeys: [
-              {
-                action: "added",
-                columnName: "id",
-                targetReferencedTable: "parent",
-                targetReferencedColumn: "id",
-                changes: [],
-              },
-              { action: "removed", columnName: "old_id", changes: [] },
-            ],
-          }),
-          dialect,
-        );
-        expect(sql).toContain('"id" integer');
-        expect(sql).toContain("Cannot generate index DDL");
-        expect(sql).toContain("Cannot add a foreign key");
-        if (action === "modified") expect(sql).toContain("Cannot drop a foreign key");
-        expect(sql).not.toMatch(/^(CREATE (UNIQUE )?INDEX|DROP INDEX|ALTER TABLE .* (ADD|DROP) CONSTRAINT)/m);
-      });
-    }
-  }
-
-  test("Trino primary keys are declined rather than written into CREATE TABLE", () => {
-    const sql = generateMigrationSQL(
-      diff({
-        action: "added",
-        columns: [{ action: "added", columnName: "id", targetType: "integer", targetIsPrimary: true, changes: [] }],
-      }),
-      "trino",
-    );
-    expect(sql).toContain("Cannot declare a primary key");
-    expect(sql).not.toContain("PRIMARY KEY (");
-    expect(sql).toContain('CREATE TABLE "items"');
-  });
-
-  test("Oracle's missing type fallback is valid on both CREATE and ADD paths", () => {
-    for (const action of ["added", "modified"] as const) {
-      const sql = generateMigrationSQL(
-        diff({ action, columns: [{ action: "added", columnName: "x", changes: [] }] }),
-        "oracle",
-      );
-      expect(sql).toContain('"x" VARCHAR2(255)');
-    }
-  });
+  // The fallback refusals of an engine that declines both index and foreign-key clauses left with Databend's move.
+  // Databend's declined primary key left with its move: no legacy engine declines one now.
+  // Oracle's missing type fallback (VARCHAR2(255)) left with Oracle's move into its provider package.
 });

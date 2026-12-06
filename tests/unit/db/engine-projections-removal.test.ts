@@ -42,14 +42,16 @@ import {
   renderSqlWriting,
   renderStatementLanguageData,
 } from "../../../scripts/generate-engine-catalog";
-import { defaultConnection, savedConnectionNotice, shownConnection } from "@/lib/connection-availability";
-import { readGrantRegister } from "@libredb/grant-register";
 import {
-  grantEngineClaims,
-  legacyGrantRows,
-  UNGRANTED_DENIED_FILE_ACCESS_SENTENCE,
-  UNGRANTED_SSH_TUNNEL_SENTENCE,
-} from "@/lib/db/claim-grants";
+  LEGACY_ENGINE_FACETS_MODULE,
+  LEGACY_MIGRATION_DDL_MODULE,
+  projectLegacyModules,
+  providerFiles,
+  renderLegacyEngineFacets,
+  renderLegacyMigrationDdl,
+} from "../../../scripts/legacy-module-index";
+import { defaultConnection, savedConnectionNotice, shownConnection } from "@/lib/connection-availability";
+import { grantEngineClaims, UNGRANTED_DENIED_FILE_ACCESS_SENTENCE } from "@/lib/db/claim-grants";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { CONNECTION_FORM_FUNCTIONS, composeConnectionForm } from "@/lib/db/connection-form";
 import { CONNECTION_STRING_FUNCTIONS, composeConnectionString } from "@/lib/db/connection-string";
@@ -72,7 +74,7 @@ import {
   type SqlTextEntry,
   type SqlWritingEntry,
 } from "@/lib/db/engine-catalog/projection";
-import { composeMigrationDdl, MIGRATION_DDL_FUNCTIONS, migrationDdlFor } from "@/lib/db/migration-ddl";
+import { composeMigrationDdl, MIGRATION_DDL, MIGRATION_DDL_FUNCTIONS } from "@/lib/db/migration-ddl";
 import {
   composeSqlEngineGenerators,
   GeneratorRefusedError,
@@ -86,15 +88,26 @@ import { unknownTypeSentence } from "@/lib/db/type-id";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import { servedEngine } from "@/lib/catalog/client-catalog";
 import { bundledClientCatalog } from "../../helpers/engine-catalog";
+import { publishedClientCatalog } from "../../helpers/planted-client-catalog";
 import { fixtureEngineDeclaration } from "../../helpers/fixture-engine-declaration";
+import { committedPackageEngineDeclaration } from "../../helpers/committed-package-catalog";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
 const SCHEMA_FILE = path.join(ROOT, "packages/provider-sdk/src/manifest/manifest.schema.json");
 
 const ADMITTED: readonly BundledDeclaration[] = admittedDeclarations();
-const POSTGRES = ADMITTED.find((d) => d.id === "postgres") as BundledDeclaration;
-const FIXTURE = fixtureEngineDeclaration(POSTGRES);
+/**
+ * The fixture's base: the embedded store's declaration with a password field, which the fixture's warning about a
+ * connection with no secret names, read from LibreDB's provider package's committed manifest since its move (#3182).
+ * PostgreSQL's declaration, the base before, left core with its move into its provider package (#3177), and the legacy
+ * declarations leave in M18a (PP398), so no SQL reference declaration is committed.
+ */
+const BASE: BundledDeclaration = (() => {
+  const libredb = committedPackageEngineDeclaration("provider-libredb", "libredb") as unknown as BundledDeclaration;
+  return { ...libredb, connection: { ...libredb.connection, fields: [...libredb.connection.fields, "password"] } };
+})();
+const FIXTURE = fixtureEngineDeclaration(BASE);
 
 /** `list` in a fixed shuffled order: every third declaration first, then the rest, both reversed. */
 function shuffled<T>(list: readonly T[]): T[] {
@@ -112,7 +125,8 @@ describe("each projection of the admitted declarations, built with and without a
 
   test("the catalog built with the fixture engine holds it, and with it removed is exactly a fresh build from the remaining set and the committed catalog", () => {
     const withFixture = projectCatalog([...ADMITTED, FIXTURE]);
-    expect(withFixture.acmefoo).toEqual({ location: "external", connectBudgetMs: 90_000 });
+    // Its base's location, the embedded store's.
+    expect(withFixture.acmefoo).toEqual({ location: "embedded", connectBudgetMs: 90_000 });
     expect(Object.keys(withFixture).length).toBe(ADMITTED.length + 1);
 
     const removed = projectCatalog([...ADMITTED, FIXTURE].filter((d) => d.id !== FIXTURE.id));
@@ -122,25 +136,18 @@ describe("each projection of the admitted declarations, built with and without a
     expect(Object.keys(removed)).toEqual([...SHIPPED_DATABASE_TYPES]);
   });
 
-  test("the catalog is the same whatever order the declarations are admitted in", () => {
-    const set = [...ADMITTED, FIXTURE];
-    const built = projectCatalog(set);
-
-    for (const order of [[...set].reverse(), shuffled(set)]) {
-      const catalog = projectCatalog(order);
-      expect(catalog).toEqual(built);
-      expect(Object.keys(catalog)).toEqual(Object.keys(built));
-    }
-    // Vacuity: the shuffle moves declarations, so a projection keyed by admission order would differ.
-    expect(shuffled(set).map((d) => d.id)).not.toEqual(set.map((d) => d.id));
-  });
+  // Three projections over the admitted declarations left with LibreDB, the last engine with a declaration, when it moved
+  // into its provider package (#3182): the order case reads two or more declarations, and the query editor and the legacy
+  // agent overlay projections read a dialect, a language and an overlay that only an admitted declaration states, where
+  // the fixture's base is now a package's declaration whose names Studio's legacy tables do not hold. The projections go
+  // with the legacy machinery in M18a (backlog PP398).
 
   test("the connection tables built with the fixture engine hold its rows, and with it removed are exactly a fresh build from the remaining set and the committed module", () => {
     const withFixture = projectConnectionTables([...ADMITTED, FIXTURE]);
     const tables = Object.keys(withFixture) as (keyof ConnectionTables)[];
 
     for (const table of tables) expect(Object.hasOwn(withFixture[table], FIXTURE.id)).toBe(true);
-    expect(withFixture.fields.acmefoo).toEqual(POSTGRES.connection.fields);
+    expect(withFixture.fields.acmefoo).toEqual(BASE.connection.fields);
     expect(withFixture.seedOnly.acmefoo).toBeNull();
     expect(withFixture.refused.acmefoo).toEqual({ schema: FIXTURE.connection.refused[0]?.refusal });
     expect(withFixture.refused.acmefoo.schema).toContain("Acme Foo");
@@ -148,7 +155,7 @@ describe("each projection of the admitted declarations, built with and without a
       { kind: "no-secret", message: expect.stringContaining("Acme Foo") },
     ]);
     expect(withFixture.readsTrustMaterial.acmefoo).toBe(true);
-    expect(withFixture.connectionStringAccepted.acmefoo).toBe(POSTGRES.connection.connectionString.accepted);
+    expect(withFixture.connectionStringAccepted.acmefoo).toBe(BASE.connection.connectionString.accepted);
     expect(withFixture.dialogOffersUri.acmefoo).toBe(true);
 
     const removed = projectConnectionTables([...ADMITTED, FIXTURE].filter((d) => d.id !== FIXTURE.id));
@@ -182,12 +189,12 @@ describe("each projection of the admitted declarations, built with and without a
     const withFixture = projectConnectionForms([...ADMITTED, FIXTURE]);
     const entry = withFixture.acmefoo as ConnectionFormEntry;
     expect(entry.displayName).toBe("Acme Foo");
-    expect(entry.dialog).toEqual(POSTGRES.connection.dialog);
+    expect(entry.dialog).toEqual(BASE.connection.dialog);
     expect(entry.tls).toEqual({ modes: ["verify-system", "verify-full"] });
     expect([entry.hostHint, entry.hostIdentity, entry.import]).toEqual([null, null, null]);
     expect(Object.keys(withFixture)).toHaveLength(ADMITTED.length + 1);
     // Its form composes with Studio's function table, which holds nothing for it, since it names no function.
-    expect(composeConnectionForm(FIXTURE.id as BundledEngineId, entry, CONNECTION_FORM_FUNCTIONS).label).toBe(
+    expect(composeConnectionForm(FIXTURE.id as BundledEngineId, entry, CONNECTION_FORM_FUNCTIONS, []).label).toBe(
       "Acme Foo",
     );
 
@@ -212,9 +219,9 @@ describe("each projection of the admitted declarations, built with and without a
   test("the connection strings built with the fixture engine hold its entry, and with it removed are exactly a fresh build from the remaining set and the committed module", () => {
     const withFixture = projectConnectionStrings([...ADMITTED, FIXTURE]);
     const entry = withFixture.acmefoo as ConnectionStringEntry;
-    // The fixture names no connection string function, whatever its base names: PostgreSQL names three.
+    // The fixture names no connection string function, whatever its base names: no committed declaration names one since
+    // PostgreSQL's, which named three, moved into its provider package (#3177).
     expect(entry).toEqual({ scheme: null, urlTls: null, paste: null, seedCheck: null });
-    expect(POSTGRES.connection.connectionString.paste).not.toBeNull();
     expect(Object.keys(withFixture)).toHaveLength(ADMITTED.length + 1);
     // Its connection string composes with Studio's function table, which holds nothing for it.
     expect(composeConnectionString(FIXTURE.id as BundledEngineId, entry, CONNECTION_STRING_FUNCTIONS)).toEqual({
@@ -277,33 +284,6 @@ describe("each projection of the admitted declarations, built with and without a
     }
   });
 
-  test("the query dialects, the tab type editors and the editor languages built with the fixture engine are the committed module's, and with it or the only declaration of a dialect, tab type and language removed are exactly a fresh build from the remaining set", () => {
-    const committed = readFileSync(path.join(ROOT, ENGINE_QUERY_EDITOR_MODULE), "utf8");
-    const shipped = projectQueryEditorFacts(ADMITTED);
-    // The fixture states postgres's dialect, none, and its language, sql in blue, so it adds no entry: within the
-    // closed vocabularies every dialect, tab type and language is already stated, and a differing statement is refused.
-    const withFixture = projectQueryEditorFacts([...ADMITTED, FIXTURE]);
-    expect(withFixture).toEqual(shipped);
-    expect(renderQueryEditorFacts(withFixture)).toBe(committed);
-
-    const removed = projectQueryEditorFacts([...ADMITTED, FIXTURE].filter((d) => d.id !== FIXTURE.id));
-    expect(removed).toEqual(shipped);
-    expect(renderQueryEditorFacts(removed)).toBe(committed);
-
-    // Kubernetes is the only declaration of the kubectl dialect, tab type and language: removing it gives exactly a
-    // fresh build from the remaining 42, lacking the three kubectl entries and nothing else.
-    const remaining = ADMITTED.filter((d) => d.id !== "kubernetes");
-    const withoutKubernetes = projectQueryEditorFacts([...ADMITTED, FIXTURE].filter((d) => d.id !== "kubernetes"));
-    expect(withoutKubernetes).toEqual(projectQueryEditorFacts(remaining));
-    expect(remaining.length).toBe(ADMITTED.length - 1);
-    const without = <Value>(record: Readonly<Record<string, Value>>, key: string): Record<string, Value> =>
-      Object.fromEntries(Object.entries(record).filter(([entry]) => entry !== key));
-    expect(withoutKubernetes.queryDialects).toEqual(without(shipped.queryDialects, "kubectl"));
-    expect(withoutKubernetes.dialectEditors).toEqual(without(shipped.dialectEditors, "kubectl"));
-    expect(withoutKubernetes.editorLanguages).toEqual(without(shipped.editorLanguages, "kubectl"));
-    for (const record of Object.values(withoutKubernetes)) expect(Object.hasOwn(record, "kubectl")).toBe(false);
-  });
-
   test("the query dialects, the tab type editors and the editor languages are the same whatever order the declarations are admitted in", () => {
     const set = [...ADMITTED, FIXTURE];
     const built = projectQueryEditorFacts(set);
@@ -321,9 +301,9 @@ describe("each projection of the admitted declarations, built with and without a
     const shipped = projectSqlText(ADMITTED);
     const withFixture = projectSqlText([...ADMITTED, FIXTURE]);
     const entry = withFixture.acmefoo as SqlTextEntry;
-    // The fixture names no grammar function, whatever its base names: PostgreSQL names both completion readers.
+    // The fixture names no grammar function, whatever its base names: no committed declaration names one since
+    // PostgreSQL's, which named both completion readers, moved into its provider package (#3177).
     expect(entry.completion).toEqual({ formatSegment: null, readQuotedQualifier: null });
-    expect(POSTGRES.sqlText.completion.formatSegment).not.toBeNull();
     // Its own trailing clause after its base's, so its entry is one no shipped engine has.
     expect(entry.grammar.trailingLimitClauses.at(-1)).toEqual({
       source: String.raw`\s+WITH\s+ACME\s+HINT\s*$`,
@@ -366,13 +346,15 @@ describe("each projection of the admitted declarations, built with and without a
     expect(entry.export.standsAlone).toEqual(["acmetext"]);
     expect(Object.values(shipped)).not.toContainEqual(entry);
     expect(Object.keys(withFixture)).toHaveLength(ADMITTED.length + 1);
-    // Its shared functions bind by their vocabulary names, with no engine, and its own typed literal is named by its
+    // Its shared functions bind by their vocabulary names, with no engine, and its own column writers are named by their
     // slot's own name, which Studio's SQL writing function table holds for no fixture engine, so composing its row is
     // refused by name there.
+    // Its base names no column writers since Oracle's declaration, which did, moved into its provider package, so the
+    // name is planted on a copy, as the fixture's docblock says a test that needs one does.
     expect(entry.escapeLiteral).toBe("literalStandard");
-    expect(entry.export.typedLiteral).toBe("typedLiteral");
-    expect(() => composeSqlWriting(FIXTURE.id, entry, SQL_WRITING_FUNCTIONS)).toThrow(
-      'acmefoo names the function "typedLiteral", which Studio holds no function for.',
+    const naming = { ...entry, export: { ...entry.export, columnWriters: "columnWriters" } };
+    expect(() => composeSqlWriting(FIXTURE.id, naming, SQL_WRITING_FUNCTIONS)).toThrow(
+      'acmefoo names the function "columnWriters", which Studio holds no function for.',
     );
 
     const removed = projectSqlWriting([...ADMITTED, FIXTURE].filter((d) => d.id !== FIXTURE.id));
@@ -419,9 +401,8 @@ describe("each projection of the admitted declarations, built with and without a
     expect(Object.hasOwn(removed, FIXTURE.id)).toBe(false);
     expect(Object.keys(removed)).toEqual([...SHIPPED_DATABASE_TYPES]);
     expect(renderMigrationDdl(removed)).toBe(readFileSync(path.join(ROOT, ENGINE_MIGRATION_DDL_MODULE), "utf8"));
-    // Nothing is kept on purpose: the migration DDL composed from the committed module refuses the fixture's id by
-    // name.
-    expect(() => migrationDdlFor(FIXTURE.id)).toThrow(unknownTypeSentence(FIXTURE.id));
+    // Nothing is kept on purpose: the migration DDL composed from the committed module holds no row of the fixture's id.
+    expect(Object.hasOwn(MIGRATION_DDL, FIXTURE.id)).toBe(false);
   });
 
   test("the migration DDL is the same whatever order the declarations are admitted in", () => {
@@ -433,6 +414,65 @@ describe("each projection of the admitted declarations, built with and without a
       expect(ddls).toEqual(built);
       expect(Object.keys(ddls)).toEqual(Object.keys(built));
       expect(JSON.stringify(ddls)).toBe(JSON.stringify(built));
+    }
+  });
+
+  test("the legacy module index built with the fixture engine holds its modules, and with it removed is exactly a fresh build from the remaining set and the committed modules", () => {
+    const files = providerFiles(ROOT);
+    // The fixture's modules, planted in the file listing only: the index reads paths, never a file's text.
+    const planted = [
+      "src/lib/db/providers/sql/acmefoo/engine-facets.ts",
+      "src/lib/db/providers/sql/acmefoo/migration-ddl.ts",
+    ];
+    // The fixture as an engine naming a migration DDL function of its own, so it adds a row there too: its written
+    // entry is the one PostgreSQL's provider package serves, since no committed declaration's base of the fixture writes
+    // table DDL once PostgreSQL's moved into its package (#3177).
+    const written = publishedClientCatalog().engines.find(({ id }) => id === "postgres")?.client.migrationDdl;
+    if (written === undefined || written === null || written.tableDdl !== "written") {
+      throw new Error("the published catalog serves no written PostgreSQL migration DDL");
+    }
+    const fixture: BundledDeclaration = {
+      ...FIXTURE,
+      migrationDdl: { ...written, dropTable: "dropTable" },
+    };
+    const shipped = projectLegacyModules(ADMITTED, files);
+    const withFixture = projectLegacyModules([...ADMITTED, fixture], [...files, ...planted]);
+
+    expect(withFixture.engineFacets.find(({ id }) => id === "acmefoo")).toEqual({
+      id: "acmefoo",
+      path: planted[0],
+      specifier: "@/lib/db/providers/sql/acmefoo/engine-facets",
+      exportName: "ACMEFOO_ENGINE_FACETS",
+    });
+    expect(withFixture.engineFacets).toHaveLength(ADMITTED.length + 1);
+    expect(withFixture.migrationDdl.dropTable.find(({ id }) => id === "acmefoo")?.exportName).toBe(
+      "ACMEFOO_DROP_TABLE",
+    );
+    expect(renderLegacyEngineFacets(withFixture)).toContain("acmefoo: ACMEFOO_ENGINE_FACETS,");
+    expect(renderLegacyMigrationDdl(withFixture)).toContain("acmefoo: ACMEFOO_DROP_TABLE,");
+
+    const removed = projectLegacyModules(
+      [...ADMITTED, fixture].filter((d) => d.id !== FIXTURE.id),
+      [...files, ...planted].filter((file) => !planted.includes(file)),
+    );
+    expect(removed).toEqual(shipped);
+    expect(renderLegacyEngineFacets(removed)).toBe(readFileSync(path.join(ROOT, LEGACY_ENGINE_FACETS_MODULE), "utf8"));
+    expect(renderLegacyMigrationDdl(removed)).toBe(readFileSync(path.join(ROOT, LEGACY_MIGRATION_DDL_MODULE), "utf8"));
+  });
+
+  test("the legacy module index is the same whatever order the declarations and the provider files are given in", () => {
+    const files = providerFiles(ROOT);
+    const built = projectLegacyModules(ADMITTED, files);
+
+    for (const [declarations, listing] of [
+      [[...ADMITTED].reverse(), [...files].reverse()],
+      [shuffled(ADMITTED), shuffled(files)],
+    ] as const) {
+      const index = projectLegacyModules(declarations, listing);
+      expect(index).toEqual(built);
+      expect(JSON.stringify(index)).toBe(JSON.stringify(built));
+      expect(renderLegacyEngineFacets(index)).toBe(renderLegacyEngineFacets(built));
+      expect(renderLegacyMigrationDdl(index)).toBe(renderLegacyMigrationDdl(built));
     }
   });
 
@@ -466,7 +506,10 @@ describe("each projection of the admitted declarations, built with and without a
     // so it is refused by name before any form is read, and its stated forms are refused where they would be read.
     expect(() => servedEngine(bundledClientCatalog(), FIXTURE.id)).toThrow(unknownTypeSentence(FIXTURE.id));
     expect(() =>
-      sqlFormsOf({ id: FIXTURE.id, client: { sqlGenerators: entry, editor: { queryDialect: null, dialect: null } } }),
+      sqlFormsOf({
+        id: FIXTURE.id,
+        client: { sqlGenerators: entry, sqlRequestFunctions: null, editor: { queryDialect: null, dialect: null } },
+      }),
     ).toThrow(GeneratorRefusedError);
   });
 
@@ -485,19 +528,19 @@ describe("each projection of the admitted declarations, built with and without a
   test("the claim requests built with the fixture engine hold its entry, and with it removed are exactly a fresh build from the remaining set and the committed module", () => {
     const shipped = projectClaimRequests(ADMITTED);
     const withFixture = projectClaimRequests([...ADMITTED, FIXTURE]);
-    // The fixture states postgres's requests, so its entry is postgres's under its own id.
+    // The fixture states its base's requests, so its entry is its base's under its own id.
     expect(withFixture.acmefoo).toEqual({
-      policy: POSTGRES.policy,
-      mcp: POSTGRES.mcp,
+      policy: BASE.policy,
+      mcp: BASE.mcp,
       connection: {
-        sshTunnel: POSTGRES.connection.sshTunnel,
-        hostPathFields: POSTGRES.connection.hostPathFields,
-        opensLocalFile: POSTGRES.connection.opensLocalFile,
-        serverLevelWithoutDatabase: POSTGRES.connection.serverLevelWithoutDatabase,
-        agentCredential: POSTGRES.connection.agentCredential,
+        sshTunnel: BASE.connection.sshTunnel,
+        hostPathFields: BASE.connection.hostPathFields,
+        opensLocalFile: BASE.connection.opensLocalFile,
+        serverLevelWithoutDatabase: BASE.connection.serverLevelWithoutDatabase,
+        agentCredential: BASE.connection.agentCredential,
       },
-      facets: { agentReadings: POSTGRES.facets.agentReadings },
-      agent: { statementLanguage: POSTGRES.agent.statementLanguage, catalogReadCommandShaped: false },
+      facets: { agentReadings: BASE.facets.agentReadings },
+      agent: { statementLanguage: BASE.agent.statementLanguage, catalogReadCommandShaped: false },
     });
     expect(Object.keys(withFixture)).toHaveLength(ADMITTED.length + 1);
 
@@ -541,13 +584,10 @@ describe("each projection of the admitted declarations, built with and without a
   });
 
   test("the grants built with the fixture engine read each of its claims at the restrictive value, and with it removed are exactly a fresh build from the remaining set", () => {
-    // Each engine is granted against its legacy row of the grant register, or none for the fixture, with the SQL text
-    // and language data requests its declaration states, as the server catalog's composer makes a package's, and each
-    // set's grant reads the seed-only fields its own declarations project, as a loader's would.
-    const legacyRows = legacyGrantRows(readGrantRegister(SHIPPED_DATABASE_TYPES), SHIPPED_DATABASE_TYPES);
+    // Each engine is granted against no register row, with the SQL text and language data requests its declaration
+    // states, as the server catalog's composer makes a package's.
     const grantsOf = (set: readonly BundledDeclaration[]) => {
       const requests = projectClaimRequests(set);
-      const seedOnly = projectConnectionTables(set).seedOnly;
       const declared = new Map(set.map((declaration) => [declaration.id, declaration]));
       return Object.fromEntries(
         Object.entries(requests).map(([id, requested]) => [
@@ -557,8 +597,10 @@ describe("each projection of the admitted declarations, built with and without a
             requested,
             declaredSqlTextRequest(declared.get(id) as BundledDeclaration),
             declaredLanguageDataRequest(declared.get(id) as BundledDeclaration),
-            Object.hasOwn(legacyRows, id) ? legacyRows[id] : null,
-            seedOnly,
+            { declaredFields: [] },
+            null,
+            { stated: false, shipped: true },
+            false,
           ),
         ]),
       );
@@ -567,13 +609,15 @@ describe("each projection of the admitted declarations, built with and without a
     const withFixture = grantsOf([...ADMITTED, FIXTURE]);
     const fixtureRow = withFixture[FIXTURE.id];
 
-    // postgres's requests, which the grant register holds no row of under the fixture's id.
-    expect(FIXTURE.policy).toEqual(POSTGRES.policy);
-    expect(FIXTURE.mcp).toEqual(POSTGRES.mcp);
+    // Its base's requests, the embedded store's, which the grant register holds no row of under the fixture's id: a
+    // tunnel refused by its own sentence, a single-writer file, no server level and its own statement language.
+    expect(FIXTURE.policy).toEqual(BASE.policy);
+    expect(FIXTURE.mcp).toEqual(BASE.mcp);
     expect(FIXTURE.connection.seedOnly).toBeNull();
-    expect(FIXTURE.connection.sshTunnel).toEqual({ offered: true });
-    expect(FIXTURE.connection.serverLevelWithoutDatabase).toBe(true);
-    expect(FIXTURE.agent.statementLanguage).toBe("sql");
+    const tunnel = FIXTURE.connection.sshTunnel;
+    if (tunnel.offered) throw new Error("the fixture's base offers a tunnel");
+    expect(FIXTURE.connection.serverLevelWithoutDatabase).toBe(false);
+    expect(FIXTURE.agent.statementLanguage).toBe("libredbkv");
     expect(FIXTURE.facets.agentReadings.length).toBeGreaterThan(0);
     expect(fixtureRow).toEqual({
       writeReach: "open",
@@ -588,13 +632,16 @@ describe("each projection of the admitted declarations, built with and without a
       metadataReadChangesState: true,
       agentCredentialRequired: true,
       readOnlyEnforced: false,
-      ungrantedRefusals: null,
+      ungrantedRefusals:
+        "Studio opens no connection of this engine because its request for how many handles one file may hold is not the one Studio granted, and a second read-write handle on one file can lose committed rows",
       opensLocalFile: true,
       hostPathFields: [],
       serverLevelAtAdmission: true,
       serverLevelAtCatalogChoice: false,
-      sshTunnel: UNGRANTED_SSH_TUNNEL_SENTENCE,
+      sshTunnel: tunnel.refusal,
       agentCredential: null,
+      connectionFieldClasses: [],
+      metadataEndpoint: false,
       statementLanguage: null,
       agentReadings: [],
       ownWords: "code-only",
@@ -607,6 +654,7 @@ describe("each projection of the admitted declarations, built with and without a
       confirmExemptForms: [],
       decidesAlone: false,
       reviewedGrammar: false,
+      reviewedLanguage: false,
     });
     // Every shipped engine's declared grammar is the one its row reviewed.
     expect(SHIPPED_DATABASE_TYPES.filter((id) => !shipped[id]?.reviewedGrammar)).toEqual([]);
@@ -618,21 +666,21 @@ describe("each projection of the admitted declarations, built with and without a
   });
 
   test("a stored connection of an engine the catalog no longer holds is kept and shown as Unavailable", () => {
-    const postgres: DatabaseConnection = {
-      id: "pg",
+    // The embedded store's, served by its provider package in the published catalog (#3182): PostgreSQL stood here as a
+    // bundled engine before its own move (#3177).
+    const libredb: DatabaseConnection = {
+      id: "store",
       name: "Orders",
-      type: "postgres",
-      host: "localhost",
-      port: 5432,
+      type: "libredb",
       createdAt: new Date("2026-11-24T10:00:00.000Z"),
     };
-    const removed = { ...postgres, id: "acme", name: "Acme Store", type: FIXTURE.id } as unknown as DatabaseConnection;
-    const list = [postgres, removed];
+    const removed = { ...libredb, id: "acme", name: "Acme Store", type: FIXTURE.id } as unknown as DatabaseConnection;
+    const list = [libredb, removed];
 
     expect(SHIPPED_DATABASE_TYPES as readonly string[]).not.toContain(FIXTURE.id);
-    expect(shownConnection(bundledClientCatalog(), list, removed.id, removed.id)).toBe(removed);
-    expect(defaultConnection(bundledClientCatalog(), list, removed.id)).toBe(postgres);
-    expect(savedConnectionNotice(bundledClientCatalog(), list, removed.id)).toEqual({
+    expect(shownConnection(publishedClientCatalog(), list, removed.id, removed.id)).toBe(removed);
+    expect(defaultConnection(publishedClientCatalog(), list, removed.id)).toBe(libredb);
+    expect(savedConnectionNotice(publishedClientCatalog(), list, removed.id)).toEqual({
       title: "Connection unavailable",
       description: `Acme Store: ${unknownTypeSentence("acmefoo")}`,
     });

@@ -16,7 +16,6 @@ import { type AdmittedForCatalog, composeServerCatalog } from "@/lib/db/server-c
 import { unavailableTypeSentence } from "@/lib/db/type-id-sentences";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
-import { gateHoldsGrammar } from "@/lib/sql/dangerous-query";
 import { storage } from "@/lib/storage";
 import type { DatabaseConnection } from "@/lib/types";
 import { agentRailOfRecords } from "../helpers/bundled-agent-registry";
@@ -110,7 +109,7 @@ beforeAll(() => {
   installHostCore(createHostCore(), "test");
   catalog = JSON.parse(
     canonicalJsonText(
-      clientCatalogOf(server.engines, server.unavailable, gateHoldsGrammar, agentRailOfRecords(server.engines)),
+      clientCatalogOf(server.engines, server.unavailable, agentRailOfRecords(server.engines)),
       "planted catalog",
     ),
   );

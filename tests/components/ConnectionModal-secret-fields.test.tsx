@@ -5,9 +5,10 @@ import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { MotionGlobalConfig } from "framer-motion";
 
 import { ConnectionModal } from "@/components/ConnectionModal";
-import { getDBConfig, isFileBased, offersSshTunnel, sslPanelOffered } from "@/lib/db-ui-config";
-import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { bundledClientCatalog, renderWithEngineCatalog as render } from "../helpers/engine-catalog";
+import { engineConnectionForm, isFileBased, offersSshTunnel, sslPanelOffered } from "@/lib/db-ui-config";
+import { defaultClientCatalog, renderWithEngineCatalog as render } from "../helpers/engine-catalog";
+import { plantedClientCatalog } from "../helpers/planted-client-catalog";
+import { pemArmour } from "../helpers/pem-armour";
 
 /**
  * Every field of the connection dialog that holds a secret or key material keeps the browser's spell checker and
@@ -22,6 +23,10 @@ MotionGlobalConfig.skipAnimations = true;
 afterEach(cleanup);
 
 type Field = HTMLInputElement | HTMLTextAreaElement;
+
+/** The catalog the dialog renders in (the published one) and the ids of its external engines, in its order. */
+const CATALOG = defaultClientCatalog();
+const EXTERNAL_TYPES = CATALOG.engines.filter(({ client }) => client.location === "external").map(({ id }) => id);
 
 /** A field is secret when it is masked, holds PEM text, or holds a URI that can carry a password. */
 function isSecret(field: Field): boolean {
@@ -65,6 +70,9 @@ function renderDialog() {
   render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />);
 }
 
+/** A planted package engine that takes the API key pair; its display name is the SDK minimal manifest's, ExampleDB. */
+const KEY_PAIR_ENGINE = "acmesecretkeypair";
+
 // One test per engine, each on a fresh dialog: walked in one test, the thirty-odd engines ran past bun's five-second
 // timeout on a loaded CI runner. Every field any test collects also lands here, for the reach check at the end.
 const reached = new Map<string, Field>();
@@ -79,25 +87,27 @@ describe("the connection dialog's secret fields turn spell checking, autocorrect
     expect(offending(found)).toEqual([]);
   });
 
-  test.each([...EXTERNAL_DATABASE_TYPES])("on %s", (type) => {
+  // Every external engine the catalog the dialog renders in serves, a provider package's among them.
+  test.each(EXTERNAL_TYPES)("on %s", (type) => {
     renderDialog();
     const found = new Map<string, Field>();
-    const button = screen.queryByRole("button", { name: getDBConfig(type).label });
+    const form = engineConnectionForm(CATALOG, type);
+    const button = screen.queryByRole("button", { name: form.label });
     if (!button) return;
     fireEvent.click(button);
     collect(found);
-    if (getDBConfig(type).showConnectionStringToggle) {
+    if (form.showConnectionStringToggle) {
       fireEvent.click(screen.getByRole("button", { name: "Connection String" }));
       collect(found);
       fireEvent.click(screen.getByRole("button", { name: "Host / Port" }));
     }
-    if (!isFileBased(getDBConfig(type))) {
-      if (sslPanelOffered(getDBConfig(type))) {
+    if (!isFileBased(form)) {
+      if (sslPanelOffered(form)) {
         if (!screen.queryByRole("button", { name: "verify-full" })) clickIfPresent("SSL / TLS");
         fireEvent.click(screen.getByRole("button", { name: "verify-full" }));
         collect(found);
       }
-      if (offersSshTunnel(bundledClientCatalog(), type)) {
+      if (offersSshTunnel(CATALOG, type)) {
         if (!screen.queryByText("Enable SSH Tunnel")) clickIfPresent("SSH Tunnel");
         const enable = screen.getByRole("checkbox", { name: "Enable SSH Tunnel" }) as HTMLInputElement;
         if (!enable.checked) fireEvent.click(enable);
@@ -111,31 +121,42 @@ describe("the connection dialog's secret fields turn spell checking, autocorrect
     expect(offending(found)).toEqual([]);
   });
 
-  test("on Snowflake's key-pair and access-token sign-in methods", () => {
-    // Each sign-in method draws its own credential, so each is walked on Snowflake's own form: the key and its
-    // passphrase for a key pair, the token in the password box for an access token. The Host box counts as well,
-    // since it takes a pasted account URL, and is added by id because its placeholder is the identifier alone.
-    renderDialog();
-    fireEvent.click(screen.getByRole("button", { name: getDBConfig("snowflake").label }));
-    const drawn: Record<string, string[]> = {};
+  test("on a planted engine whose form takes a private key, its passphrase and a token", () => {
+    // No bundled engine draws the key and passphrase boxes, so a planted package engine whose fields take them is
+    // walked: the key under its PEM placeholder, the passphrase and the token as masked boxes.
+    const catalog = plantedClientCatalog(["acmekeys"], [], {
+      acmekeys: (engine) => {
+        (engine as Record<string, unknown>).displayName = "Acme Keys";
+        const connection = engine.connection as Record<string, unknown>;
+        connection.fields = ["host", "port", "user", "privateKey", "privateKeyPassphrase", "password"];
+        (connection.dialog as Record<string, unknown>).placeholders = [
+          { field: "privateKey", text: pemArmour("BEGIN") },
+        ];
+      },
+    }).client;
+    render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />, { catalog });
+    fireEvent.click(screen.getByRole("button", { name: "Acme Keys" }));
     const found = new Map<string, Field>();
-    for (const method of ["keypair", "pat"]) {
-      fireEvent.change(document.getElementById("authMethod") as HTMLSelectElement, { target: { value: method } });
-      const fields = new Map<string, Field>();
-      collect(fields);
-      // Account takes a pasted account URL, which can carry a token, though its placeholder no longer shows one.
-      const account = document.getElementById("host") as Field;
-      fields.set(keyOf(account), account.cloneNode() as Field);
-      drawn[method] = [...fields.keys()].sort();
-      for (const [key, field] of fields) {
-        found.set(`${method}:${key}`, field);
-        reached.set(key, field);
-      }
-    }
-    expect(drawn).toEqual({
-      keypair: ["host", "privateKey", "privateKeyPassphrase"],
-      pat: ["host", "password"],
-    });
+    collect(found);
+    for (const [key, field] of found) reached.set(key, field);
+    expect([...found.keys()].sort()).toEqual(["password", "privateKey", "privateKeyPassphrase"]);
+    expect(offending(found)).toEqual([]);
+  });
+
+  test("on a planted package engine that takes the API key pair", () => {
+    // No bundled engine takes the pair since Elasticsearch moved into its provider package, so its secret half is
+    // walked on a planted engine whose fields take it, as the package's do.
+    const catalog = plantedClientCatalog([KEY_PAIR_ENGINE], [], {
+      [KEY_PAIR_ENGINE]: (engine) => {
+        engine.connection.fields = ["host", "port", "user", "password", "apiKeyId", "apiKeySecret"];
+      },
+    }).client;
+    render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />, { catalog });
+    fireEvent.click(screen.getByRole("button", { name: "ExampleDB" }));
+    const found = new Map<string, Field>();
+    collect(found);
+    expect([...found.keys()]).toContain("apiKeySecret");
+    for (const [key, field] of found) reached.set(key, field);
     expect(offending(found)).toEqual([]);
   });
 
@@ -147,7 +168,6 @@ describe("the connection dialog's secret fields turn spell checking, autocorrect
       "apiKeySecret",
       "privateKey",
       "privateKeyPassphrase",
-      "connectionString",
       "••••••••",
       "Key passphrase (if encrypted)",
     ]) {

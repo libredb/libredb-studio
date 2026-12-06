@@ -5,14 +5,26 @@ import { answersProse, callsTool, reportOn } from "../isolated/fixtures/agent-sc
 import { chatToolCallStream } from "../isolated/fixtures/agent-transport";
 import { CASES, openCaseRun, summarise } from "./real-model";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
+import {
+  admitEvalPackageEngine,
+  EVAL_PACKAGE_CATALOG,
+  forgetEvalPackageEngine,
+} from "../isolated/fixtures/agent-eval-package";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 
 // The agent's statements run through the host core's read-only execute, so this file installs one for its runs.
-beforeAll(() => installHostCore(createHostCore(), "test"));
-afterAll(forgetHostCore);
+// The package engine is admitted once for the file, beside it.
+beforeAll(async () => {
+  installHostCore(createHostCore(), "test");
+  await admitEvalPackageEngine();
+});
+afterAll(async () => {
+  await forgetEvalPackageEngine();
+  forgetHostCore();
+});
 
 /**
- * The canonical investigation, on both Phase 1 engines (#330 T1).
+ * The canonical investigation, on both reference engines (#330 T1).
  *
  * Expressed as ledgers rather than as prose expectations, for the reason #341
  * records: the one existing test that touched "did the run answer" asserted the
@@ -22,7 +34,7 @@ afterAll(forgetHostCore);
  *
  * The engines are asserted separately rather than parameterised into one shape,
  * because their catalog behaviour genuinely differs and a shared assertion would
- * hide it: PostgreSQL reads three inventories, SQLite reads two.
+ * hide it: PostgreSQL reads three inventories, the package engine the two its capture states.
  */
 
 const runs: EvalRun[] = [];
@@ -51,7 +63,7 @@ const COUNT_BY_DEPARTMENT =
   "SELECT department, count(*) AS headcount FROM employees GROUP BY department ORDER BY 2 DESC";
 
 describe("an investigation that answers, on both reference engines", () => {
-  for (const engine of ["postgres", "sqlite"] as const) {
+  for (const engine of ["postgres", "package"] as const) {
     test(`${engine}: reads, reports with evidence, and is recorded as answered`, async () => {
       const run = await open(engine);
 
@@ -98,11 +110,12 @@ describe("an investigation that answers, on both reference engines", () => {
     expect(drive.modelStatements).toEqual([]);
   });
 
-  test("sqlite reads two, because its object read carries the relations in the DDL", async () => {
-    const run = await open("sqlite");
+  test("the package engine reads one inventory per kind its capture states, two here", async () => {
+    const run = await open("package");
 
     const drive = await run.drive([answersProse("Nothing to add."), answersProse("Nothing to add.")]);
 
+    expect(drive.statements).toHaveLength(run.engine.catalogReads.length);
     expect(drive.statements).toHaveLength(2);
     expect(drive.modelStatements).toEqual([]);
   });
@@ -245,14 +258,13 @@ describe("a planning run is judged by what planning mode can produce", () => {
     What replaced "a plan run on a connection nothing has read". A cold PostgreSQL
     connection is no longer the ungrounded case — the run reads its own catalog — so
     the case that still ships is the engine this server cannot ground at all: the
-    dialects that supply no `catalogCapture`. The MySQL preset carries no
+    dialects that supply no `catalogCapture`. The Oracle preset carries no
     `queryReadOnly`, so a run that tried to read one here would die on the fixture
     rather than pass quietly. The preset stands for an engine outside
-    the engines whose grants hold agent execution: the real MySQL provider has implemented `queryReadOnly`
-    since #1629.
+    the engines whose grants hold agent execution: the real Oracle provider implements `queryReadOnly`.
   */
   test("a plan run on an engine this server cannot ground says so instead of inventing tables", async () => {
-    const run = await open("mysql", { mode: "planning" });
+    const run = await open("libredb", { mode: "planning" });
 
     // And its refusal is an ANSWER: an ungrounded run has no other correct output,
     // so a verdict that failed it would push the model toward inventing table names
@@ -270,8 +282,8 @@ describe("a planning run is judged by what planning mode can produce", () => {
     // connection" — which was the true reason while `CATALOG_PLANS` refused a dialect
     // before touching anything. It is not the reason now: a dialect with no catalog
     // plan asks its provider for the same inventory, and this preset's provider is one
-    // whose `getSchema()` rejects. Naming the engine there would say MySQL cannot be
-    // ground on a build where a real MySQL provider can.
+    // whose `getSchema()` rejects. Naming the engine there would say Oracle cannot be
+    // ground on a build where a real Oracle provider can.
     expect(drive.transcripts[0] ?? "").toContain("this database refused to describe its own schema");
     expect(drive.verdict).toEqual({ outcome: "answered", verifier: "agent-planning.1", unmet: [] });
   });
@@ -420,7 +432,7 @@ describe("the verdict is on the ledger, where a user reads it (B24)", () => {
 
 describe("the schema's relations reach the model as their own fenced block", () => {
   test("a run is shown the relation graph beside the inventory", async () => {
-    const run = await open("sqlite");
+    const run = await open("package");
 
     const drive = await run.drive([answersProse("Noted."), answersProse("Noted.")]);
 
@@ -466,8 +478,8 @@ describe("a catalog read that matched nothing is refused, not answered with an e
     `run_read_query` returning no rows is an answer about the data. This is about a catalog
     read matching no OBJECT, which is an answer about the question.
   */
-  test("sqlite: inspecting a table that does not exist is refused with a closed reason", async () => {
-    const run = await open("sqlite", {
+  test("package: inspecting a table that does not exist is refused with a closed reason", async () => {
+    const run = await open("package", {
       // The catalog read is composed by the SERVER, so it is answered through the harness's
       // catalog seam and not through `answer`. Only the lookup naming the missing object is
       // emptied; `null` falls through to the preset, which the grounding reads still need.
@@ -510,12 +522,10 @@ describe("a catalog read that matched nothing is refused, not answered with an e
     `empty-evidence` regression the test above exists for, and nothing here reopens it. What
     changes is only that the sentence is true.
   */
-  test("sqlite: an index inventory that is empty says so, rather than denying the object", async () => {
-    const run = await open("sqlite", {
+  test("package: an index inventory that is empty says so, rather than denying the object", async () => {
+    const run = await open("package", {
       catalogAnswer: (sql) =>
-        sql.includes("type='index'") || sql.includes('type="index"')
-          ? { rows: [], fields: [], rowCount: 0, executionTime: 1 }
-          : null,
+        sql.includes(EVAL_PACKAGE_CATALOG.indexes) ? { rows: [], fields: [], rowCount: 0, executionTime: 1 } : null,
     });
 
     const drive = await run.drive([
@@ -532,15 +542,15 @@ describe("a catalog read that matched nothing is refused, not answered with an e
     expect(drive.kinds).not.toContain("tool-completed");
   });
 
-  test("sqlite: an empty RESULT is still an answer, because that is a fact about the data", async () => {
+  test("package: an empty RESULT is still an answer, because that is a fact about the data", async () => {
     // The distinction the refusal above must not blur. A read that ran and found no rows has
     // established something; a catalog lookup that matched no object has established nothing.
-    const run = await open("sqlite", {
+    const run = await open("package", {
       answer: async (sql) =>
-        sql.includes("sqlite_master")
+        sql.includes(EVAL_PACKAGE_CATALOG.columns)
           ? {
-              rows: [{ name: "employee", sql: "CREATE TABLE employee (id INTEGER)" }],
-              fields: ["name", "sql"],
+              rows: [{ table_name: "employee", column_name: "id", column_type: "INTEGER", word: "table" }],
+              fields: ["table_name", "column_name", "column_type", "word"],
               rowCount: 1,
               executionTime: 1,
             }

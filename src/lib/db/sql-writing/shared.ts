@@ -1,146 +1,37 @@
 /**
- * The literal, identifier and placeholder forms more than one engine spells alike.
+ * The literal, identifier and placeholder forms more than one engine spells alike, and the
+ * inline edit and export type name sets and type readers more than one engine reads.
  *
- * Studio's SQL writing function table (./index.ts, `SQL_WRITING_FUNCTIONS`) binds each by
- * its export name, its vocabulary name in the SDK's `SHARED_SQL_WRITING_FUNCTIONS`, for
- * every engine whose declaration names it, and an engine's own SQL writing
- * function imports the one it reads, so a change here shows in the golden output of every
- * engine bound to it, and nowhere else. This module is a leaf: it imports nothing from the
- * tree but types, so any engine's own SQL writing module can import it first in a fresh
- * process.
+ * The forms are the SDK's shared SQL writing functions (`@libredb/provider-sdk/sql`),
+ * re-exported here by name. Studio's SQL writing function table (./index.ts,
+ * `SQL_WRITING_FUNCTIONS`) binds each by its export name, its vocabulary name in the SDK's
+ * `SHARED_SQL_WRITING_FUNCTIONS`, for every engine whose declaration names it, and an
+ * engine's own SQL writing function imports the one it reads, so a change to one shows in the
+ * golden output of every engine bound to it, and nowhere else. This module is a leaf: it takes
+ * values from the SDK's SQL entry alone, which imports nothing of Studio, and types beside
+ * them, so any engine's own SQL writing module can import it first in a fresh process.
  */
 import type { NonFiniteWord } from "@/lib/non-finite";
-import type { ExportTypeVocabulary, InferredKind, SqlWritingSpec } from "./types";
+import type { ExportTypeVocabulary, InferredKind } from "./types";
 
-type Escape = SqlWritingSpec["escapeLiteral"];
-type Unescape = SqlWritingSpec["unescapeLiteral"];
-type QuoteIdentifier = SqlWritingSpec["quoteIdentifier"];
-type Placeholder = NonNullable<SqlWritingSpec["placeholder"]>;
-
-// The quote is doubled and a backslash is ordinary data.
-export const literalStandard: Escape = (text) => `'${text.replace(/'/g, "''")}'`;
-
-// Same escaping as `literalStandard`, plus the `N` prefix that decides which character set
-// the server reads the escaped text in: without it the characters are not Unicode at all.
-export const literalUnicode: Escape = (text) => `N${literalStandard(text)}`;
-
-// The backslash goes first in both remaining forms: doubling it afterwards would also
-// double the one just added in front of a quote. A value ending in `\` would otherwise
-// escape the closing quote and everything after it would be read as SQL (issue #290).
-
-// The quote is doubled, and a backslash escapes, so it has to be doubled too.
-export const literalDoubleAndBackslash: Escape = (text) => `'${text.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
-
-// Every escape is spelled with a backslash, including the quote; doubling is not part of the grammar.
-export const literalBackslash: Escape = (text) => `'${text.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
-
-/**
- * What a backslash escape decodes to in the dialects that have them.
- *
- * `\%` and `\_` are the documented exceptions: MySQL keeps BOTH characters, because the
- * pair exists for `LIKE` and not for the string. Anything not named here decodes to the
- * escaped character itself.
- */
-const BACKSLASH_ESCAPES: Readonly<Record<string, string>> = {
-  "0": "\u0000",
-  b: "\b",
-  n: "\n",
-  r: "\r",
-  t: "\t",
-  Z: "\u001a",
-  "\\": "\\",
-  "'": "'",
-  '"': '"',
-  "%": "\\%",
-  _: "\\_",
-};
-
-interface QuotedGrammar {
-  /** The literal may carry an `N` prefix, which is part of what is read. */
-  readonly nPrefix: boolean;
-  /** A doubled quote is one quote. */
-  readonly doubles: boolean;
-  /** A backslash escapes the next character. */
-  readonly backslashes: boolean;
-}
-
-/**
- * The value inside a single-quoted literal, or `undefined` when `literal` is not exactly one.
- *
- * The `undefined` answer is half the contract, not an error path. A catalog that reports a
- * default as the expression AS WRITTEN hands its reader string literals and bare
- * expressions through the same column, so "is this one literal" is the question the caller
- * needs answered, and the answer has to come from the grammar. A literal that CLOSES before
- * the end of the text is not one literal: `'a' = 'b'` is an expression, and stripping its
- * outer quotes would produce `a' = 'b`, a value nobody wrote.
- *
- * One left-to-right scan rather than a chain of replaces. The writers have to order their
- * two escapes, for the reason written above them; a scanner has no second pass to order.
- */
-function readQuoted(literal: string, grammar: QuotedGrammar): string | undefined {
-  const body = grammar.nPrefix && literal.startsWith("N") ? literal.slice(1) : literal;
-  if (body.length < 2 || !body.startsWith("'")) return undefined;
-
-  let value = "";
-  let at = 1;
-  while (at < body.length) {
-    const char = body[at];
-    if (char === "'") {
-      if (grammar.doubles && body[at + 1] === "'") {
-        value += "'";
-        at += 2;
-        continue;
-      }
-      // The literal closed. It is the WHOLE text only if nothing follows the closing quote.
-      return at === body.length - 1 ? value : undefined;
-    }
-    if (grammar.backslashes && char === "\\" && at + 1 < body.length) {
-      const escaped = body[at + 1] as string;
-      value += BACKSLASH_ESCAPES[escaped] ?? escaped;
-      at += 2;
-      continue;
-    }
-    value += char;
-    at += 1;
-  }
-  // Ran off the end without closing, which a trailing backslash is one way to do.
-  return undefined;
-}
-
-export const unquoteStandard: Unescape = (literal) =>
-  readQuoted(literal, { nPrefix: false, doubles: true, backslashes: false });
-
-export const unquoteUnicode: Unescape = (literal) =>
-  readQuoted(literal, { nPrefix: true, doubles: true, backslashes: false });
-
-export const unquoteDoubleAndBackslash: Unescape = (literal) =>
-  readQuoted(literal, { nPrefix: false, doubles: true, backslashes: true });
-
-export const unquoteBackslash: Unescape = (literal) =>
-  readQuoted(literal, { nPrefix: false, doubles: false, backslashes: true });
-
-// Each identifier form doubles (or escapes) its own closing quote character, so a name
-// holding it cannot end the quoted span and leave the rest to be parsed as statement text.
-
-// The SQL standard form.
-export const identifierDoubleQuoted: QuoteIdentifier = (name) => `"${name.replace(/"/g, '""')}"`;
-
-// A backtick name, a doubled backtick inside it, and a backslash as data.
-export const identifierBacktickDoubled: QuoteIdentifier = (name) => `\`${name.replace(/`/g, "``")}\``;
-
-// A backtick name escaped inside with a backslash; a doubled backtick is not an escape there, it ends the name.
-export const identifierBacktickBackslash: QuoteIdentifier = (name) =>
-  `\`${name.replace(/\\/g, "\\\\").replace(/`/g, "\\`")}\``;
-
-export const identifierBracket: QuoteIdentifier = (name) => `[${name.replace(/]/g, "]]")}]`;
-
-export const placeholderDollar: Placeholder = (position) => `$${position}`;
-
-export const placeholderQuestion: Placeholder = () => "?";
-
-export const placeholderColon: Placeholder = (position) => `:${position}`;
-
-export const placeholderAtP: Placeholder = (position) => `@p${position}`;
+export {
+  identifierBacktickBackslash,
+  identifierBacktickDoubled,
+  identifierBracket,
+  identifierDoubleQuoted,
+  literalBackslash,
+  literalDoubleAndBackslash,
+  literalStandard,
+  literalUnicode,
+  placeholderAtP,
+  placeholderColon,
+  placeholderDollar,
+  placeholderQuestion,
+  unquoteBackslash,
+  unquoteDoubleAndBackslash,
+  unquoteStandard,
+  unquoteUnicode,
+} from "@libredb/provider-sdk/sql";
 
 // The inline edit type-name sets: the words that make a key column's declared type an
 // instant, a 64-bit float or an exact decimal, matched on the type's own first word. An
@@ -158,8 +49,8 @@ export const placeholderAtP: Placeholder = (position) => `@p${position}`;
  * (Trino).
  *
  * The SQLite and libsql spellings — `DATE`, `DATETIME`, `TIMESTAMP` — are in this set too,
- * and are read only on the dialects where they mean an instant. The sqlite and libsql
- * declarations state no instant type names, for the same reason their `float64TypeNames`
+ * and are read only on the dialects where they mean an instant. SQLite's declaration and
+ * libSQL's package manifest state no instant type names, for the same reason their `float64TypeNames`
  * is `"all"`.
  *
  * The FIRST WORD of the type and not a substring of it, which is the whole reason this is
@@ -218,7 +109,7 @@ export const INSTANT_TYPE_NAMES: ReadonlySet<string> = new Set([
  *
  * Which is why the two words are absent from THIS set and not from the rule: on an engine
  * that has no 32-bit float at all they mean 64 bits and nothing else, and that is what
- * the sqlite and libsql modules state with `float64TypeNames: "all"`, for those engines only.
+ * SQLite's declaration and libSQL's package manifest state with `float64TypeNames: "all"`, for those engines only.
  */
 export const FLOAT64_TYPE_NAMES: ReadonlySet<string> = new Set(["double", "float8", "float64", "binary_double"]);
 
@@ -287,22 +178,23 @@ export const EXACT_DECIMAL_TYPE_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * One declared type in lower case with its wrappers off.
+ * One declared type in lower case with its engine's wrappers off.
  *
- * ClickHouse spells a nullable or dictionary-encoded column by WRAPPING the real type —
- * `Nullable(DateTime64(6, 'UTC'))`, `LowCardinality(Nullable(String))` — so the wrappers
- * come off before anything else is read.
+ * An engine that spells a nullable or encoded column by WRAPPING the real type states the
+ * wrapper as its export type vocabulary's `numericWrapper`, whose one capturing group is the
+ * wrapped type; each wrapper it matches comes off before anything else is read, and a type it
+ * does not match is read as it stands.
  */
-export function unwrappedType(declaredType: string): string {
-  let name = declaredType.trim().toLowerCase();
-  for (;;) {
-    // Each turn strips a whole `wrapper(` and its `)`, so the name shortens every time and
-    // this cannot spin on a type it fails to unwrap.
-    const wrapper = /^(?:nullable|lowcardinality)\((.*)\)$/.exec(name);
-    if (wrapper === null) break;
-    name = wrapper[1].trim();
+export function unwrappedType(declaredType: string, wrapper: RegExp): string {
+  let name = declaredType.trim();
+  for (let match = wrapper.exec(name); match !== null; match = wrapper.exec(name)) {
+    // Each turn takes a strictly shorter wrapped type, so this cannot spin on a pattern that
+    // matches a type without shortening it.
+    const inner = match[1]?.trim();
+    if (inner === undefined || inner.length >= name.length) break;
+    name = inner;
   }
-  return name;
+  return name.toLowerCase();
 }
 
 /**
@@ -444,13 +336,18 @@ export const FLOAT_TYPE = /^(double( precision)?|real|float\d*|binary_(double|fl
  */
 export const EXACT_NUMERIC_TYPE = /^(numeric|decimal|number|decfloat)(\s*\(\s*\d+\s*(,\s*-?\d+\s*)?\))?$/i;
 
-/** ClickHouse's wrappers, which change nothing about whether the column holds numbers. */
-export const CLICKHOUSE_WRAPPER = /^\s*(?:Nullable|LowCardinality)\((.*)\)\s*$/;
+/**
+ * The wrapper of a writing that names no engine: it matches no declared type, so every type is
+ * read as it stands. A wrapper is an engine's fact, stated as its own `numericWrapper`; the empty
+ * negative lookahead `(?!)` fails at every position, and the one capturing group is there because
+ * a wrapper names the wrapped type by its one group.
+ */
+export const NO_TYPE_WRAPPER = /(?!)(.*)/;
 
-/** The patterns every engine reads a declared type with: the four above, shared by name. */
+/** The patterns a writing that names no engine reads a declared type with: the four above, shared by name. */
 export const STANDARD_TYPE_VOCABULARY: ExportTypeVocabulary = {
   bareTypeFamily: BARE_TYPE_FAMILY,
   floatType: FLOAT_TYPE,
   exactNumericType: EXACT_NUMERIC_TYPE,
-  numericWrapper: CLICKHOUSE_WRAPPER,
+  numericWrapper: NO_TYPE_WRAPPER,
 };

@@ -65,7 +65,7 @@ describe("repoPath and inputPackage", () => {
 
 describe("hostViolations", () => {
   const offending = [
-    "../src/lib/db/providers/sql/postgres.ts",
+    "../src/lib/db/providers/embedded/libredb.ts",
     "../src/lib/db/factory.ts",
     "../src/lib/db/engine-catalog/catalog.generated.ts",
     "../src/lib/db/engine-catalog/connection-flags.generated.ts",
@@ -155,6 +155,11 @@ describe("hostViolations", () => {
     assert.deepEqual(hostViolations(hostInput("../packages/planted/src/index.ts"), wd), [
       "packages/planted/src/index.ts: the host never bundles workspace package code",
     ]);
+    // The SDK's object paths entry included: src/lib/db/object-path.ts, which the host's tree reads, states no order
+    // and re-exports none, so every reader of the order imports the SDK's and the host carries none of it.
+    assert.deepEqual(hostViolations(hostInput("../packages/provider-sdk/src/objects/index.ts"), wd), [
+      "packages/provider-sdk/src/objects/index.ts: the host never bundles workspace package code",
+    ]);
   });
 
   it("keeps the secret-field leaf and the id generator", () => {
@@ -179,6 +184,7 @@ describe("childViolations", () => {
       "node_modules/ssh2/",
     ],
     ["an external on neither CHILD_EXTERNALS nor OPTIONAL_REQUIRES", [], ["better-sqlite3"], "better-sqlite3"],
+    ["the Oracle driver left external, which its provider package bundles", [], ["oracledb"], "oracledb"],
   ];
   for (const [label, inputs, externals, prefix] of cases) {
     it(`refuses ${label}`, () => {
@@ -200,18 +206,17 @@ describe("childViolations", () => {
   it("keeps a child of the factory, a driver, Node built-ins and the listed externals", () => {
     const clean = metafile(
       ["src/backend/main.ts", "../src/lib/db/factory.ts", "../node_modules/pg/lib/index.js"],
-      ["node:fs", "fs", "oracledb", "@duckdb/node-api", "../build/Release/sshcrypto.node"],
+      ["node:fs", "fs", "../build/Release/sshcrypto.node"],
     );
     assert.deepEqual(childViolations(clean, wd), []);
   });
 
   // Part 3 "Backend additions" 3: the child takes in the editor language, the generators and the run target, whose
   // Monaco imports are type-only, so Monaco itself never reaches it.
-  it("keeps a child of the editor language, the dialect editors, the generators and the run target", () => {
+  it("keeps a child of the editor language, the generators and the run target", () => {
     const clean = metafile([
       "src/backend/main.ts",
       "../src/lib/editor/tab-language.ts",
-      "../src/lib/editor/dialect-editors.ts",
       "../src/lib/query-generators.ts",
       "../src/lib/sql/run-target.ts",
     ]);
@@ -370,6 +375,8 @@ describe("webviewViolations", () => {
       "../src/lib/sql/words.ts",
       "../packages/provider-sdk/src/sql/index.ts",
       "../packages/provider-sdk/src/sql/grammar.ts",
+      "../packages/provider-sdk/src/rows/index.ts",
+      "../packages/provider-sdk/src/rows/result-fields.ts",
       ...singles,
       ...extra,
     ].filter((input) => !options.drop?.includes(input));
@@ -380,7 +387,7 @@ describe("webviewViolations", () => {
     };
   }
 
-  it("keeps a webview of its sources, the grid view, Studio's SQL readers and one React, React DOM and get-nonce", () => {
+  it("keeps a webview of its sources, the grid view, Studio's SQL readers, the SDK's SQL and row helper entries and one React, React DOM and get-nonce", () => {
     assert.deepEqual(webviewViolations(webview(), wd), []);
   });
 
@@ -431,18 +438,34 @@ describe("webviewViolations", () => {
   });
 
   it("refuses any input under src/lib/db/providers, a grammar row's included", () => {
-    const inputs = ["../src/lib/db/providers/sql/postgres-sql-grammar.ts", "../src/lib/db/providers/sql/postgres.ts"];
+    const inputs = [
+      "../src/lib/db/providers/embedded/libredb-editor-syntax.ts",
+      "../src/lib/db/providers/embedded/libredb.ts",
+    ];
     assert.deepEqual(webviewViolations(webview(inputs), wd), [
-      "src/lib/db/providers/sql/postgres-sql-grammar.ts: the webview never bundles a provider",
-      "src/lib/db/providers/sql/postgres.ts: the webview never bundles a provider",
+      "src/lib/db/providers/embedded/libredb-editor-syntax.ts: the webview never bundles a provider",
+      "src/lib/db/providers/embedded/libredb.ts: the webview never bundles a provider",
     ]);
   });
 
-  it("refuses workspace package code but the SDK's SQL grammar entry", () => {
-    const inputs = ["../packages/planted/src/x.ts", "../packages/provider-sdk/src/manifest/index.ts"];
+  it("refuses workspace package code but the SDK's SQL, row helper, vector and tagged JSON entries", () => {
+    const inputs = [
+      "../packages/planted/src/x.ts",
+      "../packages/provider-sdk/src/manifest/index.ts",
+      "../packages/provider-sdk/src/calls/index.ts",
+      "../packages/provider-sdk/src/console/index.ts",
+      "../packages/provider-sdk/src/console/tagged-json.ts",
+      "../packages/provider-sdk/src/console/parser.ts",
+      "../packages/provider-sdk/src/vector/index.ts",
+      "../packages/provider-sdk/src/vector/sparse.ts",
+    ];
+    const rule =
+      "the webview never bundles workspace package code but the SDK's SQL, row helper, vector and tagged JSON entries";
     assert.deepEqual(webviewViolations(webview(inputs), wd), [
-      "packages/planted/src/x.ts: the webview never bundles workspace package code but the SDK's SQL grammar entry",
-      "packages/provider-sdk/src/manifest/index.ts: the webview never bundles workspace package code but the SDK's SQL grammar entry",
+      `packages/planted/src/x.ts: ${rule}`,
+      `packages/provider-sdk/src/manifest/index.ts: ${rule}`,
+      `packages/provider-sdk/src/calls/index.ts: ${rule}`,
+      `packages/provider-sdk/src/console/parser.ts: ${rule}`,
     ]);
   });
 

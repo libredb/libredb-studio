@@ -13,8 +13,30 @@ import {
   type ParsedData,
 } from "@/components/DataImportModal";
 import type { ProviderCapabilities } from "@/lib/db/types";
+import { sqlWritingOf } from "@/lib/db/sql-writing";
+import { NO_CONNECTION_SQL_WRITING } from "@/lib/db/sql-writing/no-connection";
 import { TEST_CREATE_TABLE_SPEC } from "../helpers/mock-provider";
 import { generatorEngine } from "../helpers/generator-engine";
+import { plantedSqlEngine, withBacktickSqlWriting } from "../helpers/planted-sql-engine";
+
+/**
+ * A planted SQL package engine whose names are backticked and whose literals escape a backslash, and the quoting its
+ * record declares, which a package engine's names are quoted by.
+ */
+const PLANTED_BACKTICK = plantedSqlEngine({ edit: withBacktickSqlWriting });
+const BACKTICK = PLANTED_BACKTICK.engine;
+const BACKTICK_QUOTING = PLANTED_BACKTICK.capabilities.identifierQuoting;
+import { publishedClientCatalog } from "../helpers/planted-client-catalog";
+
+/** PostgreSQL's engine as the browser's catalog serves it from its provider package (#3177). */
+const POSTGRES = (() => {
+  const engine = publishedClientCatalog().engines.find(({ id }) => id === "postgres");
+  if (engine === undefined) throw new Error("the published catalog serves no PostgreSQL");
+  return engine;
+})();
+
+/** The engine of a case: PostgreSQL's served one, or the bundled engine the case names. */
+const engineOf = (type: "postgres" | "mysql") => (type === "postgres" ? POSTGRES : generatorEngine(type));
 
 // ---------------------------------------------------------------------------
 // parseCSV
@@ -240,34 +262,40 @@ describe("inferSqlType", () => {
 // ---------------------------------------------------------------------------
 
 describe("escapeSQL", () => {
+  test("quotes under no writing it was not handed: the writing is a required argument", () => {
+    // @ts-expect-error the writing has no default, so no caller quotes a cell under a writing it did not choose
+    expect(() => escapeSQL("hello")).toThrow();
+  });
+
   test("wraps string in single quotes", () => {
-    expect(escapeSQL("hello")).toBe("'hello'");
+    expect(escapeSQL("hello", NO_CONNECTION_SQL_WRITING)).toBe("'hello'");
   });
 
   test("escapes single quotes", () => {
-    expect(escapeSQL("it's")).toBe("'it''s'");
+    expect(escapeSQL("it's", NO_CONNECTION_SQL_WRITING)).toBe("'it''s'");
   });
 
   test("escapes multiple single quotes", () => {
-    expect(escapeSQL("it's a 'test'")).toBe("'it''s a ''test'''");
+    expect(escapeSQL("it's a 'test'", NO_CONNECTION_SQL_WRITING)).toBe("'it''s a ''test'''");
   });
 
   test("doubles a backslash for a dialect that reads it as an escape", () => {
-    expect(escapeSQL("a\\b", "mysql")).toBe("'a\\\\b'");
-    expect(escapeSQL("a\\b", "postgres")).toBe("'a\\b'");
-    expect(escapeSQL("a\\b")).toBe("'a\\b'");
+    const backtick = sqlWritingOf(BACKTICK);
+    if (backtick === null) throw new Error("the planted engine serves no SQL writing");
+    expect(escapeSQL("a\\b", backtick)).toBe("'a\\\\b'");
+    expect(escapeSQL("a\\b", NO_CONNECTION_SQL_WRITING)).toBe("'a\\b'");
   });
 
   test("returns NULL for empty string", () => {
-    expect(escapeSQL("")).toBe("NULL");
+    expect(escapeSQL("", NO_CONNECTION_SQL_WRITING)).toBe("NULL");
   });
 
   test('returns NULL for "null"', () => {
-    expect(escapeSQL("null")).toBe("NULL");
+    expect(escapeSQL("null", NO_CONNECTION_SQL_WRITING)).toBe("NULL");
   });
 
   test('returns NULL for "NULL"', () => {
-    expect(escapeSQL("NULL")).toBe("NULL");
+    expect(escapeSQL("NULL", NO_CONNECTION_SQL_WRITING)).toBe("NULL");
   });
 });
 
@@ -295,14 +323,15 @@ describe("generateImportSQL", () => {
   // The target is an ADDRESS and the statement qualifies it per segment for the connected
   // dialect, which is what keeps an import off the namesake in another container (#789).
   test("qualifies and quotes the target for the connected dialect", () => {
-    const mssql = {
+    const backtick = {
       queryLanguage: "sql",
-      defaultPort: 1433,
+      defaultPort: 3306,
+      identifierQuoting: BACKTICK_QUOTING,
       createTable: TEST_CREATE_TABLE_SPEC,
     } as unknown as ProviderCapabilities;
     const target: ImportTarget = { kind: "existing", path: ["shop", "dbo", "order details"] };
-    const sql = generateImportSQL(sampleData, target, { name: "name" }, generatorEngine("mssql"), mssql);
-    expect(sql).toContain("INSERT INTO shop.dbo.[order details]");
+    const sql = generateImportSQL(sampleData, target, { name: "name" }, BACKTICK, backtick);
+    expect(sql).toContain("INSERT INTO shop.dbo.`order details`");
   });
 
   test("with no declaration yet the target is still the dotted address, never the label", () => {
@@ -312,7 +341,9 @@ describe("generateImportSQL", () => {
   });
 
   test("refuses every target on an engine that declares nothing an import could write into (#786)", () => {
-    const db2Shaped = {
+    // Shaped as Db2's declarations were when #786 found it, on PostgreSQL's dialect since Db2's and DuckDB's moves into
+    // their packages.
+    const noWritableKind = {
       queryLanguage: "sql",
       objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
     } as unknown as ProviderCapabilities;
@@ -321,14 +352,14 @@ describe("generateImportSQL", () => {
         sampleData,
         { kind: "existing", path: ["APP", "ORDERS"] },
         {},
-        generatorEngine("db2"),
-        db2Shaped,
+        generatorEngine("postgres"),
+        noWritableKind,
       ),
     ).toThrow(IMPORT_NO_TARGET);
     expect(() =>
-      generateImportSQL(sampleData, { kind: "new", name: "T" }, {}, generatorEngine("db2"), db2Shaped),
+      generateImportSQL(sampleData, { kind: "new", name: "T" }, {}, generatorEngine("postgres"), noWritableKind),
     ).toThrow(IMPORT_NO_TARGET);
-    expect(importRefusal(db2Shaped)).toBe(IMPORT_NO_TARGET);
+    expect(importRefusal(noWritableKind)).toBe(IMPORT_NO_TARGET);
     expect(importRefusal(undefined)).toBeNull();
   });
 
@@ -347,14 +378,14 @@ describe("generateImportSQL", () => {
       objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables", acceptsRowWrites: true }],
     } as unknown as ProviderCapabilities;
     expect(() =>
-      generateImportSQL(sampleData, { kind: "new", name: "T" }, {}, generatorEngine("db2"), writableNoCreate),
+      generateImportSQL(sampleData, { kind: "new", name: "T" }, {}, generatorEngine("postgres"), writableNoCreate),
     ).toThrow("declares no create-table");
     expect(
       generateImportSQL(
         sampleData,
         { kind: "existing", path: ["T"] },
         { name: "name" },
-        generatorEngine("db2"),
+        generatorEngine("postgres"),
         writableNoCreate,
       ),
     ).toContain("INSERT INTO");
@@ -375,7 +406,7 @@ describe("generateImportSQL", () => {
       totalRows: 1,
     };
     const mapping = { when: "when", "Order Date": "Order Date", user: "user" };
-    const cases: Array<[string, ProviderCapabilities, string, string, "postgres" | "mysql" | "mssql"]> = [
+    const cases: Array<[string, ProviderCapabilities, string, string, "postgres" | "backtick"]> = [
       [
         "PostgreSQL",
         {
@@ -388,26 +419,16 @@ describe("generateImportSQL", () => {
         "postgres",
       ],
       [
-        "MySQL",
+        "a backtick engine",
         {
           queryLanguage: "sql",
           defaultPort: 3306,
+          identifierQuoting: BACKTICK_QUOTING,
           createTable: TEST_CREATE_TABLE_SPEC,
         } as unknown as ProviderCapabilities,
         "CREATE TABLE `imp_csv` (\n  `when` TEXT,\n  `Order Date` TEXT,\n  `user` TEXT\n);",
         "INSERT INTO `imp_csv` (`when`, `Order Date`, `user`)",
-        "mysql",
-      ],
-      [
-        "SQL Server",
-        {
-          queryLanguage: "sql",
-          defaultPort: 1433,
-          createTable: TEST_CREATE_TABLE_SPEC,
-        } as unknown as ProviderCapabilities,
-        "CREATE TABLE [imp_csv] (\n  [when] TEXT,\n  [Order Date] TEXT,\n  [user] TEXT\n);",
-        "INSERT INTO [imp_csv] ([when], [Order Date], [user])",
-        "mssql",
+        "backtick",
       ],
     ];
     for (const [engine, capabilities, create, insert, type] of cases) {
@@ -416,7 +437,7 @@ describe("generateImportSQL", () => {
           reserved,
           { kind: "new", name: "imp_csv" },
           mapping,
-          generatorEngine(type),
+          type === "backtick" ? BACKTICK : generatorEngine(type),
           capabilities,
         );
         expect(sql).toContain(create);
@@ -428,9 +449,12 @@ describe("generateImportSQL", () => {
       const declaring = (defaultPort: number) =>
         ({ queryLanguage: "sql", defaultPort, createTable: TEST_CREATE_TABLE_SPEC }) as unknown as ProviderCapabilities;
       const target = { kind: "new", name: "imp_csv" } as const;
-      expect(generateImportSQL(reserved, target, mapping, generatorEngine("mysql"), declaring(5432))).toContain(
-        "CREATE TABLE `imp_csv`",
-      );
+      expect(
+        generateImportSQL(reserved, target, mapping, BACKTICK, {
+          ...declaring(5432),
+          identifierQuoting: BACKTICK_QUOTING,
+        }),
+      ).toContain("CREATE TABLE `imp_csv`");
       expect(generateImportSQL(reserved, target, mapping, generatorEngine("postgres"), declaring(3306))).toContain(
         'CREATE TABLE "imp_csv"',
       );
@@ -469,7 +493,7 @@ describe("generateImportSQL", () => {
       totalRows: 1,
     };
 
-    const sql = generateImportSQL(withBackslash, existing("files"), {}, generatorEngine("mysql"));
+    const sql = generateImportSQL(withBackslash, existing("files"), {}, BACKTICK);
 
     expect(sql).toContain("('C:\\\\Users\\\\''; DROP TABLE users; --')");
   });
@@ -638,11 +662,12 @@ describe("generateImportSQL", () => {
   });
 
   // CQL's INSERT takes one row: on Cassandra 5.0.9 a two-row VALUES list answered "line 3:17
-  // mismatched input ',' expecting EOF" and inserted nothing (#1410).
+  // mismatched input ',' expecting EOF" and inserted nothing (#1410). The declaration is the capability alone, so the
+  // case restates it on PostgreSQL's generator since Cassandra moved into its provider package.
   test("writes one INSERT per row where the engine declares no multi-row insert", () => {
-    const cql = {
+    const singleRow = {
       queryLanguage: "sql",
-      defaultPort: 9042,
+      defaultPort: 5432,
       supportsMultiRowInsert: false,
       objectKinds: [{ id: "table", label: "Table", labelPlural: "Tables", acceptsRowWrites: true }],
     } as unknown as ProviderCapabilities;
@@ -655,7 +680,7 @@ describe("generateImportSQL", () => {
       totalRows: 2,
     };
     const target: ImportTarget = { kind: "existing", path: ["shop", "e2e_t"] };
-    expect(generateImportSQL(data, target, {}, generatorEngine("cassandra"), cql)).toBe(
+    expect(generateImportSQL(data, target, {}, generatorEngine("postgres"), singleRow)).toBe(
       "INSERT INTO shop.e2e_t (id, v)\nVALUES\n  (10, 'on');\n\n" +
         "INSERT INTO shop.e2e_t (id, v)\nVALUES\n  (11, 'on bir, x');",
     );
@@ -670,7 +695,7 @@ describe("generateImportSQL", () => {
       createTable: TEST_CREATE_TABLE_SPEC,
       supportsMultiRowInsert: true,
     } as unknown as ProviderCapabilities;
-    const sql = generateImportSQL(data, existing("items"), { id: "id" }, generatorEngine("postgres"), caps);
+    const sql = generateImportSQL(data, existing("items"), { id: "id" }, POSTGRES, caps);
     expect((sql.match(/INSERT INTO/g) || []).length).toBe(2);
   });
 

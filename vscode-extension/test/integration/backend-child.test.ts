@@ -187,10 +187,10 @@ describe("the backend child against PostgreSQL, SQL Server, MySQL and MongoDB", 
     }
   });
 
-  it("answers initialize with protocol version 3, the enabled providers and the runtime it runs on", async () => {
+  it("answers initialize with protocol version 5, the enabled providers and the runtime it runs on", async () => {
     const answer = await freshChild().initialize();
     console.log(`initialize answered ${JSON.stringify(answer)}`);
-    assert.equal(answer.protocolVersion, 3);
+    assert.equal(answer.protocolVersion, 5);
     assert.deepEqual(answer.enabledProviders, shippedEnabledEngines());
     if (runtime.name === "node") {
       assert.equal(answer.runtime.electron, null);
@@ -211,7 +211,7 @@ describe("the backend child against PostgreSQL, SQL Server, MySQL and MongoDB", 
     assert.equal(mismatch.code, 500);
     assert.equal(
       mismatch.message,
-      "The LibreDB backend speaks protocol version 3, but the extension sent version 2. Reinstall the LibreDB extension.",
+      "The LibreDB backend speaks protocol version 5, but the extension sent version 2. Reinstall the LibreDB extension.",
     );
     assert.deepEqual(mismatch.data, { code: "PROTOCOL_MISMATCH" });
   });
@@ -418,7 +418,6 @@ describe("the backend child against PostgreSQL, SQL Server, MySQL and MongoDB", 
     const outside: WireConnection[] = [
       { id: "gate-duckdb", name: "it gate duckdb", type: "duckdb", host: "127.0.0.1", port: 1, createdAt },
       { id: "gate-db2", name: "it gate db2", type: "db2", host: "127.0.0.1", port: 1, createdAt },
-      { id: "gate-oracle", name: "it gate oracle", type: "oracle", host: "127.0.0.1", port: 1, createdAt },
     ];
     for (const connection of outside) {
       const refused = await errorOf(session.connection.sendRequest(METHODS.testConnection, params(connection)));
@@ -429,7 +428,7 @@ describe("the backend child against PostgreSQL, SQL Server, MySQL and MongoDB", 
       );
       assert.deepEqual(refused.data, { code: "CONFIG_ERROR", kind: "config", outcome: "unknown" });
     }
-    assert.doesNotMatch(session.stdout(), /\[DB\] Creating (duckdb|db2|oracle) provider/);
+    assert.doesNotMatch(session.stdout(), /\[DB\] Creating (duckdb|db2) provider/);
     assert.doesNotMatch(session.stderr(), /Cannot find module/);
   });
 

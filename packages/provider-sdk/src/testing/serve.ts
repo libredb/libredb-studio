@@ -4,11 +4,11 @@
  * says calls look.
  *
  * Every call crosses as one request frame and one answer frame, each the JSON text of values `encodeValue` wrote; a call
- * with no request part, `health` and `monitoring.poolStats`, carries only its context in its request frame. Each frame
+ * with no request part, `health`, `monitoring.poolStats` and `testConnection.check`, carries only its context in its request frame. Each frame
  * is parsed and decoded with `decodeValue` on the other side, read as the closed shape of its call type (`readFrame`)
  * and compared with what the sending side handed (`roundTripRefusals`); a frame either refuses is thrown as one
  * `FrameRefusalError`. The provider's side passes the implementation decoded copies, its context frozen by
- * `freezeContext` with the host's `signal`, `env` and `socketEgress` attached by reference, its request by `freezeData`, and a pull's
+ * `freezeContext` with the host's `signal`, `env`, `socketEgress`, `readAllowance` and an open's `metadataEgress` attached by reference, its request by `freezeData`, and a pull's
  * limit frozen with the host's `measure` attached by reference: a frame carries only the limit's numbers. The host
  * receives decoded copies of each answer, so a row that crossed is a new array, which the host's pump measures itself.
  * A value outside the codec's domain fails where it is encoded, with the codec's own `ValueCodecError`, before the
@@ -23,16 +23,23 @@
  * The host's side refuses, before any frame and before anything else it checks, a call whose deadline has passed or
  * whose signal has aborted (`checkCallStart`), the signal's reason as the error's cause, so the provider is never
  * called and the tables are unchanged. It holds every call to the session's calls before any frame
- * (`checkExecuteRequest`, `checkConsoleFacet`, `checkObjectsFacet`, `checkMaintenanceFacet`, `checkMonitoringFacet`),
+ * (`checkExecuteRequest`, `checkConsoleFacet`, `checkObjectsFacet`, `checkMaintenanceFacet`, `checkMonitoringFacet`,
+ * `checkTestConnectionFacet`, `checkAgentFacet`),
  * every execute to the read-only policy its session was opened under (`checkReadOnlyRequest`, clause C-78), read from
- * the open context's `policy` and kept with the session,
+ * the open context's `policy` and kept with the session, every agent reading to a session opened under the read-only
+ * policy to be sent statements (`checkAgentReadingSession`) and to the curated readings its engine states
+ * (`checkAgentReadingRequest`), the manifest's readings, since the transport reads no grant register,
  * every maintenance request to the session's maintenance (`checkMaintenanceRunRequest`,
  * `checkMaintenancePreviewRequest`), every monitoring panel request to the panels the session's engine offers and its
  * limit to its list's bound (`checkMonitoringPanelRequest`), every tree request to the object model the session's
- * engine states (`checkTreeRequest`, clause M-89), every source request to it (`checkSourceRequest`, clause C-115) and
- * every key scan request to the key scan shape it states (`checkKeyScanRequest`, clause C-117),
- * reads `open`'s refinement with `sessionCalls` and `sessionMaintenance`, the latter against the maintenance of the
- * engine the open context names, which it refuses before any frame when the module's manifest does not declare it,
+ * engine states (`checkTreeRequest`, clause M-89), every source request to it (`checkSourceRequest`, clause C-115),
+ * every key scan request to the key scan shape it states (`checkKeyScanRequest`, clause C-117) and every object edit
+ * request to the model (`checkEditRequest`),
+ * reads `open`'s refinement with `sessionCalls`, `sessionMaintenance` and `sessionExplainFormat`, the latter two against
+ * the maintenance and the explain formats of the engine the open context names, which it refuses before any frame when the module's manifest does not declare it,
+ * then reads the cautions `open` answers against the ones that engine declares (`checkOpenCautions`, clause C-120), in
+ * the host core's order, throwing a refused list as a `CallRefusalError`, where Studio keeps the session and shows that a
+ * check did not finish,
  * and closes what an answer it refuses handed over: the session through the provider's `close`, under a cleanup
  * context of its own (`cleanupContext`), never the open's, which may have aborted, and each source through its own,
  * every close run and no failure lost.
@@ -41,10 +48,14 @@
  * test refuses what Studio refuses. It reads a decoded tree answer the same way (`checkTreeAnswer`, clause C-62) and
  * throws an answer that is not its request's action's form as a `CallRefusalError`, a decoded source answer
  * (`checkSourceAnswer`, clause C-115), throwing one that is not the SDK's closed source document, a decoded key scan
- * page against its request and the engine's shape (`checkKeyScanAnswer`, clause C-117), and a decoded
+ * page against its request and the engine's shape (`checkKeyScanAnswer`, clause C-117), a decoded object edit answer
+ * against its request (`checkEditAnswer`), answering the frozen copy it reads, and a decoded
  * monitoring panel, pool statistics, health, maintenance run and maintenance preview answer (`checkPanelAnswer` with
  * the request it sent, `checkPoolStatsAnswer`, `checkHealthAnswer`, `checkMaintenanceRunAnswer`,
- * `checkMaintenancePreviewAnswer`, clause C-112). A cancel and an end of scope answer need no reading of their own
+ * `checkMaintenancePreviewAnswer`, clause C-112), a decoded Test Connection check answer
+ * (`checkTestConnectionAnswer`) and a decoded agent reading answer against its request and the reading it names
+ * (`checkAgentReadingAnswer`), answering the frozen copy it reads. A cancel and an end of scope answer need no reading
+ * of their own
  * there: their frame shapes are the closed forms `checkCancelAnswer` and `checkEndScopeAnswer` read, so an answer either
  * check refuses is refused at its frame first. It never cuts a source answer: a text past the character bound
  * crosses whole, and the cut is the host core's (`boundSourceAnswer`).
@@ -57,7 +68,9 @@
  * keeps its sessions in its own tables, so a token of one is foreign to another.
  */
 import type {
+  AgentCuratedReading,
   Calls,
+  Caution,
   KeyScanShape,
   MonitoringPanels,
   ObjectModel,
@@ -65,10 +78,12 @@ import type {
 } from "../manifest/manifest-types.generated";
 import { cleanupContext, refuseCallStart } from "../calls/deadline";
 import { checkProviderModule, ProviderDefinitionError } from "../calls/define-provider";
+import { checkOpenCautions } from "../calls/cautions";
 import { freezeContext, freezeData } from "../calls/freeze";
 import { isPlainRecord, pointerTo, readOwn } from "../calls/records";
 import {
   type AnswerCheck,
+  checkAgentReadingAnswer,
   checkExecuteAnswer,
   checkHealthAnswer,
   checkKeyScanAnswer,
@@ -80,8 +95,14 @@ import {
   checkTreeAnswer,
 } from "../calls/answers";
 import { type CallRefusal, CallRefusalError } from "../calls/refusals";
+import { checkEditAnswer } from "../calls/object-edit";
+import { checkTestConnectionAnswer } from "../calls/test-connection-check";
 import {
+  checkAgentFacet,
+  checkAgentReadingRequest,
+  checkAgentReadingSession,
   checkConsoleFacet,
+  checkEditRequest,
   checkExecuteRequest,
   checkKeyScanRequest,
   checkMaintenanceFacet,
@@ -92,17 +113,25 @@ import {
   checkObjectsFacet,
   checkReadOnlyRequest,
   checkSourceRequest,
+  checkTestConnectionFacet,
   checkTreeRequest,
+  declaredExplainFormats,
   sessionCalls,
+  sessionExplainFormat,
   sessionMaintenance,
 } from "../calls/session";
 import type {
+  AgentImpl,
+  AgentReadingAnswer,
+  AgentReadingRequest,
   BatchLimit,
   CallContext,
   CancelAnswer,
   CancelRequest,
   ConsoleFacet,
   ConsoleImpl,
+  EditAnswer,
+  EditRequest,
   EndScopeAnswer,
   EngineMaintenance,
   EndScopeRequest,
@@ -125,15 +154,17 @@ import type {
   ResultSource,
   RowBatch,
   SourceRequest,
+  TestConnectionImpl,
   TransactionAnswer,
   TransactionRequest,
   TreeAnswer,
   TreeRequest,
 } from "../calls/types";
 import { decodeValue, encodeValue } from "../values/codec";
+import { sparseBatchOfFrame, sparseFrameOfBatch } from "./absent-cells";
 import { type FramePart, type FrameRefusal, FrameRefusalError, type ServedCall } from "./frames";
 import { roundTripRefusals } from "./round-trip";
-import { type BatchLimitData, type FramePartOf, readFrame } from "./shapes";
+import { type BatchLimitData, type FramePartOf, readFrame, type RowBatchFrame } from "./shapes";
 
 /** One frame, as the observer sees it before the other side reads it. */
 export interface ServedFrame {
@@ -154,12 +185,18 @@ export interface ServedHandle {
 }
 
 /** The context members that are host services, never framed. */
-const SERVICES: readonly string[] = Object.freeze(["signal", "env", "socketEgress"] satisfies (keyof CallContext)[]);
+const SERVICES: readonly string[] = Object.freeze([
+  "signal",
+  "env",
+  "socketEgress",
+  "readAllowance",
+  "metadataEgress",
+] satisfies (keyof OpenContext)[]);
 
 /**
  * What the host's side keeps of an open session: its calls and its maintenance, narrowed as its open answered, the
- * monitoring panels and the object model of the engine it was opened as, the latter absent where the engine states
- * none, and whether its open policy made it a read-only statement session, `policy.readOnly` and
+ * monitoring panels, the curated readings and the object model of the engine it was opened as, the latter absent where
+ * the engine states none, and whether its open policy made it a read-only statement session, `policy.readOnly` and
  * `policy.sendsStatements` both true.
  */
 interface HostSession {
@@ -168,6 +205,7 @@ interface HostSession {
   readonly readOnlyStatements: boolean;
   readonly maintenance: EngineMaintenance;
   readonly monitoring: MonitoringPanels;
+  readonly readings: readonly AgentCuratedReading[];
   readonly objectModel?: ObjectModel;
 }
 
@@ -184,6 +222,25 @@ function engineMaintenance(manifest: ProviderManifest): ReadonlyMap<string, Engi
 /** The monitoring panels each engine of `manifest` declares, by its id. */
 function enginePanels(manifest: ProviderManifest): ReadonlyMap<string, MonitoringPanels> {
   return new Map(manifest.engines.map((engine) => [engine.id, engine.facets.monitoring]));
+}
+
+/**
+ * The curated readings each engine of `manifest` states in its statement language data
+ * (`statementLanguageData.agent.readings`), by its id, none where it states none. The transport has no grant register:
+ * these are the manifest's readings, the package author's view, where Studio's host core holds a session to the
+ * readings the engine's register row grants it.
+ */
+function engineReadings(manifest: ProviderManifest): ReadonlyMap<string, readonly AgentCuratedReading[]> {
+  return new Map(
+    manifest.engines.map((engine) => [engine.id, engine.statementLanguageData?.agent?.readings ?? Object.freeze([])]),
+  );
+}
+
+/** The cautions each engine of `manifest` declares, by its id; an engine that declares none has no entry. */
+function engineCautions(manifest: ProviderManifest): ReadonlyMap<string, readonly Caution[]> {
+  return new Map(
+    manifest.engines.flatMap((engine) => (engine.cautions === undefined ? [] : [[engine.id, engine.cautions]])),
+  );
 }
 
 /** The object model each engine of `manifest` states, by its id; an engine that states none has no entry. */
@@ -245,6 +302,24 @@ function keyScanRefusals(session: HostSession, request: KeyScanRequest): readonl
 }
 
 /**
+ * The refusals of an object edit request on `session`: `objects.edit` not offered, else every way the request names
+ * what the engine's object model does not state for an edit (`checkEditRequest`).
+ *
+ * @throws {Error} When the session offers `objects.edit` and its engine states no object model, which the validator's
+ * `object-model-missing` refuses in an admitted manifest: the host's defect, as for a tree request.
+ */
+function editRefusals(session: HostSession, request: EditRequest): readonly CallRefusal[] {
+  const offered = checkObjectsFacet(session.calls, "edit");
+  if (offered.length > 0) return offered;
+  if (session.objectModel === undefined) {
+    throw new Error(
+      "The session offers objects.edit and its engine states no object model, a defect of the host's session.",
+    );
+  }
+  return checkEditRequest(session.objectModel, request);
+}
+
+/**
  * The key scan shape of `session`'s engine.
  *
  * @throws {Error} When its engine states none: the host's defect, since only a session that offers `objects.keyScan`
@@ -258,6 +333,24 @@ function sessionKeyScanShape(session: HostSession): KeyScanShape {
     );
   }
   return shape;
+}
+
+/**
+ * The refusals of an agent reading request on `session`, in the host core's order, the first that refuses alone:
+ * `agent.reading` not offered (`checkAgentFacet`), a session not opened under the read-only policy to be sent
+ * statements (`checkAgentReadingSession`), then every way the request leaves the readings the session's engine states
+ * (`checkAgentReadingRequest`).
+ */
+function agentReadingRefusals(session: HostSession, request: AgentReadingRequest): readonly CallRefusal[] {
+  for (const check of [
+    () => checkAgentFacet(session.calls, "reading"),
+    () => checkAgentReadingSession(session.readOnlyStatements),
+    () => checkAgentReadingRequest(session.readings, request),
+  ]) {
+    const refusals = check();
+    if (refusals.length > 0) return refusals;
+  }
+  return [];
 }
 
 /** The answer `check` read on the host's side, or its refusals thrown as a `CallRefusalError`, as the host core refuses them. */
@@ -317,11 +410,16 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
   const engines = engineMaintenance(manifest);
   const panels = enginePanels(manifest);
   const objectModels = engineObjectModels(manifest);
+  const cautions = engineCautions(manifest);
+  const readings = engineReadings(manifest);
+  const explainFormats = new Map(manifest.engines.map((engine) => [engine.id, declaredExplainFormats(engine.editor)]));
   const impl = module.impl;
   const consoleImpl = impl.console;
   const objectsImpl = impl.objects;
   const maintenanceImpl = impl.maintenance;
   const monitoringImpl = impl.monitoring;
+  const testConnectionImpl = impl.testConnection;
+  const agentImpl = impl.agent;
   const provider = Object.freeze({
     open: impl.open,
     close: impl.close,
@@ -333,10 +431,13 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
     tree: objectsImpl?.tree,
     source: objectsImpl?.source,
     keyScan: objectsImpl?.keyScan,
+    edit: objectsImpl?.edit,
     run: maintenanceImpl?.run,
     preview: maintenanceImpl?.preview,
     panel: monitoringImpl?.panel,
     poolStats: monitoringImpl?.poolStats,
+    check: testConnectionImpl?.check,
+    reading: agentImpl?.reading,
   });
   const observe = options.observe;
 
@@ -374,14 +475,18 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
 
   /**
    * The provider's copy of a call context the host passed: decoded, frozen, with the host's services attached, the
-   * socket egress service only where the host's context has one.
+   * socket egress service, the read allowance service and an open's metadata egress service each only where the
+   * host's context has one.
    */
   function providerContext<C extends CallContext>(decoded: unknown, ctx: CallContext): C {
+    const metadataEgress = (ctx as Partial<OpenContext>).metadataEgress;
     return freezeContext({
       ...(decoded as object),
       signal: ctx.signal,
       env: ctx.env,
       ...(ctx.socketEgress !== undefined && { socketEgress: ctx.socketEgress }),
+      ...(ctx.readAllowance !== undefined && { readAllowance: ctx.readAllowance }),
+      ...(metadataEgress !== undefined && { metadataEgress }),
     } as unknown as C);
   }
 
@@ -423,9 +528,11 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
       | "objects.tree"
       | "objects.source"
       | "objects.keyScan"
+      | "objects.edit"
       | "maintenance.run"
       | "maintenance.preview"
-      | "monitoring.panel",
+      | "monitoring.panel"
+      | "agent.reading",
     check: (session: HostSession) => readonly CallRefusal[],
     fn: (handle: unknown, request: unknown, ctx: CallContext) => Promise<unknown>,
     owner: unknown,
@@ -437,9 +544,11 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
       | TreeRequest
       | SourceRequest
       | KeyScanRequest
+      | EditRequest
       | MaintenanceRunRequest
       | MaintenancePreviewRequest
-      | MonitoringPanelRequest,
+      | MonitoringPanelRequest
+      | AgentReadingRequest,
     ctx: CallContext,
   ): Promise<Answer> {
     refuseCallStart(ctx);
@@ -465,7 +574,7 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
    * compared, decoded for the host.
    */
   async function contextCall<Answer>(
-    call: "health" | "monitoring.poolStats",
+    call: "health" | "monitoring.poolStats" | "testConnection.check",
     check: (session: HostSession) => readonly CallRefusal[],
     fn: (handle: unknown, ctx: CallContext) => Promise<unknown>,
     owner: unknown,
@@ -516,13 +625,19 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
     return facetCall<Answer>(call, check, fn, maintenanceImpl, handle, request, ctx);
   }
 
-  /** A served source over the provider's source `id`, with the columns and the row count its descriptor carried. */
+  /**
+   * A served source over the provider's source `id`, with the columns, the row count and the statement of sparse rows
+   * its descriptor carried. A batch of a source stating sparse rows crosses with its absent cells in their frame form
+   * (./absent-cells.ts), and every batch's frame is read back by `sparseBatchOfFrame`.
+   */
   function servedSource(id: string, descriptor: Readonly<Record<string, unknown>>): ResultSource {
     let open = true;
+    const sparse = descriptor.sparseRows === true;
     const notOpen = (call: ServedCall) => new FrameRefusalError([refused("result-not-open", call, "handle", "")]);
     return Object.freeze({
       columns: descriptor.columns as ResultSource["columns"],
       ...(descriptor.rowCount === undefined ? {} : { rowCount: descriptor.rowCount as number }),
+      ...(sparse ? { sparseRows: true as const } : {}),
       async next(limit: BatchLimit): Promise<RowBatch> {
         if (!open) throw notOpen("result.next");
         const sent = cross("result.next", "to-provider", {
@@ -532,9 +647,10 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
         });
         const decoded = receive("result.next", "request", sent.request, limit, ["measure"]) as BatchLimitData;
         const providerLimit: BatchLimit = Object.freeze({ ...freezeData(decoded), measure: limit.measure });
-        const batch = await (sources.get(id) as ResultSource).next(providerLimit);
-        const received = cross("result.next", "to-host", { answer: encodeValue(batch) });
-        return receive("result.next", "answer", received.answer, batch) as RowBatch;
+        const batch: unknown = await (sources.get(id) as ResultSource).next(providerLimit);
+        const framed = sparse ? sparseFrameOfBatch(batch) : batch;
+        const received = cross("result.next", "to-host", { answer: encodeValue(framed) });
+        return sparseBatchOfFrame(receive("result.next", "answer", received.answer, framed) as RowBatchFrame, sparse);
       },
       async close(): Promise<void> {
         if (!open) throw notOpen("result.close");
@@ -551,8 +667,8 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
 
   /**
    * The descriptors of the sources `results` holds, each registered in the provider's table under a new id pushed to
-   * `ids`, in order, before its `columns` and `rowCount` are read, so the caller closes it when a read throws; the walk
-   * stops at the first hole, accessor or item that is not an object, refused at its index.
+   * `ids`, in order, before its `columns`, `rowCount` and `sparseRows` are read, so the caller closes it when a read
+   * throws; the walk stops at the first hole, accessor or item that is not an object, refused at its index.
    */
   function registerSources(
     results: readonly unknown[],
@@ -574,7 +690,13 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
       sources.set(id, source);
       ids.push(id);
       const rowCount = source.rowCount;
-      descriptors.push({ result: id, columns: source.columns, ...(rowCount === undefined ? {} : { rowCount }) });
+      const sparseRows = source.sparseRows;
+      descriptors.push({
+        result: id,
+        columns: source.columns,
+        ...(rowCount === undefined ? {} : { rowCount }),
+        ...(sparseRows === undefined ? {} : { sparseRows }),
+      });
     }
     return { descriptors };
   }
@@ -606,8 +728,8 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
     handles.set(id, handleRead.value);
     // The open's own context may have aborted, so the close a refused answer needs runs under one of its own.
     const closeSession = () => {
-      const cleanup = cleanupContext(ctx.env, ctx.socketEgress);
-      return closeProviderSession(id, providerContext<CallContext>({ deadline: cleanup.deadline }, cleanup));
+      const cleanup = cleanupContext(ctx.env, ctx.socketEgress, ctx.studioVersion);
+      return closeProviderSession(id, providerContext<CallContext>(contextData(cleanup), cleanup));
     };
     try {
       const fields = answer as Readonly<Record<string, unknown>>;
@@ -619,6 +741,12 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
       const refine = decoded.refine as OpenAnswer<unknown>["refine"];
       const calls = sessionCalls(declared, refine);
       const maintenance = sessionMaintenance(engine, refine);
+      sessionExplainFormat(explainFormats.get(ctx.engine) ?? [], refine);
+      // After the refinement, as the host core reads them, so an answer refused for both answers the same first refusal.
+      if (Object.hasOwn(decoded, "cautions")) {
+        const check = checkOpenCautions(cautions.get(ctx.engine), decoded.cautions);
+        if (check.kind === "refused") throw new CallRefusalError(check.refusals);
+      }
       const token: ServedHandle = Object.freeze({ session: id });
       const readOnlyStatements = ctx.policy.readOnly && ctx.policy.sendsStatements;
       const monitoring = panels.get(ctx.engine) as MonitoringPanels;
@@ -629,6 +757,7 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
         readOnlyStatements,
         maintenance,
         monitoring,
+        readings: readings.get(ctx.engine) as readonly AgentCuratedReading[],
         ...(objectModel === undefined ? {} : { objectModel }),
       });
       return { ...decoded, handle: token };
@@ -744,7 +873,7 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
             consoleCall<TransactionAnswer>("console.transaction", "transaction", handle, request, ctx),
         }),
   };
-  const { tree, source, keyScan } = provider;
+  const { tree, source, keyScan, edit } = provider;
   const servedObjects: ObjectsImpl<ServedHandle> = {
     ...(tree === undefined
       ? {}
@@ -802,6 +931,22 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
             );
             // The check ran, and admitted the request, before the call was made, so it read the session's shape.
             return checkedAnswer(checkKeyScanAnswer(request, shape as KeyScanShape, answer));
+          },
+        }),
+    ...(edit === undefined
+      ? {}
+      : {
+          edit: async (handle: ServedHandle, request: EditRequest, ctx: CallContext) => {
+            const answer = await facetCall<EditAnswer>(
+              "objects.edit",
+              (session) => editRefusals(session, request),
+              edit as (handle: unknown, request: unknown, ctx: CallContext) => Promise<unknown>,
+              objectsImpl,
+              handle,
+              request,
+              ctx,
+            );
+            return checkedAnswer(checkEditAnswer(request, answer));
           },
         }),
   };
@@ -883,6 +1028,52 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
             ),
         }),
   };
+  const { check } = provider;
+  const servedTestConnection: TestConnectionImpl<ServedHandle> = {
+    ...(check === undefined
+      ? {}
+      : {
+          check: async (handle: ServedHandle, ctx: CallContext) =>
+            checkedAnswer(
+              checkTestConnectionAnswer(
+                await contextCall<unknown>(
+                  "testConnection.check",
+                  (session) => checkTestConnectionFacet(session.calls, "check"),
+                  check as (handle: unknown, ctx: CallContext) => Promise<unknown>,
+                  testConnectionImpl,
+                  handle,
+                  ctx,
+                ),
+              ),
+            ),
+        }),
+  };
+  const { reading } = provider;
+  const servedAgent: AgentImpl<ServedHandle> = {
+    ...(reading === undefined
+      ? {}
+      : {
+          reading: async (handle: ServedHandle, request: AgentReadingRequest, ctx: CallContext) => {
+            let stated: AgentCuratedReading | undefined;
+            const answer = await facetCall<unknown>(
+              "agent.reading",
+              (session) => {
+                const refusals = agentReadingRefusals(session, request);
+                stated = session.readings.find(({ id }) => id === request.reading);
+                return refusals;
+              },
+              reading as (handle: unknown, request: unknown, ctx: CallContext) => Promise<unknown>,
+              agentImpl,
+              handle,
+              request,
+              ctx,
+            );
+            // The checks ran, and admitted the request, before the call was made, so it names a stated reading.
+            const read = checkedAnswer(checkAgentReadingAnswer(stated as AgentCuratedReading, request, answer));
+            return freezeData(read) as AgentReadingAnswer;
+          },
+        }),
+  };
   return Object.freeze({
     open,
     close,
@@ -894,5 +1085,7 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
     objects: Object.freeze(servedObjects),
     maintenance: Object.freeze(servedMaintenance),
     monitoring: Object.freeze(servedMonitoring),
+    ...(check !== undefined && { testConnection: Object.freeze(servedTestConnection) }),
+    ...(reading !== undefined && { agent: Object.freeze(servedAgent) }),
   });
 }

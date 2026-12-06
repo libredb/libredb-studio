@@ -11,10 +11,9 @@
  * UTF-8 JSON without a byte order mark, or not the format. Otherwise it answers each entry, sorted by name, as a verified
  * package or one refusal, the first of, in this order:
  *
- * 1. `PROVIDER_ID_COLLISION`, read from the lock alone before any file of the package is read: `bundled-engine` when an
- *    engine id is one Studio's bundled catalog serves (`isDatabaseType`), else `bundled-package-name` when a package of
- *    Studio's bundled providers directory (`bundled`, the packages its lock names, verified or refused) has its name,
- *    naming it, so no two admitted packages share a name and a set rule's conflict names only the package that broke
+ * 1. `PROVIDER_ID_COLLISION`, read from the lock alone before any file of the package is read: `bundled-package-name`
+ *    when a package of Studio's bundled providers directory (`bundled`, the packages its lock names, verified or
+ *    refused) has its name, naming it, so no two admitted packages share a name and a set rule's conflict names only the package that broke
  *    it, else `bundled-package` when a package of that directory serves one of its engine ids, naming each, else
  *    `shared-engine` when another entry serves one of its engine ids, every claimant refused and naming the others;
  * 2. the directory `<name>/<version>/`, resolved inside the providers directory by real path (`resolveArtifactDirectory`);
@@ -32,7 +31,6 @@
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { isDatabaseType } from "@/lib/db/type-id";
 import {
   type ArtifactFile,
   artifactDigest,
@@ -45,13 +43,7 @@ import {
   walkArtifact,
 } from "./provider-artifact";
 import { lockRefusal, packageRefusal } from "./lock-refusals";
-import {
-  bundledEngineRefusal,
-  type LockRefusal,
-  type PackageName,
-  type PackageRefusal,
-  sharedEngineRefusal,
-} from "./provider-refusals";
+import { type LockRefusal, type PackageName, type PackageRefusal, sharedEngineRefusal } from "./provider-refusals";
 import {
   checkProvidersLock,
   LOCK_BYTE_CAP,
@@ -136,10 +128,6 @@ export interface BundledPackage extends PackageName {
 function collisions(entries: readonly LockEntry[], bundled: readonly BundledPackage[]): Map<string, PackageRefusal> {
   const found = new Map<string, PackageRefusal>();
   for (const entry of entries) {
-    if (entry.engines.some((id) => isDatabaseType(id))) {
-      found.set(entry.name, bundledEngineRefusal(entry));
-      continue;
-    }
     const sameName = bundled.filter((pkg) => pkg.name === entry.name);
     if (sameName.length > 0) {
       found.set(entry.name, sharedEngineRefusal(entry, sameName, "bundled-package-name"));

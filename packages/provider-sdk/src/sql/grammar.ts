@@ -145,7 +145,7 @@ export interface SqlGrammar {
    *
    * It is the fact this record said it could not carry, and the splitter is where
    * that cost was live rather than merely inconvenient. A comment is what a `;` can
-   * hide inside, `src/lib/sql/statement-splitter.ts` reads its boundaries through `spans.ts`,
+   * hide inside, `statement-splitter.ts` beside this module reads its boundaries through `spans.ts`,
    * and `/api/db/multi-query` RUNS every fragment the splitter returns - so on the
    * engines that have the form, `SELECT … // note; DROP …` was cut into a read
    * and a bare DROP out of text the server reads as one statement. Measured, not

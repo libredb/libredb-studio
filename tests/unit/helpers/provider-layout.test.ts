@@ -1,18 +1,17 @@
 /**
- * The resolver that tells a test where a type-id's code, doc and integration test are, in the legacy layout or as a
- * workspace package (CLAUDE.md, the provider triad under "Rules & patterns").
+ * The resolver that tells a test where a type-id's code and integration test are, in the provider package whose
+ * manifest declares it (CLAUDE.md, the provider triad under "Rules & patterns"); the document leg is paused until
+ * M18b, so no case needs a doc.
  *
- * The legacy cases read the repository as it is; every refusal is planted in a throwaway root, because the
- * repository holds none of them.
+ * Every case is planted in a throwaway root, because the repository holds none of the refusals.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import path from "node:path";
-import { plantedRoot, REPOSITORY_ROOT, removePlantedRoot } from "../../helpers/planted-package";
+import { plantedRoot, removePlantedRoot } from "../../helpers/planted-package";
 import { providerTriad, providerTriadViolations } from "../../helpers/provider-layout";
 
 const CODE = "export {};\n";
 const DOC = "# Placeholder\n";
-const PROVIDERS = ["src", "lib", "db", "providers"] as const;
 
 const roots: string[] = [];
 
@@ -31,8 +30,8 @@ function manifest(name: string): string {
 }
 
 /**
- * A complete provider package for `type`, with no legacy file, whose provider manifest declares `type` stating `data`
- * as its statement language data.
+ * A complete provider package for `type`, whose provider manifest declares `type` stating `data` as its statement
+ * language data.
  */
 function providerPackage(type: string, data: { readonly name: string } | null = null): Record<string, string> {
   const directory = `packages/provider-${type}`;
@@ -40,32 +39,27 @@ function providerPackage(type: string, data: { readonly name: string } | null = 
     [`${directory}/package.json`]: manifest(`provider-${type}`),
     [`${directory}/libredb-provider.json`]: `${JSON.stringify({ engines: [{ id: type, statementLanguageData: data }] })}\n`,
     [`${directory}/src/index.ts`]: CODE,
-    [`${directory}/docs/${type}.md`]: DOC,
     [`${directory}/tests/integration/${type}-provider.test.ts`]: CODE,
   };
 }
 
-/** A complete legacy triad for `type` whose code is the file `code`, without the agent leg. */
-function legacyTriad(type: string, code: string): Record<string, string> {
+/**
+ * A complete provider package in `packages/provider-<directoryId>/`, whose provider manifest declares each key of `engines` in order, stating its value as that engine's statement language data, and which holds
+ * each declared type-id's integration test.
+ */
+function providerPackageServing(
+  directoryId: string,
+  engines: Readonly<Record<string, { readonly name: string } | null>>,
+): Record<string, string> {
+  const directory = `packages/provider-${directoryId}`;
+  const declared = Object.entries(engines).map(([id, data]) => ({ id, statementLanguageData: data }));
   return {
-    [code]: CODE,
-    [`docs/providers/${type}.md`]: DOC,
-    [`tests/integration/db/${type}-provider.test.ts`]: CODE,
-  };
-}
-
-/** The agent leg's two core files for `type` speaking `language`. */
-function agentLeg(type: string, language: string): Record<string, string> {
-  return {
-    [`src/lib/agent/languages/${language}/engines/${type}.ts`]: CODE,
-    [`src/lib/agent/languages/${language}/engines/client.ts`]: CODE,
-  };
-}
-
-/** The declaration of `type` (src/lib/db/engine-declarations/<type>.json), stating `data` as its statement language data. */
-function declaration(type: string, data: { readonly name: string } | null): Record<string, string> {
-  return {
-    [`src/lib/db/engine-declarations/${type}.json`]: `${JSON.stringify({ id: type, statementLanguageData: data })}\n`,
+    [`${directory}/package.json`]: manifest(`provider-${directoryId}`),
+    [`${directory}/libredb-provider.json`]: `${JSON.stringify({ engines: declared })}\n`,
+    [`${directory}/src/index.ts`]: CODE,
+    ...Object.fromEntries(
+      Object.keys(engines).map((id) => [`${directory}/tests/integration/${id}-provider.test.ts`, CODE]),
+    ),
   };
 }
 
@@ -74,7 +68,7 @@ function without(files: Record<string, string>, ...removed: string[]): Record<st
 }
 
 /** The message `providerTriad` throws, so each case can match its substrings. */
-function refusal(made: string, type: Parameters<typeof providerTriad>[1]): string {
+function refusal(made: string, type: string): string {
   try {
     providerTriad(made, type);
   } catch (error) {
@@ -83,184 +77,148 @@ function refusal(made: string, type: Parameters<typeof providerTriad>[1]): strin
   throw new Error(`providerTriad(${type}) resolved, but this case expects a refusal`);
 }
 
-const BIGQUERY_LEGACY_CODE = "src/lib/db/providers/sql/bigquery/index.ts";
-
-describe("the legacy layout", () => {
-  test("a flat provider file", () => {
-    expect(providerTriad(REPOSITORY_ROOT, "postgres").code).toBe(
-      path.join(REPOSITORY_ROOT, ...PROVIDERS, "sql", "postgres.ts"),
-    );
-  });
-
-  test("a provider directory with index.ts", () => {
-    expect(providerTriad(REPOSITORY_ROOT, "bigquery").code).toBe(
-      path.join(REPOSITORY_ROOT, ...PROVIDERS, "sql", "bigquery"),
-    );
-  });
-
-  test("a directory PROVIDER_DIRECTORY_MAP maps to two type-ids", () => {
-    const search = path.join(REPOSITORY_ROOT, ...PROVIDERS, "sql", "search");
-    expect({
-      elasticsearch: providerTriad(REPOSITORY_ROOT, "elasticsearch").code,
-      opensearch: providerTriad(REPOSITORY_ROOT, "opensearch").code,
-      influxdb3: providerTriad(REPOSITORY_ROOT, "influxdb3").code,
-    }).toEqual({
-      elasticsearch: search,
-      opensearch: search,
-      influxdb3: path.join(REPOSITORY_ROOT, ...PROVIDERS, "timeseries", "influxdb"),
-    });
-  });
-
-  test("influxdb reaches one directory by both the map and the rule", () => {
-    expect(providerTriad(REPOSITORY_ROOT, "influxdb").code).toBe(
-      path.join(REPOSITORY_ROOT, ...PROVIDERS, "timeseries", "influxdb"),
-    );
-  });
-
-  test("the doc, the integration test and the agent leg", () => {
-    const engines = path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "sql", "engines");
-    expect(providerTriad(REPOSITORY_ROOT, "postgres")).toEqual({
-      type: "postgres",
-      layout: "legacy",
-      code: path.join(REPOSITORY_ROOT, ...PROVIDERS, "sql", "postgres.ts"),
-      doc: path.join(REPOSITORY_ROOT, "docs", "providers", "postgres.md"),
-      integrationTest: path.join(REPOSITORY_ROOT, "tests", "integration", "db", "postgres-provider.test.ts"),
-      agent: { overlay: path.join(engines, "postgres.ts"), client: path.join(engines, "client.ts") },
-    });
-    expect(providerTriad(REPOSITORY_ROOT, "bigquery").agent).toBeNull();
-  });
-
-  test.each([
-    {
-      label: "the same family",
-      files: legacyTriad("bigquery", "src/lib/db/providers/sql/bigquery.ts"),
-      extra: BIGQUERY_LEGACY_CODE,
-      named: ["src/lib/db/providers/sql/bigquery.ts", "src/lib/db/providers/sql/bigquery"],
-    },
-    {
-      label: "two families",
-      files: legacyTriad("bigquery", BIGQUERY_LEGACY_CODE),
-      extra: "src/lib/db/providers/document/bigquery/index.ts",
-      named: ["src/lib/db/providers/sql/bigquery", "src/lib/db/providers/document/bigquery"],
-    },
-  ])("refuses code in two places: $label", ({ files, extra, named }) => {
-    const message = refusal(root({ ...files, [extra]: CODE }), "bigquery");
-
-    expect(message).toContain("more than one place");
-    for (const location of named) expect(message).toContain(location);
-  });
-});
-
 describe("the package layout", () => {
   test("resolves a complete provider package", () => {
-    const made = root(providerPackage("bigquery"));
-    const directory = path.join(made, "packages", "provider-bigquery");
+    const made = root(providerPackage("snowflake"));
+    const directory = path.join(made, "packages", "provider-snowflake");
 
-    expect(providerTriad(made, "bigquery")).toEqual({
-      type: "bigquery",
-      layout: "package",
+    expect(providerTriad(made, "snowflake")).toEqual({
+      type: "snowflake",
       code: path.join(directory, "src"),
-      doc: path.join(directory, "docs", "bigquery.md"),
-      integrationTest: path.join(directory, "tests", "integration", "bigquery-provider.test.ts"),
-      agent: null,
+      integrationTest: path.join(directory, "tests", "integration", "snowflake-provider.test.ts"),
     });
   });
 
-  test("refuses a type-id whose legacy doc remains beside its package", () => {
-    const message = refusal(root({ ...providerPackage("bigquery"), "docs/providers/bigquery.md": DOC }), "bigquery");
+  test("a provider package with no doc resolves", () => {
+    const made = root(providerPackage("snowflake"));
 
-    for (const part of ["bigquery", "in both layouts", "docs/providers/bigquery.md"]) expect(message).toContain(part);
+    expect(Object.keys(providerTriad(made, "snowflake")).sort()).toEqual(["code", "integrationTest", "type"]);
   });
 
-  test("names every legacy leg that remains beside the package", () => {
-    const made = root({ ...providerPackage("bigquery"), ...legacyTriad("bigquery", BIGQUERY_LEGACY_CODE) });
-    const message = refusal(made, "bigquery");
+  test("a type-id no provider package declares is refused", () => {
+    const made = root(providerPackage("snowflake"));
 
-    expect(message).toContain("in both layouts");
-    for (const leg of [
-      "src/lib/db/providers/sql/bigquery",
-      "docs/providers/bigquery.md",
-      "tests/integration/db/bigquery-provider.test.ts",
-    ]) {
-      expect(message).toContain(leg);
-    }
+    expect(refusal(made, "acmeunserved")).toBe(
+      "acmeunserved is declared by no provider package: no packages/provider-<name>/libredb-provider.json declares an engine acmeunserved.",
+    );
   });
 });
 
 describe("missing legs", () => {
-  const pkg = providerPackage("bigquery");
-  const legacy = legacyTriad("bigquery", BIGQUERY_LEGACY_CODE);
+  const pkg = providerPackage("snowflake");
 
   test.each([
     {
-      label: "a package without its doc",
-      files: without(pkg, "packages/provider-bigquery/docs/bigquery.md"),
-      named: ["packages/provider-bigquery/docs/bigquery.md"],
-    },
-    {
       label: "a package without its integration test",
-      files: without(pkg, "packages/provider-bigquery/tests/integration/bigquery-provider.test.ts"),
-      named: ["packages/provider-bigquery/tests/integration/bigquery-provider.test.ts"],
+      files: without(pkg, "packages/provider-snowflake/tests/integration/snowflake-provider.test.ts"),
+      named: ["packages/provider-snowflake/tests/integration/snowflake-provider.test.ts"],
     },
     {
       label: "a package without its provider manifest",
-      files: without(pkg, "packages/provider-bigquery/libredb-provider.json"),
-      named: ["packages/provider-bigquery/libredb-provider.json"],
+      files: without(pkg, "packages/provider-snowflake/libredb-provider.json"),
+      named: ["packages/provider-snowflake/libredb-provider.json"],
     },
     {
       label: "a package without its src directory",
-      files: without(pkg, "packages/provider-bigquery/src/index.ts"),
-      named: ["packages/provider-bigquery/src"],
-    },
-    {
-      label: "a legacy provider without its integration test",
-      files: without(legacy, "tests/integration/db/bigquery-provider.test.ts"),
-      named: ["tests/integration/db/bigquery-provider.test.ts"],
-    },
-    {
-      label: "a legacy provider without its doc",
-      files: without(legacy, "docs/providers/bigquery.md"),
-      named: ["docs/providers/bigquery.md"],
-    },
-    {
-      label: "a legacy provider without its code",
-      files: without(legacy, BIGQUERY_LEGACY_CODE),
-      named: [
-        "has no code",
-        "src/lib/db/providers/<family>/bigquery.ts",
-        "src/lib/db/providers/<family>/bigquery/index.ts",
-        "tests/helpers/provider-directory-map.ts",
-      ],
+      files: without(pkg, "packages/provider-snowflake/src/index.ts"),
+      named: ["packages/provider-snowflake/src"],
     },
     {
       label: "an empty root",
       files: {},
-      named: ["has no code", "docs/providers/bigquery.md", "tests/integration/db/bigquery-provider.test.ts"],
+      named: ["snowflake is declared by no provider package"],
     },
   ])("$label", ({ files, named }) => {
-    const message = refusal(root(files), "bigquery");
+    const message = refusal(root(files), "snowflake");
 
     for (const part of named) expect(message).toContain(part);
   });
 });
 
-describe("a package serves one type-id", () => {
-  test("refuses a provider package that holds another type-id's doc", () => {
+describe("a package serves each type-id its manifest declares", () => {
+  const ALPHA = "packages/provider-alpha";
+  const pair = providerPackageServing("alpha", { alpha: null, beta: null });
+
+  test("a package serves each type-id its manifest declares", () => {
+    const made = root(pair);
+    const directory = path.join(made, "packages", "provider-alpha");
+
+    expect([providerTriad(made, "alpha"), providerTriad(made, "beta")]).toEqual([
+      {
+        type: "alpha",
+        code: path.join(directory, "src"),
+        integrationTest: path.join(directory, "tests", "integration", "alpha-provider.test.ts"),
+      },
+      {
+        type: "beta",
+        code: path.join(directory, "src"),
+        integrationTest: path.join(directory, "tests", "integration", "beta-provider.test.ts"),
+      },
+    ]);
+  });
+
+  test("the second type-id's integration test is required", () => {
+    const made = root(without(pair, `${ALPHA}/tests/integration/beta-provider.test.ts`));
+
+    expect(refusal(made, "beta")).toBe(`beta: ${ALPHA}/tests/integration/beta-provider.test.ts is missing.`);
+  });
+
+  test("a type-id two packages declare is refused", () => {
+    const made = root({ ...pair, ...providerPackageServing("gamma", { gamma: null, beta: null }) });
+
+    expect(refusal(made, "beta")).toBe(
+      `beta is declared by more than one provider package: ${ALPHA}, packages/provider-gamma. Each type-id is declared by exactly one package.`,
+    );
+  });
+
+  test("an integration test for a type-id the package's manifest does not declare is refused", () => {
+    const made = root({
+      ...pair,
+      ...providerPackage("gamma"),
+      [`${ALPHA}/tests/integration/gamma-provider.test.ts`]: CODE,
+    });
+    const line = `${ALPHA} holds tests/integration/gamma-provider.test.ts, but ${ALPHA}/libredb-provider.json declares no engine gamma: a package's integration tests are for the type-ids its provider manifest declares.`;
+
+    expect(refusal(made, "alpha")).toBe(line);
+    expect(refusal(made, "beta")).toBe(line);
+    // Gamma's own resolution names the same line from the other side, the loop over every workspace package.
+    expect(refusal(made, "gamma").split("\n")).toContain(line);
+  });
+
+  test("a directory whose own type-id its manifest does not declare is refused", () => {
+    const made = root(providerPackageServing("delta", { beta: null }));
+
+    expect(refusal(made, "beta")).toBe(
+      "packages/provider-delta is named for delta, but packages/provider-delta/libredb-provider.json declares no engine delta: a provider package's directory names one of the type-ids its manifest declares.",
+    );
+  });
+
+  test("a package test named for no engine id is not a type-id's integration test", () => {
+    const made = root({ ...pair, [`${ALPHA}/tests/integration/agent-provider.test.ts`]: CODE });
+
+    expect(providerTriadViolations(made, ["alpha", "beta"])).toEqual([]);
+  });
+
+  test("a package's own fault is listed once by providerTriadViolations", () => {
+    const made = root({
+      ...pair,
+      ...providerPackage("gamma"),
+      [`${ALPHA}/tests/integration/gamma-provider.test.ts`]: CODE,
+    });
+
+    expect(providerTriadViolations(made, ["alpha", "beta"])).toEqual([
+      `${ALPHA} holds tests/integration/gamma-provider.test.ts, but ${ALPHA}/libredb-provider.json declares no engine gamma: a package's integration tests are for the type-ids its provider manifest declares.`,
+    ]);
+  });
+
+  test("a stray doc file in a package claims no type-id", () => {
     const made = root({
       ...providerPackage("elasticsearch"),
-      "packages/provider-elasticsearch/docs/opensearch.md": DOC,
-      ...legacyTriad("opensearch", "src/lib/db/providers/sql/search/index.ts"),
-      ...agentLeg("opensearch", "sql"),
+      "packages/provider-elasticsearch/docs/libredb.md": DOC,
+      ...providerPackage("libredb"),
     });
-    const message = refusal(made, "opensearch");
 
-    for (const part of [
-      "packages/provider-elasticsearch",
-      "docs/opensearch.md",
-      "serves only the type-id its directory names",
-    ]) {
-      expect(message).toContain(part);
-    }
+    expect(providerTriad(made, "libredb").code).toBe(path.join(made, "packages", "provider-libredb", "src"));
   });
 
   test("refuses a package named for no type-id that holds a type-id's integration test", () => {
@@ -271,128 +229,39 @@ describe("a package serves one type-id", () => {
     });
     const message = refusal(made, "elasticsearch");
 
-    for (const part of ["packages/provider-search", "tests/integration/elasticsearch-provider.test.ts"]) {
-      expect(message).toContain(part);
-    }
+    expect(message.split("\n")).toContain(
+      "packages/provider-search holds tests/integration/elasticsearch-provider.test.ts, but packages/provider-search holds no libredb-provider.json to declare an engine elasticsearch: a package's integration tests are for the type-ids its provider manifest declares.",
+    );
   });
 
-  test("a package that holds no type-id's doc or test claims nothing", () => {
+  test("a package that holds no type-id's integration test claims nothing", () => {
     const made = root({
       "packages/provider-sdk/package.json": manifest("provider-sdk"),
       "packages/provider-sdk/src/index.ts": CODE,
       "packages/provider-sdk/docs/README.md": DOC,
-      ...legacyTriad("bigquery", BIGQUERY_LEGACY_CODE),
+      ...providerPackage("libredb"),
     });
 
-    expect(providerTriad(made, "bigquery").layout).toBe("legacy");
-  });
-});
-
-describe("the agent leg", () => {
-  const redis = {
-    ...legacyTriad("redis", "src/lib/db/providers/keyvalue/redis.ts"),
-    ...declaration("redis", null),
-  };
-  const overlay = "src/lib/agent/languages/rediscli/engines/redis.ts";
-  const client = "src/lib/agent/languages/rediscli/engines/client.ts";
-
-  test("refuses a legacy provider without its overlay module", () => {
-    expect(refusal(root({ ...redis, [client]: CODE }), "redis")).toContain(overlay);
-  });
-
-  test("refuses a legacy provider without its language's client overlays module", () => {
-    expect(refusal(root({ ...redis, [overlay]: CODE }), "redis")).toContain(client);
-  });
-
-  test("resolves a legacy provider with both", () => {
-    const made = root({ ...redis, ...agentLeg("redis", "rediscli") });
-    const engines = path.join(made, "src", "lib", "agent", "languages", "rediscli", "engines");
-
-    expect(providerTriad(made, "redis").agent).toEqual({
-      overlay: path.join(engines, "redis.ts"),
-      client: path.join(engines, "client.ts"),
-    });
-  });
-
-  test("refuses a legacy provider that speaks a statement language with no declaration to read it from", () => {
-    const message = refusal(root({ ...legacyTriad("redis", "src/lib/db/providers/keyvalue/redis.ts") }), "redis");
-
-    expect(message).toContain("src/lib/db/engine-declarations/redis.json is missing");
-  });
-
-  test("refuses a provider package whose type-id speaks a statement language", () => {
-    const message = refusal(root({ ...providerPackage("redis"), ...agentLeg("redis", "rediscli") }), "redis");
-
-    for (const part of ["redis", "rediscli", "no place for its agent leg"]) expect(message).toContain(part);
-  });
-});
-
-describe("the agent leg of a statement language declared as data", () => {
-  // Redis's legacy row grants rediscli, a module of Studio's; each case plants a declaration or a manifest that
-  // states it as data instead, so the rule is read apart from any engine that states its language as data today.
-  const legs = [
-    "src/lib/agent/languages/rediscli/engines/redis.ts",
-    "src/lib/agent/languages/rediscli/engines/client.ts",
-  ];
-  const redis = {
-    ...legacyTriad("redis", "src/lib/db/providers/keyvalue/redis.ts"),
-    ...declaration("redis", { name: "rediscli" }),
-  };
-
-  test("resolves with no agent leg, its overlay being its declaration's", () => {
-    expect(providerTriad(root(redis), "redis").agent).toBeNull();
-  });
-
-  test("refuses, by name, an overlay module or a client overlays module left for the declared language", () => {
-    for (const leg of legs) {
-      const message = refusal(root({ ...redis, [leg]: CODE }), "redis");
-
-      expect(message).toBe(
-        `redis declares rediscli as data, so ${leg} has no place: the change that writes a language as data deletes its agent leg.`,
-      );
-    }
-  });
-
-  test("a provider package whose manifest states its language as data resolves with no agent leg, its overlay being its manifest's", () => {
-    const made = root(providerPackage("redis", { name: "rediscli" }));
-
-    expect(providerTriad(made, "redis")).toMatchObject({ type: "redis", layout: "package", agent: null });
-  });
-
-  test("a provider package refuses a leg file left for the language its manifest declares as data", () => {
-    for (const leg of legs) {
-      const message = refusal(root({ ...providerPackage("redis", { name: "rediscli" }), [leg]: CODE }), "redis");
-
-      expect(message).toBe(
-        `redis declares rediscli as data in packages/provider-redis/libredb-provider.json, so ${leg} has no place: the change that writes a language as data deletes its agent leg.`,
-      );
-    }
+    expect(providerTriadViolations(made, ["libredb"])).toEqual([]);
   });
 });
 
 describe("providerTriadViolations", () => {
   test("lists each type-id's problems", () => {
-    const made = root({
-      ...without(legacyTriad("bigquery", BIGQUERY_LEGACY_CODE), "docs/providers/bigquery.md"),
-      ...without(
-        legacyTriad("snowflake", "src/lib/db/providers/sql/snowflake/index.ts"),
-        "tests/integration/db/snowflake-provider.test.ts",
-      ),
-    });
-    const violations = providerTriadViolations(made, ["bigquery", "snowflake"]);
+    const made = root(
+      without(providerPackage("postgres"), "packages/provider-postgres/tests/integration/postgres-provider.test.ts"),
+    );
+    const violations = providerTriadViolations(made, ["libredb", "postgres"]);
 
     expect(violations).toEqual([
-      expect.stringContaining("docs/providers/bigquery.md"),
-      expect.stringContaining("tests/integration/db/snowflake-provider.test.ts"),
+      expect.stringContaining("libredb is declared by no provider package"),
+      expect.stringContaining("packages/provider-postgres/tests/integration/postgres-provider.test.ts"),
     ]);
   });
 
   test("is empty when every type-id resolves", () => {
-    const made = root({
-      ...legacyTriad("bigquery", BIGQUERY_LEGACY_CODE),
-      ...legacyTriad("snowflake", "src/lib/db/providers/sql/snowflake/index.ts"),
-    });
+    const made = root({ ...providerPackage("libredb"), ...providerPackage("postgres") });
 
-    expect(providerTriadViolations(made, ["bigquery", "snowflake"])).toEqual([]);
+    expect(providerTriadViolations(made, ["libredb", "postgres"])).toEqual([]);
   });
 });

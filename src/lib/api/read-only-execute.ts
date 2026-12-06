@@ -12,17 +12,17 @@ import { contextOn, hostPorts } from "@/lib/api/editor-query";
 import { isPackageFailure, packageStatementFailure, packageWarnings } from "@/lib/api/package-errors";
 import { markedCall, type ReadOnlyStatementTarget, readOnlyPageResult } from "@/lib/api/session-target";
 import { markNotSent, QueryError, StudioTimeBudgetRefusal } from "@/lib/db/errors";
+import { type HostPaging, prepareHostPage, unwrittenOffsetRefusal } from "@/lib/db/host-paging";
 import { scrubProviderWarnings } from "@/lib/db/operations/provider-text";
 import { holdReadOnlyRows } from "@/lib/db/operations/read-only-statement";
 import { assertReadOnlyBudget, TIME_BUDGET_PREFIX } from "@/lib/db/read-only-budget";
-import { legacyProviderType, servedEngineRecord } from "@/lib/db/server-catalog";
 import { assertStatementsReviewed } from "@/lib/db/statement-review";
 import type { ReadOnlyStatementBudget, ReadOnlyStatementMode } from "@/lib/db/types";
 import { type BudgetView, budgetRefusalError, budgetStopError } from "@/lib/provider-host/access";
 import type { HostCore } from "@/lib/provider-host/core/host-core";
 import { hostCore } from "@/lib/provider-host/instance";
-import { bridgedReadOnlyStatements } from "@/lib/provider-host/legacy-bridge";
-import type { DatabaseType, QueryResult } from "@/lib/types";
+import { packageReadAllowance } from "@/lib/provider-host/package-read-allowance";
+import type { QueryResult } from "@/lib/types";
 
 /*
  * THE AGENT'S, THE HAND-OVER'S AND MCP'S STATEMENTS ON THE PROVIDER HOST CORE (docs/providers/CONTRACT.md,
@@ -33,19 +33,15 @@ import type { DatabaseType, QueryResult } from "@/lib/types";
  * call's, and whose page run_read_query bounds. `runReadOnlyExecute` is the same facade with every row as its page:
  * every statement the agent's run sends, the model's and every composed grounding statement (`runStatement` in
  * src/lib/agent/tools.ts), and the editor's hand-over replay (src/app/api/agent/runs/[runId]/handover/route.ts). Each
- * runs on a target (`ReadOnlyStatementTarget` in ./session-target): a legacy provider's, which the paragraphs below
- * describe, or a provider package's read-only statement session's, which the last paragraph describes.
+ * runs on a target (`ReadOnlyStatementTarget` in ./session-target): a provider package's read-only statement
+ * session's, which the last paragraph describes.
  *
- * In this order, for both forms: the engine is refused by name when Studio's review record does not list it
+ * In this order: the engine is refused by name when Studio's review record does not list it
  * (`assertStatementsReviewed`), then a budget that is not whole positive numbers (`assertReadOnlyBudget`), so neither
  * reads the host core or reaches the provider. Then the process's host core is read (`hostCore`, clause C-52), so a
- * call made before the install fails by name, and, for a legacy provider, the legacy bridge's read-only statement
- * session is opened over the provider (`bridgedReadOnlyStatements`, clause C-50), which refuses a provider without
- * `queryReadOnly` by name, so the plain `query()` is never the fallback (clause C-39). The session is a read-only
- * statement session because each caller acquired its provider under a profile whose open policy has both `readOnly` and
- * `sendsStatements` (`agent-read-only` and `agent-handover`, MCP's under `agent-read-only`), or opened a provider
- * package's read-only statement session (`getOrCreateReadOnlyStatementSession` in src/lib/db/factory.ts); a census
- * holds the callers to those profiles and that opener.
+ * call made before the install fails by name. The session is a read-only statement session because each caller opened
+ * a provider package's read-only statement session (`getOrCreateReadOnlyStatementSession` in src/lib/db/factory.ts); a
+ * census holds the callers to that opener.
  *
  * The call is one host core execute on that session: a fresh request of the statement, the caller's page, and the
  * read-only execute of the budget's rows and bytes and the caller's mode (clause C-78), and a fresh context whose
@@ -78,14 +74,21 @@ import type { DatabaseType, QueryResult } from "@/lib/types";
  * answer past the budget a refusal, never a cut, except an estimating plan, which asks every row and is held to the
  * host's 32 MiB page alone, so a plan longer than the row budget is answered whole as the provider arm answers it; a
  * paged call sends the caller's page; the host core refuses a non-zero offset the package does not honour before the call, which the
- * accessor answers as `StudioOffsetRefusal`, not-sent (clause C-111). The request carries the budget's rows and bytes and the caller's mode in `readOnly` and no billed-read
- * allowance, which stays with the host (clause C-78). The page is read into a result (`readOnlyPageResult` in
- * ./session-target), under the first result's columns, or the stated operation's column names with no type for a page
- * the host held to a metadata-only operation (clause M-62), a page the host cut at its 32 MiB refused as `StudioByteBudgetRefusal` with none of its rows, held
+ * accessor answers as `StudioOffsetRefusal`, not-sent (clause C-111). On an engine whose record states that Studio
+ * writes its pages (`EngineRecord.paging`, clause S-25), a paged call of an executing statement is written by the host's
+ * page writer and sent as the arm's every-row call, `pageApplied` answered by Studio exactly where it wrote the bound,
+ * and a non-zero offset on a statement it did not bound is refused as `StudioOffsetRefusal`, not-sent, before the call
+ * (`hostPagedRequest`); an every-row call and an estimating plan are sent as written. The request carries the budget's rows and bytes and the caller's mode in `readOnly` and no billed-read
+ * allowance (clause C-78): where the budget carries the run's or the call's ledger, the call's context carries the host's
+ * service over it, `readAllowance` (`packageReadAllowance` in src/lib/provider-host/package-read-allowance.ts), whose
+ * refusal of a package's charge is answered as Studio's own from the host's record of it (`studioFailureAnswer` in
+ * ./package-errors), and a context of a budget without one carries none. The page is read into a result (`readOnlyPageResult` in
+ * ./session-target), under the first result's columns, with their declared types and vector shapes, or the stated
+ * operation's column names with no type and no vector shape for a page the host held to a metadata-only operation (clause M-62), a page the host cut at its 32 MiB refused as `StudioByteBudgetRefusal` with none of its rows, held
  * again to the budget as the provider arm's, and its warnings answered by the engine record's words grant: as Studio's
  * one sentence naming their count, each logged once through core's scrub (`packageWarnings` in ./package-errors), where
  * the grant is code-only, and through the scrub where it is scrubbed. A failure the package raised, or a refusal of what
- * it answered, is a statement failure, a `QueryError` as a legacy provider's statement failure is, in the words its
+ * it answered, is a statement failure, a `QueryError`, in the words its
  * record grants (`packageStatementFailure` in ./package-errors, clause C-112), logged once and handed to the caller's
  * `packageAnswered`; Studio's own failures pass as raised. A row budget past the largest whose one-row-past page is a safe integer, `Number.MAX_SAFE_INTEGER - 1`, is
  * refused as a not-sent `QueryError` before anything is sent, on every mode and page, since the arm asks for one row
@@ -147,14 +150,14 @@ export async function runReadOnlyExecute(
   return (await runReadOnlyPage(target, { ...call, page: { unlimited: true } })).result;
 }
 
-/** The budget view of `call`: its caller, and the time refusal its statement timeout builds, naming `type`. */
-function budgetViewOf(call: ReadOnlyExecuteCall, type: DatabaseType | undefined): BudgetView {
+/** The budget view of `call`: its caller, and the time refusal its statement timeout builds, naming no provider. */
+function budgetViewOf(call: ReadOnlyExecuteCall): BudgetView {
   return {
     caller: call.caller,
     timeRefusal: () =>
       new StudioTimeBudgetRefusal(
         `${TIME_BUDGET_PREFIX}: no answer within ${call.budget.statementTimeoutMs}ms`,
-        type,
+        undefined,
         call.statement,
       ),
   };
@@ -167,9 +170,9 @@ function budgetViewOf(call: ReadOnlyExecuteCall, type: DatabaseType | undefined)
  * @throws {StudioProfileRefusal} For an engine off the review record, or a provider without `queryReadOnly`.
  * @throws {QueryError} For a budget that is not whole positive numbers.
  * @throws {HostCoreBootOrderError} Before the host core is installed.
- * @throws {Error} A host defect, for a legacy provider's target whose call names a provider package's engine.
- * @throws {StudioOffsetRefusal} For a non-zero offset the provider's prepare or the package did not apply, before
- *   anything is sent.
+ * @throws {Error} A host defect, for a call that names another engine than the session's.
+ * @throws {StudioOffsetRefusal} For a non-zero offset the provider's prepare or the package did not apply, or one on a
+ *   statement Studio did not write a page into on an engine whose record states `paging`, before anything is sent.
  * @throws {StudioTimeBudgetRefusal} For a statement its deadline stopped or refused.
  * @throws {QueryCancelledError} For a statement whose caller left.
  * @throws {StudioRowBudgetRefusal} Past the row budget, except for an estimating plan.
@@ -181,58 +184,10 @@ export async function runReadOnlyPage(
   target: ReadOnlyStatementTarget,
   call: ReadOnlyPageCall,
 ): Promise<ReadOnlyPageAnswer> {
-  const { type, statement, budget, mode } = call;
+  const { type, budget } = call;
   assertStatementsReviewed(type);
-  // The type a refusal names: the published type of a legacy engine, none for a provider package's.
-  const named = legacyProviderType(servedEngineRecord(type));
-  assertReadOnlyBudget(budget, named);
-  const core = hostCore();
-  if (target.form === "session") return readOnlySessionPage(core, target, call);
-  if (named === undefined) {
-    throw new Error(
-      `A read-only execute named the engine "${type}", which a provider package serves, on a legacy provider: a host defect.`,
-    );
-  }
-  const bridged = bridgedReadOnlyStatements(target.provider, {
-    type: named,
-    statementTimeoutMs: budget.statementTimeoutMs,
-    ...(budget.readAllowance === undefined ? {} : { readAllowance: budget.readAllowance }),
-  });
-  const deadline = Date.now() + budget.statementTimeoutMs;
-  const request: ExecuteRequest = {
-    statement,
-    page: call.page,
-    readOnly: {
-      budget: { maxRows: budget.maxResultRows, maxBytes: budget.maxResultBytes },
-      ...(mode === undefined ? {} : { mode }),
-    },
-  };
-  const view = budgetViewOf(call, named);
-  const record = await core.executeCall(
-    bridged.session,
-    request,
-    contextOn(deadline, deadlineSignal(deadline, call.caller)),
-    bridged.pumpLimits,
-    hostPorts(call.route),
-  );
-  if (record.kind === "stopped") {
-    call.holdUntilSettled?.(record.settled);
-    throw budgetStopError(record.reason, view);
-  }
-  if (record.kind === "refused") throw budgetRefusalError(record, view);
-  try {
-    const result = bridged.answered();
-    // A plan's rows are the optimizer's operators, not data rows, so an estimating plan is held to its bytes alone.
-    holdReadOnlyRows(result.rows, {
-      type: named,
-      statement,
-      maxRows: mode === "estimate-plan" ? null : budget.maxResultRows,
-      maxBytes: budget.maxResultBytes,
-    });
-    return { result, pageApplied: record.pageApplied };
-  } finally {
-    record.release();
-  }
+  assertReadOnlyBudget(budget, undefined);
+  return readOnlySessionPage(hostCore(), target, call);
 }
 
 /** The largest row budget whose one-row-past page, the session arm's every-row page, is a safe integer. */
@@ -248,7 +203,7 @@ const LARGEST_SESSION_ROW_BUDGET = Number.MAX_SAFE_INTEGER - 1;
  */
 async function readOnlySessionPage(
   core: HostCore,
-  target: Extract<ReadOnlyStatementTarget, { form: "session" }>,
+  target: ReadOnlyStatementTarget,
   call: ReadOnlyPageCall,
 ): Promise<ReadOnlyPageAnswer> {
   const { type, statement, budget, mode } = call;
@@ -265,13 +220,19 @@ async function readOnlySessionPage(
     markNotSent(refused);
     throw refused;
   }
+  // On an engine whose record states that Studio writes its pages, a bounded page of an executing statement is written
+  // into it here and sent as every row; any other call is sent as the caller asked.
+  const sent =
+    engine.paging === null || mode === "estimate-plan"
+      ? { statement, page: call.page, pageApplied: undefined }
+      : hostPagedRequest(engine.paging, statement, call.page);
   // Every row of an executing statement is one row past the row budget from the first row, so an answer past the
   // budget is refused, never cut; every row of an estimating plan is every row, held to the page's bytes alone.
   const page: PageBound =
-    "unlimited" in call.page && mode !== "estimate-plan" ? { limit: budget.maxResultRows + 1, offset: 0 } : call.page;
+    "unlimited" in sent.page && mode !== "estimate-plan" ? { limit: budget.maxResultRows + 1, offset: 0 } : sent.page;
   const deadline = Date.now() + budget.statementTimeoutMs;
   const request: ExecuteRequest = {
-    statement,
+    statement: sent.statement,
     page,
     readOnly: {
       budget: { maxRows: budget.maxResultRows, maxBytes: budget.maxResultBytes },
@@ -288,17 +249,21 @@ async function readOnlySessionPage(
   };
   const packageAnswer = (error: unknown) => {
     const answer = packageStatementFailure(engine, error, scrub, call.route);
-    if (isPackageFailure(engine, error)) call.packageAnswered?.(answer);
+    if (isPackageFailure(error)) call.packageAnswered?.(answer);
     return answer;
   };
-  const view = budgetViewOf(call, undefined);
+  const view = budgetViewOf(call);
   let record: Awaited<ReturnType<HostCore["executeCall"]>>;
   try {
     record = await markedCall(target, () =>
       core.executeCall(
         session,
         request,
-        contextOn(deadline, deadlineSignal(deadline, call.caller), target.env, target.socketEgress),
+        {
+          ...contextOn(deadline, deadlineSignal(deadline, call.caller), target.env, target.socketEgress),
+          // The run's or the call's ledger, as a host service.
+          ...(budget.readAllowance !== undefined && { readAllowance: packageReadAllowance(budget.readAllowance) }),
+        },
         pumpLimits,
         hostPorts(call.route),
       ),
@@ -323,8 +288,32 @@ async function readOnlySessionPage(
       engine.grants.ownWords === "scrubbed"
         ? scrubProviderWarnings(scrub, record.warnings)
         : packageWarnings("execute", record.warnings, scrub, call.route);
-    return { result: warnings.length === 0 ? result : { ...result, warnings }, pageApplied: record.pageApplied };
+    // Studio answers whether it applied a page it wrote, never the package's word for it.
+    const pageApplied = sent.pageApplied ?? record.pageApplied;
+    return { result: warnings.length === 0 ? result : { ...result, warnings }, pageApplied };
   } finally {
     record.release();
   }
+}
+
+/**
+ * What the session arm sends for `statement` with the caller's `page` on an engine whose record states `paging`
+ * (docs/providers/CONTRACT.md, clauses S-25 and C-85): every row as written, the page not applied; a bounded page
+ * written into the statement by the host's page writer (`prepareHostPage`) and sent as every row, the page applied
+ * exactly where the writer bounded it; a statement the writer did not bound sent as written at offset 0, the page not
+ * applied.
+ *
+ * @throws {StudioOffsetRefusal} Not-sent, for a non-zero offset on a statement the writer did not bound
+ *   (`unwrittenOffsetRefusal`), before anything is sent.
+ * @throws {QueryError} A limit or offset that is no row bound, as the limiter refuses it, for a SELECT.
+ */
+function hostPagedRequest(
+  paging: HostPaging,
+  statement: string,
+  page: PageBound,
+): { readonly statement: string; readonly page: PageBound; readonly pageApplied: boolean } {
+  if ("unlimited" in page) return { statement, page, pageApplied: false };
+  const prepared = prepareHostPage(paging, statement, { limit: page.limit, offset: page.offset });
+  if (!prepared.wasLimited && page.offset > 0) throw unwrittenOffsetRefusal(page.offset);
+  return { statement: prepared.query, page: { unlimited: true }, pageApplied: prepared.wasLimited };
 }

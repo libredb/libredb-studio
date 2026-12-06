@@ -9,12 +9,14 @@
  * `MAINTENANCE_OPERATIONS` the operations `$defs/maintenanceOperation` names (clause C-67). `MONITORING_FACETS` holds
  * the monitoring facets `$defs/monitoringCalls` declares (clause C-71), and `AGENT_READING_PANELS` names, for each
  * agent reading `$defs/agentReading` names, the monitoring panel of `$defs/monitoringPanels` that serves it, or none
- * for health, which the health call serves (clause C-4).
+ * for health, which the health call serves (clause C-4). `TEST_CONNECTION_FACETS` holds the Test Connection facets
+ * `$defs/testConnectionCalls` declares, and `AGENT_FACETS` the agent facets `$defs/agentCalls` declares.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
+  AGENT_FACETS,
   AGENT_READING_PANELS,
   CONSOLE_FACETS,
   EXECUTE_REQUEST_FIELDS,
@@ -23,6 +25,7 @@ import {
   MONITORING_FACETS,
   OBJECTS_FACETS,
   READ_ONLY_MODES,
+  TEST_CONNECTION_FACETS,
   TRANSACTION_ACTIONS,
   TREE_ACTIONS,
 } from "@libredb/provider-sdk/calls";
@@ -41,7 +44,7 @@ describe("the call vocabularies", () => {
       (SCHEMA.$defs.executeRequestField?.enum ?? []).map(String),
     );
     expect(Object.isFrozen(CONSOLE_FACETS)).toBe(true);
-    expect<readonly string[]>([...EXECUTE_REQUEST_FIELDS]).toEqual(["params", "offset", "readOnly"]);
+    expect<readonly string[]>([...EXECUTE_REQUEST_FIELDS]).toEqual(["params", "offset", "readOnly", "plan"]);
     expect(Object.isFrozen(EXECUTE_REQUEST_FIELDS)).toBe(true);
   });
 
@@ -55,9 +58,9 @@ describe("the call vocabularies", () => {
     expect(Object.isFrozen(TRANSACTION_ACTIONS)).toBe(true);
   });
 
-  test("the objects facets are the schema's", () => {
+  test("the object facets are the schema's, edit included", () => {
     expect<readonly string[]>([...OBJECTS_FACETS]).toEqual(Object.keys(SCHEMA.$defs.objectsCalls?.properties ?? {}));
-    expect<readonly string[]>([...OBJECTS_FACETS]).toEqual(["tree", "source", "keyScan"]);
+    expect<readonly string[]>([...OBJECTS_FACETS]).toEqual(["tree", "source", "keyScan", "edit"]);
     expect(Object.isFrozen(OBJECTS_FACETS)).toBe(true);
   });
 
@@ -88,6 +91,20 @@ describe("the call vocabularies", () => {
     );
     expect<readonly string[]>([...MONITORING_FACETS]).toEqual(["panel", "poolStats"]);
     expect(Object.isFrozen(MONITORING_FACETS)).toBe(true);
+  });
+
+  test("the Test Connection facets are the schema's", () => {
+    expect<readonly string[]>([...TEST_CONNECTION_FACETS]).toEqual(
+      Object.keys(SCHEMA.$defs.testConnectionCalls?.properties ?? {}),
+    );
+    expect<readonly string[]>([...TEST_CONNECTION_FACETS]).toEqual(["check"]);
+    expect(Object.isFrozen(TEST_CONNECTION_FACETS)).toBe(true);
+  });
+
+  test("the agent facets are the schema's", () => {
+    expect<readonly string[]>([...AGENT_FACETS]).toEqual(Object.keys(SCHEMA.$defs.agentCalls?.properties ?? {}));
+    expect<readonly string[]>([...AGENT_FACETS]).toEqual(["reading"]);
+    expect(Object.isFrozen(AGENT_FACETS)).toBe(true);
   });
 
   test("each agent reading names the monitoring panel that serves it, or none for health", () => {

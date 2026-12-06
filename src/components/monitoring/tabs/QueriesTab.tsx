@@ -119,7 +119,7 @@ export function QueriesTab({ data, loading, labels }: QueriesTabProps) {
 
   // Calculate stats. Absence and zero are different inputs: `MonitoringData.slowQueries`
   // is required, so a provider that keeps no query log at all - the `getSlowQueries()` of
-  // Cassandra (cassandra/index.ts), Druid (druid/index.ts) and SQLite (sqlite.ts), named
+  // Cassandra (its provider package's session), Druid (its legacy provider) and SQLite (its legacy provider), named
   // rather than pinned by line because all three coordinates this comment used to carry
   // had drifted - can only answer `[]`, and reducing that yielded "Queries 0 / Avg Time
   // 0.00ms / Slow 0" (the card wording of the day), measured 2026-08-21 in Chrome against
@@ -131,12 +131,12 @@ export function QueriesTab({ data, loading, labels }: QueriesTabProps) {
   // The same list is also a CAP, which is the other way a figure here can promise more
   // than it measured, and the paragraph above did not cover it (#515): `slowQueryLimit`
   // defaults to 10 in src/lib/db/base-provider.ts, MonitoringDashboard overrides nothing,
-  // and every provider that fills the list applies that ceiling - `LIMIT` in postgres.ts
-  // and mysql.ts, `SELECT TOP` in mssql.ts, `ROWNUM <=` in oracle/index.ts, `.limit()` in
-  // mongodb/index.ts, and redis.ts asks `SLOWLOG GET <limit>`. So the length of a populated
-  // list is the ceiling, not a count: measured 2026-08-27 on MySQL 26.7.0, the same server
-  // as HEALTH_SLOW_QUERY_LIMIT in providers/sql/mysql.ts, the digest table held 59 rows
-  // for one connected schema and the panel was handed ten of them.
+  // and every provider that fills the list applies that ceiling - `LIMIT` in
+  // packages/provider-postgres/src/session.ts and packages/provider-mysql/src/session.ts, `SELECT TOP` in packages/provider-mssql/src/session.ts, `ROWNUM <=` in packages/provider-oracle/src/session.ts, `.limit()` in
+  // MongoDB's provider package, and a provider whose slow log is a command passes the limit to it. So the
+  // length of a populated list is the ceiling, not a count: measured 2026-08-27 on MySQL
+  // 26.7.0, the same server as HEALTH_SLOW_QUERY_LIMIT in packages/provider-mysql/src/session.ts, the digest
+  // table held 59 rows for one connected schema and the panel was handed ten of them.
   //
   // A card labelled "Queries" therefore used to publish `sum(calls)` over ten digests as
   // the database's query count, and on MongoDB and Redis - both of which project

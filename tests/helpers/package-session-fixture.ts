@@ -7,26 +7,36 @@
  * name a test sets on `globalThis[Symbol.for("libredb-test.<engine id>")]`, so a test decides at run time what the
  * package answers and reads what it received.
  *
+ * `composedSessionPackage` writes the same entry into a scratch directory and answers the package as the published
+ * library's build composes it (src/lib/provider-host/composed-admission.ts), its `load` importing the written file by
+ * its file URL, for the tests of the library's admission.
+ *
  * Each package has its own name and engine id, since the loader's registry keeps every package a process admitted; a
  * test file runs in its own process. Paths are the real paths of the scratch directory (`scratchDirectory`), so the
  * same step is reached on every platform; no file mode, link or line ending is relied on.
  */
+import * as fs from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
+import { readFunctionSlots } from "@libredb/provider-sdk/calls";
+import type { EngineDeclaration } from "@libredb/provider-sdk/manifest";
+import type { ComposedPackage } from "@/lib/provider-host/composed-admission";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
 import { MODULE_MCP_TOOLS } from "@/lib/agent/languages/mcp";
 import { bootAdmission, PROVIDER_IMPORT_DEADLINE_MS } from "@/lib/provider-host/boot";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
 import { type EngineRecord, installServerCatalog, serverEngine } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { type EditableEngine, packageRow, rawManifest, VALIDATOR } from "./package-catalog";
+import type { CommittedPackages } from "./committed-package-catalog";
+import { type EditableEngine, generatedDigest, packageRow, rawManifest, VALIDATOR } from "./package-catalog";
 import { FIXTURE_ENTRY, lockEntryOf, writeArtifact, writeLock } from "./provider-artifacts";
 
 /** The calls a package can offer, by their contract names. */
 const FACETS = Object.freeze({
   console: ["cancel", "endScope", "transaction"],
-  objects: ["tree", "source", "keyScan"],
+  objects: ["tree", "source", "keyScan", "edit"],
   maintenance: ["run", "preview"],
   monitoring: ["panel", "poolStats"],
 } as const);
@@ -37,7 +47,12 @@ export interface SessionPackage {
   readonly name: string;
   /** Its one engine's id, unique in the file, which names its hooks. */
   readonly engine: string;
-  /** The calls it offers beyond execute, by contract name (`console.cancel`); none when left out. */
+  /**
+   * The calls it offers beyond execute, by contract name (`console.cancel`); none when left out. The Test Connection
+   * check, `testConnection.check`, and the agent reading, `agent.reading`, are each written into its manifest and its
+   * entry only where it is offered, so every other package's manifest leaves that segment out, as a package written
+   * before it does; the reading calls the hook `reading`.
+   */
   readonly offered?: readonly string[];
   /** The execute request fields it honours; none when left out. */
   readonly honours?: readonly string[];
@@ -80,6 +95,8 @@ function manifestOf(pkg: SessionPackage): Record<string, unknown> {
       (calls[group] as Record<string, unknown>)[name] = offered.has(`${group}.${name}`) ? "offered" : "not-offered";
     }
   }
+  if (offered.has("testConnection.check")) calls.testConnection = { check: "offered" };
+  if (offered.has("agent.reading")) calls.agent = { reading: "offered" };
   manifest.calls = calls;
   // An engine declares a monitoring panel only where the package offers `monitoring.panel`.
   if (!offered.has("monitoring.panel")) {
@@ -111,7 +128,11 @@ export function declaredGrammarSha256(pkg: SessionPackage): string {
   return grammarSha256(sqlText.grammar);
 }
 
-/** The entry of `pkg`: a record whose every function calls its hook, offering exactly the calls `pkg` offers. */
+/**
+ * The entry of `pkg`: a record whose every function calls its hook, offering exactly the calls `pkg` offers, and
+ * exporting a function table of every name its engine's agent overlay states (`readFunctionSlots`), each calling the
+ * hook of its own name.
+ */
 function entryOf(pkg: SessionPackage, manifest: Record<string, unknown>): string {
   const offered = new Set(pkg.offered ?? []);
   const hook = (name: string) => `(...args) => globalThis[KEY].${name}(...args)`;
@@ -130,10 +151,24 @@ function entryOf(pkg: SessionPackage, manifest: Record<string, unknown>): string
     `  objects: ${segment("objects")},`,
     `  maintenance: ${segment("maintenance")},`,
     `  monitoring: ${segment("monitoring")},`,
+    ...(offered.has("testConnection.check") ? [`  testConnection: { check: ${hook("check")} },`] : []),
+    ...(offered.has("agent.reading") ? [`  agent: { reading: ${hook("reading")} },`] : []),
     "};",
-    'export default { contract: "0.1", manifest, impl };',
+    ...functionTableOf(pkg, manifest),
     "",
   ].join("\n");
+}
+
+/** The entry's export lines: the record, with a function table of the names its engine states where it states any. */
+function functionTableOf(pkg: SessionPackage, manifest: Record<string, unknown>): string[] {
+  const engine = (manifest.engines as EngineDeclaration[])[0];
+  const names = engine === undefined ? [] : [...new Set(readFunctionSlots(engine).names.map(({ name }) => name))];
+  if (names.length === 0) return ['export default { contract: "0.1", manifest, impl };'];
+  const table = names.map((name) => `${name}: (...args) => globalThis[KEY].${name}(...args)`).join(", ");
+  return [
+    `const functions = { ${JSON.stringify(pkg.engine)}: { ${table} } };`,
+    'export default { contract: "0.1", manifest, impl, functions };',
+  ];
 }
 
 /**
@@ -148,11 +183,53 @@ export function sessionPackageFiles(pkg: SessionPackage): Readonly<Record<string
   };
 }
 
+/** A composed package of the session fixture, and how many times its `load` ran. */
+export interface ComposedSessionPackage {
+  readonly row: ComposedPackage;
+  readonly loads: () => number;
+}
+
+/**
+ * Writes `pkg`'s entry into `directory` and answers its composed row: version 1.0.0, a digest generated at run time,
+ * its engine id, its manifest's JSON value, or `composedEdit`'s change of it where a case composes a manifest other
+ * than its entry's, and a `load` that imports the written entry by its file URL and counts its calls.
+ */
+export function composedSessionPackage(
+  directory: string,
+  pkg: SessionPackage,
+  composedEdit?: (engine: EditableEngine) => void,
+): ComposedSessionPackage {
+  const manifest = manifestOf(pkg);
+  const file = path.join(directory, `${pkg.engine}.mjs`);
+  fs.mkdirSync(directory, { recursive: true });
+  fs.writeFileSync(file, entryOf(pkg, manifest));
+  const composed = structuredClone(manifest);
+  composedEdit?.((composed.engines as EditableEngine[])[0] as EditableEngine);
+  let loads = 0;
+  return {
+    row: {
+      name: pkg.name,
+      version: "1.0.0",
+      digest: generatedDigest(),
+      engines: [pkg.engine],
+      manifest: composed,
+      load: () => {
+        loads += 1;
+        return import(pathToFileURL(file).href);
+      },
+    },
+    loads: () => loads,
+  };
+}
+
 /**
  * Writes `packages` into the providers directory `providers`, locks them, admits them through boot admission and
  * installs the server catalog they compose; answers each package's engine as the catalog holds it. `rows` grants an
  * engine a register row (`packageRow`), keyed by its written lock entry's name, version and digest; the catalog is
  * composed against a register of those rows alone, or against Studio's own register where `rows` names no engine.
+ * `beside` serves committed repository packages in the same catalog, with the rows their manifests state
+ * (tests/helpers/committed-package-catalog.ts `committedPackagesWithFunctions`), for a file whose cases run on a
+ * written package and on a committed one.
  *
  * @throws {Error} When the lock is refused or a package is not admitted, naming it.
  */
@@ -160,6 +237,7 @@ export async function admitSessionPackages(
   providers: string,
   packages: readonly SessionPackage[],
   rows: Readonly<Record<string, Partial<RegisterGrants>>> = {},
+  beside?: CommittedPackages,
 ): Promise<Map<string, EngineRecord>> {
   const entries = packages.map((pkg) => {
     const fixture = {
@@ -178,7 +256,7 @@ export async function admitSessionPackages(
       .map((engine) => packageRow(entry, engine, rows[engine])),
   );
   // One register, read by the catalog's set rules at admission and by the composition.
-  const register = granted.length === 0 ? STUDIO_GRANT_REGISTER : parseGrantRegister(granted, LEGACY_ENGINE_IDS);
+  const register = granted.length === 0 ? STUDIO_GRANT_REGISTER : parseGrantRegister(granted, []);
   const answer = await bootAdmission(
     { bundled: null, operator: providers },
     PROVIDER_IMPORT_DEADLINE_MS,
@@ -189,7 +267,11 @@ export async function admitSessionPackages(
   if (answer.refused.length > 0) {
     throw new Error(`fixture packages refused: ${answer.refused.map((pkg) => `${pkg.name} ${pkg.code}`).join(", ")}`);
   }
-  installServerCatalog(composeServerCatalog(answer.admitted, answer.refused, register));
+  installServerCatalog(
+    beside === undefined
+      ? composeServerCatalog(answer.admitted, answer.refused, register)
+      : composeServerCatalog([...answer.admitted, ...beside.admitted], answer.refused, beside.withRows(register)),
+  );
   const engines = new Map<string, EngineRecord>();
   for (const pkg of packages) {
     const engine = serverEngine(pkg.engine);

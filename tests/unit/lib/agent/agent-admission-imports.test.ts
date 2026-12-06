@@ -1,7 +1,8 @@
 /**
  * Core's agent admission and composer of a statement language an engine declares as data read the language's data
  * alone: the engine-neutral admission (packages/provider-sdk/src/manifest/declared-request-form.ts), the generic read
- * descriptor builder (src/lib/db/operations/declared-language-read.ts), the composer of the language's client, server
+ * descriptor builder (src/lib/db/operations/declared-language-read.ts), the generic descriptor builder of a curated
+ * reading and its composed input (src/lib/db/operations/declared-reading.ts), the composer of the language's client, server
  * and MCP facets (src/lib/agent/languages/declared-client.ts, declared-server.ts, declared-mcp.ts) and the projection
  * of the declared languages' data (src/lib/db/engine-catalog/statement-language.generated.ts) reach, by value import,
  * no module of any statement language and no provider module. A language's module is one under
@@ -26,6 +27,7 @@ const ROOT = path.resolve(import.meta.dir, "../../../..");
 const ENTRIES = [
   "packages/provider-sdk/src/manifest/declared-request-form.ts",
   "src/lib/db/operations/declared-language-read.ts",
+  "src/lib/db/operations/declared-reading.ts",
   "src/lib/db/engine-catalog/statement-language.generated.ts",
   "src/lib/agent/languages/declared-client.ts",
   "src/lib/agent/languages/declared-server.ts",
@@ -49,7 +51,6 @@ function statementLanguages(declared: readonly { name: string }[] = shippedLangu
     .map((file) => file.slice(0, -"-admission.ts".length));
   return [
     ...new Set([
-      ...subdirectories("src/lib/languages"),
       ...subdirectories("src/lib/agent/languages"),
       ...admissions,
       ...declared.map((data) => data.name),
@@ -97,10 +98,12 @@ describe("the agent admission's imports", () => {
       expect({ entry, reached: languageModulesReached(entry, languages) }).toEqual({ entry, reached: [] });
     }
 
-    // The control: a language's own admission reaches its language module, so the check is not vacuous.
-    expect(languageModulesReached("src/lib/db/operations/oxiacli-admission.ts", languages)).toContain(
-      "src/lib/languages/oxiacli/agent-statement.ts",
-    );
+    // The control: the agent's language registry reaches the modules of the languages Studio still holds as modules
+    // (SQL's at least), so the walk finds a language's module and the check is not vacuous. No admission is the control
+    // any more: since Kubernetes' move, no admission left under src/lib/db/operations reaches a module of its own
+    // language.
+    const held = subdirectories("src/lib/agent/languages").filter((name) => name !== "engines");
+    expect(languageModulesReached("src/lib/agent/languages/index.ts", held).length).toBeGreaterThan(0);
   });
 
   test("a language a planted provider package states is among the languages held", () => {

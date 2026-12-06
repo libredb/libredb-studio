@@ -8,16 +8,13 @@
  */
 import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
-import ts from "typescript";
 import { customConnectionsAllowed } from "@/lib/config/custom-connections";
-import { unknownTypeSentence } from "@/lib/db/type-id";
 import { governanceEnabled, governanceSource } from "@/lib/governance/config";
 import { resetGovernanceKeyring } from "@/lib/governance/keyring";
 import { verifyGovernanceEnvAtBoot } from "@/lib/governance/preflight";
 import { readMcpSwitch } from "@/lib/mcp/config";
+import { sampleSwitchVariable } from "@/lib/seed/sample-names";
 import { keyringFileOf, removeKeyringFiles, testKey, writeKeyringFile } from "../../../helpers/governance/keyring-file";
 
 /** Recognisable on sight as test values; the banner must never carry one. */
@@ -56,8 +53,6 @@ const UNSET = [
   "SEED_DISCOVERY_PATH",
   "SEED_KUBERNETES_DISCOVERY_PATH",
   "OIDC_ROLE_PREFIX",
-  "BIGQUERY_SERVER_CREDENTIALS",
-  "FIRESTORE_SERVER_CREDENTIALS",
   "LIBREDB_MCP_ENABLED",
   "LIBREDB_AGENT_ENABLED",
   "GOVERNANCE_POSTGRES_SCHEMA",
@@ -157,8 +152,6 @@ const REFUSED: readonly { readonly variable: string; readonly value: string | un
   { variable: "ADMIN_PASSWORD", value: PASSWORD },
   { variable: "USER_PASSWORD", value: PASSWORD },
   { variable: "LAUNCH_TOKEN_SECRET", value: LAUNCH_SECRET },
-  { variable: "BIGQUERY_SERVER_CREDENTIALS", value: "true" },
-  { variable: "FIRESTORE_SERVER_CREDENTIALS", value: "true" },
   { variable: "LIBREDB_MCP_ENABLED", value: "true" },
   { variable: "LIBREDB_MCP_ENABLED", value: "yes" },
   { variable: "LIBREDB_AGENT_ENABLED", value: "on" },
@@ -173,7 +166,7 @@ const REFUSED: readonly { readonly variable: string; readonly value: string | un
   { variable: "GOVERNANCE_MAX_STALENESS_MS", value: "3600001" },
   { variable: "GOVERNANCE_MAX_STALENESS_MS", value: "10000" },
   { variable: "GOVERNANCE_ALLOWED_ENGINES", value: "," },
-  { variable: "GOVERNANCE_ALLOWED_ENGINES", value: "postgres,postgress" },
+  { variable: "GOVERNANCE_ALLOWED_ENGINES", value: "acmegov,Acme Gov" },
   { variable: "GOVERNANCE_PRIVATE_KEYS_FILE", value: undefined },
   { variable: "GOVERNANCE_PRIVATE_KEYS_FILE", value: path.join(path.dirname(KEYRING_FILE), "absent.json") },
 ];
@@ -205,7 +198,7 @@ describe("governance/preflight verifyGovernanceEnvAtBoot", () => {
   test("each refused variable stops the boot with a banner that names it, one case per condition", () => {
     // Every variable of docs/GOVERNANCE.md#boot-checks, and every GOVERNANCE_* setting but the switch, which the next
     // test covers.
-    expect(new Set(REFUSED.map((refused) => refused.variable)).size).toBe(25);
+    expect(new Set(REFUSED.map((refused) => refused.variable)).size).toBe(23);
     for (const { variable, value } of REFUSED) {
       setEnv(variable, value);
       const run = runPreflight();
@@ -265,14 +258,32 @@ describe("governance/preflight verifyGovernanceEnvAtBoot", () => {
     );
   });
 
-  test("names each GOVERNANCE_ALLOWED_ENGINES entry that names no provider with the sentence every surface refuses its type with", () => {
-    process.env.GOVERNANCE_ALLOWED_ENGINES = "postgres,postgress,mysql,constructor,acmefoo";
+  test("GOVERNANCE_ALLOWED_ENGINES is read for its form only before the providers are admitted", () => {
+    // No provider package is admitted yet, so whether each entry names an engine of the installed catalog is the check
+    // after admission (verifyGovernanceCatalogAtBoot, tests/unit/lib/governance/catalog-preflight.test.ts).
+    process.env.GOVERNANCE_ALLOWED_ENGINES = "libredb,libredbb,constructor,acmefoo";
+    expect(runPreflight()).toMatchObject({ passed: true, exitCalls: [], banner: "" });
+
+    process.env.GOVERNANCE_ALLOWED_ENGINES = "acmegov,Acme Gov";
     const run = runPreflight();
     expect(run.passed).toBe(false);
     expect(run.exitCalls).toEqual([1]);
     expect(run.problems).toEqual([
-      `GOVERNANCE_ALLOWED_ENGINES must name connection type ids such as postgres: ${unknownTypeSentence("postgress")} ${unknownTypeSentence("constructor")} ${unknownTypeSentence("acmefoo")}`,
+      'GOVERNANCE_ALLOWED_ENGINES must list Studio connection type ids such as postgres, separated by commas, got "acmegov,Acme Gov"',
     ]);
+  });
+
+  test("the preflight names no provider's variable: a metadata endpoint opt-in is checked after admission", () => {
+    // The opt-ins the committed bigquery and firestore packages declare, set to the value that opts in: the check
+    // against the installed catalog refuses them (catalog-preflight.test.ts), this one has no package to read them from.
+    process.env.BIGQUERY_SERVER_CREDENTIALS = "true";
+    process.env.FIRESTORE_SERVER_CREDENTIALS = "true";
+    try {
+      expect(runPreflight()).toMatchObject({ passed: true, exitCalls: [], banner: "" });
+    } finally {
+      delete process.env.BIGQUERY_SERVER_CREDENTIALS;
+      delete process.env.FIRESTORE_SERVER_CREDENTIALS;
+    }
   });
 
   test("the banner never carries a password, a launch secret or the governance URL", () => {
@@ -350,16 +361,14 @@ describe("governance/preflight verifyGovernanceEnvAtBoot", () => {
       ADMIN_PASSWORD: [""],
       USER_PASSWORD: [""],
       LAUNCH_TOKEN_SECRET: [""],
-      // Exactly what the providers read as on is refused: they enable server credentials for "true" only.
-      BIGQUERY_SERVER_CREDENTIALS: ["", "false", "TRUE"],
-      FIRESTORE_SERVER_CREDENTIALS: ["", "false", "1"],
       LIBREDB_MCP_ENABLED: ["", "false", "off", "0", " OFF "],
       LIBREDB_AGENT_ENABLED: ["", "false", "off", "0", " False "],
       OIDC_USER_ROLES: ["user", "user, analyst"],
       GOVERNANCE_POSTGRES_SCHEMA: ["", "bridge", "governance"],
       GOVERNANCE_REFRESH_MS: ["1000", "120000"],
       GOVERNANCE_MAX_STALENESS_MS: ["30000", "3600000"],
-      GOVERNANCE_ALLOWED_ENGINES: ["", "postgres", "postgres, clickhouse"],
+      // Any list of well-formed ids: the installed catalog is read after admission.
+      GOVERNANCE_ALLOWED_ENGINES: ["", "acmegov", " acmegov , acmeother ,"],
     };
     for (const [variable, values] of Object.entries(accepted)) {
       for (const value of values) {
@@ -369,6 +378,39 @@ describe("governance/preflight verifyGovernanceEnvAtBoot", () => {
         expect(run.passed, `${variable}=${JSON.stringify(value)}`).toBe(true);
       }
       setEnv(variable, variable in GOVERNED ? GOVERNED[variable] : undefined);
+    }
+  });
+
+  test("every served sample's switch variable is read by the preflight", () => {
+    // A planted engine's switch, named by the sample naming rule, not by a list the preflight holds.
+    const planted = sampleSwitchVariable("acmepreflight");
+    const earlier = sampleSwitchVariable("acmeapreflight");
+    const sentence = (name: string, value: string) =>
+      `${name} is ${JSON.stringify(value)}: governance mode offers no sample connection, so set it to false or unset it`;
+    try {
+      for (const value of ["", "false"]) {
+        process.env[planted] = value;
+        expect(runPreflight().passed, value).toBe(true);
+      }
+      for (const value of ["true", "FALSE", "1"]) {
+        process.env[planted] = value;
+        const run = runPreflight();
+        expect(run.passed, value).toBe(false);
+        expect(run.problems).toEqual([sentence(planted, value)]);
+      }
+
+      // Every switch set to a value other than false is named, in name order: a second planted engine's sorts first.
+      process.env[earlier] = "true";
+      const run = runPreflight();
+      expect(run.problems).toEqual([sentence(earlier, "true"), sentence(planted, "1")]);
+      // A variable that only resembles the form is not read.
+      delete process.env[earlier];
+      delete process.env[planted];
+      process.env[`${planted}S`] = "true";
+      process.env[`X_${planted}`] = "true";
+      expect(runPreflight().passed).toBe(true);
+    } finally {
+      for (const name of [planted, earlier, `${planted}S`, `X_${planted}`]) delete process.env[name];
     }
   });
 
@@ -405,137 +447,5 @@ describe("governance/preflight verifyGovernanceEnvAtBoot", () => {
       expect(readMcpSwitch().state, value).not.toBe("off");
       expect(governed("LIBREDB_MCP_ENABLED", value), value).toBe(false);
     }
-  });
-});
-
-/**
- * The server-identity opt-in guard (one opt-in per provider that may use the server's own cloud identity, each named
- * `<PREFIX>_SERVER_CREDENTIALS`).
- *
- * It finds every opt-in by its suffix, not from a list: each string literal and substitution-free template literal
- * under src/ that ends in `_SERVER_CREDENTIALS` is a name the preflight must refuse when set to "true", so a provider
- * that adds an opt-in without a preflight row fails here whichever file declares it. A template expression with
- * substitutions whose text ends in the suffix is refused outright, since its name cannot be read without running it.
- * Type positions are not values and are skipped, so a type such as `${string}_SERVER_CREDENTIALS` passes.
- *
- * What a text scan cannot see: a name assembled in pieces (a suffix split across template parts or joined at run
- * time) is out of its reach and is a review matter.
- */
-const OPT_IN_SUFFIX = "_SERVER_CREDENTIALS";
-const SCANNED = /\.(c|m)?(t|j)sx?$/;
-
-interface OptInScan {
-  /** Every opt-in name a literal under src/ spells, sorted, each once. */
-  readonly names: readonly string[];
-  /** Every template expression with substitutions that ends in the suffix, as `path:line`. */
-  readonly templates: readonly string[];
-}
-
-function sourceFilesUnder(directory: string): string[] {
-  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    const full = path.join(directory, entry.name);
-    if (entry.isDirectory()) return sourceFilesUnder(full);
-    return SCANNED.test(entry.name) ? [full] : [];
-  });
-}
-
-function inTypePosition(node: ts.Node): boolean {
-  for (let parent = node.parent; parent !== undefined; parent = parent.parent) {
-    if (ts.isTypeNode(parent)) return true;
-  }
-  return false;
-}
-
-function scanOptIns(root: string): OptInScan {
-  const names = new Set<string>();
-  const templates: string[] = [];
-  for (const file of sourceFilesUnder(path.join(root, "src"))) {
-    const text = readFileSync(file, "utf8");
-    if (!text.includes(OPT_IN_SUFFIX)) continue;
-    const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
-    const visit = (node: ts.Node) => {
-      if ((ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) && !inTypePosition(node)) {
-        if (node.text.endsWith(OPT_IN_SUFFIX)) names.add(node.text);
-      } else if (ts.isTemplateExpression(node) && !inTypePosition(node)) {
-        const tail = node.templateSpans[node.templateSpans.length - 1].literal.text;
-        if (tail.endsWith(OPT_IN_SUFFIX)) {
-          const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
-          templates.push(`${path.relative(root, file).split(path.sep).join("/")}:${line}`);
-        }
-      }
-      ts.forEachChild(node, visit);
-    };
-    visit(sf);
-  }
-  return { names: [...names].sort(), templates };
-}
-
-/** The names a governance boot does not refuse when each, alone, is set to "true". */
-function unrefusedOptIns(names: readonly string[]): string[] {
-  return names.filter((name) => {
-    const saved = process.env[name];
-    process.env[name] = "true";
-    try {
-      const run = runPreflight();
-      return run.passed || !run.problems.some((problem) => problem.startsWith(`${name} is "true"`));
-    } finally {
-      setEnv(name, saved);
-    }
-  });
-}
-
-/** Runs `check` over a temporary directory holding `files`, then removes it. */
-function inPlantedTree<T>(files: Readonly<Record<string, string>>, check: (root: string) => T): T {
-  const root = mkdtempSync(path.join(tmpdir(), "opt-in-guard-"));
-  try {
-    for (const [file, text] of Object.entries(files)) {
-      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-      writeFileSync(path.join(root, file), text);
-    }
-    return check(root);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-}
-
-describe("governance/preflight refuses every server-identity opt-in under src/", () => {
-  const ROOT = path.resolve(import.meta.dir, "../../../..");
-
-  test("every opt-in a literal under src/ names is refused when set to true, and none is assembled", () => {
-    const scan = scanOptIns(ROOT);
-    expect(scan.names.length).toBeGreaterThan(1);
-    expect(unrefusedOptIns(scan.names)).toEqual([]);
-    expect(scan.templates).toEqual([]);
-  });
-
-  test("a planted opt-in the preflight does not know fails, naming it", () => {
-    const scan = inPlantedTree(
-      {
-        "src/lib/db/providers/sample/policy.ts": 'export const OPT_IN = "SAMPLE_SERVER_CREDENTIALS";\n',
-        "src/lib/db/providers/sample/other.ts": "export const SAME = `FIRESTORE_SERVER_CREDENTIALS`;\n",
-      },
-      scanOptIns,
-    );
-    expect(scan.names).toEqual(["FIRESTORE_SERVER_CREDENTIALS", "SAMPLE_SERVER_CREDENTIALS"]);
-    expect(unrefusedOptIns(scan.names)).toEqual(["SAMPLE_SERVER_CREDENTIALS"]);
-  });
-
-  test("a planted template ending in the suffix fails, and a type position and prose pass", () => {
-    const scan = inPlantedTree(
-      {
-        "src/lib/db/providers/sample/name.ts": [
-          'const prefix = "SAMPLE";',
-          "export const OPT_IN = `${prefix}_SERVER_CREDENTIALS`;",
-          "export type OptIn = `${string}_SERVER_CREDENTIALS`;",
-          'export interface Gate { readonly optIn: "TYPED_SERVER_CREDENTIALS" }',
-          "// GHOST_SERVER_CREDENTIALS in a comment is prose.",
-          "export const SENTENCE = `Set ${prefix}_SERVER_CREDENTIALS=true on the server`;",
-          "",
-        ].join("\n"),
-        "src/notes.md": 'const MD = "MARKDOWN_SERVER_CREDENTIALS";\n',
-      },
-      scanOptIns,
-    );
-    expect(scan).toEqual({ names: [], templates: ["src/lib/db/providers/sample/name.ts:2"] });
   });
 });

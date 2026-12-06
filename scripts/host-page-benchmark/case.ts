@@ -3,14 +3,17 @@
  * today's path or through the provider host, timed, with the heap it adds and the longest event-loop slice it holds.
  *
  * The rows are P-21's generator: row i is a pure function of i, in a narrow shape of 5 columns and a wide shape of 20,
- * in today's driver forms (a 64-bit integer as its decimal string, bytes as a `Buffer`, a `Date`), answered by a fake
- * legacy provider that returns them as they are. Both paths run the production code:
+ * in today's driver forms (a 64-bit integer as its decimal string, bytes as a `Buffer`, a `Date`), answered as they are
+ * by a fake on each path. Both paths run the production code:
  *
- * - host: `runEditorQuery` (src/lib/api/editor-query.ts), so the legacy bridge, the host core's execute call, the SDK's
- *   pump with a turn of the event loop before every pull, and the facade's answer, then the route's `JSON.stringify`;
- * - today: the same answer composed from the same production helpers without the host, as `runEditorQuery` composed
- *   it before the host: prepare, probe, query, `pageOfProbe`, `firstResultSet`, `withScrubbedWarnings`,
- *   `rowsWithNonFiniteWords`, then `JSON.stringify`.
+ * - host: `runEditorQuery` (src/lib/api/editor-query.ts) on the console target of a provider package's session
+ *   (`entryConsoleTarget` in src/lib/api/session-target.ts), a fake whose execute applies the page it is sent and
+ *   answers its rows as a rows source, so the host core's execute call, the SDK's pump with a turn of the event loop
+ *   before every pull, and the facade's answer, then the route's `JSON.stringify`;
+ * - today: the same answer composed without the host, as `runEditorQuery` composed it for a legacy provider before the
+ *   host: prepare, probe, query, the page read off the probe and the first result set (`pageOfProbe` and
+ *   `firstResultSet` below, the legacy path's own steps, kept here since that path went in M18a, #3204),
+ *   `withScrubbedWarnings`, `rowsWithNonFiniteWords`, then `JSON.stringify`, over a fake legacy provider.
  *
  * The case compares both answers before it times anything, every answered row of both by the text the route writes
  * for it and the rest of the body as a whole, so both paths answer the same thing; where the host cut the page by
@@ -18,20 +21,29 @@
  *
  * Heap: the live heap after a forced gc, read at every turn the host yields while it pumps and at the answer, minus
  * the live heap with the provider's rows built. Slice: the longest gap between two `setImmediate` turns of a ticker
- * while the installed host core's `executeCall` runs over the bridge, on the process's one page budget as production
- * runs it, the part of the host path P-21's slice measured, each page released once it answered; the facade's
+ * while the installed host core's `executeCall` runs on the package session, with the statement form its console target
+ * writes, on the process's one page budget as production runs it, the part of the host path P-21's slice measured, each page released once it answered; the facade's
  * whole-page `rowsWithNonFiniteWords` and the route's `JSON.stringify` are today's cost on both paths.
  */
-import { deadlineSignal, encodedRowBytes, envReader, PAGE_MAX_BYTES } from "@libredb/provider-sdk/calls";
+import {
+  type Column,
+  deadlineSignal,
+  encodedRowBytes,
+  envReader,
+  type ExecuteAnswer,
+  type ExecuteRequest,
+  PAGE_MAX_BYTES,
+  rowsSource,
+} from "@libredb/provider-sdk/calls";
 import { runEditorQuery } from "@/lib/api/editor-query";
-import { providerConsoleTarget } from "@/lib/api/session-target";
-import { firstResultSet } from "@/lib/api/first-result-set";
-import { pageOfProbe, probePastPage } from "@/lib/api/page-probe";
+import { type ConsoleTarget, entryConsoleTarget, type TargetEntry } from "@/lib/api/session-target";
+import { probePastPage } from "@/lib/api/page-probe";
 import { providerTextScrub, withScrubbedWarnings } from "@/lib/db/operations/provider-text";
+import type { EngineConnection } from "@/lib/db/server-catalog";
 import { type DatabaseProvider, newQueryCallScope, type PreparedQuery, type QueryPrepareOptions } from "@/lib/db/types";
 import { rowsWithNonFiniteWords } from "@/lib/non-finite";
+import type { ConsoleSession } from "@/lib/provider-host/core/console";
 import { hostCore } from "@/lib/provider-host/instance";
-import { bridgedConsole } from "@/lib/provider-host/legacy-bridge";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
 
 export type Shape = "narrow" | "wide";
@@ -177,7 +189,7 @@ function cells(shape: Shape, index: number): unknown[] {
   ];
 }
 
-/** Row `index` as the legacy provider answers it: an object keyed by the shape's columns. */
+/** Row `index` as a legacy provider answers it: an object keyed by the shape's columns. */
 function objectRow(shape: Shape, index: number): Record<string, unknown> {
   const values = cells(shape, index);
   const row: Record<string, unknown> = {};
@@ -206,9 +218,17 @@ export function generateRows(shape: Shape, count: RowCount | number): Record<str
   }
 }
 
-// ---- the two paths over one fake legacy provider ----
+// ---- the two paths: a fake legacy provider today, a fake provider package's session on the host ----
 
-const CONNECTION = { id: "bench", name: "Bench", type: "postgres", createdAt: new Date(0) } as DatabaseConnection;
+// A type id no engine is served under: neither path resolves the connection's type, today's fake answers whatever it is
+// asked and the host's session is handed to its console target directly. The id only names the connection in the
+// scrub and in the fake legacy provider.
+const CONNECTION = {
+  id: "bench",
+  name: "Bench",
+  type: "bench",
+  createdAt: new Date(0),
+} as unknown as DatabaseConnection;
 const SCRUB = providerTextScrub(CONNECTION, "any");
 const STATEMENT = "SELECT * FROM bench";
 const OPTIONS: QueryPrepareOptions = {};
@@ -227,8 +247,6 @@ function legacyProvider(shape: Shape, rows: Record<string, unknown>[]): Database
     config: CONNECTION,
     prepareQuery,
     query: async () => result,
-    // The bridge reads the session's object model from the provider; this one states none.
-    getCapabilities: () => ({}),
   } as unknown as DatabaseProvider;
 }
 
@@ -239,7 +257,23 @@ export interface AnswerBody {
   readonly [field: string]: unknown;
 }
 
-/** Today's answer body, composed from the production helpers as `runEditorQuery` composed it before the host. */
+/**
+ * The rows a probed run answers and whether a next page exists, read off `rows.length > limit`, as the legacy path read
+ * them: `hasMore` needs a bound that is ours (`wasLimited`).
+ */
+function pageOfProbe<Row>(prepared: PreparedQuery, rows: Row[]): { hasMore: boolean; rows: Row[] } {
+  const hasMore = prepared.wasLimited && rows.length > prepared.limit;
+  return { hasMore, rows: hasMore ? rows.slice(0, prepared.limit) : rows };
+}
+
+/** A query result as the legacy path's single-statement answer sent it: without `resultSets`. */
+function firstResultSet(result: QueryResult): Omit<QueryResult, "resultSets"> {
+  const first = { ...result };
+  delete first.resultSets;
+  return first;
+}
+
+/** Today's answer body, composed as `runEditorQuery` composed it for a legacy provider before the host. */
 async function todayBody(shape: Shape, rows: Record<string, unknown>[]): Promise<AnswerBody> {
   const provider = legacyProvider(shape, rows);
   const options = { ...OPTIONS };
@@ -267,9 +301,53 @@ export async function todayText(shape: Shape, rows: Record<string, unknown>[]): 
   return JSON.stringify(await todayBody(shape, rows));
 }
 
+/**
+ * A provider package's session whose execute applies the page it is sent to `rows` and answers that page as one rows
+ * source, its columns the shape's with no declared type, as the legacy provider declares none; it offers no other call.
+ */
+function packageSession(shape: Shape, rows: Record<string, unknown>[]): ConsoleSession {
+  const columns: readonly Column[] = COLUMNS[shape].map((name) => ({ name }));
+  return {
+    calls: {
+      console: {
+        execute: { honours: ["limit", "offset"] } as ConsoleSession["calls"]["console"]["execute"],
+        cancel: "not-offered",
+        endScope: "not-offered",
+        transaction: "not-offered",
+      },
+      objects: { tree: "not-offered", source: "not-offered" },
+      maintenance: { run: "not-offered", preview: "not-offered" },
+      monitoring: { panel: "not-offered", poolStats: "not-offered" },
+    },
+    readOnlyStatements: false,
+    execute: async (request: ExecuteRequest): Promise<ExecuteAnswer> => {
+      const page = request.page as { readonly limit: number; readonly offset: number };
+      const answered = rows.slice(page.offset, page.offset + page.limit);
+      const cells = answered.map((row) => COLUMNS[shape].map((column) => row[column]));
+      return { results: [rowsSource(columns, cells)], warnings: [], executionTimeMs: 12, pageApplied: true };
+    },
+  };
+}
+
+/**
+ * The console target of a provider package's session over `rows`: an entry of the session, as the provider factory's
+ * cache holds one, whose engine record holds the two fields a statement's run reads of it (`packageStatement` in
+ * src/lib/api/session-target.ts): no host paging, so the session is sent the page, and the grant of its own words a
+ * record with no register row holds, which no warning reaches, since the session answers none.
+ */
+function hostTarget(shape: Shape, rows: Record<string, unknown>[]): ConsoleTarget {
+  const entry = {
+    opened: { form: "session", session: packageSession(shape, rows), env: envReader([], () => undefined) },
+    engine: { paging: null, grants: { ownWords: "code-only" } },
+    running: 0,
+    lastUsed: 0,
+  } as unknown as TargetEntry;
+  return entryConsoleTarget(entry, { ...CONNECTION, queryTimeout: 600_000 } as unknown as EngineConnection);
+}
+
 /** The host's answer body: `runEditorQuery`'s. */
 async function hostBody(shape: Shape, rows: Record<string, unknown>[]): Promise<AnswerBody> {
-  const { body } = await runEditorQuery(providerConsoleTarget(legacyProvider(shape, rows)), {
+  const { body } = await runEditorQuery(hostTarget(shape, rows), {
     statement: STATEMENT,
     options: { ...OPTIONS },
     signal: new AbortController().signal,
@@ -314,9 +392,17 @@ export function compareAnswers(today: AnswerBody, host: AnswerBody): void {
   }
 }
 
-/** The longest gap between two `setImmediate` turns of a ticker while the host's execute call runs over the bridge. */
+/**
+ * The longest gap between two `setImmediate` turns of a ticker while the host's execute call runs on the package
+ * session, with the statement form its console target writes for the editor's statement.
+ */
 async function executeSlice(shape: Shape, rows: Record<string, unknown>[]): Promise<number> {
-  const bridged = bridgedConsole(legacyProvider(shape, rows), { ...OPTIONS });
+  const form = hostTarget(shape, rows).statement({
+    statement: STATEMENT,
+    options: { ...OPTIONS },
+    scrub: SCRUB,
+    route: "bench",
+  });
   const deadline = Date.now() + 600_000;
   let running = true;
   let last = performance.now();
@@ -329,10 +415,10 @@ async function executeSlice(shape: Shape, rows: Record<string, unknown>[]): Prom
   };
   setImmediate(tick);
   const record = await hostCore().executeCall(
-    bridged.session,
-    { statement: STATEMENT, page: { limit: 500, offset: 0 } },
+    form.session,
+    { statement: form.statement, page: form.page },
     { deadline, signal: deadlineSignal(deadline), env: envReader([], () => undefined) },
-    bridged.pumpLimits,
+    form.pumpLimits,
     { late: () => {}, cancelFailed: () => {} },
   );
   running = false;

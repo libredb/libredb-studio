@@ -327,15 +327,18 @@ jobs:
           test -f "$SMOKE_DIR/node/node.exe"
           # Issue #114 constraint: the drivers must load on Windows with the
           # BUNDLED runtime. The native bindings are the real Windows-prebuild
-          # risk, and these two probes require them from the payload root:
-          # better-sqlite3, and db2-node (#786), whose win32-x64-msvc addon
-          # imports VCRUNTIME140.dll. The pure-JS drivers carry no prebuild
-          # risk: on the win32 build Turbopack bundles them (oracledb thin
-          # mode, mssql/tedious) into the server chunks, so they load with the
-          # server itself (the 0.9.58 attempt proved oracledb is not in the
-          # traced node_modules here, unlike the linux build).
+          # risk, and these three probes require them from the payload:
+          # better-sqlite3 from its root, db2-node (#786) from the Db2
+          # provider package under providers/, whose win32-x64-msvc addon
+          # imports VCRUNTIME140.dll, and the DuckDB driver from the DuckDB
+          # provider package under providers/, whose win32-x64 addon links
+          # the duckdb.dll beside it. The pure-JS drivers carry no prebuild
+          # risk: a provider package bundles its own driver into its dist
+          # (node-oracledb in Thin mode among them), so it loads with the
+          # package itself.
           (cd "$SMOKE_DIR" && ./node/node.exe -e "require('better-sqlite3')(':memory:').close(); console.log('db driver probe ok')")
-          (cd "$SMOKE_DIR" && ./node/node.exe -e "const m = require('db2-node'); if (typeof m.Client !== 'function') { throw new Error('db2-node loaded without Client'); } console.log('db2-node probe ok')")
+          (cd "$SMOKE_DIR" && ./node/node.exe -e "const m = require('./providers/@libredb/provider-db2/0.1.0/dist/db2-node/index.cjs'); if (typeof m.Client !== 'function') { throw new Error('db2-node loaded without Client'); } console.log('db2-node probe ok')")
+          (cd "$SMOKE_DIR" && ./node/node.exe -e "require('./providers/@libredb/provider-duckdb/0.1.0/dist/duckdb/api.cjs'); console.log('duckdb probe ok')")
           # Zero-config boot through the launcher: storage defaults under
           # %LOCALAPPDATA%\LibreDB\Studio, bind defaults to loopback, and
           # the first run must print generated admin credentials.
@@ -360,7 +363,7 @@ jobs:
           grep -q "first run: generated admin credentials" /tmp/win-smoke.log
           # Both built-in samples are copied asynchronously into the storage
           # directory (the launcher's %LOCALAPPDATA% default) - an absent one
-          # means the zip shipped without seed-assets/.
+          # means the zip shipped without a sample's provider package under providers/.
           SAMPLE_SEEDED=false
           for _ in $(seq 1 30); do
             if [ -f "${LOCALAPPDATA}/LibreDB/Studio/sample-employees.db" ] && [ -f "${LOCALAPPDATA}/LibreDB/Studio/sample.libredb" ]; then SAMPLE_SEEDED=true; break; fi
@@ -922,6 +925,12 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: "1.4.4"
+
+      - name: Install dependencies
+        # The AppImage writes its own bundled providers directory with the
+        # bundled step (scripts/build-desktop-appimage.sh), which packs the
+        # provider packages from this checkout.
+        uses: ./.github/actions/bun-install
 
       - name: Setup Rust toolchain
         # The runner images ship rustup; the Tauri 2.11 dependency tree needs

@@ -411,7 +411,7 @@ describe("routes that reach a provider require a session", () => {
     "@/lib/auth-cookies":
       "the Secure decision and the name and path each Studio cookie takes from it; computation only, opens nothing",
     "@/lib/auth-errors": "the auth failure taxonomy",
-    "@/lib/catalog/served-client-catalog": `composes the client catalog from the served records, and it ${PROVIDER_NAMING_HELPER} (@/lib/db/server-catalog, @/lib/db/canonical-json, @/lib/db/compatibility) for the records' data and the wire-compatible names alone; it opens no session or provider`,
+    "@/lib/catalog/served-client-catalog": `composes the client catalog from the served records and answers the operator-only field names of a listed connection's record, and it ${PROVIDER_NAMING_HELPER} (@/lib/db/server-catalog, @/lib/db/canonical-json, @/lib/db/compatibility) for the records' data and the wire-compatible names alone; it opens no session or provider`,
     "@/lib/config/auth-env": "reads JWT_SECRET and AUTH_SESSION_TTL_SECONDS from process.env; opens nothing",
     "@/lib/config/base-path": "prefixes redirect URLs and cookie paths; these routes use no fetch or provider",
     "@/lib/config/auth-provider":
@@ -477,14 +477,12 @@ describe("routes that reach a provider require a session", () => {
     "@/lib/oidc-identity":
       "the issuer comparison and the username rule for identity provider claims; pure, imports nothing",
     "@/lib/seed":
-      "reads seed connection metadata from config and the CapRover and Kubernetes discovery exports; its only network use is a bare node:net reachability probe for built-image candidates, through ./discovery-loader, never a database or LLM provider",
+      "reads seed connection metadata from config and the CapRover and Kubernetes discovery exports, and strips a listed connection's secrets under its engine's storage classes, read from the server catalog's record; its only network use is a bare node:net reachability probe for built-image candidates, through ./discovery-loader, never a database or LLM provider",
     "@/lib/seed/discovery-loader":
       "reads the CapRover discovery export file and builds its status; its only network use is a bare node:net reachability probe for built-image candidates, never a database or LLM provider",
     "@/lib/seed/kubernetes-discovery-loader":
       "reads the Kubernetes discovery export file the kubelet projects from the exporter's Secret and builds its status; opens nothing, never a database or LLM provider",
     "@/lib/seed/operator-loader": `reads the operator seed sources (seed files on disk and the process environment), resolves \${ENV} references and keeps the result and its status in process memory, and it ${PROVIDER_NAMING_HELPER} (@/lib/db/type-id) for quoteTypeId and unknownTypeSentence alone, string helpers that open nothing; never a database or LLM provider`,
-    "@/lib/storage/connection-secrets":
-      "the credential field classification; withoutSecretFields copies a connection record without its secrets and opens nothing",
     "@/lib/storage/factory": "the app's own storage backend (STORAGE_PROVIDER), not a user database",
     "@/lib/storage/owner-key":
       "derives the storage row key from the session, the username or under governance sub: and the identity provider's subject, reading GOVERNANCE_SOURCE through @/lib/governance/config; opens nothing",

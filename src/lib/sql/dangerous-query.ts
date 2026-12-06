@@ -14,11 +14,10 @@ import {
   hasConfirmCodeForm,
   operatingForms,
 } from "@/lib/sql/confirm-forms";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
-import { heldSqlText } from "@/lib/sql/held-grammar";
+import { sqlTextOf } from "@/lib/db/sql-grammar";
+import { NO_CONNECTION_SQL_GRAMMAR } from "@/lib/db/sql-grammar/no-connection";
 import { type SqlGrammar } from "@libredb/provider-sdk/sql";
 import { readLeadingKeyword } from "@/lib/sql/leading-keyword";
-import type { DatabaseType } from "@/lib/types";
 import {
   type CteListRuns,
   cteListRuns,
@@ -576,8 +575,27 @@ function cteBodyOpensWithWrite(text: string, afterAs: number, grammar: SqlGramma
  * the ones the engine's register row grants (`gateGrammar`).
  */
 export function writesUnderGrammar(statement: string, grammar: SqlGrammar): boolean {
+  return writesUnderExplainReading(statement, grammar, "declared");
+}
+
+/**
+ * `writesUnderGrammar` with the grammar's `explainExecutesWithAnalyze` read as `explainReading` says
+ * (`StatementReading`). Only the EXPLAIN chain below reads that value, so a statement whose operative keyword is not
+ * EXPLAIN reads the same under both values: under `"either"` it is read once, as the declared reading reads it, and
+ * only a statement whose operative keyword is EXPLAIN is read under each value, asking where either asks.
+ */
+function writesUnderExplainReading(
+  statement: string,
+  grammar: SqlGrammar,
+  explainReading: StatementReading["explainReading"],
+): boolean {
   let text = statement;
   let reading = readOperativeKeyword(text, grammar);
+  if (explainReading === "either" && reading?.keyword === "EXPLAIN") {
+    return [false, true].some((explainExecutesWithAnalyze) =>
+      writesUnderGrammar(statement, { ...grammar, explainExecutesWithAnalyze }),
+    );
+  }
 
   // PostgreSQL's EXPLAIN executes the explained statement only when ANALYZE is on
   // (`EXPLAIN ANALYZE DELETE`, `EXPLAIN (ANALYZE, BUFFERS) UPDATE`). The operative
@@ -660,10 +678,11 @@ export function writesUnderGrammar(statement: string, grammar: SqlGrammar): bool
  * - `grammar`: the SQL grammar the engine's declaration states, or null where it states no SQL text.
  * - `grants`: the grants of the engine's record the gate reads, `GateGrants`.
  * - `explainReading`: how the grammar's `explainExecutesWithAnalyze` is read. `"declared"` reads the value the grammar
- *   declares, as the gate reads every engine Studio ships. `"either"` reads the statement under both values and asks
- *   where either asks, as it reads an engine a provider package serves (docs/providers/CONTRACT.md, S-8): neither value
- *   is the restrictive one, since each asks about a statement the other runs. True asks about `EXPLAIN ANALYZE DELETE`,
- *   which false reads as a plan, and false asks about `EXPLAIN UPDATE t SET x = 1`, which true reads as a plan.
+ *   declares, as the gate reads every engine Studio ships. `"either"` reads an EXPLAIN under both values and asks
+ *   where either asks, the only statement whose reading the value moves (`writesUnderExplainReading`), as it reads an
+ *   engine a provider package serves (docs/providers/CONTRACT.md, S-8): neither value is the restrictive one,
+ *   since each asks about a statement the other runs. True asks about `EXPLAIN ANALYZE DELETE`, which false reads as a
+ *   plan, and false asks about `EXPLAIN UPDATE t SET x = 1`, which true reads as a plan.
  */
 export interface StatementReading {
   readonly engine: string;
@@ -690,77 +709,45 @@ const NO_CONNECTION_GRANTS: GateGrants = Object.freeze({
 const NO_CONNECTION_READING: StatementReading = Object.freeze({
   engine: "",
   row: null,
-  grammar: resolveSqlGrammar(),
+  grammar: NO_CONNECTION_SQL_GRAMMAR.grammar,
   grants: NO_CONNECTION_GRANTS,
   explainReading: "declared",
 });
 
 /**
- * Whether Studio's grammar table holds a grammar for engine `id`, the one test of whether the browser's confirmation
- * gate reads an engine's grammar and granted exempt forms: a bundled engine's id has a row, and a package engine's id
- * names no bundled engine (docs/providers/CONTRACT.md, C-106), so it has none. The gate's reading of a catalog entry
- * (`readingOfEngine`) reads it, and so does the client catalog's composer (`clientCatalogOf` in
- * src/lib/catalog/client-catalog-of.ts), which every caller hands it and which serves the granted exempt forms only
- * where it holds, so the two cannot drift. It is `heldSqlText`'s test, so every browser reader of a served engine's
- * statement text holds a grammar exactly where the gate does. The result export reads it too, reading a statement's
- * table only in a grammar it holds (`exportTableName` in src/lib/export/result-export.ts). A type predicate, since the
- * table is keyed by `DatabaseType`.
- */
-export function gateHoldsGrammar(id: string): id is DatabaseType {
-  return heldSqlText(id) !== null;
-}
-
-/** The grammar Studio's grammar table holds for engine `id`, or null where it holds none (`gateHoldsGrammar`). */
-function heldGrammar(id: string): SqlGrammar | null {
-  return heldSqlText(id)?.grammar ?? null;
-}
-
-/**
  * The reading the browser's confirmation gate reads `engine`'s statements with, `engine` a served engine of the
- * browser's catalog, or the reading of no connection for undefined:
- * - `row`: `engineStatementLanguageRow(engine)`, compiled from the entry's confirmation part or Studio's code row;
- * - `grants.decidesAlone` and `grants.readsSqlText`: the entry's grants, Studio's grants from its register row;
- * - where Studio's grammar table holds a grammar for the engine's id (a bundled engine), that grammar, the entry's
- *   grants of the grammar review and of the exempt forms, and the declared explain reading, as the legacy record holds
- *   them;
- * - otherwise Studio's default reading: no grammar, `reviewedGrammar` false and no exempt form, whatever the entry's
- *   grants say, so the gate asks about every statement unless the entry's grants grant both that its text is not SQL
- *   and that its row decides alone, and explain read `either`. The browser never holds a package engine's grammar, so
- *   it asks wherever the server's verdict asks: the same verdict for an engine whose register row reviewed no grammar,
- *   and about every statement for one whose row reviewed its grammar, where the server reads the grammar.
+ * browser's catalog, or the reading of no connection for undefined, each member the entry's own, as the server's
+ * reading of the record (`readingOfRecord`) takes each from the record:
+ * - `row`: `engineStatementLanguageRow(engine)`, compiled from the entry's confirmation part or Studio's code row, a
+ *   row that asks about every statement where the part names its package's own reader, which runs on the server only;
+ * - `grammar`: the grammar of the row the entry's served SQL text composes (`sqlTextOf`), which it serves only where a
+ *   register row reviewed the grammar its engine declares (docs/providers/CONTRACT.md, clause C-116), and null where it
+ *   serves none;
+ * - `grants`: the entry's four gate grants as served, Studio's grants from the engine's register row, the exempt forms
+ *   among them empty wherever no row reviewed the grammar;
+ * - `explainReading`: the one the entry serves with its SQL text, and `either` where it serves none.
+ * Where no grammar is served, no statement is read under a grammar: the gate asks about every statement unless the
+ * entry's grants grant both that its text is not SQL and that its row decides alone, which is where the server asks
+ * too, since the server reads no grammar a row did not review. An entry whose grants say a row reviewed its grammar
+ * while it serves none is refused by `grantsWithoutGrammarDefect` when a statement is read.
  *
- * @throws {Error} `engineStatementLanguageRow`'s host defect.
+ * @throws {Error} `engineStatementLanguageRow`'s host defect, and `sqlTextOf`'s for a completion reader Studio holds
+ * no function for.
  */
 export function readingOfEngine(engine?: ClientEngine): StatementReading {
   if (engine === undefined) return NO_CONNECTION_READING;
   const { grants } = engine;
-  const row = engineStatementLanguageRow(engine);
-  const grammar = heldGrammar(engine.id);
-  if (grammar === null) {
-    return {
-      engine: engine.id,
-      row,
-      grammar: null,
-      grants: {
-        reviewedGrammar: false,
-        readsSqlText: grants.readsSqlText,
-        confirmExemptForms: [],
-        decidesAlone: grants.decidesAlone,
-      },
-      explainReading: "either",
-    };
-  }
   return {
     engine: engine.id,
-    row,
-    grammar,
+    row: engineStatementLanguageRow(engine),
+    grammar: sqlTextOf(engine)?.grammar ?? null,
     grants: {
       reviewedGrammar: grants.reviewedGrammar,
       readsSqlText: grants.readsSqlText,
       confirmExemptForms: grants.confirmExemptForms,
       decidesAlone: grants.decidesAlone,
     },
-    explainReading: "declared",
+    explainReading: engine.sqlText?.explainReading ?? "either",
   };
 }
 
@@ -823,15 +810,6 @@ function gateGrammar(reading: StatementReading): SqlGrammar {
   const granted = reading.grants.confirmExemptForms;
   if (granted.length === declared.length) return grammar;
   return { ...grammar, confirmExemptForms: granted };
-}
-
-/**
- * The grammars a statement is read under for `explainReading`: the gate grammar alone where the declared explain value
- * is read, and the gate grammar under each value where either is.
- */
-function explainGrammars(grammar: SqlGrammar, explainReading: StatementReading["explainReading"]): SqlGrammar[] {
-  if (explainReading === "declared") return [grammar];
-  return [false, true].map((explainExecutesWithAnalyze) => ({ ...grammar, explainExecutesWithAnalyze }));
 }
 
 /**
@@ -914,9 +892,9 @@ export function hasUnreadableRun(text: string, engine?: ClientEngine): boolean {
  * paths, while the same intent on every SQL engine asked (S8). Their vocabulary now
  * comes from `@/lib/db/destructive-commands`, one table per type read by one
  * function, and it names only what each provider can actually dispatch. PromQL's and
- * Kafka's rows in the same table name nothing and are the whole answer: neither has a
- * write path (#1085 and #1088, section 2), and read as SQL a metric named `update` or
- * `delete` was a write.
+ * Kafka's confirmations, each stated by its provider package's language data, name nothing
+ * and are the whole answer: neither has a write path (#1085 and #1088, section 2), and read
+ * as SQL a metric named `update` or `delete` was a write.
  *
  * `engine` is the served engine of the connection the statement is about to run on,
  * and both call sites hold one (#292). It decides the characters the engines read
@@ -975,7 +953,7 @@ export function statementAsks(statement: string, reading: StatementReading): boo
     if (!grants.readsSqlText && rowDecidesAlone(row, grants)) return rowNamesAsked(row, statement);
     return true;
   }
-  const grammars = explainGrammars(gateGrammar(reading), reading.explainReading);
+  const grammar = gateGrammar(reading);
 
   // Asked FIRST because it is the only question here whose answer does not depend
   // on reading the statement: where a run never closes, every keyword test below
@@ -993,15 +971,15 @@ export function statementAsks(statement: string, reading: StatementReading): boo
   // test below read the tree's own selector for such a metric as a write, about text that
   // only ever reaches a query endpoint that cannot write (#1085, section 2); a Kafka read
   // request names a topic, which can carry those names too, and can only read it (#1088,
-  // section 2); an etcd command names keys, which can be spelled like any SQL keyword, and the
-  // etcd provider's guard.ts reads it with the parser the provider runs (#1089, section 5.5).
+  // section 2); an etcd command names keys, which can be spelled like any SQL keyword, and is
+  // read by its package's confirmation reader with the parser its console runs (#1089, section 5.5).
   // Which rows decide alone is a fact of the row, not a type test here, and the row decides
   // alone only where the engine's register row grants that claim.
   if (rowDecidesAlone(row, grants)) return rowNamesAsked(row, statement);
 
-  if (grammars.some((grammar) => writesUnderGrammar(statement, grammar))) return true;
+  if (writesUnderExplainReading(statement, grammar, reading.explainReading)) return true;
 
-  // A row that does not decide alone is read beside the SQL reading: MongoDB's and Redis's rows,
+  // A row that does not decide alone is read beside the SQL reading: a document or command language's row,
   // and a row whose decides-alone claim the register row does not grant. False for no row, so
   // for every SQL engine this reads nothing.
   if (rowNamesAsked(row, statement)) return true;
@@ -1031,14 +1009,19 @@ export function statementAsks(statement: string, reading: StatementReading): boo
   // text-not-SQL claim the register row does not grant is read as SQL, so its
   // statements are split and read below.
   if (!grants.readsSqlText) return false;
-  return grammars.some((grammar) => writesInLaterStatements(statement, grammar));
+  return writesInLaterStatements(statement, grammar, reading.explainReading);
 }
 
 /**
- * Whether a statement of `query` other than the whole text writes under `grammar`, as the splitter the multi-statement
- * route runs reads it: the last step of `statementAsks`.
+ * Whether a statement of `query` other than the whole text writes under `grammar` and `explainReading`, as the
+ * splitter the multi-statement route runs reads it: the last step of `statementAsks`. The text is split once, since
+ * the splitter does not read the explain value.
  */
-function writesInLaterStatements(query: string, grammar: SqlGrammar): boolean {
+function writesInLaterStatements(
+  query: string,
+  grammar: SqlGrammar,
+  explainReading: StatementReading["explainReading"],
+): boolean {
   // One exception to "exactly what the runner will run": a procedural body is ONE
   // statement to the runner (#1312), and its operative keyword is `BEGIN`, `DECLARE` or
   // `CREATE`, none of which asks. The writes inside it are still writes, so the gate keeps
@@ -1047,6 +1030,6 @@ function writesInLaterStatements(query: string, grammar: SqlGrammar): boolean {
   const statementsInsideBodies = { ...grammar, script: { ...grammar.script, blocks: "none" as const } };
   // A statement that is the whole text, as a statement under the caret is, was read above.
   return splitStatements(query, statementsInsideBodies).some(
-    (statement) => statement.sql !== query && writesUnderGrammar(statement.sql, grammar),
+    (statement) => statement.sql !== query && writesUnderExplainReading(statement.sql, grammar, explainReading),
   );
 }

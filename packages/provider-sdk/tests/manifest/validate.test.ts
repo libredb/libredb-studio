@@ -6,15 +6,25 @@
  * ajv reports an error fails here rather than reaching a host as a different refusal.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
+  AGENT_CARD_TEXT_FILLS,
   AGENT_MCP_DESCRIPTION_BOUND,
+  AGENT_MCP_READ_PAST_FILLS,
   AGENT_MCP_TEXT_FILLS,
+  AGENT_READING_TEXT_FILLS,
+  AGENT_STUDIO_CARD_CHANGES,
+  AGENT_STUDIO_EVENT_KINDS,
+  AGENT_STUDIO_READING_REFUSAL_CODES,
+  AGENT_STUDIO_SHORTFALLS,
+  AGENT_STUDIO_TOOL_NAMES,
   AGENT_TEXT_FILLS,
   AGENT_TOOL_NAMES,
   AGENT_WORKFLOW_TOOLS,
+  type AgentCuratedReading,
+  type AgentRecommendationCard,
   agentToolsNamedIn,
   compileManifestValidator,
   type ManifestRefusal,
@@ -25,6 +35,13 @@ import {
 } from "@libredb/provider-sdk/manifest";
 import { errorsOf, refusalsOf } from "../../src/manifest/validate";
 import { boundedChild } from "../helpers/node-child";
+import {
+  commandCompletion,
+  commandTokenizer,
+  statementCompletion,
+  statementTokenizer,
+} from "../helpers/planted-completions";
+import { plantedCard } from "../helpers/planted-reading";
 
 const SCHEMA_BYTES = readFileSync(path.join(import.meta.dir, "../../src/manifest/manifest.schema.json"));
 const validator = compileManifestValidator(SCHEMA_BYTES);
@@ -59,7 +76,7 @@ const SEED_ONLY = {
 const NATIVE = {
   package: "exampledb-native-linux-x64",
   version: "1.2.3",
-  targets: [{ os: "linux", cpu: "x64", libc: "glibc" }],
+  targets: [{ os: "linux", cpu: "x64", libc: "glibc", file: "dist/acme.linux-x64-gnu.node" }],
   nodeApi: 8,
 };
 
@@ -93,6 +110,8 @@ const EVERY_CLAIM = {
   decidesAlone: false,
   grammarSha256: null,
   languageSha256: null,
+  connectionFieldClasses: [],
+  metadataEndpoint: false,
 };
 
 /** The connection of the fixture's one engine. */
@@ -278,11 +297,36 @@ const WRITTEN_MIGRATION_DDL_MEMBERS = [
   "reasons",
 ] as const;
 
-/** A migration DDL segment that writes table DDL, its wrapper BEGIN; and COMMIT; and its CREATE TABLE written. */
+/**
+ * A migration DDL segment that writes table DDL, its wrapper BEGIN; and COMMIT; and its CREATE TABLE written, every slot
+ * naming Studio's standard shared function.
+ */
 function writtenMigrationDdl(): Json {
   return {
     tableDdl: "written",
     transactionWrapper: { begin: "BEGIN;", commit: "COMMIT;" },
+    createTable: {
+      kind: "written",
+      primaryKey: "createTablePrimaryKeyStandard",
+      foreignKey: "createTableForeignKeyStandard",
+    },
+    columnDef: "columnDefStandard",
+    createIndex: "createIndexStandard",
+    dropIndex: "dropIndexStandard",
+    addForeignKey: "addForeignKeyStandard",
+    dropForeignKey: "dropForeignKeyStandard",
+    addColumn: "addColumnStandard",
+    dropColumn: "dropColumnStandard",
+    modifyColumn: "modifyColumnStandard",
+    dropTable: "dropTableStandard",
+    reasons: [],
+  };
+}
+
+/** A written migration DDL segment as a bundled engine's declaration states it, each function named by its slot. */
+function ownNamedMigrationDdl(): Json {
+  return {
+    ...writtenMigrationDdl(),
     createTable: { kind: "written", primaryKey: "createTablePrimaryKey", foreignKey: "createTableForeignKey" },
     columnDef: "columnDef",
     createIndex: "createIndex",
@@ -293,8 +337,12 @@ function writtenMigrationDdl(): Json {
     dropColumn: "dropColumn",
     modifyColumn: "modifyColumn",
     dropTable: "dropTable",
-    reasons: [],
   };
+}
+
+/** A declined change at a migration DDL slot, the one comment line Studio writes in the statement's place. */
+function declined(line: string): Json {
+  return { decline: line };
 }
 
 /** A migration DDL segment that refuses table DDL, with its one comment line and the reason the line gives. */
@@ -469,9 +517,8 @@ const DENIED_FILE_ACCESS_REFUSAL =
 
 /**
  * Every claim of the fixture's one engine at its restrictive value, the value under which every gate that reads the
- * claim refuses, withholds or keeps apart the most, with the seeds declaring read roots so the rules hold on an engine
- * that has an agent credential form, as Kafka's has, and every write path open, the paths the write reach `open` is the
- * summary of.
+ * claim refuses, withholds or keeps apart the most, on an engine that has an agent credential form, as Kafka's has, and
+ * every write path open, the paths the write reach `open` is the summary of.
  */
 function restrictiveClaims(m: Json): void {
   Object.assign(policyOf(m), {
@@ -490,12 +537,6 @@ function restrictiveClaims(m: Json): void {
     metadataReadChangesState: true,
     agentCredentialRequired: true,
   });
-  connectionOf(m).seedOnly = {
-    fields: ["agentReadRoots"],
-    scope: "each",
-    refusal: "{field} is Kafka only.",
-    projectionRefusal: null,
-  };
 }
 
 /** The agent segment of the fixture's one engine. */
@@ -503,6 +544,16 @@ const agentOf = (m: Json): Json => m.engines[0].agent;
 
 /** The SQL dialect of the fixture's one engine's agent overlay. */
 const sqlDialectOf = (m: Json): Json => m.engines[0].agent.overlay.dialect;
+
+/** A Create Table form, every member written out: an auto-increment key clause, column constraints and five types. */
+function createTableForm(): Json {
+  return {
+    autoIncrement: { clause: "PRIMARY KEY AUTOINCREMENT", sequence: false },
+    columnConstraints: true,
+    keyType: "INTEGER",
+    types: ["INTEGER", "TEXT", "REAL", "BLOB", "NUMERIC(10, 2)"],
+  };
+}
 
 /** The pointer of the fixture's one engine's agent overlay. */
 const OVERLAY = "/engines/0/agent/overlay";
@@ -540,7 +591,7 @@ function objectKind(id: string, rest: Json = {}): Json {
 
 /**
  * A small object model, every member written out: one schema level, a kind `item`, a kind `part` attached to it, and
- * one row action on `item`.
+ * no row action, since an engine that declares one names the function that writes its request (`withRowAction`).
  */
 function objectModel(): Json {
   return {
@@ -548,7 +599,7 @@ function objectModel(): Json {
     containerPathShapes: "exact",
     containerNameSpelling: null,
     objectKinds: [objectKind("item"), objectKind("part", { role: "attached", attachedTo: "item", hasColumns: false })],
-    rowActions: [{ id: "inspect", label: "Inspect", kinds: ["item"], activates: false }],
+    rowActions: [],
     containersNameKinds: false,
     tablesNeedContainer: false,
     tablesAreDerivedGroupings: false,
@@ -565,6 +616,26 @@ function objectModel(): Json {
 function statingKinds(m: Json, kinds: readonly string[]): void {
   m.engines[0].objects ??= objectModel();
   objectsOf(m).objectKinds.push(...kinds.map((kind) => objectKind(kind)));
+}
+
+/**
+ * The names a dialect row states for its three request functions: the tree click's, Generate Query's and a row
+ * action's.
+ */
+const ROW_ACTION_REQUEST_FUNCTIONS = Object.freeze({
+  table: "treeClickRequest",
+  select: "generateQueryRequest",
+  rowAction: "rowActionRequest",
+});
+
+/**
+ * The fixture's one engine, which states `objectModel()`, declaring `actions` as its model's row actions (one row
+ * action `inspect` on `item` where none are given), and its editor a dialect row named `acmecli` that names the three
+ * request functions, so the function that writes a row action's request is named.
+ */
+function withRowAction(m: Json, actions?: readonly Json[]): void {
+  objectsOf(m).rowActions = actions ?? [{ id: "inspect", label: "Inspect", kinds: ["item"], activates: false }];
+  editorOf(m).dialect = { ...dialect(), name: "acmecli", requestFunctions: { ...ROW_ACTION_REQUEST_FUNCTIONS } };
 }
 
 /** The fixture with its package offering `objects.tree` and its one engine stating `objectModel()`, then `change`. */
@@ -700,6 +771,20 @@ function requestForm(): Json {
   };
 }
 
+/**
+ * A request form of kind text: a bound, the two refusals of a text, a reader at the function table and the closed list
+ * of the reader's refusals, and no key.
+ */
+function textForm(): Json {
+  return {
+    kind: "text",
+    maxCharacters: 256,
+    refusals: { tooLong: requestRefusal("too-long"), empty: requestRefusal("empty") },
+    reader: "readAcmeText",
+    readerRefusals: { failed: requestRefusal("unreadable"), answered: [requestRefusal("not-a-get")] },
+  };
+}
+
 /** The pointer of the text of the fixture's one engine's statement language data. */
 const TEXT = `${LANGUAGE_DATA}/agent/text`;
 
@@ -736,6 +821,19 @@ function agentText(): Json {
       rowCap: ["Ask for at most ", { fill: "allowed" }, ' rows: write "limit": ', { fill: "allowed" }, " or less."],
       shape: "The request's shape falls outside what a bounded read may be.",
     },
+  };
+}
+
+/**
+ * A data analysis group of an agent text: its three texts as plain strings, the rule naming the workflow's read and
+ * present_answer, and no plan statement.
+ */
+function dataAnalysis(): Json {
+  return {
+    classifierDescription: "a question about the cluster's data that one read answers",
+    objective: "Your objective is a question about this cluster's data. Answer it with the read that is the answer.",
+    toolRule:
+      "Read the cluster with run_read_query. When you have the answer, call present_answer with the artifact id of the read that IS the answer.",
   };
 }
 
@@ -885,7 +983,32 @@ function dialect(flags: unknown[] | null = ["--token"]): Json {
 
 /** A paste reader named `pasteReader`, not a catch-all, naming `formats`. */
 function paste(formats: unknown[] = ["exampledb://"]): Json {
-  return { reader: "pasteReader", catchAll: false, formats };
+  return { reader: "pasteReader", catchAll: false, formats, claims: ["exampledb://"] };
+}
+
+/**
+ * A paste that reads a URL form of `schemes`, each `[scheme, defaultPort, tls]`, naming no reader and listing each
+ * scheme as `<scheme>://` among its formats; the form reads no user and no database unless `members` says so.
+ */
+function urlFormPaste(schemes: [string, number, string | null][], members: Json = {}, catchAll = false): Json {
+  return {
+    reader: null,
+    catchAll,
+    formats: schemes.map(([scheme]) => `${scheme}://`),
+    urlForm: {
+      schemes: schemes.map(([scheme, defaultPort, tls]) => ({ scheme, defaultPort, tls })),
+      user: false,
+      database: false,
+      queryParameter: null,
+      ...members,
+    },
+  };
+}
+
+/** The minimal engine reshaped for a host that is an endpoint URL: a host field and no port field or default port. */
+function urlHosted(m: Json): void {
+  connectionOf(m).fields = ["host", "user", "password", "database"];
+  connectionOf(m).defaults = {};
 }
 
 /** A field rule for `field` that states only what `members` gives, every other member null. */
@@ -919,6 +1042,25 @@ function signInShaped(m: Json): void {
     { field: "password", when: { field: "authMethod", equals: "pat" } },
   ];
   connection.dialog.absentValues = [{ field: "authMethod", value: "keypair" }];
+}
+
+/** How the dialog draws a declared field the cases below do not look at: a free text box, saved as typed, no icon. */
+const TEXT_DIALOG = {
+  control: { kind: "text", typing: "free", monospace: false, numeric: false },
+  save: "typed",
+  icon: null,
+};
+
+/**
+ * The fixture with `entries` declared for its engine alone, each name appended to its fields and, unless `labelled` is
+ * false, labelled in its dialog.
+ */
+function declaringFields(entries: Json[], labelled = true): Json {
+  return manifest((m) => {
+    connectionOf(m).fields.push(...entries.map(({ name }) => name));
+    connectionOf(m).declaredFields = entries;
+    if (labelled) connectionOf(m).dialog.labels = entries.map(({ name }) => ({ field: name, text: `The ${name}` }));
+  });
 }
 
 describe("schema refusals", () => {
@@ -1351,11 +1493,6 @@ describe("schema refusals", () => {
       "/engines/0/connection/tls/modes/1",
     ],
     [
-      "a field name outside the vocabulary",
-      (m: Json) => m.engines[0].connection.fields.push("colour"),
-      "/engines/0/connection/fields/5",
-    ],
-    [
       "a monitoring offer outside the vocabulary",
       (m: Json) => (m.engines[0].facets.monitoring.overview = "stub"),
       "/engines/0/facets/monitoring/overview",
@@ -1510,20 +1647,20 @@ describe("schema refusals", () => {
     ]);
   });
 
-  test("choices for a field that is not a select are refused as value-not-allowed", () => {
+  test("choices for a field that is not a select are refused as options-not-select", () => {
     const changed = manifest(
       (m) => (connectionOf(m).dialog.options = [{ field: "database", choices: [{ value: "a", label: "A" }] }]),
     );
 
     expect(refusalsFor(changed)).toEqual([
-      refusal("value-not-allowed", "/engines/0/connection/dialog/options/0/field"),
+      refusal("options-not-select", "/engines/0/connection/dialog/options/0/field"),
     ]);
   });
 
   test("an options entry with no choice is refused as too-few", () => {
     const changed = manifest((m) => {
-      connectionOf(m).fields.push("saslMechanism");
-      connectionOf(m).dialog.options = [{ field: "saslMechanism", choices: [] }];
+      connectionOf(m).fields.push("authMethod");
+      connectionOf(m).dialog.options = [{ field: "authMethod", choices: [] }];
     });
 
     expect(refusalsFor(changed)).toEqual([refusal("too-few", "/engines/0/connection/dialog/options/0/choices")]);
@@ -1771,12 +1908,58 @@ describe("schema refusals", () => {
     expect(refusalsFor(seedCheck)).toEqual([refusal("no-variant", "/engines/0/connection/connectionString/seedCheck")]);
   });
 
-  test("a paste reader named in another form is refused as pattern-mismatch", () => {
+  test("a paste reader named in another form is one no-variant refusal", () => {
     const changed = manifest((m) => (connectionStringOf(m).paste = { ...paste(), reader: "paste-reader" }));
 
     expect(refusalsFor(changed)).toEqual([
-      refusal("pattern-mismatch", "/engines/0/connection/connectionString/paste/reader"),
+      refusal("no-variant", "/engines/0/connection/connectionString/paste/reader"),
     ]);
+  });
+
+  test("a paste's URL form is one to eight schemes, each a lower-case scheme, a port from 1 to 65535 and a TLS mode or null, with a parameter name or null", () => {
+    const at = "/engines/0/connection/connectionString/paste/urlForm";
+    const withForm = (change: (form: Json) => void) =>
+      manifest((m) => {
+        const pasted = urlFormPaste([["exampledb", 7443, "require"]], { queryParameter: "ticket" });
+        change(pasted.urlForm);
+        connectionStringOf(m).paste = { ...pasted, formats: pasted.urlForm.schemes.map((s: Json) => `${s.scheme}://`) };
+      });
+    const schemes = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({ scheme: `exampledb${index}`, defaultPort: 1, tls: null }));
+
+    expect(refusalsFor(withForm(() => {}))).toEqual([]);
+    expect(refusalsFor(withForm((form) => (form.schemes = schemes(8))))).toEqual([]);
+    expect(refusalsFor(withForm((form) => Object.assign(form.schemes[0], { defaultPort: 65535, tls: null })))).toEqual(
+      [],
+    );
+    expect(refusalsFor(withForm((form) => (form.queryParameter = `t${"x".repeat(63)}`)))).toEqual([]);
+    expect(refusalsFor(withForm((form) => (form.schemes = [])))).toEqual([
+      refusal("too-few", "/engines/0/connection/connectionString/paste/formats"),
+      refusal("too-few", `${at}/schemes`),
+    ]);
+    expect(refusalsFor(withForm((form) => (form.schemes = schemes(9))))).toEqual([
+      refusal("too-many", `${at}/schemes`),
+    ]);
+    for (const defaultPort of [0, 65536]) {
+      expect(refusalsFor(withForm((form) => (form.schemes[0].defaultPort = defaultPort)))).toEqual([
+        refusal("out-of-range", `${at}/schemes/0/defaultPort`),
+      ]);
+    }
+    expect(refusalsFor(withForm((form) => (form.schemes[0].tls = "verify")))).toEqual([
+      refusal("no-variant", `${at}/schemes/0/tls`),
+    ]);
+    for (const scheme of ["ExampleDB", "1db", "a".repeat(33)]) {
+      expect(refusalsFor(withForm((form) => (form.schemes[0].scheme = scheme)))).toEqual([
+        refusal("pattern-mismatch", `${at}/schemes/0/scheme`),
+      ]);
+    }
+    for (const parameter of [`t${"x".repeat(64)}`, "a ticket", "1ticket"]) {
+      expect(refusalsFor(withForm((form) => (form.queryParameter = parameter)))).toEqual([
+        refusal("pattern-mismatch", `${at}/queryParameter`),
+      ]);
+    }
+    expect(refusalsFor(withForm((form) => (form.order = 1)))).toEqual([refusal("unknown-key", at, "order")]);
+    expect(refusalsFor(withForm((form) => delete form.user))).toEqual([refusal("missing-key", at, "user")]);
   });
 
   test("a paste with no format is refused as too-few, and one naming a format twice as duplicate", () => {
@@ -1951,7 +2134,7 @@ describe("schema refusals", () => {
     }
   });
 
-  test("a SQL text segment with every grammar fact stated, a command redaction and both completion readers is admitted", () => {
+  test("a SQL text segment with every grammar fact stated, a command redaction and update target words is admitted", () => {
     const full = manifest((m) => {
       everyGrammarFact(m);
       sqlTextOf(m).redaction = { kind: "command", reader: "redactionReader" };
@@ -1960,7 +2143,6 @@ describe("schema refusals", () => {
         extraQueryOpeners: ["PIVOT", "FROM"],
         extraSetOperators: ["MINUS"],
       };
-      sqlTextOf(m).completion = { formatSegment: "formatSegment", readQuotedQualifier: "readQuotedQualifier" };
     });
     const quoted = ['"', "`", "[", null].map((nameQuote) =>
       manifest((m) => (sqlTextOf(m).redaction = { kind: "sql", nameQuote })),
@@ -1970,6 +2152,63 @@ describe("schema refusals", () => {
     expect(refusalsFor(full)).toEqual([]);
     for (const changed of quoted) expect(refusalsFor(changed)).toEqual([]);
     expect(refusalsFor(noKeys)).toEqual([]);
+  });
+
+  test("a package engine that names a completion reader is refused at either slot as value-not-allowed by its pointer", () => {
+    const both = manifest(
+      (m) => (sqlTextOf(m).completion = { formatSegment: "formatSegment", readQuotedQualifier: "readQuotedQualifier" }),
+    );
+    const segment = manifest((m) => (sqlTextOf(m).completion.formatSegment = "formatSegment"));
+    const qualifier = manifest((m) => (sqlTextOf(m).completion.readQuotedQualifier = "readQuotedQualifier"));
+
+    expect(refusalsFor(both)).toEqual([
+      refusal("value-not-allowed", `${SQL_TEXT}/completion/formatSegment`),
+      refusal("value-not-allowed", `${SQL_TEXT}/completion/readQuotedQualifier`),
+    ]);
+    expect(refusalsFor(segment)).toEqual([refusal("value-not-allowed", `${SQL_TEXT}/completion/formatSegment`)]);
+    expect(refusalsFor(qualifier)).toEqual([
+      refusal("value-not-allowed", `${SQL_TEXT}/completion/readQuotedQualifier`),
+    ]);
+    // A bundled engine's declaration names Studio's own completion readers, so one engine read alone keeps them.
+    expect(validator.validateEngine(both.engines[0]).admitted).toBe(true);
+  });
+
+  test("a package engine states its completion quoting as data: a bare name pattern and the words it quotes, and the quote it reads back", () => {
+    const COMPLETION = `${SQL_TEXT}/completion`;
+    const quoting = { quote: '"', bareName: "^[a-z_][a-z0-9_]*$", quotedWords: ["select", "user"] };
+    const stating = (completion: unknown) => manifest((m) => (sqlTextOf(m).completion = completion));
+    const both = stating({ formatSegment: quoting, readQuotedQualifier: { quote: '"' } });
+    expect(refusalsFor(both)).toEqual([]);
+    expect(validator.validateEngine(both.engines[0]).admitted).toBe(true);
+    expect(refusalsFor(stating({ formatSegment: null, readQuotedQualifier: { quote: '"' } }))).toEqual([]);
+    // Names quoted on offer are read back: a segment quoting with no quoted qualifier reading is refused.
+    expect(refusalsFor(stating({ formatSegment: quoting, readQuotedQualifier: null }))).toEqual([
+      refusal("completion-quoting-unread", `${COMPLETION}/readQuotedQualifier`),
+    ]);
+    expect(refusalSentence(refusal("completion-quoting-unread", `${COMPLETION}/readQuotedQualifier`))).toBe(
+      `The completion at ${COMPLETION}/readQuotedQualifier reads no quoted qualifier back, though its completions offer quoted names: state the quote it reads.`,
+    );
+    // The bare name pattern is a whole-name pattern that compiles and that every runtime reads alike.
+    for (const [bareName, rule] of [
+      ["[a-z]+", "pattern-mismatch"],
+      ["^[a-z+$", "pattern-invalid"],
+      ["^(?i:[a-z])+$", "pattern-not-portable"],
+    ] as const) {
+      const pointer = `${COMPLETION}/formatSegment${rule === "pattern-mismatch" ? "" : "/bareName"}`;
+      expect(
+        refusalsFor(stating({ formatSegment: { ...quoting, bareName }, readQuotedQualifier: { quote: '"' } })),
+      ).toEqual([refusal(rule === "pattern-mismatch" ? "no-variant" : rule, pointer)]);
+    }
+    // A quote other than the double quote, a word twice, and another member fit no form of the slot.
+    for (const formatSegment of [
+      { ...quoting, quote: "`" },
+      { ...quoting, quotedWords: ["user", "user"] },
+      { ...quoting, fold: "lower" },
+    ]) {
+      expect(refusalsFor(stating({ formatSegment, readQuotedQualifier: { quote: '"' } }))).toEqual([
+        refusal("no-variant", `${COMPLETION}/formatSegment`),
+      ]);
+    }
   });
 
   test("a trailing limit clause longer than 512 characters is refused as out-of-range", () => {
@@ -2002,6 +2241,741 @@ describe("schema refusals", () => {
         refusal("pattern-mismatch", `${SQL_TEXT}/grammar/trailingLimitClauses/0/source`),
       ]);
     }
+  });
+
+  test("an engine's paging is optional and one of the forms the host writes", () => {
+    const PAGING = `${SQL_TEXT}/paging`;
+    const ending = (source: string, flags = "i"): Json => ({ source, flags });
+    const paged = (paging: Json) => manifest((m) => (sqlTextOf(m).paging = paging));
+
+    expect(refusalsFor(manifest())).toEqual([]);
+    expect(refusalsFor(paged({ clause: "limit-offset", unpagedEndings: [] }))).toEqual([]);
+    expect(refusalsFor(paged({ clause: "offset-limit", unpagedEndings: [] }))).toEqual([]);
+    expect(
+      refusalsFor(paged({ clause: "limit-offset", unpagedEndings: [ending("\\bKEEP\\s+[A-Z]+\\s*$", "iu")] })),
+    ).toEqual([]);
+    expect(refusalsFor(paged({ clause: "top", unpagedEndings: [] }))).toEqual([
+      refusal("value-not-allowed", `${PAGING}/clause`),
+    ]);
+    expect(refusalsFor(paged({ clause: "limit-offset" }))).toEqual([refusal("missing-key", PAGING, "unpagedEndings")]);
+    expect(refusalsFor(paged({ unpagedEndings: [] }))).toEqual([refusal("missing-key", PAGING, "clause")]);
+    expect(refusalsFor(paged({ clause: "limit-offset", unpagedEndings: [], bogus: 1 }))).toEqual([
+      refusal("unknown-key", PAGING, "bogus"),
+    ]);
+    const nine = Array.from({ length: 9 }, (_, index) => ending(`\\bKEEP${index}\\s*$`));
+    expect(refusalsFor(paged({ clause: "limit-offset", unpagedEndings: nine }))).toEqual([
+      refusal("too-many", `${PAGING}/unpagedEndings`),
+    ]);
+    expect(refusalsFor(paged({ clause: "limit-offset", unpagedEndings: nine.slice(0, 8) }))).toEqual([]);
+    expect(
+      refusalsFor(paged({ clause: "limit-offset", unpagedEndings: [ending("\\bKEEP\\s*$"), ending("\\bKEEP\\s*$")] })),
+    ).toEqual([refusal("duplicate", `${PAGING}/unpagedEndings/1`)]);
+    expect(refusalsFor(paged({ clause: "limit-offset", unpagedEndings: [ending("\\bKEEP\\s*")] }))).toEqual([
+      refusal("pattern-mismatch", `${PAGING}/unpagedEndings/0/source`),
+    ]);
+    const long = `\\bKEEP${"A".repeat(512 - "\\bKEEP$".length + 1)}$`;
+    expect(refusalsFor(paged({ clause: "limit-offset", unpagedEndings: [ending(long)] }))).toEqual([
+      refusal("out-of-range", `${PAGING}/unpagedEndings/0/source`),
+    ]);
+    expect(refusalsFor(paged({ clause: "limit-offset", unpagedEndings: [ending(long.slice(1))] }))).toEqual([]);
+    for (const flags of ["g", "", "im", "u", "ig"]) {
+      expect(refusalsFor(paged({ clause: "limit-offset", unpagedEndings: [ending("\\bKEEP$", flags)] }))).toEqual([
+        refusal("value-not-allowed", `${PAGING}/unpagedEndings/0/flags`),
+      ]);
+    }
+    // One engine read alone holds the member to the same forms.
+    expect(validator.validateEngine(paged({ clause: "limit-offset", unpagedEndings: [] }).engines[0]).admitted).toBe(
+      true,
+    );
+  });
+
+  test("an engine's read query forms are optional and hold its statements as one bounded line", () => {
+    const FORMS = `${SQL_TEXT}/readQueryForms`;
+    const stating = (forms: unknown) =>
+      manifest((m) => {
+        sqlTextOf(m).paging = { clause: "limit-offset", unpagedEndings: [] };
+        sqlTextOf(m).readQueryForms = forms;
+      });
+
+    expect("readQueryForms" in sqlTextOf(manifest())).toBe(false);
+    expect(refusalsFor(stating({ statements: "a SELECT (a WITH is fine), VALUES, or EXPLAIN" }))).toEqual([]);
+    expect(validator.validateEngine(stating({ statements: "a SELECT, or EXPLAIN" }).engines[0]).admitted).toBe(true);
+    expect(refusalsFor(stating({}))).toEqual([refusal("missing-key", FORMS, "statements")]);
+    expect(refusalsFor(stating({ statements: "a SELECT", paging: "LIMIT n OFFSET m" }))).toEqual([
+      refusal("unknown-key", FORMS, "paging"),
+    ]);
+    expect(refusalsFor(stating({ statements: 1 }))).toEqual([refusal("wrong-type", `${FORMS}/statements`)]);
+    expect(refusalsFor(stating({ statements: "" }))).toEqual([refusal("out-of-range", `${FORMS}/statements`)]);
+    expect(refusalsFor(stating({ statements: "a".repeat(257) }))).toEqual([
+      refusal("out-of-range", `${FORMS}/statements`),
+    ]);
+    expect(refusalsFor(stating({ statements: "a".repeat(256) }))).toEqual([]);
+    // A line break, a C1 control, a line separator, a bidi override, a bidi isolate and a direction mark.
+    for (const character of ["\u000a", "\u0085", "\u2028", "\u202e", "\u2066", "\u200f"]) {
+      expect(refusalsFor(stating({ statements: `a SELECT${character}, or VALUES` }))).toEqual([
+        refusal("pattern-mismatch", `${FORMS}/statements`),
+      ]);
+    }
+  });
+
+  test("a page clause of limit is admitted beside readQueryForms", () => {
+    const limited = manifest((m) => {
+      sqlTextOf(m).paging = { clause: "limit", unpagedEndings: [] };
+      sqlTextOf(m).readQueryForms = { statements: "a SELECT" };
+    });
+
+    expect(refusalsFor(limited)).toEqual([]);
+    expect(validator.validateEngine(limited.engines[0]).admitted).toBe(true);
+  });
+
+  test("read query forms stated without paging are refused as read-query-forms-without-paging, at their pointer", () => {
+    const FORMS = `${SQL_TEXT}/readQueryForms`;
+    const unpaged = manifest((m) => (sqlTextOf(m).readQueryForms = { statements: "a SELECT" }));
+
+    expect(refusalsFor(unpaged)).toEqual([refusal("read-query-forms-without-paging", FORMS)]);
+    expect(validator.validateEngine(unpaged.engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("read-query-forms-without-paging", "/sqlText/readQueryForms")],
+    });
+    expect(
+      refusalsFor(manifest((m) => (sqlTextOf(m).paging = { clause: "limit-offset", unpagedEndings: [] }))),
+    ).toEqual([]);
+    expect(refusalSentence(refusal("read-query-forms-without-paging", FORMS))).toBe(
+      `The read query forms at ${FORMS} state no paging words, and the engine states no SQL paging whose clause would give them theirs: state sqlText.paging, or sessionPaging where the engine's session writes its own page.`,
+    );
+  });
+
+  test("read query forms of an engine whose session writes its own page state their paging words as sessionPaging, with no SQL paging", () => {
+    const FORMS = `${SQL_TEXT}/readQueryForms`;
+    const SESSION = `${FORMS}/sessionPaging`;
+    const stating = (sessionPaging: unknown) =>
+      manifest((m) => (sqlTextOf(m).readQueryForms = { statements: "a SELECT (a WITH is fine)", sessionPaging }));
+    const paging = "ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY";
+
+    expect(refusalsFor(stating({ paging, pagesWithOffset: true }))).toEqual([]);
+    expect(
+      refusalsFor(
+        stating({
+          paging,
+          pagesWithOffset: true,
+          rowLimit: { own: "FETCH FIRST, OFFSET ... FETCH or ROWNUM", add: "FETCH FIRST n ROWS ONLY" },
+        }),
+      ),
+    ).toEqual([]);
+    expect(
+      refusalsFor(
+        stating({ paging: "LIMIT n, and for the next page add WHERE k > the last k", pagesWithOffset: false }),
+      ),
+    ).toEqual([]);
+    expect(validator.validateEngine(stating({ paging, pagesWithOffset: true }).engines[0]).admitted).toBe(true);
+    expect(refusalsFor(stating({ paging }))).toEqual([refusal("missing-key", SESSION, "pagesWithOffset")]);
+    expect(refusalsFor(stating({ pagesWithOffset: true }))).toEqual([refusal("missing-key", SESSION, "paging")]);
+    expect(refusalsFor(stating({ paging, pagesWithOffset: true, clause: "limit" }))).toEqual([
+      refusal("unknown-key", SESSION, "clause"),
+    ]);
+    expect(refusalsFor(stating({ paging: "", pagesWithOffset: true }))).toEqual([
+      refusal("out-of-range", `${SESSION}/paging`),
+    ]);
+    expect(refusalsFor(stating({ paging: "a".repeat(257), pagesWithOffset: true }))).toEqual([
+      refusal("out-of-range", `${SESSION}/paging`),
+    ]);
+    expect(refusalsFor(stating({ paging: "a".repeat(256), pagesWithOffset: true }))).toEqual([]);
+    expect(refusalsFor(stating({ paging, pagesWithOffset: "yes" }))).toEqual([
+      refusal("wrong-type", `${SESSION}/pagesWithOffset`),
+    ]);
+    expect(refusalsFor(stating({ paging, pagesWithOffset: true, rowLimit: { own: "FETCH FIRST" } }))).toEqual([
+      refusal("missing-key", `${SESSION}/rowLimit`, "add"),
+    ]);
+    expect(
+      refusalsFor(stating({ paging, pagesWithOffset: true, rowLimit: { own: "a".repeat(129), add: "FETCH FIRST" } })),
+    ).toEqual([refusal("out-of-range", `${SESSION}/rowLimit/own`)]);
+    // A line break, a C1 control, a line separator, a bidi override, a bidi isolate and a direction mark, in each line.
+    for (const character of ["\u000a", "\u0085", "\u2028", "\u202e", "\u2066", "\u200f"]) {
+      expect(refusalsFor(stating({ paging: `ORDER BY${character} k`, pagesWithOffset: true }))).toEqual([
+        refusal("pattern-mismatch", `${SESSION}/paging`),
+      ]);
+      expect(
+        refusalsFor(stating({ paging, pagesWithOffset: true, rowLimit: { own: "FETCH", add: `FETCH${character}` } })),
+      ).toEqual([refusal("pattern-mismatch", `${SESSION}/rowLimit/add`)]);
+    }
+  });
+
+  test("read query forms that state sessionPaging beside SQL paging are refused as read-query-forms-two-pagings, at their pointer", () => {
+    const FORMS = `${SQL_TEXT}/readQueryForms`;
+    const both = manifest((m) => {
+      sqlTextOf(m).paging = { clause: "limit-offset", unpagedEndings: [] };
+      sqlTextOf(m).readQueryForms = {
+        statements: "a SELECT",
+        sessionPaging: { paging: "LIMIT n OFFSET m", pagesWithOffset: true },
+      };
+    });
+
+    expect(refusalsFor(both)).toEqual([refusal("read-query-forms-two-pagings", `${FORMS}/sessionPaging`)]);
+    expect(validator.validateEngine(both.engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("read-query-forms-two-pagings", "/sqlText/readQueryForms/sessionPaging")],
+    });
+    expect(refusalSentence(refusal("read-query-forms-two-pagings", `${FORMS}/sessionPaging`))).toBe(
+      `The session paging at ${FORMS}/sessionPaging is stated beside SQL paging, whose clause already gives the read query forms their paging words: state one of the two.`,
+    );
+  });
+
+  describe("sqlStatements", () => {
+    const STATEMENTS = "/engines/0/sqlStatements";
+    const WINDOW = `${STATEMENTS}/previewTimeWindow`;
+    /** Every fact stated, in neutral words no engine of Studio's writes. */
+    const every = (): Json => ({
+      identifierQuoting: "double-always",
+      terminator: "none",
+      previewTimeWindow: {
+        column: "acme_at",
+        since: "acme_now() - 7",
+        note: "Reads the newest window of the table.",
+        examples: ["SELECT {column} FROM {table}", "Narrow the window to read less."],
+      },
+      writtenIn: "Acme SQL, never its native requests",
+      selectRowBound: "top",
+      constantPredicate: false,
+      multiRowInsert: false,
+      countExpression: "ACME_COUNT(*)",
+      requestFunctions: { table: "acmeTreeClick", select: "acmeGenerateQuery" },
+    });
+    /** Every fact at its none value, which the member left out reads as. */
+    const none = (): Json => ({
+      identifierQuoting: null,
+      terminator: "semicolon",
+      previewTimeWindow: null,
+      writtenIn: null,
+      selectRowBound: "limit",
+      constantPredicate: true,
+      multiRowInsert: true,
+      countExpression: "COUNT(*)",
+      requestFunctions: null,
+    });
+    const stating = (facts: unknown, change: (draft: Json) => void = () => {}) =>
+      manifest((m) => {
+        m.engines[0].sqlStatements = facts;
+        change(m);
+      });
+
+    test("an engine's SQL statement facts are admitted with each fact stated or at its none value", () => {
+      expect("sqlStatements" in manifest().engines[0]).toBe(false);
+      expect(refusalsFor(manifest())).toEqual([]);
+      expect(refusalsFor(stating(every()))).toEqual([]);
+      expect(validator.validateEngine(stating(every()).engines[0]).admitted).toBe(true);
+      // Each fact stated alone, the others at their none values.
+      for (const quoting of ["double", "backtick", "double-always", "backtick-always"]) {
+        expect([quoting, refusalsFor(stating({ ...none(), identifierQuoting: quoting }))]).toEqual([quoting, []]);
+      }
+      expect(refusalsFor(stating({ ...none(), terminator: "none" }))).toEqual([]);
+      expect(refusalsFor(stating({ ...none(), previewTimeWindow: every().previewTimeWindow }))).toEqual([]);
+      expect(refusalsFor(stating({ ...none(), writtenIn: every().writtenIn }))).toEqual([]);
+      // A window with no example lines, and at each bound's longest.
+      const longest = { column: "c".repeat(128), since: "s".repeat(256), note: "n".repeat(512), examples: [] };
+      expect(refusalsFor(stating({ ...none(), previewTimeWindow: longest }))).toEqual([]);
+      const eight = Array.from({ length: 8 }, () => "e".repeat(512));
+      expect(refusalsFor(stating({ ...none(), previewTimeWindow: { ...longest, examples: eight } }))).toEqual([]);
+    });
+
+    test("sqlStatements states its select row bound", () => {
+      // A bound at the head is a fact stated alone; a bound after the WHERE is the none value.
+      expect(refusalsFor(stating({ ...none(), selectRowBound: "top" }))).toEqual([]);
+      expect(refusalsFor(stating({ ...every(), selectRowBound: "limit" }))).toEqual([]);
+      expect(refusalsFor(stating({ ...every(), selectRowBound: "rownum" }))).toEqual([
+        refusal("value-not-allowed", `${STATEMENTS}/selectRowBound`),
+      ]);
+      const unstated = every();
+      delete unstated.selectRowBound;
+      expect(refusalsFor(stating(unstated))).toEqual([refusal("missing-key", STATEMENTS, "selectRowBound")]);
+    });
+
+    test("sqlStatements states whether the grammar takes a constant predicate and a multi-row INSERT", () => {
+      // A grammar taking neither is a fact stated alone; a grammar taking both is the none value.
+      expect(refusalsFor(stating({ ...none(), constantPredicate: false }))).toEqual([]);
+      expect(refusalsFor(stating({ ...none(), multiRowInsert: false }))).toEqual([]);
+      expect(refusalsFor(stating({ ...every(), constantPredicate: true, multiRowInsert: true }))).toEqual([]);
+      for (const member of ["constantPredicate", "multiRowInsert"]) {
+        expect(refusalsFor(stating({ ...every(), [member]: "false" }))).toEqual([
+          refusal("wrong-type", `${STATEMENTS}/${member}`),
+        ]);
+        const unstated = every();
+        delete unstated[member];
+        expect(refusalsFor(stating(unstated))).toEqual([refusal("missing-key", STATEMENTS, member)]);
+      }
+    });
+
+    test("an SQL engine's statement facts state its count expression, COUNT(*) where it has none of its own", () => {
+      // A count of the engine's own is a fact stated alone; COUNT(*) is the none value.
+      expect(refusalsFor(stating({ ...none(), countExpression: "COUNT_BIG(*)" }))).toEqual([]);
+      expect(refusalsFor(stating({ ...every(), countExpression: "COUNT(*)" }))).toEqual([]);
+      const unstated = every();
+      delete unstated.countExpression;
+      expect(refusalsFor(stating(unstated))).toEqual([refusal("missing-key", STATEMENTS, "countExpression")]);
+      // One aggregate call over every row, so it fills one expression and never adds a clause or a statement.
+      for (const count of ["COUNT(id)", "COUNT(*) FROM t; DROP TABLE t; --", "1", "count (*)"]) {
+        expect([count, refusalsFor(stating({ ...every(), countExpression: count }))]).toEqual([
+          count,
+          [refusal("pattern-mismatch", `${STATEMENTS}/countExpression`)],
+        ]);
+      }
+      expect(refusalsFor(stating({ ...every(), countExpression: `${"C".repeat(62)}(*)` }))).toEqual([
+        refusal("out-of-range", `${STATEMENTS}/countExpression`),
+      ]);
+      expect(refusalsFor(stating({ ...every(), countExpression: null }))).toEqual([
+        refusal("wrong-type", `${STATEMENTS}/countExpression`),
+      ]);
+    });
+
+    test("an SQL engine's statement facts name its own tree request functions or none", () => {
+      const REQUESTS = `${STATEMENTS}/requestFunctions`;
+      // The package's own tree click and Generate Query are a fact stated alone, the two named together.
+      expect(refusalsFor(stating({ ...none(), requestFunctions: every().requestFunctions }))).toEqual([]);
+      expect(refusalsFor(stating({ ...every(), requestFunctions: null }))).toEqual([]);
+      const unstated = every();
+      delete unstated.requestFunctions;
+      expect(refusalsFor(stating(unstated))).toEqual([refusal("missing-key", STATEMENTS, "requestFunctions")]);
+      expect(refusalsFor(stating({ ...every(), requestFunctions: { table: "acmeTreeClick" } }))).toEqual([
+        refusal("missing-key", REQUESTS, "select"),
+      ]);
+      expect(refusalsFor(stating({ ...every(), requestFunctions: { table: "acmeTreeClick", select: null } }))).toEqual([
+        refusal("wrong-type", `${REQUESTS}/select`),
+      ]);
+      expect(
+        refusalsFor(stating({ ...every(), requestFunctions: { ...every().requestFunctions, count: "acmeCount" } })),
+      ).toEqual([refusal("unknown-key", REQUESTS, "count")]);
+      expect(
+        refusalsFor(stating({ ...every(), requestFunctions: { table: "Tree-click", select: "acmeGenerateQuery" } })),
+      ).toEqual([refusal("pattern-mismatch", `${REQUESTS}/table`)]);
+      // Beside a dialect row naming request functions, the object's requests would have two writers.
+      const besideDialect = stating(every(), (m) => {
+        editorOf(m).dialect = {
+          ...dialect(),
+          requestFunctions: { table: "dialectTreeClick", select: "dialectGenerateQuery" },
+        };
+      });
+      expect(refusalsFor(besideDialect)).toEqual([refusal("sql-requests-beside-dialect", REQUESTS)]);
+      expect(
+        refusalsFor(stating({ ...every(), requestFunctions: null }, (m) => (editorOf(m).dialect = dialect()))),
+      ).toEqual([]);
+      expect(refusalSentence(refusal("sql-requests-beside-dialect", REQUESTS))).toBe(
+        `The request functions at ${REQUESTS} are named beside a dialect row that names request functions, and an object's requests have one writer.`,
+      );
+    });
+
+    test("sqlStatements states a FETCH FIRST row bound", () => {
+      // A bound after the WHERE in the standard's own words is a fact stated alone, beside every other fact or none.
+      expect(refusalsFor(stating({ ...none(), selectRowBound: "fetch-first" }))).toEqual([]);
+      expect(refusalsFor(stating({ ...every(), selectRowBound: "fetch-first" }))).toEqual([]);
+      expect(validator.validateEngine(stating({ ...none(), selectRowBound: "fetch-first" }).engines[0]).admitted).toBe(
+        true,
+      );
+      expect(refusalsFor(stating({ ...none(), selectRowBound: "FETCH FIRST" }))).toEqual([
+        refusal("value-not-allowed", `${STATEMENTS}/selectRowBound`),
+      ]);
+    });
+
+    test("an engine's SQL statement facts outside their forms are refused by the schema's rules, at their pointer", () => {
+      const window = (change: Json): Json => ({
+        ...every(),
+        previewTimeWindow: { ...every().previewTimeWindow, ...change },
+      });
+      const cases: readonly (readonly [Json, SchemaRefusal])[] = [
+        [{ ...every(), identifierQuoting: "bracket" }, refusal("value-not-allowed", `${STATEMENTS}/identifierQuoting`)],
+        [{ ...every(), terminator: "semicolon-always" }, refusal("value-not-allowed", `${STATEMENTS}/terminator`)],
+        // The words are the agent text's written-in form or null, so words outside that form match neither variant.
+        [{ ...every(), writtenIn: "" }, refusal("no-variant", `${STATEMENTS}/writtenIn`)],
+        [{ ...every(), writtenIn: "w".repeat(2049) }, refusal("no-variant", `${STATEMENTS}/writtenIn`)],
+        [{ ...every(), dialect: "acme" }, refusal("unknown-key", STATEMENTS, "dialect")],
+        [window({ column: "" }), refusal("out-of-range", `${WINDOW}/column`)],
+        [window({ column: "c".repeat(129) }), refusal("out-of-range", `${WINDOW}/column`)],
+        [window({ since: "s".repeat(257) }), refusal("out-of-range", `${WINDOW}/since`)],
+        [window({ note: "n".repeat(513) }), refusal("out-of-range", `${WINDOW}/note`)],
+        [window({ examples: [""] }), refusal("out-of-range", `${WINDOW}/examples/0`)],
+        [
+          window({ examples: Array.from({ length: 9 }, (_, index) => `e${index}`) }),
+          refusal("too-many", `${WINDOW}/examples`),
+        ],
+        [window({ bound: "x" }), refusal("unknown-key", WINDOW, "bound")],
+      ];
+      for (const [facts, expected] of cases) {
+        expect([facts, refusalsFor(stating(facts))]).toEqual([facts, [expected]]);
+      }
+      for (const member of [
+        "identifierQuoting",
+        "terminator",
+        "previewTimeWindow",
+        "writtenIn",
+        "selectRowBound",
+        "constantPredicate",
+        "multiRowInsert",
+      ]) {
+        const facts = every();
+        delete facts[member];
+        expect(refusalsFor(stating(facts))).toEqual([refusal("missing-key", STATEMENTS, member)]);
+      }
+      for (const member of ["column", "since", "note", "examples"]) {
+        const facts = every();
+        delete facts.previewTimeWindow[member];
+        expect(refusalsFor(stating(facts))).toEqual([refusal("missing-key", WINDOW, member)]);
+      }
+    });
+
+    test("a preview window's bound holding a semicolon or a comment opener, and a line break or a direction character in any of its texts, is refused as pattern-mismatch, and in the written-in words as no-variant", () => {
+      const window = (change: Json): Json => ({
+        ...every(),
+        previewTimeWindow: { ...every().previewTimeWindow, ...change },
+      });
+      for (const since of ["acme_now(); DROP TABLE t", ";", "acme_now() - 7;"]) {
+        expect(refusalsFor(stating(window({ since })))).toEqual([refusal("pattern-mismatch", `${WINDOW}/since`)]);
+      }
+      // A comment opener would comment out the rest of the one statement, its ORDER BY with it.
+      for (const since of [
+        "acme_now() -- 7",
+        "--",
+        "acme_now()--",
+        "acme_now() /* 7 */",
+        "/*",
+        "acme_now()/*",
+        "acme_now() # 7",
+        "#",
+        "acme_now()#",
+      ]) {
+        expect([since, refusalsFor(stating(window({ since })))]).toEqual([
+          since,
+          [refusal("pattern-mismatch", `${WINDOW}/since`)],
+        ]);
+      }
+      // A lone minus, slash or star, and a comment closer, open nothing.
+      for (const since of ["acme_now() - 7", "acme_now() / 7 * 2", "acme_now() - -7", "a */ b", "a - / b", "-/-*"]) {
+        expect([since, refusalsFor(stating(window({ since })))]).toEqual([since, []]);
+      }
+      // A line break, a C1 control, a line separator, a bidi override, a bidi isolate and a direction mark.
+      for (const character of ["\u000a", "\u0085", "\u2028", "\u202e", "\u2066", "\u200f"]) {
+        const text = `acme${character}text`;
+        expect(refusalsFor(stating(window({ column: text })))).toEqual([
+          refusal("pattern-mismatch", `${WINDOW}/column`),
+        ]);
+        expect(refusalsFor(stating(window({ since: text })))).toEqual([refusal("pattern-mismatch", `${WINDOW}/since`)]);
+        expect(refusalsFor(stating(window({ note: text })))).toEqual([refusal("pattern-mismatch", `${WINDOW}/note`)]);
+        expect(refusalsFor(stating(window({ examples: ["fine", text] })))).toEqual([
+          refusal("pattern-mismatch", `${WINDOW}/examples/1`),
+        ]);
+        expect(refusalsFor(stating({ ...every(), writtenIn: text }))).toEqual([
+          refusal("no-variant", `${STATEMENTS}/writtenIn`),
+        ]);
+      }
+      // A semicolon is the bound's alone: the note and the examples are comment lines, where it ends nothing.
+      expect(
+        refusalsFor(stating(window({ note: "Reads a window; widen it to read more.", examples: ["a; b"] }))),
+      ).toEqual([]);
+    });
+
+    test("SQL statement facts stated for an engine whose query language is not SQL are refused as sql-statements-without-sql, at their pointer", () => {
+      const other = stating(every(), (m) => (languageOf(m).queryLanguage = "acmeql"));
+
+      expect(refusalsFor(other)).toEqual([refusal("sql-statements-without-sql", STATEMENTS)]);
+      expect(validator.validateEngine(other.engines[0])).toEqual({
+        admitted: false,
+        refusals: [refusal("sql-statements-without-sql", "/sqlStatements")],
+      });
+      // Vacuity: the same engine stating none is admitted.
+      expect(refusalsFor(manifest((m) => (languageOf(m).queryLanguage = "acmeql")))).toEqual([]);
+      expect(refusalSentence(refusal("sql-statements-without-sql", STATEMENTS))).toBe(
+        `The SQL statement facts at ${STATEMENTS} are stated for an engine whose query language is not SQL, which no reader reads them for.`,
+      );
+    });
+
+    test("written-in words stated beside statement language data are refused as written-in-beside-language-data, at their pointer", () => {
+      const beside = (facts: Json) =>
+        stating(facts, (m) => (m.engines[0].statementLanguageData = languageData("acmeql")));
+
+      expect(refusalsFor(beside(every()))).toEqual([
+        refusal("written-in-beside-language-data", `${STATEMENTS}/writtenIn`),
+      ]);
+      expect(validator.validateEngine(beside(every()).engines[0])).toEqual({
+        admitted: false,
+        refusals: [refusal("written-in-beside-language-data", "/sqlStatements/writtenIn")],
+      });
+      // The other three facts stand beside such data: only the words have another home.
+      expect(refusalsFor(beside({ ...every(), writtenIn: null }))).toEqual([]);
+      expect(refusalSentence(refusal("written-in-beside-language-data", `${STATEMENTS}/writtenIn`))).toBe(
+        `The written-in words at ${STATEMENTS}/writtenIn are stated beside statement language data, whose agent text states them.`,
+      );
+    });
+
+    test("SQL statement facts that state nothing are refused as sql-statements-empty, at their pointer", () => {
+      expect(refusalsFor(stating(none()))).toEqual([refusal("sql-statements-empty", STATEMENTS)]);
+      expect(validator.validateEngine(stating(none()).engines[0])).toEqual({
+        admitted: false,
+        refusals: [refusal("sql-statements-empty", "/sqlStatements")],
+      });
+      expect(refusalSentence(refusal("sql-statements-empty", STATEMENTS))).toBe(
+        `The SQL statement facts at ${STATEMENTS} state nothing: an engine that states none leaves the member out.`,
+      );
+    });
+  });
+
+  test("an engine's forms are optional: a Create Table form or null, and its inline row edit and test data each offered or not", () => {
+    const FORMS = `${SQL_WRITING}/forms`;
+    const stating = (forms: Json) => manifest((m) => (sqlWritingOf(m).forms = forms));
+    const every = (): Json => ({ createTable: createTableForm(), inlineRowEdit: "offered", testData: "offered" });
+
+    expect("forms" in sqlWritingOf(manifest())).toBe(false);
+    expect(refusalsFor(stating(every()))).toEqual([]);
+    expect(validator.validateEngine(stating(every()).engines[0]).admitted).toBe(true);
+    expect(refusalsFor(stating({ createTable: null, inlineRowEdit: "not-offered", testData: "not-offered" }))).toEqual(
+      [],
+    );
+    expect(refusalsFor(stating({ ...every(), createTable: { ...createTableForm(), autoIncrement: null } }))).toEqual(
+      [],
+    );
+    for (const member of ["createTable", "inlineRowEdit", "testData"]) {
+      const forms = every();
+      delete forms[member];
+      expect(refusalsFor(stating(forms))).toEqual([refusal("missing-key", FORMS, member)]);
+    }
+    for (const member of ["autoIncrement", "columnConstraints", "keyType", "types"]) {
+      const form = createTableForm();
+      delete form[member];
+      expect(refusalsFor(stating({ ...every(), createTable: form }))).toEqual([
+        refusal("missing-key", `${FORMS}/createTable`, member),
+      ]);
+    }
+    for (const member of ["clause", "sequence"]) {
+      const form = createTableForm();
+      delete form.autoIncrement[member];
+      expect(refusalsFor(stating({ ...every(), createTable: form }))).toEqual([
+        refusal("missing-key", `${FORMS}/createTable/autoIncrement`, member),
+      ]);
+    }
+    expect(refusalsFor(stating({ ...every(), bogus: 1 }))).toEqual([refusal("unknown-key", FORMS, "bogus")]);
+    expect(refusalsFor(stating({ ...every(), createTable: { ...createTableForm(), bogus: 1 } }))).toEqual([
+      refusal("unknown-key", `${FORMS}/createTable`, "bogus"),
+    ]);
+    for (const member of ["inlineRowEdit", "testData"]) {
+      expect(refusalsFor(stating({ ...every(), [member]: "yes" }))).toEqual([
+        refusal("value-not-allowed", `${FORMS}/${member}`),
+      ]);
+    }
+    expect(refusalsFor(stating({ ...every(), createTable: "CREATE TABLE" }))).toEqual([
+      refusal("wrong-type", `${FORMS}/createTable`),
+    ]);
+    expect(
+      refusalsFor(stating({ ...every(), createTable: { ...createTableForm(), columnConstraints: "yes" } })),
+    ).toEqual([refusal("wrong-type", `${FORMS}/createTable/columnConstraints`)]);
+    // An engine stating no SQL writing has no place to state the forms its writing would write,
+    // and refuses table DDL, since it has no identifier quoting to write a migration with.
+    const unwritten = manifest((m) => {
+      m.engines[0].sqlWriting = null;
+      m.engines[0].migrationDdl = refusedMigrationDdl();
+    });
+    expect(refusalsFor(unwritten)).toEqual([]);
+  });
+
+  test("a temporal literal stated as data is a template per kind holding {text} once, which ends no statement, or null", () => {
+    const TEMPORAL = `${SQL_WRITING}/temporalLiteral`;
+    const stating = (temporal: unknown) => manifest((m) => (sqlWritingOf(m).temporalLiteral = temporal));
+    const both = {
+      date: "TO_DATE('{text}', 'YYYY-MM-DD')",
+      timestamp: "TO_TIMESTAMP('{text}', 'YYYY-MM-DD HH24:MI:SS')",
+    };
+    expect(refusalsFor(stating(both))).toEqual([]);
+    expect(validator.validateEngine(stating(both).engines[0]).admitted).toBe(true);
+    expect(refusalsFor(stating({ date: null, timestamp: "CONVERT(DATETIME2, '{text}', 120)" }))).toEqual([]);
+    // A template with no fill, two fills, a statement end, a comment opener, a line break or over 128 characters, and data
+    // missing a kind or stating another, fit no form of the member: one no-variant refusal at the member's pointer.
+    for (const template of [
+      "TO_DATE('x')",
+      "TO_DATE('{text}', '{text}')",
+      "TO_DATE('{text}'); DROP TABLE t",
+      "TO_DATE('{text}') -- x",
+      "TO_DATE('{text}') /* x */",
+      "TO_DATE(\n'{text}')",
+      "TO_DATE('{text}')\u2028",
+      `'{text}'${"x".repeat(121)}`,
+    ]) {
+      expect(refusalsFor(stating({ ...both, date: template }))).toEqual([refusal("no-variant", TEMPORAL)]);
+    }
+    expect(refusalsFor(stating({ ...both, date: `'{text}'${"x".repeat(120)}` }))).toEqual([]);
+    expect(refusalsFor(stating({ date: both.date }))).toEqual([refusal("no-variant", TEMPORAL)]);
+    expect(refusalsFor(stating({ ...both, time: both.date }))).toEqual([refusal("no-variant", TEMPORAL)]);
+    // Data stating neither kind states nothing, and is refused at its pointer: an engine that states none states null.
+    expect(refusalsFor(stating({ date: null, timestamp: null }))).toEqual([
+      refusal("temporal-literal-empty", TEMPORAL),
+    ]);
+    expect(refusalSentence(refusal("temporal-literal-empty", TEMPORAL))).toBe(
+      `The temporal literal at ${TEMPORAL} states no template for either kind: an engine that writes every date and timestamp as quoted text states null.`,
+    );
+  });
+
+  test("a Create Table form's identifier byte bound, which it may leave out, is a whole number of bytes from 1 to 1024", () => {
+    const FORM = `${SQL_WRITING}/forms/createTable`;
+    const bounded = (bound: unknown) =>
+      manifest((m) => {
+        sqlWritingOf(m).forms = {
+          createTable: { ...createTableForm(), maxIdentifierBytes: bound },
+          inlineRowEdit: "offered",
+          testData: "offered",
+        };
+      });
+    for (const bound of [1, 63, 1024]) expect(refusalsFor(bounded(bound))).toEqual([]);
+    for (const bound of [0, 1025]) {
+      expect(refusalsFor(bounded(bound))).toEqual([refusal("out-of-range", `${FORM}/maxIdentifierBytes`)]);
+    }
+    for (const bound of [63.5, "63", null]) {
+      expect(refusalsFor(bounded(bound))).toEqual([refusal("wrong-type", `${FORM}/maxIdentifierBytes`)]);
+    }
+  });
+
+  test("a Create Table form's types and key clause are bounded spellings, and its key type is one of its types", () => {
+    const FORM = `${SQL_WRITING}/forms/createTable`;
+    const stating = (change: (form: Json) => void) =>
+      manifest((m) => {
+        const form = createTableForm();
+        change(form);
+        sqlWritingOf(m).forms = { createTable: form, inlineRowEdit: "offered", testData: "offered" };
+      });
+    // A quote, a semicolon, a comment opener, a line break, a line or paragraph separator, and a second argument list.
+    const ESCAPES = ["TEXT'", 'TEXT"', "TEXT;", "TEXT -- x", "TEXT /* x", "TEXT\nDROP", "TEXT\u2028", "TEXT\u2029"];
+    for (const spelling of [...ESCAPES, "NUMERIC(10)(2)", "NUMERIC(10, (2))", " TEXT", "TEXT  NOT"]) {
+      expect(refusalsFor(stating((form) => (form.types[0] = spelling)))).toEqual([
+        refusal("pattern-mismatch", `${FORM}/types/0`),
+      ]);
+      expect(refusalsFor(stating((form) => (form.autoIncrement.clause = spelling)))).toEqual([
+        refusal("pattern-mismatch", `${FORM}/autoIncrement/clause`),
+      ]);
+    }
+    expect(refusalsFor(stating((form) => (form.types[0] = `T${"A".repeat(64)}`)))).toEqual([
+      refusal("out-of-range", `${FORM}/types/0`),
+    ]);
+    const clause = `GENERATED ALWAYS AS IDENTITY ${"A".repeat(96 - "GENERATED ALWAYS AS IDENTITY ".length)}`;
+    expect(refusalsFor(stating((form) => (form.autoIncrement.clause = clause)))).toEqual([]);
+    expect(refusalsFor(stating((form) => (form.autoIncrement.clause = `${clause}A`)))).toEqual([
+      refusal("out-of-range", `${FORM}/autoIncrement/clause`),
+    ]);
+    // The key type is one of the listed types, read as written.
+    for (const keyType of ["BIGINT", "integer"]) {
+      expect(refusalsFor(stating((form) => (form.keyType = keyType)))).toEqual([
+        refusal("create-table-key-type-unlisted", `${FORM}/keyType`),
+      ]);
+    }
+    expect(refusalsFor(stating((form) => (form.keyType = "TEXT")))).toEqual([]);
+    expect(refusalsFor(stating((form) => (form.types = [...form.types, "TEXT"])))).toEqual([
+      refusal("duplicate", `${FORM}/types/${createTableForm().types.length}`),
+    ]);
+    // The code rules read only a manifest the schema admits.
+    expect(refusalsFor(stating((form) => (form.types = [])))).toEqual([refusal("too-few", `${FORM}/types`)]);
+    const many = Array.from({ length: 33 }, (_, index) => `T${index}`);
+    expect(refusalsFor(stating((form) => Object.assign(form, { types: many, keyType: "T0" })))).toEqual([
+      refusal("too-many", `${FORM}/types`),
+    ]);
+    expect(refusalsFor(stating((form) => Object.assign(form, { types: many.slice(0, 32), keyType: "T0" })))).toEqual(
+      [],
+    );
+    expect(refusalSentence(refusal("create-table-key-type-unlisted", `${FORM}/keyType`))).toBe(
+      `The Create Table form's key type at ${FORM}/keyType is not one of the types the form lists.`,
+    );
+  });
+
+  test("an engine's schema refresh pattern is optional, compiles, and holds no group a runtime does not read", () => {
+    const AT = "/engines/0/editor/schemaRefresh";
+    const refreshing = (pattern: Json) => manifest((m) => (editorOf(m).schemaRefresh = pattern));
+
+    expect("schemaRefresh" in editorOf(manifest())).toBe(false);
+    expect(refusalsFor(refreshing({ source: "(CREATE|DROP|ALTER)\\b", flags: "i" }))).toEqual([]);
+    expect(validator.validateEngine(refreshing({ source: "^\\s*CREATE\\b", flags: "i" }).engines[0]).admitted).toBe(
+      true,
+    );
+    for (const flags of ["", "iu", "g", "im"]) {
+      expect(refusalsFor(refreshing({ source: "CREATE", flags }))).toEqual([
+        refusal("value-not-allowed", `${AT}/flags`),
+      ]);
+    }
+    expect(refusalsFor(refreshing({ source: "(CREATE", flags: "i" }))).toEqual([
+      refusal("pattern-invalid", `${AT}/source`),
+    ]);
+    for (const source of ["(?<verb>CREATE)\\b", "(?i:CREATE)\\b", "(?-i:CREATE)\\b"]) {
+      expect(refusalsFor(refreshing({ source, flags: "i" }))).toEqual([
+        refusal("pattern-not-portable", `${AT}/source`),
+      ]);
+    }
+    // A lookbehind and an escaped or bracketed parenthesis are read by every runtime.
+    for (const source of ["(?<=^|;)\\s*CREATE", "\\(?<CREATE", "[(?<]CREATE"]) {
+      expect(refusalsFor(refreshing({ source, flags: "i" }))).toEqual([]);
+    }
+    expect(refusalsFor(refreshing({ source: "", flags: "i" }))).toEqual([refusal("out-of-range", `${AT}/source`)]);
+    expect(refusalsFor(refreshing({ source: "C".repeat(2049), flags: "i" }))).toEqual([
+      refusal("out-of-range", `${AT}/source`),
+    ]);
+    expect(refusalsFor(refreshing({ source: "C".repeat(2048), flags: "i" }))).toEqual([]);
+    expect(refusalsFor(refreshing({ source: "CREATE" }))).toEqual([refusal("missing-key", AT, "flags")]);
+    expect(refusalsFor(refreshing({ source: "CREATE", flags: "i", bogus: 1 }))).toEqual([
+      refusal("unknown-key", AT, "bogus"),
+    ]);
+  });
+
+  test("a stated column profile withholding is admitted only as true", () => {
+    const AT = "/engines/0/editor/withholdsColumnProfile";
+    const withholding = (claim: unknown) => manifest((m) => (editorOf(m).withholdsColumnProfile = claim));
+
+    expect("withholdsColumnProfile" in editorOf(manifest())).toBe(false);
+    expect(refusalsFor(withholding(true))).toEqual([]);
+    expect(validator.validateEngine(withholding(true).engines[0]).admitted).toBe(true);
+    for (const claim of [false, "true", 1, null]) {
+      expect(refusalsFor(withholding(claim))).toEqual([refusal("value-not-allowed", AT)]);
+    }
+  });
+
+  test("editor.implicitCommit states upper-case word sequences", () => {
+    const AT = "/engines/0/editor/implicitCommit";
+    const committing = (implicitCommit: Json) => manifest((m) => (editorOf(m).implicitCommit = implicitCommit));
+
+    expect("implicitCommit" in editorOf(manifest())).toBe(false);
+    const stated = committing({ statements: ["CREATE", "ALTER"], exceptions: ["CREATE TEMPORARY"] });
+    expect(refusalsFor(stated)).toEqual([]);
+    expect(validator.validateEngine(stated.engines[0]).admitted).toBe(true);
+    // Three words is the longest sequence SANDBOX reads; no exception is a list of none.
+    expect(
+      refusalsFor(committing({ statements: ["PREPARE TRANSACTION", "BEGIN NOT ATOMIC"], exceptions: [] })),
+    ).toEqual([]);
+    for (const sequence of ["create", "Create Temporary", "", "CREATE  TEMPORARY", " CREATE", "CREATE ", "A B C D"]) {
+      expect([sequence, refusalsFor(committing({ statements: [sequence], exceptions: [] }))]).toEqual([
+        sequence,
+        [refusal("pattern-mismatch", `${AT}/statements/0`)],
+      ]);
+      expect([sequence, refusalsFor(committing({ statements: ["CREATE"], exceptions: [sequence] }))]).toEqual([
+        sequence,
+        [refusal("pattern-mismatch", `${AT}/exceptions/0`)],
+      ]);
+    }
+    const words = Array.from({ length: 65 }, (_, index) => `W${index}`);
+    expect(refusalsFor(committing({ statements: words, exceptions: [] }))).toEqual([
+      refusal("too-many", `${AT}/statements`),
+    ]);
+    expect(refusalsFor(committing({ statements: ["CREATE"], exceptions: words }))).toEqual([
+      refusal("too-many", `${AT}/exceptions`),
+    ]);
+    expect(refusalsFor(committing({ statements: words.slice(0, 64), exceptions: words.slice(0, 64) }))).toEqual([]);
+    expect(refusalsFor(committing({ statements: [], exceptions: [] }))).toEqual([
+      refusal("too-few", `${AT}/statements`),
+    ]);
+    expect(refusalsFor(committing({ statements: ["CREATE", "CREATE"], exceptions: [] }))).toEqual([
+      refusal("duplicate", `${AT}/statements/1`),
+    ]);
+    expect(refusalsFor(committing({ statements: ["CREATE"] }))).toEqual([refusal("missing-key", AT, "exceptions")]);
+    expect(refusalsFor(committing({ statements: ["CREATE"], exceptions: [], bogus: 1 }))).toEqual([
+      refusal("unknown-key", AT, "bogus"),
+    ]);
+  });
+
+  test("an object model may state whether the engine declares foreign keys", () => {
+    for (const claim of [true, false]) {
+      expect(refusalsFor(modelled((m) => (objectsOf(m).declaresForeignKeys = claim)))).toEqual([]);
+    }
+    expect("declaresForeignKeys" in objectsOf(modelled())).toBe(false);
+    expect(refusalsFor(modelled((m) => (objectsOf(m).declaresForeignKeys = "no")))).toEqual([
+      refusal("wrong-type", `${OBJECTS}/declaresForeignKeys`),
+    ]);
   });
 
   test("a keyword that is not one upper-case word is refused as pattern-mismatch, and an empty keyword sequence as too-few", () => {
@@ -2247,7 +3221,7 @@ describe("schema refusals", () => {
     const createTableRefused = manifest((m) => {
       Object.assign(migrationDdlOf(m), {
         transactionWrapper: null,
-        createTable: { kind: "refused", createTableRefusal: "createTableRefusal" },
+        createTable: { kind: "refused", createTableRefusal: declined("-- ExampleDB: Cannot create a table here.") },
         reasons: [
           "Each table needs a primary key.",
           "An index is written by its own statement.",
@@ -2276,8 +3250,12 @@ describe("schema refusals", () => {
       "-- ",
       "-- ExampleDB.\nDROP TABLE t;",
       "-- ExampleDB.\r",
-      "-- ExampleDB. DROP TABLE t;",
-      "-- ExampleDB. ",
+      "-- ExampleDB.\u2028DROP TABLE t;",
+      "-- ExampleDB.\u2029",
+      "-- ExampleDB.\u0085",
+      "-- ExampleDB.\u000b",
+      "-- ExampleDB. \u202eLBT PORD",
+      "-- ExampleDB. \u2066isolated\u2069",
       `-- ${"a".repeat(1022)}`,
     ]) {
       expect(refusalsFor(refusing(line))).toEqual([refusal("no-variant", MIGRATION_DDL)]);
@@ -2347,6 +3325,7 @@ describe("schema refusals", () => {
       { ...written, refusal: refused.refusal },
       { ...written, dropTable: "Drop_table" },
       { ...written, dropTable: null },
+      { ...written, columnDef: declined("-- ExampleDB: Cannot define a column.") },
       { ...written, tableDdl: "refused" },
       { ...refused, tableDdl: "written" },
       { ...written, tableDdl: "partial" },
@@ -2360,7 +3339,7 @@ describe("schema refusals", () => {
     }
     expect(refusalsFor(segment(written))).toEqual([]);
     expect(refusalsFor(segment(refused))).toEqual([]);
-    expect(refusalsFor(segment({ ...written, dropTable: "dropTable2" }))).toEqual([]);
+    expect(refusalsFor(segment({ ...written, dropTable: declined("-- ExampleDB: Cannot drop a table.") }))).toEqual([]);
   });
 
   test("a create table of no listed kind, or with a member of the other kind, is one no-variant refusal at the segment", () => {
@@ -2377,10 +3356,275 @@ describe("schema refusals", () => {
     ]) {
       expect(refusalsFor(creating(createTable))).toEqual([refusal("no-variant", MIGRATION_DDL)]);
     }
-    expect(refusalsFor(creating({ kind: "refused", createTableRefusal: "createTableRefusal" }))).toEqual([]);
     expect(
-      refusalsFor(creating({ kind: "written", primaryKey: "primaryKey", foreignKey: "createTableForeignKey" })),
+      refusalsFor(creating({ kind: "refused", createTableRefusal: declined("-- ExampleDB: Cannot create a table.") })),
     ).toEqual([]);
+    expect(
+      refusalsFor(
+        creating({
+          kind: "written",
+          primaryKey: "createTablePrimaryKeyStandard",
+          foreignKey: "createTableForeignKeyInside",
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  test("a migration slot that is a declined change is admitted at every slot but columnDef", () => {
+    const writtenDeclines = manifest((m) =>
+      Object.assign(migrationDdlOf(m), {
+        createTable: {
+          kind: "written",
+          primaryKey: declined("-- ExampleDB: Cannot declare a primary key."),
+          foreignKey: declined("-- ExampleDB: Cannot declare a foreign key."),
+        },
+        createIndex: declined("-- ExampleDB: Cannot create an index."),
+        dropIndex: declined("-- ExampleDB: Cannot drop an index."),
+        addForeignKey: declined("-- ExampleDB: Cannot add a foreign key on {column}."),
+        dropForeignKey: declined("-- ExampleDB: Cannot drop a foreign key."),
+        addColumn: declined("-- ExampleDB: Cannot add a column."),
+        dropColumn: declined('-- ExampleDB: Cannot drop column "{name}"; {name} stays.'),
+        modifyColumn: declined('-- ExampleDB: Cannot alter column "{name}".'),
+        dropTable: declined("-- ExampleDB: Cannot drop a table."),
+      }),
+    );
+    const refusedDeclines = manifest((m) =>
+      Object.assign(migrationDdlOf(m), {
+        createTable: { kind: "refused", createTableRefusal: declined("-- ExampleDB: Cannot create a table.") },
+        createIndex: declined("-- ExampleDB: Cannot create an index."),
+        dropIndex: declined("-- ExampleDB: Cannot drop an index."),
+        addForeignKey: declined("-- ExampleDB: Cannot add a foreign key."),
+        dropForeignKey: declined("-- ExampleDB: Cannot drop a foreign key."),
+        addColumn: declined("-- ExampleDB: Cannot add a column."),
+        dropColumn: declined("-- ExampleDB: Cannot drop a column."),
+        modifyColumn: declined("-- ExampleDB: Cannot alter a column."),
+        dropTable: declined("-- ExampleDB: Cannot drop a table."),
+      }),
+    );
+    const mixed = manifest((m) =>
+      Object.assign(migrationDdlOf(m), {
+        transactionWrapper: null,
+        createTable: {
+          kind: "written",
+          primaryKey: "createTablePrimaryKeyStandard",
+          foreignKey: "createTableForeignKeyInside",
+        },
+        addForeignKey: declined("-- ExampleDB: Cannot add a foreign key on {column}. Recreate the table."),
+        dropForeignKey: declined("-- ExampleDB: Cannot drop a foreign key directly. Requires table recreation."),
+        modifyColumn: declined('-- ExampleDB: Cannot alter column "{name}". Recreate the table.'),
+        reasons: ["Recreate the table.", "Requires table recreation."],
+      }),
+    );
+    const longest = manifest((m) => (migrationDdlOf(m).dropTable = declined(`-- ${"a".repeat(1021)}`)));
+
+    for (const admitted of [writtenDeclines, refusedDeclines, mixed, longest]) {
+      expect(refusalsFor(admitted)).toEqual([]);
+      expect(validator.validateEngine(admitted.engines[0]).admitted).toBe(true);
+    }
+    // The legacy shape, every slot named by its own name, is still a form the schema admits for a declaration.
+    const legacy = manifest((m) => (m.engines[0].migrationDdl = ownNamedMigrationDdl()));
+    expect(validator.validateEngine(legacy.engines[0]).admitted).toBe(true);
+  });
+
+  test("a declined change that is not one comment line with braces only in fills is one no-variant refusal at the segment", () => {
+    const declining = (value: unknown) => manifest((m) => (migrationDdlOf(m).dropTable = value));
+    for (const line of [
+      "ExampleDB: Cannot drop a table.",
+      "--ExampleDB: Cannot drop a table.",
+      "-- ",
+      `-- ${"a".repeat(1022)}`,
+      "-- ExampleDB.\nDROP TABLE t;",
+      "-- ExampleDB.\r",
+      "-- ExampleDB.\u2028DROP TABLE t;",
+      "-- ExampleDB.\u2029",
+      "-- ExampleDB.\u0007",
+      "-- ExampleDB.\u0085",
+      "-- ExampleDB. \u202eLBT PORD",
+      "-- ExampleDB. \u200f",
+      "-- ExampleDB { drop",
+      "-- ExampleDB } drop",
+      "-- ExampleDB {}",
+      "-- ExampleDB {Name}",
+      "-- ExampleDB {1name}",
+      "-- ExampleDB {name",
+      `-- ExampleDB {${"a".repeat(33)}}`,
+    ]) {
+      expect([line, refusalsFor(declining(declined(line)))]).toEqual([line, [refusal("no-variant", MIGRATION_DDL)]]);
+    }
+    for (const value of [{}, { decline: "-- ExampleDB.", note: "n" }, { line: "-- ExampleDB." }, { decline: null }]) {
+      expect(refusalsFor(declining(value))).toEqual([refusal("no-variant", MIGRATION_DDL)]);
+    }
+    // columnDef writes a fragment of the column list, never a line of its own, so it takes no declined change.
+    expect(
+      refusalsFor(manifest((m) => (migrationDdlOf(m).columnDef = declined("-- ExampleDB: Cannot define a column.")))),
+    ).toEqual([refusal("no-variant", MIGRATION_DDL)]);
+    expect(refusalsFor(declining(declined(`-- ExampleDB {${"a".repeat(32)}}`)))).toEqual([
+      refusal("migration-decline-fill-unknown", `${MIGRATION_DDL}/dropTable`),
+    ]);
+  });
+
+  test("a migration slot names a shared form or states a decline, and any other name is refused at its slot", () => {
+    const own = `acme${randomUUID().replaceAll("-", "")}`;
+    const naming = manifest((m) =>
+      Object.assign(migrationDdlOf(m), {
+        createTable: {
+          kind: "written",
+          primaryKey: "createTablePrimaryKeyStandard",
+          foreignKey: "addForeignKeyStandard",
+        },
+        // A column or drop slot a package may name its own function at admits its own names.
+        columnDef: "columnDef",
+        addColumn: own,
+        dropTable: "toString",
+      }),
+    );
+    expect(refusalsFor(naming)).toEqual([
+      refusal("value-not-allowed", `${MIGRATION_DDL}/createTable/foreignKey`),
+      refusal("value-not-allowed", `${MIGRATION_DDL}/dropTable`),
+    ]);
+    // A refused CREATE TABLE lists no shared function, so its slot admits only a declined change.
+    const refusalNamed = manifest(
+      (m) => (migrationDdlOf(m).createTable = { kind: "refused", createTableRefusal: "createTableRefusal" }),
+    );
+    expect(refusalsFor(refusalNamed)).toEqual([
+      refusal("value-not-allowed", `${MIGRATION_DDL}/createTable/createTableRefusal`),
+    ]);
+    // Every slot named by its own name: one refusal per slot a package may not name its own function at.
+    const ownNamed = manifest((m) => (m.engines[0].migrationDdl = ownNamedMigrationDdl()));
+    expect(refusalsFor(ownNamed)).toEqual(
+      ["addForeignKey", "createIndex", "createTable/foreignKey", "createTable/primaryKey", "dropTable"].map((slot) =>
+        refusal("value-not-allowed", `${MIGRATION_DDL}/${slot}`),
+      ),
+    );
+    expect(refusalsFor(manifest())).toEqual([]);
+  });
+
+  test("a package's own SQL writing or migration function named like a shared function of another slot is refused at its slot", () => {
+    const own = `acme${randomUUID().replaceAll("-", "")}`;
+    const colliding = manifest((m) => {
+      Object.assign(migrationDdlOf(m), {
+        columnDef: "dropColumnStandard",
+        dropIndex: "dropForeignKeyBare",
+        modifyColumn: "createTablePrimaryKeyStandard",
+        dropColumn: own,
+      });
+      Object.assign(sqlWritingOf(m).export, { typedLiteral: "literalStandard", declareFromSample: own });
+      sqlWritingOf(m).inlineEdit.boundEdit = "placeholderDollar";
+      sqlWritingOf(m).export.createTableKey = { note: "-- One key.\n", clause: "binaryZeroX" };
+    });
+    expect(refusalsFor(colliding)).toEqual([
+      refusal("function-name-shared", `${MIGRATION_DDL}/columnDef`),
+      refusal("function-name-shared", `${MIGRATION_DDL}/dropIndex`),
+      refusal("function-name-shared", `${MIGRATION_DDL}/modifyColumn`),
+      refusal("function-name-shared", `${SQL_WRITING}/export/createTableKey/clause`),
+      refusal("function-name-shared", `${SQL_WRITING}/export/typedLiteral`),
+      refusal("function-name-shared", `${SQL_WRITING}/inlineEdit/boundEdit`),
+    ]);
+    expect(refusalSentence(refusal("function-name-shared", `${MIGRATION_DDL}/columnDef`))).toBe(
+      `The function name at ${MIGRATION_DDL}/columnDef is a shared function of another slot, so Studio could not tell the package's own function from it: name the package's function apart from every shared name.`,
+    );
+    // A declared engine's own names are not a package's: the rule is the manifest's.
+    expect(validator.validateEngine(colliding.engines[0]).admitted).toBe(true);
+  });
+
+  test("the shared migration DDL vocabulary names the bare drops at their slots", () => {
+    const bare = manifest((m) =>
+      Object.assign(migrationDdlOf(m), {
+        dropIndex: "dropIndexBare",
+        dropForeignKey: "dropForeignKeyBare",
+        dropTable: "dropTableBare",
+      }),
+    );
+    expect(refusalsFor(bare)).toEqual([]);
+    // Each bare form is a name at its own slot only.
+    const elsewhere = manifest((m) =>
+      Object.assign(migrationDdlOf(m), {
+        dropIndex: "dropTableBare",
+        dropForeignKey: "dropIndexBare",
+        dropTable: "dropForeignKeyBare",
+      }),
+    );
+    expect(refusalsFor(elsewhere)).toEqual([
+      refusal("function-name-shared", `${MIGRATION_DDL}/dropForeignKey`),
+      refusal("function-name-shared", `${MIGRATION_DDL}/dropIndex`),
+      refusal("value-not-allowed", `${MIGRATION_DDL}/dropTable`),
+    ]);
+  });
+
+  test("a declared engine may name its own migration function, which only a package's manifest is refused", () => {
+    const ownNamed = manifest((m) => (m.engines[0].migrationDdl = ownNamedMigrationDdl()));
+    const refusalNamed = manifest(
+      (m) => (migrationDdlOf(m).createTable = { kind: "refused", createTableRefusal: "createTableRefusal" }),
+    );
+    expect(validator.validateEngine(ownNamed.engines[0]).admitted).toBe(true);
+    expect(validator.validateEngine(refusalNamed.engines[0]).admitted).toBe(true);
+    expect(refusalsFor(ownNamed)).not.toEqual([]);
+    expect(refusalsFor(refusalNamed)).not.toEqual([]);
+  });
+
+  test("a declined change naming a fill its slot does not take is refused at the slot", () => {
+    const filling = manifest((m) =>
+      Object.assign(migrationDdlOf(m), {
+        createTable: {
+          kind: "written",
+          primaryKey: declined("-- ExampleDB: Cannot declare a key on {column}."),
+          foreignKey: "createTableForeignKeyStandard",
+        },
+        addForeignKey: declined("-- ExampleDB: Cannot add a foreign key on {name}."),
+        dropColumn: declined("-- ExampleDB: Cannot drop {column}, {name} stays."),
+        modifyColumn: declined("-- ExampleDB: Cannot alter {name}; {name} stays."),
+      }),
+    );
+    expect(refusalsFor(filling)).toEqual([
+      refusal("migration-decline-fill-unknown", `${MIGRATION_DDL}/addForeignKey`),
+      refusal("migration-decline-fill-unknown", `${MIGRATION_DDL}/createTable/primaryKey`),
+      refusal("migration-decline-fill-unknown", `${MIGRATION_DDL}/dropColumn`),
+    ]);
+    expect(validator.validateEngine(filling.engines[0])).toEqual({
+      admitted: false,
+      refusals: [
+        refusal("migration-decline-fill-unknown", "/migrationDdl/addForeignKey"),
+        refusal("migration-decline-fill-unknown", "/migrationDdl/createTable/primaryKey"),
+        refusal("migration-decline-fill-unknown", "/migrationDdl/dropColumn"),
+      ],
+    });
+    const refusedCreate = manifest(
+      (m) =>
+        (migrationDdlOf(m).createTable = {
+          kind: "refused",
+          createTableRefusal: declined("-- ExampleDB: Cannot create {name}."),
+        }),
+    );
+    expect(refusalsFor(refusedCreate)).toEqual([
+      refusal("migration-decline-fill-unknown", `${MIGRATION_DDL}/createTable/createTableRefusal`),
+    ]);
+    // A refused CREATE TABLE's line may name the table, which no other slot fills.
+    const namingTable = manifest(
+      (m) =>
+        (migrationDdlOf(m).createTable = {
+          kind: "refused",
+          createTableRefusal: declined("-- ExampleDB: Cannot create {table}."),
+        }),
+    );
+    expect(refusalsFor(namingTable)).toEqual([]);
+    expect(refusalsFor(manifest((m) => (migrationDdlOf(m).dropIndex = declined("-- ExampleDB: {table}."))))).toEqual([
+      refusal("migration-decline-fill-unknown", `${MIGRATION_DDL}/dropIndex`),
+    ]);
+  });
+
+  test("a written migration DDL beside no SQL writing is refused at the segment", () => {
+    const written = manifest((m) => (m.engines[0].sqlWriting = null));
+    const refused = manifest((m) => {
+      m.engines[0].sqlWriting = null;
+      m.engines[0].migrationDdl = refusedMigrationDdl();
+    });
+    expect(refusalsFor(written)).toEqual([refusal("migration-ddl-without-sql-writing", MIGRATION_DDL)]);
+    expect(validator.validateEngine(written.engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("migration-ddl-without-sql-writing", "/migrationDdl")],
+    });
+    expect(refusalsFor(refused)).toEqual([]);
+    expect(validator.validateEngine(refused.engines[0]).admitted).toBe(true);
   });
 
   test("a DDL type or a bare spelling that is more than one type at the top level is refused as pattern-mismatch", () => {
@@ -2449,8 +3693,9 @@ describe("schema refusals", () => {
 
     expect(refusalsFor(all)).toEqual([]);
     expect(validator.validateEngine(all.engines[0]).admitted).toBe(true);
-    for (const member of members) {
-      const alone = stating([member]);
+    // A written migration DDL quotes its names with the engine's SQL writing, so SQL writing goes null with it.
+    for (const nullMembers of [["sqlText"], ["migrationDdl"], ["sqlWriting", "migrationDdl"]]) {
+      const alone = stating(nullMembers);
       expect(refusalsFor(alone)).toEqual([]);
       expect(validator.validateEngine(alone.engines[0]).admitted).toBe(true);
     }
@@ -2553,7 +3798,7 @@ describe("schema refusals", () => {
     expect(refusalsFor(shape(0, { circle: { cx: 1, cy: 1, r: 1, fill: "red" } }))).toEqual([
       refusal("no-variant", `${shapes}/0`),
     ]);
-    expect(refusalsFor(shape(0, { circle: { cx: 1, cy: 1, r: 1, stroke: "none" } }))).toEqual([
+    expect(refusalsFor(shape(0, { circle: { cx: 1, cy: 1, r: 1, stroke: "red" } }))).toEqual([
       refusal("no-variant", `${shapes}/0`),
     ]);
     expect(
@@ -2564,13 +3809,83 @@ describe("schema refusals", () => {
       refusal("unknown-key", `${at}/icon`, "markup"),
     ]);
 
-    expect(refusalsFor(presenting((p) => (p.color = "hue-olive")))).toEqual([
+    expect(refusalsFor(presenting((p) => (p.color = "hue-olive-alt")))).toEqual([
       refusal("value-not-allowed", `${at}/color`),
     ]);
     expect(refusalsFor(presenting((p) => (p.color = "text-hue-green")))).toEqual([
       refusal("value-not-allowed", `${at}/color`),
     ]);
     expect(refusalsFor(presenting((p) => (p.color = "hue-pink-alt")))).toEqual([]);
+    expect(refusalsFor(presenting((p) => (p.color = "hue-olive")))).toEqual([]);
+  });
+
+  test("a shape may state that it is not stroked, only where it is filled", () => {
+    const shapes = "/engines/0/presentation/icon/shapes";
+    const SHAPES: readonly [string, Json][] = [
+      ["circle", { cx: 8.5, cy: 4, r: 2 }],
+      ["ellipse", { cx: 9, cy: 12, rx: 5, ry: 2 }],
+      ["rect", { x: 17.5, y: 3, width: 4, height: 5.5 }],
+      ["path", { d: "M6 13.5a4.5 4.5 0 0 1 4.5 4.5" }],
+      ["polyline", { points: "14 2 14 8 20 8" }],
+    ];
+    const drawing = (members: Json) =>
+      manifest((m) => {
+        m.engines[0].presentation = {
+          icon: { shapes: SHAPES.map(([kind, shape]) => ({ [kind]: { ...shape, ...members } })) },
+        };
+      });
+
+    expect(refusalsFor(drawing({ fill: "currentColor", stroke: "none" }))).toEqual([]);
+    expect(validator.validateEngine(drawing({ fill: "currentColor", stroke: "none" }).engines[0]).admitted).toBe(true);
+    // Unfilled, by default or by its own fill, a shape that is not stroked would draw nothing.
+    for (const members of [{ stroke: "none" }, { fill: "none", stroke: "none" }]) {
+      expect(refusalsFor(drawing(members))).toEqual(
+        SHAPES.map(([kind], index) => refusal("icon-stroke-unfilled", `${shapes}/${index}/${kind}/stroke`)),
+      );
+    }
+    expect(refusalSentence(refusal("icon-stroke-unfilled", `${shapes}/0/circle/stroke`))).toBe(
+      `The icon shape at ${shapes}/0/circle/stroke states that it is not stroked but is not filled, with the mark's colour or a fixed colour, so it would draw nothing.`,
+    );
+    // The one value is none: any other text is no form of the shape.
+    for (const stroke of ["currentColor", "red", "", "url(#acme)"]) {
+      expect(refusalsFor(drawing({ fill: "currentColor", stroke }))).toEqual(
+        SHAPES.map((_, index) => refusal("no-variant", `${shapes}/${index}`)),
+      );
+    }
+  });
+
+  test("a fill that is neither none, currentColor nor an upper-case hex colour is refused", () => {
+    const shapes = "/engines/0/presentation/icon/shapes";
+    const filled = (fill: string) =>
+      manifest((m) => {
+        m.engines[0].presentation = { icon: { shapes: [{ circle: { cx: 8.5, cy: 4, r: 2, fill } }] } };
+      });
+
+    for (const fill of ["none", "currentColor", "#0175F6", "#000000", "#FFFFFF"]) {
+      expect([fill, refusalsFor(filled(fill))]).toEqual([fill, []]);
+    }
+    // A colour is written as six upper-case hex digits after a hash, the one spelling Studio draws as stated.
+    for (const fill of ["red", "#0175f6", "#FFF", "#0175F60", "#0175F6 ", "rgb(1,117,246)", "url(#acme)", ""]) {
+      expect([fill, refusalsFor(filled(fill))]).toEqual([fill, [refusal("no-variant", `${shapes}/0`)]]);
+    }
+  });
+
+  test("an unstroked shape with a fixed colour is admitted", () => {
+    const SHAPES: readonly [string, Json][] = [
+      ["circle", { cx: 8.5, cy: 4, r: 2 }],
+      ["ellipse", { cx: 9, cy: 12, rx: 5, ry: 2 }],
+      ["rect", { x: 17.5, y: 3, width: 4, height: 5.5 }],
+      ["path", { d: "M6 13.5a4.5 4.5 0 0 1 4.5 4.5" }],
+      ["polyline", { points: "14 2 14 8 20 8" }],
+    ];
+    const coloured = manifest((m) => {
+      m.engines[0].presentation = {
+        icon: { shapes: SHAPES.map(([kind, shape]) => ({ [kind]: { ...shape, fill: "#0175F6", stroke: "none" } })) },
+      };
+    });
+
+    expect(refusalsFor(coloured)).toEqual([]);
+    expect(validator.validateEngine(coloured.engines[0]).admitted).toBe(true);
   });
 
   test("a presentation's labels are bounded display text: every required label, each within its bound, with no control or direction character", () => {
@@ -2628,6 +3943,169 @@ describe("schema refusals", () => {
     expect(refusalsFor(labelled((labels) => (labels.vacuumActionOperation = "compact")))).toEqual([
       refusal("value-not-allowed", `${at}/vacuumActionOperation`),
     ]);
+  });
+
+  test("an engine's cautions are optional, and each slot is a declared count value", () => {
+    const at = "/engines/0/cautions";
+    const marker = `m${randomUUID().replaceAll("-", "")}`;
+    const counted = () => ({
+      id: "quiet-plant",
+      sentence: `The broker sent nothing for {seconds} seconds (${marker}).`,
+      sentenceOne: `The broker sent nothing for {seconds} second (${marker}).`,
+      values: [{ name: "seconds", kind: "count" }],
+    });
+    const fixed = () => ({ id: "empty-map", sentence: `No register map is declared (${marker}).` });
+    const cautioned = (change: (cautions: Json[]) => void = () => {}) =>
+      manifest((m) => {
+        const cautions: Json[] = [counted(), fixed()];
+        change(cautions);
+        m.engines[0].cautions = cautions;
+      });
+    const engineOf = (m: Json): Json => m.engines[0];
+
+    expect("cautions" in engineOf(manifest())).toBe(false);
+    expect(refusalsFor(cautioned())).toEqual([]);
+    expect(validator.validateEngine(engineOf(cautioned())).admitted).toBe(true);
+    // Two slots of two values, a slot written twice, and a sentence of exactly 600 code units are admitted.
+    expect(
+      refusalsFor(
+        cautioned((c) => {
+          c[1] = {
+            id: "dropped",
+            sentence: "{dropped} of {total} entries were dropped; {dropped} is the count.",
+            values: [
+              { name: "dropped", kind: "count" },
+              { name: "total", kind: "count" },
+            ],
+          };
+        }),
+      ),
+    ).toEqual([]);
+    expect(refusalsFor(cautioned((c) => (c[1].sentence = "a".repeat(600))))).toEqual([]);
+
+    // The schema's own rules.
+    expect(refusalsFor(manifest((m) => (m.engines[0].cautions = [])))).toEqual([refusal("too-few", at)]);
+    expect(
+      refusalsFor(
+        cautioned((c) => c.splice(0, 2, ...Array.from({ length: 17 }, (_, i) => ({ ...fixed(), id: `c${i}` })))),
+      ),
+    ).toEqual([refusal("too-many", at)]);
+    expect(refusalsFor(cautioned((c) => (c[0].id = "Quiet_plant")))).toEqual([
+      refusal("pattern-mismatch", `${at}/0/id`),
+    ]);
+    expect(refusalsFor(cautioned((c) => (c[1].sentence = "a".repeat(601))))).toEqual([
+      refusal("out-of-range", `${at}/1/sentence`),
+    ]);
+    expect(refusalsFor(cautioned((c) => (c[1].sentence = "")))).toEqual([refusal("out-of-range", `${at}/1/sentence`)]);
+    for (const sentence of ["A lone { brace.", "A lone } brace.", "A {Seconds} slot.", "A { seconds } slot.", "{}"]) {
+      expect(refusalsFor(cautioned((c) => (c[1].sentence = sentence)))).toEqual([
+        refusal("pattern-mismatch", `${at}/1/sentence`),
+      ]);
+    }
+    for (const character of ["\n", "\u0085", "\u2028", "\u202E", "\u200F", "\u2066"]) {
+      expect(refusalsFor(cautioned((c) => (c[1].sentence = `Quiet${character}plant.`)))).toEqual([
+        refusal("pattern-mismatch", `${at}/1/sentence`),
+      ]);
+    }
+    expect(refusalsFor(cautioned((c) => (c[0].sentenceOne = "One {seconds\n}.")))).toEqual([
+      refusal("pattern-mismatch", `${at}/0/sentenceOne`),
+    ]);
+    expect(refusalsFor(cautioned((c) => (c[0].extra = marker)))).toEqual([refusal("unknown-key", `${at}/0`, "extra")]);
+    expect(refusalsFor(cautioned((c) => delete c[0].sentence))).toEqual([
+      refusal("missing-key", `${at}/0`, "sentence"),
+    ]);
+    expect(refusalsFor(cautioned((c) => (c[0].values = [])))).toEqual([refusal("too-few", `${at}/0/values`)]);
+    expect(
+      refusalsFor(
+        cautioned((c) => {
+          c[1].values = ["a", "b", "c", "d", "e"].map((name) => ({ name, kind: "count" }));
+          c[1].sentence = "{a}{b}{c}{d}{e}";
+        }),
+      ),
+    ).toEqual([refusal("too-many", `${at}/1/values`)]);
+    expect(refusalsFor(cautioned((c) => (c[0].values[0].kind = "text")))).toEqual([
+      refusal("value-not-allowed", `${at}/0/values/0/kind`),
+    ]);
+    expect(refusalsFor(cautioned((c) => (c[0].values[0].name = "Seconds")))).toEqual([
+      refusal("pattern-mismatch", `${at}/0/values/0/name`),
+    ]);
+    expect(refusalsFor(cautioned((c) => (c[0].values[0].unit = "s")))).toEqual([
+      refusal("unknown-key", `${at}/0/values/0`, "unit"),
+    ]);
+
+    // The rules the schema cannot state, each at its pointer.
+    expect(refusalsFor(cautioned((c) => (c[1].id = "quiet-plant")))).toEqual([
+      refusal("caution-id-duplicate", `${at}/1/id`),
+    ]);
+    expect(refusalsFor(cautioned((c) => (c[1].sentence = "Nothing for {minutes} minutes.")))).toEqual([
+      refusal("caution-slot-undeclared", `${at}/1/sentence`),
+    ]);
+    expect(refusalsFor(cautioned((c) => (c[0].sentenceOne = "Nothing for {seconds} {unit}.")))).toEqual([
+      refusal("caution-slot-undeclared", `${at}/0/sentenceOne`),
+    ]);
+    expect(refusalsFor(cautioned((c) => (c[0].sentence = "The broker sent nothing.")))).toEqual([
+      refusal("caution-value-unslotted", `${at}/0/values/0`),
+    ]);
+    expect(refusalsFor(cautioned((c) => (c[0].sentenceOne = "The broker sent nothing for one second.")))).toEqual([
+      refusal("caution-sentence-one-unslotted", `${at}/0/sentenceOne`),
+    ]);
+    expect(
+      refusalsFor(
+        cautioned((c) => {
+          c[1].sentence = "{a} and {a}.";
+          c[1].values = [
+            { name: "a", kind: "count" },
+            { name: "a", kind: "count" },
+          ];
+        }),
+      ),
+    ).toEqual([refusal("caution-value-duplicate", `${at}/1/values/1/name`)]);
+    expect(refusalsFor(cautioned((c) => (c[1].sentenceOne = "No register map.")))).toEqual([
+      refusal("caution-sentence-one-unread", `${at}/1/sentenceOne`),
+    ]);
+    expect(
+      refusalsFor(
+        cautioned((c) => {
+          c[0].sentence = "{seconds} and {more}.";
+          c[0].values.push({ name: "more", kind: "count" });
+        }),
+      ),
+    ).toEqual([refusal("caution-sentence-one-unread", `${at}/0/sentenceOne`)]);
+
+    // No refusal carries the sentence or the id.
+    const refused = refusalsFor(
+      cautioned((c) => {
+        c[1].id = "quiet-plant";
+        c[1].sentence = `{${marker.slice(0, 20)}} ${marker}`;
+      }),
+    );
+    expect(refused.map((item) => (item as SchemaRefusal).rule)).toEqual([
+      "caution-id-duplicate",
+      "caution-slot-undeclared",
+    ]);
+    for (const item of refused) {
+      expect(JSON.stringify(item)).not.toContain(marker.slice(0, 20));
+      expect(refusalSentence(item)).not.toContain(marker.slice(0, 20));
+      expect(refusalSentence(item)).not.toContain("quiet-plant");
+    }
+    expect(refusalSentence(refusal("caution-id-duplicate", `${at}/1/id`))).toBe(
+      "The caution id at /engines/0/cautions/1/id repeats the id of an earlier caution of the engine.",
+    );
+    expect(refusalSentence(refusal("caution-value-duplicate", `${at}/1/values/1/name`))).toBe(
+      "The caution value name at /engines/0/cautions/1/values/1/name repeats the name of an earlier value of its caution.",
+    );
+    expect(refusalSentence(refusal("caution-slot-undeclared", `${at}/1/sentence`))).toBe(
+      "The caution sentence at /engines/0/cautions/1/sentence holds a slot that names no value its caution declares.",
+    );
+    expect(refusalSentence(refusal("caution-value-unslotted", `${at}/0/values/0`))).toBe(
+      "The caution value at /engines/0/cautions/0/values/0 has no slot in its caution's sentence, so Studio would never show it.",
+    );
+    expect(refusalSentence(refusal("caution-sentence-one-unread", `${at}/1/sentenceOne`))).toBe(
+      "The one-count sentence at /engines/0/cautions/1/sentenceOne is stated for a caution whose values are not exactly one count, so Studio never shows it.",
+    );
+    expect(refusalSentence(refusal("caution-sentence-one-unslotted", `${at}/0/sentenceOne`))).toBe(
+      "The one-count sentence at /engines/0/cautions/0/sentenceOne has no slot for its caution's one value.",
+    );
   });
 
   test("an SQL generator segment that is not an object or null is refused as wrong-type", () => {
@@ -2739,6 +4217,175 @@ describe("schema refusals", () => {
     expect(refusalsFor(flag)).toEqual([refusal("wrong-type", `${LANGUAGE}/console`)]);
   });
 
+  test("an editor language may state its console dialect and routes, within bounds", () => {
+    const CONSOLE_DATA = `${LANGUAGE}/consoleData`;
+    const ROUTES = `${CONSOLE_DATA}/routes`;
+    const text = (...names: string[]) => names.map((name) => ({ name, kind: "text" }));
+    const named = (...names: string[]) => names.map((name) => ({ name, kind: "name" }));
+    const route = (method: string, template: string, op: string, rest: Json = {}): Json => ({
+      method,
+      template,
+      op,
+      class: "read",
+      params: named(...[...template.matchAll(/\{([^}]*)\}/g)].map((match) => match[1] ?? "")),
+      query: [],
+      body: "none",
+      ...rest,
+    });
+    // A read-only table: one GET method, every route a read with no body.
+    const readTable = (): Json => ({
+      dialect: {
+        methods: ["GET"],
+        pathPrefix: "/",
+        shortForm: false,
+        commentMarkers: ["#"],
+        bodyComments: false,
+        maxTextBytes: 4096,
+        maxDepth: 32,
+        maxNodes: 4096,
+        maxNumericLeaves: 262_144,
+        maxScalarLeaves: 32_768,
+      },
+      routes: [
+        route("GET", "probe", "probe", { query: text("deviceType") }),
+        route("GET", "{device}/probe", "probe", { query: text("deviceType") }),
+        route("GET", "{device}/sample", "sample", { query: text("path", "from", "to", "count", "deviceType") }),
+        route("GET", "asset/{assetIds}", "asset"),
+      ],
+    });
+    // A Qdrant-shaped table: two methods, a point id, word kinds with their words, bodies, and body comments.
+    const wordTable = (): Json => ({
+      dialect: {
+        methods: ["GET", "POST"],
+        pathPrefix: "/",
+        shortForm: true,
+        commentMarkers: ["#", "//"],
+        bodyComments: true,
+        maxTextBytes: 1_048_576,
+        maxDepth: 32,
+        maxNodes: 4096,
+        maxNumericLeaves: 262_144,
+        maxScalarLeaves: 32_768,
+      },
+      routes: [
+        route("GET", "", "telemetry"),
+        route("POST", "collections/{collection_name}/points/{id}", "retrieve", {
+          params: [
+            { name: "collection_name", kind: "name" },
+            { name: "id", kind: "point-id" },
+          ],
+          query: [
+            { name: "consistency", kind: "positive-int-or-words", words: ["majority", "quorum", "all"] },
+            { name: "with", kind: "word-list", words: ["queued", "completed", "idle_segments"] },
+            { name: "timeout", kind: "positive-int" },
+          ],
+          body: "optional",
+        }),
+        route("POST", "collections/{collection_name}/points/search", "points/search", {
+          class: "destructive",
+          body: "required",
+        }),
+      ],
+    });
+    const stating = (data: Json, change: (data: Json) => void = () => {}) =>
+      manifest((m) => {
+        change(data);
+        Object.assign(languageOf(m), {
+          queryLanguage: "json",
+          monacoId: "exampleconsole",
+          console: true,
+          consoleData: data,
+        });
+      });
+
+    expect(refusalsFor(stating(readTable()))).toEqual([]);
+    expect(refusalsFor(stating(wordTable()))).toEqual([]);
+
+    // The schema's bounds, each refused at its own pointer.
+    const schemaCases: [(data: Json) => void, SchemaRefusal][] = [
+      [(d) => (d.routes[0].class = "admin-only"), refusal("value-not-allowed", `${ROUTES}/0/class`)],
+      [
+        (d) => (d.routes = Array.from({ length: 65 }, (_, index) => route("GET", `r${index}`, "read"))),
+        refusal("too-many", ROUTES),
+      ],
+      [(d) => (d.routes = []), refusal("too-few", ROUTES)],
+      [(d) => Object.assign(d.routes[0], { template: "a//b" }), refusal("pattern-mismatch", `${ROUTES}/0/template`)],
+      [(d) => Object.assign(d.routes[0], { template: "{a" }), refusal("pattern-mismatch", `${ROUTES}/0/template`)],
+      [(d) => (d.routes[0].method = "FETCH"), refusal("value-not-allowed", `${ROUTES}/0/method`)],
+      [(d) => (d.dialect.methods = ["FETCH"]), refusal("value-not-allowed", `${CONSOLE_DATA}/dialect/methods/0`)],
+      [(d) => (d.dialect.maxTextBytes = 1_048_577), refusal("out-of-range", `${CONSOLE_DATA}/dialect/maxTextBytes`)],
+      [(d) => (d.dialect.maxDepth = 0), refusal("out-of-range", `${CONSOLE_DATA}/dialect/maxDepth`)],
+      [(d) => (d.dialect.pathPrefix = "v1"), refusal("pattern-mismatch", `${CONSOLE_DATA}/dialect/pathPrefix`)],
+      [
+        (d) => (d.dialect.commentMarkers = [";"]),
+        refusal("value-not-allowed", `${CONSOLE_DATA}/dialect/commentMarkers/0`),
+      ],
+      [(d) => (d.dialect.id = "exampleconsole"), refusal("unknown-key", `${CONSOLE_DATA}/dialect`, "id")],
+      [(d) => (d.routes[0].op = `a${"b".repeat(64)}`), refusal("pattern-mismatch", `${ROUTES}/0/op`)],
+      [
+        (d) => Object.assign(d.routes[3], { template: "asset/{__proto__}", params: named("__proto__") }),
+        refusal("pattern-mismatch", `${ROUTES}/3/params/0/name`),
+      ],
+      [(d) => (d.routes[0].schema = {}), refusal("unknown-key", `${ROUTES}/0`, "schema")],
+      [(d) => (d.routes[0].query[0].kind = "uint64"), refusal("value-not-allowed", `${ROUTES}/0/query/0/kind`)],
+      [(d) => (d.routes[0].body = "maybe"), refusal("value-not-allowed", `${ROUTES}/0/body`)],
+    ];
+    for (const [change, expected] of schemaCases) {
+      expect(refusalsFor(stating(readTable(), change))).toContainEqual(expected);
+    }
+    expect(refusalsFor(stating(readTable(), (d) => (d.routes[0].class = "admin-only")))).toEqual([
+      refusal("value-not-allowed", `${ROUTES}/0/class`),
+    ]);
+
+    // The rules the schema cannot state, each at its own pointer.
+    expect(
+      refusalsFor(
+        manifest((m) =>
+          Object.assign(languageOf(m), { queryLanguage: "json", monacoId: "exampleconsole", consoleData: readTable() }),
+        ),
+      ),
+    ).toEqual([refusal("console-data-not-console", CONSOLE_DATA)]);
+    const codeCases: [(data: Json) => void, SchemaRefusal[]][] = [
+      [(d) => (d.routes[0].method = "POST"), [refusal("console-route-method-undeclared", `${ROUTES}/0/method`)]],
+      [(d) => d.routes.push(route("GET", "probe", "again")), [refusal("console-route-duplicate", `${ROUTES}/4`)]],
+      [(d) => (d.routes[1].params = []), [refusal("console-route-params-mismatch", `${ROUTES}/1/params`)]],
+      [(d) => (d.routes[0].params = named("device")), [refusal("console-route-params-mismatch", `${ROUTES}/0/params`)]],
+      [
+        (d) => Object.assign(d.routes[3], { template: "asset/{a}/{a}", params: named("a") }),
+        [refusal("console-route-params-mismatch", `${ROUTES}/3/params`)],
+      ],
+      [
+        (d) => (d.routes[3].params = named("assetIds", "assetIds")),
+        [refusal("console-key-duplicate", `${ROUTES}/3/params/1/name`)],
+      ],
+      [
+        (d) => (d.routes[2].query = text("path", "to", "path")),
+        [refusal("console-key-duplicate", `${ROUTES}/2/query/2/name`)],
+      ],
+      [
+        (d) => (d.routes[0].query = [{ name: "deviceType", kind: "word-list" }]),
+        [refusal("console-query-words", `${ROUTES}/0/query/0`)],
+      ],
+      [
+        (d) => (d.routes[0].query = [{ name: "deviceType", kind: "text", words: ["a"] }]),
+        [refusal("console-query-words", `${ROUTES}/0/query/0`)],
+      ],
+    ];
+    for (const [change, expected] of codeCases) {
+      expect(refusalsFor(stating(readTable(), change))).toEqual(expected);
+    }
+    for (const rule of [
+      "console-data-not-console",
+      "console-route-method-undeclared",
+      "console-route-duplicate",
+      "console-route-params-mismatch",
+      "console-key-duplicate",
+      "console-query-words",
+    ] as const) {
+      expect(refusalSentence(refusal(rule, `${ROUTES}/0`))).toContain(`${ROUTES}/0`);
+    }
+  });
+
   test("a connect budget of null or within 30,000 to 300,000 ms is admitted", () => {
     const budgeting = (budget: unknown) => manifest((m) => (connectionOf(m).connectBudgetMs = budget));
 
@@ -2807,15 +4454,30 @@ describe("schema refusals", () => {
     const restrictive = kafkaManifest();
     Object.assign(connectionOf(restrictive), {
       opensLocalFile: true,
-      serverLevelWithoutDatabase: true,
+      // Its two gates read the server level at opposite values, and true is admitted only where the server-level rules
+      // hold, which they do not on a local-file engine: false, the restrictive value at the choice of database.
+      serverLevelWithoutDatabase: false,
       sshTunnel: { offered: false, refusal: "Kafka does not run through an SSH tunnel. Turn the tunnel off." },
       seedOnly: {
-        fields: ["clientCertificatePath"],
+        fields: ["acmeCertificatePath"],
         scope: "each",
         refusal: "{field} is Kafka only.",
         projectionRefusal: null,
       },
-      hostPathFields: ["clientCertificatePath"],
+      // Kafka's own declared fields, and one more it declares with no dialog: its host path field.
+      declaredFields: [
+        ...connectionOf(restrictive).declaredFields,
+        {
+          name: "acmeCertificatePath",
+          class: "identity",
+          cacheKey: true,
+          resolvable: false,
+          fingerprint: false,
+          agentIdentity: false,
+          dialog: null,
+        },
+      ],
+      hostPathFields: ["acmeCertificatePath"],
       agentCredential: null,
     });
     restrictive.engines[0].agent.statementLanguage = null;
@@ -3429,45 +5091,1059 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(changed)).toEqual([refusal("refused-field-duplicate", "/engines/0/connection/refused/2")]);
   });
 
-  test("a seed-only field neither declared nor a seed-only name is refused as seed-only-field-undeclared", () => {
+  test("a seed-only field the engine neither takes nor declares is refused as seed-only-field-undeclared", () => {
     const changed = manifest(
-      (m) => (m.engines[0].connection.seedOnly = { ...SEED_ONLY, fields: ["database", "agentReadRoots", "region"] }),
+      (m) => (m.engines[0].connection.seedOnly = { ...SEED_ONLY, fields: ["database", "region"] }),
     );
 
     expect(refusalsFor(changed)).toEqual([
-      refusal("seed-only-field-undeclared", "/engines/0/connection/seedOnly/fields/2"),
+      refusal("seed-only-field-undeclared", "/engines/0/connection/seedOnly/fields/1"),
     ]);
+    expect(refusalSentence(refusal("seed-only-field-undeclared", "/engines/0/connection/seedOnly/fields/1"))).toBe(
+      "The seed-only field at /engines/0/connection/seedOnly/fields/1 is neither one of the engine's connection fields nor a field the engine declares with no dialog.",
+    );
   });
 
-  test("a seed-only field name among an engine's connection fields is refused as field-seed-only at its pointer", () => {
-    const changed = manifest((m) => {
-      m.engines[0].connection.fields.push("agentReadRoots");
-      m.engines[0].connection.seedOnly = { ...SEED_ONLY, fields: ["agentReadRoots"] };
-    });
-    const seedOnlyOnly = manifest(
+  test("read roots are a member of the connection record: a manifest that lists agentReadRoots as a field, as a seed-only field or as a declared field is refused by name", () => {
+    const asField = manifest((m) => m.engines[0].connection.fields.push("agentReadRoots"));
+    const asSeedOnly = manifest(
       (m) => (m.engines[0].connection.seedOnly = { ...SEED_ONLY, fields: ["agentReadRoots"] }),
     );
+    const asDeclared = manifest((m) => {
+      m.engines[0].connection.seedOnly = { ...SEED_ONLY, fields: ["agentReadRoots"] };
+      m.engines[0].connection.declaredFields = [
+        {
+          name: "agentReadRoots",
+          class: "public",
+          cacheKey: true,
+          resolvable: false,
+          fingerprint: false,
+          agentIdentity: false,
+          dialog: null,
+        },
+      ];
+    });
 
-    expect(refusalsFor(changed)).toEqual([refusal("field-seed-only", "/engines/0/connection/fields/5")]);
-    expect(refusalSentence(refusal("field-seed-only", "/engines/0/connection/fields/5"))).toBe(
-      "The connection field at /engines/0/connection/fields/5 is a seed-only field name, which no connection dialog draws.",
-    );
-    expect(refusalsFor(seedOnlyOnly)).toEqual([]);
+    expect(refusalsFor(asField)).toEqual([refusal("field-not-declared", "/engines/0/connection/fields/5")]);
+    expect(refusalsFor(asSeedOnly)).toEqual([
+      refusal("seed-only-field-undeclared", "/engines/0/connection/seedOnly/fields/0"),
+    ]);
+    expect(refusalsFor(asDeclared)).toEqual([
+      refusal("declared-field-reserved", "/engines/0/connection/declaredFields/0/name"),
+    ]);
+    const definitions = JSON.parse(SCHEMA_BYTES.toString("utf8")).$defs;
+    expect(Object.hasOwn(definitions, "seedOnlyFieldName")).toBe(false);
+    expect(definitions.connectionRecordMember.enum).toContain("agentReadRoots");
+    expect(definitions.fieldName.enum).not.toContain("agentReadRoots");
+    expect(definitions.publicFieldName.enum).not.toContain("agentReadRoots");
   });
 
-  test("a host path field that is not a seed-only field of its engine is refused as host-path-field-undeclared", () => {
-    const changed = manifest((m) => {
-      m.engines[0].connection.seedOnly = { ...SEED_ONLY, fields: ["clientCertificatePath"] };
-      m.engines[0].connection.hostPathFields = ["clientCertificatePath", "clientPrivateKeyPath"];
-    });
-    const withoutSeedOnly = manifest((m) => (m.engines[0].connection.hostPathFields = ["clientPrivateKeyPath"]));
+  test("a declared field names its class, and a declared name that is a core field, a record member, a seed-only field or a prototype name is refused", () => {
+    const declaring = (entries: Json[]) =>
+      manifest((m) => {
+        m.engines[0].connection.fields.push(...entries.map(({ name }) => name));
+        m.engines[0].connection.declaredFields = entries.map((entry) => ({ dialog: TEXT_DIALOG, ...entry }));
+        m.engines[0].connection.dialog.labels = entries.map(({ name }) => ({ field: name, text: name }));
+      });
+    const DECLARED = "/engines/0/connection/declaredFields";
 
-    expect(refusalsFor(changed)).toEqual([
-      refusal("host-path-field-undeclared", "/engines/0/connection/hostPathFields/1"),
+    // Admitted: a declared field of each class, its name among the engine's fields.
+    expect(
+      refusalsFor(
+        declaring([
+          {
+            name: "brokerMode",
+            class: "identity",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+          },
+          {
+            name: "shownNote",
+            class: "public",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+          },
+          {
+            name: "tenantToken",
+            class: "secret",
+            cacheKey: true,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+          },
+        ]),
+      ),
+    ).toEqual([]);
+    // The entry's own members: a missing class, a class outside the three, an unknown member, a name of another form.
+    expect(
+      refusalsFor(
+        manifest((m) => {
+          m.engines[0].connection.fields.push("brokerMode");
+          m.engines[0].connection.declaredFields = [
+            {
+              name: "brokerMode",
+              cacheKey: false,
+              resolvable: false,
+              fingerprint: false,
+              agentIdentity: false,
+              dialog: TEXT_DIALOG,
+            },
+          ];
+          m.engines[0].connection.dialog.labels = [{ field: "brokerMode", text: "Broker mode" }];
+        }),
+      ),
+    ).toEqual([refusal("missing-key", `${DECLARED}/0`, "class")]);
+    expect(
+      refusalsFor(
+        declaring([
+          {
+            name: "brokerMode",
+            class: "nested",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+          },
+        ]),
+      ),
+    ).toEqual([refusal("value-not-allowed", `${DECLARED}/0/class`)]);
+    expect(
+      refusalsFor(
+        declaring([
+          {
+            name: "brokerMode",
+            class: "public",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            roles: [],
+          },
+        ]),
+      ),
+    ).toEqual([refusal("unknown-key", `${DECLARED}/0`, "roles")]);
+    expect(
+      refusalsFor(
+        manifest((m) => {
+          m.engines[0].connection.fields.push("Broker_mode");
+          m.engines[0].connection.declaredFields = [
+            {
+              name: "Broker_mode",
+              class: "public",
+              cacheKey: false,
+              resolvable: false,
+              fingerprint: false,
+              agentIdentity: false,
+              dialog: TEXT_DIALOG,
+            },
+          ];
+        }),
+      ),
+    ).toEqual([
+      refusal("pattern-mismatch", `${DECLARED}/0/name`),
+      refusal("no-variant", "/engines/0/connection/fields/5"),
     ]);
-    expect(refusalsFor(withoutSeedOnly)).toEqual([
-      refusal("host-path-field-undeclared", "/engines/0/connection/hostPathFields/0"),
+    // A name core already owns: a connection field, a member of the stored record (read roots among them), a server
+    // marker core sets on a listed connection in code, and a name of Object.prototype, each refused at the entry's name.
+    for (const name of [
+      "region",
+      "agentReadRoots",
+      "sshTunnel",
+      "roles",
+      "literal",
+      "kubernetesSecret",
+      "sharedWithNonAdminRoles",
+      "access",
+      "grantLevel",
+      "constructor",
+      "toString",
+    ]) {
+      const reserved = manifest((m) => {
+        if (!m.engines[0].connection.fields.includes(name)) m.engines[0].connection.fields.push(name);
+        m.engines[0].connection.declaredFields = [
+          {
+            name,
+            class: "public",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: TEXT_DIALOG,
+          },
+        ];
+      });
+      const refusals = refusalsFor(reserved).filter(
+        (found) => "rule" in found && found.rule === "declared-field-reserved",
+      );
+      expect({ name, refusals }).toEqual({
+        name,
+        refusals: [refusal("declared-field-reserved", `${DECLARED}/0/name`)],
+      });
+    }
+    expect(refusalSentence(refusal("declared-field-reserved", `${DECLARED}/0/name`))).toBe(
+      `The declared field name at ${DECLARED}/0/name is a name core reads itself: a connection field, a member or server marker of a stored or listed connection, or a name of Object.prototype.`,
+    );
+    // A name declared twice is refused at the second entry.
+    expect(
+      refusalsFor(
+        manifest((m) => {
+          m.engines[0].connection.fields.push("brokerMode");
+          m.engines[0].connection.declaredFields = [
+            {
+              name: "brokerMode",
+              class: "public",
+              cacheKey: false,
+              resolvable: false,
+              fingerprint: false,
+              agentIdentity: false,
+              dialog: TEXT_DIALOG,
+            },
+            {
+              name: "brokerMode",
+              class: "identity",
+              cacheKey: false,
+              resolvable: false,
+              fingerprint: false,
+              agentIdentity: false,
+              dialog: TEXT_DIALOG,
+            },
+          ];
+          m.engines[0].connection.dialog.labels = [{ field: "brokerMode", text: "Broker mode" }];
+        }),
+      ),
+    ).toEqual([refusal("declared-field-duplicate", `${DECLARED}/1/name`)]);
+    expect(refusalSentence(refusal("declared-field-duplicate", `${DECLARED}/1/name`))).toBe(
+      `The declared field name at ${DECLARED}/1/name is declared by an earlier entry.`,
+    );
+  });
+
+  test("a declared name in fields needs one declaration and a declaration needs its name in fields", () => {
+    const undeclared = manifest((m) => m.engines[0].connection.fields.push("brokerMode"));
+    const unlisted = manifest((m) => {
+      m.engines[0].connection.declaredFields = [
+        {
+          name: "brokerMode",
+          class: "identity",
+          cacheKey: false,
+          resolvable: false,
+          fingerprint: false,
+          agentIdentity: false,
+          dialog: TEXT_DIALOG,
+        },
+      ];
+    });
+
+    expect(refusalsFor(undeclared)).toEqual([refusal("field-not-declared", "/engines/0/connection/fields/5")]);
+    expect(refusalSentence(refusal("field-not-declared", "/engines/0/connection/fields/5"))).toBe(
+      "The connection field at /engines/0/connection/fields/5 is not a field of the provider contract and no entry of the engine's declaredFields declares it.",
+    );
+    // An unlisted entry has no label either, since a label may name only a field the engine takes.
+    expect(refusalsFor(unlisted)).toEqual([
+      refusal("declared-field-label-missing", "/engines/0/connection/declaredFields/0"),
+      refusal("declared-field-unlisted", "/engines/0/connection/declaredFields/0/name"),
     ]);
+    expect(refusalSentence(refusal("declared-field-unlisted", "/engines/0/connection/declaredFields/0/name"))).toBe(
+      "The declared field at /engines/0/connection/declaredFields/0/name is not one of the engine's connection fields.",
+    );
+    // A core field needs no declaration, and the fixture states none.
+    expect(refusalsFor(manifest())).toEqual([]);
+    expect(manifest().engines[0].connection.declaredFields).toEqual([]);
+  });
+
+  test("a declared field names how the dialog draws and saves it", () => {
+    const DECLARED = "/engines/0/connection/declaredFields";
+    const select = { control: { kind: "select", offerNone: true }, save: "trimmed", icon: "globe" };
+    const textarea = { control: { kind: "textarea", rows: 8 }, save: "nonEmpty", icon: null };
+    const admitted = manifest((m) => {
+      const connection = connectionOf(m);
+      connection.fields.push("tenantRegion", "tenantPhrase", "routeMap");
+      connection.declaredFields = [
+        {
+          name: "tenantRegion",
+          class: "identity",
+          cacheKey: false,
+          resolvable: false,
+          fingerprint: false,
+          agentIdentity: false,
+          dialog: select,
+        },
+        {
+          name: "tenantPhrase",
+          class: "secret",
+          cacheKey: true,
+          resolvable: false,
+          fingerprint: false,
+          agentIdentity: false,
+          dialog: {
+            control: { kind: "text", typing: "verbatim", monospace: true, numeric: false },
+            save: "nonEmpty",
+            icon: "key",
+          },
+        },
+        {
+          name: "routeMap",
+          class: "public",
+          cacheKey: false,
+          resolvable: false,
+          fingerprint: false,
+          agentIdentity: false,
+          dialog: textarea,
+        },
+      ];
+      connection.dialog.labels = [
+        { field: "tenantRegion", text: "Region" },
+        { field: "tenantPhrase", text: "Phrase" },
+        { field: "routeMap", text: "Route map" },
+      ];
+      connection.dialog.options = [{ field: "tenantRegion", choices: [{ value: "eu", label: "Europe" }] }];
+    });
+    // Admitted: a declared field of each control, a select with its choices, every field labelled.
+    expect(refusalsFor(admitted)).toEqual([]);
+
+    // The dialog member is required, and each of its members.
+    expect(
+      refusalsFor(
+        declaringFields([
+          {
+            name: "brokerMode",
+            class: "public",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+          },
+        ]),
+      ),
+    ).toEqual([refusal("missing-key", `${DECLARED}/0`, "dialog")]);
+    // A dialog is an object or null, so a dialog that is neither a well-formed one nor null is one no-variant refusal
+    // at the member, as every nullable member of the schema is refused.
+    const { save: _save, ...withoutSave } = TEXT_DIALOG;
+    expect(
+      refusalsFor(
+        declaringFields([
+          {
+            name: "brokerMode",
+            class: "public",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: withoutSave,
+          },
+        ]),
+      ),
+    ).toEqual([refusal("no-variant", `${DECLARED}/0/dialog`)]);
+    // A control outside the three, a text box asking to be masked, a compact text box (the smaller box with no label
+    // association, which would draw a declared secret unmasked), and a text area of one row or of 21 rows.
+    for (const control of [
+      { kind: "toggle", choices: ["a"], unset: "a" },
+      { ...TEXT_DIALOG.control, typing: "secret" },
+      { ...TEXT_DIALOG.control, compact: true },
+      { kind: "textarea", rows: 1 },
+      { kind: "textarea", rows: 21 },
+    ]) {
+      const refusals = refusalsFor(
+        declaringFields([
+          {
+            name: "brokerMode",
+            class: "public",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: { ...TEXT_DIALOG, control },
+          },
+        ]),
+      );
+      expect({ control, refusals }).toEqual({
+        control,
+        refusals: [refusal("no-variant", `${DECLARED}/0/dialog`)],
+      });
+    }
+    // A save rule and an icon outside the dialog's own.
+    expect(
+      refusalsFor(
+        declaringFields([
+          {
+            name: "brokerMode",
+            class: "public",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: { ...TEXT_DIALOG, save: "upper" },
+          },
+        ]),
+      ),
+    ).toEqual([refusal("no-variant", `${DECLARED}/0/dialog`)]);
+    expect(
+      refusalsFor(
+        declaringFields([
+          {
+            name: "brokerMode",
+            class: "public",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: { ...TEXT_DIALOG, icon: "rocket" },
+          },
+        ]),
+      ),
+    ).toEqual([refusal("no-variant", `${DECLARED}/0/dialog`)]);
+  });
+
+  test("a declared field needs a label, a declared select needs its choices, and a declared secret is a text box", () => {
+    const DECLARED = "/engines/0/connection/declaredFields";
+    const select = { control: { kind: "select", offerNone: false }, save: "always", icon: null };
+    const textarea = { control: { kind: "textarea", rows: 4 }, save: "nonEmpty", icon: null };
+
+    const unlabelled = declaringFields(
+      [
+        {
+          name: "brokerMode",
+          class: "public",
+          cacheKey: false,
+          resolvable: false,
+          fingerprint: false,
+          agentIdentity: false,
+          dialog: TEXT_DIALOG,
+        },
+      ],
+      false,
+    );
+    expect(refusalsFor(unlabelled)).toEqual([refusal("declared-field-label-missing", `${DECLARED}/0`)]);
+    expect(refusalSentence(refusal("declared-field-label-missing", `${DECLARED}/0`))).toBe(
+      `The declared field at ${DECLARED}/0 has no label in the engine's connection dialog, and the dialog has no word of its own for it.`,
+    );
+
+    const choiceless = declaringFields([
+      {
+        name: "brokerMode",
+        class: "public",
+        cacheKey: false,
+        resolvable: false,
+        fingerprint: false,
+        agentIdentity: false,
+        dialog: select,
+      },
+    ]);
+    expect(refusalsFor(choiceless)).toEqual([refusal("options-missing", "/engines/0/connection/fields/5")]);
+    const textWithChoices = manifest((m) => {
+      connectionOf(m).fields.push("brokerMode");
+      connectionOf(m).declaredFields = [
+        {
+          name: "brokerMode",
+          class: "public",
+          cacheKey: false,
+          resolvable: false,
+          fingerprint: false,
+          agentIdentity: false,
+          dialog: TEXT_DIALOG,
+        },
+      ];
+      connectionOf(m).dialog.labels = [{ field: "brokerMode", text: "Broker mode" }];
+      connectionOf(m).dialog.options = [{ field: "brokerMode", choices: [{ value: "a", label: "A" }] }];
+    });
+    expect(refusalsFor(textWithChoices)).toEqual([
+      refusal("options-not-select", "/engines/0/connection/dialog/options/0/field"),
+    ]);
+    expect(refusalSentence(refusal("options-not-select", "/engines/0/connection/dialog/options/0/field"))).toBe(
+      "The field named at /engines/0/connection/dialog/options/0/field is not drawn as a select, so it takes no choices.",
+    );
+
+    // A select a condition reads needs its absent value, as a core select does.
+    const conditioned = manifest((m) => {
+      const connection = connectionOf(m);
+      connection.fields.push("brokerMode");
+      connection.declaredFields = [
+        {
+          name: "brokerMode",
+          class: "public",
+          cacheKey: false,
+          resolvable: false,
+          fingerprint: false,
+          agentIdentity: false,
+          dialog: select,
+        },
+      ];
+      connection.dialog.labels = [{ field: "brokerMode", text: "Broker mode" }];
+      connection.dialog.options = [{ field: "brokerMode", choices: [{ value: "a", label: "A" }] }];
+      connection.dialog.shownWhen = [{ field: "database", when: { field: "brokerMode", equals: "a" } }];
+    });
+    expect(refusalsFor(conditioned)).toEqual([
+      refusal("absent-value-missing", "/engines/0/connection/dialog/shownWhen/0/when/field"),
+    ]);
+
+    // A field declared secret is a text box the dialog can mask; a readable one may be any control.
+    for (const dialog of [select, textarea]) {
+      const secret = manifest((m) => {
+        const connection = connectionOf(m);
+        connection.fields.push("brokerMode");
+        connection.declaredFields = [
+          {
+            name: "brokerMode",
+            class: "secret",
+            cacheKey: true,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog,
+          },
+        ];
+        connection.dialog.labels = [{ field: "brokerMode", text: "Broker mode" }];
+        connection.dialog.options = [{ field: "brokerMode", choices: [{ value: "a", label: "A" }] }];
+      });
+      const refusals = refusalsFor(secret).filter(
+        (found) => "rule" in found && found.rule === "declared-secret-control",
+      );
+      expect({ dialog, refusals }).toEqual({
+        dialog,
+        refusals: [refusal("declared-secret-control", `${DECLARED}/0/dialog/control`)],
+      });
+    }
+    expect(refusalSentence(refusal("declared-secret-control", `${DECLARED}/0/dialog/control`))).toBe(
+      `The declared field at ${DECLARED}/0/dialog/control is declared secret and drawn by a control other than a text box, which the dialog cannot mask.`,
+    );
+    expect(
+      refusalsFor(
+        declaringFields([
+          {
+            name: "brokerMode",
+            class: "identity",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: textarea,
+          },
+        ]),
+      ),
+    ).toEqual([]);
+  });
+
+  test("a declared field states whether the provider cache key frames it, and a secret one states that it does", () => {
+    const DECLARED = "/engines/0/connection/declaredFields";
+    // Admitted: a readable field either way, a secret one framed.
+    expect(
+      refusalsFor(
+        declaringFields([
+          {
+            name: "brokerMode",
+            class: "identity",
+            cacheKey: true,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: TEXT_DIALOG,
+          },
+          {
+            name: "shownNote",
+            class: "public",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: TEXT_DIALOG,
+          },
+          {
+            name: "planNote",
+            class: "identity",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: TEXT_DIALOG,
+          },
+          {
+            name: "tenantToken",
+            class: "secret",
+            cacheKey: true,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: TEXT_DIALOG,
+          },
+        ]),
+      ),
+    ).toEqual([]);
+    // The member is required, and a boolean.
+    expect(
+      refusalsFor(
+        declaringFields([
+          {
+            name: "brokerMode",
+            class: "public",
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: TEXT_DIALOG,
+          },
+        ]),
+      ),
+    ).toEqual([refusal("missing-key", `${DECLARED}/0`, "cacheKey")]);
+    expect(
+      refusalsFor(
+        declaringFields([
+          {
+            name: "brokerMode",
+            class: "public",
+            cacheKey: "yes",
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: TEXT_DIALOG,
+          },
+        ]),
+      ),
+    ).toEqual([refusal("wrong-type", `${DECLARED}/0/cacheKey`)]);
+    // Studio frames every field it stores as secret, so a secret field that says otherwise is refused.
+    expect(
+      refusalsFor(
+        declaringFields([
+          {
+            name: "brokerMode",
+            class: "public",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: TEXT_DIALOG,
+          },
+          {
+            name: "tenantToken",
+            class: "secret",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: TEXT_DIALOG,
+          },
+        ]),
+      ),
+    ).toEqual([refusal("declared-secret-cache-key", `${DECLARED}/1/cacheKey`)]);
+    expect(refusalSentence(refusal("declared-secret-cache-key", `${DECLARED}/1/cacheKey`))).toBe(
+      `The declared field at ${DECLARED}/1/cacheKey is declared secret and states that the provider cache key does not frame it, but Studio frames every field it stores as secret.`,
+    );
+  });
+
+  test("a declared field names its class and roles, and an undeclared role is refused", () => {
+    const DECLARED = "/engines/0/connection/declaredFields";
+    const roles = { cacheKey: false, resolvable: false, fingerprint: false, agentIdentity: false };
+    // Admitted: each role either way on a readable field, and seed resolution on a secret one.
+    expect(
+      refusalsFor(
+        declaringFields([
+          {
+            name: "brokerPort",
+            class: "identity",
+            ...roles,
+            resolvable: true,
+            fingerprint: true,
+            agentIdentity: true,
+            dialog: TEXT_DIALOG,
+          },
+          { name: "shownNote", class: "public", ...roles, fingerprint: true, dialog: TEXT_DIALOG },
+          { name: "planNote", class: "identity", ...roles, agentIdentity: true, dialog: TEXT_DIALOG },
+          { name: "tenantToken", class: "secret", ...roles, cacheKey: true, resolvable: true, dialog: TEXT_DIALOG },
+        ]),
+      ),
+    ).toEqual([]);
+    // Each role is required, so a declaration with no decision on one is refused by the schema, and each is a boolean.
+    for (const role of ["resolvable", "fingerprint", "agentIdentity"]) {
+      const without = Object.fromEntries(Object.entries(roles).filter(([key]) => key !== role));
+      expect({
+        role,
+        refusals: refusalsFor(
+          declaringFields([{ name: "brokerMode", class: "public", ...without, dialog: TEXT_DIALOG }]),
+        ),
+      }).toEqual({ role, refusals: [refusal("missing-key", `${DECLARED}/0`, role)] });
+      expect({
+        role,
+        refusals: refusalsFor(
+          declaringFields([{ name: "brokerMode", class: "public", ...roles, [role]: "yes", dialog: TEXT_DIALOG }]),
+        ),
+      }).toEqual({ role, refusals: [refusal("wrong-type", `${DECLARED}/0/${role}`)] });
+    }
+    // A role the contract does not name is refused as an unknown member.
+    expect(
+      refusalsFor(
+        declaringFields([{ name: "brokerMode", class: "public", ...roles, auditTrail: true, dialog: TEXT_DIALOG }]),
+      ),
+    ).toEqual([refusal("unknown-key", `${DECLARED}/0`, "auditTrail")]);
+  });
+
+  test("a field declared secret states that neither the fingerprint nor the agent identity frames it", () => {
+    const DECLARED = "/engines/0/connection/declaredFields";
+    const secret = { class: "secret", cacheKey: true, resolvable: false, fingerprint: false, agentIdentity: false };
+
+    expect(
+      refusalsFor(
+        declaringFields([
+          { name: "tenantToken", ...secret, fingerprint: true, dialog: TEXT_DIALOG },
+          { name: "tenantPhrase", ...secret, agentIdentity: true, dialog: TEXT_DIALOG },
+          { name: "tenantSeal", ...secret, fingerprint: true, agentIdentity: true, dialog: TEXT_DIALOG },
+        ]),
+      ),
+    ).toEqual([
+      refusal("declared-secret-fingerprint", `${DECLARED}/0/fingerprint`),
+      refusal("declared-secret-agent-identity", `${DECLARED}/1/agentIdentity`),
+      refusal("declared-secret-agent-identity", `${DECLARED}/2/agentIdentity`),
+      refusal("declared-secret-fingerprint", `${DECLARED}/2/fingerprint`),
+    ]);
+    expect(refusalSentence(refusal("declared-secret-fingerprint", `${DECLARED}/0/fingerprint`))).toBe(
+      `The declared field at ${DECLARED}/0/fingerprint is declared secret and states that the server fingerprint frames it, but Studio frames no field it stores as secret in the fingerprint.`,
+    );
+    expect(refusalSentence(refusal("declared-secret-agent-identity", `${DECLARED}/1/agentIdentity`))).toBe(
+      `The declared field at ${DECLARED}/1/agentIdentity is declared secret and states that the agent's connection identity frames it, but Studio frames no field it stores as secret in the agent identity.`,
+    );
+  });
+
+  test("an engine's seed-only list may name a field it declares for itself", () => {
+    const declaring = (seedOnlyFields: string[]) =>
+      manifest((m) => {
+        const connection = connectionOf(m);
+        connection.fields.push("registerPlan");
+        connection.declaredFields = [
+          {
+            name: "registerPlan",
+            class: "public",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: TEXT_DIALOG,
+          },
+        ];
+        connection.dialog.labels = [{ field: "registerPlan", text: "Register plan" }];
+        connection.seedOnly = { ...SEED_ONLY, fields: seedOnlyFields };
+      });
+
+    expect(refusalsFor(declaring(["registerPlan"]))).toEqual([]);
+    // A declared name of the right form that the engine does not declare is no field of it.
+    expect(refusalsFor(declaring(["registerPlan", "otherPlan"]))).toEqual([
+      refusal("seed-only-field-undeclared", "/engines/0/connection/seedOnly/fields/1"),
+    ]);
+  });
+
+  test("an engine may declare hostKeyFingerprint for itself, a name core's connection field vocabulary no longer holds", () => {
+    const pinning = manifest((m) => {
+      const connection = connectionOf(m);
+      connection.fields.push("hostKeyFingerprint");
+      connection.declaredFields = [
+        {
+          name: "hostKeyFingerprint",
+          class: "identity",
+          cacheKey: true,
+          resolvable: false,
+          fingerprint: false,
+          agentIdentity: false,
+          dialog: TEXT_DIALOG,
+        },
+      ];
+      connection.dialog.labels = [{ field: "hostKeyFingerprint", text: "Host key fingerprint" }];
+    });
+
+    expect(refusalsFor(pinning)).toEqual([]);
+  });
+
+  test("an engine may declare dataServers for itself, a name core's connection field vocabulary no longer holds", () => {
+    const listing = manifest((m) => {
+      const connection = connectionOf(m);
+      connection.fields.push("dataServers");
+      connection.declaredFields = [
+        {
+          name: "dataServers",
+          class: "identity",
+          cacheKey: true,
+          resolvable: true,
+          fingerprint: false,
+          agentIdentity: true,
+          dialog: TEXT_DIALOG,
+        },
+      ];
+      connection.dialog.labels = [{ field: "dataServers", text: "Data servers" }];
+    });
+
+    expect(refusalsFor(listing)).toEqual([]);
+  });
+
+  test("an engine may declare securityMode and serverCertificateThumbprint for itself, names core's connection field vocabulary no longer holds", () => {
+    const declaring = manifest((m) => {
+      const connection = connectionOf(m);
+      connection.fields.push("securityMode", "serverCertificateThumbprint");
+      connection.declaredFields = ["securityMode", "serverCertificateThumbprint"].map((name) => ({
+        name,
+        class: "identity",
+        cacheKey: true,
+        resolvable: false,
+        fingerprint: false,
+        agentIdentity: false,
+        dialog: TEXT_DIALOG,
+      }));
+      connection.dialog.labels = [
+        { field: "securityMode", text: "Security mode" },
+        { field: "serverCertificateThumbprint", text: "Server certificate" },
+      ];
+    });
+
+    expect(refusalsFor(declaring)).toEqual([]);
+  });
+
+  test("an engine may declare securityPolicyUri, clientCertificatePath and clientPrivateKeyPath for itself, names core's field vocabularies no longer hold", () => {
+    const names = ["securityPolicyUri", "clientCertificatePath", "clientPrivateKeyPath"];
+    const declaring = manifest((m) => {
+      const connection = connectionOf(m);
+      connection.declaredFields = names.map((name) => ({
+        name,
+        class: "identity",
+        cacheKey: true,
+        resolvable: false,
+        fingerprint: false,
+        agentIdentity: false,
+        dialog: null,
+      }));
+      connection.seedOnly = { ...SEED_ONLY, fields: names };
+      connection.hostPathFields = ["clientCertificatePath", "clientPrivateKeyPath"];
+    });
+
+    expect(refusalsFor(declaring)).toEqual([]);
+  });
+
+  test("a declared field may state no dialog, and is then one of the engine's seed-only fields and none of its fields", () => {
+    const DECLARED = "/engines/0/connection/declaredFields";
+    const operatorOnly = (overrides: Json = {}) => ({
+      name: "acmePolicy",
+      class: "identity",
+      cacheKey: true,
+      resolvable: false,
+      fingerprint: false,
+      agentIdentity: false,
+      dialog: null,
+      ...overrides,
+    });
+    const declaring = (entries: Json[], seedOnlyFields: string[] | null, listed: string[] = []) =>
+      manifest((m) => {
+        const connection = connectionOf(m);
+        connection.fields.push(...listed);
+        connection.declaredFields = entries;
+        connection.seedOnly = seedOnlyFields === null ? null : { ...SEED_ONLY, fields: seedOnlyFields };
+      });
+
+    // Set only by the operator's seed file: no dialog, no label, a seed-only field and none of fields.
+    expect(refusalsFor(declaring([operatorOnly()], ["acmePolicy"]))).toEqual([]);
+    // A secret field with no dialog needs no rule of its own: it is sealed at rest and refused inline like any other.
+    expect(refusalsFor(declaring([operatorOnly({ class: "secret" })], ["acmePolicy"]))).toEqual([]);
+
+    // Listed in fields, it would be one the dialog draws and a save writes, which it has no control for.
+    const listed = declaring([operatorOnly()], ["acmePolicy"], ["acmePolicy"]);
+    expect(refusalsFor(listed)).toEqual([refusal("operator-only-field-listed", `${DECLARED}/0/name`)]);
+    expect(refusalSentence(refusal("operator-only-field-listed", `${DECLARED}/0/name`))).toBe(
+      `The declared field at ${DECLARED}/0/name states no dialog, so only the operator's seed file sets it, and it is also one of the engine's connection fields, which the dialog draws.`,
+    );
+
+    // Outside the seed-only list, nothing could set it: no dialog draws it and a seed file would be refused for it.
+    for (const seedOnly of [null, ["database"]]) {
+      expect({ seedOnly, refusals: refusalsFor(declaring([operatorOnly()], seedOnly)) }).toEqual({
+        seedOnly,
+        refusals: [refusal("operator-only-field-not-seed-only", `${DECLARED}/0/name`)],
+      });
+    }
+    expect(refusalSentence(refusal("operator-only-field-not-seed-only", `${DECLARED}/0/name`))).toBe(
+      `The declared field at ${DECLARED}/0/name states no dialog, so only the operator's seed file sets it, and it is not one of the engine's seed-only fields, so nothing could set it.`,
+    );
+  });
+
+  test("a label is required only of a declared field with a dialog", () => {
+    const DECLARED = "/engines/0/connection/declaredFields";
+    const entry = (dialog: Json | null) => ({
+      name: "acmePolicy",
+      class: "public",
+      cacheKey: false,
+      resolvable: false,
+      fingerprint: false,
+      agentIdentity: false,
+      dialog,
+    });
+    const drawn = declaringFields([entry(TEXT_DIALOG)], false);
+    const operatorOnly = manifest((m) => {
+      connectionOf(m).declaredFields = [entry(null)];
+      connectionOf(m).seedOnly = { ...SEED_ONLY, fields: ["acmePolicy"] };
+    });
+
+    expect(refusalsFor(drawn)).toEqual([refusal("declared-field-label-missing", `${DECLARED}/0`)]);
+    expect(refusalsFor(operatorOnly)).toEqual([]);
+    // A label may name only a field the dialog draws, so an operator-only field can carry none.
+    const labelled = manifest((m) => {
+      connectionOf(m).declaredFields = [entry(null)];
+      connectionOf(m).seedOnly = { ...SEED_ONLY, fields: ["acmePolicy"] };
+      connectionOf(m).dialog.labels = [{ field: "acmePolicy", text: "Policy" }];
+    });
+    expect(refusalsFor(labelled)).toEqual([refusal("field-undeclared", "/engines/0/connection/dialog/labels/0/field")]);
+  });
+
+  test("secretFields is no name an engine declares", () => {
+    const reserved = declaringFields([
+      {
+        name: "secretFields",
+        class: "public",
+        cacheKey: false,
+        resolvable: false,
+        fingerprint: false,
+        agentIdentity: false,
+        dialog: TEXT_DIALOG,
+      },
+    ]);
+
+    expect(refusalsFor(reserved)).toEqual([
+      refusal("declared-field-reserved", "/engines/0/connection/declaredFields/0/name"),
+    ]);
+  });
+
+  test("the dialog's labels, hints, placeholders, choices, rules and conditions may name a declared field the engine takes and no other", () => {
+    const select = { control: { kind: "select", offerNone: false }, save: "always", icon: null };
+    const declaring = (change: (connection: Json) => void) =>
+      manifest((m) => {
+        const connection = connectionOf(m);
+        connection.fields.push("brokerMode", "tenantNote");
+        connection.declaredFields = [
+          {
+            name: "brokerMode",
+            class: "public",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: select,
+          },
+          {
+            name: "tenantNote",
+            class: "public",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: TEXT_DIALOG,
+          },
+        ];
+        connection.dialog.labels = [
+          { field: "brokerMode", text: "Broker mode" },
+          { field: "tenantNote", text: "Note" },
+        ];
+        connection.dialog.options = [{ field: "brokerMode", choices: [{ value: "a", label: "A" }] }];
+        change(connection);
+      });
+
+    const admitted = declaring((connection) => {
+      connection.dialog.order = ["tenantNote", "host", "brokerMode"];
+      connection.dialog.hints = [{ field: "tenantNote", text: "A note." }];
+      connection.dialog.placeholders = [{ field: "tenantNote", text: "note" }];
+      connection.dialog.shownWhen = [{ field: "tenantNote", when: { field: "brokerMode", equals: "a" } }];
+      connection.dialog.absentValues = [{ field: "brokerMode", value: "a" }];
+      connection.fieldRules = [
+        { field: "tenantNote", required: "Note is required.", format: null, charRange: null, check: null },
+      ];
+    });
+    expect(refusalsFor(admitted)).toEqual([]);
+
+    // Each list naming a declared-form name the engine does not take is refused as field-undeclared.
+    const DIALOG = "/engines/0/connection/dialog";
+    const cases: [string, (connection: Json) => void, string][] = [
+      ["a label", (c) => c.dialog.labels.push({ field: "otherNote", text: "Other" }), `${DIALOG}/labels/2/field`],
+      ["a hint", (c) => (c.dialog.hints = [{ field: "otherNote", text: "h" }]), `${DIALOG}/hints/0/field`],
+      [
+        "a placeholder",
+        (c) => (c.dialog.placeholders = [{ field: "otherNote", text: "" }]),
+        `${DIALOG}/placeholders/0/field`,
+      ],
+      [
+        "an options entry",
+        (c) => c.dialog.options.push({ field: "otherNote", choices: [{ value: "a", label: "A" }] }),
+        `${DIALOG}/options/1/field`,
+      ],
+      ["an order item", (c) => (c.dialog.order = ["otherNote"]), `${DIALOG}/order/0`],
+      [
+        "a condition",
+        (c) => (c.dialog.shownWhen = [{ field: "otherNote", when: { field: "brokerMode", equals: "a" } }]),
+        `${DIALOG}/shownWhen/0/field`,
+      ],
+      [
+        "a field rule",
+        (c) => (c.fieldRules = [{ field: "otherNote", required: "r", format: null, charRange: null, check: null }]),
+        "/engines/0/connection/fieldRules/0/field",
+      ],
+    ];
+    for (const [name, change, pointer] of cases) {
+      const refusals = refusalsFor(declaring(change)).filter(
+        (found) => "rule" in found && found.rule === "field-undeclared",
+      );
+      expect({ name, refusals }).toEqual({ name, refusals: [refusal("field-undeclared", pointer)] });
+    }
+    // A name of neither form is refused by the schema at the entry's field.
+    expect(refusalsFor(declaring((c) => (c.dialog.hints = [{ field: "Other_note", text: "h" }])))).toEqual([
+      refusal("no-variant", `${DIALOG}/hints/0/field`),
+    ]);
+    // A placement stays a placeable field of core's: a declared field is drawn in the open.
+    expect(refusalsFor(declaring((c) => (c.dialog.placement = [{ field: "tenantNote", where: "advanced" }])))).toEqual([
+      refusal("value-not-allowed", `${DIALOG}/placement/0/field`),
+    ]);
+  });
+
+  test("a host path field is a field the engine declares with no dialog and a class other than secret", () => {
+    const HOST_PATHS = "/engines/0/connection/hostPathFields";
+    const field = (name: string, overrides: Json = {}) => ({
+      name,
+      class: "identity",
+      cacheKey: true,
+      resolvable: false,
+      fingerprint: false,
+      agentIdentity: false,
+      dialog: null,
+      ...overrides,
+    });
+    /** The fixture declaring `declared`, its operator-only ones as seed-only fields, naming `hostPaths`. */
+    const claiming = (declared: Json[], hostPaths: string[]) =>
+      manifest((m) => {
+        const connection = connectionOf(m);
+        const drawn = declared.filter((entry) => entry.dialog !== null);
+        connection.fields.push(...drawn.map((entry) => entry.name));
+        connection.dialog.labels = drawn.map((entry) => ({ field: entry.name, text: `The ${entry.name}` }));
+        connection.declaredFields = declared;
+        const operatorOnly = declared.filter((entry) => entry.dialog === null).map((entry) => entry.name);
+        connection.seedOnly = operatorOnly.length === 0 ? null : { ...SEED_ONLY, fields: operatorOnly };
+        connection.hostPathFields = hostPaths;
+      });
+
+    // Admitted: two operator-only fields of the engine's own names, identity and public.
+    expect(
+      refusalsFor(
+        claiming(
+          [field("acmeCertificatePath"), field("acmeKeyPath", { class: "public" })],
+          ["acmeCertificatePath", "acmeKeyPath"],
+        ),
+      ),
+    ).toEqual([]);
+    // A name the engine does not declare, and a field the dialog draws, which a browser could set.
+    expect(refusalsFor(claiming([field("acmeCertificatePath")], ["acmeCertificatePath", "acmeKeyPath"]))).toEqual([
+      refusal("host-path-field-undeclared", `${HOST_PATHS}/1`),
+    ]);
+    expect(refusalsFor(claiming([field("acmeKeyPath", { dialog: TEXT_DIALOG })], ["acmeKeyPath"]))).toEqual([
+      refusal("host-path-field-undeclared", `${HOST_PATHS}/0`),
+    ]);
+    expect(refusalSentence(refusal("host-path-field-undeclared", `${HOST_PATHS}/0`))).toBe(
+      `The host path field at ${HOST_PATHS}/0 is not a field the engine declares with no dialog, which only the operator's seed file sets.`,
+    );
+    // A field declared secret: its path would be sealed at rest and quoted by no refusal.
+    expect(refusalsFor(claiming([field("acmeKeyPath", { class: "secret" })], ["acmeKeyPath"]))).toEqual([
+      refusal("host-path-field-secret", `${HOST_PATHS}/0`),
+    ]);
+    expect(refusalSentence(refusal("host-path-field-secret", `${HOST_PATHS}/0`))).toBe(
+      `The host path field at ${HOST_PATHS}/0 is declared secret, but a host path is stored readable: the file it names holds the secret, never the path.`,
+    );
   });
 
   test.each([
@@ -3475,7 +6151,7 @@ describe("rules the schema cannot state", () => {
     ["a hint", "hints", { field: "warehouse", text: "w" }],
     ["a placeholder", "placeholders", { field: "warehouse", text: "" }],
     ["a placement", "placement", { field: "serviceName", where: "open" }],
-    ["an options entry", "options", { field: "saslMechanism", choices: [{ value: "PLAIN", label: "PLAIN" }] }],
+    ["an options entry", "options", { field: "authMethod", choices: [{ value: "PLAIN", label: "PLAIN" }] }],
   ])("%s for a field the engine does not take is refused as field-undeclared", (_name, list, entry) => {
     const changed = manifest((m) => (connectionOf(m).dialog[list] = [entry]));
 
@@ -3536,17 +6212,17 @@ describe("rules the schema cannot state", () => {
   });
 
   test("a select field the engine takes with no options is refused as options-missing", () => {
-    const changed = manifest((m) => connectionOf(m).fields.push("saslMechanism"));
+    const changed = manifest((m) => connectionOf(m).fields.push("authMethod"));
 
     expect(refusalsFor(changed)).toEqual([refusal("options-missing", "/engines/0/connection/fields/5")]);
   });
 
   test("two choices of one field with one value are refused as option-value-duplicate at the second", () => {
     const changed = manifest((m) => {
-      connectionOf(m).fields.push("saslMechanism");
+      connectionOf(m).fields.push("authMethod");
       connectionOf(m).dialog.options = [
         {
-          field: "saslMechanism",
+          field: "authMethod",
           choices: [
             { value: "PLAIN", label: "PLAIN" },
             { value: "SCRAM-SHA-256", label: "SCRAM" },
@@ -3640,6 +6316,128 @@ describe("rules the schema cannot state", () => {
       refusal("host-uri-schemes-without-host", "/engines/0/connection/hostUriSchemes"),
     ]);
     expect(refusalsFor(withHost)).toEqual([]);
+  });
+
+  test("an engine states that its host is an endpoint URL as one to eight schemes, each a lower-case scheme and a default port or null", () => {
+    const AT = "/engines/0/connection/hostEndpoint";
+    const stated = (hostEndpoint: unknown) =>
+      refusalsFor(
+        manifest((m) => {
+          urlHosted(m);
+          connectionOf(m).hostEndpoint = hostEndpoint;
+        }),
+      );
+    const scheme = (name: string, defaultPort: unknown = 4840) => ({ scheme: name, defaultPort });
+    const eight = Array.from({ length: 8 }, (_, index) => scheme(`acme${index}.tcp`));
+
+    expect(refusalsFor(manifest())).toEqual([]);
+    expect(stated({ schemes: [scheme("acme.tcp")] })).toEqual([]);
+    expect(stated({ schemes: [scheme("acme.tcp", null)] })).toEqual([]);
+    expect(stated({ schemes: eight })).toEqual([]);
+
+    expect(stated(null)).toEqual([refusal("wrong-type", AT)]);
+    expect(stated("acme.tcp")).toEqual([refusal("wrong-type", AT)]);
+    expect(stated({})).toEqual([refusal("missing-key", AT, "schemes")]);
+    expect(stated({ schemes: [] })).toEqual([refusal("too-few", `${AT}/schemes`)]);
+    expect(stated({ schemes: [...eight, scheme("acme8.tcp")] })).toEqual([refusal("too-many", `${AT}/schemes`)]);
+    expect(stated({ schemes: [scheme("acme.tcp")], extra: true })).toEqual([refusal("unknown-key", AT, "extra")]);
+    expect(stated({ schemes: [{ ...scheme("acme.tcp"), extra: true }] })).toEqual([
+      refusal("unknown-key", `${AT}/schemes/0`, "extra"),
+    ]);
+    expect(stated({ schemes: [scheme("ACME.tcp")] })).toEqual([refusal("pattern-mismatch", `${AT}/schemes/0/scheme`)]);
+    expect(stated({ schemes: [scheme(`a${"b".repeat(32)}`)] })).toEqual([
+      refusal("pattern-mismatch", `${AT}/schemes/0/scheme`),
+    ]);
+    for (const defaultPort of [0, 65536, "4840"]) {
+      expect(stated({ schemes: [scheme("acme.tcp", defaultPort)] })).toEqual([
+        refusal("no-variant", `${AT}/schemes/0/defaultPort`),
+      ]);
+    }
+    expect(stated({ schemes: [{ scheme: "acme.tcp" }] })).toEqual([
+      refusal("missing-key", `${AT}/schemes/0`, "defaultPort"),
+    ]);
+  });
+
+  test("a host endpoint is refused without a host field, beside a port field, a host URI scheme or a URL form, with a scheme listed twice, and with a scheme whose URL reader rewrites hosts", () => {
+    const AT = "/engines/0/connection/hostEndpoint";
+    const schemes = (...names: string[]) => ({ schemes: names.map((scheme) => ({ scheme, defaultPort: 4840 })) });
+    const stated = (change: (connection: Json) => void) =>
+      refusalsFor(
+        manifest((m) => {
+          urlHosted(m);
+          connectionOf(m).hostEndpoint = schemes("acme.tcp");
+          change(connectionOf(m));
+        }),
+      );
+
+    expect(stated((connection) => (connection.fields = ["user", "password", "database"]))).toEqual([
+      refusal("host-endpoint-without-host", AT),
+    ]);
+    expect(stated((connection) => (connection.fields = ["host", "port", "user"]))).toEqual([
+      refusal("host-endpoint-with-port", AT),
+    ]);
+    expect(stated((connection) => (connection.hostUriSchemes = ["https"]))).toEqual([
+      refusal("host-endpoint-with-host-uri-schemes", AT),
+    ]);
+    // A URL form fills a port, which the engine does not take, so its own rule refuses it as well.
+    expect(
+      stated((connection) => (connection.connectionString.paste = urlFormPaste([["exampledb", 7443, null]]))),
+    ).toEqual([
+      refusal("url-form-field-undeclared", "/engines/0/connection/connectionString/paste/urlForm"),
+      refusal("host-endpoint-with-url-form", AT),
+    ]);
+    expect(stated((connection) => (connection.hostEndpoint = schemes("acme.tcp", "acme.ssl", "acme.tcp")))).toEqual([
+      refusal("host-endpoint-scheme-duplicate", `${AT}/schemes/2/scheme`),
+    ]);
+    for (const special of ["http", "https", "ws", "wss", "ftp", "file"]) {
+      expect(stated((connection) => (connection.hostEndpoint = schemes("acme.tcp", special)))).toEqual([
+        refusal("host-endpoint-special-scheme", `${AT}/schemes/1/scheme`),
+      ]);
+    }
+    const declaration = manifest((m) => {
+      urlHosted(m);
+      connectionOf(m).fields = ["host", "port"];
+      connectionOf(m).hostEndpoint = schemes("https");
+    }).engines[0];
+    expect(validator.validateEngine(declaration)).toEqual({
+      admitted: false,
+      refusals: [
+        refusal("host-endpoint-with-port", "/connection/hostEndpoint"),
+        refusal("host-endpoint-special-scheme", "/connection/hostEndpoint/schemes/0/scheme"),
+      ],
+    });
+  });
+
+  test("a billed compute field the engine does not take is refused", () => {
+    const AT = "/engines/0/connection/billedCompute";
+    const billed = (fields: string[], hostDomains: string[] = []) =>
+      refusalsFor(
+        manifest((m) => {
+          connectionOf(m).fields = ["host", "port", "user", "password", "database", "warehouse"];
+          connectionOf(m).billedCompute = { resumedWhen: "named", fields, hostDomains };
+        }),
+      );
+
+    expect(billed(["warehouse"], [".cloud.example.com"])).toEqual([]);
+    expect(billed(["region"])).toEqual([refusal("billed-compute-field-not-taken", `${AT}/fields/0`)]);
+    // A port or a cleartext consent holds no text a request could name billed compute by.
+    expect(billed(["warehouse", "port", "allowInsecureAuth"])).toEqual([
+      refusal("billed-compute-field-not-taken", `${AT}/fields/1`),
+      refusal("billed-compute-field-not-taken", `${AT}/fields/2`),
+    ]);
+    expect(billed([], [])).toEqual([refusal("billed-compute-names-nothing", AT)]);
+    expect(refusalsFor(manifest((m) => (connectionOf(m).billedCompute = { resumedWhen: "always" })))).toEqual([]);
+  });
+
+  test("a billed compute host domain without a leading dot is refused", () => {
+    const AT = "/engines/0/connection/billedCompute";
+    const domains = (hostDomains: string[]) =>
+      refusalsFor(manifest((m) => (connectionOf(m).billedCompute = { resumedWhen: "named", fields: [], hostDomains })));
+
+    expect(domains([".cloud.example.com", ".example.cn"])).toEqual([]);
+    for (const domain of ["cloud.example.com", ".com", ".Cloud.example.com", "..example.com", ".example.com."]) {
+      expect([domain, domains([domain])]).toEqual([domain, [refusal("no-variant", AT)]]);
+    }
   });
 
   test("a credential warning on a field the engine does not take is refused as credential-warning-field-undeclared", () => {
@@ -3752,6 +6550,94 @@ describe("rules the schema cannot state", () => {
     const sentence = refusalSentence(refusals[0] as ManifestRefusal);
     expect(sentence).not.toContain(source);
     expect(sentence).not.toContain("Invalid regular expression");
+  });
+
+  test("an unpaged ending is held to the rules the schema cannot state, at its pointer", () => {
+    const source = `\\b(${randomUUID()}$`;
+    const changed = manifest(
+      (m) =>
+        (sqlTextOf(m).paging = {
+          clause: "limit-offset",
+          unpagedEndings: [
+            { source: "\\bKEEP$", flags: "i" },
+            { source, flags: "i" },
+          ],
+        }),
+    );
+    const notUnicode = manifest(
+      (m) => (sqlTextOf(m).paging = { clause: "limit-offset", unpagedEndings: [{ source: "\\p{L$", flags: "iu" }] }),
+    );
+
+    const refusals = refusalsFor(changed);
+    expect(refusals).toEqual([refusal("pattern-invalid", `${SQL_TEXT}/paging/unpagedEndings/1/source`)]);
+    expect(refusalsFor(notUnicode)).toEqual([refusal("pattern-invalid", `${SQL_TEXT}/paging/unpagedEndings/0/source`)]);
+    expect(refusalSentence(refusals[0] as ManifestRefusal)).not.toContain(source);
+  });
+
+  // Two forms every runtime this pattern reaches does not read alike: an inline modifier group and a named group, both
+  // compiled by the Bun and Node.js that validate, and neither by every browser Studio supports. The refusal is the
+  // validator's own scanner, never a runtime's refusal, so this case reaches the same step on every platform.
+  test("a clause pattern holding an inline modifier group or a named group is refused as pattern-not-portable, though it compiles here", () => {
+    const refused = ["(?i:FORMAT)", "(?-i:FORMAT)", "(?<word>FORMAT)", "(?:A|(?i:B))"];
+    const admitted = [
+      "(?:FORMAT)",
+      "(?=FORMAT)",
+      "(?!FORMAT)",
+      "(?<=A)FORMAT",
+      "(?<!A)FORMAT",
+      "\\(?<A",
+      "[(?<]FORMAT",
+    ];
+    for (const words of refused) {
+      const asClause = manifest((m) => (grammarOf(m).trailingLimitClauses = [clause("LIMIT"), clause(words)]));
+      const asEnding = manifest(
+        (m) =>
+          (sqlTextOf(m).paging = { clause: "limit-offset", unpagedEndings: [{ source: `\\b${words}$`, flags: "i" }] }),
+      );
+
+      expect(refusalsFor(asClause)).toEqual([
+        refusal("pattern-not-portable", `${SQL_TEXT}/grammar/trailingLimitClauses/1/source`),
+      ]);
+      expect(refusalsFor(asEnding)).toEqual([
+        refusal("pattern-not-portable", `${SQL_TEXT}/paging/unpagedEndings/0/source`),
+      ]);
+    }
+    for (const words of admitted) {
+      const asClause = manifest((m) => (grammarOf(m).trailingLimitClauses = [clause(words)]));
+      const asEnding = manifest(
+        (m) =>
+          (sqlTextOf(m).paging = { clause: "limit-offset", unpagedEndings: [{ source: `\\b${words}$`, flags: "i" }] }),
+      );
+
+      expect(refusalsFor(asClause)).toEqual([]);
+      expect(refusalsFor(asEnding)).toEqual([]);
+    }
+    const unicode = manifest((m) => (grammarOf(m).trailingLimitClauses = [clause("\\p{L}+", "iu")]));
+    expect(refusalsFor(unicode)).toEqual([]);
+    const name = `g${randomUUID().replaceAll("-", "")}`;
+    const refusals = refusalsFor(manifest((m) => (grammarOf(m).trailingLimitClauses = [clause(`(?<${name}>FORMAT)`)])));
+    const sentence = refusalSentence(refusals[0] as ManifestRefusal);
+    expect(sentence).not.toContain(name);
+    expect(sentence).toContain(`${SQL_TEXT}/grammar/trailingLimitClauses/0/source`);
+  });
+
+  // The schema holds that an ending's source closes with `$`, which an escaped `\$` also does: that `$` matches a dollar
+  // sign, so the ending never matches a statement's end and its author's SELECT would be paged after all.
+  test("an unpaged ending whose closing $ is escaped is refused as pattern-end-escaped, and one closing on an escaped backslash is admitted", () => {
+    const endingOf = (source: string) =>
+      manifest((m) => (sqlTextOf(m).paging = { clause: "limit-offset", unpagedEndings: [{ source, flags: "i" }] }));
+    const word = `W${randomUUID().replaceAll("-", "")}`;
+
+    for (const source of [`\\b${word}\\$`, `\\b${word}\\\\\\$`]) {
+      const refusals = refusalsFor(endingOf(source));
+      expect(refusals).toEqual([refusal("pattern-end-escaped", `${SQL_TEXT}/paging/unpagedEndings/0/source`)]);
+      const sentence = refusalSentence(refusals[0] as ManifestRefusal);
+      expect(sentence).not.toContain(word);
+      expect(sentence).toContain(`${SQL_TEXT}/paging/unpagedEndings/0/source`);
+    }
+    for (const source of [`\\b${word}$`, `\\b${word}\\\\$`, `\\b${word}\\s*$`]) {
+      expect(refusalsFor(endingOf(source))).toEqual([]);
+    }
   });
 
   test("a type pattern that does not compile is refused as pattern-invalid", () => {
@@ -3878,7 +6764,7 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(withHost)).toEqual([]);
   });
 
-  test("a scheme on an engine whose connection string names no paste reader is refused as scheme-without-paste", () => {
+  test("a scheme on an engine whose connection string reads no paste is refused as scheme-without-paste", () => {
     const changed = manifest((m) => (connectionStringOf(m).scheme = "kafka"));
     const withPaste = manifest((m) => Object.assign(connectionStringOf(m), { scheme: "kafka", paste: paste() }));
 
@@ -3888,7 +6774,7 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(withPaste)).toEqual([]);
   });
 
-  test("a URL TLS reader on an engine whose connection string names no paste reader is refused as url-tls-without-paste", () => {
+  test("a URL TLS reader on an engine whose connection string reads no paste is refused as url-tls-without-paste", () => {
     const changed = manifest((m) => (connectionStringOf(m).urlTls = "urlTls"));
     const withPaste = manifest((m) => Object.assign(connectionStringOf(m), { urlTls: "urlTls", paste: paste() }));
 
@@ -3896,6 +6782,184 @@ describe("rules the schema cannot state", () => {
       refusal("url-tls-without-paste", "/engines/0/connection/connectionString/urlTls"),
     ]);
     expect(refusalsFor(withPaste)).toEqual([]);
+  });
+
+  test("a paste states a reader or a URL form, and a URL form's scheme is one of its formats", () => {
+    const PASTE = "/engines/0/connection/connectionString/paste";
+    const pasted = (value: Json) => manifest((m) => (connectionStringOf(m).paste = value));
+    const oneScheme = urlFormPaste([["exampledb", 7443, "require"]], { queryParameter: "ticket" });
+    const threeSchemes = urlFormPaste(
+      [
+        ["exampledb", 8123, null],
+        ["exampledb+http", 8123, "disable"],
+        ["exampledb+https", 8443, "require"],
+      ],
+      { user: true, database: true },
+      true,
+    );
+
+    expect(refusalsFor(pasted(oneScheme))).toEqual([]);
+    expect(refusalsFor(pasted(threeSchemes))).toEqual([]);
+    expect(refusalsFor(pasted({ ...paste(), reader: null }))).toEqual([
+      refusal("paste-reading-not-one", `${PASTE}/reader`),
+    ]);
+    expect(refusalsFor(pasted({ ...oneScheme, reader: "pasteReader" }))).toEqual([
+      refusal("paste-reading-not-one", `${PASTE}/urlForm`),
+    ]);
+    for (const formats of [
+      ["exampledb+http://", "exampledb://", "exampledb+https://"],
+      ["exampledb://", "exampledb+http://"],
+      ["exampledb://", "exampledb+http://", "exampledb+https://", "exampledb+tcp://"],
+      ["exampledb://", "exampledb+http://", "exampledb+https://localhost"],
+    ]) {
+      expect(refusalsFor(pasted({ ...threeSchemes, formats }))).toEqual([
+        refusal("url-form-formats-differ", `${PASTE}/formats`),
+      ]);
+    }
+  });
+
+  test("a paste that names a reader states the prefixes it claims, refused as paste-claims-missing, and a URL form states none, refused as paste-claims-with-url-form", () => {
+    const PASTE = "/engines/0/connection/connectionString/paste";
+    const pasted = (value: Json) => manifest((m) => (connectionStringOf(m).paste = value));
+    const unclaimed = Object.fromEntries(
+      Object.entries(paste() as Record<string, Json>).filter(([key]) => key !== "claims"),
+    );
+    const form = urlFormPaste([["exampledb", 7443, null]]);
+
+    expect(refusalsFor(pasted(paste()))).toEqual([]);
+    expect(refusalsFor(pasted({ ...paste(), claims: ["exampledb://", "server=", "jdbc:exampledb://"] }))).toEqual([]);
+    expect(refusalsFor(pasted(unclaimed))).toEqual([refusal("paste-claims-missing", `${PASTE}/reader`)]);
+    expect(refusalsFor(pasted({ ...(form as Record<string, Json>), claims: ["exampledb://"] }))).toEqual([
+      refusal("paste-claims-with-url-form", `${PASTE}/claims`),
+    ]);
+    // A claim is 1 to 64 printable ASCII characters with no upper-case letter, at most 16 of them, each once.
+    for (const claims of [
+      [],
+      [""],
+      ["Exampledb://"],
+      ["exampledb://\u00e9"],
+      ["exampledb://\t"],
+      ["x".repeat(65)],
+      Array.from({ length: 17 }, (_, index) => `exampledb${index}://`),
+      ["exampledb://", "exampledb://"],
+    ]) {
+      expect({ claims, refused: refusalsFor(pasted({ ...paste(), claims })).length > 0 }).toEqual({
+        claims,
+        refused: true,
+      });
+    }
+  });
+
+  test("a URL form listing a scheme twice, in one form or in two engines of one manifest, is refused as url-form-scheme-duplicate at the later scheme", () => {
+    const once = urlFormPaste([["exampledb", 7443, null]]);
+    const twice = urlFormPaste([
+      ["exampledb", 7443, null],
+      ["exampledb+http", 80, null],
+      ["exampledb", 7443, "require"],
+    ]);
+    // The formats cannot list the repeat, since the schema refuses a format named twice, so they differ as well.
+    const inOneForm = manifest(
+      (m) => (connectionStringOf(m).paste = { ...twice, formats: ["exampledb://", "exampledb+http://"] }),
+    );
+    const inTwoEngines = manifest((m) => {
+      withSecond(m);
+      m.engines[0].connection.connectionString.paste = structuredClone(once);
+      m.engines[1].connection.connectionString.paste = structuredClone(once);
+    });
+    const twiceAfterAnEarlierEngine = manifest((m) => {
+      withSecond(m);
+      m.engines[0].connection.connectionString.paste = structuredClone(once);
+      m.engines[1].connection.connectionString.paste = { ...twice, formats: ["exampledb://", "exampledb+http://"] };
+    });
+    const apart = manifest((m) => {
+      withSecond(m);
+      m.engines[0].connection.connectionString.paste = structuredClone(once);
+      m.engines[1].connection.connectionString.paste = urlFormPaste([["otherdb", 7443, null]]);
+    });
+
+    expect(refusalsFor(inOneForm)).toEqual([
+      refusal("url-form-formats-differ", "/engines/0/connection/connectionString/paste/formats"),
+      refusal("url-form-scheme-duplicate", "/engines/0/connection/connectionString/paste/urlForm/schemes/2/scheme"),
+    ]);
+    expect(refusalsFor(inTwoEngines)).toEqual([
+      refusal("url-form-scheme-duplicate", "/engines/1/connection/connectionString/paste/urlForm/schemes/0/scheme"),
+    ]);
+    expect(validator.validateEngine(inTwoEngines.engines[1]).admitted).toBe(true);
+    // The repeat in the later engine's own form is also a scheme the earlier engine lists: one refusal at its pointer.
+    expect(refusalsFor(twiceAfterAnEarlierEngine)).toEqual([
+      refusal("url-form-formats-differ", "/engines/1/connection/connectionString/paste/formats"),
+      refusal("url-form-scheme-duplicate", "/engines/1/connection/connectionString/paste/urlForm/schemes/0/scheme"),
+      refusal("url-form-scheme-duplicate", "/engines/1/connection/connectionString/paste/urlForm/schemes/2/scheme"),
+    ]);
+    expect(refusalsFor(apart)).toEqual([]);
+  });
+
+  test("an engine's shown scheme that its URL form does not list is refused as scheme-outside-url-form", () => {
+    const form = urlFormPaste([
+      ["exampledb", 7443, null],
+      ["exampledb+http", 80, null],
+    ]);
+    const outside = manifest((m) => Object.assign(connectionStringOf(m), { scheme: "otherdb", paste: form }));
+    const listed = manifest((m) => Object.assign(connectionStringOf(m), { scheme: "exampledb+http", paste: form }));
+
+    expect(refusalsFor(outside)).toEqual([
+      refusal("scheme-outside-url-form", "/engines/0/connection/connectionString/scheme"),
+    ]);
+    expect(refusalsFor(listed)).toEqual([]);
+  });
+
+  test("a URL form on an engine that lacks a field it fills is refused as url-form-field-undeclared", () => {
+    const FORM = "/engines/0/connection/connectionString/paste/urlForm";
+    const lacking = (field: string, members: Json = {}) =>
+      manifest((m) => {
+        connectionOf(m).fields = connectionOf(m).fields.filter((name: string) => name !== field);
+        connectionStringOf(m).paste = urlFormPaste([["exampledb", 7443, null]], members);
+      });
+
+    for (const field of ["host", "port", "password"]) {
+      expect(refusalsFor(lacking(field))).toEqual([refusal("url-form-field-undeclared", FORM)]);
+    }
+    expect(refusalsFor(lacking("user"))).toEqual([]);
+    expect(refusalsFor(lacking("user", { user: true }))).toEqual([
+      refusal("url-form-field-undeclared", `${FORM}/user`),
+    ]);
+    expect(refusalsFor(lacking("database"))).toEqual([]);
+    expect(refusalsFor(lacking("database", { database: true }))).toEqual([
+      refusal("url-form-field-undeclared", `${FORM}/database`),
+    ]);
+  });
+
+  test("a URL form's TLS mode the engine does not list is refused as url-form-tls-mode-unlisted", () => {
+    const form = urlFormPaste([
+      ["exampledb", 7443, null],
+      ["exampledb+http", 80, "disable"],
+      ["exampledb+https", 443, "require"],
+    ]);
+    const modes = (...listed: string[]) =>
+      manifest((m) => {
+        connectionOf(m).tls = { modes: listed };
+        connectionStringOf(m).paste = structuredClone(form);
+      });
+
+    expect(refusalsFor(modes("disable", "require"))).toEqual([]);
+    expect(refusalsFor(modes("require"))).toEqual([
+      refusal("url-form-tls-mode-unlisted", "/engines/0/connection/connectionString/paste/urlForm/schemes/1/tls"),
+    ]);
+    expect(refusalsFor(modes())).toEqual([
+      refusal("url-form-tls-mode-unlisted", "/engines/0/connection/connectionString/paste/urlForm/schemes/1/tls"),
+      refusal("url-form-tls-mode-unlisted", "/engines/0/connection/connectionString/paste/urlForm/schemes/2/tls"),
+    ]);
+  });
+
+  test("a URL TLS reader beside a URL form is refused as url-tls-with-url-form", () => {
+    const form = urlFormPaste([["exampledb", 7443, null]]);
+    const beside = manifest((m) => Object.assign(connectionStringOf(m), { urlTls: "urlTls", paste: form }));
+    const withReader = manifest((m) => Object.assign(connectionStringOf(m), { urlTls: "urlTls", paste: paste() }));
+
+    expect(refusalsFor(beside)).toEqual([
+      refusal("url-tls-with-url-form", "/engines/0/connection/connectionString/urlTls"),
+    ]);
+    expect(refusalsFor(withReader)).toEqual([]);
   });
 
   test("a TLS mode listed after one the provider contract orders after it is refused as tls-mode-order, at each such mode", () => {
@@ -3986,6 +7050,35 @@ describe("rules the schema cannot state", () => {
     }
   });
 
+  test("an engine's other explain formats stand beside a declared format, never repeating it", () => {
+    const admitted = manifest((m) => {
+      editorOf(m).explainFormat = "acme-json";
+      editorOf(m).explainFormatAlternatives = ["acme-text", "acme-tree"];
+    });
+    const withoutFormat = manifest((m) => (editorOf(m).explainFormatAlternatives = ["acme-text"]));
+    const repeated = manifest((m) => {
+      editorOf(m).explainFormat = "acme-json";
+      editorOf(m).explainFormatAlternatives = ["acme-text", "acme-json"];
+    });
+    const twice = manifest((m) => {
+      editorOf(m).explainFormat = "acme-json";
+      editorOf(m).explainFormatAlternatives = ["acme-text", "acme-text"];
+    });
+
+    expect(refusalsFor(admitted)).toEqual([]);
+    expect(refusalsFor(withoutFormat)).toEqual([
+      refusal("explain-alternatives-without-format", "/engines/0/editor/explainFormatAlternatives"),
+    ]);
+    expect(validator.validateEngine(withoutFormat.engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("explain-alternatives-without-format", "/editor/explainFormatAlternatives")],
+    });
+    expect(refusalsFor(repeated)).toEqual([
+      refusal("explain-alternative-declared", "/engines/0/editor/explainFormatAlternatives/1"),
+    ]);
+    expect(refusalsFor(twice).map((item) => ("rule" in item ? item.rule : item.code))).toEqual(["duplicate"]);
+  });
+
   test("an engine id that is a generic fence tag is refused as engine-id-generic", () => {
     for (const tag of ["sql", "cql"]) {
       const changed = manifest((m) => {
@@ -4028,6 +7121,173 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(distinct)).toEqual([]);
     expect(refusalSentence(refusal("request-member-duplicate", `${GENERATORS}/table/members/2/name`))).toBe(
       `The member name at ${GENERATORS}/table/members/2/name is already the object member or an earlier member of its request template.`,
+    );
+  });
+
+  test("a request template may fill named members from path segments, and states an object member or segments", () => {
+    const GENERATORS = "/engines/0/editor/dialect/generators";
+    /** A template under `objectMember`, stating `segments` where any are listed (an empty list is too-few). */
+    const template = (objectMember: string | null, segments: [string, number][], members: string[] = []) => ({
+      objectMember,
+      ...(segments.length === 0 ? {} : { segments: segments.map(([name, segment]) => ({ name, segment })) }),
+      members: members.map((name, index) => ({ name, value: index })),
+    });
+    const stating = (table: Json, select: Json = template("topic", [])) =>
+      manifest((m) => (editorOf(m).dialect = { ...dialect(), generators: { table, select } }));
+    const tree = template(null, [
+      ["group", 0],
+      ["edgeNode", 1],
+      ["device", 2],
+    ]);
+    const unaddressed = { objectMember: null, members: [{ name: "limit", value: 50 }] };
+
+    expect(refusalsFor(stating(tree, tree))).toEqual([]);
+    expect(refusalsFor(stating(template("topic", [["vhost", 0]], ["limit"])))).toEqual([]);
+    expect(
+      refusalsFor(
+        stating(
+          template(
+            null,
+            Array.from({ length: 8 }, (_, index): [string, number] => [`s${index}`, index]),
+          ),
+        ),
+      ),
+    ).toEqual([]);
+    expect(refusalsFor(kafkaManifest())).toEqual([]);
+    expect(refusalsFor(stating(template("topic", [["topic", 0]])))).toEqual([
+      refusal("request-member-duplicate", `${GENERATORS}/table/segments/0/name`),
+    ]);
+    expect(
+      refusalsFor(
+        stating(
+          template(null, [
+            ["group", 0],
+            ["group", 1],
+          ]),
+        ),
+      ),
+    ).toEqual([refusal("request-member-duplicate", `${GENERATORS}/table/segments/1/name`)]);
+    expect(refusalsFor(stating(template(null, [["group", 0]], ["limit", "group"])))).toEqual([
+      refusal("request-member-duplicate", `${GENERATORS}/table/members/1/name`),
+    ]);
+    expect(refusalsFor(stating(unaddressed, unaddressed))).toEqual([
+      refusal("request-template-unaddressed", `${GENERATORS}/select/objectMember`),
+      refusal("request-template-unaddressed", `${GENERATORS}/table/objectMember`),
+    ]);
+    expect(validator.validateEngine(stating(unaddressed).engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("request-template-unaddressed", "/editor/dialect/generators/table/objectMember")],
+    });
+    expect(refusalSentence(refusal("request-template-unaddressed", `${GENERATORS}/table/objectMember`))).toBe(
+      `The object member at ${GENERATORS}/table/objectMember is null and its request template states no segments, so the request it writes names no object.`,
+    );
+  });
+
+  test("a dialect row names its request functions only where it states no request templates", () => {
+    const DIALECT = "/engines/0/editor/dialect";
+    const requestFunctions = { table: "treeClickRequest", select: "generateQueryRequest" };
+    const template = { objectMember: "topic", members: [{ name: "limit", value: 50 }] };
+    const stating = (row: Json) => manifest((m) => (editorOf(m).dialect = { ...dialect(), ...row }));
+
+    const named = stating({ requestFunctions });
+    expect(refusalsFor(named)).toEqual([]);
+    expect(validator.validateEngine(named.engines[0]).admitted).toBe(true);
+    expect(refusalsFor(stating({ requestFunctions, generators: { table: template, select: template } }))).toEqual([
+      refusal("dialect-requests-twice", `${DIALECT}/requestFunctions`),
+    ]);
+    // The schema holds the member's form: both names, of a function name's form, and nothing else.
+    expect(refusalsFor(stating({ requestFunctions: { ...requestFunctions, total: "countRequest" } }))).toEqual([
+      refusal("unknown-key", `${DIALECT}/requestFunctions`, "total"),
+    ]);
+    expect(refusalsFor(stating({ requestFunctions: { table: "treeClickRequest" } }))).toEqual([
+      refusal("missing-key", `${DIALECT}/requestFunctions`, "select"),
+    ]);
+    expect(refusalsFor(stating({ requestFunctions: { ...requestFunctions, table: "Tree-click" } }))).toEqual([
+      refusal("pattern-mismatch", `${DIALECT}/requestFunctions/table`),
+    ]);
+    expect(refusalsFor(stating({ requestFunctions: { ...requestFunctions, count: "Count-request" } }))).toEqual([
+      refusal("pattern-mismatch", `${DIALECT}/requestFunctions/count`),
+    ]);
+    expect(refusalSentence(refusal("dialect-requests-twice", `${DIALECT}/requestFunctions`))).toBe(
+      `The request functions at ${DIALECT}/requestFunctions are named beside request templates, and a dialect's requests have one writer.`,
+    );
+  });
+
+  test("a dialect whose package writes its requests offers Generate Count Query exactly where it names a count function", () => {
+    const DIALECT = "/engines/0/editor/dialect";
+    const requestFunctions = { table: "treeClickRequest", select: "generateQueryRequest" };
+    const counting = { ...requestFunctions, count: "countRequest" };
+    const stating = (row: Json) => manifest((m) => (editorOf(m).dialect = { ...dialect(), ...row }));
+
+    expect(refusalsFor(stating({ requestFunctions: counting, offersCountQuery: true }))).toEqual([]);
+    expect(refusalsFor(stating({ requestFunctions, offersCountQuery: false }))).toEqual([]);
+    // An offer no function writes, and a function no offer calls, are each refused at the row's functions.
+    expect(refusalsFor(stating({ requestFunctions, offersCountQuery: true }))).toEqual([
+      refusal("dialect-request-count", `${DIALECT}/requestFunctions`),
+    ]);
+    expect(refusalsFor(stating({ requestFunctions: counting, offersCountQuery: false }))).toEqual([
+      refusal("dialect-request-count", `${DIALECT}/requestFunctions`),
+    ]);
+    expect(validator.validateEngine(stating({ requestFunctions, offersCountQuery: true }).engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("dialect-request-count", "/editor/dialect/requestFunctions")],
+    });
+    expect(refusalSentence(refusal("dialect-request-count", `${DIALECT}/requestFunctions`))).toBe(
+      `The request functions at ${DIALECT}/requestFunctions name a count function where the row does not offer Generate Count Query, or offer it where they name none: a dialect whose package writes its requests offers the count exactly where it names the function that writes it.`,
+    );
+  });
+
+  test("a dialect row names a row action function exactly where the engine's object model declares row actions", () => {
+    const ROW_ACTIONS = "/engines/0/objects/rowActions";
+    const ROW_ACTION_FUNCTION = "/engines/0/editor/dialect/requestFunctions/rowAction";
+    const { table, select } = ROW_ACTION_REQUEST_FUNCTIONS;
+    const declaring = (change: (m: Json) => void = () => {}) =>
+      modelled((m) => {
+        withRowAction(m);
+        change(m);
+      });
+
+    // Row actions beside the function that writes their request are admitted.
+    const written = declaring();
+    expect(refusalsFor(written)).toEqual([]);
+    // Row actions whose request nothing writes: a dialect of null, a row of request templates, a row naming only the
+    // tree click's and Generate Query's functions.
+    const unwritten = [
+      declaring((m) => (editorOf(m).dialect = null)),
+      declaring((m) => {
+        const template = { objectMember: "item", members: [{ name: "limit", value: 50 }] };
+        editorOf(m).dialect = { ...dialect(), name: "acmecli", generators: { table: template, select: template } };
+      }),
+      declaring((m) => (editorOf(m).dialect.requestFunctions = { table, select })),
+    ];
+    for (const value of unwritten) {
+      expect(refusalsFor(value)).toEqual([refusal("row-actions-unwritten", ROW_ACTIONS)]);
+    }
+    // A row action function named for an engine that declares no row action, or no object model, is never called.
+    const empty = declaring((m) => (objectsOf(m).rowActions = []));
+    expect(refusalsFor(empty)).toEqual([refusal("row-action-function-unused", ROW_ACTION_FUNCTION)]);
+    const modelless = manifest(
+      (m) =>
+        (editorOf(m).dialect = {
+          ...dialect(),
+          name: "acmecli",
+          requestFunctions: { ...ROW_ACTION_REQUEST_FUNCTIONS },
+        }),
+    );
+    expect(refusalsFor(modelless)).toEqual([refusal("row-action-function-unused", ROW_ACTION_FUNCTION)]);
+    // Both rules are the manifest's: an engine read alone, as a bundled engine's declaration is, is admitted by them.
+    for (const value of [...unwritten, empty, modelless]) {
+      expect(validator.validateEngine(value.engines[0]).admitted).toBe(true);
+    }
+    // The schema holds the name's form.
+    expect(refusalsFor(declaring((m) => (editorOf(m).dialect.requestFunctions.rowAction = "Row-action")))).toEqual([
+      refusal("pattern-mismatch", `${ROW_ACTION_FUNCTION}`),
+    ]);
+    expect(refusalSentence(refusal("row-actions-unwritten", ROW_ACTIONS))).toBe(
+      `The row actions at ${ROW_ACTIONS} are declared for an engine whose dialect row names no row action function, and a package engine's row action request is written only by that function.`,
+    );
+    expect(refusalSentence(refusal("row-action-function-unused", ROW_ACTION_FUNCTION))).toBe(
+      `The row action function at ${ROW_ACTION_FUNCTION} is named for an engine whose object model declares no row action, so Studio would never call it.`,
     );
   });
 
@@ -4095,20 +7355,22 @@ describe("rules the schema cannot state", () => {
     for (const value of ["pair", "token"]) expect(sentence).not.toContain(` ${value}`);
   });
 
-  test("read roots required of an engine whose seeds cannot declare them are refused as read-roots-field-undeclared", () => {
+  test("read roots may be required of any engine", () => {
+    // The roots are a member of every seed's connection record, and Studio's grant is what holds an engine to them, so
+    // the claim needs no seed-only row.
     const unseeded = manifest((m) => (policyOf(m).readRootsRequired = true));
     const otherField = kafkaManifest();
     policyOf(otherField).readRootsRequired = true;
     connectionOf(otherField).seedOnly = {
-      fields: ["securityPolicyUri"],
+      fields: ["host"],
       scope: "each",
       refusal: "{field} is Kafka only.",
       projectionRefusal: null,
     };
 
     expect(connectionOf(unseeded).seedOnly).toBeNull();
-    expect(refusalsFor(unseeded)).toEqual([refusal("read-roots-field-undeclared", `${POLICY}/readRootsRequired`)]);
-    expect(refusalsFor(otherField)).toEqual([refusal("read-roots-field-undeclared", `${POLICY}/readRootsRequired`)]);
+    expect(refusalsFor(unseeded)).toEqual([]);
+    expect(refusalsFor(otherField)).toEqual([]);
   });
 
   test("a denied file access refusal on an engine that reads no file-access posture is refused as denied-file-access-unread", () => {
@@ -4361,6 +7623,46 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(changed)).toEqual([refusal("agent-dialect-unspoken", DIALECT)]);
   });
 
+  test("an overlay's planning rules and its relations block are data under the agentText character rule, and are refused beside a grounding derivation as agent-planning-with-grounding", () => {
+    const PLANNING = `${OVERLAY}/planning`;
+    const planning = { relations: false, rules: ["Name each table as space.table.", "Read one table per statement."] };
+    // The plant's dialect states a grounding derivation, so each admitted case keeps its family's grounding instead.
+    const stated = dialected((m) => Object.assign(agentOf(m).overlay, { planning, grounding: null }));
+    expect(refusalsFor(stated)).toEqual([]);
+    expect(stated.engines[0]?.agent.overlay?.planning).toEqual(planning);
+
+    const beside = dialected((m) => (agentOf(m).overlay.planning = planning));
+    expect(refusalsFor(beside)).toEqual([refusal("agent-planning-with-grounding", PLANNING)]);
+    expect(refusalSentence(refusal("agent-planning-with-grounding", PLANNING))).toBe(
+      `The planning rules at ${PLANNING} are stated beside a grounding derivation, which derives the whole grounding they would add to: state one of the two.`,
+    );
+
+    const rules = (list: unknown) =>
+      refusalsFor(
+        dialected((m) =>
+          Object.assign(agentOf(m).overlay, { planning: { relations: true, rules: list }, grounding: null }),
+        ),
+      );
+    expect(rules([])).toEqual([refusal("too-few", `${PLANNING}/rules`)]);
+    expect(rules(Array.from({ length: 9 }, (_, index) => `Rule ${index}.`))).toEqual([
+      refusal("too-many", `${PLANNING}/rules`),
+    ]);
+    expect(rules([""])).toEqual([refusal("out-of-range", `${PLANNING}/rules/0`)]);
+    expect(rules(["r".repeat(513)])).toEqual([refusal("out-of-range", `${PLANNING}/rules/0`)]);
+    for (const character of ["\n", "\u2028", "\u202e", "\u2066", "\u200e"]) {
+      expect(rules([`Rule${character}one.`])).toEqual([refusal("pattern-mismatch", `${PLANNING}/rules/0`)]);
+    }
+    expect(rules([["Rule ", { fill: "table" }]])).toEqual([refusal("wrong-type", `${PLANNING}/rules/0`)]);
+  });
+
+  test("a dialect beside no SQL writing is refused as agent-dialect-without-sql-writing", () => {
+    // Migration DDL is stated only beside SQL writing too, so the case states none.
+    const changed = dialected((m) => Object.assign(m.engines[0], { sqlWriting: null, migrationDdl: null }));
+
+    expect(refusalsFor(changed)).toEqual([refusal("agent-dialect-without-sql-writing", DIALECT)]);
+    expect(refusalsFor(dialected(() => undefined))).toEqual([]);
+  });
+
   test("a statistics reading without a catalog read is refused as statistics-without-catalog-read", () => {
     const changed = dialected((m) => (sqlDialectOf(m).catalogRead = null));
     const composesNone = dialected((m) =>
@@ -4492,11 +7794,33 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(manifest((m) => (m.engines[0].statementLanguageData = languageData("acmeql"))))).toEqual([]);
   });
 
-  test("a statement language's agent part states its request form as data: a bound in characters, the closed key set, each key's value rule, the keys each read requires or refuses, and each refusal's code and sentence, and names no function", () => {
+  test("a confirmation function is paired with the package-function reader, both ways", () => {
+    const confirming = (reader: string, name?: string) =>
+      manifest((m) => {
+        m.engines[0].statementLanguageData = languageData("acmeql");
+        const confirmation = confirmationOf(m);
+        confirmation.reader = reader;
+        confirmation.operations = reader === "names-no-operation" ? [] : ["drop", "lease revoke"];
+        if (name !== undefined) confirmation.function = name;
+      });
+
+    expect(refusalsFor(confirming("package-function", "readConfirmation"))).toEqual([]);
+    expect(refusalsFor(confirming("package-function"))).toEqual([
+      refusal("confirmation-function-unpaired", `${CONFIRMATION}/reader`),
+    ]);
+    expect(refusalsFor(confirming("names-no-operation", "readConfirmation"))).toEqual([
+      refusal("confirmation-function-unpaired", `${CONFIRMATION}/function`),
+    ]);
+    // The name is a function name of the schema's form.
+    expect(refusalsFor(confirming("package-function", "Read-Confirmation"))).toEqual([
+      refusal("pattern-mismatch", `${CONFIRMATION}/function`),
+    ]);
+  });
+
+  test("a statement language's agent part states its request form as data: a bound in characters, the closed key set, each key's value rule, the keys each read requires or refuses, and each refusal's code and sentence, and names no function but its reader", () => {
     const AGENT = `${LANGUAGE_DATA}/agent`;
-    const COMMON_RULE = `${REQUEST}/common/0/rule`;
-    const NAME_RULE = `${REQUEST}/reads/0/checks/0/rule`;
-    const ENUMERATION_RULE = `${REQUEST}/reads/0/checks/1/rule`;
+    // A form is one of two kinds, an object form or a text form, so a form the schema refuses anywhere under it fits
+    // neither kind and is one no-variant refusal at the form's pointer.
 
     for (const admitted of [
       requestManifest(),
@@ -4515,131 +7839,114 @@ describe("rules the schema cannot state", () => {
     }
 
     for (const key of ["kind", "maxCharacters", "refusals", "keys", "selector", "common", "reads"]) {
-      expect(refusalsFor(requestManifest((r) => delete r[key]))).toEqual([refusal("missing-key", REQUEST, key)]);
+      expect(refusalsFor(requestManifest((r) => delete r[key]))).toEqual([refusal("no-variant", REQUEST)]);
     }
     for (const key of ["tooLong", "empty", "notAnObject", "repeatedKey", "unknownKey"]) {
-      expect(refusalsFor(requestManifest((r) => delete r.refusals[key]))).toEqual([
-        refusal("missing-key", `${REQUEST}/refusals`, key),
-      ]);
+      expect(refusalsFor(requestManifest((r) => delete r.refusals[key]))).toEqual([refusal("no-variant", REQUEST)]);
     }
     for (const key of ["code", "sentence"]) {
       expect(refusalsFor(requestManifest((r) => delete r.refusals.empty[key]))).toEqual([
-        refusal("missing-key", `${REQUEST}/refusals/empty`, key),
+        refusal("no-variant", REQUEST),
       ]);
     }
     for (const key of ["key", "refusal"]) {
-      expect(refusalsFor(requestManifest((r) => delete r.selector[key]))).toEqual([
-        refusal("missing-key", `${REQUEST}/selector`, key),
-      ]);
+      expect(refusalsFor(requestManifest((r) => delete r.selector[key]))).toEqual([refusal("no-variant", REQUEST)]);
       expect(refusalsFor(requestManifest((r) => delete r.reads[0].refuses[0][key]))).toEqual([
-        refusal("missing-key", `${REQUEST}/reads/0/refuses/0`, key),
+        refusal("no-variant", REQUEST),
       ]);
     }
     for (const key of ["value", "refuses", "checks"]) {
-      expect(refusalsFor(requestManifest((r) => delete r.reads[0][key]))).toEqual([
-        refusal("missing-key", `${REQUEST}/reads/0`, key),
-      ]);
+      expect(refusalsFor(requestManifest((r) => delete r.reads[0][key]))).toEqual([refusal("no-variant", REQUEST)]);
     }
     for (const key of ["key", "absent", "rule"]) {
-      expect(refusalsFor(requestManifest((r) => delete r.common[0][key]))).toEqual([
-        refusal("missing-key", `${REQUEST}/common/0`, key),
-      ]);
+      expect(refusalsFor(requestManifest((r) => delete r.common[0][key]))).toEqual([refusal("no-variant", REQUEST)]);
     }
     const lackingRequest = requestManifest();
     delete lackingRequest.engines[0].statementLanguageData.agent.request;
     expect(refusalsFor(lackingRequest)).toEqual([refusal("missing-key", AGENT, "request")]);
 
-    // A value rule is one of three shapes, so a rule lacking a member, or holding a stray one, has none of them.
+    // A value rule is one of three shapes, so a rule lacking a member, or holding a stray one, has none of them, and
+    // its form fits neither kind.
     for (const key of ["kind", "minimum", "maximum", "default", "refusal"]) {
       expect(refusalsFor(requestManifest((r) => delete r.common[0].rule[key]))).toEqual([
-        refusal("no-variant", COMMON_RULE),
+        refusal("no-variant", REQUEST),
       ]);
     }
     for (const key of ["characters", "minLength", "maxLength", "refused", "refusal"]) {
       expect(refusalsFor(requestManifest((r) => delete r.reads[0].checks[0].rule[key]))).toEqual([
-        refusal("no-variant", NAME_RULE),
+        refusal("no-variant", REQUEST),
       ]);
     }
     for (const key of ["values", "refusal"]) {
       expect(refusalsFor(requestManifest((r) => delete r.reads[0].checks[1].rule[key]))).toEqual([
-        refusal("no-variant", ENUMERATION_RULE),
+        refusal("no-variant", REQUEST),
       ]);
     }
     expect(refusalsFor(requestManifest((r) => delete r.reads[0].checks[0].rule.characters[0].to))).toEqual([
-      refusal("no-variant", NAME_RULE),
+      refusal("no-variant", REQUEST),
     ]);
     for (const key of ["names", "prefixes", "refusal"]) {
       expect(refusalsFor(requestManifest((r) => delete r.reads[0].checks[0].rule.refused[0][key]))).toEqual([
-        refusal("no-variant", NAME_RULE),
+        refusal("no-variant", REQUEST),
       ]);
     }
     for (const stray of ["pattern", "reader", "regex"]) {
       expect(refusalsFor(requestManifest((r) => (r.reads[0].checks[0].rule[stray] = "^[a-z]+$")))).toEqual([
-        refusal("no-variant", NAME_RULE),
+        refusal("no-variant", REQUEST),
       ]);
     }
     expect(refusalsFor(requestManifest((r) => (r.common[0].rule.kind = "pattern")))).toEqual([
-      refusal("no-variant", COMMON_RULE),
+      refusal("no-variant", REQUEST),
     ]);
-    for (const key of ["reader", "pattern", "read"]) {
-      expect(refusalsFor(requestManifest((r) => (r[key] = "readRequest")))).toEqual([
-        refusal("unknown-key", REQUEST, key),
-      ]);
+    for (const key of ["pattern", "read"]) {
+      expect(refusalsFor(requestManifest((r) => (r[key] = "readRequest")))).toEqual([refusal("no-variant", REQUEST)]);
     }
+    // A form's reader is named at the function table with the reader's refusals, never alone.
+    expect(refusalsFor(requestManifest((r) => (r.reader = "readRequest")))).toEqual([
+      refusal("request-reader-unpaired", `${REQUEST}/reader`),
+    ]);
     const strayAgent = requestManifest();
     strayAgent.engines[0].statementLanguageData.agent.reader = "readRequest";
     expect(refusalsFor(strayAgent)).toEqual([refusal("unknown-key", AGENT, "reader")]);
 
-    expect(refusalsFor(requestManifest((r) => (r.kind = "command-line")))).toEqual([
-      refusal("value-not-allowed", `${REQUEST}/kind`),
-    ]);
+    expect(refusalsFor(requestManifest((r) => (r.kind = "command-line")))).toEqual([refusal("no-variant", REQUEST)]);
     for (const bound of [0, 65537]) {
-      expect(refusalsFor(requestManifest((r) => (r.maxCharacters = bound)))).toEqual([
-        refusal("out-of-range", `${REQUEST}/maxCharacters`),
-      ]);
+      expect(refusalsFor(requestManifest((r) => (r.maxCharacters = bound)))).toEqual([refusal("no-variant", REQUEST)]);
     }
-    expect(refusalsFor(requestManifest((r) => (r.maxCharacters = 1.5)))).toEqual([
-      refusal("wrong-type", `${REQUEST}/maxCharacters`),
-    ]);
+    expect(refusalsFor(requestManifest((r) => (r.maxCharacters = 1.5)))).toEqual([refusal("no-variant", REQUEST)]);
     for (const code of ["Empty", "1empty", "empty-", "empty--key", "empty key"]) {
       expect(refusalsFor(requestManifest((r) => (r.refusals.empty.code = code)))).toEqual([
-        refusal("pattern-mismatch", `${REQUEST}/refusals/empty/code`),
+        refusal("no-variant", REQUEST),
       ]);
     }
     expect(refusalsFor(requestManifest((r) => (r.refusals.empty.code = "e".repeat(33))))).toEqual([
-      refusal("out-of-range", `${REQUEST}/refusals/empty/code`),
+      refusal("no-variant", REQUEST),
     ]);
     for (const sentence of ["Two\nlines.", "A\ttab.", "A\u0000nul."]) {
       expect(refusalsFor(requestManifest((r) => (r.refusals.empty.sentence = sentence)))).toEqual([
-        refusal("pattern-mismatch", `${REQUEST}/refusals/empty/sentence`),
+        refusal("no-variant", REQUEST),
       ]);
     }
     for (const sentence of ["", "s".repeat(4097)]) {
       expect(refusalsFor(requestManifest((r) => (r.refusals.empty.sentence = sentence)))).toEqual([
-        refusal("out-of-range", `${REQUEST}/refusals/empty/sentence`),
+        refusal("no-variant", REQUEST),
       ]);
     }
     for (const key of ["__proto__", "constructor-", "Read", "1read", "re ad", `r${"e".repeat(64)}`]) {
-      expect(refusalsFor(requestManifest((r) => r.keys.push(key)))).toEqual([
-        refusal("pattern-mismatch", `${REQUEST}/keys/5`),
-      ]);
+      expect(refusalsFor(requestManifest((r) => r.keys.push(key)))).toEqual([refusal("no-variant", REQUEST)]);
     }
-    expect(refusalsFor(requestManifest((r) => r.keys.push("read")))).toEqual([
-      refusal("duplicate", `${REQUEST}/keys/5`),
-    ]);
-    expect(refusalsFor(requestManifest((r) => (r.keys = [])))).toEqual([refusal("too-few", `${REQUEST}/keys`)]);
+    expect(refusalsFor(requestManifest((r) => r.keys.push("read")))).toEqual([refusal("no-variant", REQUEST)]);
+    expect(refusalsFor(requestManifest((r) => (r.keys = [])))).toEqual([refusal("no-variant", REQUEST)]);
     for (const value of ["", "v".repeat(65)]) {
-      expect(refusalsFor(requestManifest((r) => (r.reads[0].value = value)))).toEqual([
-        refusal("out-of-range", `${REQUEST}/reads/0/value`),
-      ]);
+      expect(refusalsFor(requestManifest((r) => (r.reads[0].value = value)))).toEqual([refusal("no-variant", REQUEST)]);
     }
     expect(refusalsFor(requestManifest((r) => (r.common[0].absent = "required")))).toEqual([
-      refusal("no-variant", `${REQUEST}/common/0/absent`),
+      refusal("no-variant", REQUEST),
     ]);
   });
 
   test("a refusal's sentence holds no control character and no character that makes text read other than it is written", () => {
-    const SENTENCE = `${REQUEST}/refusals/empty/sentence`;
+    // A sentence the schema refuses leaves its form fitting neither of its two kinds, refused at the form's pointer.
     const sentenceManifest = (sentence: string) => requestManifest((r) => (r.refusals.empty.sentence = sentence));
 
     for (const [name, character] of [
@@ -4657,7 +7964,7 @@ describe("rules the schema cannot state", () => {
       ["the Arabic letter mark", "\u061c"],
     ]) {
       expect(refusalsFor(sentenceManifest(`The request holds ${name}: ${character}.`))).toEqual([
-        refusal("pattern-mismatch", SENTENCE),
+        refusal("no-variant", REQUEST),
       ]);
     }
 
@@ -4737,6 +8044,137 @@ describe("rules the schema cannot state", () => {
     });
   });
 
+  test("a request form may name a reader at the function table, and a text form states no keys", () => {
+    const reading = (form: Json): Json =>
+      Object.assign(form, {
+        reader: "readAcmeRequest",
+        readerRefusals: { failed: requestRefusal("unreadable"), answered: [requestRefusal("withheld-topic")] },
+      });
+
+    for (const admitted of [
+      requestManifest(reading),
+      agentManifest((agent) => (agent.request = textForm())),
+      agentManifest((agent) => (agent.request = { ...textForm(), maxCharacters: 65536 })),
+      agentManifest((agent) => {
+        agent.request = textForm();
+        agent.request.readerRefusals.answered = [];
+      }),
+    ]) {
+      expect(refusalsFor(admitted)).toEqual([]);
+      expect(validator.validateEngine(admitted.engines[0]).admitted).toBe(true);
+    }
+
+    // A form is one of its two kinds, so a text form holding a member of neither, or lacking one, has neither shape.
+    for (const change of [
+      (form: Json) => (form.keys = ["read"]),
+      (form: Json) => delete form.reader,
+      (form: Json) => delete form.readerRefusals,
+      (form: Json) => delete form.readerRefusals.failed,
+      (form: Json) => delete form.readerRefusals.answered,
+      (form: Json) => delete form.refusals.empty,
+      (form: Json) => (form.refusals.notAnObject = requestRefusal("not-an-object")),
+      (form: Json) => (form.maxCharacters = 65537),
+      (form: Json) => (form.reader = "ReadAcme"),
+      (form: Json) => (form.readerRefusals.failed.sentence = "The request holds \u202e."),
+      (form: Json) => (form.readerRefusals.answered = Array.from({ length: 129 }, () => requestRefusal("x"))),
+    ]) {
+      const changed = agentManifest((agent) => {
+        agent.request = textForm();
+        change(agent.request);
+      });
+      expect(refusalsFor(changed)).toEqual([refusal("no-variant", REQUEST)]);
+    }
+    for (const change of [
+      (form: Json) => (form.reader = "ReadAcme"),
+      (form: Json) => (form.readerRefusals.answered[0].sentence = "The request holds \u2066."),
+    ]) {
+      expect(refusalsFor(requestManifest((r) => change(reading(r))))).toEqual([refusal("no-variant", REQUEST)]);
+    }
+  });
+
+  test("a text form may name an inventory check at the function table, and an object form states none", () => {
+    const checking = agentManifest(
+      (agent) => (agent.request = { ...textForm(), inventoryCheck: "checkAcmeInventory" }),
+    );
+    expect(refusalsFor(checking)).toEqual([]);
+    expect(validator.validateEngine(checking.engines[0]).admitted).toBe(true);
+
+    // The name is a function name, so a name of another form leaves the text form with neither shape.
+    for (const inventoryCheck of ["CheckAcme", "", 5, null]) {
+      const misnamed = agentManifest((agent) => (agent.request = { ...textForm(), inventoryCheck }));
+      expect({ inventoryCheck, refusals: refusalsFor(misnamed) }).toEqual({
+        inventoryCheck,
+        refusals: [refusal("no-variant", REQUEST)],
+      });
+    }
+    // An object form's request is checked by its rules and its reader alone: the member is none of its own.
+    expect(refusalsFor(requestManifest((r) => (r.inventoryCheck = "checkAcmeInventory")))).toEqual([
+      refusal("no-variant", REQUEST),
+    ]);
+  });
+
+  test("a request form with a reader pairs it with its refusals, repeats no reader code, and may leave a key to its reader", () => {
+    const readerRefusals = (): Json => ({
+      failed: requestRefusal("unreadable"),
+      answered: [requestRefusal("withheld-topic"), requestRefusal("no-such-read")],
+    });
+
+    expect(refusalsFor(requestManifest((r) => (r.reader = "readAcmeRequest")))).toEqual([
+      refusal("request-reader-unpaired", `${REQUEST}/reader`),
+    ]);
+    expect(refusalsFor(requestManifest((r) => (r.readerRefusals = readerRefusals())))).toEqual([
+      refusal("request-reader-unpaired", `${REQUEST}/readerRefusals`),
+    ]);
+
+    const repeating = (form: Json, codes: readonly string[]): void => {
+      form.readerRefusals = {
+        failed: requestRefusal(codes[0] as string),
+        answered: codes.slice(1).map(requestRefusal),
+      };
+    };
+    expect(
+      refusalsFor(
+        requestManifest((r) => {
+          r.reader = "readAcmeRequest";
+          repeating(r, ["unreadable", "withheld", "unreadable", "withheld"]);
+        }),
+      ),
+    ).toEqual([
+      refusal("request-reader-refusal-repeated", `${REQUEST}/readerRefusals/answered/1`),
+      refusal("request-reader-refusal-repeated", `${REQUEST}/readerRefusals/answered/2`),
+    ]);
+    expect(
+      refusalsFor(
+        agentManifest((agent) => {
+          agent.request = textForm();
+          repeating(agent.request, ["unreadable", "withheld", "withheld"]);
+        }),
+      ),
+    ).toEqual([refusal("request-reader-refusal-repeated", `${REQUEST}/readerRefusals/answered/1`)]);
+
+    // The reader rules the keys the vocabulary cannot, so a form naming one may leave a key unruled, and only that.
+    const unruled = (form: Json): void => {
+      form.reads[1].checks.pop();
+    };
+    expect(refusalsFor(requestManifest(unruled))).toEqual([refusal("request-key-unruled", `${REQUEST}/reads/1`)]);
+    expect(
+      refusalsFor(
+        requestManifest((r) => {
+          unruled(r);
+          Object.assign(r, { reader: "readAcmeRequest", readerRefusals: readerRefusals() });
+        }),
+      ),
+    ).toEqual([]);
+    expect(
+      refusalsFor(
+        requestManifest((r) => {
+          Object.assign(r, { reader: "readAcmeRequest", readerRefusals: readerRefusals() });
+          r.reads[1].value = "topics";
+        }),
+      ),
+    ).toEqual([refusal("request-read-duplicate", `${REQUEST}/reads/1/value`)]);
+  });
+
   test("an integer rule whose range is empty or whose default is outside it, and a name rule whose character range is reversed or not one character or whose length range is empty, is refused at its pointer", () => {
     const INTEGER = `${REQUEST}/common/0/rule`;
     const NAME = `${REQUEST}/reads/1/checks/0/rule`;
@@ -4751,7 +8189,7 @@ describe("rules the schema cannot state", () => {
       ]);
     }
     expect(refusalsFor(requestManifest((r) => (r.common[0].rule.minimum = 10000000000000000)))).toEqual([
-      refusal("no-variant", INTEGER),
+      refusal("no-variant", REQUEST),
     ]);
 
     expect(
@@ -4767,7 +8205,7 @@ describe("rules the schema cannot state", () => {
     }
     for (const two of ["ab", ""]) {
       expect(refusalsFor(requestManifest((r) => (r.reads[1].checks[0].rule.characters[0].from = two)))).toEqual([
-        refusal("no-variant", NAME),
+        refusal("no-variant", REQUEST),
       ]);
     }
     expect(refusalsFor(requestManifest((r) => (r.reads[1].checks[0].rule.minLength = 250)))).toEqual([
@@ -4903,9 +8341,13 @@ describe("rules the schema cannot state", () => {
     for (const member of ["tool", "holdsNoTables", "text"]) {
       expect(refusalsFor(mcpManifest((m) => delete m[member]))).toEqual([refusal("missing-key", MCP_PART, member)]);
     }
-    for (const name of texts) {
+    for (const name of texts.filter((text) => text !== "readPast")) {
       expect(refusalsFor(mcpManifest((m) => delete m.text[name]))).toEqual([refusal("missing-key", MCP_TEXT, name)]);
     }
+    // The way past a cut result is one of two members, each optional to the schema: neither is its own rule's refusal.
+    expect(refusalsFor(mcpManifest((m) => delete m.text.readPast))).toEqual([
+      refusal("mcp-read-past-not-one", MCP_TEXT),
+    ]);
 
     // No member names a function or a member Studio fixes: a stray one is refused, never read.
     for (const stray of ["describe", "paging", "takesDatabase", "strictInput"]) {
@@ -4958,6 +8400,7 @@ describe("rules the schema cannot state", () => {
     expect(AGENT_TEXT_FILLS).toEqual({
       copy: { subject: [], noun: [], writes: [], reached: [], defect: [] },
       investigation: { classifierDescription: [], objective: [], toolDescription: [], toolRule: [] },
+      dataAnalysis: { classifierDescription: [], objective: [], toolRule: [] },
       posture: {
         qualifier: ["rows", "seconds"],
         title: ["rows", "seconds"],
@@ -4976,9 +8419,14 @@ describe("rules the schema cannot state", () => {
       }
     }
     // The table names every text of the schema, and no other: a group's members that are texts, never a member that
-    // is no text (a plan deliverable) or a group of texts of its own (the plan posture, filled with no value).
+    // is no text (a plan deliverable, the written-in words, the ungrounded planning sentences) or a group of texts of
+    // its own (the plan posture, filled with no value).
     const definitions = JSON.parse(SCHEMA_BYTES.toString("utf8")).$defs;
-    const groups = definitions.agentLanguageText.properties as Record<string, { $ref: string }>;
+    const members = definitions.agentLanguageText.properties as Record<string, { $ref: string }>;
+    const groups = Object.fromEntries(
+      Object.entries(members).filter(([, { $ref }]) => definitions[$ref.slice("#/$defs/".length)].type === "object"),
+    );
+    expect(Object.keys(members).filter((member) => !(member in groups))).toEqual(["writtenIn"]);
     expect(Object.keys(groups)).toEqual(Object.keys(AGENT_TEXT_FILLS));
     for (const [group, { $ref }] of Object.entries(groups)) {
       const definition = definitions[$ref.slice("#/$defs/".length)];
@@ -4988,10 +8436,15 @@ describe("rules the schema cannot state", () => {
       expect(texts).toEqual(Object.keys(AGENT_TEXT_FILLS[group as keyof typeof AGENT_TEXT_FILLS]));
     }
 
-    // Every fill a text takes is admitted in it.
+    // Every fill a text takes is admitted in it, an optional group's texts in a text stating the group; a data
+    // analysis rule names present_answer, as its own rule requires.
     for (const [group, texts] of Object.entries(AGENT_TEXT_FILLS)) {
       for (const [name, fills] of Object.entries(texts as Record<string, readonly string[]>)) {
-        const filled = textManifest((t) => (t[group][name] = ["Read ", ...fills.map((fill) => ({ fill })), "."]));
+        const head = group === "dataAnalysis" ? "Present with present_answer " : "Read ";
+        const filled = textManifest((t) => {
+          t.dataAnalysis = dataAnalysis();
+          t[group][name] = [head, ...fills.map((fill) => ({ fill })), "."];
+        });
         expect(refusalsFor(filled)).toEqual([]);
       }
     }
@@ -5037,7 +8490,12 @@ describe("rules the schema cannot state", () => {
     });
     expect(Object.isFrozen(AGENT_MCP_TEXT_FILLS)).toBe(true);
     for (const fills of Object.values(AGENT_MCP_TEXT_FILLS)) expect(Object.isFrozen(fills)).toBe(true);
-    expect(Object.keys(definitions.agentMcpText.properties)).toEqual(Object.keys(AGENT_MCP_TEXT_FILLS));
+    // Every text but readPastByCut, whose texts are held by their own table and rules.
+    expect(Object.keys(definitions.agentMcpText.properties)).toEqual([
+      ...Object.keys(AGENT_MCP_TEXT_FILLS).slice(0, 4),
+      "readPastByCut",
+      ...Object.keys(AGENT_MCP_TEXT_FILLS).slice(4),
+    ]);
     for (const [name, fills] of Object.entries(AGENT_MCP_TEXT_FILLS)) {
       const filled = mcpManifest((m) => (m.text[name] = ["Read ", ...fills.map((fill) => ({ fill })), "."]));
       expect(refusalsFor(filled)).toEqual([]);
@@ -5065,6 +8523,100 @@ describe("rules the schema cannot state", () => {
       refusals: [refusal("agent-text-fill-unknown", "/statementLanguageData/agent/mcp/text/readPast/0/fill")],
     });
     expect(refusalsFor(agentManifest((a) => (a.mcp = null)))).toEqual([]);
+  });
+
+  test("an MCP tool's way past a cut result may follow the cut, each cut's text for one row and for more", () => {
+    const BY_CUT = `${MCP_PART}/text/readPastByCut`;
+    const many = (words: string) => ["read past the ", { fill: "shown" }, ` rows returned, ${words}`];
+    const byCut = () => ({
+      maxRows: { one: "read past the 1 row returned, raise max_rows.", many: many("raise max_rows.") },
+      resultBytes: { one: "read past the 1 row returned, read less.", many: many("read less.") },
+    });
+    const cutting = (change: (texts: Json) => void) =>
+      mcpManifest((m) => {
+        delete m.text.readPast;
+        m.text.readPastByCut = byCut();
+        change(m.text.readPastByCut);
+      });
+
+    expect(AGENT_MCP_READ_PAST_FILLS).toEqual({ one: [], many: ["shown"] });
+    expect(Object.isFrozen(AGENT_MCP_READ_PAST_FILLS)).toBe(true);
+    for (const fills of Object.values(AGENT_MCP_READ_PAST_FILLS)) expect(Object.isFrozen(fills)).toBe(true);
+    expect(refusalsFor(cutting(() => {}))).toEqual([]);
+    expect(validator.validateEngine(cutting(() => {}).engines[0]).admitted).toBe(true);
+    // A manifest that states one text for both cuts keeps working.
+    expect(refusalsFor(mcpManifest(() => {}))).toEqual([]);
+    // Each cut and each count is required, and nothing else is named.
+    expect(refusalsFor(cutting((t) => delete t.resultBytes))).toEqual([refusal("missing-key", BY_CUT, "resultBytes")]);
+    expect(refusalsFor(cutting((t) => delete t.maxRows.one))).toEqual([
+      refusal("missing-key", `${BY_CUT}/maxRows`, "one"),
+    ]);
+    expect(refusalsFor(cutting((t) => (t.rows = t.maxRows)))).toEqual([refusal("unknown-key", BY_CUT, "rows")]);
+  });
+
+  test("a way past a cut result stated twice or not at all is refused as mcp-read-past-not-one", () => {
+    const MCP_TEXT = `${MCP_PART}/text`;
+    const both = mcpManifest((m) => {
+      m.text.readPastByCut = {
+        maxRows: { one: "read one.", many: ["read ", { fill: "shown" }, "."] },
+        resultBytes: { one: "read one.", many: ["read ", { fill: "shown" }, "."] },
+      };
+    });
+    const neither = mcpManifest((m) => delete m.text.readPast);
+
+    expect(refusalsFor(both)).toEqual([refusal("mcp-read-past-not-one", MCP_TEXT)]);
+    expect(refusalsFor(neither)).toEqual([refusal("mcp-read-past-not-one", MCP_TEXT)]);
+    expect(validator.validateEngine(neither.engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("mcp-read-past-not-one", "/statementLanguageData/agent/mcp/text")],
+    });
+    expect(refusalSentence(refusal("mcp-read-past-not-one", MCP_TEXT))).toBe(
+      `The MCP texts at ${MCP_TEXT} state the way past a cut result as neither or both of readPast and readPastByCut: state exactly one.`,
+    );
+  });
+
+  test("a read-past text for more rows that does not fill the rows shown is refused as mcp-read-past-fill-missing", () => {
+    const BY_CUT = `${MCP_PART}/text/readPastByCut`;
+    const unfilled = mcpManifest((m) => {
+      delete m.text.readPast;
+      m.text.readPastByCut = {
+        maxRows: { one: "read past the 1 row returned.", many: "read past the rows returned." },
+        resultBytes: { one: "read past the 1 row returned.", many: ["read past the ", { fill: "shown" }, " rows."] },
+      };
+    });
+
+    expect(refusalsFor(unfilled)).toEqual([refusal("mcp-read-past-fill-missing", `${BY_CUT}/maxRows/many`)]);
+    expect(validator.validateEngine(unfilled.engines[0])).toEqual({
+      admitted: false,
+      refusals: [
+        refusal("mcp-read-past-fill-missing", "/statementLanguageData/agent/mcp/text/readPastByCut/maxRows/many"),
+      ],
+    });
+    expect(refusalSentence(refusal("mcp-read-past-fill-missing", `${BY_CUT}/maxRows/many`))).toBe(
+      `The read-past text at ${BY_CUT}/maxRows/many does not fill shown, the number of rows a cut result returned.`,
+    );
+  });
+
+  test("a read-past text that names a value Studio does not fill into it is refused as mcp-read-past-fill-unknown", () => {
+    const BY_CUT = `${MCP_PART}/text/readPastByCut`;
+    const unknown = mcpManifest((m) => {
+      delete m.text.readPast;
+      m.text.readPastByCut = {
+        maxRows: { one: ["read past the ", { fill: "shown" }, " row returned."], many: ["read ", { fill: "shown" }] },
+        resultBytes: {
+          one: "read past the 1 row returned.",
+          many: ["read ", { fill: "shown" }, " of ", { fill: "engines" }],
+        },
+      };
+    });
+
+    expect(refusalsFor(unknown)).toEqual([
+      refusal("mcp-read-past-fill-unknown", `${BY_CUT}/maxRows/one/1/fill`),
+      refusal("mcp-read-past-fill-unknown", `${BY_CUT}/resultBytes/many/3/fill`),
+    ]);
+    expect(refusalSentence(refusal("mcp-read-past-fill-unknown", `${BY_CUT}/maxRows/one/1/fill`))).toBe(
+      `The fill at ${BY_CUT}/maxRows/one/1/fill names a value Studio does not fill into that read-past text: the text for one row takes none, and the text for more rows takes shown alone.`,
+    );
   });
 
   test("an MCP description over the bound or without its engines part is refused at its pointer", () => {
@@ -5158,14 +8710,13 @@ describe("rules the schema cannot state", () => {
       "compare_plans",
       "recommend_change",
       "inspect_operations",
-      "inspect_usage",
-      "profile_workloads",
       "present_answer",
       "compose_report",
     ]);
     expect(AGENT_WORKFLOW_TOOLS).toEqual({
       investigation: ["run_read_query", "compose_report"],
       operations: ["inspect_operations", "recommend_change", "compose_report"],
+      "data-analysis": ["run_read_query", "present_answer", "compose_report"],
     });
     expect(Object.isFrozen(AGENT_TOOL_NAMES)).toBe(true);
     expect(Object.isFrozen(AGENT_WORKFLOW_TOOLS)).toBe(true);
@@ -5204,11 +8755,11 @@ describe("rules the schema cannot state", () => {
     });
     // The refusal and its sentence carry no value of the manifest and no tool name.
     const marker = `m${randomUUID().replaceAll("-", "")}`;
-    const [refused] = refusalsFor(ruled(`${marker} with inspect_usage.`));
+    const [refused] = refusalsFor(ruled(`${marker} with inspect_operations.`));
     expect(refusalSentence(refused as ManifestRefusal)).toBe(
       `The text at ${RULE} names a tool of Studio's agent that the workflow it is read in does not offer.`,
     );
-    for (const value of [marker, "inspect_usage"]) {
+    for (const value of [marker, "inspect_operations"]) {
       expect(JSON.stringify(refused)).not.toContain(value);
       expect(refusalSentence(refused as ManifestRefusal)).not.toContain(value);
     }
@@ -5221,6 +8772,168 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(ruled(["Read with ", "run_read_query", "."]))).toEqual([]);
   });
 
+  test("a data analysis group within its bounds is admitted, and a text stating none is admitted as before", () => {
+    const analysed = (change: (group: Json) => void = () => {}) =>
+      textManifest((t) => {
+        t.dataAnalysis = dataAnalysis();
+        change(t.dataAnalysis);
+      });
+    for (const admitted of [
+      textManifest(() => {}),
+      analysed(),
+      analysed((g) => {
+        g.classifierDescription = ["a question ", "about the data"];
+        g.objective = ["Answer ", "it."];
+        g.toolRule = ["Read with run_read_query; ", "present it with present_answer."];
+      }),
+      analysed((g) => (g.planStatement = "the command that produces the answer")),
+      analysed((g) => (g.planStatement = "p".repeat(256))),
+      analysed((g) => (g.toolRule = "s".repeat(8192 - " present_answer".length) + " present_answer")),
+    ]) {
+      expect(refusalsFor(admitted)).toEqual([]);
+      expect(validator.validateEngine(admitted.engines[0]).admitted).toBe(true);
+    }
+    // A text stating none states no member for it: the schema's group is optional.
+    expect(textManifest(() => {}).engines[0].statementLanguageData.agent.text.dataAnalysis).toBeUndefined();
+  });
+
+  test("a malformed data analysis group is refused by name at its pointer", () => {
+    const GROUP = `${TEXT}/dataAnalysis`;
+    const analysed = (change: (group: Json) => void) =>
+      textManifest((t) => {
+        t.dataAnalysis = dataAnalysis();
+        change(t.dataAnalysis);
+      });
+
+    // Each of the three texts is required, and no other member is admitted: the read's description is the
+    // investigation's, never the group's own.
+    for (const name of ["classifierDescription", "objective", "toolRule"]) {
+      expect(refusalsFor(analysed((g) => delete g[name])), name).toEqual([refusal("missing-key", GROUP, name)]);
+    }
+    for (const stray of ["toolDescription", "planDeliverable", "verifier", "tools"]) {
+      expect(refusalsFor(analysed((g) => (g[stray] = "run_read_query"))), stray).toEqual([
+        refusal("unknown-key", GROUP, stray),
+      ]);
+    }
+    // The group is an object; absence, never null, is the one way to state none.
+    for (const unlike of [null, "data", [], 5]) {
+      expect(refusalsFor(textManifest((t) => (t.dataAnalysis = unlike)))).toEqual([refusal("wrong-type", GROUP)]);
+    }
+    // A text is a string or a list of parts, so anything else has neither shape.
+    for (const name of ["classifierDescription", "objective", "toolRule"]) {
+      for (const unlike of ["", "s".repeat(8193), [], 5, null, { fill: "rows" }, [{}]]) {
+        expect(refusalsFor(analysed((g) => (g[name] = unlike))), `${name} ${JSON.stringify(unlike)}`).toEqual([
+          refusal("no-variant", `${GROUP}/${name}`),
+        ]);
+      }
+    }
+    // The plan statement is one line of up to 256 code units, never a list of parts or a fill.
+    const STATEMENT = `${GROUP}/planStatement`;
+    for (const [statement, kind] of [
+      ["p".repeat(257), "out-of-range"],
+      ["", "out-of-range"],
+      ["one line\u2028and another", "pattern-mismatch"],
+      ["a mark \u202e", "pattern-mismatch"],
+      [["the command"], "wrong-type"],
+      [{ fill: "rows" }, "wrong-type"],
+      [null, "wrong-type"],
+    ] as const) {
+      expect(refusalsFor(analysed((g) => (g.planStatement = statement))), JSON.stringify(statement)).toEqual([
+        refusal(kind, STATEMENT),
+      ]);
+    }
+
+    // Each text is filled with no value: every fill Studio knows is refused at the fill's pointer.
+    for (const name of ["classifierDescription", "objective", "toolRule"]) {
+      for (const fill of ["rows", "seconds", "noun", "allowed", "engines", "limits", "shown"]) {
+        const filled = analysed((g) => (g[name] = ["Present with present_answer ", { fill }]));
+        expect(refusalsFor(filled), `${name} ${fill}`).toEqual([
+          refusal("agent-text-fill-unknown", `${GROUP}/${name}/1/fill`),
+        ]);
+      }
+    }
+    // Under validateEngine, the pointer is the engine's own.
+    expect(validator.validateEngine(analysed((g) => delete g.objective).engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("missing-key", "/statementLanguageData/agent/text/dataAnalysis", "objective")],
+    });
+  });
+
+  test("a data analysis rule names only the workflow's tools, and names present_answer", () => {
+    const RULE = `${TEXT}/dataAnalysis/toolRule`;
+    const ruled = (rule: unknown) =>
+      textManifest((t) => {
+        t.dataAnalysis = dataAnalysis();
+        t.dataAnalysis.toolRule = rule;
+      });
+
+    // Every tool of the vocabulary the workflow is not offered is refused, one refusal at the rule's pointer.
+    const offered: readonly string[] = AGENT_WORKFLOW_TOOLS["data-analysis"];
+    const unoffered = AGENT_TOOL_NAMES.filter((tool) => !offered.includes(tool));
+    expect(unoffered).toHaveLength(AGENT_TOOL_NAMES.length - offered.length);
+    for (const tool of unoffered) {
+      expect(refusalsFor(ruled(`Use ${tool}, then present_answer.`)), tool).toEqual([
+        refusal("agent-tool-not-offered", RULE),
+      ]);
+    }
+    expect(refusalsFor(ruled("Use inspect_schema and profile_table, then present_answer."))).toEqual([
+      refusal("agent-tool-not-offered", RULE),
+    ]);
+    // A rule naming no present_answer, or naming it only as an absence, is refused by its own rule.
+    for (const unnamed of [
+      "Read with run_read_query, then file the report with compose_report.",
+      "There is no present_answer: read with run_read_query.",
+      "No present_answer here.",
+      ["Read with run_read_query. ", "Report with compose_report."],
+    ]) {
+      expect(refusalsFor(ruled(unnamed)), JSON.stringify(unnamed)).toEqual([
+        refusal("agent-analysis-rule-answer-unnamed", RULE),
+      ]);
+    }
+    // A rule breaking both rules answers both refusals at its pointer, ordered by rule.
+    expect(refusalsFor(ruled("Call inspect_plan first."))).toEqual([
+      refusal("agent-analysis-rule-answer-unnamed", RULE),
+      refusal("agent-tool-not-offered", RULE),
+    ]);
+    // A rule written as parts is read as its string parts joined.
+    expect(refusalsFor(ruled(["Present with ", "present_answer", "."]))).toEqual([]);
+    expect(refusalsFor(ruled(["Present with present_", "answer."]))).toEqual([]);
+    // Under validateEngine, the pointer is the engine's own.
+    expect(validator.validateEngine(ruled("Read with run_read_query.").engines[0])).toEqual({
+      admitted: false,
+      refusals: [
+        refusal("agent-analysis-rule-answer-unnamed", "/statementLanguageData/agent/text/dataAnalysis/toolRule"),
+      ],
+    });
+    // The sentence names the pointer and the tool, never a value of the manifest.
+    const marker = `m${randomUUID().replaceAll("-", "")}`;
+    const [refused] = refusalsFor(ruled(`${marker} with run_read_query.`));
+    expect(refusalSentence(refused as ManifestRefusal)).toBe(
+      `The data analysis tool rule at ${RULE} does not name present_answer, the tool the workflow's answer is given with, so a run would never be told how to answer.`,
+    );
+    expect(`${JSON.stringify(refused)} ${refusalSentence(refused as ManifestRefusal)}`).not.toContain(marker);
+
+    // The investigation's texts are still read against the investigation's tools, the group stated or not.
+    for (const change of [
+      (t: Json) => (t.investigation.toolRule = "Answer with present_answer."),
+      (t: Json) => {
+        t.dataAnalysis = dataAnalysis();
+        t.investigation.toolRule = "Answer with present_answer.";
+      },
+    ]) {
+      expect(refusalsFor(textManifest(change))).toEqual([
+        refusal("agent-tool-not-offered", `${TEXT}/investigation/toolRule`),
+      ]);
+    }
+    // Vacuity: the workflow's own three tools, and a tool written as an absence, are admitted.
+    expect(
+      refusalsFor(ruled("Read with run_read_query, present with present_answer, report with compose_report.")),
+    ).toEqual([]);
+    expect(refusalsFor(ruled("There is no inspect_schema: read with run_read_query, then present_answer."))).toEqual(
+      [],
+    );
+  });
+
   test("a tool written as an absence is no naming, its no in any letter case and a sentence's first word among them", () => {
     const RULE = `${TEXT}/investigation/toolRule`;
     const ruled = (rule: unknown) => textManifest((t) => (t.investigation.toolRule = rule));
@@ -5230,7 +8943,7 @@ describe("rules the schema cannot state", () => {
     expect(agentToolsNamedIn("nO profile_table")).toEqual([]);
     // Only a whole word "no" is an absence: a word ending in it, or one beginning with it, still names the tool.
     expect(agentToolsNamedIn("Know inspect_schema")).toEqual(["inspect_schema"]);
-    expect(agentToolsNamedIn("nobody calls inspect_usage")).toEqual(["inspect_usage"]);
+    expect(agentToolsNamedIn("nobody calls inspect_operations")).toEqual(["inspect_operations"]);
 
     expect(refusalsFor(ruled("No inspect_schema: read with run_read_query."))).toEqual([]);
     expect(refusalsFor(ruled("No inspect_schema. Use inspect_plan."))).toEqual([
@@ -5260,7 +8973,7 @@ describe("rules the schema cannot state", () => {
         texts((t) => {
           t.investigation.toolDescription = "Use present_answer.";
           t.investigation.toolRule = "Use compare_plans.";
-          t.grounding.omissionAdvice = "Use inspect_usage.";
+          t.grounding.omissionAdvice = "Use inspect_operations.";
         }),
       ),
     ).toEqual([
@@ -5274,7 +8987,7 @@ describe("rules the schema cannot state", () => {
       admitted: false,
       refusals: [refusal("agent-tool-not-offered", "/statementLanguageData/agent/text/grounding/omissionAdvice")],
     });
-    const [refused] = refusalsFor(texts((t) => (t.investigation.toolDescription = "Use inspect_usage.")));
+    const [refused] = refusalsFor(texts((t) => (t.investigation.toolDescription = "Use inspect_operations.")));
     expect(refusalSentence(refused as ManifestRefusal)).toBe(
       `The text at ${DESCRIPTION} names a tool of Studio's agent that the workflow it is read in does not offer.`,
     );
@@ -5288,6 +9001,75 @@ describe("rules the schema cannot state", () => {
       expect(refusalsFor(texts((t) => (t.investigation.toolDescription = admitted)))).toEqual([]);
       expect(refusalsFor(texts((t) => (t.grounding.omissionAdvice = admitted)))).toEqual([]);
     }
+  });
+
+  test("a statement language's grounding states what an ungrounded plan is told as one to eight sentences, each a string and never parts or a fill", () => {
+    const PLANNING = `${TEXT}/grounding/ungroundedPlanning`;
+    const planned = (sentences: unknown) => textManifest((t) => (t.grounding.ungroundedPlanning = sentences));
+
+    // Absent is admitted, as the fixture states none, and so are one sentence, eight, and one at the string bound.
+    for (const admitted of [
+      textManifest(() => {}),
+      planned(["One sentence."]),
+      planned(Array.from({ length: 8 }, (_, index) => `Sentence ${index + 1}.`)),
+      planned(["s".repeat(8192)]),
+    ]) {
+      expect(refusalsFor(admitted)).toEqual([]);
+      expect(validator.validateEngine(admitted.engines[0]).admitted).toBe(true);
+    }
+
+    // The list: absence is the only way to state none, so an empty list is refused, and so is a ninth sentence, a
+    // string where the list belongs and null.
+    for (const [sentences, kind] of [
+      [[], "too-few"],
+      [Array.from({ length: 9 }, (_, index) => `Sentence ${index + 1}.`), "too-many"],
+      ["One sentence.", "wrong-type"],
+      [null, "wrong-type"],
+    ] as const) {
+      expect(refusalsFor(planned(sentences))).toEqual([refusal(kind, PLANNING)]);
+    }
+
+    // Each sentence: one string of 1 to 8,192 code units, never a number, a list of parts or a fill.
+    for (const [sentence, kind] of [
+      ["", "out-of-range"],
+      ["s".repeat(8193), "out-of-range"],
+      [5, "wrong-type"],
+      [["a", "b"], "wrong-type"],
+      [{ fill: "noun" }, "wrong-type"],
+    ] as const) {
+      expect(refusalsFor(planned([sentence]))).toEqual([refusal(kind, `${PLANNING}/0`)]);
+    }
+    // A sentence is checked at its own pointer.
+    expect(refusalsFor(planned(["One sentence.", ""]))).toEqual([refusal("out-of-range", `${PLANNING}/1`)]);
+  });
+
+  test("a plan sentence that names a tool of Studio's agent is refused at its pointer, and one written as an absence is admitted", () => {
+    const PLANNING = `${TEXT}/grounding/ungroundedPlanning`;
+    const planned = (sentences: unknown) => textManifest((t) => (t.grounding.ungroundedPlanning = sentences));
+
+    // A plan holds no tool, so a sentence naming one, the investigation's own tools included, is refused.
+    for (const tool of AGENT_TOOL_NAMES) {
+      expect(refusalsFor(planned([`Call ${tool} first.`])), tool).toEqual([
+        refusal("agent-tool-not-offered", `${PLANNING}/0`),
+      ]);
+    }
+    // Each sentence at its own pointer: the second of two is refused at its index only.
+    expect(refusalsFor(planned(["Draft from the names the question gives.", "Then call run_read_query."]))).toEqual([
+      refusal("agent-tool-not-offered", `${PLANNING}/1`),
+    ]);
+    expect(refusalsFor(planned(["Use inspect_schema.", "Use compose_report."]))).toEqual([
+      refusal("agent-tool-not-offered", `${PLANNING}/0`),
+      refusal("agent-tool-not-offered", `${PLANNING}/1`),
+    ]);
+    // Under validateEngine, the pointer is the engine's own.
+    expect(validator.validateEngine(planned(["Call run_read_query first."]).engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("agent-tool-not-offered", "/statementLanguageData/agent/text/grounding/ungroundedPlanning/0")],
+    });
+
+    // Vacuity: a tool written as an absence is no naming.
+    expect(refusalsFor(planned(["There is no run_read_query in this mode."]))).toEqual([]);
+    expect(refusalsFor(planned(["No run_read_query is offered; draft from the question's names."]))).toEqual([]);
   });
 
   test("an agent text holds no control character and no character that makes text read other than it is written", () => {
@@ -5319,6 +9101,12 @@ describe("rules the schema cannot state", () => {
       expect(
         refusalsFor(mcpManifest((m) => (m.text.readPast = ["read past the ", { fill: "shown" }, ` rows${character}`]))),
       ).toEqual([refusal("no-variant", `${MCP_PART}/text/readPast`)]);
+      expect(refusalsFor(textManifest((t) => (t.writtenIn = `the request ${name}: ${character}`)))).toEqual([
+        refusal("pattern-mismatch", `${TEXT}/writtenIn`),
+      ]);
+      expect(
+        refusalsFor(textManifest((t) => (t.grounding.ungroundedPlanning = [`A plan holds ${name}: ${character}.`]))),
+      ).toEqual([refusal("pattern-mismatch", `${TEXT}/grounding/ungroundedPlanning/0`)]);
     }
 
     for (const ordinary of [
@@ -5398,9 +9186,9 @@ describe("rules the schema cannot state", () => {
       refusalsFor(containing([astral], (rule) => rule.characters.push({ from: "\u{1F600}", to: "\u{1F600}" }))),
     ).toEqual([]);
     // An empty text, nine code points or a text listed twice: a rule is one of three kinds, so a name rule the schema
-    // refuses has no kind it fits, refused at the rule's pointer.
+    // refuses has no kind it fits, and its form fits neither of its two kinds, refused at the form's pointer.
     for (const unlike of [[""], ["abcdefghi"], ["a", "a"], Array.from({ length: 17 }, (_, index) => `a${index}`)]) {
-      expect(refusalsFor(containing(unlike))).toEqual([refusal("no-variant", NAME)]);
+      expect(refusalsFor(containing(unlike))).toEqual([refusal("no-variant", REQUEST)]);
     }
     // A contained text no admitted name could hold refuses nothing, so it is refused at its pointer: a code point
     // outside every range, a lone surrogate, or more code points than the longest name.
@@ -5445,6 +9233,9 @@ describe("rules the schema cannot state", () => {
       textManifest((t) => (t.posture.plan = plan())),
       textManifest((t) => (t.posture.plan = null)),
       textManifest((t) => (t.posture.plan = { ...plan(), body: ["A plan is ", "written."] })),
+      textManifest((t) => (t.writtenIn = "json")),
+      textManifest((t) => (t.writtenIn = 'the JSON request {"topic": "orders", "limit": 50} and no other key')),
+      textManifest((t) => (t.writtenIn = "w".repeat(2048))),
       requestManifest((r) => (r.reads[1].checks[0].rule.refused[0].contains = ["_"])),
     ]) {
       expect(refusalsFor(admitted)).toEqual([]);
@@ -5477,9 +9268,18 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(textManifest((t) => (t.posture.plan = { ...plan(), handover: "h" })))).toEqual([
       refusal("unknown-key", PLAN, "handover"),
     ]);
-    // A rule is one of three kinds, so a name rule the schema refuses has no kind it fits.
+    // The written-in words are one line of display text up to 2,048 code units, never a list of parts or a fill.
+    for (const [writtenIn, kind] of [
+      ["w".repeat(2049), "out-of-range"],
+      ["", "out-of-range"],
+      [["json"], "wrong-type"],
+      [{ fill: "rows" }, "wrong-type"],
+    ] as const) {
+      expect(refusalsFor(textManifest((t) => (t.writtenIn = writtenIn)))).toEqual([refusal(kind, `${TEXT}/writtenIn`)]);
+    }
+    // A rule is one of three kinds, so a name rule the schema refuses has no kind it fits, nor its form either kind.
     expect(refusalsFor(requestManifest((r) => (r.reads[1].checks[0].rule.refused[0].contains = "_")))).toEqual([
-      refusal("no-variant", `${REQUEST}/reads/1/checks/0/rule`),
+      refusal("no-variant", REQUEST),
     ]);
     // A plan posture's texts are filled with no value: the reads arm's rows and seconds are not theirs.
     expect(
@@ -5575,6 +9375,28 @@ describe("the calls segment", () => {
     expect(refusalSentence(refusal("execute-sessions-honours-mismatch", SESSIONS))).toBe(
       `The statement sessions at ${SESSIONS} disagree with execute's honours: execute serves the read-only statement session exactly where it honours readOnly.`,
     );
+  });
+
+  test("a manifest may state its Test Connection check, and one that leaves the segment out offers none", () => {
+    const CHECK = "/calls/testConnection";
+    // The segment is optional: the fixture, which writes none, is admitted as it is.
+    expect(refusalsFor(manifest())).toEqual([]);
+    expect(refusalsFor(manifest((m) => (m.calls.testConnection = { check: "offered" })))).toEqual([]);
+    expect(refusalsFor(manifest((m) => (m.calls.testConnection = { check: "not-offered" })))).toEqual([]);
+    // Stated, the segment is closed and its one facet required.
+    expect(refusalsFor(manifest((m) => (m.calls.testConnection = {})))).toEqual([
+      refusal("missing-key", CHECK, "check"),
+    ]);
+    expect(refusalsFor(manifest((m) => (m.calls.testConnection = { check: "maybe" })))).toEqual([
+      refusal("value-not-allowed", `${CHECK}/check`),
+    ]);
+    expect(refusalsFor(manifest((m) => (m.calls.testConnection = { check: true })))).toEqual([
+      refusal("value-not-allowed", `${CHECK}/check`),
+      refusal("wrong-type", `${CHECK}/check`),
+    ]);
+    expect(refusalsFor(manifest((m) => (m.calls.testConnection = { check: "offered", extra: 1 })))).toEqual([
+      refusal("unknown-key", CHECK, "extra"),
+    ]);
   });
 
   test("a console facet offer outside the vocabulary, or a key the calls segment does not define, is refused", () => {
@@ -5686,7 +9508,7 @@ describe("the object model", () => {
           group: { id: "access-control", label: "Access Control" },
         }),
       );
-      objectsOf(m).rowActions[0].activates = true;
+      withRowAction(m, [{ id: "inspect", label: "Inspect", kinds: ["item"], activates: true }]);
     });
 
     expect(refusalsFor(modelled())).toEqual([]);
@@ -5728,9 +9550,14 @@ describe("the object model", () => {
     expect(refusalsFor(modelled((m) => (objectsOf(m).agentWalkScope = { mode: "everything" })))).toEqual([
       refusal("no-variant", `${OBJECTS}/agentWalkScope`),
     ]);
-    expect(refusalsFor(modelled((m) => (objectsOf(m).rowActions[0].kinds = [])))).toEqual([
-      refusal("too-few", `${OBJECTS}/rowActions/0/kinds`),
-    ]);
+    expect(
+      refusalsFor(
+        modelled((m) => {
+          withRowAction(m);
+          objectsOf(m).rowActions[0].kinds = [];
+        }),
+      ),
+    ).toEqual([refusal("too-few", `${OBJECTS}/rowActions/0/kinds`)]);
   });
 
   test("an engine of a package that offers objects.tree is refused as object-model-missing unless its declaration states its object model", () => {
@@ -5864,13 +9691,29 @@ describe("the object model", () => {
     expect(refusalsFor(walked((m) => Object.assign(objectsOf(m).keyScan, { defaultCount: 10, maxCount: 10 })))).toEqual(
       [],
     );
-    // Each spelling is the one value an engine needs so far, and the shape is closed.
+    // Each spelling is one of the values an engine needs so far, and the shape is closed.
     const refusedShape = (member: string, value: unknown) =>
       refusalsFor(walked((m) => (objectsOf(m).keyScan[member] = value)));
-    expect(refusedShape("cursor", "opaque")).toEqual([refusal("no-variant", SHAPE)]);
-    expect(refusedShape("pattern", "glob")).toEqual([refusal("no-variant", SHAPE)]);
-    expect(refusedShape("totalScope", "walk")).toEqual([refusal("no-variant", SHAPE)]);
+    expect(refusedShape("cursor", "base64")).toEqual([refusal("no-variant", SHAPE)]);
+    expect(refusalsFor(walked((m) => (objectsOf(m).keyScan.cursor = "opaque")))).toEqual([]);
+    expect(refusedShape("pattern", "regex")).toEqual([refusal("no-variant", SHAPE)]);
+    expect(refusedShape("totalScope", "server")).toEqual([refusal("no-variant", SHAPE)]);
     expect(refusedShape("levels", { delimiter: "/" })).toEqual([refusal("no-variant", SHAPE)]);
+    // A walk that also answers one level at a time states levels as the literal true, or as an object naming its
+    // root kind ("a level walk may name its root kind"), and nothing else.
+    expect(refusalsFor(walked((m) => (objectsOf(m).keyScan.levels = true)))).toEqual([]);
+    expect(refusedShape("levels", false)).toEqual([refusal("no-variant", SHAPE)]);
+    expect(refusedShape("levels", {})).toEqual([refusal("no-variant", SHAPE)]);
+    expect(refusedShape("levels", null)).toEqual([refusal("no-variant", SHAPE)]);
+    // A level walk nests by one code unit, so no folder is cut inside its separator; a key walk keeps up to four.
+    const levelled = (separator: string) =>
+      walked((m) => Object.assign(objectsOf(m).keyScan, { levels: true, separator }));
+    expect(refusalsFor(levelled("::"))).toEqual([refusal("key-scan-levels-separator", `${SHAPE}/separator`)]);
+    expect(validator.validateEngine(levelled("::").engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("key-scan-levels-separator", "/objects/keyScan/separator")],
+    });
+    expect(refusalsFor(walked((m) => (objectsOf(m).keyScan.separator = "::")))).toEqual([]);
     expect(refusedShape("database", true)).toEqual([refusal("no-variant", SHAPE)]);
     expect(refusedShape("maxCount", 10_001)).toEqual([refusal("no-variant", SHAPE)]);
     expect(refusedShape("defaultCount", 0)).toEqual([refusal("no-variant", SHAPE)]);
@@ -5892,6 +9735,289 @@ describe("the object model", () => {
     expect(refusalSentence(refusal("key-scan-count-inverted", `${SHAPE}/defaultCount`))).toBe(
       `The key scan's default count at ${SHAPE}/defaultCount is above its maxCount, so no reader could ask for the default page.`,
     );
+    expect(refusalSentence(refusal("key-scan-levels-separator", `${SHAPE}/separator`))).toBe(
+      `The key scan's separator at ${SHAPE}/separator is longer than one UTF-16 code unit, and a walk that states levels nests by one, so a pattern cannot end inside it and cut a folder in two.`,
+    );
+  });
+
+  test("a level walk may name its root kind", () => {
+    /**
+     * The fixture's package offering objects.keyScan, its one engine's model stating no container level, the
+     * fixture's kinds `item` (which the object tree lists) and `part`, a kind `entry` only the key browser enumerates,
+     * and a prefix level walk under `/` whose root kind is `item`, then `change`.
+     */
+    const rooted = (change: (m: Json) => void = () => {}) =>
+      manifest((m) => {
+        m.calls.objects.keyScan = "offered";
+        m.engines[0].objects = {
+          ...objectModel(),
+          containerLevels: [],
+          keyScan: {
+            defaultCount: 1_000,
+            maxCount: 10_000,
+            separator: "/",
+            cursor: "opaque",
+            pattern: "prefix",
+            totalScope: "none",
+            levels: { rootKind: "item" },
+          },
+        };
+        objectsOf(m).objectKinds.push(objectKind("entry", { enumeratedBy: "key-browser" }));
+        change(m);
+      });
+    const SHAPE = `${OBJECTS}/keyScan`;
+    const ROOT_KIND = `${SHAPE}/levels/rootKind`;
+    const rootedAs = (levels: unknown) => refusalsFor(rooted((m) => (objectsOf(m).keyScan.levels = levels)));
+
+    // The object form is admitted, read alone too, and the literal true stays admitted beside it.
+    expect(refusalsFor(rooted())).toEqual([]);
+    expect(validator.validateEngine(rooted().engines[0]).admitted).toBe(true);
+    expect(rootedAs(true)).toEqual([]);
+    // The object states exactly one member, a kind id.
+    expect(rootedAs({})).toEqual([refusal("no-variant", SHAPE)]);
+    expect(rootedAs({ rootKind: 1 })).toEqual([refusal("no-variant", SHAPE)]);
+    expect(rootedAs({ rootKind: "" })).toEqual([refusal("no-variant", SHAPE)]);
+    expect(rootedAs({ rootKind: "item", extra: 1 })).toEqual([refusal("no-variant", SHAPE)]);
+    expect(rootedAs(false)).toEqual([refusal("no-variant", SHAPE)]);
+    expect(rootedAs(null)).toEqual([refusal("no-variant", SHAPE)]);
+    // The root kind is a kind the model states.
+    expect(rootedAs({ rootKind: "shelf" })).toEqual([refusal("object-kind-unstated", ROOT_KIND)]);
+    expect(
+      validator.validateEngine(rooted((m) => (objectsOf(m).keyScan.levels = { rootKind: "shelf" })).engines[0]),
+    ).toEqual({
+      admitted: false,
+      refusals: [refusal("object-kind-unstated", "/objects/keyScan/levels/rootKind")],
+    });
+    // It names the first segment of the one key space of an engine with no container level.
+    const contained = rooted(
+      (m) => (objectsOf(m).containerLevels = [{ id: "schema", label: "Schema", labelPlural: "Schemas" }]),
+    );
+    expect(refusalsFor(contained)).toEqual([refusal("key-scan-root-kind-container", ROOT_KIND)]);
+    // Its rows are drawn by the object tree, which offers Browse Keys on them.
+    expect(rootedAs({ rootKind: "entry" })).toEqual([refusal("key-scan-root-kind-unlisted", ROOT_KIND)]);
+    expect(rootedAs({ rootKind: "part" })).toEqual([]);
+    // The two level rules read the object form as they read true.
+    expect(refusalsFor(rooted((m) => (objectsOf(m).keyScan.separator = "::")))).toEqual([
+      refusal("key-scan-levels-separator", `${SHAPE}/separator`),
+    ]);
+    const spelling = [refusal("key-scan-levels-spelling", `${SHAPE}/levels`)];
+    expect(refusalsFor(rooted((m) => (objectsOf(m).keyScan.pattern = "glob")))).toEqual(spelling);
+    expect(refusalsFor(rooted((m) => (objectsOf(m).keyScan.totalScope = "walk")))).toEqual(spelling);
+    expect(refusalsFor(rooted((m) => (objectsOf(m).keyScan.count = "hint")))).toEqual(spelling);
+    expect(refusalSentence(refusal("key-scan-root-kind-container", ROOT_KIND))).toBe(
+      `The key scan's root kind at ${ROOT_KIND} is stated on an engine whose object model has a container level, and a root kind names the first segment of the one key space an engine without container levels walks.`,
+    );
+    expect(refusalSentence(refusal("key-scan-root-kind-unlisted", ROOT_KIND))).toBe(
+      `The key scan's root kind at ${ROOT_KIND} names a kind only the key browser enumerates, which draws no row in the object tree to offer Browse Keys on.`,
+    );
+  });
+
+  /**
+   * The fixture with its package offering `objects.source` and `objects.edit`, its one engine stating `objectModel()`
+   * and a kind `routine` that has source and accepts source edits, its write paths as the fixture states them (open),
+   * then `change`.
+   */
+  const editing = (change: (m: Json) => void = () => {}) =>
+    manifest((m) => {
+      m.calls.objects.source = "offered";
+      m.calls.objects.edit = "offered";
+      m.engines[0].objects = objectModel();
+      objectsOf(m).objectKinds.push(
+        objectKind("routine", { role: "routine", hasSource: true, sourceLanguage: "sql", acceptsSourceEdits: true }),
+      );
+      change(m);
+    });
+  const EDIT_OFFER = "/calls/objects/edit";
+
+  test("a package that offers objects.edit validates with an editable kind and objects.source", () => {
+    expect(refusalsFor(editing())).toEqual([]);
+    // The write path may be gated as well as open: Studio's own gate holds either way.
+    expect(
+      refusalsFor(
+        editing((m) => {
+          writePathsOf(m).objectEdit = { reach: "gated", gate: { ...WRITE_PROOF } };
+        }),
+      ),
+    ).toEqual([]);
+    expect(refusalsFor(editing((m) => (m.calls.objects.edit = "maybe")))).toEqual([
+      refusal("value-not-allowed", EDIT_OFFER),
+    ]);
+  });
+
+  test("objects.edit without objects.source is refused", () => {
+    expect(refusalsFor(editing((m) => (m.calls.objects.source = "not-offered")))).toEqual([
+      refusal("object-edit-without-source", EDIT_OFFER),
+      refusal("object-source-not-offered", `${OBJECTS}/objectKinds/2/hasSource`),
+    ]);
+    expect(refusalSentence(refusal("object-edit-without-source", EDIT_OFFER))).toBe(
+      `The offer at ${EDIT_OFFER} offers objects.edit without objects.source, whose source document alone carries an object's Edit offer.`,
+    );
+  });
+
+  test("objects.edit with no editable kind is refused", () => {
+    const uneditable = editing((m) => (objectsOf(m).objectKinds[2].acceptsSourceEdits = false));
+    expect(refusalsFor(uneditable)).toEqual([refusal("object-edit-no-kind", `${OBJECTS}/objectKinds`)]);
+    expect(refusalSentence(refusal("object-edit-no-kind", `${OBJECTS}/objectKinds`))).toBe(
+      `The object kinds at ${OBJECTS}/objectKinds state no kind that accepts source edits, which an engine of a package that offers objects.edit states.`,
+    );
+    // An engine with no object model is refused for the model alone, since the package offers objects.source.
+    expect(refusalsFor(editing((m) => delete m.engines[0].objects))).toEqual([
+      refusal("object-model-missing", "/engines/0"),
+    ]);
+  });
+
+  test("an editable kind of a package that offers objects.edit states a write path on object edit", () => {
+    const absent = editing((m) => {
+      policyOf(m).writeReach = "none";
+      safeguardsOf(m).writePaths = absentPaths();
+    });
+    const pointer = `${WRITE_PATHS}/objectEdit`;
+    expect(refusalsFor(absent)).toEqual([refusal("object-edit-path-absent", pointer)]);
+    expect(refusalSentence(refusal("object-edit-path-absent", pointer))).toBe(
+      `The object edit write path at ${pointer} is absent for an engine whose package offers objects.edit and states a kind that accepts source edits, so the package has code that sends a write on that path.`,
+    );
+    // The same paths beside a package that does not offer the call are admitted.
+    expect(
+      refusalsFor(
+        editing((m) => {
+          policyOf(m).writeReach = "none";
+          safeguardsOf(m).writePaths = absentPaths();
+          delete m.calls.objects.edit;
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  test("a manifest that leaves objects.edit out offers none", () => {
+    // The minimal fixture writes no edit offer, as every manifest written before the facet does.
+    expect(Object.hasOwn(manifest().calls.objects, "edit")).toBe(false);
+    expect(refusalsFor(manifest())).toEqual([]);
+    // A kind that accepts edits in a package that does not offer the call stays admitted: Studio withholds Edit by
+    // the record's offer.
+    expect(refusalsFor(editing((m) => delete m.calls.objects.edit))).toEqual([]);
+    expect(refusalsFor(editing((m) => (m.calls.objects.edit = "not-offered")))).toEqual([]);
+  });
+
+  describe("a key scan shape that walks a numbered database by a glob pattern", () => {
+    const SHAPE = `${OBJECTS}/keyScan`;
+    /** The shape of a walk of one numbered database by a glob pattern, counted over the database, its count a hint. */
+    const numbered = () => ({
+      defaultCount: 1_000,
+      maxCount: 10_000,
+      separator: ":",
+      cursor: "decimal",
+      pattern: "glob",
+      totalScope: "database",
+      database: "numbered",
+      count: "hint",
+    });
+    const walked = (change: (m: Json) => void = () => {}) =>
+      manifest((m) => {
+        m.calls.objects.keyScan = "offered";
+        m.engines[0].objects = { ...objectModel(), keyScan: numbered() };
+        change(m);
+      });
+
+    test("a key scan shape states a glob pattern, a database or walk total, a numbered database and a count hint", () => {
+      // The fixture's model states one container level and its connection takes the database field.
+      expect(refusalsFor(walked())).toEqual([]);
+      expect(validator.validateEngine(walked().engines[0]).admitted).toBe(true);
+      expect(refusalsFor(walked((m) => (objectsOf(m).keyScan.totalScope = "walk")))).toEqual([]);
+      // Each new member is optional, and each states one value.
+      expect(refusalsFor(walked((m) => delete objectsOf(m).keyScan.database))).toEqual([]);
+      expect(refusalsFor(walked((m) => delete objectsOf(m).keyScan.count))).toEqual([]);
+      expect(refusalsFor(walked((m) => (objectsOf(m).keyScan.database = "named")))).toEqual([
+        refusal("no-variant", SHAPE),
+      ]);
+      expect(refusalsFor(walked((m) => (objectsOf(m).keyScan.count = "exact")))).toEqual([
+        refusal("no-variant", SHAPE),
+      ]);
+    });
+
+    test("a shape that states levels with a glob pattern, a total, a database or a count hint is refused key-scan-levels-spelling", () => {
+      const levelled = (change: (shape: Json) => void) =>
+        walked((m) => {
+          m.engines[0].objects.keyScan = {
+            defaultCount: 1_000,
+            maxCount: 10_000,
+            separator: ":",
+            cursor: "decimal",
+            pattern: "prefix",
+            totalScope: "none",
+            levels: true,
+          };
+          change(objectsOf(m).keyScan);
+        });
+      const spelling = [refusal("key-scan-levels-spelling", `${SHAPE}/levels`)];
+
+      expect(refusalsFor(levelled(() => {}))).toEqual([]);
+      expect(refusalsFor(levelled((shape) => (shape.pattern = "glob")))).toEqual(spelling);
+      expect(refusalsFor(levelled((shape) => (shape.totalScope = "database")))).toEqual(spelling);
+      expect(refusalsFor(levelled((shape) => (shape.totalScope = "walk")))).toEqual(spelling);
+      expect(refusalsFor(levelled((shape) => (shape.database = "numbered")))).toEqual(spelling);
+      expect(refusalsFor(levelled((shape) => (shape.count = "hint")))).toEqual(spelling);
+      expect(validator.validateEngine(levelled((shape) => (shape.pattern = "glob")).engines[0])).toEqual({
+        admitted: false,
+        refusals: [refusal("key-scan-levels-spelling", "/objects/keyScan/levels")],
+      });
+      expect(refusalSentence(refusal("key-scan-levels-spelling", `${SHAPE}/levels`))).toBe(
+        `The key scan's levels at ${SHAPE}/levels are stated beside a glob pattern, a total, a numbered database or a count hint, and a walk that answers one level at a time reads a prefix pattern with none of them.`,
+      );
+    });
+
+    test("a numbered database under no container level, or under two, is refused key-scan-database-level", () => {
+      const level = [refusal("key-scan-database-level", `${SHAPE}/database`)];
+
+      expect(refusalsFor(walked((m) => (objectsOf(m).containerLevels = [])))).toEqual(level);
+      expect(
+        refusalsFor(
+          walked(
+            (m) =>
+              (objectsOf(m).containerLevels = [
+                { id: "catalog", label: "Database", labelPlural: "Databases" },
+                { id: "schema", label: "Schema", labelPlural: "Schemas" },
+              ]),
+          ),
+        ),
+      ).toEqual(level);
+      expect(
+        refusalsFor(
+          walked((m) => {
+            objectsOf(m).containerLevels = [];
+            delete objectsOf(m).keyScan.database;
+          }),
+        ),
+      ).toEqual([]);
+      expect(validator.validateEngine(walked((m) => (objectsOf(m).containerLevels = [])).engines[0])).toEqual({
+        admitted: false,
+        refusals: [refusal("key-scan-database-level", "/objects/keyScan/database")],
+      });
+      expect(refusalSentence(refusal("key-scan-database-level", `${SHAPE}/database`))).toBe(
+        `The key scan's numbered database at ${SHAPE}/database is stated on an object model that does not state exactly one container level, the level whose containers are the numbered databases.`,
+      );
+    });
+
+    test("a numbered database on an engine whose connection hands on no database field is refused key-scan-database-field", () => {
+      const withoutDatabase = (m: Json) =>
+        (connectionOf(m).fields = connectionOf(m).fields.filter((field: string) => field !== "database"));
+
+      expect(refusalsFor(walked(withoutDatabase))).toEqual([refusal("key-scan-database-field", `${SHAPE}/database`)]);
+      expect(
+        refusalsFor(
+          walked((m) => {
+            withoutDatabase(m);
+            delete objectsOf(m).keyScan.database;
+          }),
+        ),
+      ).toEqual([]);
+      expect(validator.validateEngine(walked(withoutDatabase).engines[0])).toEqual({
+        admitted: false,
+        refusals: [refusal("key-scan-database-field", "/objects/keyScan/database")],
+      });
+      expect(refusalSentence(refusal("key-scan-database-field", `${SHAPE}/database`))).toBe(
+        `The key scan's numbered database at ${SHAPE}/database is stated for an engine whose connection takes no database field, the field that names the numbered database a session is in.`,
+      );
+    });
   });
 
   test("a repeated container level id or object kind id is refused at the later one's pointer", () => {
@@ -5934,28 +10060,28 @@ describe("the object model", () => {
   });
 
   test("a second row action stating activates for a kind an earlier activating action names is refused at its activates", () => {
-    const twice = modelled((m) => {
-      objectsOf(m).rowActions = [
+    const twice = modelled((m) =>
+      withRowAction(m, [
         { id: "open", label: "Open", kinds: ["item"], activates: true },
         { id: "peek", label: "Peek", kinds: ["part"], activates: true },
         { id: "inspect", label: "Inspect", kinds: ["item"], activates: false },
         { id: "run", label: "Run", kinds: ["part", "item"], activates: true },
         { id: "again", label: "Again", kinds: ["item"], activates: true },
-      ];
-    });
+      ]),
+    );
 
     expect(refusalsFor(twice)).toEqual([
       refusal("object-row-activation-duplicate", `${OBJECTS}/rowActions/3/activates`),
       refusal("object-row-activation-duplicate", `${OBJECTS}/rowActions/4/activates`),
     ]);
     // One activating action per kind, beside any number that do not activate, is admitted.
-    const once = modelled((m) => {
-      objectsOf(m).rowActions = [
+    const once = modelled((m) =>
+      withRowAction(m, [
         { id: "open", label: "Open", kinds: ["item"], activates: true },
         { id: "peek", label: "Peek", kinds: ["part"], activates: true },
         { id: "inspect", label: "Inspect", kinds: ["item", "part"], activates: false },
-      ];
-    });
+      ]),
+    );
     expect(refusalsFor(once)).toEqual([]);
     expect(validator.validateEngine(twice.engines[0])).toEqual({
       admitted: false,
@@ -5994,6 +10120,7 @@ describe("the object model", () => {
     const unstated = modelled((m) => {
       withSqlDialect(m);
       sqlDialectOf(m).catalogCapture.kindWords[1].kind = "lost";
+      withRowAction(m);
       objectsOf(m).rowActions[0].kinds = ["item", "missing"];
       objectsOf(m).objectKinds[0].childKinds = ["absent"];
       objectsOf(m).objectKinds[1].attachedTo = "gone";
@@ -6066,6 +10193,7 @@ describe("the object model", () => {
       modelled((m) => {
         objectsOf(m).maskedNameKinds = [planted];
         objectsOf(m).objectKinds.push(objectKind(planted), objectKind(planted));
+        withRowAction(m);
         objectsOf(m).rowActions[0].kinds = [`${planted}x`];
       }),
     );
@@ -6076,6 +10204,177 @@ describe("the object model", () => {
     ]);
     expect(JSON.stringify(refusals)).not.toContain(planted);
     for (const item of refusals) expect(refusalSentence(item)).not.toContain(planted);
+  });
+
+  test("an agent walk scope of none reads no container, and is refused beside a container it names, a rule for when no default is marked, a schema diff that reads the agent walk, or a model with no kind the tree lists", () => {
+    const SCOPE = `${OBJECTS}/agentWalkScope`;
+    const withheld = (change: (m: Json) => void = () => {}) =>
+      modelled((m) => {
+        objectsOf(m).agentWalkScope = { mode: "none", alsoWalk: [], whenNoDefault: null };
+        change(m);
+      });
+
+    // A scope of none reads no container, beside a schema diff of none or of the session's container.
+    expect(refusalsFor(withheld())).toEqual([]);
+    expect(refusalsFor(withheld((m) => (objectsOf(m).schemaDiffScope = "session-container")))).toEqual([]);
+    // It names no container the walk also reads and no rule for when no default is marked.
+    expect(refusalsFor(withheld((m) => (objectsOf(m).agentWalkScope.alsoWalk = [["Main"]])))).toEqual([
+      refusal("agent-walk-none-reads-containers", `${SCOPE}/alsoWalk`),
+    ]);
+    expect(
+      refusalsFor(
+        withheld((m) => (objectsOf(m).agentWalkScope.whenNoDefault = { walk: "parent-default-children", skip: [] })),
+      ),
+    ).toEqual([refusal("agent-walk-none-reads-containers", `${SCOPE}/whenNoDefault`)]);
+    // A schema diff that reads the agent walk has no walk to read.
+    expect(refusalsFor(withheld((m) => (objectsOf(m).schemaDiffScope = "agent-walk")))).toEqual([
+      refusal("agent-walk-none-schema-diff", `${OBJECTS}/schemaDiffScope`),
+    ]);
+    // The tree it keeps offered lists at least one kind: a model whose every kind only the key browser lists, or with no
+    // kind at all, withholds nothing.
+    const keyBrowsed = withheld((m) => {
+      for (const kind of objectsOf(m).objectKinds) kind.enumeratedBy = "key-browser";
+    });
+    expect(refusalsFor(keyBrowsed)).toEqual([refusal("agent-walk-none-unlisted", `${SCOPE}/mode`)]);
+    const kindless = withheld((m) => {
+      objectsOf(m).objectKinds = [];
+      objectsOf(m).rowActions = [];
+    });
+    expect(refusalsFor(kindless)).toEqual([refusal("agent-walk-none-unlisted", `${SCOPE}/mode`)]);
+    // An engine read alone is held to the same rules, at its own pointers.
+    const all = withheld((m) => {
+      for (const kind of objectsOf(m).objectKinds) kind.enumeratedBy = "key-browser";
+      objectsOf(m).agentWalkScope.alsoWalk = [["Main"]];
+      objectsOf(m).agentWalkScope.whenNoDefault = { walk: "parent-default-children", skip: [] };
+      objectsOf(m).schemaDiffScope = "agent-walk";
+    }).engines[0] as Json;
+    expect(validator.validateEngine(all)).toEqual({
+      admitted: false,
+      refusals: [
+        refusal("agent-walk-none-reads-containers", "/objects/agentWalkScope/alsoWalk"),
+        refusal("agent-walk-none-unlisted", "/objects/agentWalkScope/mode"),
+        refusal("agent-walk-none-reads-containers", "/objects/agentWalkScope/whenNoDefault"),
+        refusal("agent-walk-none-schema-diff", "/objects/schemaDiffScope"),
+      ],
+    });
+    // A refusal carries no value of the manifest.
+    const planted = `planted${randomUUID().replaceAll("-", "")}`;
+    const named = refusalsFor(withheld((m) => (objectsOf(m).agentWalkScope.alsoWalk = [[planted]])));
+    expect(named).toEqual([refusal("agent-walk-none-reads-containers", `${SCOPE}/alsoWalk`)]);
+    expect(JSON.stringify(named)).not.toContain(planted);
+    expect(refusalSentence(refusal("agent-walk-none-reads-containers", `${SCOPE}/alsoWalk`))).toBe(
+      `The agent walk scope member at ${SCOPE}/alsoWalk names a container to read, and a scope of none reads no container: state an empty alsoWalk and a null whenNoDefault.`,
+    );
+    expect(refusalSentence(refusal("agent-walk-none-schema-diff", `${OBJECTS}/schemaDiffScope`))).toBe(
+      `The schema diff scope at ${OBJECTS}/schemaDiffScope reads the agent walk, and an agent walk scope of none walks no container: state session-container or null.`,
+    );
+    expect(refusalSentence(refusal("agent-walk-none-unlisted", `${SCOPE}/mode`))).toBe(
+      `The agent walk scope at ${SCOPE}/mode is none, and the object model states no kind the object tree lists, so there is no inventory to withhold: state the scope only on a model with a kind whose enumeratedBy is null.`,
+    );
+  });
+});
+
+describe("an engine that reaches the whole server without a database", () => {
+  const SERVER_LEVEL = "/engines/0/connection/serverLevelWithoutDatabase";
+  /** The fixture offering objects.tree, its one engine stating `objectModel()` and the server level, then `change`. */
+  const serverLevel = (change: (m: Json) => void = () => {}) =>
+    modelled((m) => {
+      connectionOf(m).serverLevelWithoutDatabase = true;
+      change(m);
+    });
+
+  test("is admitted with a schema level and the database field", () => {
+    expect(objectsOf(serverLevel()).containerLevels.map(({ id }: Json) => id)).toEqual(["schema"]);
+    expect(connectionOf(serverLevel()).fields).toContain("database");
+    expect(refusalsFor(serverLevel())).toEqual([]);
+    expect(validator.validateEngine(serverLevel().engines[0]).admitted).toBe(true);
+    // A model with no container level is admitted too: the databases are then its one level.
+    expect(refusalsFor(serverLevel((m) => (objectsOf(m).containerLevels = [])))).toEqual([]);
+  });
+
+  test("an engine whose connection takes no database field is refused as server-level-database-field", () => {
+    const withoutDatabase = serverLevel(
+      (m) => (connectionOf(m).fields = connectionOf(m).fields.filter((field: string) => field !== "database")),
+    );
+
+    expect(refusalsFor(withoutDatabase)).toEqual([refusal("server-level-database-field", SERVER_LEVEL)]);
+    expect(validator.validateEngine(withoutDatabase.engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("server-level-database-field", "/connection/serverLevelWithoutDatabase")],
+    });
+    expect(refusalSentence(refusal("server-level-database-field", SERVER_LEVEL))).toBe(
+      `The server level at ${SERVER_LEVEL} is stated for an engine whose connection takes no database field, the field that tells a connection reaching one database from one reaching the whole server.`,
+    );
+  });
+
+  test("an engine that states no object model, or whose package does not offer objects.tree, is refused as server-level-model-unstated", () => {
+    const unmodelled = manifest((m) => (connectionOf(m).serverLevelWithoutDatabase = true));
+    const untreed = serverLevel((m) => (m.calls.objects.tree = "not-offered"));
+
+    expect(refusalsFor(unmodelled)).toEqual([refusal("server-level-model-unstated", SERVER_LEVEL)]);
+    expect(refusalsFor(untreed)).toEqual([refusal("server-level-model-unstated", SERVER_LEVEL)]);
+    // The package's offer is the manifest's, so a declaration read alone is held to the rest only.
+    expect(validator.validateEngine(unmodelled.engines[0]).admitted).toBe(true);
+    expect(refusalSentence(refusal("server-level-model-unstated", SERVER_LEVEL))).toBe(
+      `The server level at ${SERVER_LEVEL} is stated for an engine that states no object model, or whose package does not offer objects.tree, the call that lists the server's databases.`,
+    );
+  });
+
+  test("a model that already states a catalog level is refused as server-level-catalog-declared", () => {
+    const LEVELS = "/engines/0/objects/containerLevels";
+    const catalog = { id: "catalog", label: "Database", labelPlural: "Databases" };
+    const schema = { id: "schema", label: "Schema", labelPlural: "Schemas" };
+
+    for (const levels of [[catalog], [catalog, schema]]) {
+      const declared = serverLevel((m) => (objectsOf(m).containerLevels = levels));
+      expect(refusalsFor(declared)).toEqual([refusal("server-level-catalog-declared", LEVELS)]);
+      expect(validator.validateEngine(declared.engines[0])).toEqual({
+        admitted: false,
+        refusals: [refusal("server-level-catalog-declared", "/objects/containerLevels")],
+      });
+    }
+    // The same model without the server level is admitted.
+    expect(refusalsFor(modelled((m) => (objectsOf(m).containerLevels = [catalog, schema])))).toEqual([]);
+    expect(refusalSentence(refusal("server-level-catalog-declared", LEVELS))).toBe(
+      `The container levels at ${LEVELS} already state a catalog level, and Studio puts the server's databases above the levels of an engine that reaches the whole server.`,
+    );
+  });
+
+  test("a model that states a key scan is refused as server-level-key-scan", () => {
+    const SHAPE = "/engines/0/objects/keyScan";
+    const scanned = serverLevel((m) => {
+      m.calls.objects.keyScan = "offered";
+      objectsOf(m).keyScan = {
+        defaultCount: 1_000,
+        maxCount: 10_000,
+        separator: "/",
+        cursor: "decimal",
+        pattern: "prefix",
+        totalScope: "none",
+      };
+    });
+
+    expect(refusalsFor(scanned)).toEqual([refusal("server-level-key-scan", SHAPE)]);
+    expect(validator.validateEngine(scanned.engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("server-level-key-scan", "/objects/keyScan")],
+    });
+    expect(refusalSentence(refusal("server-level-key-scan", SHAPE))).toBe(
+      `The key scan at ${SHAPE} is stated for an engine that reaches the whole server, and a key scan is never sent to one database's session.`,
+    );
+  });
+
+  test("an engine that opens a local file is refused as server-level-local-file", () => {
+    const local = serverLevel((m) => (connectionOf(m).opensLocalFile = true));
+
+    expect(refusalsFor(local)).toEqual([refusal("server-level-local-file", SERVER_LEVEL)]);
+    expect(validator.validateEngine(local.engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("server-level-local-file", "/connection/serverLevelWithoutDatabase")],
+    });
+    expect(refusalSentence(refusal("server-level-local-file", SERVER_LEVEL))).toBe(
+      `The server level at ${SERVER_LEVEL} is stated for an engine that opens a local file, which has no server to reach.`,
+    );
   });
 });
 
@@ -6103,6 +10402,152 @@ describe("proxy variables", () => {
 
       expect(refusalsFor(changed)).toEqual([refusal("pattern-mismatch", "/runtime/env/0/name")]);
     }
+  });
+});
+
+describe("the runtime state directory", () => {
+  const purpose = `purpose-${randomUUID()}`;
+  const stated = (name: string, environment = "ACME_STATE_ROOT", env: string[] | null = ["ACME_STATE_ROOT"]) =>
+    manifest((m) => {
+      if (env !== null) m.runtime.env = env.map((variable) => ({ name: variable, purpose }));
+      m.runtime.stateDirectory = { name, environment };
+    });
+  const NAME = "/runtime/stateDirectory/name";
+
+  test("a runtime state directory names one segment and a variable the manifest declares", () => {
+    expect(refusalsFor(stated("acme-state"))).toEqual([]);
+    expect(refusalsFor(stated("a"))).toEqual([]);
+    expect(refusalsFor(stated("acme2-state-3"))).toEqual([]);
+    expect(refusalsFor(stated("a".repeat(64)))).toEqual([]);
+
+    for (const name of ["Acme-state", "acme.state", "acme/state", "acme\\state", "-acme", "acme-", "acme--state", ""]) {
+      expect(refusalsFor(stated(name))).toEqual([refusal("pattern-mismatch", NAME)]);
+    }
+    expect(refusalsFor(stated("a".repeat(65)))).toEqual([refusal("out-of-range", NAME)]);
+    expect(refusalsFor(stated("acme-state", "acme_state_root", ["ACME_STATE_ROOT"]))).toEqual([
+      refusal("pattern-mismatch", "/runtime/stateDirectory/environment"),
+    ]);
+
+    for (const key of ["name", "environment"]) {
+      const missing = stated("acme-state");
+      delete missing.runtime.stateDirectory[key];
+      expect(refusalsFor(missing)).toEqual([refusal("missing-key", "/runtime/stateDirectory", key)]);
+    }
+    const extra = stated("acme-state");
+    extra.runtime.stateDirectory.path = "/var/lib/acme";
+    expect(refusalsFor(extra)).toEqual([refusal("unknown-key", "/runtime/stateDirectory", "path")]);
+
+    const undeclared = refusal("state-directory-environment-undeclared", "/runtime/stateDirectory/environment");
+    expect(refusalsFor(stated("acme-state", "ACME_STATE_ROOT", ["ACME_HOME"]))).toEqual([undeclared]);
+    expect(refusalsFor(stated("acme-state", "ACME_STATE_ROOT", null))).toEqual([undeclared]);
+    expect(refusalSentence(undeclared)).toBe(
+      "The state directory variable at /runtime/stateDirectory/environment is not one the manifest declares in runtime.env.",
+    );
+    expect(JSON.stringify(refusalsFor(stated("acme-state", "ACME_STATE_ROOT", ["ACME_HOME"])))).not.toContain(purpose);
+  });
+});
+
+describe("the runtime metadata endpoint", () => {
+  const purpose = `purpose-${randomUUID()}`;
+  const AT = "/runtime/metadataEndpoint";
+  const stated = (endpoint: Json, env: string[] | null = ["ACME_SERVER_IDENTITY", "ACME_METADATA_HOST"]) =>
+    manifest((m) => {
+      if (env !== null) m.runtime.env = env.map((variable) => ({ name: variable, purpose }));
+      m.runtime.metadataEndpoint = endpoint;
+    });
+  const ENDPOINT = {
+    optInEnv: "ACME_SERVER_IDENTITY",
+    hostEnv: "ACME_METADATA_HOST",
+    defaultHost: "metadata.acme.internal",
+  };
+
+  test("a runtime metadata endpoint names its opt-in variable, its host variable or null, and one default host", () => {
+    expect(refusalsFor(stated(ENDPOINT))).toEqual([]);
+    expect(refusalsFor(stated({ ...ENDPOINT, hostEnv: null }, ["ACME_SERVER_IDENTITY"]))).toEqual([]);
+    expect(refusalsFor(stated({ ...ENDPOINT, defaultHost: "169.254.169.254" }))).toEqual([]);
+
+    for (const defaultHost of ["Metadata.acme", "http://metadata", "metadata:80", "-metadata", "meta data", ""]) {
+      expect(refusalsFor(stated({ ...ENDPOINT, defaultHost }))).toEqual([
+        refusal("pattern-mismatch", `${AT}/defaultHost`),
+      ]);
+    }
+    expect(refusalsFor(stated({ ...ENDPOINT, optInEnv: "acme_server_identity" }))).toEqual([
+      refusal("pattern-mismatch", `${AT}/optInEnv`),
+    ]);
+    for (const key of ["optInEnv", "hostEnv", "defaultHost"]) {
+      const missing = stated({ ...ENDPOINT });
+      delete missing.runtime.metadataEndpoint[key];
+      expect(refusalsFor(missing)).toEqual([refusal("missing-key", AT, key)]);
+    }
+    expect(refusalsFor(stated({ ...ENDPOINT, port: 80 }))).toEqual([refusal("unknown-key", AT, "port")]);
+  });
+
+  test("both variables of a metadata endpoint are ones the manifest declares in runtime.env, each refused at its own member", () => {
+    const optIn = refusal("metadata-endpoint-env-undeclared", `${AT}/optInEnv`);
+    const host = refusal("metadata-endpoint-env-undeclared", `${AT}/hostEnv`);
+    expect(refusalsFor(stated(ENDPOINT, ["ACME_METADATA_HOST"]))).toEqual([optIn]);
+    expect(refusalsFor(stated(ENDPOINT, ["ACME_SERVER_IDENTITY"]))).toEqual([host]);
+    // Refusals are answered in pointer order.
+    expect(refusalsFor(stated(ENDPOINT, null))).toEqual([host, optIn]);
+    expect(refusalSentence(optIn)).toBe(
+      "The metadata endpoint variable at /runtime/metadataEndpoint/optInEnv is not one the manifest declares in runtime.env.",
+    );
+    expect(JSON.stringify(refusalsFor(stated(ENDPOINT, ["ACME_HOME"])))).not.toContain(purpose);
+  });
+});
+
+describe("runtime native packages", () => {
+  const declaring = (target: Json) => manifest((m) => (m.runtime.native = [{ ...NATIVE, targets: [target] }]));
+  const FILE = "/runtime/native/0/targets/0/file";
+
+  test("runtime.native states each target's addon file", () => {
+    expect(refusalsFor(declaring({ os: "linux", cpu: "x64", libc: "glibc", file: "dist/acme.node" }))).toEqual([]);
+    expect(refusalsFor(declaring({ os: "darwin", cpu: "arm64", file: "acme.darwin-arm64.node" }))).toEqual([]);
+    expect(refusalsFor(declaring({ os: "linux", cpu: "x64", libc: "glibc" }))).toEqual([
+      refusal("missing-key", "/runtime/native/0/targets/0", "file"),
+    ]);
+    for (const file of [
+      "dist/acme.so",
+      "dist/acme.NODE",
+      "../acme.node",
+      "./acme.node",
+      "/dist/acme.node",
+      "dist//acme.node",
+      ".node",
+    ]) {
+      expect([file, refusalsFor(declaring({ os: "linux", cpu: "x64", file }))]).toEqual([
+        file,
+        [refusal("pattern-mismatch", FILE)],
+      ]);
+    }
+    expect(refusalsFor(declaring({ os: "linux", cpu: "x64", file: `${"a".repeat(252)}.node` }))).toEqual([
+      refusal("out-of-range", FILE),
+    ]);
+  });
+
+  test("runtime.native targets may state the libraries their addon loads", () => {
+    const TARGET = { os: "linux", cpu: "x64", libc: "glibc", file: "dist/linux-x64/acme.node" };
+    const LIBRARIES = "/runtime/native/0/targets/0/libraries";
+    const withLibraries = (libraries: unknown) => declaring({ ...TARGET, libraries });
+    expect(refusalsFor(withLibraries(["dist/linux-x64/libacme.so"]))).toEqual([]);
+    expect(refusalsFor(withLibraries(["dist/win32-x64/acme.dll", "dist/win32-x64/acme-extra.dll"]))).toEqual([]);
+    expect(refusalsFor(withLibraries([]))).toEqual([refusal("too-few", LIBRARIES)]);
+    expect(refusalsFor(withLibraries(Array.from({ length: 9 }, (_, index) => `dist/lib${index}.so`)))).toEqual([
+      refusal("too-many", LIBRARIES),
+    ]);
+    expect(refusalsFor(withLibraries(["dist/libacme.so", "dist/libacme.so"]))).toEqual([
+      refusal("duplicate", `${LIBRARIES}/1`),
+    ]);
+    expect(refusalsFor(withLibraries("dist/libacme.so"))).toEqual([refusal("wrong-type", LIBRARIES)]);
+    for (const library of ["../libacme.so", "./libacme.so", "dist/../libacme.so", "/dist/libacme.so", "dist//a.so"]) {
+      expect([library, refusalsFor(withLibraries([library]))]).toEqual([
+        library,
+        [refusal("pattern-mismatch", `${LIBRARIES}/0`)],
+      ]);
+    }
+    expect(refusalsFor(withLibraries([`dist/${"a".repeat(252)}`]))).toEqual([
+      refusal("out-of-range", `${LIBRARIES}/0`),
+    ]);
   });
 });
 
@@ -6292,7 +10737,6 @@ describe("one engine declaration", () => {
         refusal("agent-credential-form-missing", "/mcp/agentCredentialRequired"),
         refusal("statement-read-unexposed", "/mcp/statementRead"),
         refusal("denied-file-access-unread", "/policy/deniedFileAccessRefusal"),
-        refusal("read-roots-field-undeclared", "/policy/readRootsRequired"),
       ],
     });
 
@@ -6499,6 +10943,7 @@ describe("refusals carry no value", () => {
         sqlTextOf(m).redaction = { kind: "sql", nameQuote: "`" };
         sqlTextOf(m).updateTarget.extraSetOperators = ["MINUS"];
         sqlTextOf(m).completion = { formatSegment: "formatSegment", readQuotedQualifier: "readQuotedQualifier" };
+        sqlTextOf(m).readQueryForms = { statements: "a SELECT" };
         everySqlWritingHook(m);
       }),
       planted,
@@ -6789,5 +11234,1721 @@ describe("how ajv's errors become refusals", () => {
   test("a repeated item is refused at the later of the two indices ajv names, in either order", () => {
     expect(refusalsOf([error("uniqueItems", "/a", { i: 0, j: 2 })])).toEqual([refusal("duplicate", "/a/2")]);
     expect(refusalsOf([error("uniqueItems", "/b", { i: 3, j: 1 })])).toEqual([refusal("duplicate", "/b/3")]);
+  });
+});
+
+describe("an engine's sample", () => {
+  const at = "/engines/0/sample";
+
+  /** A sample of run-time bytes: its digest and size are computed here, never written as literals. */
+  function sample(): Json {
+    const bytes = randomBytes(64);
+    return {
+      name: "Sample store",
+      fileName: "sample.db",
+      asset: "sample/data.db",
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+      bytes: bytes.length,
+    };
+  }
+
+  /** The minimal fixture's engine opening a local file by its database field, stating `change`d sample. */
+  function sampled(change: (s: Json) => void = () => {}): Json {
+    return manifest((m) => {
+      m.engines[0].connection.opensLocalFile = true;
+      const stated = sample();
+      change(stated);
+      m.engines[0].sample = stated;
+    });
+  }
+
+  test("a sample states its name, file name, asset, digest and size, and an asset or a file name that leaves its directory is refused by member", () => {
+    // No sample: the member is optional, and an engine with none has no such key.
+    const plain = validator.validate(manifest());
+    expect(plain.admitted).toBe(true);
+    expect(plain.admitted && Object.hasOwn(plain.manifest.engines[0] ?? {}, "sample")).toBe(false);
+
+    // All five stated: admitted by the whole manifest's validator and by the one engine's.
+    const stated = sampled();
+    expect(refusalsFor(stated)).toEqual([]);
+    expect(validator.validateEngine(stated.engines[0]).admitted).toBe(true);
+
+    // Each member is required, and no other is admitted.
+    for (const member of ["name", "fileName", "asset", "sha256", "bytes"]) {
+      expect(refusalsFor(sampled((s) => delete s[member]))).toEqual([refusal("missing-key", at, member)]);
+    }
+    expect(refusalsFor(sampled((s) => (s.roles = ["*"])))).toEqual([refusal("unknown-key", at, "roles")]);
+
+    // The size is a whole, positive number of bytes up to 16 MiB; the digest is lower-case hex.
+    expect(refusalsFor(sampled((s) => (s.bytes = 0)))).toEqual([refusal("out-of-range", `${at}/bytes`)]);
+    expect(refusalsFor(sampled((s) => (s.bytes = 1.5)))).toEqual([refusal("wrong-type", `${at}/bytes`)]);
+    expect(refusalsFor(sampled((s) => (s.bytes = 16 * 1024 * 1024 + 1)))).toEqual([
+      refusal("out-of-range", `${at}/bytes`),
+    ]);
+    expect(refusalsFor(sampled((s) => (s.bytes = 16 * 1024 * 1024)))).toEqual([]);
+    expect(refusalsFor(sampled((s) => (s.sha256 = s.sha256.toUpperCase())))).toEqual([
+      refusal("pattern-mismatch", `${at}/sha256`),
+    ]);
+
+    // The listed name holds no bidi override and no line separator.
+    for (const name of ["Sample \u202e store", "Sample\u2028store"]) {
+      expect(refusalsFor(sampled((s) => (s.name = name)))).toEqual([refusal("pattern-mismatch", `${at}/name`)]);
+    }
+    expect(refusalsFor(sampled((s) => (s.name = "")))).toEqual([refusal("out-of-range", `${at}/name`)]);
+
+    // An asset is a package-relative POSIX path with no dot segment, and a file name is one segment.
+    const marker = `m${randomUUID().replaceAll("-", "")}`;
+    const leaving = [
+      "../x",
+      "a/../b",
+      "./a",
+      "/a",
+      "C:/a",
+      "a\\b",
+      "a//b",
+      "a/",
+      ".hidden",
+      "",
+      "a\u0000b",
+      `../${marker}`,
+    ];
+    for (const value of leaving) {
+      expect(refusalsFor(sampled((s) => (s.asset = value)))).toEqual([refusal("pattern-mismatch", `${at}/asset`)]);
+      expect(refusalsFor(sampled((s) => (s.fileName = value)))).toEqual([
+        refusal("pattern-mismatch", `${at}/fileName`),
+      ]);
+    }
+    expect(refusalsFor(sampled((s) => (s.asset = "a".repeat(257))))).toEqual([refusal("out-of-range", `${at}/asset`)]);
+    expect(refusalsFor(sampled((s) => (s.asset = "a".repeat(256))))).toEqual([]);
+    for (const value of ["a/b", "a.", "a".repeat(65)]) {
+      expect(refusalsFor(sampled((s) => (s.fileName = value)))).toEqual([
+        refusal("pattern-mismatch", `${at}/fileName`),
+      ]);
+    }
+
+    // No refusal carries the value it refuses.
+    const refused = refusalsFor(
+      sampled((s) => {
+        s.asset = `../${marker}`;
+        s.fileName = `${marker}/x`;
+      }),
+    );
+    expect(refused).toHaveLength(2);
+    for (const item of refused) {
+      expect(JSON.stringify(item)).not.toContain(marker);
+      expect(refusalSentence(item)).not.toContain(marker);
+    }
+  });
+
+  test("a sample is declared only by an engine that opens a local file by its database field", () => {
+    const local = sampled();
+    expect(refusalsFor(local)).toEqual([]);
+
+    const remote = sampled();
+    remote.engines[0].connection.opensLocalFile = false;
+    expect(refusalsFor(remote)).toEqual([refusal("sample-without-local-file", at)]);
+    expect(validator.validateEngine(remote.engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("sample-without-local-file", "/sample")],
+    });
+
+    const unnamed = sampled();
+    unnamed.engines[0].connection.fields = ["host", "port", "user", "password"];
+    expect(refusalsFor(unnamed)).toEqual([refusal("sample-without-local-file", at)]);
+
+    expect(refusalSentence(refusal("sample-without-local-file", at))).toBe(
+      "The sample at /engines/0/sample is stated for an engine that does not open a local file by its database field, which is where Studio lists the sample's copy.",
+    );
+  });
+});
+
+describe("an engine's container discovery", () => {
+  const at = "/engines/0/discovery";
+
+  /** A discovery of two variants: one recognised by its images, one by an env key on an image CapRover built. */
+  function discovery(): Json {
+    return {
+      variants: [
+        { label: "ExampleDB", images: ["exampledb", "example/exampledb-server"], envMatch: "EXAMPLE_PASSWORD" },
+        { label: "ExampleDB Lite", images: ["example/lite"], envMatch: null },
+      ],
+      envKeys: ["EXAMPLE_USER", "EXAMPLE_PASSWORD"],
+      connection: "discoveredConnection",
+    };
+  }
+
+  /** The minimal fixture whose engine states `change`d discovery. */
+  function discovering(change: (d: Json) => void = () => {}, edit: (m: Json) => void = () => {}): Json {
+    return manifest((m) => {
+      const stated = discovery();
+      change(stated);
+      m.engines[0].discovery = stated;
+      edit(m);
+    });
+  }
+
+  /** The fixture with a second engine, `otherdb`, its compatibility entry and `stated` discovery. */
+  function withOther(m: Json, stated: Json): void {
+    m.engines.push({ ...structuredClone(m.engines[0]), id: "otherdb", discovery: stated });
+    m.compatibility.push({ ...structuredClone(m.compatibility[0]), engine: "otherdb" });
+  }
+
+  test("a discovery states its variants, the env keys Studio hands its function and the function's name, each member required", () => {
+    // No discovery: the member is optional, and an engine with none has no such key.
+    const plain = validator.validate(manifest());
+    expect(plain.admitted).toBe(true);
+    expect(plain.admitted && Object.hasOwn(plain.manifest.engines[0] ?? {}, "discovery")).toBe(false);
+
+    // Stated: admitted by the whole manifest's validator and by the one engine's.
+    const stated = discovering();
+    expect(refusalsFor(stated)).toEqual([]);
+    expect(validator.validateEngine(stated.engines[0]).admitted).toBe(true);
+
+    for (const member of ["variants", "envKeys", "connection"]) {
+      expect(refusalsFor(discovering((d) => delete d[member]))).toEqual([refusal("missing-key", at, member)]);
+    }
+    for (const member of ["label", "images", "envMatch"]) {
+      expect(refusalsFor(discovering((d) => delete d.variants[0][member]))).toEqual([
+        refusal("missing-key", `${at}/variants/0`, member),
+      ]);
+    }
+    expect(refusalsFor(discovering((d) => (d.port = 5432)))).toEqual([refusal("unknown-key", at, "port")]);
+    expect(refusalsFor(discovering((d) => (d.variants[0].port = 5432)))).toEqual([
+      refusal("unknown-key", `${at}/variants/0`, "port"),
+    ]);
+
+    // One to 16 variants, one to 16 env keys, no key twice, 0 to 32 images.
+    expect(refusalsFor(discovering((d) => (d.variants = [])))).toEqual([refusal("too-few", `${at}/variants`)]);
+    expect(
+      refusalsFor(
+        discovering(
+          (d) =>
+            (d.variants = Array.from({ length: 17 }, (_, index) => ({
+              label: `V${index}`,
+              images: [`example/v${index}`],
+              envMatch: null,
+            }))),
+        ),
+      ),
+    ).toEqual([refusal("too-many", `${at}/variants`)]);
+    expect(refusalsFor(discovering((d) => (d.envKeys = [])))).toEqual([refusal("too-few", `${at}/envKeys`)]);
+    expect(
+      refusalsFor(discovering((d) => d.envKeys.push(...Array.from({ length: 15 }, (_, index) => `EXAMPLE_${index}`)))),
+    ).toEqual([refusal("too-many", `${at}/envKeys`)]);
+    expect(refusalsFor(discovering((d) => d.envKeys.push("EXAMPLE_USER")))).toEqual([
+      refusal("duplicate", `${at}/envKeys/2`),
+    ]);
+    expect(
+      refusalsFor(discovering((d) => (d.variants[1].images = Array.from({ length: 33 }, (_, i) => `example/i${i}`)))),
+    ).toEqual([refusal("too-many", `${at}/variants/1/images`)]);
+
+    // The function's name is a function name; a label is one line of 1 to 64 code units.
+    expect(refusalsFor(discovering((d) => (d.connection = "Discovered")))).toEqual([
+      refusal("pattern-mismatch", `${at}/connection`),
+    ]);
+    expect(refusalsFor(discovering((d) => (d.variants[0].label = "")))).toEqual([
+      refusal("out-of-range", `${at}/variants/0/label`),
+    ]);
+    expect(refusalsFor(discovering((d) => (d.variants[0].label = "x".repeat(65))))).toEqual([
+      refusal("out-of-range", `${at}/variants/0/label`),
+    ]);
+    for (const label of ["Example\u202eDB", "Example\u2028DB", "Example\nDB"]) {
+      expect(refusalsFor(discovering((d) => (d.variants[0].label = label)))).toEqual([
+        refusal("pattern-mismatch", `${at}/variants/0/label`),
+      ]);
+    }
+
+    // An env key is an environment variable name, in any case, as CapRover templates write them.
+    for (const key of ["DFLY_requirepass", "_KEY", "K".repeat(128)]) {
+      expect(refusalsFor(discovering((d) => d.envKeys.push(key)))).toEqual([]);
+    }
+    for (const key of ["1KEY", "EXAMPLE-PASSWORD", "", "K".repeat(129), "KEY\u202e"]) {
+      expect(refusalsFor(discovering((d) => d.envKeys.push(key)))).toEqual([
+        refusal("pattern-mismatch", `${at}/envKeys/2`),
+      ]);
+    }
+    expect(refusalsFor(discovering((d) => (d.variants[0].envMatch = "example-password")))).toEqual([
+      refusal("no-variant", `${at}/variants/0/envMatch`),
+    ]);
+  });
+
+  test("an image is a repository path as discovery parses it: no tag, digest or registry host, and no library namespace", () => {
+    const image = (value: string) => discovering((d) => (d.variants[1].images = [value]));
+    for (const value of ["redis", "my.image", "eqalpha/keydb", "a/b/c", "timescale/timescaledb-ha", "a__b/c_d.e"]) {
+      expect({ value, refusals: refusalsFor(image(value)) }).toEqual({ value, refusals: [] });
+    }
+    for (const value of [
+      "postgres:16",
+      "postgres@sha256:abc",
+      "docker.io/postgres",
+      "ghcr.io/acme/db",
+      "localhost/db",
+      "registry:5000/db",
+      "library/postgres",
+      "Postgres",
+      "a//b",
+      "/a",
+      "a/",
+      "-a",
+      "",
+    ]) {
+      expect({ value, refusals: refusalsFor(image(value)) }).toEqual({
+        value,
+        refusals: [refusal("pattern-mismatch", `${at}/variants/1/images/0`)],
+      });
+    }
+    expect(refusalsFor(image(`a/${"b".repeat(254)}`))).toEqual([refusal("out-of-range", `${at}/variants/1/images/0`)]);
+  });
+
+  test("a discovery is stated only beside a default port, and every variant is recognised by an image or a declared env key", () => {
+    const portless = discovering(
+      () => {},
+      (m) => delete m.engines[0].connection.defaults.port,
+    );
+    expect(refusalsFor(portless)).toEqual([refusal("discovery-without-default-port", at)]);
+    expect(validator.validateEngine(portless.engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("discovery-without-default-port", "/discovery")],
+    });
+
+    expect(refusalsFor(discovering((d) => (d.variants[0].envMatch = "EXAMPLE_TOKEN")))).toEqual([
+      refusal("discovery-env-match-undeclared", `${at}/variants/0/envMatch`),
+    ]);
+    expect(refusalsFor(discovering((d) => (d.variants[1].images = [])))).toEqual([
+      refusal("discovery-variant-unmatched", `${at}/variants/1`),
+    ]);
+    // A variant with no image is recognised by its env key alone, on an image CapRover built.
+    expect(refusalsFor(discovering((d) => (d.variants[0].images = [])))).toEqual([]);
+    expect(refusalsFor(discovering((d) => (d.variants[1].label = "ExampleDB")))).toEqual([
+      refusal("discovery-label-duplicate", `${at}/variants/1/label`),
+    ]);
+    expect(validator.validateEngine(discovering((d) => (d.variants[1].label = "ExampleDB")).engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("discovery-label-duplicate", "/discovery/variants/1/label")],
+    });
+  });
+
+  test("an image or an env match is stated once in a manifest, across its engines, and the repeat is refused", () => {
+    // Within one engine: an image twice in one variant, or in two, and one env match on two variants.
+    expect(refusalsFor(discovering((d) => d.variants[0].images.push("exampledb")))).toEqual([
+      refusal("discovery-image-duplicate", `${at}/variants/0/images/2`),
+    ]);
+    const twice = discovering((d) => d.variants[1].images.push("example/exampledb-server"));
+    expect(refusalsFor(twice)).toEqual([refusal("discovery-image-duplicate", `${at}/variants/1/images/1`)]);
+    expect(validator.validateEngine(twice.engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("discovery-image-duplicate", "/discovery/variants/1/images/1")],
+    });
+    expect(refusalsFor(discovering((d) => (d.variants[1].envMatch = "EXAMPLE_PASSWORD")))).toEqual([
+      refusal("discovery-env-match-duplicate", `${at}/variants/1/envMatch`),
+    ]);
+
+    // Across engines: the later engine's repeat is refused, and a distinct one is admitted.
+    const other = (change: (d: Json) => void) =>
+      manifest((m) => {
+        m.engines[0].discovery = discovery();
+        const stated = discovery();
+        stated.variants = [{ label: "Other", images: ["otherdb"], envMatch: "OTHER_PASSWORD" }];
+        stated.envKeys = ["OTHER_PASSWORD", "EXAMPLE_PASSWORD"];
+        change(stated);
+        withOther(m, stated);
+      });
+    expect(refusalsFor(other(() => {}))).toEqual([]);
+    expect(refusalsFor(other((d) => d.variants[0].images.push("example/lite")))).toEqual([
+      refusal("discovery-image-duplicate", "/engines/1/discovery/variants/0/images/1"),
+    ]);
+    // Another engine may read a key the first matches on; it may not match on it.
+    expect(refusalsFor(other((d) => (d.variants[0].envMatch = "EXAMPLE_PASSWORD")))).toEqual([
+      refusal("discovery-env-match-duplicate", "/engines/1/discovery/variants/0/envMatch"),
+    ]);
+  });
+
+  test("each discovery refusal has its sentence, which carries no value", () => {
+    const marker = `M${randomUUID().replaceAll("-", "")}`;
+    const refused = refusalsFor(
+      discovering((d) => {
+        d.envKeys.push(marker);
+        d.variants[0].envMatch = `${marker}_X`;
+        d.variants[0].images.push("exampledb");
+      }),
+    );
+    expect(refused).toEqual([
+      refusal("discovery-env-match-undeclared", `${at}/variants/0/envMatch`),
+      refusal("discovery-image-duplicate", `${at}/variants/0/images/2`),
+    ]);
+    for (const item of refused) {
+      expect(JSON.stringify(item)).not.toContain(marker);
+      expect(refusalSentence(item)).not.toContain(marker);
+    }
+    expect(
+      [
+        "discovery-without-default-port",
+        "discovery-image-duplicate",
+        "discovery-env-match-undeclared",
+        "discovery-env-match-duplicate",
+        "discovery-label-duplicate",
+        "discovery-variant-unmatched",
+      ].map((rule) => refusalSentence(refusal(rule as SchemaRefusalRule, "/engines/0/discovery"))),
+    ).toEqual([
+      "The container discovery at /engines/0/discovery is stated for an engine whose connection states no default port, which is the port Studio connects a discovered container on.",
+      "The image at /engines/0/discovery repeats an image an earlier variant of the manifest lists, so one container would be recognised twice.",
+      "The env match at /engines/0/discovery names no key of its discovery's envKeys, so its function would never be handed the key that recognised the container.",
+      "The env match at /engines/0/discovery repeats a key an earlier variant of the manifest matches on, so one container would be recognised twice.",
+      "The variant label at /engines/0/discovery repeats the label of an earlier variant of the engine.",
+      "The variant at /engines/0/discovery lists no image and states no env match, so no container is ever recognised as it.",
+    ]);
+  });
+});
+
+describe("declared composite literals and column statements", () => {
+  const EXPORT = `${SQL_WRITING}/export`;
+  const COMPOSITES = `${EXPORT}/compositeLiterals`;
+
+  /** The three measured composite spellings: containers by call name, a list by suffix, and keyword containers. */
+  const callForms = (): Json => ({
+    array: { declared: "call", name: "Array", open: "[", close: "]" },
+    map: { spelled: "interleaved", name: "Map", cell: "record", open: "map(", close: ")" },
+    row: { spelled: "positional", name: "Tuple", open: "tuple(", close: ")" },
+    numberType: typePattern("^(U?Int\\d+|Float\\d+|BFloat16|Decimal\\d*(\\(.*\\))?)$"),
+  });
+  const suffixForms = (): Json => ({
+    array: { declared: "suffix", open: "[", close: "]" },
+    map: { spelled: "pairs", name: "MAP", cell: "entries", separator: ": ", open: "MAP {", close: "}" },
+    row: { spelled: "named", name: "STRUCT", separator: ": ", open: "{", close: "}" },
+    numberType: typePattern("^(tinyint|smallint|integer|bigint|double|decimal(\\(.*\\))?)$", "i"),
+  });
+  const keywordForms = (): Json => ({
+    array: { declared: "call", name: "array", open: "ARRAY[", close: "]" },
+    map: { spelled: "arrays", name: "map", cell: "record", open: "MAP(", close: ")" },
+    row: { spelled: "positional", name: "row", open: "ROW(", close: ")" },
+    numberType: typePattern("^(tinyint|smallint|integer|int|bigint|double)$", "i"),
+  });
+
+  /** The minimal fixture whose one engine states `forms` as its composite literals. */
+  const composing = (forms: Json): Json => manifest((m) => (sqlWritingOf(m).export.compositeLiterals = forms));
+
+  test("a composite literal form states each container's text, and one that holds a quote or a line break is refused", () => {
+    for (const forms of [callForms(), suffixForms(), keywordForms()]) {
+      const admitted = composing(forms);
+      expect(refusalsFor(admitted)).toEqual([]);
+      expect(validator.validateEngine(admitted.engines[0]).admitted).toBe(true);
+    }
+    const onlyArray = callForms();
+    onlyArray.map = null;
+    onlyArray.row = null;
+    expect(refusalsFor(composing(onlyArray))).toEqual([]);
+
+    // A text that could end a literal, end a statement or the line, or open a comment is no form of a container.
+    const bent = (bend: (forms: Json) => void): Json => {
+      const forms = callForms();
+      bend(forms);
+      return composing(forms);
+    };
+    expect(refusalsFor(bent((f) => (f.array.open = "['")))).toEqual([refusal("no-variant", `${COMPOSITES}/array`)]);
+    expect(refusalsFor(bent((f) => (f.map.close = ")\n")))).toEqual([refusal("no-variant", `${COMPOSITES}/map`)]);
+    for (const text of ['"', "`", "\\", ";", "#", "$", "--", "/*", "*/", "\u2028"]) {
+      expect([text, refusalsFor(bent((f) => (f.row.open = `tuple(${text}`)))]).toEqual([
+        text,
+        [refusal("no-variant", `${COMPOSITES}/row`)],
+      ]);
+    }
+    for (const text of ["", "a".repeat(17)]) {
+      expect(refusalsFor(bent((f) => (f.row.close = text)))).toEqual([refusal("no-variant", `${COMPOSITES}/row`)]);
+    }
+    const suffix = suffixForms();
+    suffix.map.separator = " -- ";
+    expect(refusalsFor(composing(suffix))).toEqual([refusal("no-variant", `${COMPOSITES}/map`)]);
+    expect(refusalsFor(bent((f) => (f.map.name = "Map Of")))).toEqual([refusal("no-variant", `${COMPOSITES}/map`)]);
+    expect(refusalsFor(bent((f) => (f.map.cell = "pairs")))).toEqual([refusal("no-variant", `${COMPOSITES}/map`)]);
+    expect(refusalsFor(bent((f) => delete f.numberType))).toEqual([refusal("missing-key", COMPOSITES, "numberType")]);
+
+    // The rules the schema cannot state.
+    // A typed literal of the package's own stands beside the forms: Studio asks it first, then the forms.
+    const typed = composing(callForms());
+    sqlWritingOf(typed).export.typedLiteral = "typedLiteral";
+    expect(refusalsFor(typed)).toEqual([]);
+    const empty = bent((f) => Object.assign(f, { array: null, map: null, row: null }));
+    expect(refusalsFor(empty)).toEqual([refusal("composite-literals-empty", COMPOSITES)]);
+    expect(refusalsFor(bent((f) => (f.row.name = "map")))).toEqual([
+      refusal("composite-name-duplicate", `${COMPOSITES}/row/name`),
+    ]);
+    const unlisted = keywordForms();
+    unlisted.array = null;
+    expect(refusalsFor(composing(unlisted))).toEqual([
+      refusal("composite-map-arrays-without-array", `${COMPOSITES}/map/spelled`),
+    ]);
+    expect(refusalsFor(bent((f) => (f.numberType = typePattern("^(Int$"))))).toEqual([
+      refusal("pattern-invalid", `${COMPOSITES}/numberType/source`),
+    ]);
+    const declaration = composing(callForms()).engines[0];
+    declaration.sqlWriting.export.typedLiteral = "typedLiteral";
+    expect(validator.validateEngine(declaration).admitted).toBe(true);
+  });
+
+  /** A column change restated in one statement that removes a dropped default of a removable kind. */
+  const restating = (otherKind = "-- Acme: Cannot remove the {kind} property of column {name}."): Json => ({
+    restate: {
+      words: "MODIFY COLUMN",
+      nullability: "inType",
+      removeDroppedDefault: {
+        words: "REMOVE",
+        kinds: ["DEFAULT", "MATERIALIZED", "ALIAS"],
+        otherKind: declined(otherKind),
+      },
+    },
+  });
+  const OWN_CLAUSE = { ownClauseDefaultKinds: ["MATERIALIZED", "ALIAS", "EPHEMERAL"] };
+
+  /** The minimal fixture whose one engine states `columnDef` and `modifyColumn`. */
+  const columns = (columnDef: unknown, modifyColumn: unknown): Json =>
+    manifest((m) => Object.assign(migrationDdlOf(m), { columnDef, modifyColumn }));
+
+  test("a column statement form states its default kinds and its removal, and an unknown nullability spelling is refused", () => {
+    const owned = columns(OWN_CLAUSE, restating());
+    expect(refusalsFor(owned)).toEqual([]);
+    expect(validator.validateEngine(owned.engines[0]).admitted).toBe(true);
+    const nullOrNotNull = {
+      restate: { words: "MODIFY COLUMN", nullability: "nullOrNotNull", removeDroppedDefault: null },
+    };
+    expect(refusalsFor(columns("columnDefStandard", nullOrNotNull))).toEqual([]);
+
+    // The migration DDL is one of its forms, so a shape no form takes is one refusal at the segment.
+    const bentRestatement = (bend: (facts: Json) => void): Json => {
+      const form = restating();
+      bend(form.restate);
+      return columns(OWN_CLAUSE, form);
+    };
+    for (const shaped of [
+      bentRestatement((r) => (r.nullability = "notNull")),
+      bentRestatement((r) => (r.words = "MODIFY COLUMN;")),
+      bentRestatement((r) => (r.removeDroppedDefault.words = "REMOVE;")),
+      bentRestatement((r) => (r.removeDroppedDefault.kinds = ["Default"])),
+      bentRestatement((r) => (r.removeDroppedDefault.otherKind = declined("-- Acme\nDROP TABLE t;"))),
+      bentRestatement((r) => delete r.removeDroppedDefault),
+      columns({ ownClauseDefaultKinds: ["DEFAULT"] }, restating()),
+      columns({ ownClauseDefaultKinds: ["materialized"] }, restating()),
+      columns({ ownClauseDefaultKinds: [] }, restating()),
+      columns(restating(), "modifyColumnStandard"),
+      manifest((m) => Object.assign(migrationDdlOf(m), { createIndex: restating() })),
+      manifest((m) => Object.assign(migrationDdlOf(m), { addColumn: OWN_CLAUSE })),
+    ]) {
+      expect(refusalsFor(shaped)).toEqual([refusal("no-variant", MIGRATION_DDL)]);
+    }
+
+    // The rules the schema cannot state: a removal kind names a default kind, and the declined line names only its fills.
+    const REMOVAL = `${MIGRATION_DDL}/modifyColumn/restate/removeDroppedDefault`;
+    expect(refusalsFor(columns("columnDefStandard", restating()))).toEqual([
+      refusal("column-removal-kind-undeclared", `${REMOVAL}/kinds/1`),
+      refusal("column-removal-kind-undeclared", `${REMOVAL}/kinds/2`),
+    ]);
+    const unknownKind = restating();
+    unknownKind.restate.removeDroppedDefault.kinds = ["DEFAULT", "CODEC"];
+    expect(refusalsFor(columns(OWN_CLAUSE, unknownKind))).toEqual([
+      refusal("column-removal-kind-undeclared", `${REMOVAL}/kinds/1`),
+    ]);
+    expect(
+      refusalsFor(columns(OWN_CLAUSE, restating("-- Acme: Cannot remove the {kind} property of {column}."))),
+    ).toEqual([refusal("migration-decline-fill-unknown", `${REMOVAL}/otherKind`)]);
+    expect(validator.validateEngine(columns("columnDefStandard", restating()).engines[0])).toEqual({
+      admitted: false,
+      refusals: [
+        refusal("column-removal-kind-undeclared", "/migrationDdl/modifyColumn/restate/removeDroppedDefault/kinds/1"),
+        refusal("column-removal-kind-undeclared", "/migrationDdl/modifyColumn/restate/removeDroppedDefault/kinds/2"),
+      ],
+    });
+  });
+});
+
+describe("an editor language's completion table", () => {
+  const COMPLETION = "/engines/0/editor/language/completionData";
+
+  /** The fixture's one engine writing tabs in a language of its own that states `tokenizer` and `table`, then `change`. */
+  const completing = (table: Json, tokenizer: Json, change: (data: Json) => void = () => {}) =>
+    modelled((m) => {
+      statingKinds(m, ["shelf", "box"]);
+      Object.assign(languageOf(m), {
+        queryLanguage: "json",
+        monacoId: "examplewords",
+        tokenizerData: tokenizer,
+        completionData: table,
+      });
+      change(languageOf(m).completionData);
+    });
+  const statement = (change?: (data: Json) => void) => completing(statementCompletion(), statementTokenizer(), change);
+  const command = (change?: (data: Json) => void) => completing(commandCompletion(), commandTokenizer(), change);
+
+  test("a completion table within its bounds is admitted", () => {
+    expect(refusalsFor(statement())).toEqual([]);
+    expect(refusalsFor(command())).toEqual([]);
+    expect(refusalsFor(modelled())).toEqual([]);
+  });
+
+  test("a completion table past a bound is refused at its pointer", () => {
+    const words = (count: number, stem = "w") => Array.from({ length: count }, (_, index) => `${stem}${index}`);
+    const cases: [string, () => Json, SchemaRefusal][] = [
+      [
+        "nine trigger characters",
+        () => statement((data) => (data.triggerCharacters = [".", ",", ";", ":", "[", "(", "{", "<", "$"])),
+        refusal("too-many", `${COMPLETION}/triggerCharacters`),
+      ],
+      [
+        "a trigger of two characters",
+        () => statement((data) => (data.triggerCharacters[0] = "::")),
+        refusal("pattern-mismatch", `${COMPLETION}/triggerCharacters/0`),
+      ],
+      [
+        "seventeen word lists",
+        () =>
+          statement((data) => {
+            for (let index = 1; index < 17; index++)
+              data.wordLists.push({ name: `list${index}`, kind: "keyword", words: ["x"] });
+          }),
+        refusal("too-many", `${COMPLETION}/wordLists`),
+      ],
+      [
+        "a word list of 257 words",
+        () => statement((data) => (data.wordLists[0].words = words(257))),
+        refusal("too-many", `${COMPLETION}/wordLists/0/words`),
+      ],
+      [
+        "an empty word list",
+        () => statement((data) => (data.wordLists[0].words = [])),
+        refusal("too-few", `${COMPLETION}/wordLists/0/words`),
+      ],
+      [
+        "a word of 65 characters",
+        () => statement((data) => (data.wordLists[0].words[0] = "w".repeat(65))),
+        refusal("out-of-range", `${COMPLETION}/wordLists/0/words/0`),
+      ],
+      [
+        "a word with two spaces in a row",
+        () => statement((data) => (data.wordLists[0].words[0] = "two  words")),
+        refusal("pattern-mismatch", `${COMPLETION}/wordLists/0/words/0`),
+      ],
+      [
+        "a word twice in one list",
+        () => statement((data) => data.wordLists[0].words.push("TAKE")),
+        refusal("duplicate", `${COMPLETION}/wordLists/0/words/5`),
+      ],
+      [
+        "nine name lists",
+        () =>
+          statement((data) => {
+            for (let index = 1; index < 9; index++)
+              data.nameLists.push({ ...data.nameLists[0], name: `names${index}` });
+          }),
+        refusal("too-many", `${COMPLETION}/nameLists`),
+      ],
+      [
+        "nine object kinds on a name list",
+        () => statement((data) => (data.nameLists[0].objectKinds = words(9, "kind"))),
+        refusal("too-many", `${COMPLETION}/nameLists/0/objectKinds`),
+      ],
+      [
+        "a detail of 65 characters",
+        () => statement((data) => (data.wordLists[0].detail = "d".repeat(65))),
+        refusal("pattern-mismatch", `${COMPLETION}/wordLists/0/detail`),
+      ],
+      [
+        "an item kind outside the closed list",
+        () => statement((data) => (data.wordLists[0].kind = "snippet")),
+        refusal("value-not-allowed", `${COMPLETION}/wordLists/0/kind`),
+      ],
+      [
+        "a quote neither shell-word nor delimiters",
+        () => statement((data) => (data.nameLists[0].quote = "backticks")),
+        refusal("no-variant", `${COMPLETION}/nameLists/0/quote`),
+      ],
+      [
+        "five escapes",
+        () => statement((data) => (data.nameLists[0].quote.escapes = words(5, "").map(() => ({ of: "]", as: "]]" })))),
+        // The quote is one of two forms, so a failure inside the delimited form is the quote's failed variant.
+        refusal("no-variant", `${COMPLETION}/nameLists/0/quote`),
+      ],
+      [
+        "seventeen positions",
+        () => statement((data) => (data.positions = Array.from({ length: 17 }, () => data.positions[0]))),
+        refusal("too-many", `${COMPLETION}/positions`),
+      ],
+      ["no position", () => statement((data) => (data.positions = [])), refusal("too-few", `${COMPLETION}/positions`)],
+      [
+        "thirteen states on a position",
+        () => statement((data) => (data.positions[0].states = words(13, "s"))),
+        refusal("too-many", `${COMPLETION}/positions/0/states`),
+      ],
+      [
+        "nine offers on a position",
+        () => statement((data) => (data.positions[0].offers = Array.from({ length: 9 }, () => ({ names: "shelves" })))),
+        refusal("too-many", `${COMPLETION}/positions/0/offers`),
+      ],
+      [
+        "an offer of two kinds",
+        () => statement((data) => (data.positions[0].offers[0] = { names: "shelves", words: "keywords" })),
+        refusal("no-variant", `${COMPLETION}/positions/0/offers/0`),
+      ],
+      [
+        "a token outside the theme's",
+        () => statement((data) => (data.positions[0].typed.tokens = ["type"])),
+        refusal("value-not-allowed", `${COMPLETION}/positions/0/typed/tokens/0`),
+      ],
+      [
+        "sixty-five commands",
+        () =>
+          command((data) => {
+            const [first] = data.commandLine.commands;
+            data.commandLine.commands = Array.from({ length: 65 }, (_, index) => ({ ...first, path: [`c${index}`] }));
+          }),
+        refusal("too-many", `${COMPLETION}/commandLine/commands`),
+      ],
+      [
+        "a command path of five words",
+        () => command((data) => (data.commandLine.commands[0].path = words(5, "p"))),
+        refusal("too-many", `${COMPLETION}/commandLine/commands/0/path`),
+      ],
+      [
+        "thirty-three flags on a command",
+        () =>
+          command(
+            (data) =>
+              (data.commandLine.commands[0].flags = words(33, "--f").map((name) => ({ name, takesValue: false }))),
+          ),
+        refusal("too-many", `${COMPLETION}/commandLine/commands/0/flags`),
+      ],
+      [
+        "thirty-three global flags",
+        () =>
+          command(
+            (data) =>
+              (data.commandLine.globalFlags = words(33, "--g").map((name) => ({
+                name,
+                takesValue: false,
+                offered: true,
+              }))),
+          ),
+        refusal("too-many", `${COMPLETION}/commandLine/globalFlags`),
+      ],
+      [
+        "a flag without its leading dash",
+        () => command((data) => (data.commandLine.commands[0].flags[0].name = "recursive")),
+        refusal("pattern-mismatch", `${COMPLETION}/commandLine/commands/0/flags/0/name`),
+      ],
+      [
+        "thirty-three closed values",
+        () => command((data) => (data.commandLine.commands[1].flags[1].values = words(33, "v"))),
+        refusal("too-many", `${COMPLETION}/commandLine/commands/1/flags/1/values`),
+      ],
+      [
+        "a five character prompt",
+        () => command((data) => (data.commandLine.lead.prompts = [">>>>>"])),
+        refusal("pattern-mismatch", `${COMPLETION}/commandLine/lead/prompts/0`),
+      ],
+      [
+        "a member over 32,768 bytes",
+        () =>
+          statement((data) => {
+            for (let index = 1; index < 16; index++)
+              data.wordLists.push({ name: `list${index}`, kind: "keyword", words: words(256, "word") });
+          }),
+        refusal("completion-too-large", COMPLETION),
+      ],
+      [
+        "an unknown member",
+        () => statement((data) => (data.positions[0].typed.next = true)),
+        { ...refusal("unknown-key", `${COMPLETION}/positions/0/typed`), key: "next" },
+      ],
+    ];
+    expect(cases.map(([name, build]) => [name, refusalsFor(build())])).toEqual(
+      cases.map(([name, , expected]) => [name, [expected]]),
+    );
+  });
+});
+
+/** The pointer of the first curated reading of the fixture's one engine's statement language data. */
+const READING = `${LANGUAGE_DATA}/agent/readings/0`;
+
+/**
+ * A curated reading of the planted language `acmeread` in every shape a reading takes: a required label field and an
+ * optional bounded text field, a refusal that writes an event, the completed reading's evidence with a held notice,
+ * the database assessment workflow, and the held bar with the shortfalls it reads. Each text Studio fills a value into
+ * is written as parts naming only the fills its text takes.
+ */
+function curatedReading(): Json {
+  return {
+    id: "sample",
+    cost: "heavy",
+    rowCeiling: 50,
+    input: [
+      { name: "space", kind: "dnsLabel", required: true },
+      { name: "filter", kind: "text", required: false, maxLength: 256 },
+    ],
+    tool: {
+      name: "sample_widgets",
+      description: "Sample the widgets of one space, narrowed by a filter. More than 50 widgets are refused.",
+    },
+    text: {
+      label: ["widget sample of ", { fill: "space" }],
+      overCeiling: ["That sample holds more than ", { fill: "ceiling" }, " rows, so none of it was kept."],
+      overBudget: ["That sample holds more than the ", { fill: "allowed" }, " bytes this run may carry."],
+    },
+    refusals: [
+      {
+        code: "SAMPLER_OFFLINE",
+        text: "This server runs no sampler, so nothing could be sampled. Report that, and what else you established.",
+        headline: "This server runs no sampler",
+        event: {
+          kind: "sampler-offline",
+          timeline: { headline: "No sampler", detail: ["No sampler answers in ", { fill: "space" }, "."] },
+          priorProgress: ["No sampler answers in space ", { fill: "space" }, ". Asking again will not change that."],
+        },
+      },
+    ],
+    evidence: {
+      event: "widgets-sampled",
+      timeline: {
+        headline: ["Sampled the widgets of ", { fill: "space" }],
+        detail: [{ fill: "rows" }, " widget(s)."],
+      },
+      priorProgress: ["The widgets of ", { fill: "space" }, " were already sampled, artifact ", { fill: "artifact" }],
+      heldNotice: "You have a widget sample in hand: cite it when you call compose_report.",
+    },
+    workflow: {
+      type: "database-assessment",
+      classifierDescription: "the health of a space's widgets",
+      objective: "Your objective is the health of this server's widgets in one space.",
+      planStatement: "the read that samples each widget",
+      toolRule: "Call sample_widgets on the space before you report, and explain it with run_read_query.",
+    },
+    goal: {
+      verifier: "agent-database-assessment-acmeread.1",
+      bar: "held",
+      shortfalls: {
+        none: {
+          id: "no-widget-sample",
+          sentence: "No widgets were sampled, so the space's health was never established.",
+          notice: "Your compose_report call was not run. Call sample_widgets, and then call compose_report again.",
+        },
+        unavailable: { id: "no-widget-sampler", sentence: "This server runs no sampler." },
+      },
+    },
+  };
+}
+
+/**
+ * The planted `acmeread` fixture offering the agent reading call, its language stating the readings `readings` builds
+ * from a fresh `curatedReading`, then changed by `change`, whose first argument is the language's agent part and whose
+ * second is the manifest.
+ */
+function readingManifest(
+  change: (agent: Json, m: Json) => void = () => {},
+  readings: (reading: Json) => Json[] = (reading) => [reading],
+): Json {
+  let draft: Json = {};
+  const built = agentManifest((agent) => {
+    agent.readings = readings(curatedReading());
+    draft = agent;
+  });
+  built.calls.agent = { reading: "offered" };
+  change(draft, built);
+  return built;
+}
+
+/** A second reading of the language, on the query optimization workflow, its names its own, under the cited bar. */
+function secondReading(): Json {
+  const reading = curatedReading();
+  reading.id = "gauge";
+  reading.tool.name = "gauge_widgets";
+  reading.tool.description = "Gauge the widgets of one space.";
+  reading.refusals = [];
+  reading.evidence.event = "widgets-gauged";
+  delete reading.evidence.heldNotice;
+  reading.workflow.type = "query-optimization";
+  reading.workflow.toolRule = "Call gauge_widgets on the space, and cite it when you call compose_report.";
+  reading.goal = {
+    verifier: "agent-query-optimization-acmeread.1",
+    bar: "cited",
+    shortfalls: {
+      none: { id: "no-widget-gauge", sentence: "No widgets were gauged.", notice: "Call gauge_widgets first." },
+      uncited: { id: "no-gauge-cited", sentence: "The report cites no gauge.", notice: "Cite the gauge." },
+    },
+  };
+  return reading;
+}
+
+describe("curated readings", () => {
+  test("a declared curated reading within its bounds validates", () => {
+    expect(refusalsFor(readingManifest())).toEqual([]);
+    expect(
+      refusalsFor(
+        readingManifest(
+          () => {},
+          (reading) => [reading, secondReading()],
+        ),
+      ),
+    ).toEqual([]);
+    // A text written as one string takes no fill, and every optional member may be left out.
+    const plain = readingManifest((agent) => {
+      const [reading] = agent.readings;
+      reading.text.label = "widget sample";
+      delete reading.evidence.heldNotice;
+      delete reading.workflow.planStatement;
+      delete reading.input[1].maxLength;
+      reading.input = [reading.input[0]];
+      reading.refusals = [];
+      delete reading.goal.shortfalls.unavailable;
+    });
+    expect(refusalsFor(plain)).toEqual([]);
+    // The bounds themselves: a ceiling of 1,000 rows and a text field of 1,024 code units.
+    const atBounds = readingManifest((agent) => {
+      agent.readings[0].rowCeiling = 1000;
+      agent.readings[0].input[1].maxLength = 1024;
+    });
+    expect(refusalsFor(atBounds)).toEqual([]);
+    // The generated type states the reading as the schema does.
+    const typed: AgentCuratedReading = curatedReading() as AgentCuratedReading;
+    expect(typed.workflow.type).toBe("database-assessment");
+  });
+
+  test("an absent readings list reads as none and an empty one is refused", () => {
+    expect(refusalsFor(agentManifest())).toEqual([]);
+    expect(refusalsFor(readingManifest((agent) => (agent.readings = [])))).toEqual([
+      refusal("too-few", `${LANGUAGE_DATA}/agent/readings`),
+    ]);
+    const five = readingManifest(
+      () => {},
+      () =>
+        ["a", "b", "c", "d", "e"].map((id) => {
+          const reading = curatedReading();
+          reading.id = id;
+          return reading;
+        }),
+    );
+    expect(refusalsFor(five)).toEqual([refusal("too-many", `${LANGUAGE_DATA}/agent/readings`)]);
+  });
+
+  test("a reading's id, tool name and workflow are unique in its language, and none is Studio's", () => {
+    const pair = (change: (second: Json) => void) =>
+      readingManifest(
+        () => {},
+        (reading) => {
+          const second = secondReading();
+          change(second);
+          return [reading, second];
+        },
+      );
+    expect(refusalsFor(pair((second) => (second.id = "sample")))).toEqual([
+      refusal("agent-reading-id-duplicate", `${LANGUAGE_DATA}/agent/readings/1/id`),
+    ]);
+    expect(refusalsFor(readingManifest((agent) => (agent.readings[0].id = "query")))).toEqual([
+      refusal("agent-reading-id-reserved", `${READING}/id`),
+    ]);
+    expect(
+      refusalsFor(
+        pair((second) => {
+          second.tool.name = "sample_widgets";
+          second.workflow.toolRule = "Call sample_widgets, and cite it when you call compose_report.";
+        }),
+      ),
+    ).toEqual([refusal("agent-reading-tool-duplicate", `${LANGUAGE_DATA}/agent/readings/1/tool/name`)]);
+    expect(refusalsFor(pair((second) => (second.workflow.type = "database-assessment")))).toEqual([
+      refusal("agent-reading-verifier-misnamed", `${LANGUAGE_DATA}/agent/readings/1/goal/verifier`),
+      refusal("agent-reading-workflow-duplicate", `${LANGUAGE_DATA}/agent/readings/1/workflow/type`),
+    ]);
+    // Each of Studio's own tools is refused as a reading's tool, and only the reading's own name is read so.
+    for (const tool of AGENT_STUDIO_TOOL_NAMES) {
+      const studio = readingManifest((agent) => {
+        agent.readings[0].tool.name = tool;
+        agent.readings[0].workflow.toolRule = "Explain the sample with run_read_query.";
+        agent.readings[0].goal.shortfalls.none.notice = "Call compose_report again.";
+        agent.readings[0].evidence.heldNotice = "Cite the sample.";
+      });
+      expect(refusalsFor(studio), tool).toEqual([refusal("agent-reading-tool-studio", `${READING}/tool/name`)]);
+    }
+    expect(refusalsFor(readingManifest((agent) => (agent.readings[0].tool.name = "sample")))).toEqual([
+      refusal("pattern-mismatch", `${READING}/tool/name`),
+    ]);
+    expect(refusalsFor(readingManifest((agent) => (agent.readings[0].id = "Sample")))).toEqual([
+      refusal("pattern-mismatch", `${READING}/id`),
+    ]);
+  });
+
+  test("a reading's input is one to four fields of the closed kinds, each within its bound", () => {
+    const field = (index: number) => ({ name: `field${index}`, kind: "dnsLabel", required: false });
+    const cases: [string, (reading: Json) => void, SchemaRefusal][] = [
+      ["no field", (reading) => (reading.input = []), refusal("too-few", `${READING}/input`)],
+      [
+        "five fields",
+        (reading) => (reading.input = [0, 1, 2, 3, 4].map(field)),
+        refusal("too-many", `${READING}/input`),
+      ],
+      [
+        "a name twice",
+        (reading) => (reading.input[1].name = "space"),
+        refusal("agent-reading-field-duplicate", `${READING}/input/1/name`),
+      ],
+      [
+        "a name a stored event holds",
+        (reading) => (reading.input[1].name = "artifact"),
+        refusal("agent-reading-field-reserved", `${READING}/input/1/name`),
+      ],
+      [
+        "a name a text fills",
+        (reading) => (reading.input[1].name = "rows"),
+        refusal("agent-reading-field-reserved", `${READING}/input/1/name`),
+      ],
+      [
+        "a name an object inherits",
+        (reading) => (reading.input[1].name = "constructor"),
+        refusal("agent-reading-field-reserved", `${READING}/input/1/name`),
+      ],
+      [
+        "an upper-case name",
+        (reading) => (reading.input[1].name = "labelSelector"),
+        refusal("pattern-mismatch", `${READING}/input/1/name`),
+      ],
+      [
+        "a length on a label",
+        (reading) => (reading.input[0].maxLength = 63),
+        refusal("agent-reading-field-length-unpaired", `${READING}/input/0/maxLength`),
+      ],
+      [
+        "no length on a text",
+        (reading) => delete reading.input[1].maxLength,
+        refusal("agent-reading-field-length-unpaired", `${READING}/input/1`),
+      ],
+      [
+        "a text past 1,024",
+        (reading) => (reading.input[1].maxLength = 1025),
+        refusal("out-of-range", `${READING}/input/1/maxLength`),
+      ],
+      [
+        "a kind outside the vocabulary",
+        (reading) => (reading.input[1].kind = "pattern"),
+        refusal("value-not-allowed", `${READING}/input/1/kind`),
+      ],
+    ];
+    expect(
+      cases.map(([name, change]) => [name, refusalsFor(readingManifest((agent) => change(agent.readings[0])))]),
+    ).toEqual(cases.map(([name, , expected]) => [name, [expected]]));
+    // Four fields validate, and each text that fills a field the reading no longer states is refused at that fill.
+    expect(refusalsFor(readingManifest((agent) => (agent.readings[0].input = [0, 1, 2, 3].map(field))))).toEqual(
+      [
+        `${READING}/evidence/priorProgress/1/fill`,
+        `${READING}/evidence/timeline/headline/1/fill`,
+        `${READING}/refusals/0/event/priorProgress/1/fill`,
+        `${READING}/refusals/0/event/timeline/detail/1/fill`,
+        `${READING}/text/label/1/fill`,
+      ].map((pointer) => refusal("agent-text-fill-unknown", pointer)),
+    );
+  });
+
+  test("a reading's request field is admitted by its language's reader, once, with no length and filled by no text", () => {
+    const named = (agent: Json): void => {
+      agent.request.reader = "readAcmeRequest";
+      agent.request.readerRefusals = { failed: requestRefusal("unreadable"), answered: [] };
+    };
+    const request = (reading: Json): void => {
+      reading.input[1] = { name: "command", kind: "request", required: true };
+    };
+    expect(
+      refusalsFor(
+        readingManifest((agent) => {
+          named(agent);
+          request(agent.readings[0]);
+        }),
+      ),
+    ).toEqual([]);
+    // The language's form names no reader, so nothing admits a request field.
+    expect(refusalsFor(readingManifest((agent) => request(agent.readings[0])))).toEqual([
+      refusal("agent-reading-request-field-without-reader", `${READING}/input/1`),
+    ]);
+    // A second request field, and a length on one: the form's maxCharacters bounds a request.
+    expect(
+      refusalsFor(
+        readingManifest((agent) => {
+          named(agent);
+          request(agent.readings[0]);
+          agent.readings[0].input.push({ name: "other", kind: "request", required: false, maxLength: 64 });
+        }),
+      ),
+    ).toEqual([
+      refusal("agent-reading-request-field-repeated", `${READING}/input/2`),
+      refusal("agent-reading-field-length-unpaired", `${READING}/input/2/maxLength`),
+    ]);
+    // A request may span lines, so no text fills it, the label included.
+    expect(
+      refusalsFor(
+        readingManifest((agent) => {
+          named(agent);
+          request(agent.readings[0]);
+          agent.readings[0].text.label = ["plan of ", { fill: "command" }];
+        }),
+      ),
+    ).toEqual([refusal("agent-text-fill-unknown", `${READING}/text/label/1/fill`)]);
+  });
+
+  test("a reading's ceiling and cost are within the stated bounds", () => {
+    const cases: [string, (reading: Json) => void, SchemaRefusal][] = [
+      ["a ceiling of 0", (reading) => (reading.rowCeiling = 0), refusal("out-of-range", `${READING}/rowCeiling`)],
+      [
+        "a ceiling of 1,001",
+        (reading) => (reading.rowCeiling = 1001),
+        refusal("out-of-range", `${READING}/rowCeiling`),
+      ],
+      ["a fractional ceiling", (reading) => (reading.rowCeiling = 1.5), refusal("wrong-type", `${READING}/rowCeiling`)],
+      ["a cost outside the two", (reading) => (reading.cost = "free"), refusal("value-not-allowed", `${READING}/cost`)],
+      [
+        "an access level",
+        (reading) => (reading.accessLevel = "metadata"),
+        { ...refusal("unknown-key", READING), key: "accessLevel" },
+      ],
+    ];
+    expect(
+      cases.map(([name, change]) => [name, refusalsFor(readingManifest((agent) => change(agent.readings[0])))]),
+    ).toEqual(cases.map(([name, , expected]) => [name, [expected]]));
+    expect(refusalsFor(readingManifest((agent) => (agent.readings[0].cost = "light")))).toEqual([]);
+    expect(refusalsFor(readingManifest((agent) => (agent.readings[0].rowCeiling = 1)))).toEqual([]);
+  });
+
+  test("a refusal code and an event kind are of their forms and never Studio's", () => {
+    for (const code of AGENT_STUDIO_READING_REFUSAL_CODES) {
+      expect(refusalsFor(readingManifest((agent) => (agent.readings[0].refusals[0].code = code))), code).toEqual([
+        refusal("agent-reading-refusal-studio", `${READING}/refusals/0/code`),
+      ]);
+    }
+    for (const kind of AGENT_STUDIO_EVENT_KINDS) {
+      // A kind of one word fails the form first; every kind of two words or more is read as Studio's.
+      const expected = /^[a-z]+(-[a-z]+){1,3}$/.test(kind)
+        ? [refusal("agent-reading-event-studio", `${READING}/evidence/event`)]
+        : [refusal("pattern-mismatch", `${READING}/evidence/event`)];
+      expect(refusalsFor(readingManifest((agent) => (agent.readings[0].evidence.event = kind))), kind).toEqual(
+        expected,
+      );
+    }
+    expect(
+      refusalsFor(readingManifest((agent) => (agent.readings[0].refusals[0].event.kind = "table-profiled"))),
+    ).toEqual([refusal("agent-reading-event-studio", `${READING}/refusals/0/event/kind`)]);
+    expect(
+      refusalsFor(readingManifest((agent) => (agent.readings[0].refusals[0].event.kind = "widgets-sampled"))),
+    ).toEqual([refusal("agent-reading-event-duplicate", `${READING}/refusals/0/event/kind`)]);
+    const twice = readingManifest((agent) => {
+      const [reading] = agent.readings;
+      reading.refusals.push({ ...reading.refusals[0], event: { ...reading.refusals[0].event, kind: "sampler-down" } });
+    });
+    expect(refusalsFor(twice)).toEqual([refusal("agent-reading-refusal-duplicate", `${READING}/refusals/1/code`)]);
+    // Unique in the language, so a second reading's event and code are read against the first's.
+    const across = readingManifest(
+      () => {},
+      (reading) => {
+        const second = secondReading();
+        second.evidence.event = "widgets-sampled";
+        second.refusals = [{ code: "SAMPLER_OFFLINE", text: "No sampler.", headline: "No sampler" }];
+        return [reading, second];
+      },
+    );
+    expect(refusalsFor(across)).toEqual([
+      refusal("agent-reading-event-duplicate", `${LANGUAGE_DATA}/agent/readings/1/evidence/event`),
+      refusal("agent-reading-refusal-duplicate", `${LANGUAGE_DATA}/agent/readings/1/refusals/0/code`),
+    ]);
+    const forms: [string, (reading: Json) => void, string][] = [
+      ["a lower-case code", (reading) => (reading.refusals[0].code = "offline"), `${READING}/refusals/0/code`],
+      ["a two-letter code", (reading) => (reading.refusals[0].code = "NO"), `${READING}/refusals/0/code`],
+      ["a one-word kind", (reading) => (reading.evidence.event = "sampled"), `${READING}/evidence/event`],
+      ["a five-word kind", (reading) => (reading.evidence.event = "a-b-c-d-e"), `${READING}/evidence/event`],
+    ];
+    expect(
+      forms.map(([name, change]) => [name, refusalsFor(readingManifest((agent) => change(agent.readings[0])))]),
+    ).toEqual(forms.map(([name, , pointer]) => [name, [refusal("pattern-mismatch", pointer)]]));
+    const five = readingManifest((agent) => {
+      const [reading] = agent.readings;
+      reading.refusals = ["A", "B", "C", "D", "E"].map((letter) => ({
+        code: `SAMPLER_${letter}`,
+        text: "No sampler.",
+        headline: "No sampler",
+      }));
+      delete reading.goal.shortfalls.unavailable;
+    });
+    expect(refusalsFor(five)).toEqual([refusal("too-many", `${READING}/refusals`)]);
+  });
+
+  test("a reading's event kind is never Studio's tag declared-evidence", () => {
+    // Studio stores a reading's event under its own kind `declared-evidence`, the package's spelling beside it, so a
+    // reading that spelled its event as that tag would read back as Studio's own kind.
+    expect(refusalsFor(readingManifest((agent) => (agent.readings[0].evidence.event = "declared-evidence")))).toEqual([
+      refusal("agent-reading-event-studio", `${READING}/evidence/event`),
+    ]);
+    expect(
+      refusalsFor(readingManifest((agent) => (agent.readings[0].refusals[0].event.kind = "declared-evidence"))),
+    ).toEqual([refusal("agent-reading-event-studio", `${READING}/refusals/0/event/kind`)]);
+  });
+
+  test("a goal names its verifier by its workflow and language and states exactly the shortfalls its bar reads", () => {
+    const cases: [string, (reading: Json) => void, SchemaRefusal[]][] = [
+      [
+        "another language's verifier",
+        (reading) => (reading.goal.verifier = "agent-database-assessment-acmeother.1"),
+        [refusal("agent-reading-verifier-misnamed", `${READING}/goal/verifier`)],
+      ],
+      [
+        "another workflow's verifier",
+        (reading) => (reading.goal.verifier = "agent-query-optimization-acmeread.1"),
+        [refusal("agent-reading-verifier-misnamed", `${READING}/goal/verifier`)],
+      ],
+      [
+        "a verifier with no version",
+        (reading) => (reading.goal.verifier = "agent-database-assessment-acmeread"),
+        [refusal("pattern-mismatch", `${READING}/goal/verifier`)],
+      ],
+      [
+        "a cited bar with no uncited shortfall",
+        (reading) => (reading.goal.bar = "cited"),
+        [refusal("agent-reading-shortfall-unpaired", `${READING}/goal/shortfalls`)],
+      ],
+      [
+        "a held bar with an uncited shortfall",
+        (reading) =>
+          (reading.goal.shortfalls.uncited = { id: "no-sample-cited", sentence: "Uncited.", notice: "Cite." }),
+        [refusal("agent-reading-shortfall-unpaired", `${READING}/goal/shortfalls/uncited`)],
+      ],
+      [
+        "an unavailable shortfall and no refusal event",
+        (reading) => delete reading.refusals[0].event,
+        [refusal("agent-reading-shortfall-unpaired", `${READING}/goal/shortfalls/unavailable`)],
+      ],
+      [
+        "a refusal event and no unavailable shortfall",
+        (reading) => delete reading.goal.shortfalls.unavailable,
+        [refusal("agent-reading-shortfall-unpaired", `${READING}/goal/shortfalls`)],
+      ],
+      [
+        "a shortfall of Studio's",
+        (reading) => (reading.goal.shortfalls.none.id = "no-table-profile"),
+        [refusal("agent-reading-shortfall-studio", `${READING}/goal/shortfalls/none/id`)],
+      ],
+      [
+        "a shortfall stated twice",
+        (reading) => (reading.goal.shortfalls.unavailable.id = "no-widget-sample"),
+        [refusal("agent-reading-shortfall-duplicate", `${READING}/goal/shortfalls/unavailable/id`)],
+      ],
+      [
+        "a one-word shortfall",
+        (reading) => (reading.goal.shortfalls.none.id = "unsampled"),
+        [refusal("pattern-mismatch", `${READING}/goal/shortfalls/none/id`)],
+      ],
+      [
+        "a bar outside the two",
+        (reading) => (reading.goal.bar = "any"),
+        [refusal("value-not-allowed", `${READING}/goal/bar`)],
+      ],
+    ];
+    expect(
+      cases.map(([name, change]) => [name, refusalsFor(readingManifest((agent) => change(agent.readings[0])))]),
+    ).toEqual(cases.map(([name, , expected]) => [name, expected]));
+    for (const shortfall of AGENT_STUDIO_SHORTFALLS) {
+      const expected = /^[a-z]+(-[a-z]+){1,4}$/.test(shortfall)
+        ? [refusal("agent-reading-shortfall-studio", `${READING}/goal/shortfalls/none/id`)]
+        : [refusal("pattern-mismatch", `${READING}/goal/shortfalls/none/id`)];
+      expect(
+        refusalsFor(readingManifest((agent) => (agent.readings[0].goal.shortfalls.none.id = shortfall))),
+        shortfall,
+      ).toEqual(expected);
+    }
+    // Unique in the language: a second reading's shortfall is read against the first's.
+    const across = readingManifest(
+      () => {},
+      (reading) => {
+        const second = secondReading();
+        second.goal.shortfalls.uncited.id = "no-widget-sampler";
+        return [reading, second];
+      },
+    );
+    expect(refusalsFor(across)).toEqual([
+      refusal("agent-reading-shortfall-duplicate", `${LANGUAGE_DATA}/agent/readings/1/goal/shortfalls/uncited/id`),
+    ]);
+  });
+
+  test("a reading text names only the values Studio fills it with", () => {
+    expect(AGENT_READING_TEXT_FILLS).toEqual({
+      label: { fields: true, values: [] },
+      overCeiling: { fields: false, values: ["ceiling"] },
+      overBudget: { fields: false, values: ["allowed"] },
+      evidenceTimeline: { fields: true, values: ["rows"] },
+      evidencePriorProgress: { fields: true, values: ["artifact"] },
+      refusalTimeline: { fields: true, values: [] },
+      refusalPriorProgress: { fields: true, values: [] },
+    });
+    expect(Object.isFrozen(AGENT_READING_TEXT_FILLS)).toBe(true);
+    expect(Object.isFrozen(AGENT_READING_TEXT_FILLS.label.values)).toBe(true);
+    const fill = (name: string) => [{ fill: name }];
+    const cases: [string, (reading: Json) => void, string][] = [
+      ["a label filled with rows", (reading) => (reading.text.label = fill("rows")), `${READING}/text/label/0/fill`],
+      [
+        "the row advice filled with a field",
+        (reading) => (reading.text.overCeiling = fill("space")),
+        `${READING}/text/overCeiling/0/fill`,
+      ],
+      [
+        "the byte advice filled with the ceiling",
+        (reading) => (reading.text.overBudget = fill("ceiling")),
+        `${READING}/text/overBudget/0/fill`,
+      ],
+      [
+        "the evidence headline filled with the artifact",
+        (reading) => (reading.evidence.timeline.headline = fill("artifact")),
+        `${READING}/evidence/timeline/headline/0/fill`,
+      ],
+      [
+        "the evidence progress filled with rows",
+        (reading) => (reading.evidence.priorProgress = fill("rows")),
+        `${READING}/evidence/priorProgress/0/fill`,
+      ],
+      [
+        "a refusal's timeline filled with rows",
+        (reading) => (reading.refusals[0].event.timeline.detail = fill("rows")),
+        `${READING}/refusals/0/event/timeline/detail/0/fill`,
+      ],
+      [
+        "a refusal's progress filled with the artifact",
+        (reading) => (reading.refusals[0].event.priorProgress = fill("artifact")),
+        `${READING}/refusals/0/event/priorProgress/0/fill`,
+      ],
+      [
+        "a tool description filled with the ceiling",
+        (reading) => (reading.tool.description = fill("ceiling")),
+        `${READING}/tool/description/0/fill`,
+      ],
+      [
+        "a refusal's text filled",
+        (reading) => (reading.refusals[0].text = fill("space")),
+        `${READING}/refusals/0/text/0/fill`,
+      ],
+      [
+        "a refusal's headline filled",
+        (reading) => (reading.refusals[0].headline = fill("space")),
+        `${READING}/refusals/0/headline/0/fill`,
+      ],
+      [
+        "the held notice filled",
+        (reading) => (reading.evidence.heldNotice = fill("space")),
+        `${READING}/evidence/heldNotice/0/fill`,
+      ],
+      [
+        "a workflow objective filled",
+        (reading) => (reading.workflow.objective = fill("space")),
+        `${READING}/workflow/objective/0/fill`,
+      ],
+      [
+        "a shortfall sentence filled",
+        (reading) => (reading.goal.shortfalls.none.sentence = fill("space")),
+        `${READING}/goal/shortfalls/none/sentence/0/fill`,
+      ],
+      [
+        "a shortfall notice filled",
+        (reading) => (reading.goal.shortfalls.none.notice = fill("space")),
+        `${READING}/goal/shortfalls/none/notice/0/fill`,
+      ],
+    ];
+    expect(
+      cases.map(([name, change]) => [name, refusalsFor(readingManifest((agent) => change(agent.readings[0])))]),
+    ).toEqual(cases.map(([name, , pointer]) => [name, [refusal("agent-text-fill-unknown", pointer)]]));
+    // A line is at most 256 UTF-16 code units and a paragraph at most 2,048, counted over its string parts.
+    const line = "x".repeat(256);
+    const paragraph = "y".repeat(2048);
+    expect(
+      refusalsFor(
+        readingManifest((agent) => {
+          const [reading] = agent.readings;
+          reading.refusals[0].headline = line;
+          reading.text.overCeiling = [paragraph.slice(1), { fill: "ceiling" }, "z"];
+        }),
+      ),
+    ).toEqual([]);
+    expect(
+      refusalsFor(
+        readingManifest((agent) => {
+          const [reading] = agent.readings;
+          reading.refusals[0].headline = [line, "x"];
+          reading.text.overCeiling = [paragraph, { fill: "ceiling" }, "z"];
+        }),
+      ),
+    ).toEqual([
+      // Parts each within the bound are summed, the fills not counted.
+      refusal("agent-reading-text-over-bound", `${READING}/refusals/0/headline`),
+      refusal("agent-reading-text-over-bound", `${READING}/text/overCeiling`),
+    ]);
+    // One string past the bound is no text of its kind at all.
+    expect(
+      refusalsFor(readingManifest((agent) => (agent.readings[0].workflow.classifierDescription = `${line}x`))),
+    ).toEqual([refusal("no-variant", `${READING}/workflow/classifierDescription`)]);
+  });
+
+  test("a reading's rule and description name only the tools its workflow is offered", () => {
+    const cases: [string, (reading: Json) => void, string][] = [
+      [
+        "a rule naming a profile",
+        (reading) => (reading.workflow.toolRule = "Call profile_table, then sample_widgets."),
+        `${READING}/workflow/toolRule`,
+      ],
+      [
+        "a description naming present_answer",
+        (reading) => (reading.tool.description = "Sample the widgets, then call present_answer."),
+        `${READING}/tool/description`,
+      ],
+      [
+        "a held notice naming recommend_change",
+        (reading) => (reading.evidence.heldNotice = "Call recommend_change, citing the sample."),
+        `${READING}/evidence/heldNotice`,
+      ],
+      [
+        "a shortfall notice naming inspect_plan",
+        (reading) => (reading.goal.shortfalls.none.notice = "Call inspect_plan."),
+        `${READING}/goal/shortfalls/none/notice`,
+      ],
+      [
+        "a refusal's text naming inspect_schema",
+        (reading) => (reading.refusals[0].text = "Call inspect_schema instead."),
+        `${READING}/refusals/0/text`,
+      ],
+    ];
+    expect(
+      cases.map(([name, change]) => [name, refusalsFor(readingManifest((agent) => change(agent.readings[0])))]),
+    ).toEqual(cases.map(([name, , pointer]) => [name, [refusal("agent-tool-not-offered", pointer)]]));
+    // Another reading's tool is a tool its workflow is not offered, and so is a reading's tool in the investigation.
+    const across = readingManifest(
+      (agent) => {
+        agent.readings[1].workflow.toolRule = "Call gauge_widgets and sample_widgets, and cite them.";
+        agent.text.investigation.toolRule = `${agent.text.investigation.toolRule} Then call gauge_widgets.`;
+      },
+      (reading) => [reading, secondReading()],
+    );
+    expect(refusalsFor(across)).toEqual([
+      refusal("agent-tool-not-offered", `${LANGUAGE_DATA}/agent/readings/1/workflow/toolRule`),
+      refusal("agent-tool-not-offered", `${TEXT}/investigation/toolRule`),
+    ]);
+    // A naming written as an absence does not count.
+    expect(
+      refusalsFor(
+        readingManifest((agent) => (agent.readings[0].workflow.toolRule = "There is no profile_table here.")),
+      ),
+    ).toEqual([]);
+  });
+
+  test("a reading is stated only where the package offers the reading call, and the call only where a reading is stated", () => {
+    expect(refusalsFor(readingManifest((_agent, m) => (m.calls.agent.reading = "not-offered")))).toEqual([
+      refusal("agent-reading-call-not-offered", `${LANGUAGE_DATA}/agent/readings`),
+    ]);
+    expect(refusalsFor(readingManifest((_agent, m) => delete m.calls.agent))).toEqual([
+      refusal("agent-reading-call-not-offered", `${LANGUAGE_DATA}/agent/readings`),
+    ]);
+    const unused = agentManifest();
+    unused.calls.agent = { reading: "offered" };
+    expect(refusalsFor(unused)).toEqual([refusal("agent-reading-call-unused", "/calls/agent/reading")]);
+    const declined = agentManifest();
+    declined.calls.agent = { reading: "not-offered" };
+    expect(refusalsFor(declined)).toEqual([]);
+    // An engine read alone states its readings whatever a package offers: the call is the manifest's rule.
+    const engine = readingManifest().engines[0];
+    expect(validator.validateEngine(engine)).toEqual({ admitted: true, engine });
+  });
+
+  test("every reading rule is worded in one sentence", () => {
+    for (const rule of SCHEMA_REFUSAL_RULES.filter((name) => name.startsWith("agent-reading-"))) {
+      expect(refusalSentence(refusal(rule, READING)), rule).toContain(READING);
+    }
+  });
+});
+
+/** The pointer of the recommendation card of the fixture's one engine's statement language data. */
+const CARD = `${LANGUAGE_DATA}/agent/card`;
+
+/** The cited reading a card names: `secondReading`, its rule naming recommend_change, which its workflow is offered. */
+function cardReading(): Json {
+  const reading = secondReading();
+  reading.workflow.toolRule = "Call gauge_widgets, call recommend_change for one resize, and cite the gauge.";
+  return reading;
+}
+
+/**
+ * The planted `acmeread` fixture stating `curatedReading` and `cardReading` and the planted card (`plantedCard`),
+ * changed by `change`, whose first argument is the card and whose second is the language's agent part.
+ */
+function cardManifest(change: (card: Json, agent: Json) => void = () => {}): Json {
+  return readingManifest(
+    (agent) => {
+      agent.card = plantedCard();
+      change(agent.card, agent);
+    },
+    (reading) => [reading, cardReading()],
+  );
+}
+
+/** A leaf of a card: an optional text of at most eight code units named `name`. */
+const cardLeaf = (name: string): Json => ({ name, kind: "text", required: false, maxLength: 8 });
+
+/** A group of a card named `name`, holding `fields`. */
+const cardGroup = (name: string, fields: Json[]): Json => ({ name, kind: "group", fields });
+
+describe("recommendation cards", () => {
+  test("a declared recommendation card within its bounds validates, and its reading's workflow is offered recommend_change", () => {
+    expect(refusalsFor(cardManifest())).toEqual([]);
+    // The generated type states the card as the schema does.
+    const typed: AgentRecommendationCard = plantedCard();
+    expect(typed.fields.map(({ kind }) => kind)).toEqual(["dnsLabel", "text", "text", "group", "group"]);
+    // Absent, a language states no card; null is no card the schema admits, since absent is the one way to state none.
+    expect(refusalsFor(readingManifest())).toEqual([]);
+    expect(refusalsFor(cardManifest((_card, agent) => (agent.card = null)))).toEqual([refusal("wrong-type", CARD)]);
+    // The bounds themselves: eight fields at the top, a group of four holding a group of four, sixteen leaves in all,
+    // no answered refusal, and a text at its longest.
+    const atBounds = cardManifest((card) => {
+      card.fields = [
+        { name: "space", kind: "dnsLabel", required: true },
+        { name: "ownerKind", kind: "text", required: true, maxLength: 1024 },
+        cardGroup("current", [cardGroup("limits", ["a", "b", "c", "d"].map(cardLeaf)), cardLeaf("e"), cardLeaf("f")]),
+        cardGroup("proposed", [cardGroup("limits", ["a", "b", "c", "d"].map(cardLeaf))]),
+        cardLeaf("g"),
+        cardLeaf("h"),
+        cardLeaf("i"),
+        cardLeaf("j"),
+      ];
+      card.checkRefusals.answered = [];
+      card.timeline.headline = "x".repeat(256);
+    });
+    expect(refusalsFor(atBounds)).toEqual([]);
+    // The rule of the reading the card names may call recommend_change; the same rule on another reading may not.
+    expect(
+      refusalsFor(cardManifest((_card, agent) => (agent.readings[0].workflow.toolRule = "Call recommend_change."))),
+    ).toEqual([refusal("agent-tool-not-offered", `${READING}/workflow/toolRule`)]);
+    expect(
+      refusalsFor(
+        readingManifest(
+          () => {},
+          (reading) => [reading, cardReading()],
+        ),
+      ),
+    ).toEqual([refusal("agent-tool-not-offered", `${LANGUAGE_DATA}/agent/readings/1/workflow/toolRule`)]);
+  });
+
+  test("a card's change word is of its form and never Studio's", () => {
+    expect([...AGENT_STUDIO_CARD_CHANGES]).toEqual(["index", "rewrite"]);
+    expect(Object.isFrozen(AGENT_STUDIO_CARD_CHANGES)).toBe(true);
+    for (const change of AGENT_STUDIO_CARD_CHANGES) {
+      expect(refusalsFor(cardManifest((card) => (card.change = change))), change).toEqual([
+        refusal("agent-card-change-studio", `${CARD}/change`),
+      ]);
+    }
+    // A language pack's word is no word of Studio's own card, and one to three words joined by hyphens are admitted.
+    for (const change of ["resources", "document-index", "a-b-c"]) {
+      expect(refusalsFor(cardManifest((card) => (card.change = change))), change).toEqual([]);
+    }
+    for (const change of ["Resize", "a-b-c-d", "re_size", "", "-resize"]) {
+      expect(refusalsFor(cardManifest((card) => (card.change = change))), change).toEqual([
+        refusal("pattern-mismatch", `${CARD}/change`),
+      ]);
+    }
+    expect(refusalsFor(cardManifest((card) => (card.change = "x".repeat(33))))).toEqual([
+      refusal("out-of-range", `${CARD}/change`),
+    ]);
+  });
+
+  test("a card names a reading of its language whose bar is cited", () => {
+    expect(refusalsFor(cardManifest((card) => (card.reading = "nosuch")))).toEqual([
+      refusal("agent-card-reading-not-stated", `${CARD}/reading`),
+      // The reading's rule names recommend_change, which only the workflow of the reading a card names is offered.
+      refusal("agent-tool-not-offered", `${LANGUAGE_DATA}/agent/readings/1/workflow/toolRule`),
+    ]);
+    const held = cardManifest((card, agent) => {
+      card.reading = "sample";
+      agent.readings[1].workflow.toolRule = "Call gauge_widgets, and cite the gauge.";
+    });
+    expect(refusalsFor(held)).toEqual([refusal("agent-card-reading-not-cited", `${CARD}/reading`)]);
+    // A language that states no reading states no reading a card could name.
+    expect(refusalsFor(agentManifest((agent) => (agent.card = plantedCard())))).toEqual([
+      refusal("agent-card-reading-not-stated", `${CARD}/reading`),
+    ]);
+  });
+
+  test("a card's fields are leaves and groups within their bounds, each name unique in its level and none reserved", () => {
+    const cases: [string, (card: Json) => void, SchemaRefusal[]][] = [
+      ["no field", (card) => (card.fields = []), [refusal("too-few", `${CARD}/fields`)]],
+      [
+        "nine fields",
+        (card) => card.fields.push(...["a", "b", "c", "d"].map(cardLeaf)),
+        [refusal("too-many", `${CARD}/fields`)],
+      ],
+      [
+        "a group of five",
+        (card) => card.fields[3].fields.push(...["a", "b", "c", "d"].map(cardLeaf)),
+        [refusal("no-variant", `${CARD}/fields/3`)],
+      ],
+      ["an empty group", (card) => (card.fields[3].fields = []), [refusal("no-variant", `${CARD}/fields/3`)]],
+      [
+        "a group below the second level",
+        (card) => card.fields[3].fields[0].fields.push(cardGroup("deep", [cardLeaf("a")])),
+        [refusal("no-variant", `${CARD}/fields/3`)],
+      ],
+      [
+        "a name outside its form",
+        (card) => (card.fields[2].name = "Note"),
+        [refusal("no-variant", `${CARD}/fields/2`)],
+      ],
+      [
+        "a name twice at the top",
+        (card) => card.fields.push(cardLeaf("note")),
+        [refusal("agent-card-field-duplicate", `${CARD}/fields/5/name`)],
+      ],
+      [
+        "a name twice in a group",
+        (card) => (card.fields[3].fields[0].fields[1].name = "low"),
+        [refusal("agent-card-field-duplicate", `${CARD}/fields/3/fields/0/fields/1/name`)],
+      ],
+      [
+        "an inherited member's name in a group",
+        (card) => (card.fields[4].fields[0].fields[0].name = "constructor"),
+        [refusal("agent-card-field-reserved", `${CARD}/fields/4/fields/0/fields/0/name`)],
+      ],
+      [
+        "an inherited member's name at the top",
+        (card) => card.fields.push(cardLeaf("toString")),
+        [refusal("agent-card-field-reserved", `${CARD}/fields/5/name`)],
+      ],
+      [
+        "a length on a label",
+        (card) => (card.fields[0].maxLength = 8),
+        [refusal("agent-card-field-length-unpaired", `${CARD}/fields/0/maxLength`)],
+      ],
+      [
+        "no length on a text",
+        (card) => delete card.fields[3].fields[0].fields[0].maxLength,
+        [refusal("agent-card-field-length-unpaired", `${CARD}/fields/3/fields/0/fields/0`)],
+      ],
+      [
+        "seventeen leaves",
+        (card) =>
+          card.fields.push(
+            cardGroup("a", ["a", "b", "c", "d"].map(cardLeaf)),
+            cardGroup("b", ["a", "b", "c", "d"].map(cardLeaf)),
+            cardGroup("c", ["a", "b"].map(cardLeaf)),
+          ),
+        [refusal("agent-card-leaves-over-bound", `${CARD}/fields`)],
+      ],
+    ];
+    expect(cases.map(([name, change]) => [name, refusalsFor(cardManifest(change))])).toEqual(
+      cases.map(([name, , expected]) => [name, expected]),
+    );
+    // Each name a stored event holds beside the fields is reserved at the top, and only there.
+    for (const name of ["kind", "atMs", "change", "rationale", "evidence", "statement", "artifact"]) {
+      expect(refusalsFor(cardManifest((card) => card.fields.push(cardLeaf(name)))), name).toEqual([
+        refusal("agent-card-field-reserved", `${CARD}/fields/5/name`),
+      ]);
+      expect(refusalsFor(cardManifest((card) => card.fields[3].fields.push(cardLeaf(name)))), name).toEqual([]);
+    }
+    // A name a level states may be stated again at another level, and sixteen leaves are within the bound.
+    expect(refusalsFor(cardManifest((card) => card.fields[3].fields.push(cardLeaf("space"))))).toEqual([]);
+    const sixteen = cardManifest((card) =>
+      card.fields.push(
+        cardGroup("a", ["a", "b", "c", "d"].map(cardLeaf)),
+        cardGroup("b", ["a", "b", "c", "d"].map(cardLeaf)),
+        cardGroup("c", [cardLeaf("a")]),
+      ),
+    );
+    expect(refusalsFor(sixteen)).toEqual([]);
+  });
+
+  test("a card's check refusals state each code once", () => {
+    const answered = (codes: string[]) =>
+      cardManifest((card) => (card.checkRefusals.answered = codes.map((code) => requestRefusal(code))));
+    expect(refusalsFor(answered(["not-a-size", "too-big", "not-a-size"]))).toEqual([
+      refusal("agent-card-refusal-repeated", `${CARD}/checkRefusals/answered/2`),
+    ]);
+    expect(refusalsFor(answered(["resize-unchecked"]))).toEqual([
+      refusal("agent-card-refusal-repeated", `${CARD}/checkRefusals/answered/0`),
+    ]);
+    const seventeen = Array.from({ length: 17 }, (_, index) => `code-${index}`);
+    expect(refusalsFor(answered(seventeen))).toEqual([refusal("too-many", `${CARD}/checkRefusals/answered`)]);
+    expect(refusalsFor(answered(seventeen.slice(1)))).toEqual([]);
+    // A card states its check and its refusals, both.
+    expect(refusalsFor(cardManifest((card) => delete card.check))).toEqual([refusal("missing-key", CARD, "check")]);
+    expect(refusalsFor(cardManifest((card) => delete card.checkRefusals))).toEqual([
+      refusal("missing-key", CARD, "checkRefusals"),
+    ]);
+  });
+
+  test("a card text fills only the fields it takes, and names only the tools its reading's workflow is offered", () => {
+    expect(AGENT_CARD_TEXT_FILLS).toEqual({
+      toolDescription: { requiredLeaves: false, leafGroups: false },
+      recorded: { requiredLeaves: true, leafGroups: false },
+      priorProgress: { requiredLeaves: true, leafGroups: false },
+      headline: { requiredLeaves: false, leafGroups: false },
+      caveat: { requiredLeaves: false, leafGroups: false },
+      quoted: { requiredLeaves: true, leafGroups: true },
+    });
+    expect(Object.isFrozen(AGENT_CARD_TEXT_FILLS)).toBe(true);
+    expect(Object.isFrozen(AGENT_CARD_TEXT_FILLS.quoted)).toBe(true);
+    const filled = (fill: string): (string | Json)[] => ["x ", { fill }];
+    const cases: [string, (card: Json) => void, string][] = [
+      ["an optional leaf in the recorded text", (card) => (card.text.recorded = filled("note")), "text/recorded/1"],
+      ["a group in the recorded text", (card) => (card.text.recorded = filled("current")), "text/recorded/1"],
+      ["no path of the card", (card) => (card.text.priorProgress = filled("owner")), "text/priorProgress/1"],
+      ["a path one name too deep", (card) => (card.text.recorded = filled("space.low")), "text/recorded/1"],
+      ["a group holding a group", (card) => (card.timeline.quoted = filled("current")), "timeline/quoted/1"],
+      ["an optional leaf quoted", (card) => (card.timeline.quoted = filled("current.limits.low")), "timeline/quoted/1"],
+      ["a fill in the headline", (card) => (card.timeline.headline = filled("space")), "timeline/headline/1"],
+      ["a fill in the caveat", (card) => (card.timeline.caveat = filled("space")), "timeline/caveat/1"],
+      ["a fill in the description", (card) => (card.tool.description = filled("space")), "tool/description/1"],
+    ];
+    expect(cases.map(([name, change]) => [name, refusalsFor(cardManifest(change))])).toEqual(
+      cases.map(([name, , pointer]) => [name, [refusal("agent-card-fill-not-taken", `${CARD}/${pointer}`)]]),
+    );
+    // A required leaf and a group of leaves are quoted, and a required leaf in a group is recorded.
+    const taken = cardManifest((card) => {
+      card.fields[3].fields[0].fields[0].required = true;
+      card.text.recorded = ["x ", { fill: "current.limits.low" }, " ", { fill: "space" }];
+      card.timeline.quoted = [{ fill: "ownerKind" }, " ", { fill: "proposed.limits" }, " ", { fill: "space" }];
+    });
+    expect(refusalsFor(taken)).toEqual([]);
+    // A line is at most 256 UTF-16 code units and a paragraph at most 2,048, counted over its string parts.
+    expect(
+      refusalsFor(
+        cardManifest((card) => {
+          card.timeline.headline = ["x".repeat(256), "x"];
+          card.text.recorded = ["y".repeat(2048), { fill: "space" }, "z"];
+        }),
+      ),
+    ).toEqual([
+      refusal("agent-card-text-over-bound", `${CARD}/text/recorded`),
+      refusal("agent-card-text-over-bound", `${CARD}/timeline/headline`),
+    ]);
+    // The texts the model is told name only the tools the reading's workflow is offered.
+    const told: [string, (card: Json) => void, string][] = [
+      [
+        "a description naming profile_table",
+        (card) => (card.tool.description = "Call profile_table."),
+        "tool/description",
+      ],
+      [
+        "a recorded text naming present_answer",
+        (card) => (card.text.recorded = "Call present_answer."),
+        "text/recorded",
+      ],
+      [
+        "a resumed text naming another reading's tool",
+        (card) => (card.text.priorProgress = "Call sample_widgets."),
+        "text/priorProgress",
+      ],
+    ];
+    expect(told.map(([name, change]) => [name, refusalsFor(cardManifest(change))])).toEqual(
+      told.map(([name, , pointer]) => [name, [refusal("agent-tool-not-offered", `${CARD}/${pointer}`)]]),
+    );
+    const offered = cardManifest((card) => {
+      card.tool.description = "Cite what gauge_widgets answered, then call compose_report.";
+      card.text.recorded = "Recorded. Call recommend_change again only for another resize.";
+      card.text.priorProgress = "A resize was already recommended; call run_read_query to explain it.";
+    });
+    expect(refusalsFor(offered)).toEqual([]);
+  });
+
+  test("every card rule is worded in one sentence", () => {
+    const rules = SCHEMA_REFUSAL_RULES.filter((name) => name.startsWith("agent-card-"));
+    expect(rules).toHaveLength(10);
+    for (const rule of rules) expect(refusalSentence(refusal(rule, CARD)), rule).toContain(CARD);
   });
 });

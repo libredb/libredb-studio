@@ -7,10 +7,11 @@
  */
 import { describe, expect, test } from "bun:test";
 import {
-  type AgentRequestForm,
   type AgentRequestName,
+  type AgentRequestObjectForm,
   type AgentRequestRefusal,
   type AgentRequestRefusedNames,
+  type AgentRequestTextForm,
   admitDeclaredRequest,
   declaredRequestIdentity,
 } from "@libredb/provider-sdk/manifest";
@@ -26,7 +27,7 @@ const refusal = (step: string): AgentRequestRefusal => ({
  * a `names` read that refuses `limit` and checks `name`, a name of 1 to 8 lowercase letters that refuses `sys` and
  * every name opening with `tmp`.
  */
-const FORM: AgentRequestForm = {
+const FORM: AgentRequestObjectForm = {
   kind: "json-object",
   maxCharacters: 64,
   refusals: {
@@ -101,9 +102,28 @@ describe("the SDK's admission of a declared request form", () => {
     expect(declaredRequestIdentity(FORM, '{"read":"rows"}')).toBeNull();
   });
 
+  test("a text form answers its bound and a blank text and admits any other text to its reader", () => {
+    const form: AgentRequestTextForm = {
+      kind: "text",
+      maxCharacters: 16,
+      refusals: { tooLong: refusal("tooLong"), empty: refusal("empty") },
+      reader: "readText",
+      readerRefusals: { failed: refusal("failed"), answered: [] },
+    };
+    const refusedAt = (step: string) => ({ code: refusal(step).code, message: refusal(step).sentence });
+
+    expect(admitDeclaredRequest(form, "g".repeat(17))).toEqual(refusedAt("tooLong"));
+    expect(admitDeclaredRequest(form, " \n\t ")).toEqual(refusedAt("empty"));
+    expect(admitDeclaredRequest(form, "")).toEqual(refusedAt("empty"));
+    // Any other text is the reader's to read: not JSON, a JSON object, a repeated key and a text at the bound alike.
+    for (const text of ["g".repeat(16), "get sysName", "{not json", '{"a":1,"a":2}', "[1]", "\u0000"]) {
+      expect({ text, answer: admitDeclaredRequest(form, text) }).toEqual({ text, answer: null });
+    }
+  });
+
   test("a refused group refuses a name containing one of its texts anywhere, after its names and prefixes", () => {
     /** A form with no selector whose one common check reads `topic`, printable ASCII of 1 to 16 characters, under `refused`. */
-    const topicForm = (refused: AgentRequestRefusedNames[]): AgentRequestForm => {
+    const topicForm = (refused: AgentRequestRefusedNames[]): AgentRequestObjectForm => {
       const rule: AgentRequestName = {
         kind: "name",
         characters: [{ from: "!", to: "~" }],

@@ -15,6 +15,7 @@ import type {
   AgentRunWorkflowType,
   AgentThreadContext,
 } from "@/lib/agent/types";
+import { type ClientCatalog, engineOf } from "@/lib/catalog/client-catalog";
 import { foldLedgerEntries, parseLedgerLine, type AgentRunTimeline } from "./timeline";
 
 /**
@@ -443,7 +444,12 @@ function messageFor(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function useAgentRun(): AgentRunFollower {
+/**
+ * The follower of one run at a time. `catalog` is the page's engine catalog: the run's timeline shows a provider
+ * package's curated reading in the words its engine's catalog entry carries (`ClientAgentRail.readings`), the engine
+ * read from the run's own header, so a reload or a second surface reads the run in the same words.
+ */
+export function useAgentRun(catalog: ClientCatalog): AgentRunFollower {
   const [runId, setRunId] = useState<string | null>(null);
   const [openedOn, setOpenedOn] = useState<string | null>(null);
   const [thread, setThread] = useState<AgentThreadContext | null>(null);
@@ -673,7 +679,14 @@ export function useAgentRun(): AgentRunFollower {
     new entry, which is O(n squared) over a run's life; that is measured as fine at
     these sizes and is not optimised on a list nobody has seen be slow.
   */
-  const timeline = useMemo(() => foldLedgerEntries(entries), [entries]);
+  const words = useMemo(() => {
+    // The engine the run was opened on, from its header: absent before the header arrives and on a header written
+    // before the field, and a type the page's catalog no longer serves carries no words.
+    const header = entries.find((entry) => entry.kind === "run-opened");
+    const engine = header?.kind === "run-opened" ? header.engine : undefined;
+    return engine === undefined ? undefined : engineOf(catalog, engine)?.agentRail?.readings;
+  }, [entries, catalog]);
+  const timeline = useMemo(() => foldLedgerEntries(entries, words), [entries, words]);
 
   /*
     Derived rather than held: what makes a stored conversation INTERRUPTED is that nothing

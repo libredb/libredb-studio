@@ -146,9 +146,6 @@ export type ProfileTargetResolution =
  * other by the spelling just refused, which does not: only its raw name, which no refusal
  * shows, selects it. That needs an inventory name holding quote characters, and it fails as
  * a refusal, never as the wrong object, so it is accepted rather than given a third form.
- * The MongoDB catalog read (`catalogTarget`) and the document-index card
- * (`documentIndexTarget`) resolve their spelling here too, so a copied offer reaches the
- * same entry there.
  */
 export function resolveProfileTarget(
   objects: readonly AgentInventoryObject[],

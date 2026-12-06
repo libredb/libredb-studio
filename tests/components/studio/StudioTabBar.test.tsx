@@ -96,13 +96,13 @@ describe("StudioTabBar", () => {
 
   test("a PromQL tab takes the icon every non-SQL query tab takes, and a SQL tab keeps its own (#1085)", () => {
     // Decided rather than defaulted: the ladder draws `Hash` for SQL and the document braces for
-    // every other query language, Redis and LibreDB commands included, so PromQL joins that arm and
-    // the ladder gains nothing. The Redis tab is the control that the arm is the shared one.
+    // every other query language, LibreDB's commands included, so PromQL joins that arm and the
+    // ladder gains nothing. The LibreDB tab is the control that the arm is the shared one.
     const props = createDefaultProps({
       tabs: [
         createTab({ id: "tab-1", name: "Query 1", type: "sql" }),
         createTab({ id: "tab-2", name: "up", type: "promql" }),
-        createTab({ id: "tab-3", name: "session:*", type: "redis" }),
+        createTab({ id: "tab-3", name: "session:*", type: "libredb" }),
       ],
     });
     const { getAllByRole } = render(<StudioTabBar {...props} />);
@@ -147,22 +147,6 @@ describe("StudioTabBar", () => {
       (tab) => [...(tab.querySelector("svg")?.classList ?? [])].find((name) => name.startsWith("lucide-")) ?? "none",
     );
     expect(icons).toEqual(["lucide-hash", "lucide-file-braces", "lucide-file-braces"]);
-  });
-
-  test("an etcd tab takes the icon every non-SQL query tab takes, and a SQL tab keeps its own (#1089)", () => {
-    // Correct as is: the last arm means "a query language that is not SQL", which an etcdctl command is.
-    const props = createDefaultProps({
-      tabs: [
-        createTab({ id: "tab-1", name: "Query 1", type: "sql" }),
-        createTab({ id: "tab-2", name: "/app/config/*", type: "etcd" }),
-      ],
-    });
-    const { getAllByRole } = render(<StudioTabBar {...props} />);
-
-    const icons = getAllByRole("tab").map(
-      (tab) => [...(tab.querySelector("svg")?.classList ?? [])].find((name) => name.startsWith("lucide-")) ?? "none",
-    );
-    expect(icons).toEqual(["lucide-hash", "lucide-file-braces"]);
   });
 
   test("a Cypher tab takes the icon every non-SQL query tab takes, and a SQL tab keeps its own (Neo4j spec 6.5)", () => {

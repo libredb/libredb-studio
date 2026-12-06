@@ -4,8 +4,7 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 import { ConnectionFieldControl, ConnectionFieldGroupRow } from "@/components/ConnectionFieldControl";
-import type { ConnectionFormSpec } from "@/lib/db/connection-form";
-import type { ConnectionField } from "@/lib/db/connection-fields";
+import type { ConnectionFormSpec, DialogField } from "@/lib/db/connection-form";
 
 /**
  * The one renderer every connection field the dialog does not lay out itself is drawn by: each control kind a
@@ -26,8 +25,25 @@ function spec(extra: Partial<ConnectionFormSpec> = {}): ConnectionFormSpec {
   };
 }
 
-function draw(field: ConnectionField, value = "", config = spec(), extra: { credentialWarning?: string } = {}) {
-  const onChange = mock<(field: ConnectionField, value: string) => void>(() => {});
+/**
+ * The form of an engine that declares `name` for itself, granted public, drawn by `control` and saved by `save`, as
+ * RabbitMQ declares its AMQP port and Modbus its register map.
+ */
+function declaringSpec(
+  name: string,
+  control: NonNullable<ConnectionFormSpec["declaredFields"]>[string]["control"],
+  save: NonNullable<ConnectionFormSpec["declaredFields"]>[string]["save"],
+): ConnectionFormSpec {
+  return spec({
+    connectionFields: ["host", name],
+    fieldLabels: { [name]: name },
+    declaredFields: { [name]: { slot: "body", save, label: name, control } },
+    fieldClasses: { [name]: "public" },
+  });
+}
+
+function draw(field: DialogField, value = "", config = spec(), extra: { credentialWarning?: string } = {}) {
+  const onChange = mock<(field: DialogField, value: string) => void>(() => {});
   const view = render(
     <ConnectionFieldControl
       config={config}
@@ -94,7 +110,12 @@ describe("a text field", () => {
     expect(unfilled.getAttribute("autocomplete")).toBe("off");
     expect(unfilled.hasAttribute("spellcheck")).toBe(false);
     cleanup();
-    const numeric = draw("amqpPort").container.querySelector("input#amqpPort") as HTMLInputElement;
+    const numericSpec = declaringSpec(
+      "brokerPort",
+      { kind: "text", typing: "unchecked", monospace: true, numeric: true },
+      "typed",
+    );
+    const numeric = draw("brokerPort", "", numericSpec).container.querySelector("input#brokerPort") as HTMLInputElement;
     expect(numeric.getAttribute("inputmode")).toBe("numeric");
     expect(numeric.getAttribute("spellcheck")).toBe("false");
     expect(numeric.hasAttribute("autocapitalize")).toBe(false);
@@ -135,7 +156,23 @@ describe("a select", () => {
   };
 
   test("offers None before the engine's choices where the descriptor says so", () => {
-    const { container, onChange } = draw("saslMechanism", "", spec({ fieldOptions: options }));
+    // A select an engine declares for itself that offers None, as Kafka's mechanism is.
+    const declared = spec({
+      connectionFields: ["host", "saslMechanism", "user", "password"],
+      fieldOptions: options,
+      fieldLabels: { saslMechanism: "SASL mechanism" },
+      declaredFields: {
+        saslMechanism: {
+          slot: "body",
+          save: "nonEmpty",
+          label: "SASL mechanism",
+          icon: "key",
+          control: { kind: "select", offerNone: true },
+        },
+      },
+      fieldClasses: { saslMechanism: "identity" },
+    });
+    const { container, onChange } = draw("saslMechanism", "", declared);
     const select = container.querySelector("select#saslMechanism") as HTMLSelectElement;
     expect(Array.from(select.options).map((option) => option.textContent)).toEqual(["None", "PLAIN"]);
     fireEvent.change(select, { target: { value: "plain" } });
@@ -153,32 +190,15 @@ describe("a select", () => {
   });
 });
 
-describe("a toggle", () => {
-  test("presses the choice the provider makes for an empty value, and reports a pressed one", () => {
-    const { container, onChange } = draw("securityMode", "");
-    const fieldset = container.querySelector("fieldset#securityMode") as HTMLFieldSetElement;
-    expect(fieldset.getAttribute("aria-label")).toBe("Security mode");
-    const pressed = Array.from(fieldset.querySelectorAll("button")).map((b) => b.getAttribute("aria-pressed"));
-    expect(pressed).toEqual(["false", "false", "true"]);
-    fireEvent.click(screen.getByText("Sign"));
-    expect(onChange).toHaveBeenCalledWith("securityMode", "Sign");
-  });
-
-  test("presses the stored choice", () => {
-    const { container } = draw("securityMode", "None");
-    const pressed = Array.from(container.querySelectorAll("button")).map((b) => b.getAttribute("aria-pressed"));
-    expect(pressed).toEqual(["true", "false", "false"]);
-  });
-});
-
 describe("a text area", () => {
   test("draws a verbatim multi-line box of the declared height", () => {
-    const { container, onChange } = draw("registerMap", "{}");
-    const area = container.querySelector("textarea#registerMap") as HTMLTextAreaElement;
+    const areaSpec = declaringSpec("pointMap", { kind: "textarea", rows: 6 }, "nonEmpty");
+    const { container, onChange } = draw("pointMap", "{}", areaSpec);
+    const area = container.querySelector("textarea#pointMap") as HTMLTextAreaElement;
     expect(area.getAttribute("rows")).toBe("6");
     expect(area.getAttribute("spellcheck")).toBe("false");
     fireEvent.change(area, { target: { value: "[]" } });
-    expect(onChange).toHaveBeenCalledWith("registerMap", "[]");
+    expect(onChange).toHaveBeenCalledWith("pointMap", "[]");
   });
 });
 

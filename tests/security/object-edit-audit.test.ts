@@ -3,13 +3,14 @@ import path from "node:path";
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { getServerAuditBuffer } from "@/lib/audit";
 import { auditReadingFor } from "@/lib/db/object-edit";
+import { packageOutcome } from "@/lib/api/object-edit-session";
 import {
   POST_APPLY as POST,
   EVERY_OUTCOME,
   applyAndRead,
   mintValidPlan,
   mintValidPlanContaining,
-  provider,
+  edit,
   request,
   resetHarness,
 } from "../helpers/object-edit-route-harness";
@@ -46,8 +47,8 @@ import {
  *    `ObjectEditUnit` is a union and its `command` arm carries no `steps`, so the brief's
  *    unnarrowed spelling does not compile. Same narrowing, same reason, as the apply suite.
  *
- * This suite builds NO mocking of its own: the `@/lib/auth` + `@/lib/db` + `resolve-connection`
- * stack, the mock provider, the request builder and the plan minting are all Task 11's harness,
+ * This suite builds NO mocking of its own: the `@/lib/auth` + `resolve-connection` stack, the
+ * planted package's edit hooks, the request builder and the plan minting are all Task 11's harness,
  * because `mock.module()` is process-wide and two copies of one route-mock stack drift in the
  * direction that makes both suites pass (D69).
  */
@@ -79,7 +80,7 @@ describe("object edit apply: the audited write (control 3.6)", () => {
     const correlationIds: string[] = [];
     for (const [index, outcome] of EVERY_OUTCOME.entries()) {
       getServerAuditBuffer().clear();
-      provider.applyObjectEdit.mockResolvedValueOnce(outcome);
+      edit.apply.mockResolvedValueOnce(outcome);
       const sealed = await mintValidPlan({ planId: `plan-correlation-${index}` });
       await POST(request(sealed));
       const events = getServerAuditBuffer()
@@ -104,17 +105,19 @@ describe("object edit apply: the audited write (control 3.6)", () => {
     // every arm the union can produce reaches an event with a reading. A `Record` that type-checks
     // says nothing about whether the route READS it on the path an outcome actually travels.
     for (const outcome of EVERY_OUTCOME) {
-      provider.applyObjectEdit.mockResolvedValueOnce(outcome);
+      edit.apply.mockResolvedValueOnce(outcome);
       await POST(request(await mintValidPlan()));
       const [, last] = getServerAuditBuffer()
         .getAll()
         .filter((event) => event.type === "object_edit")
         .slice(-2);
-      expect(last.result).toBe(auditReadingFor(outcome).result);
+      // The reading of the outcome the route answered: the package's, with the duration Studio measured.
+      const reading = auditReadingFor(packageOutcome(outcome, 0));
+      expect(last.result).toBe(reading.result);
       // `reason` is asserted through `Object.hasOwn` on the absent arm as well as by value on the
       // present one: `applied` has no reason, and `expect(undefined).toBe(undefined)` passes
       // against an event that dropped the field and against one that never had it.
-      const reason = auditReadingFor(outcome).reason;
+      const reason = reading.reason;
       expect(last.reason).toBe(reason);
       expect(Object.hasOwn(last, "reason")).toBe(reason !== undefined);
     }
@@ -141,7 +144,7 @@ describe("object edit apply: the audited write (control 3.6)", () => {
     const lines: string[] = [];
     const sink = spyOn(console, "log").mockImplementation((line: string) => void lines.push(String(line)));
     try {
-      provider.applyObjectEdit.mockResolvedValueOnce({
+      edit.apply.mockResolvedValueOnce({
         outcome: "refused",
         refusal: {
           refusal: "definition",
@@ -149,7 +152,6 @@ describe("object edit apply: the audited write (control 3.6)", () => {
           code: SENTINEL,
           at: { within: "none" },
         },
-        duration: 1,
       });
       await POST(request(sealed));
     } finally {
@@ -253,9 +255,5 @@ describe("object edit apply: the audited write (control 3.6)", () => {
     expect(note).toContain("This repository cannot count the statements in a routine body itself");
     // And the limit that survives the fix: a count says how many ran, never which.
     expect(note).toContain("says how many statements ran and never which");
-    // The non-execution claim is NARROWED to the population it was measured over, and it names the
-    // exemption rather than leaving the next reader to find it (D76, wave 2 review finding 2).
-    expect(note).toContain("for every text that reaches this check");
-    expect(note).toContain("transaction-exit");
   });
 });

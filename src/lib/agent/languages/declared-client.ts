@@ -4,18 +4,35 @@
  * `languages/<id>/`. Its server facet is `declared-server.ts`'s and its MCP facet `declared-mcp.ts`'s; the registries
  * in `server.ts` and `index.ts` hold the first two, and `mcp.ts` the third, beside the module languages.
  *
- * Client-safe: it imports the SDK's types only, never its validator, the leaf `workflow-tool-sets.ts` and types. No
- * browser module loads it: a registry with declared languages is composed on the server (`declared-registry.ts`), and a
- * declared language's words reach the browser in its engine's catalog entry (`agentRail`).
+ * Client-safe: it imports the SDK's types, never its validator, the leaf `workflow-tool-sets.ts`, `declared-words.ts`
+ * and types. A registry with declared languages is composed on the server (`declared-registry.ts`), and a declared
+ * language's words reach the browser in its engine's catalog entry (`agentRail`); no browser module loads this one:
+ * the timeline (src/components/agent/timeline.ts) fills the declared reading words of that entry with `fillAgentText`
+ * of `declared-words.ts`, the one filler of declared texts, and reads a stored card with its `readDeclaredCardEvent`.
  *
- * Studio fixes everything a declared JSON request language's client facet holds besides its words and two members its
+ * Studio fixes everything a declared request language's client facet holds besides its words and three members its
  * text may state, each composed here and nowhere else: the investigation's plan deliverable (`planDeliverable`, prose
- * or, absent, the SQL variant's) and a plan arm of the posture (`posture.plan`, its words filled with no value, or,
- * absent or null, none, so the shared plan posture holds). The rest is fixed: its argument is `statement`; it has no
- * advice keys; its variants are `investigation`, offered `run_read_query` and `compose_report`, with no narrowed
- * extras, no auto-execute, no requirement and the verifier `agent-investigation.1`, and `operations`
- * (`OPERATIONS_VARIANT`); it has no plan estimate, evidence event, shortfall, reading refusal or requirement of its
- * own; and its posture has the reads arm and the hand-over terms, and no widened arm.
+ * or, absent, the SQL variant's), a plan arm of the posture (`posture.plan`, its words filled with no value, or,
+ * absent or null, none, so the shared plan posture holds), and the data analysis group (`dataAnalysis`), which offers
+ * the `data-analysis` variant, or, absent, no such variant at all. The rest is fixed: its argument is `statement`; it
+ * has no advice keys; its variants are `investigation`, offered `run_read_query` and `compose_report`, with no narrowed
+ * extras, no auto-execute, no requirement and the verifier `agent-investigation.1`, `operations`
+ * (`OPERATIONS_VARIANT`), and, where the group is stated, `data-analysis`, offered `run_read_query`, `present_answer`
+ * and `compose_report`, keeping `present_answer` when narrowed, with no auto-execute, no requirement, the verifier
+ * `agent-data-analysis.1` and the plan deliverable the group's `planStatement` names, or, absent, the SQL variant's;
+ * it has no plan estimate, evidence event spec, shortfall sentence, reading refusal headline or requirement in the
+ * module languages' members, the words of the curated readings it states being `readingWords`, data the server carries
+ * to the browser in the engine's catalog entry; and its posture has the reads arm and the hand-over terms, and no widened
+ * arm.
+ *
+ * Each curated reading the language offers (`offeredDeclaredReadings`: every reading it states) adds the variant of its
+ * workflow (`workflow.type`), offered `run_read_query`, the reading's own tool and `compose_report`, keeping the
+ * reading's tool when narrowed, with its declared classifier description and objective, the plan deliverable its
+ * `workflow.planStatement` names, or, absent, the SQL variant's, no auto-execute, no requirement, and its declared goal
+ * rule's verifier, which the declared goal rules judge (`./declared-verifiers.ts`). The variant of the reading the
+ * language's recommendation card names is also offered `recommend_change`, before `compose_report`, and keeps it when
+ * narrowed, so the card is offered in that workflow and in no other (`./declared-card.ts` composes it). The reading's
+ * tool is executed by `./declared-execution.ts`, never by a language's arm.
  *
  * Each text is written as declared: a string as it stands, and a list of parts joined with nothing between them, each
  * fill replaced by the value Studio hands for that text. The values each text takes are the SDK's `AGENT_TEXT_FILLS`,
@@ -25,15 +42,26 @@
  */
 import type {
   AGENT_TEXT_FILLS,
+  AgentCuratedReading,
   AgentLanguageText,
+  AgentReadingTimeline,
+  AgentRecommendationCard,
   AgentText,
+  AgentTextDataAnalysis,
   AgentTextPosture,
   StatementLanguageAgent,
   StatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
-import type { AgentDeclaredLanguageId, AgentVariantRequirement } from "../agent-manifest";
-import type { AgentToolName } from "../tools";
+import type {
+  ClientAgentCardWords,
+  ClientAgentEventWords,
+  ClientAgentReadingWords,
+} from "@/lib/catalog/client-catalog";
+import type { AgentDeclaredLanguageId, AgentVariantRequirement, AgentWorkflowVariant } from "../agent-manifest";
+import type { AgentDeclaredVerifierId } from "../goal-verifier";
+import type { AgentDeclaredToolName, AgentToolName } from "../tools";
 import { OPERATIONS_VARIANT } from "../workflow-tool-sets";
+import { fillAgentText } from "./declared-words";
 import type { AgentLanguageClientPack, AgentPostureCopy, StatementBudgets } from "./pack";
 
 /** The texts of an agent text, by group and name, with the names of the values Studio fills into each. */
@@ -80,30 +108,11 @@ export function declaredAgentLanguages(
   return Object.freeze(languages);
 }
 
-/**
- * `text` written out: a string as it stands, and parts joined with nothing between them, each fill replaced by its
- * value in `values`.
- *
- * @throws {Error} Naming the fill, where a part names a value `values` does not hold. Validated data never does, since
- * the manifest validator refuses a fill its text does not take, so this is a host defect and never an empty string.
- */
-export function fillAgentText(text: AgentText, values: Readonly<Record<string, string>>): string {
-  if (typeof text === "string") return text;
-  return text
-    .map((part) => {
-      if (typeof part === "string") return part;
-      if (!Object.hasOwn(values, part.fill)) {
-        throw new Error(
-          `The agent text names the fill ${JSON.stringify(part.fill)}, which Studio was not handed for it.`,
-        );
-      }
-      return values[part.fill] as string;
-    })
-    .join("");
-}
+/** The groups of an agent text that every text states: each group of the SDK's table but the optional `dataAnalysis`. */
+type RequiredTextGroup = Exclude<keyof AgentTextFills, "dataAnalysis">;
 
 /** Text `name` of group `group` of `text`, filled with `values`, the values the SDK lists for that text. */
-export function filledText<Group extends keyof AgentTextFills, Name extends keyof AgentTextFills[Group]>(
+export function filledText<Group extends RequiredTextGroup, Name extends keyof AgentTextFills[Group]>(
   text: AgentLanguageText,
   group: Group,
   name: Name,
@@ -111,6 +120,18 @@ export function filledText<Group extends keyof AgentTextFills, Name extends keyo
 ): string {
   const texts = text[group] as unknown as Readonly<Record<Name, AgentText>>;
   return fillAgentText(texts[name], values);
+}
+
+/**
+ * Text `name` of the data analysis group `group`, one a text states, filled with `values`, the values the SDK lists for
+ * that text: none, so a text of the group that names a fill throws as `fillAgentText` does.
+ */
+export function filledAnalysisText<Name extends keyof AgentTextFills["dataAnalysis"]>(
+  group: AgentTextDataAnalysis,
+  name: Name,
+  values: AgentTextFillValues<"dataAnalysis", Name>,
+): string {
+  return fillAgentText(group[name], values);
 }
 
 /** The values the posture's texts are filled with: the run's rows and seconds per read. */
@@ -128,8 +149,121 @@ function declaredPlanPosture(plan: AgentTextPosture["plan"]): AgentPostureCopy |
   });
 }
 
-/** The client facet of a declared language whose text is `text`, frozen. */
-export function composeDeclaredClientPack(text: AgentLanguageText): AgentLanguageClientPack {
+/** The `data-analysis` variant of a declared language whose text states the data analysis group `group`, frozen. */
+function declaredAnalysisVariant(group: AgentTextDataAnalysis): AgentWorkflowVariant {
+  return Object.freeze({
+    tools: Object.freeze<AgentToolName[]>(["run_read_query", "present_answer", "compose_report"]),
+    narrowedExtras: Object.freeze<AgentToolName[]>(["present_answer"]),
+    classifierDescription: filledAnalysisText(group, "classifierDescription", {}),
+    objective: filledAnalysisText(group, "objective", {}),
+    planDeliverable:
+      group.planStatement === undefined
+        ? "inherits"
+        : Object.freeze({ kind: "statement" as const, noun: group.planStatement }),
+    canAutoExecute: false,
+    requires: Object.freeze<AgentVariantRequirement[]>([]),
+    verifier: "agent-data-analysis.1",
+  });
+}
+
+/**
+ * The curated readings agent mode offers on a declared language whose agent part is `agent`, in their order: every
+ * reading it states, none where it states none, the one its recommendation card names offered with the card. The one
+ * rule of which readings are offered, read by the client facet's variants (`composeDeclaredClientPack`), the server
+ * facet's tool definitions and rules (`declared-server.ts`) and the run loop's reading tools (`declared-execution.ts`)
+ * alike.
+ */
+export function offeredDeclaredReadings(agent: NonNullable<StatementLanguageAgent>): readonly AgentCuratedReading[] {
+  return Object.freeze([...(agent.readings ?? [])]);
+}
+
+/**
+ * The variant of the workflow of `reading`, a curated reading a declared language offers, frozen; offered
+ * `recommend_change` too where `carded`, the reading the language's recommendation card names.
+ */
+function declaredReadingVariant(reading: AgentCuratedReading, carded: boolean): AgentWorkflowVariant {
+  const tool = reading.tool.name as AgentDeclaredToolName;
+  const { workflow } = reading;
+  const card: AgentToolName[] = carded ? ["recommend_change"] : [];
+  return Object.freeze({
+    tools: Object.freeze<AgentToolName[]>(["run_read_query", tool, ...card, "compose_report"]),
+    narrowedExtras: Object.freeze<AgentToolName[]>([tool, ...card]),
+    classifierDescription: fillAgentText(workflow.classifierDescription, {}),
+    objective: fillAgentText(workflow.objective, {}),
+    planDeliverable:
+      workflow.planStatement === undefined
+        ? "inherits"
+        : Object.freeze({ kind: "statement" as const, noun: workflow.planStatement }),
+    canAutoExecute: false,
+    requires: Object.freeze<AgentVariantRequirement[]>([]),
+    verifier: reading.goal.verifier as AgentDeclaredVerifierId,
+  });
+}
+
+/** The words of one event a curated reading writes, by its timeline texts and the reading's input fields. */
+function eventWords(reading: AgentCuratedReading, timeline: AgentReadingTimeline): ClientAgentEventWords {
+  return Object.freeze({
+    fields: Object.freeze(reading.input.map(({ name }) => name)),
+    headline: timeline.headline,
+    detail: timeline.detail,
+  });
+}
+
+/** The words of `card`, a recommendation card a declared language states, frozen. */
+function declaredCardWords(card: AgentRecommendationCard): ClientAgentCardWords {
+  return Object.freeze({
+    change: card.change,
+    fields: card.fields,
+    headline: card.timeline.headline,
+    caveat: card.timeline.caveat,
+    quoted: card.timeline.quoted,
+  });
+}
+
+/**
+ * The words of `stated`, the curated readings a declared language states, frozen, by their stored spellings: each
+ * reading's evidence event and the events of its refusals with their timeline texts, its refusals' headlines and its
+ * shortfalls' sentences, each as declared; and the words of `card`, its recommendation card, where it states one.
+ */
+function declaredReadingWords(
+  stated: readonly AgentCuratedReading[],
+  card: AgentRecommendationCard | undefined,
+): ClientAgentReadingWords {
+  const evidence: [string, ClientAgentEventWords][] = [];
+  const refusalEvents: [string, ClientAgentEventWords][] = [];
+  const refusalHeadlines: [string, AgentText][] = [];
+  const shortfalls: [string, AgentText][] = [];
+  for (const reading of stated) {
+    evidence.push([reading.evidence.event, eventWords(reading, reading.evidence.timeline)]);
+    for (const { code, headline, event } of reading.refusals) {
+      refusalHeadlines.push([code, headline]);
+      if (event !== undefined) refusalEvents.push([event.kind, eventWords(reading, event.timeline)]);
+    }
+    for (const shortfall of Object.values(reading.goal.shortfalls)) {
+      if (shortfall !== undefined) shortfalls.push([shortfall.id, shortfall.sentence]);
+    }
+  }
+  return Object.freeze({
+    evidence: Object.freeze(Object.fromEntries(evidence)),
+    refusalEvents: Object.freeze(Object.fromEntries(refusalEvents)),
+    refusalHeadlines: Object.freeze(Object.fromEntries(refusalHeadlines)),
+    shortfalls: Object.freeze(Object.fromEntries(shortfalls)),
+    ...(card === undefined ? {} : { card: declaredCardWords(card) }),
+  });
+}
+
+/**
+ * The client facet of a declared language whose text is `text`, frozen, with a variant of the workflow of each of
+ * `readings`, the curated readings it offers (`offeredDeclaredReadings`), none where absent, the one `card`, its
+ * recommendation card, names offered `recommend_change` too; and the words of `stated`, the curated readings it states,
+ * and of the card (`readingWords`), present exactly where it states a reading.
+ */
+export function composeDeclaredClientPack(
+  text: AgentLanguageText,
+  readings: readonly AgentCuratedReading[] = [],
+  stated: readonly AgentCuratedReading[] = readings,
+  card?: AgentRecommendationCard,
+): AgentLanguageClientPack {
   const plan = declaredPlanPosture(text.posture.plan);
   const reads = (bounds: StatementBudgets): AgentPostureCopy => {
     const values = budgetValues(bounds);
@@ -162,11 +296,19 @@ export function composeDeclaredClientPack(text: AgentLanguageText): AgentLanguag
         verifier: "agent-investigation.1",
       }),
       operations: OPERATIONS_VARIANT,
+      ...(text.dataAnalysis === undefined ? {} : { "data-analysis": declaredAnalysisVariant(text.dataAnalysis) }),
+      ...Object.fromEntries(
+        readings.map((reading) => [
+          reading.workflow.type,
+          declaredReadingVariant(reading, reading.id === card?.reading),
+        ]),
+      ),
     }),
     planEstimateOperation: null,
     evidenceEvents: Object.freeze({}),
     shortfallSentences: Object.freeze({}),
     readingRefusalHeadlines: Object.freeze({}),
+    ...(stated.length === 0 ? {} : { readingWords: declaredReadingWords(stated, card) }),
     requirements: Object.freeze({}),
     posture: Object.freeze({
       reads,

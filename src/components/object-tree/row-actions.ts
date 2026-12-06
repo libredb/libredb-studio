@@ -23,8 +23,8 @@
  *   gate the admin Operations tab and the monitoring Tables tab ask (#496), so three
  *   surfaces cannot disagree about what a provider declared.
  * - `offersColumnProfiling` and `offersCodeGeneration` for the two actions whose destination
- *   speaks only some query languages: `POST /api/db/profile` builds SQL or a MongoDB document,
- *   and the code generator maps columns onto table and document models, so a PromQL metric is
+ *   speaks only some query languages: `POST /api/db/profile` builds SQL, or reads the requests a package's dialect
+ *   writes, a count among them, and the code generator maps columns onto table and document models, so a PromQL metric is
  *   offered neither (#1085). Both sit beside `maintenanceControl` in `src/lib/db/types.ts`,
  *   and the mobile menu asks the same two. Their dialect half, with Generate Count Query's, is the
  *   engine's dialect row as its catalog entry states it (`TreeRowActionContext.dialect`), never a
@@ -53,7 +53,7 @@
  * PROFILE is the one that has no kind-level
  * declaration behind it - profiling needs an ADDRESSABLE object, while every other relation
  * action here needs only a pattern - so it reads the same engine-wide flag the flat menu
- * read. Exactly three providers set it, `keyvalue/redis.ts`, `keyvalue/etcd/index.ts` and `embedded/libredb.ts`, and it
+ * read. A provider whose relation rows are key-prefix groupings sets it, and it
  * is read `=== true` here for the reason its own docblock gives: absent means ordinary
  * objects. Standing ruling 4 against #789 Tasks 20 and 23.
  */
@@ -247,7 +247,7 @@ function objectActions(
   // Profile asks two engine-wide facts rather than a per-kind one: see the note at the top of
   // this file. A Redis `user:*` row is a grouping this server summarised, so the profiler has
   // no object to run its per-column statistics against (#427); and the profile route builds
-  // SQL or a MongoDB document, so a language it writes neither in is not offered it (#1085).
+  // SQL, or reads the requests a package's dialect writes, so any other language is not offered it (#1085).
   const profile = handlers.onProfileObject;
   if (
     isRelation &&

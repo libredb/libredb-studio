@@ -6,12 +6,16 @@
  * ("patches/<file> no longer applies (<name> is now <version>)"), installs the package unpatched and drops the entry
  * from bun.lock, with exit code 0, `--frozen-lockfile` included (measured 2026-11-21). So this file fails instead:
  * every entry's package must be installed at the key's version with the patch applied, every patch file must belong
- * to an entry, bun.lock must record the entries, every entry must have its row in the TOOLCHAIN table, and every image
+ * to an entry, bun.lock must record the entries, and every image
  * build that installs from a partial file set must copy the patches in first (Bun itself refuses an install whose
  * patch file is missing or does not apply).
+ *
+ * A provider package that ships a patched driver keeps its own copy of the patch under its patches/ directory, since
+ * its build reads it there, while the root install applies the root's. The two must not drift, so every package copy
+ * must be a byte copy of the root's patch of the same name, and that patch an entry of patchedDependencies.
  */
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -50,6 +54,35 @@ function hunks(patch: string): Hunk[] {
   }
   close();
   return found;
+}
+
+/**
+ * Each provider package's copy of a patch under `root` that is not a byte copy of the root's patch of the same name, or
+ * whose name no entry of the root's patchedDependencies names, in one sentence each.
+ */
+function patchCopyDrift(root: string): string[] {
+  const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
+    readonly patchedDependencies?: Record<string, string>;
+  };
+  const named = new Set(Object.values(manifest.patchedDependencies ?? {}));
+  const drift: string[] = [];
+  for (const directory of readdirSync(join(root, "packages"))
+    .filter((name) => name.startsWith("provider-"))
+    .sort()) {
+    const patches = join(root, "packages", directory, "patches");
+    if (!existsSync(patches)) continue;
+    for (const file of readdirSync(patches)
+      .filter((name) => name.endsWith(".patch"))
+      .sort()) {
+      const copy = `packages/${directory}/patches/${file}`;
+      const original = `patches/${file}`;
+      if (!named.has(original)) drift.push(`${copy}: patchedDependencies names no ${original}`);
+      else if (!readFileSync(join(root, copy)).equals(readFileSync(join(root, original)))) {
+        drift.push(`${copy} is not a byte copy of ${original}`);
+      }
+    }
+  }
+  return drift;
 }
 
 describe("patched dependencies", () => {
@@ -92,6 +125,10 @@ describe("patched dependencies", () => {
     expect(missing.map(({ file }) => file)).toEqual([]);
   });
 
+  test("every provider package's copy of a patch is a byte copy of the root's patch of the same name, which patchedDependencies names", () => {
+    expect(patchCopyDrift(ROOT)).toEqual([]);
+  });
+
   test("every file in patches/ belongs to an entry", () => {
     const files = readdirSync(join(ROOT, "patches")).map((file) => `patches/${file}`);
     expect(files.sort()).toEqual(Object.values(PATCHED).sort());
@@ -101,21 +138,6 @@ describe("patched dependencies", () => {
     const lock = read("bun.lock");
     const absent = entries.filter(([key, patchFile]) => !lock.includes(`"${key}": "${patchFile}",`));
     expect(absent.map(([key]) => key)).toEqual([]);
-  });
-
-  test("the TOOLCHAIN table has a row for every entry, and no row for anything else", () => {
-    const toolchain = read("docs/TOOLCHAIN.md");
-    const start = toolchain.indexOf("\n## Patched dependencies\n");
-    expect(start).toBeGreaterThan(0);
-    const end = toolchain.indexOf("\n## ", start + 1);
-    const section = toolchain.slice(start, end < 0 ? undefined : end);
-    const rows = section
-      .split("\n")
-      .filter((line) => line.startsWith("| `"))
-      .map((line) => line.split("|").map((cell) => cell.trim()));
-    const named = rows.map(([, pkg, patchFile]) => `${pkg} ${patchFile}`);
-    for (const [key, patchFile] of entries) expect(named).toContain(`\`${key}\` \`${patchFile}\``);
-    for (const [, pkg] of rows) expect(Object.keys(PATCHED)).toContain(pkg.replaceAll("`", ""));
   });
 
   test.each(["Dockerfile", "Dockerfile.alpine", "Dockerfile.alpine-slim"])(

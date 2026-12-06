@@ -46,7 +46,6 @@ export const isMcpOwned = matchesAny([
   "tests/**/mcp/**",
   "tests/helpers/mcp-*.ts",
   "tests/helpers/run-read-query.ts",
-  "tests/unit/mcp-documentation.test.ts",
 ]);
 
 const isTestFile = matchesAny(["tests/**", "e2e/**"]);

@@ -1,9 +1,9 @@
 /**
  * Every reader of a query dialect outside the dialect registries, held to a closed list (vector-family spec 3.8).
  *
- * The registries (`src/lib/db/query-dialects.ts`, `src/lib/editor/dialect-editors.ts`, and `DIALECT_GENERATORS`
- * in `src/lib/db/query-generators/index.ts`) and each engine's catalog entry's dialect row answer what the per-dialect
- * arms used to: a tab type, a Monaco language, a formatter, three row-menu gates and the generated statements. A comparison of `queryDialect` anywhere else, a
+ * The registries (`src/lib/db/query-dialects.ts` and `DIALECT_GENERATORS` in `src/lib/db/query-generators/index.ts`)
+ * and each engine's catalog entry's dialect row and editor facts answer what the per-dialect arms used to: a tab type,
+ * a Monaco language, a formatter, three row-menu gates and the generated statements. A comparison of `queryDialect` anywhere else, a
  * read of the JSON language that would take a dialect's text for MongoDB's, or a negated read of the language that
  * would send a new member into one branch (#1085), is the #427 class coming back, so every such line under `src/`
  * must be on the list below with the owner that keeps it.
@@ -14,7 +14,7 @@
  * too, so the list cannot outlive the code it describes.
  *
  * It reads the repository's files through git's own lists (tracked, and untracked but not ignored), as
- * `tests/unit/db/etcd/seam-guard.test.ts` does, so a new file is read the day it is written.
+ * `tests/unit/db/auth/seam-guard.test.ts` does, so a new file is read the day it is written.
  */
 import { describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
@@ -25,8 +25,8 @@ import { dirname, join } from "node:path";
 const ROOT = join(import.meta.dir, "..", "..", "..");
 const SOURCE_FILE = /\.(c|m)?(t|j)sx?$/;
 
-/** The two whole-file registries, whose own reads are the registry. */
-const REGISTRIES: ReadonlySet<string> = new Set(["src/lib/db/query-dialects.ts", "src/lib/editor/dialect-editors.ts"]);
+/** The whole-file registry, whose own reads are the registry. */
+const REGISTRIES: ReadonlySet<string> = new Set(["src/lib/db/query-dialects.ts"]);
 
 /** A comparison of the declared dialect, `===` or `!==`. */
 const DIALECT_COMPARISON = /queryDialect\s*[!=]==/;
@@ -57,11 +57,6 @@ const ALLOWED: readonly Reader[] = [
     owner: "the profile route's refusal sentence, which names the declared dialect after offersColumnProfiling refused",
   },
   {
-    path: "src/lib/db/providers/document/mongodb/editor-language.ts",
-    text: "context.capabilities?.queryDialect === undefined",
-    owner: "MongoDB's completion source for the shared json language: it registers only where no dialect is declared",
-  },
-  {
     path: "src/components/TestDataGenerator.tsx",
     text: 'queryLanguage === "json"',
     owner:
@@ -72,11 +67,6 @@ const ALLOWED: readonly Reader[] = [
     text: 'if (capabilities?.queryLanguage === "json") {',
     owner:
       "Generate Test Data: MongoDB's insertMany, unreachable for a dialect since no dialect kind accepts row writes",
-  },
-  {
-    path: "src/lib/db/types.ts",
-    text: 'return capabilities.queryLanguage === "json" && (dialect === null || dialect.offersColumnProfiling);',
-    owner: "offersColumnProfiling: the language half, a dialect's answer read from the engine's catalog entry's row",
   },
   {
     path: "src/lib/db/types.ts",
@@ -93,11 +83,6 @@ const ALLOWED: readonly Reader[] = [
     text: 'return capabilities?.queryLanguage !== "cypher";',
     owner:
       "offersSchemaDiagram: every language but Cypher keeps the diagram it had before the gate (Neo4j spec SR20); a new language lands with the diagram, which is the shape this read decides",
-  },
-  {
-    path: "src/lib/editor/tab-language.ts",
-    text: 'if (capabilities?.queryLanguage === "json") return "mongodb";',
-    owner: "resolveTabType: MongoDB's rung, below the registry record's tabType",
   },
   {
     path: "src/lib/db/engine-catalog/projection.ts",
@@ -158,7 +143,7 @@ function allowlistFindings(root: string, env?: NodeJS.ProcessEnv): string[] {
 
 /**
  * git's environment for a temporary repository: every GIT_ variable dropped and an empty global configuration,
- * so the caller's own settings cannot change what git lists (the etcd seam guard's helper).
+ * so the caller's own settings cannot change what git lists (the auth seam guard's helper).
  */
 function isolatedGitEnvironment(home: string): NodeJS.ProcessEnv {
   mkdirSync(home, { recursive: true });
@@ -217,7 +202,7 @@ describe("planted readers fail by name", () => {
   });
 
   test("a dialect comparison planted in a new source file is reported by file, line and text", () => {
-    const plant = 'export const isRedis = (c: { queryDialect?: string }) => c.queryDialect === "redis";\n';
+    const plant = 'export const isLibredb = (c: { queryDialect?: string }) => c.queryDialect === "libredb";\n';
     expect(inPlantedRepository({ "src/lib/planted.ts": `// a planted reader\n${plant}` }, allowlistFindings)).toEqual([
       `unlisted src/lib/planted.ts:2 ${plant.trim()}`,
     ]);
@@ -233,18 +218,18 @@ describe("planted readers fail by name", () => {
   });
 
   test("a JSON-language read planted beside a listed one is reported, and the listed one is not", () => {
-    const listed = readFileSync(join(ROOT, "src/lib/editor/tab-language.ts"), "utf8");
+    const listed = readFileSync(join(ROOT, "src/components/TestDataGenerator.tsx"), "utf8");
     const plant = '  if (capabilities?.queryLanguage === "json") return "sql";';
     const planted = `${listed}\nexport function planted(capabilities?: { queryLanguage?: string }) {\n${plant}\n}\n`;
-    const findings = inPlantedRepository({ "src/lib/editor/tab-language.ts": planted }, allowlistFindings);
+    const findings = inPlantedRepository({ "src/components/TestDataGenerator.tsx": planted }, allowlistFindings);
     expect(findings).toHaveLength(1);
     expect(findings[0]).toMatch(
-      /^unlisted src\/lib\/editor\/tab-language\.ts:\d+ if \(capabilities\?\.queryLanguage === "json"\) return "sql";$/,
+      /^unlisted src\/components\/TestDataGenerator\.tsx:\d+ if \(capabilities\?\.queryLanguage === "json"\) return "sql";$/,
     );
   });
 
   test("a comparison inside a registry is the registry's own, and a test file is out of scope", () => {
-    const plant = 'export const x = (c: { queryDialect?: string }) => c.queryDialect !== "etcd";\n';
+    const plant = 'export const x = (c: { queryDialect?: string }) => c.queryDialect !== "acmekv";\n';
     const registry = readFileSync(join(ROOT, "src/lib/db/query-dialects.ts"), "utf8");
     expect(
       inPlantedRepository(

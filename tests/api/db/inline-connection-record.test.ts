@@ -1,6 +1,30 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import * as realAuth from "@/lib/auth";
 import { ALL_ROUTES, CONNECTION_ROUTES } from "../../security/helpers/provider-routes";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackageOver } from "../../helpers/committed-package-catalog";
+import { createMockProvider, mockProviderImpl } from "../../helpers/mock-provider";
+import { createHostCore } from "@/lib/provider-host/core/host-core";
+import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
+
+/** The sessions the file's package opened: the detector of a build. */
+let opened = 0;
+// PostgreSQL, the connection type the cases here name, is served by its committed provider package (#3177), its
+// implementation the provider double's (tests/helpers/mock-provider.ts), each open counted: a package's session is
+// what a route builds for a connection since LibreDB, the last legacy engine, moved into its provider package (#3182).
+const doubleImpl = mockProviderImpl(createMockProvider());
+const fileCatalogValue = await servingCommittedPackageOver("provider-postgres", {
+  ...doubleImpl,
+  open: (ctx: Parameters<typeof doubleImpl.open>[0]) => {
+    opened += 1;
+    return doubleImpl.open(ctx);
+  },
+} as never);
+beforeAll(() => installServerCatalog(fileCatalogValue));
+// The control's open runs through the process's host core, so this file composes its own.
+beforeAll(() => installHostCore(createHostCore(), "test"));
+afterAll(forgetHostCore);
+afterAll(forgetServerCatalog);
 
 /**
  * An inline connection whose `type` is missing, empty or not a string, or a string that names no provider, is answered
@@ -29,8 +53,9 @@ import { ALL_ROUTES, CONNECTION_ROUTES } from "../../security/helpers/provider-r
  *
  * Only the session reader is replaced, with an admin session, so the admin-only routes reach their connection handling
  * too. `resolveServedConnection` and the factory are the real ones. A provider is counted where it is built, by the
- * legacy adapter's open's `[DB] Creating <type> provider` line, as tests/security/custom-connections.test.ts counts it,
- * and the control at the end sees that line for a well-formed record.
+ * package's open of a session, as tests/security/custom-connections.test.ts counts it, and the control at the end sees
+ * that open for a well-formed record. The legacy adapter's `[DB] Creating <type> provider` line counted it before
+ * LibreDB, the last legacy engine, moved into its provider package (#3182).
  */
 
 const mockGetSession = mock(async () => ({ role: "admin", username: "admin" }));
@@ -117,18 +142,11 @@ function bodiesFor(route: string, record: Record<string, unknown>): unknown[] {
   return bodies;
 }
 
-/** Runs `work` with the factory's announcement captured, and answers what it answered and how many providers it built. */
+/** Runs `work`, and answers what it answered and how many sessions the file's package opened while it ran. */
 async function counted<T>(work: () => Promise<T>): Promise<{ result: T; built: number }> {
-  const log = spyOn(console, "log").mockImplementation(() => {});
-  try {
-    const result = await work();
-    const built = log.mock.calls.filter(
-      (call) => typeof call[0] === "string" && call[0].startsWith("[DB] Creating "),
-    ).length;
-    return { result, built };
-  } finally {
-    log.mockRestore();
-  }
+  const before = opened;
+  const result = await work();
+  return { result, built: opened - before };
 }
 
 const previousCustomConnections = process.env.ALLOW_CUSTOM_CONNECTIONS;
@@ -254,10 +272,10 @@ describe("POST /api/admin/fleet-health", () => {
 });
 
 describe("the control: the counter sees a build", () => {
-  test("a well-formed record with no name is built by POST /api/db/provider-meta, which never connects", async () => {
-    const { result, built } = await counted(() =>
-      answer("db/provider-meta", { connection: { ...RECORD, type: "postgres" } }),
-    );
+  // POST /api/db/provider-meta built a legacy engine's provider and never connected it: a package engine's metadata is
+  // read from its record with nothing opened, so the control is Test Connection's open (backlog PP398).
+  test("a well-formed record with no name is opened by POST /api/db/test-connection", async () => {
+    const { result, built } = await counted(() => answer("db/test-connection", { ...RECORD, type: "postgres" }));
 
     expect(result.status).toBe(200);
     expect(built).toBe(1);

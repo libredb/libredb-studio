@@ -19,12 +19,15 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { transformSync } from "esbuild";
 import ts from "typescript";
 import { parse } from "yaml";
 import {
   admissionFailures,
   ancestorNodeModules,
+  bundledHostFailures,
   childEnvironment,
+  composedSpecifierFailures,
   linkDeclaredDependencies,
   loadFailures,
   moduleSpecifiers,
@@ -43,6 +46,7 @@ import { missingUnixTool, resolveUnixTool, testIf } from "../helpers/posix-tools
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "../..");
 const CHECK_LIB_LOAD = path.join(REPOSITORY_ROOT, "scripts", "check-lib-load.mjs");
+const LOAD_LIB_ADMISSION_SCRIPT = path.join(REPOSITORY_ROOT, "scripts", "load-lib-admission.mjs");
 
 const scratchRoots: string[] = [];
 afterAll(() => {
@@ -108,6 +112,25 @@ describe("moduleSpecifiers", () => {
     const text = "const n = 'x';\nimport(n);\nrequire(n);\nrequire.resolve(`a${n}`);\n";
 
     expect(moduleSpecifiers(text, "chunk.mjs")).toEqual({ specifiers: [], computed: 3 });
+  });
+
+  test("reports a bare specifier and counts a computed import() in a module minified with names kept", () => {
+    // A provider package's build minifies with names kept: specifiers are string literals, which minification keeps,
+    // and the computed argument stays an expression, renamed or not.
+    const text = [
+      'import "static-bare";',
+      'export const fixed = () => import("dynamic-bare");',
+      "export function later(name) {",
+      "  return import(name);",
+      "}",
+    ].join("\n");
+    const minified = transformSync(text, { format: "esm", minify: true, keepNames: true }).code;
+
+    expect(minified.split("\n").filter((line) => line !== "")).toHaveLength(1);
+    expect(moduleSpecifiers(minified, "chunk.mjs")).toEqual({
+      specifiers: ["static-bare", "dynamic-bare"],
+      computed: 1,
+    });
   });
 });
 
@@ -210,28 +233,26 @@ describe("undeclaredSpecifiers", () => {
     ]);
   });
 
-  test("a .cjs file of the dist is scanned, and a computed import is allowed in the provider loader's file alone", () => {
+  test("a computed import fails in every dist file, the bundled providers directory's included", () => {
     const loader = "const load = (url) => import(url);\nmodule.exports = { load };\n";
-    expect(
-      undeclaredSpecifiers(
-        distWith({ "provider-loader.cjs": loader, "anchor.cjs": 'require("node:path");\n' }),
-        manifest,
-      ),
-    ).toEqual({ files: 2, failures: [] });
+    expect(undeclaredSpecifiers(distWith({ "anchor.cjs": 'require("node:path");\n' }), manifest)).toEqual({
+      files: 1,
+      failures: [],
+    });
     expect(
       undeclaredSpecifiers(
         distWith({
-          "provider-loader.cjs": `${loader}const again = (url) => import(url);\n`,
+          "provider-loader.cjs": loader,
           "other.cjs": 'require("@libredb/planted");\nconst load = (url) => import(url);\n',
-          "providers/@acme/provider-listed/1.0.0/provider-loader.cjs": loader,
+          "providers/@acme/provider-listed/1.0.0/dist/index.mjs": "export default await import(globalThis.name);\n",
         }),
         manifest,
       ).failures,
     ).toEqual([
       'dist/other.cjs imports "@libredb/planted", which is not a dependencies or peerDependencies name of the packed package.json, a Node builtin or a Bun runtime module.',
       "dist/other.cjs has 1 computed import() or require() whose specifier is not a literal, so what it loads cannot be checked.",
-      "dist/provider-loader.cjs has 2 computed import() or require() whose specifier is not a literal, so what it loads cannot be checked; it is allowed 1 (the provider loader imports a package's entry by its file URL, and only a package whose lock entry the admission verified).",
-      "dist/providers/@acme/provider-listed/1.0.0/provider-loader.cjs has 1 computed import() or require() whose specifier is not a literal, so what it loads cannot be checked.",
+      "dist/provider-loader.cjs has 1 computed import() or require() whose specifier is not a literal, so what it loads cannot be checked.",
+      "dist/providers/@acme/provider-listed/1.0.0/dist/index.mjs has 1 computed import() or require() whose specifier is not a literal, so what it loads cannot be checked.",
     ]);
   });
 
@@ -509,51 +530,452 @@ describe("loadFailures", () => {
   });
 });
 
-describe("admissionFailures", () => {
-  /** A consumer-shaped install whose providers entry answers `summary` in each format, and whose lock names `entries`. */
+describe("the packed library's admission and opens", () => {
+  /** A bundled package of a planted lock: its name, version, digest, engines and entry. */
+  const LISTED = {
+    name: "@acme/provider-listed",
+    version: "1.0.0",
+    digest: `sha256:${"a".repeat(64)}`,
+    engines: ["acmelisted"],
+  };
+  const LISTED_ENTRY = "./providers/@acme/provider-listed/1.0.0/dist/index.mjs";
+
+  /** A planted connection error, not-sent, as the library answers a package's own failed open. */
+  const CONNECTION_ERROR =
+    'Object.assign(new Error("planted refused connect"), { name: "ConnectionError", code: "CONNECTION_ERROR", outcome: "not-sent" })';
+
+  /** A planted configuration error, not-sent, as the library answers the open check's refusal or a package's own. */
+  const CONFIG_ERROR =
+    'Object.assign(new Error("planted"), { name: "DatabaseConfigError", code: "CONFIG_ERROR", outcome: "not-sent" })';
+
+  /** The planted open's answer: a connect rejecting not-sent with an error the planted library records as its own. */
+  const REFUSED_CONNECT = `recorded(${CONNECTION_ERROR})`;
+
+  /**
+   * The text of a planted providers entry in `format`: `admitBundledProviders` imports the bundled entry by its literal
+   * path and answers `summary`, `createDatabaseProvider` answers a provider whose `connect` runs `connect`, and, unless
+   * `reader` is false, `isProviderPackageOpenFailure` answers whether an error is one `connect` passed through the
+   * planted `recorded`, the stand-in of the library's record of a package's own failed open.
+   */
+  function providersEntry(
+    format: "esm" | "cjs",
+    summary: string,
+    connect: string,
+    extra = "",
+    { reader = true }: { reader?: boolean } = {},
+  ): string {
+    const body = [
+      `const load = () => import(${JSON.stringify(LISTED_ENTRY)});`,
+      "const packageOpenFailures = new WeakSet();",
+      "const recorded = (error) => { packageOpenFailures.add(error); return error; };",
+      "const isProviderPackageOpenFailure = (error) => packageOpenFailures.has(error);",
+      `const admitBundledProviders = async () => { await load(); return ${summary}; };`,
+      `const createDatabaseProvider = async (connection) => ({ type: connection.type, connect: async () => { ${connect} } });`,
+      extra,
+    ].join("\n");
+    const names = [
+      "admitBundledProviders",
+      "createDatabaseProvider",
+      ...(reader ? ["isProviderPackageOpenFailure"] : []),
+    ];
+    return format === "esm"
+      ? `${body}\nexport { ${names.join(", ")} };\n`
+      : `${body}\n${names.map((name) => `exports.${name} = ${name};`).join("\n")}\n`;
+  }
+
+  /** The failure sentence of an open the library answered as Studio's, by the step that ran it. */
+  function answeredAsStudios(label: string, name: string, code: string): string {
+    return `${label} opened the engine acmelisted, and its open answered ${name} (${code}, not-sent) at connect, which the library answered as Studio's, not the package's own not-sent refusal of a refused connect.`;
+  }
+
+  /** The label of the admission of the planted library's `format`. */
+  const admissionLabel = (format: string) =>
+    `the ${format} admission of the packed library (dist/providers.${format === "esm" ? "mjs" : "js"})`;
+
+  /**
+   * A consumer-shaped install of a planted library whose lock names `entries` and whose providers entries are `files`;
+   * the listed package's manifest grants its engine a local file exactly when `opensLocalFile` is true, states
+   * `fieldRules` as its engine's connection field rules, and states `hostEndpoint` as its host endpoint where given.
+   */
   function plantedLibrary(
-    entries: readonly { name: string; version: string; engines: string[] }[],
-    summary: { esm: string; cjs: string },
-  ): { packageDir: string; env: Record<string, string | undefined> } {
+    entries: readonly (typeof LISTED)[],
+    files: { esm: string; cjs: string },
+    opensLocalFile = false,
+    fieldRules: readonly { field: string; required: string | null }[] = [],
+    hostEndpoint?: { schemes: readonly { scheme: string; defaultPort: number | null }[] },
+  ): { root: string; packageDir: string; env: Record<string, string | undefined> } {
     const root = scratch("lib-load-admission-");
     expect(ancestorNodeModules(root, existsSync)).toBeNull();
     const packageDir = path.join(root, "node_modules", "planted-lib");
     write(packageDir, {
       "package.json": '{"name":"planted-lib","version":"0.0.0"}',
       "dist/providers/providers.lock.json": `${JSON.stringify({ lockVersion: 1, entries })}\n`,
-      "dist/providers.mjs": `console.log("a log line the admission prints");\nexport const admitBundledProviders = async () => (${summary.esm});\n`,
-      "dist/providers.js": `exports.admitBundledProviders = async () => (${summary.cjs});\n`,
+      "dist/providers/@acme/provider-listed/1.0.0/libredb-provider.json": `${JSON.stringify({
+        runtime: { entry: "dist/index.mjs" },
+        engines: [
+          {
+            id: "acmelisted",
+            connection: { fieldRules, ...(hostEndpoint === undefined ? {} : { hostEndpoint }) },
+            grants: { grants: { opensLocalFile } },
+          },
+        ],
+      })}\n`,
+      "dist/providers/@acme/provider-listed/1.0.0/dist/index.mjs": "export default {};\n",
+      "dist/providers.mjs": files.esm,
+      "dist/providers.js": files.cjs,
     });
     mkdirSync(path.join(root, "home"));
-    return { packageDir, env: childEnvironment(process.env, path.join(root, "home")) };
+    return { root, packageDir, env: childEnvironment(process.env, path.join(root, "home")) };
   }
 
-  const LISTED = { name: "@acme/provider-listed", version: "1.0.0", engines: ["acmelisted"] };
+  const MATCHING = JSON.stringify({ admitted: [LISTED], refused: [] });
 
-  test("the admission step fails by name when the packed library admits other than its lock's packages", () => {
-    const matching = JSON.stringify({ admitted: [LISTED], refused: [] });
-    const clean = plantedLibrary([LISTED], { esm: matching, cjs: matching });
+  test("the admission step fails by name when the packed library admits other than its lock's packages, by name, version, digest or engines", () => {
+    const clean = plantedLibrary([LISTED], {
+      esm: `console.log("a log line the admission prints");\n${providersEntry("esm", MATCHING, `throw ${REFUSED_CONNECT};`)}`,
+      cjs: providersEntry("cjs", MATCHING, `throw ${REFUSED_CONNECT};`),
+    });
     expect(admissionFailures(clean.packageDir, { env: clean.env, timeoutMs: 60_000 })).toEqual({
       packages: 1,
       failures: [],
     });
 
+    const otherDigest = JSON.stringify({ admitted: [{ ...LISTED, digest: `sha256:${"b".repeat(64)}` }], refused: [] });
     const refused = JSON.stringify({
       admitted: [],
-      refused: [{ name: LISTED.name, version: LISTED.version, code: "PROVIDER_DIGEST_MISMATCH" }],
+      refused: [{ name: LISTED.name, version: LISTED.version, code: "PROVIDER_RECORD_INVALID" }],
     });
-    const throwing = '(() => { throw new Error("planted lock refusal"); })()';
-    const { packageDir, env } = plantedLibrary([LISTED], { esm: refused, cjs: throwing });
+    const { packageDir, env } = plantedLibrary([LISTED], {
+      esm: providersEntry("esm", refused, `throw ${REFUSED_CONNECT};`),
+      cjs: providersEntry("cjs", otherDigest, `throw ${REFUSED_CONNECT};`),
+    });
+    const expected = JSON.stringify([LISTED]);
     expect(admissionFailures(packageDir, { env, timeoutMs: 60_000 })).toEqual({
       packages: 0,
       failures: [
-        `the esm admission of the packed library (dist/providers.mjs) admitted [], and the packed lock names ${JSON.stringify([LISTED])}.`,
-        `the esm admission of the packed library (dist/providers.mjs) refused ${JSON.stringify([{ name: LISTED.name, version: LISTED.version, code: "PROVIDER_DIGEST_MISMATCH" }])}.`,
-        expect.stringMatching(
-          /^the cjs admission of the packed library \(dist\/providers\.js\) exited 1: [\s\S]*Error: planted lock refusal/,
+        `the esm admission of the packed library (dist/providers.mjs) admitted [], and the packed lock names ${expected}.`,
+        `the esm admission of the packed library (dist/providers.mjs) refused ${JSON.stringify([{ name: LISTED.name, version: LISTED.version, code: "PROVIDER_RECORD_INVALID" }])}.`,
+        `the cjs admission of the packed library (dist/providers.js) admitted ${JSON.stringify([{ ...LISTED, digest: `sha256:${"b".repeat(64)}` }])}, and the packed lock names ${expected}.`,
+      ],
+    });
+  });
+
+  test("a bundled host's admission and opens are compared with the packed lock", () => {
+    const clean = plantedLibrary([LISTED], {
+      esm: providersEntry("esm", MATCHING, `throw ${REFUSED_CONNECT};`),
+      cjs: providersEntry("cjs", MATCHING, `throw ${REFUSED_CONNECT};`),
+    });
+    expect(bundledHostFailures(clean.packageDir, clean.root, { env: clean.env, timeoutMs: 60_000 })).toEqual({
+      packages: 1,
+      failures: [],
+    });
+    // The bundled host's directory held the one file: nothing was left beside it.
+    for (const [format, file] of [
+      ["esm", "host.mjs"],
+      ["cjs", "host.cjs"],
+    ]) {
+      expect(readdirSync(path.join(clean.root, "bundled-host", format as string))).toEqual([file as string]);
+    }
+
+    // A connect that resolves, an open the library refuses as unserved, and a host that needs a file beside it.
+    const failing = plantedLibrary([LISTED], {
+      esm: providersEntry("esm", MATCHING, "return undefined;"),
+      cjs: providersEntry(
+        "cjs",
+        MATCHING,
+        `throw Object.assign(new Error("planted"), { name: "ProviderUnavailableError", code: "PROVIDER_UNAVAILABLE", outcome: "not-sent" });`,
+      ),
+    });
+    expect(bundledHostFailures(failing.packageDir, failing.root, { env: failing.env, timeoutMs: 60_000 })).toEqual({
+      packages: 0,
+      failures: [
+        "the esm bundled host of the packed library (bundled-host/esm/host.mjs) opened the engine acmelisted, and its connect() resolved on a refused port.",
+        answeredAsStudios(
+          "the cjs bundled host of the packed library (bundled-host/cjs/host.cjs)",
+          "ProviderUnavailableError",
+          "PROVIDER_UNAVAILABLE",
         ),
       ],
     });
+
+    const besideIt =
+      'const { readFileSync } = require("node:fs");\nreadFileSync(require("node:path").join(__dirname, "providers", "providers.lock.json"));\n';
+    const needy = plantedLibrary([LISTED], {
+      esm: providersEntry("esm", MATCHING, `throw ${REFUSED_CONNECT};`),
+      cjs: `${besideIt}${providersEntry("cjs", MATCHING, `throw ${REFUSED_CONNECT};`)}`,
+    });
+    const { failures } = bundledHostFailures(needy.packageDir, needy.root, { env: needy.env, timeoutMs: 60_000 });
+    expect(failures).toEqual([
+      expect.stringMatching(
+        /^the cjs bundled host of the packed library \(bundled-host\/cjs\/host\.cjs\) exited 1: [\s\S]*ENOENT/,
+      ),
+    ]);
+  });
+
+  test("a bundled host leaves a package's native addon external rather than refusing to bundle it", () => {
+    const planted = plantedLibrary([LISTED], {
+      esm: providersEntry("esm", MATCHING, `throw ${REFUSED_CONNECT};`),
+      cjs: providersEntry("cjs", MATCHING, `throw ${REFUSED_CONNECT};`),
+    });
+    // The package's loader requires its addon only when its driver is first used, as a napi-rs loader does.
+    write(planted.packageDir, {
+      "dist/providers/@acme/provider-listed/1.0.0/dist/index.mjs":
+        'export const loadDriver = () => import("./binding.cjs");\nexport default {};\n',
+      "dist/providers/@acme/provider-listed/1.0.0/dist/binding.cjs":
+        'module.exports = require("./addon.linux-x64-gnu.node");\n',
+      "dist/providers/@acme/provider-listed/1.0.0/dist/addon.linux-x64-gnu.node": "\u0000ELF",
+    });
+    expect(bundledHostFailures(planted.packageDir, planted.root, { env: planted.env, timeoutMs: 60_000 })).toEqual({
+      packages: 1,
+      failures: [],
+    });
+  });
+
+  /**
+   * An engine that states a state directory writes beneath Studio's data directory on its first open, which is the
+   * directory of `STORAGE_SQLITE_PATH` or of `./data/libredb-storage.db` under the working directory (src/lib/data-dir.ts).
+   * The planted open writes there before it refuses its connect, so a child that kept the caller's variable, or the
+   * default under the bundled host's directory, would leave the file in one of them.
+   */
+  test("the admission child keeps Studio's data directory in a directory of its own, so an open that writes beneath it leaves nothing beside the host and nothing in the caller's data directory", () => {
+    const writesState = [
+      'const fs = process.getBuiltinModule("node:fs");',
+      'const path = process.getBuiltinModule("node:path");',
+      'const state = path.join(path.dirname(process.env.STORAGE_SQLITE_PATH || "./data/libredb-storage.db"), "acme-state");',
+      "fs.mkdirSync(state, { recursive: true });",
+      'fs.writeFileSync(path.join(state, "written"), "state");',
+      `throw ${REFUSED_CONNECT};`,
+    ].join("\n");
+    const planted = plantedLibrary([LISTED], {
+      esm: providersEntry("esm", MATCHING, writesState),
+      cjs: providersEntry("cjs", MATCHING, writesState),
+    });
+    const callerData = scratch("lib-load-caller-data-");
+    const env = { ...planted.env, STORAGE_SQLITE_PATH: path.join(callerData, "libredb-storage.db") };
+    expect(admissionFailures(planted.packageDir, { env, timeoutMs: 60_000 })).toEqual({ packages: 1, failures: [] });
+    expect(bundledHostFailures(planted.packageDir, planted.root, { env, timeoutMs: 60_000 })).toEqual({
+      packages: 1,
+      failures: [],
+    });
+    expect(readdirSync(callerData)).toEqual([]);
+    // Without the caller's variable, the default under the bundled host's directory is not written either.
+    const { STORAGE_SQLITE_PATH: _unset, ...unsetEnv } = env;
+    expect(bundledHostFailures(planted.packageDir, planted.root, { env: unsetEnv, timeoutMs: 60_000 })).toEqual({
+      packages: 1,
+      failures: [],
+    });
+  });
+
+  test("an engine whose packed manifest grants a local file is opened on a directory, so its connect reaches the package's own refusal", () => {
+    // The planted open answers the open check's refusal unless its connection names an existing directory as its
+    // database, which only a package's open can refuse: no database file opens on a directory.
+    const onADirectory = [
+      'const fs = process.getBuiltinModule("node:fs");',
+      "const database = connection.database;",
+      'if (typeof database === "string" && fs.statSync(database, { throwIfNoEntry: false })?.isDirectory()) {',
+      `  throw ${REFUSED_CONNECT};`,
+      "}",
+      `throw ${CONFIG_ERROR};`,
+    ].join("\n");
+    const files = {
+      esm: providersEntry("esm", MATCHING, onADirectory),
+      cjs: providersEntry("cjs", MATCHING, onADirectory),
+    };
+    const granted = plantedLibrary([LISTED], files, true);
+    expect(admissionFailures(granted.packageDir, { env: granted.env, timeoutMs: 60_000 })).toEqual({
+      packages: 1,
+      failures: [],
+    });
+    expect(bundledHostFailures(granted.packageDir, granted.root, { env: granted.env, timeoutMs: 60_000 })).toEqual({
+      packages: 1,
+      failures: [],
+    });
+
+    // Without the grant the engine is opened on the refused port alone, names no database, and the open check's
+    // refusal is not the package's answer.
+    const ungranted = plantedLibrary([LISTED], files);
+    expect(admissionFailures(ungranted.packageDir, { env: ungranted.env, timeoutMs: 60_000 })).toEqual({
+      packages: 0,
+      failures: ["esm", "cjs"].map((format) =>
+        answeredAsStudios(admissionLabel(format), "DatabaseConfigError", "CONFIG_ERROR"),
+      ),
+    });
+  });
+
+  test("an engine whose packed manifest requires a field is opened with a generated value in it, so its connect reaches the package's own refusal", () => {
+    // The planted open answers the open check's refusal unless its connection names a user that is not blank, and
+    // names no password, which the manifest below does not require: only a package's open can then refuse it.
+    const withAUser = [
+      "const { user } = connection;",
+      'if (typeof user === "string" && user.trim() !== "" && !("password" in connection)) {',
+      `  throw ${REFUSED_CONNECT};`,
+      "}",
+      `throw ${CONFIG_ERROR};`,
+    ].join("\n");
+    const files = {
+      esm: providersEntry("esm", MATCHING, withAUser),
+      cjs: providersEntry("cjs", MATCHING, withAUser),
+    };
+    const rules = [
+      { field: "user", required: "Username is required. Nothing was sent." },
+      { field: "password", required: null },
+    ];
+    const required = plantedLibrary([LISTED], files, false, rules);
+    expect(admissionFailures(required.packageDir, { env: required.env, timeoutMs: 60_000 })).toEqual({
+      packages: 1,
+      failures: [],
+    });
+    expect(bundledHostFailures(required.packageDir, required.root, { env: required.env, timeoutMs: 60_000 })).toEqual({
+      packages: 1,
+      failures: [],
+    });
+
+    // Without the requirement the engine is opened with no user, and the open check's refusal is not the package's.
+    const unrequired = plantedLibrary([LISTED], files, false, [{ field: "user", required: null }]);
+    expect(admissionFailures(unrequired.packageDir, { env: unrequired.env, timeoutMs: 60_000 })).toEqual({
+      packages: 0,
+      failures: ["esm", "cjs"].map((format) =>
+        answeredAsStudios(admissionLabel(format), "DatabaseConfigError", "CONFIG_ERROR"),
+      ),
+    });
+  });
+
+  test("an engine whose packed manifest states a host endpoint is opened on an endpoint URL of its first scheme, so its connect reaches the package's own refusal", () => {
+    // The planted open answers the open check's refusal unless its host is an endpoint URL of the first listed scheme
+    // at 127.0.0.1 with a port and the path "/", and it names no port of its own: only a package's open can refuse it.
+    const onAnEndpoint = [
+      "const { host } = connection;",
+      'if (typeof host === "string" && /^acme\\.tcp:\\/\\/127\\.0\\.0\\.1:[0-9]+\\/$/.test(host) && !("port" in connection)) {',
+      `  throw ${REFUSED_CONNECT};`,
+      "}",
+      'throw Object.assign(new Error("planted"), { name: "DatabaseConfigError", code: "CONFIG_ERROR", outcome: "not-sent" });',
+    ].join("\n");
+    const files = {
+      esm: providersEntry("esm", MATCHING, onAnEndpoint),
+      cjs: providersEntry("cjs", MATCHING, onAnEndpoint),
+    };
+    const schemes = [
+      { scheme: "acme.tcp", defaultPort: 4840 },
+      { scheme: "acme.ssl", defaultPort: null },
+    ];
+    const stated = plantedLibrary([LISTED], files, false, [], { schemes });
+    expect(admissionFailures(stated.packageDir, { env: stated.env, timeoutMs: 60_000 })).toEqual({
+      packages: 1,
+      failures: [],
+    });
+    expect(bundledHostFailures(stated.packageDir, stated.root, { env: stated.env, timeoutMs: 60_000 })).toEqual({
+      packages: 1,
+      failures: [],
+    });
+
+    // Without the member the engine is opened on a bare host and a port, and the open check's refusal is not the
+    // package's.
+    const bare = plantedLibrary([LISTED], files);
+    expect(admissionFailures(bare.packageDir, { env: bare.env, timeoutMs: 60_000 })).toEqual({
+      packages: 0,
+      failures: ["esm", "cjs"].map((format) =>
+        answeredAsStudios(admissionLabel(format), "DatabaseConfigError", "CONFIG_ERROR"),
+      ),
+    });
+
+    // A malformed value prints the usage and exits 2 before the entry is loaded.
+    for (const value of ["acmelisted", "acmelisted:ACME", "acmelisted:acme.tcp:x", ":acme.tcp"]) {
+      const run = spawnSync("node", [LOAD_LIB_ADMISSION_SCRIPT, "missing.mjs", "--host-endpoint", value], {
+        encoding: "utf8",
+        timeout: 60_000,
+      });
+      expect({ value, status: run.status, stderr: run.stderr.trim().startsWith("Usage:") }).toEqual({
+        value,
+        status: 2,
+        stderr: true,
+      });
+    }
+  });
+
+  test("an engine whose open the library records as its package's own refusal of its configuration before any dial passes the open step, unbundled and by a bundled host", () => {
+    // A package that refuses a connection with no account and no pin before it dials: the library answers its
+    // configuration error in the open check's class, and records it as the package's own.
+    const files = {
+      esm: providersEntry("esm", MATCHING, `throw recorded(${CONFIG_ERROR});`),
+      cjs: providersEntry("cjs", MATCHING, `throw recorded(${CONFIG_ERROR});`),
+    };
+    const own = plantedLibrary([LISTED], files);
+    expect(admissionFailures(own.packageDir, { env: own.env, timeoutMs: 60_000 })).toEqual({
+      packages: 1,
+      failures: [],
+    });
+    expect(bundledHostFailures(own.packageDir, own.root, { env: own.env, timeoutMs: 60_000 })).toEqual({
+      packages: 1,
+      failures: [],
+    });
+  });
+
+  test("an open the library answers as Studio's fails the open step naming the engine, whatever its class: an unrecorded configuration error and an unrecorded connection error", () => {
+    const { packageDir, root, env } = plantedLibrary([LISTED], {
+      esm: providersEntry("esm", MATCHING, `throw ${CONFIG_ERROR};`),
+      cjs: providersEntry("cjs", MATCHING, `throw ${CONNECTION_ERROR};`),
+    });
+    expect(admissionFailures(packageDir, { env, timeoutMs: 60_000 })).toEqual({
+      packages: 0,
+      failures: [
+        answeredAsStudios(admissionLabel("esm"), "DatabaseConfigError", "CONFIG_ERROR"),
+        answeredAsStudios(admissionLabel("cjs"), "ConnectionError", "CONNECTION_ERROR"),
+      ],
+    });
+    expect(bundledHostFailures(packageDir, root, { env, timeoutMs: 60_000 })).toEqual({
+      packages: 0,
+      failures: [
+        answeredAsStudios(
+          "the esm bundled host of the packed library (bundled-host/esm/host.mjs)",
+          "DatabaseConfigError",
+          "CONFIG_ERROR",
+        ),
+        answeredAsStudios(
+          "the cjs bundled host of the packed library (bundled-host/cjs/host.cjs)",
+          "ConnectionError",
+          "CONNECTION_ERROR",
+        ),
+      ],
+    });
+  });
+
+  test("an entry that exports no reader of the package's own open failures fails the open step by name", () => {
+    const { packageDir, env } = plantedLibrary([LISTED], {
+      esm: providersEntry("esm", MATCHING, `throw ${REFUSED_CONNECT};`, "", { reader: false }),
+      cjs: providersEntry("cjs", MATCHING, `throw ${REFUSED_CONNECT};`, "", { reader: false }),
+    });
+    const { failures } = admissionFailures(packageDir, { env, timeoutMs: 60_000 });
+    expect(failures).toEqual(
+      ["esm", "cjs"].map((format) =>
+        expect.stringMatching(
+          new RegExp(
+            `^${admissionLabel(format).replace(/[().]/g, "\\$&")} exited 1: [\\s\\S]*exports no isProviderPackageOpenFailure function`,
+          ),
+        ),
+      ),
+    );
+  });
+
+  test("a composed providers specifier that names no lock entry's entry file, or a lock entry no specifier names, fails by name", () => {
+    const entries = [LISTED];
+    const clean = plantedLibrary(entries, {
+      esm: providersEntry("esm", MATCHING, ""),
+      cjs: providersEntry("cjs", MATCHING, ""),
+    });
+    expect(composedSpecifierFailures(path.join(clean.packageDir, "dist"))).toEqual([]);
+
+    const misnamed = plantedLibrary(entries, {
+      esm: providersEntry("esm", MATCHING, "").replace(
+        LISTED_ENTRY,
+        "./providers/@acme/provider-other/1.0.0/dist/index.mjs",
+      ),
+      cjs: "exports.admitBundledProviders = async () => ({ admitted: [], refused: [] });\n",
+    });
+    expect(composedSpecifierFailures(path.join(misnamed.packageDir, "dist"))).toEqual([
+      'dist/providers.mjs imports "./providers/@acme/provider-other/1.0.0/dist/index.mjs", which is the entry file of no package of the packed lock dist/providers/providers.lock.json.',
+      `no .mjs file of the packed dist imports "${LISTED_ENTRY}", the entry file of @acme/provider-listed 1.0.0 of the packed lock, so the ESM library does not carry it.`,
+      `no .js file of the packed dist imports "${LISTED_ENTRY}", the entry file of @acme/provider-listed 1.0.0 of the packed lock, so the CommonJS library does not carry it.`,
+    ]);
   });
 });
 
@@ -649,5 +1071,65 @@ describe("the repository's lib:load wiring", () => {
         paths: { ...rootTsconfig.config.compilerOptions.paths, ...workspacePackageSourcePaths(REPOSITORY_ROOT) },
       },
     });
+  });
+});
+
+describe("the library build's inputs", () => {
+  /** One `onResolve` registration of a plugin, as esbuild's plugin interface takes it. */
+  interface Registration {
+    readonly filter: RegExp;
+    readonly callback: (args: { path: string; importer: string; resolveDir: string; kind: string }) => unknown;
+  }
+
+  /** The answer of the first registration of `registrations` that answers `args`, or undefined when none does. */
+  function resolve(registrations: readonly Registration[], args: { path: string; importer: string }): unknown {
+    for (const { filter, callback } of registrations) {
+      if (!filter.test(args.path)) continue;
+      const answer = callback({ ...args, resolveDir: path.dirname(args.importer), kind: "dynamic-import" });
+      if (answer !== undefined) return answer;
+    }
+    return undefined;
+  }
+
+  test("tsup.config.ts resolves the composed module to the staged file, refuses a missing one by name, and leaves only that module's providers specifiers external", async () => {
+    const config = (await import("../../tsup.config")) as {
+      default: { esbuildPlugins?: { name: string }[] };
+      libraryBuildInputs: (staging: string) => { name: string; setup: (build: unknown) => void };
+    };
+    expect(config.default.esbuildPlugins?.[0]?.name).toBe("library-build-inputs");
+    const registered = (staging: string): Registration[] => {
+      const registrations: Registration[] = [];
+      config.libraryBuildInputs(staging).setup({
+        onResolve: (options: { filter: RegExp }, callback: Registration["callback"]) => {
+          registrations.push({ filter: options.filter, callback });
+        },
+      });
+      return registrations;
+    };
+    const staging = scratch("lib-build-inputs-");
+    const composedModule = path.join(staging, "library-bundled-packages.mjs");
+    const elsewhere = path.join(REPOSITORY_ROOT, "src", "lib", "provider-host", "library-admission.ts");
+
+    // A missing staged module fails the build by name.
+    const missing = resolve(registered(staging), {
+      path: "@/lib/provider-host/library-bundled-packages",
+      importer: elsewhere,
+    }) as { errors: { text: string }[] };
+    expect(missing.errors.map(({ text }) => text)).toEqual([
+      `${composedModule} is missing: run \`bun scripts/library-providers.ts stage\` before tsup, as \`bun run build:lib\` does`,
+    ]);
+
+    write(staging, { "library-bundled-packages.mjs": "export const LIBRARY_BUNDLED_PACKAGES = [];\n" });
+    const registrations = registered(staging);
+    expect(
+      resolve(registrations, { path: "@/lib/provider-host/library-bundled-packages", importer: elsewhere }),
+    ).toEqual({ path: composedModule });
+    // A providers specifier stays external from the composed module alone.
+    const entry = "./providers/@acme/provider-listed/1.0.0/dist/index.mjs";
+    expect(resolve(registrations, { path: entry, importer: composedModule })).toEqual({ path: entry, external: true });
+    expect(resolve(registrations, { path: entry, importer: elsewhere })).toBeUndefined();
+    // The loader and the anchor are no inputs of the library's build.
+    expect(resolve(registrations, { path: "@libredb/provider-loader", importer: elsewhere })).toBeUndefined();
+    expect(resolve(registrations, { path: "./library-providers-directory.cjs", importer: elsewhere })).toBeUndefined();
   });
 });

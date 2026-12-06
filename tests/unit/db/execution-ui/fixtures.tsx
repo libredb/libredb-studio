@@ -27,7 +27,7 @@ import { mockGlobalFetch, restoreGlobalFetch } from "../../../helpers/mock-fetch
  * that is no engine: no connection. Every other value outside the type-id union is refused by name (FND-1), which the
  * registry census pins.
  */
-export const GOLDEN_KEYS: readonly string[] = Object.freeze([...EXTERNAL_DATABASE_TYPES, "libredb", "no-connection"]);
+export const GOLDEN_KEYS: readonly string[] = Object.freeze([...EXTERNAL_DATABASE_TYPES, "no-connection"]);
 
 /** `undefined` is no connection at all; every other key is the engine string the code is handed. */
 function engineOf(key: string): string | undefined {

@@ -10,7 +10,9 @@
  *
  * Every connection is built here with its access fields forced in code: managed, the admin role, its row's TLS mode
  * (required on every PostgreSQL row), no MCP opt-in, no read-only mode, no connection string. Nothing in the export can
- * change them. A connection's id is `k8s-<slug>-` and the first 32 hex characters of SHA-256 over its key,
+ * change them. Each is parsed as the same entry written in a seed file read in literal mode is (`LiteralSeedEntrySchema` in
+ * ./types.ts): a bundled engine's by its seed schema, and an engine a provider package serves by that package's seed
+ * schema; a database whose engine no admitted package serves is refused, naming that. A connection's id is `k8s-<slug>-` and the first 32 hex characters of SHA-256 over its key,
  * `<namespace>/<name>`, or `<namespace>/<name>/<user>` for a kind that gives one row per database user. Every host is a fully
  * qualified name with a trailing dot in the cluster domain SEED_KUBERNETES_DISCOVERY_CLUSTER_DOMAIN names,
  * `cluster.local` by default, so the pod's DNS search path never applies; while that variable is not a DNS name, no
@@ -28,7 +30,7 @@ import type {
   KubernetesDiscoveredResource,
   KubernetesSecretProblem,
 } from "./kubernetes-discovery-export";
-import { SeedConnectionSchema, type SeedConnection } from "./types";
+import { isSeedConnection, LiteralSeedEntrySchema, type SeedConnection, type SeedFileConnection } from "./types";
 
 /** The Kubernetes Secret a connection's credentials come from, which the access review asks about. */
 export interface KubernetesSecretRef {
@@ -526,7 +528,7 @@ const SECRET_PROBLEMS: Readonly<Record<KubernetesSecretProblem, (context: Proble
 };
 
 export type KubernetesMappingResult =
-  | { ok: true; key: string; connection: SeedConnection; secret: KubernetesSecretRef }
+  | { ok: true; key: string; connection: SeedFileConnection; secret: KubernetesSecretRef }
   | { ok: false; key: string; reason: string };
 
 /**
@@ -567,7 +569,7 @@ export function mapKubernetesDatabase(
   const fields = row.fields(resource, secretName, entry.secret.data, clusterDomain.domain);
   if (!fields.ok) return refuse(fields.reason);
 
-  const result = SeedConnectionSchema.safeParse({
+  const result = LiteralSeedEntrySchema.safeParse({
     id: kubernetesConnectionId(row.slug, key, digest),
     name: connectionName(key, row.label),
     type: row.type,
@@ -581,5 +583,6 @@ export function mapKubernetesDatabase(
     const issues = result.error.issues.map((issue) => `${issue.path.join(".")} (${issue.code})`).join(", ");
     return refuse(`the connection is not valid: ${issues}`);
   }
+  if (!isSeedConnection(result.data)) return refuse(`no admitted provider package serves the ${row.type} engine`);
   return { ok: true, key, connection: result.data, secret: { namespace, name: secretName } };
 }

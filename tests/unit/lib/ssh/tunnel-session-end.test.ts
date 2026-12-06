@@ -51,8 +51,8 @@ beforeAll(async () => {
   await new Promise<void>((resolve) => echo.listen(0, "127.0.0.1", resolve));
   echoPort = (echo.address() as net.AddressInfo).port;
 
-  // ECDSA for the reason `tests/integration/db/netconf-node-ports.test.ts` measured: ssh2's own
-  // ed25519 generator yields a key its own parser refuses a few times in a thousand.
+  // ECDSA rather than ed25519: an ed25519 key from ssh2 1.17.0's own generator fails ssh2's own
+  // parser about 4 times in 1,000 (measured on Node 24.14 and Bun 1.4.2).
   const key = utils.generateKeyPairSync("ecdsa", { bits: 256 });
   bastion = new SshServer({ hostKeys: [key.private] }, (session) => {
     sessions.push(session);

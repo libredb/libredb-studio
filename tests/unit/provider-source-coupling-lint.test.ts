@@ -3,8 +3,8 @@
  *
  * ESLint refuses, in a provider package's source (`packages/provider-*\/src/`, the kit
  * excepted), a read of `process.env`, a call of `process.cwd()`, any value reference to
- * `globalThis` or `global` and any use of `console`, with no exception list and no inline
- * disable. Each case plants a violation in a throwaway root that carries the repository's
+ * `globalThis` or `global`, any use of `console`, the global `fetch` and a reference to an
+ * HTTP module's global agent, with no exception list and no inline disable. Each case plants a violation in a throwaway root that carries the repository's
  * own eslint.config.mjs, and asserts the rule reports it. The planted lines are copied from
  * today's providers where one exists, each with its origin named by file and enclosing
  * symbol, so the lint is proven against the coupling providers have, not an invented one.
@@ -19,7 +19,12 @@ import path from "node:path";
 import { workspacePackageDirectories } from "../../scripts/workspace-packages.mjs";
 import { plantedRoot, REPOSITORY_ROOT, removePlantedRoot, runTool } from "../helpers/planted-package";
 
-const COUPLING_RULES = new Set(["no-restricted-properties", "no-restricted-globals", "no-restricted-imports"]);
+const COUPLING_RULES = new Set([
+  "no-restricted-properties",
+  "no-restricted-globals",
+  "no-restricted-imports",
+  "no-restricted-syntax",
+]);
 
 function manifest(directory: string): string {
   return `${JSON.stringify({ name: `@libredb/${directory}`, private: true, type: "module" }, null, 2)}\n`;
@@ -33,22 +38,22 @@ const POSTGRES_WARN = 'console.warn("[Postgres] Transaction timed out, auto-roll
 const PLANTED: Record<string, string> = {
   "packages/provider-planted/package.json": manifest("provider-planted"),
   [`${P}/environment.ts`]: [
-    "// From src/lib/db/providers/sql/oracle/index.ts, the OracleProvider constructor.",
+    "// From the legacy Oracle provider's constructor, before its package dropped Thick mode.",
     "export function oracleLibDir(): string | undefined {",
     "  const libDir = process.env.ORACLE_CLIENT_LIB_DIR;",
     "  return libDir;",
     "}",
-    "// From src/lib/db/providers/platform/kubernetes/connection-options.ts, flag.",
+    "// From src/lib/db/providers/platform/acmeplatform/connection-options.ts, flag.",
     "export function flag(name: string): string | undefined {",
     "  const value = process.env[name]?.trim().toLowerCase();",
     "  return value;",
     "}",
-    "// From src/lib/db/providers/sql/sqlite-worker.ts, workerEnvironment.",
+    "// From SQLite's worker module, workerEnvironment.",
     "export function workerEnvironment(): Record<string, string | undefined> {",
     "  const parent = process.env;",
     "  return { ...parent };",
     "}",
-    "// From src/lib/db/providers/sql/bigquery/credential-policy.ts, bigQueryCredentialIo.",
+    "// From the legacy BigQuery provider's credential-policy.ts, bigQueryCredentialIo, before its package read the env.",
     "export function bigQueryCredentialIo(): { env: Record<string, string | undefined> } {",
     "  return {",
     "    env: process.env,",
@@ -74,8 +79,8 @@ const PLANTED: Record<string, string> = {
     "",
   ].join("\n"),
   [`${P}/global-state.ts`]: [
-    "// From src/lib/db/providers/industrial/modbus/agent-pacing.ts, LANES_KEY, LanesHolder and processLanes.",
-    'const LANES_KEY = Symbol.for("libredb-studio.modbus-agent-lanes");',
+    "// A process-global map holder of the shape a provider's pacing lanes took, written for the test.",
+    'const LANES_KEY = Symbol.for("libredb-studio.acme-agent-lanes");',
     "type Lane = { readonly next: number };",
     "type LanesHolder = { [LANES_KEY]?: Map<string, Lane> };",
     "export function processLanes(): Map<string, Lane> {",
@@ -83,7 +88,7 @@ const PLANTED: Record<string, string> = {
     "  holder[LANES_KEY] ??= new Map();",
     "  return holder[LANES_KEY];",
     "}",
-    "// From src/lib/db/providers/sql/spark/heartbeat.ts, the SparkHeartbeat constructor.",
+    "// From packages/provider-spark/src/heartbeat.ts, the SparkHeartbeat constructor.",
     "export class Heartbeat {",
     "  constructor(",
     '    private readonly timers: Pick<typeof globalThis, "setInterval" | "clearInterval"> = globalThis,',
@@ -119,6 +124,31 @@ const PLANTED: Record<string, string> = {
     'import { warn } from "node:console";',
     "export function report(): void {",
     "  warn(env.PLANTED);",
+    "}",
+    "",
+  ].join("\n"),
+  [`${P}/network.ts`]: [
+    "// Written for the test: no provider package dials with fetch or a global agent today.",
+    'import { globalAgent } from "node:https";',
+    'import * as http from "node:http";',
+    "export async function probe(url: string): Promise<number> {",
+    "  const response = await fetch(url);",
+    "  return response.status;",
+    "}",
+    "export function agents(): unknown[] {",
+    "  const { globalAgent: plain } = http;",
+    "  return [globalAgent, http.globalAgent, plain];",
+    "}",
+    "",
+  ].join("\n"),
+  [`${P}/fetch-member.ts`]: [
+    "// A client's own fetch member, as Kafka's broker client has one (packages/provider-kafka/src/client.ts).",
+    "export interface Client {",
+    "  fetch(topic: string): Promise<number>;",
+    "}",
+    "export const client: Client = { fetch: async (topic) => topic.length };",
+    "export async function read(target: Client): Promise<number> {",
+    '  return target.fetch("planted");',
     "}",
     "",
   ].join("\n"),
@@ -265,6 +295,22 @@ describe("the provider source coupling lint", () => {
     ]);
   });
 
+  test("the global fetch and an HTTP module's global agent are refused, imported, read or destructured", () => {
+    const file = `${P}/network.ts`;
+    expect(errors(file)).toEqual([
+      ["no-restricted-imports", lineOf(file, 'import { globalAgent } from "node:https";')],
+      // A namespace import reaches the global agent as a member, so it is refused as well: import the names used.
+      ["no-restricted-imports", lineOf(file, 'import * as http from "node:http";')],
+      ["no-restricted-globals", lineOf(file, "const response = await fetch(url);")],
+      ["no-restricted-syntax", lineOf(file, "const { globalAgent: plain } = http;")],
+      ["no-restricted-syntax", lineOf(file, "return [globalAgent, http.globalAgent, plain];")],
+    ]);
+  });
+
+  test("a member named fetch on a provider's own object is not refused", () => {
+    expect(errors(`${P}/fetch-member.ts`)).toEqual([]);
+  });
+
   test("an inline disable comment does not lift a coupling rule", () => {
     const file = `${P}/inline-disable.ts`;
     expect(errors(file)).toEqual([["no-restricted-globals", lineOf(file, POSTGRES_WARN)]]);
@@ -303,9 +349,10 @@ describe("the provider source coupling lint", () => {
 
   test("the lint script runs ESLint over the whole tree", () => {
     const scripts = JSON.parse(readFileSync(path.join(REPOSITORY_ROOT, "package.json"), "utf8")).scripts;
+    // The NODE_OPTIONS before ESLint is its heap, which ci-node-heap.test.ts holds.
     const commands = String(scripts.lint)
       .split("&&")
-      .map((command) => command.trim());
+      .map((command) => command.trim().replace(/^NODE_OPTIONS="[^"]*" /, ""));
     expect(commands).toContain("eslint .");
   });
 });

@@ -1,17 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { createDatabaseProvider } from "@/lib/db/factory";
 import {
-  declaredEntityOperations,
   maintenanceControl,
   type MaintenanceOperation,
   type MaintenanceType,
   type ProviderCapabilities,
   type ProviderLabels,
 } from "@/lib/db/types";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
-import { censusOf, type MaintenanceSurface } from "../../helpers/engine-census";
-import { legacyEngineIds } from "../../helpers/shipped-engines";
+import { SYNTHETIC_ENTITY_CAPABILITIES } from "../../fixtures/maintenance-entity-operations";
+import { type MaintenanceSurface } from "../../helpers/engine-census";
 
 /**
  * What every shipped provider's per-row maintenance controls offer, pinned before the maintenance extensions of spec
@@ -22,11 +18,10 @@ import { legacyEngineIds } from "../../helpers/shipped-engines";
  * over `analyze` and the provider's `vacuumActionOperation` redirect. The census modules' `maintenanceSurface` values
  * (tests/helpers/engine-census/) are the table measured over these questions at `42050550` (R46 C3): ten type-ids
  * offer per-row controls on the two tabs, nine on the row menus, and none declares a per-row operation outside
- * `MaintenanceType`. Five type-ids joined after that measurement: `neo4j`
- * (#1239) offers none, `db2` (#1238) offers analyze and optimize on both, `qdrant` (vector-family spec 6.7) and
- * `oxia` (SB3-1.3) offer none, since neither declares maintenance, and `milvus` (vector-family spec 5.8) offers
- * Load and Release per collection, the first per-row operations outside `MaintenanceType`, which the surfaces
- * offer through `declaredEntityOperations` rather than through these questions. Db2 also names the kinds its two
+ * `MaintenanceType`. Type-ids that joined after that measurement are held by their census modules too: `db2` (#1238)
+ * offers analyze and optimize on both, and a provider may declare per-row operations
+ * outside `MaintenanceType` (spec 3.11), which the surfaces offer through `declaredEntityOperations` rather than
+ * through these questions; a planted provider holds that branch below. Db2 also names the kinds its two
  * operations run on, which these questions do not pass: they ask as a table row does. Nothing here connects:
  * `CENSUS_CONNECTION` builds each provider unconnected, and `getCapabilities()` and `getLabels()` are declarations.
  */
@@ -44,7 +39,13 @@ const MAINTENANCE_TYPE_MEMBERS: readonly MaintenanceOperation[] = [
   "check",
 ];
 
-function surfacesOf(capabilities: ProviderCapabilities, labels: ProviderLabels): MaintenanceSurface {
+function surfacesOf(
+  capabilities: Pick<
+    ProviderCapabilities,
+    "supportsMaintenance" | "maintenanceOperations" | "maintenanceOperationSpecs"
+  >,
+  labels: Pick<ProviderLabels, "vacuumActionOperation">,
+): MaintenanceSurface {
   const vacuumOperation = labels.vacuumActionOperation ?? "vacuum";
   return {
     tabs: ROW_CANDIDATES.filter((type) => maintenanceControl(capabilities, type, "perEntity").offered).join(","),
@@ -65,60 +66,16 @@ function surfacesOf(capabilities: ProviderCapabilities, labels: ProviderLabels):
 }
 
 describe("every shipped provider's per-row maintenance controls (R46 C3)", () => {
-  test.each([...legacyEngineIds()])("%s offers what the measured table pins", async (type) => {
-    const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
-    expect(surfacesOf(provider.getCapabilities(), provider.getLabels())).toEqual(censusOf(type).maintenanceSurface);
-  });
+  // The legacy engines' per-row controls had LibreDB as their last subject: no engine is served by the legacy path
+  // since its move into its provider package (#3182); the planted provider below reads the offering side (backlog
+  // PP398).
 
-  test("some, not all, of the legacy engines offer per-row controls on the two tabs, on the row menus and outside MaintenanceType", () => {
-    const rows = legacyEngineIds().map((type) => censusOf(type).maintenanceSurface);
-    for (const offering of [
-      rows.filter((row) => row.tabs !== ""),
-      rows.filter((row) => row.tree !== ""),
-      rows.filter((row) => row.outsideMaintenanceType !== ""),
-    ]) {
-      expect(offering.length).toBeGreaterThan(0);
-      expect(offering.length).toBeLessThan(rows.length);
-    }
-  });
-});
-
-/**
- * Milvus is the one shipped provider that declares them (vector-family spec 5.8): Load and Release per collection,
- * each with a preview, Release behind the typed collection name, and the engine user named in the audit rows.
- */
-const MILVUS_EXTENSIONS = {
-  entityOperations: [
-    { type: "load", label: "Load" },
-    { type: "release", label: "Release" },
-  ],
-  previews: 2,
-  typedTargets: 1,
-  previewMaintenance: "function",
-  engineUser: "function",
-} as const;
-
-describe("only milvus declares a maintenance extension of spec 3.11", () => {
-  test.each([...SHIPPED_DATABASE_TYPES])("%s", async (type) => {
-    const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
-    const capabilities = provider.getCapabilities();
-    const specs = Object.values(capabilities.maintenanceOperationSpecs ?? {});
-    expect({
-      entityOperations: declaredEntityOperations(capabilities),
-      previews: specs.filter((spec) => spec?.preview === true).length,
-      typedTargets: specs.filter((spec) => spec?.confirmation === "typed-target").length,
-      previewMaintenance: typeof provider.previewMaintenance,
-      engineUser: typeof provider.engineUser,
-    }).toEqual(
-      type === "milvus"
-        ? MILVUS_EXTENSIONS
-        : {
-            entityOperations: [],
-            previews: 0,
-            typedTargets: 0,
-            previewMaintenance: "undefined",
-            engineUser: "undefined",
-          },
-    );
+  test("a planted provider declaring per-row operations outside MaintenanceType is offered them outside MaintenanceType", () => {
+    // `disarm` and `compact` run per row, `defragment` only on the whole database, and `analyze` is a member.
+    expect(surfacesOf(SYNTHETIC_ENTITY_CAPABILITIES, {})).toEqual({
+      tabs: "analyze",
+      tree: "analyze",
+      outsideMaintenanceType: "disarm,compact",
+    });
   });
 });

@@ -1,0 +1,7 @@
+{
+  "statements": [
+    "END",
+    "PREPARE TRANSACTION"
+  ],
+  "exceptions": []
+}

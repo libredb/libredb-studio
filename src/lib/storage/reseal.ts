@@ -1,3 +1,4 @@
+import { storedFieldClasses } from "@/lib/db/stored-field-classes";
 import { resealConnections } from "./connection-secrets";
 import { isVersionOneEnvelope, openSecret, requireStorageEncryptionKey, sealSecret } from "./encryption";
 import { type AccountFactorField, accountBinding, connectionBindingProblem } from "./envelope-binding";
@@ -17,8 +18,11 @@ import type { DatabaseConnection } from "@/lib/types";
  * With `leaveUnopened` (STORAGE_ENCRYPTION_RESEAL=leave-unopened) such values are left exactly as
  * they are and named instead. A malformed claim and a v2 value that does not open are not changed
  * by retirement, so they are always left as they are and named. A value that is not text, or a
- * version 1 or unsealed value beside a v2 value of its record, is left as it is and named
- * (./connection-secrets.ts). A row whose data is not a JSON list, a list element that is not an
+ * version 1 or unsealed value beside a v2 value of its record, is left as it is and named, and so is a connection whose
+ * engine the server does not serve that holds a field core does not classify, each such field named `engine-unserved`
+ * (./connection-secrets.ts). Each connection's classes are read from the server catalog (`storedFieldClasses` in
+ * src/lib/db/stored-field-classes.ts), which boot admission installs before the re-seal runs (src/instrumentation.ts),
+ * so a provider package's engine is classified by its own declaration. A row whose data is not a JSON list, a list element that is not an
  * object, and a connection that has no binding are left as they are and named; an element that
  * fails to re-seal, and a row that must be written back beside such an element and that the
  * serializer cannot write, fail the run by name (`ResealRowUnwritable`). Once the provider commits,
@@ -45,7 +49,10 @@ export type ResealReport =
       unopened: string[];
       /** Version 1 values left as they are because they do not open under the key in use; only with `leaveUnopened`. */
       unopenedVersionOne: string[];
-      /** Values left as they are because they are not text, or sit beside a v2 value: `<owner> <connection id> <field> (<reason>)`. */
+      /**
+       * Values left as they are because they are not text, sit beside a v2 value, or belong to a connection of an engine
+       * the server does not serve: `<owner> <connection id> <field> (<reason>)`.
+       */
       refused: string[];
       /**
        * Rows or list elements left as they are because they are not connections, or have no binding: `<owner> connections`
@@ -153,13 +160,16 @@ export async function resealStore(
     }
     let changed = false;
     const next = list.map((element: unknown, index) => {
-      if (!isConnectionRecord(element) || connectionBindingProblem(element) !== null) {
+      if (
+        !isConnectionRecord(element) ||
+        connectionBindingProblem(element, storedFieldClasses(element.type)) !== null
+      ) {
         unread.push(`${owner} connections[${index}]`);
         return element;
       }
       let result: ReturnType<typeof resealConnections>;
       try {
-        result = resealConnections(owner, [element]);
+        result = resealConnections(owner, [element], storedFieldClasses);
       } catch (error) {
         throw new ResealRowUnwritable(owner, [index], error);
       }

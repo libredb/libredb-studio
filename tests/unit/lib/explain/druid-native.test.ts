@@ -2,6 +2,10 @@ import { describe, test, expect } from "bun:test";
 import { getExplainStrategy } from "@/lib/explain";
 import { druidNativeStrategy } from "@/lib/explain/druid-native";
 import type { ExplainTreeNode } from "@/lib/explain/types";
+import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
+
+/** The grammar handed to a strategy that reads none: the SDK's default, the reading such a strategy keeps. */
+const HANDED_GRAMMAR = DEFAULT_SQL_GRAMMAR;
 
 /**
  * Druid stamps every plan with the same all-of-time interval; it is noise in a
@@ -294,10 +298,10 @@ describe("druidNativeStrategy", () => {
   });
 
   test("buildSql wraps a SELECT in EXPLAIN PLAN FOR", () => {
-    expect(druidNativeStrategy.buildSql("SELECT id FROM libredb_demo", "estimate")).toBe(
+    expect(druidNativeStrategy.buildSql("SELECT id FROM libredb_demo", "estimate", HANDED_GRAMMAR)).toBe(
       "EXPLAIN PLAN FOR SELECT id FROM libredb_demo",
     );
-    expect(druidNativeStrategy.buildSql("  select 1", "estimate")).toBe("EXPLAIN PLAN FOR   select 1");
+    expect(druidNativeStrategy.buildSql("  select 1", "estimate", HANDED_GRAMMAR)).toBe("EXPLAIN PLAN FOR   select 1");
   });
 
   // Druid's EXPLAIN never executes the statement, so analyze has no separate form
@@ -306,7 +310,7 @@ describe("druidNativeStrategy", () => {
   // and refuses the run when the strategy declines. sqlite-queryplan.ts and
   // couchbase-json.ts return the estimate for both modes for the same reason.
   test("buildSql returns the same plan in analyze mode, matching the SQLite and Couchbase strategies", () => {
-    expect(druidNativeStrategy.buildSql("SELECT id FROM libredb_demo", "analyze")).toBe(
+    expect(druidNativeStrategy.buildSql("SELECT id FROM libredb_demo", "analyze", HANDED_GRAMMAR)).toBe(
       "EXPLAIN PLAN FOR SELECT id FROM libredb_demo",
     );
   });
@@ -314,44 +318,52 @@ describe("druidNativeStrategy", () => {
   // Live-verified: `EXPLAIN PLAN FOR SELECT 1 AS c1;` is accepted, so the
   // semicolon needs no special handling and must not be stripped.
   test("buildSql leaves a trailing semicolon in place, which Druid accepts", () => {
-    expect(druidNativeStrategy.buildSql("SELECT 1 AS c1;", "analyze")).toBe("EXPLAIN PLAN FOR SELECT 1 AS c1;");
+    expect(druidNativeStrategy.buildSql("SELECT 1 AS c1;", "analyze", HANDED_GRAMMAR)).toBe(
+      "EXPLAIN PLAN FOR SELECT 1 AS c1;",
+    );
   });
 
   // Live-verified accepted by Druid 37.0.0, and `analyzeQuery` already treats
   // `WITH ... SELECT` as a SELECT, so declining it here contradicted the pipeline and
   // left the Explain button dead on any CTE.
   test("buildSql accepts CTEs that lead to SELECT", () => {
-    expect(druidNativeStrategy.buildSql("WITH t AS (SELECT 1) SELECT * FROM t", "estimate")).toBe(
+    expect(druidNativeStrategy.buildSql("WITH t AS (SELECT 1) SELECT * FROM t", "estimate", HANDED_GRAMMAR)).toBe(
       "EXPLAIN PLAN FOR WITH t AS (SELECT 1) SELECT * FROM t",
     );
   });
 
   test("buildSql accepts SELECT preceded by SQL comments", () => {
-    expect(druidNativeStrategy.buildSql("-- note\nSELECT 1", "estimate")).toBe("EXPLAIN PLAN FOR -- note\nSELECT 1");
-    expect(druidNativeStrategy.buildSql("/* multi\nline */ SELECT 1", "analyze")).toBe(
+    expect(druidNativeStrategy.buildSql("-- note\nSELECT 1", "estimate", HANDED_GRAMMAR)).toBe(
+      "EXPLAIN PLAN FOR -- note\nSELECT 1",
+    );
+    expect(druidNativeStrategy.buildSql("/* multi\nline */ SELECT 1", "analyze", HANDED_GRAMMAR)).toBe(
       "EXPLAIN PLAN FOR /* multi\nline */ SELECT 1",
     );
   });
 
   test("buildSql accepts comments and whitespace interleaved, and stacked ahead of a CTE", () => {
-    expect(druidNativeStrategy.buildSql("/*a*//*b*/SELECT 1", "estimate")).toBe("EXPLAIN PLAN FOR /*a*//*b*/SELECT 1");
-    expect(druidNativeStrategy.buildSql("--\nSELECT 1", "estimate")).toBe("EXPLAIN PLAN FOR --\nSELECT 1");
+    expect(druidNativeStrategy.buildSql("/*a*//*b*/SELECT 1", "estimate", HANDED_GRAMMAR)).toBe(
+      "EXPLAIN PLAN FOR /*a*//*b*/SELECT 1",
+    );
+    expect(druidNativeStrategy.buildSql("--\nSELECT 1", "estimate", HANDED_GRAMMAR)).toBe(
+      "EXPLAIN PLAN FOR --\nSELECT 1",
+    );
     const stacked = "-- a\n-- b\n  /* c */ WITH t AS (SELECT 1) SELECT * FROM t";
-    expect(druidNativeStrategy.buildSql(stacked, "analyze")).toBe(`EXPLAIN PLAN FOR ${stacked}`);
+    expect(druidNativeStrategy.buildSql(stacked, "analyze", HANDED_GRAMMAR)).toBe(`EXPLAIN PLAN FOR ${stacked}`);
   });
 
   // The near misses. Broadening the prefix must not turn it into "starts with
   // anything": a comment is not a statement, and the word boundary is what keeps
   // SELECTED and WITHER out.
   test("buildSql still declines comment-only input, empty input and words that merely start with the keywords", () => {
-    expect(druidNativeStrategy.buildSql("-- only a comment", "estimate")).toBeNull();
-    expect(druidNativeStrategy.buildSql("/* only a comment */", "analyze")).toBeNull();
-    expect(druidNativeStrategy.buildSql("", "estimate")).toBeNull();
-    expect(druidNativeStrategy.buildSql("   ", "analyze")).toBeNull();
-    expect(druidNativeStrategy.buildSql("SELECTED 1", "estimate")).toBeNull();
-    expect(druidNativeStrategy.buildSql("WITHER", "analyze")).toBeNull();
+    expect(druidNativeStrategy.buildSql("-- only a comment", "estimate", HANDED_GRAMMAR)).toBeNull();
+    expect(druidNativeStrategy.buildSql("/* only a comment */", "analyze", HANDED_GRAMMAR)).toBeNull();
+    expect(druidNativeStrategy.buildSql("", "estimate", HANDED_GRAMMAR)).toBeNull();
+    expect(druidNativeStrategy.buildSql("   ", "analyze", HANDED_GRAMMAR)).toBeNull();
+    expect(druidNativeStrategy.buildSql("SELECTED 1", "estimate", HANDED_GRAMMAR)).toBeNull();
+    expect(druidNativeStrategy.buildSql("WITHER", "analyze", HANDED_GRAMMAR)).toBeNull();
     // An unterminated block comment never closes, so nothing after it is reached.
-    expect(druidNativeStrategy.buildSql("/* unterminated SELECT 1", "estimate")).toBeNull();
+    expect(druidNativeStrategy.buildSql("/* unterminated SELECT 1", "estimate", HANDED_GRAMMAR)).toBeNull();
   });
 
   // The prefix check now lives in `select-prefix.ts`, shared by all six strategies, and
@@ -361,18 +373,20 @@ describe("druidNativeStrategy", () => {
   test("buildSql declines a long comment run that never reaches a SELECT, without backtracking", () => {
     const started = performance.now();
 
-    expect(druidNativeStrategy.buildSql(`${"--".repeat(2000)}UPDATE t SET a = 1`, "analyze")).toBeNull();
+    expect(
+      druidNativeStrategy.buildSql(`${"--".repeat(2000)}UPDATE t SET a = 1`, "analyze", HANDED_GRAMMAR),
+    ).toBeNull();
     expect(performance.now() - started).toBeLessThan(200);
   });
 
   // Druid rejects UPDATE and DELETE outright and routes INSERT/REPLACE to the MSQ
   // task engine, so none of them is explainable through this endpoint.
   test("buildSql returns null for non-SELECT statements in both modes", () => {
-    expect(druidNativeStrategy.buildSql("INSERT INTO t SELECT 1", "estimate")).toBeNull();
-    expect(druidNativeStrategy.buildSql("REPLACE INTO t OVERWRITE ALL SELECT 1", "analyze")).toBeNull();
-    expect(druidNativeStrategy.buildSql("UPDATE t SET a = 1", "estimate")).toBeNull();
-    expect(druidNativeStrategy.buildSql("DELETE FROM t WHERE a = 1", "analyze")).toBeNull();
-    expect(druidNativeStrategy.buildSql("EXPLAIN PLAN FOR SELECT 1", "estimate")).toBeNull();
+    expect(druidNativeStrategy.buildSql("INSERT INTO t SELECT 1", "estimate", HANDED_GRAMMAR)).toBeNull();
+    expect(druidNativeStrategy.buildSql("REPLACE INTO t OVERWRITE ALL SELECT 1", "analyze", HANDED_GRAMMAR)).toBeNull();
+    expect(druidNativeStrategy.buildSql("UPDATE t SET a = 1", "estimate", HANDED_GRAMMAR)).toBeNull();
+    expect(druidNativeStrategy.buildSql("DELETE FROM t WHERE a = 1", "analyze", HANDED_GRAMMAR)).toBeNull();
+    expect(druidNativeStrategy.buildSql("EXPLAIN PLAN FOR SELECT 1", "estimate", HANDED_GRAMMAR)).toBeNull();
   });
 
   // All three columns arrive as JSON text, so the envelope parse leaves three
@@ -744,5 +758,85 @@ describe("druidNativeStrategy", () => {
     expect(druidNativeStrategy.toRenderModel("[{ oops")).toBeNull();
     expect(druidNativeStrategy.toRenderModel("")).toBeNull();
     expect(druidNativeStrategy.toRenderModel({ plan: { plan: { plan: { plan: LIVE_SCAN_PLAN } } } })).toBeNull();
+  });
+});
+
+// ============================================================================
+// The round trip Druid's explain format promises
+// ----------------------------------------------------------------------------
+// Held here since Druid moved into its provider package (packages/provider-druid): the package's integration test
+// holds the answer's shape, the three upper-case columns each holding JSON TEXT, and these hold Studio's strategy over
+// that answer, as the legacy provider's suite held them over its own query.
+// ============================================================================
+
+function walk(node: ExplainTreeNode, seen: ExplainTreeNode[] = []): ExplainTreeNode[] {
+  seen.push(node);
+  for (const child of node.children) walk(child, seen);
+  return seen;
+}
+
+/**
+ * `EXPLAIN PLAN FOR SELECT * FROM libredb_demo LIMIT 500` verbatim, minus the
+ * per-request `context` (a fresh UUID pair that describes the request rather than
+ * the plan) and with `signature`/`columnMappings` trimmed to one entry each -
+ * neither is walked by the tree.
+ */
+const SCAN_500_PLAN = [
+  {
+    query: {
+      queryType: "scan",
+      dataSource: { type: "table", name: "libredb_demo" },
+      intervals: INTERVALS,
+      resultFormat: "compactedList",
+      limit: 500,
+      columns: ["__time", "snowflake_id", "id", "name", "region", "qty", "amount", "row_count"],
+      columnTypes: ["LONG", "LONG", "LONG", "STRING", "STRING", "LONG", "DOUBLE", "LONG"],
+      granularity: { type: "all" },
+      legacy: false,
+    },
+    signature: [{ name: "id", type: "LONG" }],
+    columnMappings: [{ queryColumn: "id", outputColumn: "id" }],
+  },
+];
+const SCAN_500_RESOURCES = [{ name: "libredb_demo", type: "DATASOURCE" }];
+const SCAN_500_ATTRIBUTES = { statementType: "SELECT" };
+
+describe("DruidProvider explain", () => {
+  test("runs the strategy's statement and renders the plan Druid answered with", () => {
+    const strategy = getExplainStrategy("druid-native");
+    const sql = strategy?.buildSql('SELECT * FROM "libredb_demo" LIMIT 500', "analyze", HANDED_GRAMMAR);
+    // The answer's one row as the package answers it: every cell JSON TEXT under its upper-case column.
+    const rows = [
+      {
+        PLAN: JSON.stringify(SCAN_500_PLAN),
+        RESOURCES: JSON.stringify(SCAN_500_RESOURCES),
+        ATTRIBUTES: JSON.stringify(SCAN_500_ATTRIBUTES),
+      },
+    ];
+
+    const stored = strategy?.extractPlan({ rows });
+    const model = strategy?.toRenderModel(stored);
+
+    expect(sql).toBe('EXPLAIN PLAN FOR SELECT * FROM "libredb_demo" LIMIT 500');
+    // The three columns arrive as JSON TEXT, so the envelope parse leaves three
+    // escaped blobs behind; parsing them here is what gives the raw-JSON and AI
+    // tabs a structure rather than one long escaped string.
+    expect(stored).toEqual({ plan: SCAN_500_PLAN, resources: SCAN_500_RESOURCES, attributes: SCAN_500_ATTRIBUTES });
+    expect(model?.kind).toBe("tree");
+
+    const root = (model as { root: ExplainTreeNode }).root;
+    expect(root.label).toBe("scan");
+    expect(root.children.map((child) => child.label)).toEqual(["table libredb_demo", "granularity: all"]);
+    // No cost and no row estimate on any node: Druid's planner emits neither, and
+    // an empty metrics column is the honest render rather than a fabricated zero.
+    expect(walk(root).every((node) => node.metrics === undefined)).toBe(true);
+  });
+
+  test("an EXPLAIN of a statement Druid cannot run is never built", () => {
+    // UPDATE and DELETE are not in the grammar and INSERT/REPLACE need the MSQ
+    // task engine, so none of them is explainable through this endpoint.
+    const strategy = getExplainStrategy("druid-native");
+
+    expect(strategy?.buildSql("UPDATE libredb_demo SET qty = 1", "analyze", HANDED_GRAMMAR)).toBeNull();
   });
 });

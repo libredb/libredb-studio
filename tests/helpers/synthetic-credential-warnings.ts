@@ -4,8 +4,8 @@ import type { DatabaseType } from "@/lib/types";
 /**
  * Synthetic declarations: Milvus and Qdrant declare the shipped records (src/lib/db/credential-warnings.ts), and
  * each test here declares a synthetic one on another real type for its own duration, so the mechanism is exercised
- * apart from any provider's data. `etcd` carries the pair and no-secret cases because its provider enforces `readOnly`, so a
- * read-only seed of it reaches the credential check at all.
+ * apart from any provider's data. Each test declares on a type it reads at run time; a test of a read-only seed picks
+ * one whose granted write reach is not open, so the seed reaches the credential check at all.
  */
 /**
  * The synthetic pair's password: a named stand-in, as every new test fixture in this repository uses, and never a

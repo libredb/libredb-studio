@@ -41,10 +41,12 @@ import {
   buildResultExport,
   FALLBACK_TABLE_NAME,
   resultExportFileName,
+  type ResultExportFile,
   type ResultExportFormat,
   type ResultExportSource,
   SqlExportRefusedError,
 } from "@/lib/export/result-export";
+import { buildResultFileWith, sqlExportWrittenOnServer, withResultFile } from "@/lib/export/sql-export-chunks";
 import { downloadText } from "@/lib/export/download";
 import { writeToClipboard } from "@/components/copy-button";
 import { newLocalId } from "@/lib/ids";
@@ -61,7 +63,13 @@ import { useConnectionOrder } from "@/hooks/use-connection-order";
 import { useConnectionGroups } from "@/hooks/use-connection-groups";
 import { useAuth } from "@/hooks/use-auth";
 import { useConnectionManager } from "@/hooks/use-connection-manager";
-import { type RunTabStatement, useTabManager } from "@/hooks/use-tab-manager";
+import {
+  type RunTabStatement,
+  type ServerRequestWriter,
+  type ServerRowActionWriter,
+  useTabManager,
+} from "@/hooks/use-tab-manager";
+import { httpServerRequestWriter, httpServerRowActionWriter, httpSqlWriter } from "@/hooks/server-request";
 import { useTabSummaries } from "@/hooks/use-tab-summaries";
 import { useTransactionControl } from "@/hooks/use-transaction-control";
 import { useQueryExecution } from "@/hooks/use-query-execution";
@@ -71,7 +79,7 @@ import { useFavoriteConnections } from "@/hooks/use-favorite-connections";
 import { storage } from "@/lib/storage";
 import { applyConnectionOrder } from "@/lib/connection-order";
 import { connectionAllowed, connectionsUnderPolicy, mergeVisibleOrder } from "@/lib/connection-policy";
-import { engineRefusal, servedEngine } from "@/lib/catalog/client-catalog";
+import { declaredFieldNames, engineRefusal, servedEngine } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { generatorRefusalFor } from "@/lib/query-generators";
 import {
@@ -115,6 +123,13 @@ const SchemaExplorer = React.lazy(
 /** The line the editor shows while the server's query log records statements in full (`queryLog.statementCapture`). */
 const STATEMENT_CAPTURE_NOTICE = "Statements you run are recorded in full in this server's query log.";
 
+/**
+ * Why a package engine's request the server answered opened no tab: an object apply was in flight when the answer
+ * arrived, and opening a tab would close its dialog before the apply reports (D82).
+ */
+const REQUEST_ANSWERED_WHILE_APPLYING_SENTENCE =
+  "The request was answered while an object apply was in flight, so no tab was opened.";
+
 export default function Studio() {
   const queryEditorRef = useRef<QueryEditorRef>(null);
   const shortcutsDialogRef = useRef<ShortcutsDialogRef>(null);
@@ -130,7 +145,12 @@ export default function Studio() {
   // 2. Connection Manager + Provider Metadata
   const conn = useConnectionManager(storageReady);
   const engineCatalog = useEngineCatalog();
-  const { metadata, error: metadataError, retry: retryMetadata } = useProviderMetadata(conn.activeConnection);
+  const {
+    metadata,
+    error: metadataError,
+    retry: retryMetadata,
+    readRunControls,
+  } = useProviderMetadata(conn.activeConnection);
   // After the metadata, because the declaration decides whether a health check may be sent at all.
   const connectionPulse = useConnectionPulse(conn.activeConnection, metadata);
   // A connection the page opened by itself reads nothing while every request to it can resume billed compute, until
@@ -150,10 +170,42 @@ export default function Studio() {
   };
 
   // 3. Tab Manager
+  /**
+   * Whether the Source pane has an apply in flight, as of its latest change: the request writer below reads it when an
+   * answer arrives, since it was built in an earlier render. `applyInFlight` below is the same window as state.
+   */
+  const applyInFlightNow = useRef(false);
+  /**
+   * A package engine whose requests its package writes on Studio's server: the tab manager fetches them, a tree click's
+   * and Generate Query's here and a row action's in `writeServerRowAction` below, from this shell's own route for the
+   * active connection. An answer that arrives while an object apply is in flight is refused, so no tab is opened or
+   * activated under the apply dialog (D82): the click was taken before the apply began, and only its answer is late.
+   * The tab manager toasts the refusal's sentence.
+   */
+  const writeServerRequest = useMemo<ServerRequestWriter | undefined>(() => {
+    if (conn.activeConnection === null) return undefined;
+    const write = httpServerRequestWriter(conn.activeConnection);
+    return async (form, path, columns, scope) => {
+      const text = await write(form, path, columns, scope);
+      if (applyInFlightNow.current) throw new Error(REQUEST_ANSWERED_WHILE_APPLYING_SENTENCE);
+      return text;
+    };
+  }, [conn.activeConnection]);
+  const writeServerRowAction = useMemo<ServerRowActionWriter | undefined>(() => {
+    if (conn.activeConnection === null) return undefined;
+    const write = httpServerRowActionWriter(conn.activeConnection);
+    return async (path, action) => {
+      const text = await write(path, action);
+      if (applyInFlightNow.current) throw new Error(REQUEST_ANSWERED_WHILE_APPLYING_SENTENCE);
+      return text;
+    };
+  }, [conn.activeConnection]);
   const tabMgr = useTabManager({
     activeConnection: conn.activeConnection,
     metadata,
     schema: conn.schema,
+    writeServerRequest,
+    writeServerRowAction,
   });
 
   // A live scan estimate, only where the connection's explain strategy declares its plan request a free dry run.
@@ -336,6 +388,11 @@ export default function Studio() {
    * plan, the round trip and the dialog all live inside the pane.
    */
   const [applyInFlight, setApplyInFlight] = useState(false);
+  /** The pane's mirror of the window, into both of its readers. */
+  const onApplyInFlightChange = useCallback((inFlight: boolean) => {
+    applyInFlightNow.current = inFlight;
+    setApplyInFlight(inFlight);
+  }, []);
 
   const { addTab } = tabMgr;
 
@@ -445,6 +502,7 @@ export default function Studio() {
     onObjectsChanged: objectsChanged,
     onTransactionEnded: txn.markTransactionEnded,
     onStatementSent: conn.markActiveUsed,
+    readRunControls,
     queryEditorRef,
   });
   const { executeQuery, cancelQuery } = queryExec;
@@ -725,8 +783,14 @@ export default function Studio() {
   // memoized: a fresh one per keystroke re-rendered the whole rail (X5).
   const agentConnectionId = useMemo(
     () =>
-      conn.activeConnection === null ? null : resolveAgentRunConnectionId(conn.activeConnection, conn.servedSeeds),
-    [conn.activeConnection, conn.servedSeeds],
+      conn.activeConnection === null
+        ? null
+        : resolveAgentRunConnectionId(
+            conn.activeConnection,
+            conn.servedSeeds,
+            declaredFieldNames(engineCatalog, conn.activeConnection.type),
+          ),
+    [conn.activeConnection, conn.servedSeeds, engineCatalog],
   );
 
   /*
@@ -982,12 +1046,31 @@ export default function Studio() {
   /**
    * The file `format` writes of the rows on screen, or null where there is none: no result, or a SQL form of an engine
    * whose catalog entry states no SQL writing, which is refused with a toast carrying Studio's sentence so neither
-   * Export nor Copy writes anything. Any other error is raised.
+   * Export nor Copy writes anything. Any other error is raised. A SQL form of an engine whose provider package writes
+   * its typed cells or column types is written by Studio's server (`sqlExportWrittenOnServer`): the file is answered
+   * as a promise of the text the server wrote from the rows on screen, masked as they are drawn, sent in row chunks
+   * through `httpSqlWriter` (src/lib/export/sql-export-chunks.ts), and a refusal on that path is the same toast with
+   * the server's sentence.
    */
   const buildResultFile = useCallback(
-    (format: ResultExportFormat, hydrated: AgentArtifactHydration | null, csvDelimiter?: CsvDelimiter) => {
+    (
+      format: ResultExportFormat,
+      hydrated: AgentArtifactHydration | null,
+      csvDelimiter?: CsvDelimiter,
+    ): ResultExportFile | null | Promise<ResultExportFile | null> => {
       const source = buildExportSource(hydrated);
       if (source === null) return null;
+      if (sqlExportWrittenOnServer(format, source)) {
+        const writer = conn.activeConnection === null ? undefined : httpSqlWriter(conn.activeConnection);
+        return buildResultFileWith(format, { ...source, csvDelimiter }, writer).catch((error: unknown) => {
+          toast({
+            title: "SQL export refused",
+            description: error instanceof Error ? error.message : String(error),
+            variant: "destructive",
+          });
+          return null;
+        });
+      }
       try {
         return buildResultExport(format, { ...source, csvDelimiter });
       } catch (error) {
@@ -996,15 +1079,15 @@ export default function Studio() {
         return null;
       }
     },
-    [buildExportSource, toast],
+    [buildExportSource, toast, conn.activeConnection],
   );
 
   const exportResults = useCallback(
     (format: ResultExportFormat, hydrated: AgentArtifactHydration | null = null, csvDelimiter?: CsvDelimiter) => {
       const fileName = (extension: string) => resultExportFileName(extension, hydrated?.runId);
-      const file = buildResultFile(format, hydrated, csvDelimiter);
-      if (file === null) return;
-      downloadText(file.content, file.mimeType, fileName(file.extension));
+      withResultFile(buildResultFile(format, hydrated, csvDelimiter), (file) =>
+        downloadText(file.content, file.mimeType, fileName(file.extension)),
+      );
     },
     [buildResultFile],
   );
@@ -1028,16 +1111,16 @@ export default function Studio() {
    */
   const copyResults = useCallback(
     (format: ResultExportFormat, hydrated: AgentArtifactHydration | null = null, csvDelimiter?: CsvDelimiter) => {
-      const file = buildResultFile(format, hydrated, csvDelimiter);
-      if (file === null) return;
-      void writeToClipboard(file.content).then((copied) => {
-        if (copied) toast({ title: `Copied ${file.extension.toUpperCase()} to clipboard` });
-        else
-          toast({
-            title: "Could not copy to clipboard",
-            description: "Select the text and copy it yourself, or export the result as a file.",
-            variant: "destructive",
-          });
+      withResultFile(buildResultFile(format, hydrated, csvDelimiter), (file) => {
+        void writeToClipboard(file.content).then((copied) => {
+          if (copied) toast({ title: `Copied ${file.extension.toUpperCase()} to clipboard` });
+          else
+            toast({
+              title: "Could not copy to clipboard",
+              description: "Select the text and copy it yourself, or export the result as a file.",
+              variant: "destructive",
+            });
+        });
       });
     },
     [buildResultFile, toast],
@@ -1755,7 +1838,7 @@ export default function Studio() {
                               */
                               onApply={httpSourceApplier}
                               onApplied={handleApplied}
-                              onApplyInFlightChange={setApplyInFlight}
+                              onApplyInFlightChange={onApplyInFlightChange}
                               onChange={onSourceChange}
                             />
                           </div>

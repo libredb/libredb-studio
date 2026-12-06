@@ -5,6 +5,7 @@ import type {
   AgentArtifactReference,
   AgentChartSpec,
   AgentContextSnapshot,
+  AgentDeclaredEvidenceKind,
   AgentEvidenceReference,
   AgentReportClaim,
   AgentRunEvent,
@@ -234,25 +235,6 @@ const EVENTS: Record<AgentRunEvent["kind"], AgentRunEvent> = {
       ],
     },
   },
-  // A cluster usage reading, the resource-efficiency evidence, and the cluster's own fact that it has no metrics.
-  "usage-read": {
-    kind: "usage-read",
-    atMs: 8,
-    artifact: { ...ARTIFACT, operationId: "cluster.usage.read" },
-    namespace: "shop",
-    selector: "app=web",
-  },
-  "usage-unavailable": {
-    kind: "usage-unavailable",
-    atMs: 8,
-    namespace: "shop",
-  },
-  "workloads-profiled": {
-    kind: "workloads-profiled",
-    atMs: 8,
-    artifact: { ...ARTIFACT, operationId: "cluster.workloads.read" },
-    namespace: "shop",
-  },
   // The data-analysis face's own artifact: which result IS the answer, and how it
   // is to be shown. The spec names columns of THAT result and carries no colours,
   // no title and no aggregation — presentation is the app's, and an aggregation
@@ -283,6 +265,19 @@ const EVENTS: Record<AgentRunEvent["kind"], AgentRunEvent> = {
     dialect: "postgres",
     readOnly: true,
     identifiers: { kind: "checked", unknownTables: [] },
+  },
+  // A provider package's curated reading: the package's spelling, its artifact and the input values, by field name.
+  "declared-evidence": {
+    kind: "declared-evidence",
+    atMs: 8,
+    event: "widgets-sampled" as AgentDeclaredEvidenceKind,
+    artifact: {
+      correlationId: "corr_declared",
+      runId: "run_1",
+      operationId: "acmeread.sample.read",
+      summary: { rowCount: 2, columnNames: ["widget"], elapsedMs: 3 },
+    },
+    values: { space: "w1" },
   },
   "run-finished": { kind: "run-finished", atMs: 8, status: "succeeded" },
 };

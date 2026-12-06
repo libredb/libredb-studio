@@ -35,7 +35,9 @@ interface SuiteVector {
   readonly authorization: string;
 }
 
-const suite = JSON.parse(readFileSync(join(import.meta.dir, "../../../../fixtures/s3/sigv4-suite.json"), "utf8")) as {
+const suite = JSON.parse(
+  readFileSync(join(import.meta.dir, "../../../../fixtures/aws-sigv4/sigv4-suite.json"), "utf8"),
+) as {
   readonly header: {
     readonly accessKeyId: string;
     readonly secretAccessKey: string;

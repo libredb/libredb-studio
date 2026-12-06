@@ -3,12 +3,12 @@ import "../../helpers/mock-sonner";
 import "../../helpers/mock-navigation";
 
 import React from "react";
+import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { QueriesTab } from "@/components/monitoring/tabs/QueriesTab";
 import type { MonitoringData, ProviderLabels } from "@/lib/db/types";
-import { ClickHouseProvider } from "@/lib/db/providers/sql/clickhouse/index";
-import { PostgresProvider } from "@/lib/db/providers/sql/postgres";
+import { publishedEngine } from "../../helpers/planted-client-catalog";
 
 mock.module("@/components/ui/tooltip", () => ({
   TooltipProvider: ({ children }: { children: React.ReactNode }) => React.createElement("div", {}, children),
@@ -123,15 +123,8 @@ describe("QueriesTab", () => {
   });
 
   test("PostgreSQL's own label renders its pg_stat_statements advice", () => {
-    const labels = new PostgresProvider({
-      id: "pg",
-      name: "t",
-      type: "postgres",
-      host: "localhost",
-      port: 1,
-      database: "app",
-      createdAt: new Date(0),
-    }).getLabels();
+    // The labels PostgreSQL's package declares, which provider-meta answers the browser.
+    const labels = publishedEngine("postgres").record.presentation?.labels as ProviderLabels;
     const advice = labels.slowQueriesEmptyState as string;
 
     const { queryByText } = render(
@@ -164,15 +157,7 @@ describe("QueriesTab", () => {
 
   test("the provider's wording is irrelevant once statistics exist", () => {
     // The label answers "why is this empty", so it must not leak into a populated panel.
-    const labels = new ClickHouseProvider({
-      id: "ch",
-      name: "t",
-      type: "clickhouse",
-      host: "localhost",
-      port: 1,
-      database: "app",
-      createdAt: new Date(0),
-    }).getLabels();
+    const labels = { slowQueriesEmptyState: `The slow log is not readable here (${randomUUID()}).` } as ProviderLabels;
     const sentence = labels.slowQueriesEmptyState as string;
     const { queryByText } = render(<QueriesTab data={makeData()} loading={false} labels={labels} />);
     expect(sentence.length).toBeGreaterThan(0);
@@ -228,8 +213,8 @@ describe("QueriesTab", () => {
     // Measured 2026-08-21 in Chrome against Apache Cassandra 5.0.9: this tab read
     // "Queries 0 / Avg Time 0.00ms / Slow 0" while the list below correctly said no
     // statistics were available. Cassandra keeps no query log at all
-    // (`DruidProvider.queryReadOnly` in cassandra/index.ts), and neither do Druid (`DruidProvider.getSlowQueries` in index.ts) or SQLite
-    // (`blankDefinitionShape` in sqlite.ts) - they answer `[]` by design. An average over an empty set is
+    // (its provider package's session), and neither did Druid or SQLite (each its legacy
+    // provider) - they answer `[]` by design. An average over an empty set is
     // not 0.00ms, and "Queries 0" claims a call total against the database rather than
     // counting visible rows, so all three figures render as absence instead.
     const { queryAllByText, queryByText } = render(

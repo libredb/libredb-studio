@@ -4,15 +4,16 @@
  * (tests/api/engines.test.ts). The committed declarations are read here, in the tests only, and a language's text is
  * read by one sentence rule, so both censuses hold the same texts absent.
  */
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
+import { entriesOf } from "./shipped-engines";
 import type { ClientDeclaration } from "@/lib/db/engine-catalog/projection";
 
 const DECLARATIONS_DIR = path.resolve(import.meta.dir, "../../src/lib/db/engine-declarations");
 
 /** Every committed declaration, read whole from its file. */
 export function committedDeclarations(): ClientDeclaration[] {
-  return readdirSync(DECLARATIONS_DIR)
+  return entriesOf(DECLARATIONS_DIR)
     .filter((file) => file.endsWith(".json"))
     .map((file) => JSON.parse(readFileSync(path.join(DECLARATIONS_DIR, file), "utf8")) as ClientDeclaration);
 }

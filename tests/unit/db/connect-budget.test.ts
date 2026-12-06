@@ -31,20 +31,14 @@ describe("connect budgets", () => {
     expect(DEFAULT_CONNECT_BUDGET_MS).toBe(DEFAULT_POOL_CONFIG.acquireTimeout + 10_000);
   });
 
-  test("only BigQuery and Snowflake declare a connect budget of their own", () => {
+  test("no legacy engine declares a connect budget of its own", () => {
     const stated = SHIPPED_DATABASE_TYPES.map((type) => [type, declaredBudget(type)] as const);
 
-    expect(stated.filter(([, budget]) => budget !== null)).toEqual([
-      ["bigquery", 140_000],
-      ["snowflake", 80_000],
-    ]);
+    expect(stated.filter(([, budget]) => budget !== null)).toEqual([]);
   });
 
-  test("connectBudgetFor answers the declared budget, or the host's default where the row is null", () => {
-    expect(connectBudgetFor("bigquery")).toBe(140_000);
-    expect(connectBudgetFor("snowflake")).toBe(80_000);
-    expect(connectBudgetFor("postgres")).toBe(DEFAULT_CONNECT_BUDGET_MS);
-  });
+  // A bundled engine's row answering the host's default left with LibreDB's move into its provider package (#3182), the
+  // last engine with a by-type row here; the by-type table goes with the legacy machinery (backlog PP398).
 
   test.each(OUTSIDE_THE_UNION)(
     "connectBudgetFor refuses a value that is not a type id by name: %s",

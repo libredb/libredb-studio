@@ -7,7 +7,7 @@
  * readCookieSecureOverride and isLoopbackHost stay real. getDiscoveryStatus is wrapped so one case
  * can make it throw and the 403 case can prove it never ran.
  */
-import { afterAll, afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { beforeAll, afterAll, afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,6 +19,15 @@ import { logger } from "@/lib/logger";
 import { resetSecurityConfigWarnings } from "@/lib/security/config";
 import { parseResponseJSON } from "../../helpers/mock-next";
 import { kubernetesExport } from "../../helpers/kubernetes-discovery-fixture";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackagesWithFunctions } from "../../helpers/committed-package-catalog";
+
+// PostgreSQL, the connection type the cases here name, is served by its provider package (#3177), so the file installs
+// the catalog serving it.
+// A discovered service is connected by its provider package's discovery function, so the package serves its functions.
+const SERVED = await servingCommittedPackagesWithFunctions("provider-postgres");
+beforeAll(() => installServerCatalog(SERVED));
+afterAll(forgetServerCatalog);
 
 const ADMIN: realAuth.UserPayload = { role: "admin", username: "admin" };
 const mockGetSession = mock(async (): Promise<realAuth.UserPayload | null> => ADMIN);

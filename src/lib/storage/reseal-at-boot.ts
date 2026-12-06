@@ -168,7 +168,7 @@ async function resealAtBoot(leaveUnopened: boolean): Promise<boolean> {
     }
     if (report.refused.length > 0) {
       logger.warn(
-        `STORAGE_ENCRYPTION_RESEAL: left ${report.refused.length} value(s) as they were, because they are not text or sit beside a value sealed as v2: ${report.refused.join(", ")}.`,
+        `STORAGE_ENCRYPTION_RESEAL: left ${report.refused.length} value(s) as they were, because they are not text, sit beside a value sealed as v2, or belong to a connection whose engine this server does not serve: ${report.refused.join(", ")}.`,
         { route: "storage-reseal" },
       );
     }

@@ -8,8 +8,9 @@ import { openConnectionDialog } from "./helpers/connection-dialog";
  * The unit and integration suites drive the provider over a recorded server and an in-process one,
  * so they prove the code is right and nothing about whether a reader can reach it. What a new
  * type-id needs in order to be SELECTABLE lives outside the provider, and this entry's own two
- * fields are declarations (`DatabaseUIConfig`) that only a render turns into controls — which is the
- * bug this file exists for: both were declared, labelled and hinted while the dialog drew neither.
+ * fields are declarations (the manifest's `connection` the catalog serves) that only a render turns
+ * into controls, which is the bug this file exists for: both were declared, labelled and hinted while
+ * the dialog drew neither.
  *
  * No server is needed. Every refusal asserted here is answered before a socket opens: the endpoint
  * URL's scheme, and the password that would cross the network with nothing encrypting it.
@@ -45,19 +46,15 @@ test.describe("OPC UA in the connection dialog", () => {
     await expect(dialog.getByText("Connection String", { exact: true })).toHaveCount(0);
   });
 
-  test("draws the security mode as three buttons and the certificate pin as a box", async ({ page }) => {
+  test("draws the security mode as a select of three choices and the certificate pin as a box", async ({ page }) => {
     const dialog = page.locator('[role="dialog"]');
     await dialog.getByRole("button", { name: "OPC UA", exact: true }).click();
 
     await expect(dialog.getByText("Security mode", { exact: true })).toBeVisible();
-    for (const mode of ["None", "Sign", "SignAndEncrypt"]) {
-      await expect(dialog.getByRole("button", { name: mode, exact: true })).toBeVisible();
-    }
-    // SignAndEncrypt is the standing choice, because that is what an empty field means.
-    await expect(dialog.getByRole("button", { name: "SignAndEncrypt", exact: true })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    const mode = dialog.locator("select#securityMode");
+    await expect(mode.locator("option")).toHaveText(["SignAndEncrypt", "Sign", "None"]);
+    // SignAndEncrypt is the standing choice, because that is the mode the provider reads an absent one as.
+    await expect(mode).toHaveValue("SignAndEncrypt");
     await expect(dialog.getByText("Server certificate", { exact: true })).toBeVisible();
     await expect(dialog.locator("#serverCertificateThumbprint")).toBeVisible();
   });
@@ -72,7 +69,10 @@ test.describe("OPC UA in the connection dialog", () => {
     await expect(dialog.locator("#readOnly-hint")).toHaveText(READ_ONLY_FIXED_HINT);
   });
 
-  /** The scheme is refused before anything is dialled: there is no WebSocket transport in this version. */
+  /**
+   * The scheme is refused before anything is dialled, by Studio's open check, which reads the endpoint URL the
+   * package's manifest states (`connection.hostEndpoint`) with the SDK's one reader.
+   */
   test("an endpoint in another scheme is refused on test connection", async ({ page }) => {
     const dialog = page.locator('[role="dialog"]');
     await dialog.getByRole("button", { name: "OPC UA", exact: true }).click();
@@ -80,7 +80,7 @@ test.describe("OPC UA in the connection dialog", () => {
     await dialog.getByRole("button", { name: "Test Connection", exact: true }).click();
 
     await expect(dialog.getByTestId("connection-test-result")).toContainText(
-      "This provider speaks opc.tcp:// only. There is no WebSocket or HTTPS transport in this version.",
+      "Invalid host: expected an endpoint URL of the form scheme://host:port/path, of a scheme this connection type takes",
       { timeout: 15000 },
     );
   });

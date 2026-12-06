@@ -13,7 +13,7 @@ import {
 import { resolveServedConnection, SeedConnectionError } from "@/lib/seed/resolve-connection";
 import { guardRoute } from "@/lib/api/require-session";
 import { requestCatalog } from "@/lib/db/catalog-scope";
-import { type EngineConnection, type EngineRecord, legacyProviderType } from "@/lib/db/server-catalog";
+import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import { assertEditorFieldsOffered, editorTarget } from "@/lib/api/editor-provider";
 import { type PackageAnswers, packageAnswers } from "@/lib/api/package-errors";
 import { packageConnectBudget } from "@/lib/provider-host/open-context";
@@ -269,7 +269,7 @@ const NO_SQL_TEXT_SENTENCE =
  */
 function scriptGrammar(engine: EngineRecord): NonNullable<EngineRecord["statementGrammar"]> {
   if (engine.statementGrammar !== null) return engine.statementGrammar;
-  const error = new FacetNotOfferedError(NO_SQL_TEXT_SENTENCE, legacyProviderType(engine), "console", "multiStatement");
+  const error = new FacetNotOfferedError(NO_SQL_TEXT_SENTENCE, undefined, "console", "multiStatement");
   markNotSent(error);
   throw error;
 }
@@ -322,7 +322,7 @@ export async function POST(req: NextRequest) {
     // answered once through the request's record (`packageAnswers`, clause C-112), so the route writes no second line.
     const { connection, engine } = await resolveServedConnection(body, guard.session);
     resolved = connection;
-    const connectionScrub = connectionTextScrub(connection, legacyProviderType(engine), "any");
+    const connectionScrub = connectionTextScrub(connection, undefined, "any");
     scrub = connectionScrub;
     const answering = packageAnswers(engine, connectionScrub, ROUTE);
     answers = answering;
@@ -361,6 +361,7 @@ export async function POST(req: NextRequest) {
     // every legacy record states a grammar and offers every field, so neither refuses a legacy engine.
     const grammar = scriptGrammar(engine);
     assertEditorFieldsOffered(engine, {
+      connection,
       body,
       explain: false,
       database: undefined,
@@ -418,8 +419,8 @@ export async function POST(req: NextRequest) {
     const unitEvents: UnitEvents = { request: events, connection, correlationId: uuidv7() };
 
     // THE OPEN, the query route's: the editor's session of the connection's record in the factory's editor cache
-    // (`editorTarget`), a legacy provider in the request's catalog or a provider package's session, as its console
-    // target. It is waited for within the connect budget the engine's record states (`packageConnectBudget`) and while
+    // (`editorTarget`), a provider package's session, or the session of the request's catalog on a connection that
+    // serves catalog sessions, as its console target. It is waited for within the connect budget the engine's record states (`packageConnectBudget`) and while
     // the request stays (`openWithinBudget`): a request that leaves while its connection opens is answered at once, and
     // an open past its budget answers 504, not-sent. A failure of the open is the package's open's.
     const target = await openWithinBudget(req.signal, packageConnectBudget(engine), (wait) =>

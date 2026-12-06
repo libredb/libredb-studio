@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import type * as vscode from "vscode";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { engineCatalog } from "../../../src/backend/engine-catalog";
 import { BackendError, BackendExitedError } from "../../../src/host/backend-client";
 import { BackendUnavailableError } from "../../../src/host/backend-supervisor";
@@ -33,8 +32,13 @@ import {
   workspace,
 } from "../../fakes/vscode";
 import { TEST_PASSWORD } from "../../fakes/credentials";
+import { committedPackageCatalog } from "../../fakes/package-catalog";
 
-const CATALOG: EngineCatalog = engineCatalog(LEGACY_ENGINES, ["postgres", "mssql", "mysql", "mongodb"]);
+// SQL Server and MongoDB, two of the four v0 engines, are served from their provider packages, as boot serves them.
+const CATALOG: EngineCatalog = engineCatalog(
+  committedPackageCatalog("provider-postgres", "provider-mssql", "provider-mongodb", "provider-mysql").engines,
+  ["postgres", "mssql", "mysql", "mongodb"],
+);
 const UNREADABLE_PASTE = unreadablePaste(CATALOG.pasteFormats);
 const NOW = new Date("2026-10-20T10:14:03.512Z");
 const PASS: TestConnectionResult = { success: true, message: "Connection successful", latency: 12 };

@@ -21,9 +21,10 @@
  *
  * Each problem names the package and, where it is the engine's, the engine. A planted root proves the census fails and
  * passes: a planted package lives in a planted root under the system's temporary directory, never under the
- * repository's packages/, since the isolation ratchet counts any `packages/provider-<id>/` directory there as an
- * engine, and the census reads only its files, so no planted root needs a build or node_modules. Engine ids are
- * fixture ids of the form `acme<case>`; no file mode or line ending is read, so every platform reaches each step alike.
+ * repository's packages/, since the isolation ratchet reads any `packages/provider-<name>/` directory there as an
+ * engine package serving the engines its manifest declares, and the census reads only its files, so no planted root
+ * needs a build or node_modules. Engine ids are fixture ids of the form `acme<case>`; no file mode or line ending is
+ * read, so every platform reaches each step alike.
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
@@ -31,7 +32,7 @@ import path from "node:path";
 import { registerRefusals } from "@libredb/grant-register";
 import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
-import { languageDataSha256 } from "@/lib/db/language-digest";
+import { engineLanguageSha256, languageDataSha256 } from "@/lib/db/language-digest";
 import { manifestGrantRows } from "@/lib/provider-host/manifest-grants";
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
 import {
@@ -114,11 +115,7 @@ function firstPartyGrantCensus(root: string): Census {
         grants.grammarSha256,
         engine.sqlText === null ? null : grammarSha256(engine.sqlText.grammar),
       );
-      compare(
-        "languageSha256",
-        grants.languageSha256,
-        engine.statementLanguageData === null ? null : languageDataSha256(engine.statementLanguageData),
-      );
+      compare("languageSha256", grants.languageSha256, engineLanguageSha256(engine));
     }
   }
   return { held, problems };
@@ -252,15 +249,17 @@ describe("the first-party grant census", () => {
     ]);
     restore();
 
-    // A grant the register's code rules refuse: a command redaction.
+    // A grant the register's code rules refuse: decides alone with no language digest, which the census also holds to
+    // the manifest's own digest.
+    const ownLanguage = stated("languageSha256");
     editEngine(planted, (engine) => {
-      (engine.grants as { grants: Record<string, unknown> }).grants.redaction = {
-        kind: "command",
-        reader: "redactionReader",
-      };
+      const { grants } = engine.grants as { grants: Record<string, unknown> };
+      grants.decidesAlone = true;
+      grants.languageSha256 = null;
     });
     expect(firstPartyGrantCensus(planted).problems).toEqual([
-      `${PLANTED_NAME} ${PLANTED_ENGINE}: package-command-redaction at /engines/0/grants/grants/redaction`,
+      `${PLANTED_NAME} ${PLANTED_ENGINE}: package-language-unreviewed at /engines/0/grants/grants/languageSha256`,
+      `${PLANTED_NAME} ${PLANTED_ENGINE}: languageSha256 is null, its manifest's own is ${JSON.stringify(ownLanguage)}`,
     ]);
     restore();
 

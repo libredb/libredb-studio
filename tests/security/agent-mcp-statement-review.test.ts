@@ -4,12 +4,13 @@
  * of a run, the factory, the core read paths and the MCP statement tools, reads it as each engine record's
  * `agentExecution` grant (`servedEngineRecord` in src/lib/db/server-catalog.ts).
  *
- * The record is narrowed for this one process: SQLite's engine record's grant is false, because its real provider
- * implements `queryReadOnly` and needs only a temporary file, so each gate is shown refusing an engine whose provider
- * claims the path. PostgreSQL, still on the record, is the control in each test. Studio's own catalog with SQLite's
- * record changed is installed before any module under test is imported, so a module that derives a set from the
- * records as it loads (the MCP statement arms) derives it from the narrowed one. The catalog is forgotten when the file
- * ends. Run in its own process by `tests/run-tests.ts`, so the substitution reaches no other file.
+ * The record is narrowed for this one process: the grant of the package stand-in of tests/helpers/fake-package-provider.ts,
+ * LibreDB's package served with the fake package session, is false, because the fake connects without a network and
+ * answers a read-only execute, so each gate is shown refusing an engine whose package takes the path. PostgreSQL, still
+ * on the record, is the control in each test. The catalog serving both, with the narrowed engine's record changed, is
+ * installed before any module under test is imported, so a module that derives a set from the records as it loads (the
+ * MCP statement arms) derives it from the narrowed one. The catalog is forgotten when the file ends. Run in its own
+ * process by `tests/run-tests.ts`, so the substitution reaches no other file.
  */
 import { afterAll, describe, expect, mock, spyOn, test, beforeAll } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -17,34 +18,40 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentToolContext } from "@/lib/agent/tools";
 import type { McpStatementInput } from "@/lib/mcp/tools/run-statement";
-import type { DatabaseProvider, ProviderCapabilities, ReadOnlyStatementBudget } from "@/lib/db/types";
+import type { ProviderCapabilities, ReadOnlyStatementBudget } from "@/lib/db/types";
 import type { DatabaseConnection, DatabaseType, QueryResult } from "@/lib/types";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { LEGACY_RUN_SESSIONS } from "../helpers/agent-engine-sessions";
+import { FakePackageProvider, fakePackageCatalogBeside, PACKAGE_STAND_IN } from "../helpers/fake-package-provider";
+
+/** The engine whose review grant this file narrows: the package stand-in. */
+const NARROWED = PACKAGE_STAND_IN.type;
+/** The control, an engine still on the record: PostgreSQL, served from its provider package (#3177) beside the stand-in. */
+const CONTROL = "postgres" as DatabaseType;
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
 
-// The server's gates read SQLite's engine record, so Studio's own catalog with that record's grant changed is installed
+// The server's gates read the narrowed engine's record, so the catalog with that record's grant changed is installed
 // before any of them loads, and forgotten when the file ends.
 const { craftedCatalog } = await import("../helpers/package-catalog");
-const { forgetServerCatalog, installServerCatalog, legacyConnection, serverCatalogInstalled, servedEngineRecord } =
-  await import("@/lib/db/server-catalog");
-installServerCatalog(craftedCatalog({ sqlite: { agentExecution: false } }));
+const { servingCommittedPackages } = await import("../helpers/committed-package-catalog");
+const { forgetServerCatalog, installServerCatalog, serverCatalogInstalled, servedEngineRecord } = await import(
+  "@/lib/db/server-catalog"
+);
+installServerCatalog(
+  craftedCatalog({ [NARROWED]: { agentExecution: false } }, {}, await fakePackageCatalogBeside("provider-postgres")),
+);
 afterAll(forgetServerCatalog);
 
 const { workflowAvailability } = await import("../helpers/bundled-agent-registry");
-const { acquireExecutionProfileProvider, clearProviderCache, getExecutionProfileCacheStats } = await import(
-  "@/lib/db/factory"
-);
-const { SQLiteProvider } = await import("@/lib/db/providers/sql/sqlite");
+const { servedAvailabilityTables } = await import("@/lib/agent/languages/server");
+const { clearProviderCache, getOrCreateReadOnlyStatementSession } = await import("@/lib/db/factory");
 const { ExecutionProfileError } = await import("@/lib/db/errors");
 const { runReadOnlyReading } = await import("@/lib/db/operations/read-only-statement");
 const { runReadOnlyExecute } = await import("@/lib/api/read-only-execute");
-const { providerReadOnlyTarget } = await import("@/lib/api/session-target");
 const { runReadQueryTool } = await import("@/lib/agent/tools");
-const { captureContextSnapshot } = await import("@/lib/agent/context-snapshot");
 const { AGENT_WORKFLOW_BUDGETS } = await import("@/lib/agent/execution-policy");
 const { AgentRunDeadline } = await import("@/lib/agent/deadline");
 const { AgentRepairLedger } = await import("@/lib/agent/repair-ledger");
@@ -57,15 +64,11 @@ const { mcpStatementSurface, mcpStatementArm, mcpStatementToolFor } = await impo
 const { runStatement } = await import("@/lib/mcp/tools/run-statement");
 const { McpConnectionContext } = await import("@/lib/mcp/context");
 const { getServerAuditBuffer } = await import("@/lib/audit");
-const { createSqliteFile, pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } = await import(
-  "../helpers/mcp-fixtures"
-);
+const { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } = await import("../helpers/mcp-fixtures");
 
 pinMcpTestEnvironment();
 
 const dir = mkdtempSync(join(tmpdir(), "libredb-statement-review-"));
-const sqliteFile = join(dir, "shop.db");
-createSqliteFile(sqliteFile, ["CREATE TABLE numbers (id INTEGER PRIMARY KEY)", "INSERT INTO numbers VALUES (1)"]);
 
 afterAll(async () => {
   await resetMcpTestState();
@@ -102,143 +105,93 @@ function expectNotReviewed(error: unknown, type: DatabaseType): void {
 }
 
 describe("an engine the review record does not list, though its provider implements queryReadOnly", () => {
-  test("the record this process reads is the shipped one without SQLite", async () => {
-    // The shipped grant register grants SQLite, so the installed engine record's false grant is this file's narrowing.
-    const { legacyEngineGrants } = await import("@/lib/db/claim-grants");
-    expect(legacyEngineGrants("sqlite").agentExecution).toBe(true);
+  test("the record this process reads is the shipped one without the package stand-in's engine", async () => {
+    // The stand-in's committed package row grants the narrowed engine, so the installed record's false grant is this
+    // file's narrowing.
+    expect(servingCommittedPackages(PACKAGE_STAND_IN.directory).engines.get(NARROWED)?.grants.agentExecution).toBe(
+      true,
+    );
     expect(serverCatalogInstalled()).toBe(true);
-    expect(servedEngineRecord("sqlite").grants.agentExecution).toBe(false);
-    expect(servedEngineRecord("postgres").grants.agentExecution).toBe(true);
-    expect(typeof SQLiteProvider.prototype.queryReadOnly).toBe("function");
+    expect(servedEngineRecord(NARROWED).grants.agentExecution).toBe(false);
+    expect(servedEngineRecord(CONTROL).grants.agentExecution).toBe(true);
+    expect(typeof FakePackageProvider.prototype.queryReadOnly).toBe("function");
   });
 
-  test("a statement-sending agent run on SQLite is refused at start as not reviewed, while plan mode, the operations workflow and an engine on the record still open", () => {
-    expect(workflowAvailability("agent", "investigation", servedEngineRecord("sqlite"))).toEqual({
+  test("a statement-sending agent run on the narrowed engine is refused at start as not reviewed, while plan mode, the operations workflow and an engine on the record still open", () => {
+    // The stand-in's statement language is its package's, read from the served records' tables as the control's is.
+    const tables = servedAvailabilityTables();
+    expect(workflowAvailability("agent", "investigation", servedEngineRecord(NARROWED), tables)).toEqual({
       open: false,
       cause: "not-reviewed",
     });
-    expect(workflowAvailability("planning", "investigation", servedEngineRecord("sqlite")).open).toBe(true);
-    expect(workflowAvailability("agent", "operations", servedEngineRecord("sqlite")).open).toBe(true);
-    expect(workflowAvailability("agent", "investigation", servedEngineRecord("postgres")).open).toBe(true);
+    expect(workflowAvailability("planning", "investigation", servedEngineRecord(NARROWED), tables).open).toBe(true);
+    expect(workflowAvailability("agent", "operations", servedEngineRecord(NARROWED), tables).open).toBe(true);
+    expect(
+      workflowAvailability("agent", "investigation", servedEngineRecord(CONTROL), servedAvailabilityTables()).open,
+    ).toBe(true);
   });
 
-  test.each([
-    ["planning", "investigation"],
-    ["agent", "operations"],
-  ] as const)(
-    "%s mode's %s workflow opens on SQLite but runs ungrounded: its composed catalog read is a statement, so the factory refuses its agent-read-only acquisition by name and nothing is built",
-    async (mode, workflowType) => {
-      const connection: DatabaseConnection = {
-        id: `review-grounding-${mode}`,
-        name: "Shop",
-        type: "sqlite",
-        database: sqliteFile,
-        createdAt: new Date(0),
-      };
-      expect(workflowAvailability(mode, workflowType, servedEngineRecord("sqlite")).open).toBe(true);
-      const acquisitions: Array<[string, unknown]> = [];
-      const context: AgentToolContext = {
-        runId: `run-grounding-${mode}`,
-        modelId: "unmeasured-model-for-tests",
-        mode,
-        workflowType,
-        actor: { sessionId: "session-grounding", role: "admin" },
-        connection,
-        capabilities: new SQLiteProvider(connection).getCapabilities(),
-        labels: TABLE_LABELS,
-        registry: createCanonicalOperationRegistry(),
-        scope: createTargetScope(connection.id),
-        tracker: new ExecutionBudgetTracker(),
-        artifacts: new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 }),
-        deadline: new AgentRunDeadline(AGENT_WORKFLOW_BUDGETS[workflowType].policy.budgets.maxTotalRunMs, () => 1_000),
-        repairs: new AgentRepairLedger(),
-        sessions: LEGACY_RUN_SESSIONS,
-        acquireProvider: async (target, profile) => {
-          try {
-            const provider = await acquireExecutionProfileProvider(
-              legacyConnection(servedEngineRecord(target.type), target),
-              profile,
-              {},
-              { allowExternalFileAccess: true },
-            );
-            acquisitions.push([profile, "granted"]);
-            return provider;
-          } catch (error) {
-            acquisitions.push([profile, error]);
-            throw error;
-          }
-        },
-        clock: () => 1_000,
-      };
-      try {
-        const capture = await captureContextSnapshot(context);
-        expect(acquisitions.map(([profile]) => profile)).toEqual(["agent-read-only"]);
-        expectNotReviewed(acquisitions[0]?.[1], "sqlite");
-        expect(getExecutionProfileCacheStats().size).toBe(0);
-        expect([
-          capture.kind,
-          capture.kind === "unavailable" ? capture.profileRefusal?.reasonCode : "not refused",
-        ]).toEqual(["unavailable", "PROFILE_ENGINE_NOT_REVIEWED"]);
-      } finally {
-        await clearProviderCache();
-      }
-    },
-  );
+  // The cases of a grounding whose composed catalog read is a statement left with PostgreSQL's legacy provider (#3177):
+  // the stand-in, LibreDB, grounds through no composed catalog read, and no legacy engine left whose dialect composes one
+  // is free to stand in.
 
-  test("the agent-read-only and agent-handover acquisitions of a SQLite file are refused by name though its provider implements queryReadOnly, and nothing is connected; agent-operations still opens it", async () => {
+  // The acquisitions of the agent profiles ran on a legacy provider (`acquireExecutionProfileProvider`) until LibreDB's
+  // move into its provider package (#3182): a package engine's statements run on its read-only statement session,
+  // whose open reads the same grant, so this case holds that open, and the agent-operations half, a legacy acquisition
+  // only, left with it (backlog PP398).
+  test("the agent-read-only and agent-handover acquisitions of a connection of the narrowed engine are refused by name though its provider implements queryReadOnly, and nothing is connected; agent-operations still opens it", async () => {
     const connection: DatabaseConnection = {
-      id: "review-sqlite",
-      name: "review sqlite",
-      type: "sqlite",
-      database: sqliteFile,
+      id: "review-narrowed",
+      name: "review narrowed",
+      type: NARROWED,
+      database: "shop",
       createdAt: new Date(0),
     };
     const admin = { allowExternalFileAccess: true };
-    const connect = spyOn(SQLiteProvider.prototype, "connect");
-    const queryReadOnly = spyOn(SQLiteProvider.prototype, "queryReadOnly");
+    const opened = FakePackageProvider.opened.length;
+    const queryReadOnly = spyOn(FakePackageProvider.prototype, "queryReadOnly");
     try {
-      const refusals = await Promise.all(
-        (["agent-read-only", "agent-handover"] as const).map((profile) =>
-          settled(acquireExecutionProfileProvider(connection, profile, {}, admin)),
-        ),
+      expectNotReviewed(
+        await settled(getOrCreateReadOnlyStatementSession(connection, servedEngineRecord(NARROWED), admin)),
+        NARROWED,
       );
-      for (const refusal of refusals) expectNotReviewed(refusal, "sqlite");
-      expect(connect).not.toHaveBeenCalled();
+      expect(FakePackageProvider.opened.length).toBe(opened);
       expect(queryReadOnly).not.toHaveBeenCalled();
-
-      const operations = await acquireExecutionProfileProvider(connection, "agent-operations", {}, admin);
-      expect(operations).toBeInstanceOf(SQLiteProvider);
-      expect(operations.isConnected()).toBe(true);
-      expect(connect).toHaveBeenCalledTimes(1);
     } finally {
-      connect.mockRestore();
       queryReadOnly.mockRestore();
       await clearProviderCache();
     }
   });
 
-  test("a statement and a reading on SQLite through the core read path are refused by name, and the provider is never called", async () => {
-    const queryReadOnly = mock(async () => answer());
-    const provider = { queryReadOnly } as unknown as DatabaseProvider;
+  test("a statement and a reading on the narrowed engine through the core read path are refused by name, and the session is never read", async () => {
+    // A target any read of which throws: the refusal comes before the session is touched.
+    const untouched = new Proxy(
+      {},
+      {
+        get: () => {
+          throw new Error("the read-only statement session was read");
+        },
+      },
+    ) as never;
     const read = mock(async () => answer());
 
     expectNotReviewed(
       await settled(
-        runReadOnlyExecute(providerReadOnlyTarget(provider), {
-          type: "sqlite",
+        runReadOnlyExecute(untouched, {
+          type: NARROWED,
           statement: "SELECT 1",
           budget,
           caller: new AbortController().signal,
           route: "/api/mcp",
         }),
       ),
-      "sqlite",
+      NARROWED,
     );
     expectNotReviewed(
       await settled(
         runReadOnlyReading({
-          type: "sqlite",
-          scrub: { type: "sqlite", forms: [] },
+          type: NARROWED,
+          scrub: { type: NARROWED, forms: [] },
           statement: "catalog",
           budget,
           read,
@@ -246,28 +199,19 @@ describe("an engine the review record does not list, though its provider impleme
           maxRows: budget.maxResultRows,
         }),
       ),
-      "sqlite",
+      NARROWED,
     );
-    expect(queryReadOnly).not.toHaveBeenCalled();
     expect(read).not.toHaveBeenCalled();
-
-    const served = await runReadOnlyExecute(providerReadOnlyTarget(provider), {
-      type: "postgres",
-      statement: "SELECT 1",
-      budget,
-      caller: new AbortController().signal,
-      route: "/api/mcp",
-    });
-    expect(served.rows).toEqual([{ id: 1 }]);
+    // The control of a reviewed engine on a legacy provider target left with PostgreSQL's and DuckDB's moves, and the
+    // legacy provider target went in M18a (#3204).
   });
 
-  test("the agent's statement tool refuses a statement on a SQLite connection whatever acquirer hands its provider over, and nothing reaches the provider", async () => {
+  test("the agent's statement tool refuses a statement on a connection of the narrowed engine whatever acquirer hands its provider over, and nothing reaches the provider", async () => {
     const queryReadOnly = mock(async () => answer());
-    const acquireProvider = mock(async () => ({ queryReadOnly }) as unknown as DatabaseProvider);
     const capabilities: ProviderCapabilities = {
       queryLanguage: "sql",
       supportsExplain: true,
-      explainFormat: "sqlite-queryplan",
+      explainFormat: "postgres-json",
       supportsExternalQueryLimiting: true,
       supportsInlineRowEdit: true,
       supportsMaintenance: false,
@@ -282,7 +226,7 @@ describe("an engine the review record does not list, though its provider impleme
       mode: "agent",
       workflowType: "investigation",
       actor: { sessionId: "session-review", role: "user" },
-      connection: { id: "conn-review", name: "Shop", type: "sqlite", createdAt: new Date(0) },
+      connection: { id: "conn-review", name: "Shop", type: NARROWED, createdAt: new Date(0) },
       capabilities,
       labels: TABLE_LABELS,
       registry: createCanonicalOperationRegistry(),
@@ -291,26 +235,35 @@ describe("an engine the review record does not list, though its provider impleme
       artifacts: new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 }),
       deadline: new AgentRunDeadline(AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets.maxTotalRunMs, () => 1_000),
       repairs: new AgentRepairLedger(),
-      sessions: LEGACY_RUN_SESSIONS,
-      acquireProvider,
+      // The narrowed engine is a package engine, whose statements run on its read-only statement session: the factory's
+      // real open of it, which reads the review grant before anything is opened, so a session it opened is a defect.
+      sessions: {
+        ...LEGACY_RUN_SESSIONS,
+        readOnlyStatements: () =>
+          getOrCreateReadOnlyStatementSession(
+            { id: "conn-review", name: "Shop", type: NARROWED, database: "shop", createdAt: new Date(0) },
+            servedEngineRecord(NARROWED),
+            {},
+          ).then(() => Promise.reject(new Error("the narrowed engine's read-only statement session opened"))),
+      },
       clock: () => 1_000,
     };
 
-    expectNotReviewed(await settled(runReadQueryTool(context, { sql: "SELECT id FROM numbers" })), "sqlite");
+    expectNotReviewed(await settled(runReadQueryTool(context, { sql: "SELECT id FROM numbers" })), NARROWED);
     expect(queryReadOnly).not.toHaveBeenCalled();
   });
 
-  test("no MCP statement tool serves SQLite, and run_read_query refuses a SQLite seed before anything is acquired", async () => {
+  test("no MCP statement tool serves the narrowed engine, and run_read_query refuses its seed before anything is acquired", async () => {
     for (const arm of Object.values(mcpStatementSurface().arms)) {
-      if (arm !== null) expect(arm.types).not.toContain("sqlite");
+      if (arm !== null) expect(arm.types).not.toContain(NARROWED);
     }
-    expect(mcpStatementToolFor("sqlite")).toBeNull();
-    expect(mcpStatementToolFor("postgres")).toBe("run_read_query");
+    expect(mcpStatementToolFor(NARROWED)).toBeNull();
+    expect(mcpStatementToolFor(CONTROL)).toBe("run_read_query");
 
-    writeSeedFile(dir, [{ id: "shop", type: "sqlite", database: sqliteFile }]);
+    writeSeedFile(dir, [{ id: "shop", type: NARROWED, database: "shop" }]);
     getServerAuditBuffer().clear();
     const arm = mcpStatementArm("run_read_query");
-    const acquire = spyOn(McpConnectionContext.prototype, "acquire");
+    const statementTarget = spyOn(McpConnectionContext.prototype, "statementTarget");
     try {
       const result = await runStatement(
         arm,
@@ -324,10 +277,10 @@ describe("an engine the review record does not list, though its provider impleme
       expect(result.content).toEqual([
         {
           type: "text",
-          text: `run_read_query cannot run on this connection: this tool does not serve SQLite; use inspect_schema there. It runs on ${arm.engines}.`,
+          text: `run_read_query cannot run on this connection: this tool does not serve ${servedEngineRecord(NARROWED).displayName}; use inspect_schema there. It runs on ${arm.engines}.`,
         },
       ]);
-      expect(acquire).not.toHaveBeenCalled();
+      expect(statementTarget).not.toHaveBeenCalled();
       expect(
         getServerAuditBuffer()
           .getAll()
@@ -342,7 +295,7 @@ describe("an engine the review record does not list, though its provider impleme
         }),
       ]);
     } finally {
-      acquire.mockRestore();
+      statementTarget.mockRestore();
     }
   });
 });

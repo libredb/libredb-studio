@@ -11,8 +11,8 @@
 # Both tiers assert the SAME outcome - no launcher warning, everything works,
 # including STORAGE_PROVIDER=sqlite. That is the point of the node26 leg: the
 # payload is built on Node 24, so a green node26 run proves the payload's
-# native modules - better-sqlite3 (N-API since v13), the DuckDB driver's
-# @duckdb/node-bindings addon and db2-node's N-API addon - are genuinely
+# native modules - better-sqlite3 (N-API since v13), the DuckDB driver's addon
+# inside the DuckDB provider package and db2-node's N-API addon - are genuinely
 # ABI-independent. Under better-sqlite3 v12's per-ABI binding this leg could
 # not have passed.
 #
@@ -22,6 +22,11 @@
 # Both tiers also assert that the boot admitted every provider package the
 # payload's bundled providers directory locks, and that the lock lists every
 # package distribution/bundled-providers.json names.
+#
+# Both tiers then read the idle resident memory of the server that boot runs,
+# before any request beyond health: scripts/lib/read-idle-memory.sh reads it
+# every 5 s for 50 s and fails when the last reading is above BOOT_BUDGET_KIB,
+# the owner's boot budget, which the engine-smoke job's step sets.
 #
 # Runtimes below the floor are not a tier here: `npx` never reaches this script
 # on them. npm's version picker silently resolves the newest ENGINE-COMPATIBLE
@@ -35,7 +40,8 @@
 #
 # Used by the engine-smoke job in .github/workflows/ci.yml; runs locally too
 # (e.g. inside `docker run node:26-trixie-slim` with the repo and tarball
-# mounted).
+# mounted). The idle reading needs `ps` and `ss` on PATH; a local run without
+# BOOT_BUDGET_KIB prints the readings and gates nothing.
 # ==============================================================================
 set -euo pipefail
 
@@ -92,9 +98,8 @@ check_absent() { # check_absent <description> <haystack> <needle>
 }
 
 # Isolate the launcher cache and force the zero-config path: HOME points into
-# the temp dir and no auth/storage env leaks in from the CI job environment,
-# and no inherited SEED_ASSETS_DIR, so the launcher's own value is the one used.
-LAUNCH_ENV=(env -u JWT_SECRET -u ADMIN_PASSWORD -u USER_PASSWORD -u AUTH_BOOTSTRAP -u STORAGE_PROVIDER -u STORAGE_SQLITE_PATH -u HOSTNAME -u SEED_ASSETS_DIR "HOME=$WORK")
+# the temp dir and no auth/storage env leaks in from the CI job environment.
+LAUNCH_ENV=(env -u JWT_SECRET -u ADMIN_PASSWORD -u USER_PASSWORD -u AUTH_BOOTSTRAP -u STORAGE_PROVIDER -u STORAGE_SQLITE_PATH -u HOSTNAME "HOME=$WORK")
 
 start_server() { # start_server <log> <port> [extra env KEY=VALUE...]
   local log=$1 port=$2
@@ -154,6 +159,12 @@ while IFS=$'\t' read -r PACKAGE ADMITTED; do
   check "boot admits the bundled package ${PACKAGE}" "$BOOT_LOG" "$ADMITTED"
 done < <(printf '%s' "$LOCK_JSON" | node -e 'let s = ""; process.stdin.on("data", (c) => (s += c)).on("end", () => { for (const e of JSON.parse(s).entries) console.log(`${e.name} ${e.version}\tpackage=${e.name} ${e.version}, engines=${e.engines.join(",")}, directory=bundled} A provider package was admitted`); });')
 
+# The idle memory of the server this boot runs, read before any request beyond
+# health, so it is the memory of an idle server with every package admitted.
+if ! "$ROOT_DIR/scripts/lib/read-idle-memory.sh" "$PORT"; then
+  FAILURES=$((FAILURES + 1))
+fi
+
 PASSWORD=$(sed -n 's/^ Password: //p' "$LOG" | head -1)
 if [ -z "$PASSWORD" ]; then
   echo "FAIL: no zero-config password banner in the launcher log:" >&2
@@ -200,15 +211,19 @@ check "embedded sample query returns seeded rows" "$SAMPLE_BODY" "Ada"
 
 SQLITE_BODY=$(curl -s -b "$WORK/cookies.txt" -X POST "$BASE/api/db/query" -H "Content-Type: application/json" \
   -d "{\"connection\":{\"id\":\"engine-smoke\",\"type\":\"sqlite\",\"name\":\"engine-smoke\",\"database\":\"$WORK/smoke.db\"},\"sql\":\"SELECT 41+1 AS a\"}")
-# The payload's second native module. sqlite above runs on node:sqlite, a
-# builtin, so without this the DuckDB binding would only be asserted in prose -
-# and the node26 tier is precisely where an ABI-bound addon would fail.
+# The payload's second native module, inside the DuckDB provider package under
+# providers/. sqlite above runs on node:sqlite, a builtin, so without this the
+# DuckDB binding would only be asserted in prose - and the node26 tier is
+# precisely where an ABI-bound addon would fail. A package whose build holds no
+# addon for this platform answers its own sentence instead of a row.
 DUCKDB_BODY=$(curl -s -b "$WORK/cookies.txt" -X POST "$BASE/api/db/query" -H "Content-Type: application/json" \
   -d "{\"connection\":{\"id\":\"engine-smoke-duckdb\",\"type\":\"duckdb\",\"name\":\"engine-smoke-duckdb\",\"database\":\"$WORK/smoke.duckdb\"},\"sql\":\"SELECT 41+1 AS a\"}")
-# The third native module, db2-node (#786), against a closed port: there is no
-# Db2 server here, so the assertion is the failure class. A loaded driver gets
-# as far as the socket and reports the refusal; a missing or unloadable addon
-# never reaches it and surfaces as a module or binding error instead. The
+# The third native module, db2-node (#786), inside the Db2 provider package
+# under providers/, against a closed port: there is no Db2 server here, so the
+# assertion is the failure class. A loaded driver gets as far as the socket and
+# reports the refusal; a missing or unloadable addon never reaches it and
+# surfaces as a module or binding error, or as the package's sentence for an
+# addon its build does not hold, instead. The
 # connection opts in to sending its password without TLS: without that the
 # provider refuses it before any socket opens, and the refusal says nothing
 # about whether the addon loaded.
@@ -218,10 +233,12 @@ LAUNCHER_LOG=$(cat "$LOG")
 
 check_absent "launcher prints no runtime warning" "$LAUNCHER_LOG" "STORAGE_PROVIDER=sqlite"
 check "sqlite connection works via node:sqlite" "$SQLITE_BODY" '"a":42'
-check "duckdb connection works via @duckdb/node-api" "$DUCKDB_BODY" '"a":42'
+check "duckdb connection works via its provider package's addon" "$DUCKDB_BODY" '"a":42'
+check_absent "the DuckDB provider package holds this platform's addon" "$DUCKDB_BODY" "is not in this build"
 check "db2 connection reaches the network via db2-node" "$DB2_BODY" "Connection refused"
-check_absent "db2-node resolves from the server chunk" "$DB2_BODY" "Cannot find module"
+check_absent "db2-node resolves inside its provider package" "$DB2_BODY" "Cannot find module"
 check_absent "db2-node loads its native addon" "$DB2_BODY" "Failed to load native binding"
+check_absent "the Db2 provider package holds this platform's addon" "$DB2_BODY" "is not in this build"
 
 kill "$SERVER_PID" 2>/dev/null || true
 wait "$SERVER_PID" 2>/dev/null || true

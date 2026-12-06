@@ -26,12 +26,7 @@ import { MODULE_MCP_TOOLS } from "@/lib/agent/languages/mcp";
 import { languageDataSha256 } from "@/lib/db/language-digest";
 import { editorLanguageOfTabType, tabTypeOf } from "@/lib/catalog/editor-facts";
 import { servedClientCatalog } from "@/lib/catalog/served-client-catalog";
-import { QUERY_LANGUAGE_TAB_TYPES } from "@/lib/db/engine-catalog/projection";
-import {
-  BUNDLED_DIALECT_EDITORS,
-  BUNDLED_EDITOR_LANGUAGES,
-  BUNDLED_QUERY_DIALECTS,
-} from "@/lib/db/engine-catalog/query-editor.generated";
+import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
 import { templateGenerators } from "@/lib/db/query-generators/request-template";
 import {
   forgetServerCatalog,
@@ -61,12 +56,13 @@ import {
   writeArtifact,
   writeLock,
 } from "../../../helpers/provider-artifacts";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { acmereadData } from "../../../helpers/declared-agent-language";
 import {
   type EditableEngine,
+  type EditableManifest,
   packageRow,
   rawManifest,
+  withStateDirectory,
   withStatementLanguageData,
 } from "../../../helpers/package-catalog";
 
@@ -110,12 +106,16 @@ interface Spec {
   readonly source?: string;
   /** A change to the manifest's one engine. */
   readonly engine?: (engine: Record<string, Record<string, unknown>>) => void;
+  /** A change to the whole manifest, after the engine's. */
+  readonly manifest?: (manifest: EditableManifest) => void;
   /** The engine id the package serves, in place of the case's own. */
   readonly id?: string;
   /** A grant its lock entry holds for its engine: these members, every other at `packageRow`'s restrictive value. */
   readonly grants?: Partial<RegisterGrants>;
   /** A grant its manifest states for its engine, in the same form as `grants`. */
   readonly manifestGrants?: Partial<RegisterGrants>;
+  /** Files the package holds besides its manifest and entry, by package-relative path. */
+  readonly files?: Readonly<Record<string, string>>;
 }
 
 /** A package of the case's own name and engine id, and the digest its lock entry pins. */
@@ -153,6 +153,7 @@ function writePackages(providers: string, specs: readonly Spec[]): Written[] {
     const id = spec.id ?? `acmeboot${counter}`;
     const manifest = rawManifest(id);
     spec.engine?.(manifest.engines[0] as Record<string, Record<string, unknown>>);
+    spec.manifest?.(manifest);
     if (spec.manifestGrants !== undefined) {
       const { grants } = packageRow({ name, version: "1.0.0", digest: "" }, id, spec.manifestGrants);
       (manifest.engines[0] as Record<string, unknown>).grants = { grants };
@@ -164,6 +165,7 @@ function writePackages(providers: string, specs: readonly Spec[]): Written[] {
       files: {
         [MANIFEST_FILE_NAME]: `${JSON.stringify(manifest, null, 2)}\n`,
         "dist/index.mjs": spec.source ?? entrySource(manifest, spec.edit),
+        ...spec.files,
       },
     };
     writeArtifact(providers, pkg);
@@ -240,6 +242,61 @@ describe("boot admission of the bundled and the operator's providers directories
     expect(servedBy(own.id)).toBe(own.name);
   });
 
+  test("a package of the bundled providers directory is served as bundled, and one of the operator's is not", async () => {
+    const bundled = freshProviders();
+    const operator = freshProviders();
+    const [shipped] = writePackages(bundled, [{}]) as [Written];
+    const [own] = writePackages(operator, [{}]) as [Written];
+    process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
+    process.env.LIBREDB_PROVIDERS_DIR = operator;
+    const logs = spyLogs();
+    try {
+      expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+    } finally {
+      logs.restore();
+    }
+    const bundledOf = (id: string) => {
+      const answer = serverEngine(id);
+      return answer.kind === "served" ? answer.engine.source.package?.bundled : answer.kind;
+    };
+    expect(bundledOf(shipped.id)).toBe(true);
+    expect(bundledOf(own.id)).toBe(false);
+  });
+
+  test("a bundled package's declared native addon is admitted, and the same package in the operator's directory is refused", async () => {
+    // An empty file named `.node`: no step before the import reads it, and the entry does not load it.
+    const native: Spec = {
+      manifest: (manifest) => {
+        (manifest.runtime as Record<string, unknown>).native = [
+          {
+            package: "acme-native",
+            version: "1.0.0",
+            targets: [{ os: "linux", cpu: "x64", libc: "glibc", file: "dist/acme.node" }],
+            nodeApi: 8,
+          },
+        ];
+      },
+      files: { "dist/acme.node": "" },
+    };
+    const bundled = freshProviders();
+    const operator = freshProviders();
+    const [shipped] = writePackages(bundled, [native]) as [Written];
+    const [own] = writePackages(operator, [native]) as [Written];
+    process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
+    process.env.LIBREDB_PROVIDERS_DIR = operator;
+    const logs = spyLogs();
+    try {
+      expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+      expect(logs.warn.mock.calls.map(([message]) => message).filter((line) => line.includes("acme-boot-"))).toEqual([
+        `${named("PROVIDER_NATIVE_UNSUPPORTED", own)}its directory holds a native addon, a .node file, which this Studio does not admit yet`,
+      ]);
+    } finally {
+      logs.restore();
+    }
+    expect(servedBy(shipped.id)).toBe(shipped.name);
+    expect(servedBy(own.id)).not.toBe(own.name);
+  });
+
   test("the VS Code backend's boot admits Studio's bundled providers directory alone, and reads no operator directory", async () => {
     const bundled = freshProviders();
     const operator = freshProviders();
@@ -288,7 +345,9 @@ describe("boot admission of the bundled and the operator's providers directories
       for (const spy of unread) spy.mockRestore();
     }
     expect(serverCatalogInstalled()).toBe(true);
-    expect(servedBy("postgres")).toBe("@libredb/studio");
+    // The bundled catalog serves no engine since LibreDB, the last legacy engine, moved into its provider package
+    // (#3182): its id is served by the package alone, which no directory here holds.
+    expect(servedBy("libredb")).toBe("refused");
   });
 
   test("a bundled providers lock refused as a whole exits 1 with a line naming the bundled lock", async () => {
@@ -504,9 +563,7 @@ describe("boot admission of the bundled and the operator's providers directories
 
   test("a bundled manifest grant the register's code rules refuse stops the boot, naming the package", async () => {
     const bundled = freshProviders();
-    const [refused] = writePackages(bundled, [
-      { manifestGrants: { redaction: { kind: "command", reader: "redactionReader" } } },
-    ]) as [Written];
+    const [refused] = writePackages(bundled, [{ manifestGrants: { decidesAlone: true } }]) as [Written];
     process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
     const logs = spyLogs();
     let thrown: unknown;
@@ -520,8 +577,7 @@ describe("boot admission of the bundled and the operator's providers directories
     expect(thrown).toBeInstanceOf(Error);
     const message = (thrown as Error).message;
     expect(message).toContain(`${refused.name} 1.0.0`);
-    expect(message).toContain("package-command-redaction");
-    expect(message).not.toContain("redactionReader");
+    expect(message).toContain("package-language-unreviewed");
     expect((thrown as Error).cause).toBeInstanceOf(Error);
     expect([serverCatalogInstalled(), serverCatalogBootUnfinished()]).toEqual([false, true]);
   });
@@ -714,21 +770,19 @@ describe("boot admission", () => {
 
   test("a package's own query dialect is admitted at boot and served with its row, its tabs opening under its name", async () => {
     const providers = freshProviders();
-    // Every name is generated or read from Studio's bundled catalog at run time: the own dialect and its template's
-    // member names are of their forms and no engine id or dialect of Studio's; the editor is the one Studio's catalog
-    // renders the json query language's tabs in, with its accent and console.
+    // Every name is generated or read from Studio's held editor languages at run time: the own dialect and its
+    // template's member names are of their forms and no engine id or dialect of Studio's; the editor is JSON's, which
+    // Studio holds of its own, with its accent and console. A bundled dialect's name stated with another row, refused
+    // as a conflict, had LibreDB's dialect as its last subject (#3182); the set rule is held in server-catalog.test.ts.
     const generated = () => `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
-    type MonacoId = keyof typeof BUNDLED_EDITOR_LANGUAGES;
-    const editorOf = (tabType: string) =>
-      BUNDLED_DIALECT_EDITORS[tabType as keyof typeof BUNDLED_DIALECT_EDITORS].monacoId as MonacoId;
-    const languageOf = (queryLanguage: string, monacoId: MonacoId) => ({
+    const monacoId = "json";
+    const languageOf = (queryLanguage: string) => ({
       queryLanguage,
       monacoId,
-      accent: BUNDLED_EDITOR_LANGUAGES[monacoId].accent,
-      console: BUNDLED_EDITOR_LANGUAGES[monacoId].console,
+      accent: HELD_EDITOR_LANGUAGES[monacoId].accent,
+      console: HELD_EDITOR_LANGUAGES[monacoId].console,
     });
     const own = generated();
-    const monacoId = editorOf(QUERY_LANGUAGE_TAB_TYPES.json);
     const [tableMember, selectMember] = [generated(), generated()];
     const ownMembers = {
       offersColumnProfiling: false,
@@ -742,57 +796,26 @@ describe("boot admission", () => {
       },
     };
     const ownRow = { name: own, ...ownMembers };
-    // A bundled dialect's name, stated with Studio's row but one offer changed and in Studio's editor for it.
-    const [bundled, bundledRow] = Object.entries(BUNDLED_QUERY_DIALECTS)[0] as [
-      string,
-      (typeof BUNDLED_QUERY_DIALECTS)[keyof typeof BUNDLED_QUERY_DIALECTS],
-    ];
-    const changedRow = {
-      offersColumnProfiling: bundledRow.offersColumnProfiling,
-      offersCodeGeneration: !bundledRow.offersCodeGeneration,
-      offersCountQuery: bundledRow.offersCountQuery,
-      offersSqlExport: bundledRow.offersSqlExport,
-      historyMask: bundledRow.historyMask,
-      generators: bundledRow.generators,
-    };
-    const [mine, shadow] = writePackages(providers, [
+    const [mine] = writePackages(providers, [
       {
         engine: (engine) => {
           engine.editor.dialect = ownRow;
-          engine.editor.language = languageOf("json", monacoId);
+          engine.editor.language = languageOf("json");
         },
       },
-      {
-        engine: (engine) => {
-          engine.editor.dialect = { name: bundled, ...changedRow };
-          engine.editor.language = languageOf("json", editorOf(bundled));
-        },
-      },
-    ]) as [Written, Written];
+    ]) as [Written];
     process.env.LIBREDB_PROVIDERS_DIR = providers;
     const logs = spyLogs();
     try {
       expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
       const lines = [...logs.warn.mock.calls, ...logs.error.mock.calls, ...logs.info.mock.calls];
-      expect(lines.filter(([message]) => message.includes(shadow.name))).toEqual([
-        [
-          `${named("PROVIDER_CATALOG_CONFLICT", shadow)}it states a query dialect with another row than Studio's catalog or another package`,
-          { route: "provider-boot" },
-        ],
-      ]);
       expect(lines.filter(([message]) => message.includes(mine.name))).toEqual([]);
-      const text = JSON.stringify(lines);
-      expect([text.includes(own), text.includes(`"${bundled}"`)]).toEqual([false, false]);
+      expect(JSON.stringify(lines).includes(own)).toBe(false);
     } finally {
       logs.restore();
     }
 
     expect(servedBy(mine.id)).toBe(mine.name);
-    expect<unknown>(serverEngine(shadow.id)).toEqual({
-      kind: "unavailable",
-      id: shadow.id,
-      codes: ["PROVIDER_CATALOG_CONFLICT"],
-    });
     const { catalog } = servedClientCatalog();
     const entry = catalog.engines.find((engine) => engine.id === mine.id);
     if (entry === undefined) throw new Error(`${mine.id} is not in the served catalog`);
@@ -1018,7 +1041,9 @@ describe("boot admission", () => {
         logs.restore();
       }
       expect(serverCatalogInstalled()).toBe(true);
-      expect(servedBy("postgres")).toBe("@libredb/studio");
+      // Nothing is served then: LibreDB's id was a legacy engine's, served by Studio itself, until its move into its
+      // provider package (#3182).
+      expect(servedBy("libredb")).toBe("refused");
     }
   });
 
@@ -1118,6 +1143,39 @@ describe("boot admission", () => {
     expect(servedBy(quiet.id)).toBe(quiet.name);
   });
 
+  test("two packages that state one state directory are refused by name", async () => {
+    const providers = freshProviders();
+    const directory = `acme-state-${randomUUID().slice(0, 8)}`;
+    const [first, second, quiet] = writePackages(providers, [
+      { manifest: withStateDirectory(directory, "ACME_FIRST_ROOT") },
+      { manifest: withStateDirectory(directory, "ACME_SECOND_ROOT") },
+      {},
+    ]) as [Written, Written, Written];
+    process.env.LIBREDB_PROVIDERS_DIR = providers;
+    const logs = spyLogs();
+    try {
+      expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+      const lines = logs.warn.mock.calls.map(([message]) => message).filter((line) => line.includes("CATALOG"));
+      expect(lines).toEqual(
+        [first, second].map(
+          (pkg) =>
+            `${named("PROVIDER_CATALOG_CONFLICT", pkg)}it states a state directory name or variable that an engine bundled with Studio or another package states`,
+        ),
+      );
+      expect(lines.join(" ")).not.toContain(directory);
+    } finally {
+      logs.restore();
+    }
+    for (const pkg of [first, second]) {
+      expect<unknown>(serverEngine(pkg.id)).toEqual({
+        kind: "unavailable",
+        id: pkg.id,
+        codes: ["PROVIDER_CATALOG_CONFLICT"],
+      });
+    }
+    expect(servedBy(quiet.id)).toBe(quiet.name);
+  });
+
   test("packages granted one statement language name are logged with PROVIDER_CATALOG_CONFLICT and none is admitted", async () => {
     const providers = freshProviders();
     const language = `acme${randomUUID().replaceAll("-", "").slice(0, 12)}`;
@@ -1140,7 +1198,7 @@ describe("boot admission", () => {
           languageSha256: languageDataSha256(data[index as 0 | 1]),
         }),
       ),
-      LEGACY_ENGINE_IDS,
+      [],
     );
     const logs = spyLogs();
     let answer: Awaited<ReturnType<typeof bootAdmission>>;
@@ -1190,7 +1248,7 @@ describe("boot admission", () => {
             languageSha256: languageDataSha256(stated),
           });
         }),
-        LEGACY_ENGINE_IDS,
+        [],
       );
       return { providers, written, register };
     };
@@ -1389,10 +1447,8 @@ describe("boot admission", () => {
     if (answer.kind !== "served") throw new Error(`${only.id} answered ${answer.kind}`);
     expect(only.digest).toMatch(/^sha256:[0-9a-f]{64}$/);
     expect([answer.engine.source.digest, answer.engine.source.package?.digest]).toEqual([only.digest, only.digest]);
-    // A legacy engine's record carries no digest: its source is Studio's own code, not a package.
-    const legacy = serverEngine("postgres");
-    if (legacy.kind !== "served") throw new Error(`postgres answered ${legacy.kind}`);
-    expect(legacy.engine.source.digest).toBeNull();
+    // A legacy engine's record carried no digest, its source Studio's own code, until LibreDB, the last legacy engine,
+    // moved into its provider package (#3182): no legacy record is left (backlog PP398).
   });
 
   test("admission runs once per process: a second call reads nothing and keeps the installed catalog", async () => {

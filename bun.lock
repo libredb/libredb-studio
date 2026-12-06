@@ -5,11 +5,8 @@
     "": {
       "name": "libredb-studio",
       "dependencies": {
-        "@duckdb/node-api": "1.5.5-r.5",
         "@google/generative-ai": "^0.24.1",
         "@grpc/grpc-js": "1.14.7",
-        "@grpc/proto-loader": "0.8.1",
-        "@libredb/libredb": "^0.2.2",
         "@monaco-editor/react": "^4.7.0",
         "@radix-ui/react-accordion": "^1.2.20",
         "@radix-ui/react-alert-dialog": "^1.1.23",
@@ -44,37 +41,24 @@
         "@xyflow/react": "^12.11.6",
         "@zumer/snapdom": "2.15.0",
         "ajv": "^8.17.1",
-        "apache-arrow": "21.2.0",
         "better-sqlite3": "^13.0.3",
-        "cassandra-driver": "^4.9.0",
         "class-variance-authority": "^0.7.1",
         "clsx": "^2.1.1",
         "cmdk": "^1.1.1",
         "cytoscape": "3.34.4",
         "cytoscape-fcose": "2.2.0",
         "date-fns": "^4.4.0",
-        "db2-node": "1.0.25",
         "elkjs": "^0.12.0",
         "embla-carousel-react": "^8.6.0",
         "framer-motion": "^14.0.0",
         "geist": "^1.7.2",
-        "hyparquet": "1.33.0",
-        "hyparquet-compressors": "1.1.3",
         "input-otp": "^1.5.0",
-        "ioredis": "^5.11.1",
         "jose": "^6.2.15",
         "lucide-react": "^1.41.0",
         "monaco-editor": "^0.57.0",
-        "mongodb": "^7.6.0",
-        "mssql": "^12.7.0",
-        "mysql2": "^3.24.3",
-        "neo4j-driver-lite": "6.2.0",
         "next": "^16.3.6",
         "next-themes": "^0.4.6",
-        "node-opcua-certificate-manager": "2.187.26",
-        "node-opcua-client": "2.187.26",
         "openid-client": "^6.8.8",
-        "oracledb": "26.0.0",
         "pg": "^8.23.0",
         "qrcode.react": "^4.2.0",
         "react": "^19.2.8",
@@ -125,11 +109,8 @@
         "happy-dom": "^21.0.3",
         "jsqr": "^1.4.0",
         "knip": "^6.34.0",
-        "node-opcua-server": "2.187.26",
         "oxlint": "^1.81.0",
         "pngjs": "^7.0.0",
-        "protobufjs": "7.6.6",
-        "reflect-metadata": "0.2.2",
         "tailwindcss": "^4.3.3",
         "tsup": "^9.0.0",
         "typescript": "^6.0.3",
@@ -148,6 +129,115 @@
         "ajv": "^8.17.1",
       },
     },
+    "packages/provider-bigquery": {
+      "name": "@libredb/provider-bigquery",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-cassandra": {
+      "name": "@libredb/provider-cassandra",
+      "version": "0.1.0",
+      "dependencies": {
+        "cassandra-driver": "4.10.0",
+      },
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-clickhouse": {
+      "name": "@libredb/provider-clickhouse",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-couchbase": {
+      "name": "@libredb/provider-couchbase",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-databend": {
+      "name": "@libredb/provider-databend",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-db2": {
+      "name": "@libredb/provider-db2",
+      "version": "0.1.0",
+      "dependencies": {
+        "db2-node": "1.0.25",
+      },
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-druid": {
+      "name": "@libredb/provider-druid",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-duckdb": {
+      "name": "@libredb/provider-duckdb",
+      "version": "0.1.0",
+      "dependencies": {
+        "@duckdb/node-api": "1.5.5-r.5",
+      },
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-elasticsearch": {
+      "name": "@libredb/provider-elasticsearch",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-etcd": {
+      "name": "@libredb/provider-etcd",
+      "version": "0.1.0",
+      "devDependencies": {
+        "@grpc/grpc-js": "1.14.7",
+        "@grpc/proto-loader": "0.8.1",
+        "esbuild": "0.28.2",
+        "protobufjs": "7.6.6",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-firestore": {
+      "name": "@libredb/provider-firestore",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-influxdb": {
+      "name": "@libredb/provider-influxdb",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+        "yaml": "^2.9.0",
+      },
+    },
     "packages/provider-kafka": {
       "name": "@libredb/provider-kafka",
       "version": "0.1.0",
@@ -157,6 +247,65 @@
       "devDependencies": {
         "esbuild": "0.28.2",
         "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-kubernetes": {
+      "name": "@libredb/provider-kubernetes",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+        "yaml": "2.9.1",
+      },
+    },
+    "packages/provider-libredb": {
+      "name": "@libredb/provider-libredb",
+      "version": "0.1.0",
+      "dependencies": {
+        "@libredb/libredb": "0.2.2",
+      },
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-libsql": {
+      "name": "@libredb/provider-libsql",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-milvus": {
+      "name": "@libredb/provider-milvus",
+      "version": "0.1.0",
+      "devDependencies": {
+        "@grpc/grpc-js": "1.14.7",
+        "@grpc/proto-loader": "0.8.1",
+        "esbuild": "0.28.2",
+        "protobufjs": "7.6.6",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-modbus": {
+      "name": "@libredb/provider-modbus",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-mongodb": {
+      "name": "@libredb/provider-mongodb",
+      "version": "0.1.0",
+      "dependencies": {
+        "mongodb": "7.9.0",
+      },
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+        "yaml": "^2.9.0",
       },
     },
     "packages/provider-mqtt": {
@@ -170,6 +319,150 @@
         "typescript": "^6.0.3",
       },
     },
+    "packages/provider-mssql": {
+      "name": "@libredb/provider-mssql",
+      "version": "0.1.0",
+      "dependencies": {
+        "mssql": "12.7.14",
+      },
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-mtconnect": {
+      "name": "@libredb/provider-mtconnect",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-mysql": {
+      "name": "@libredb/provider-mysql",
+      "version": "0.1.0",
+      "dependencies": {
+        "mysql2": "3.24.6",
+      },
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-neo4j": {
+      "name": "@libredb/provider-neo4j",
+      "version": "0.1.0",
+      "dependencies": {
+        "neo4j-driver-lite": "6.2.0",
+      },
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-netconf": {
+      "name": "@libredb/provider-netconf",
+      "version": "0.1.0",
+      "devDependencies": {
+        "@types/ssh2": "^1.15.6",
+        "esbuild": "0.28.2",
+        "ssh2": "^1.17.0",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-opcua": {
+      "name": "@libredb/provider-opcua",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "node-opcua-certificate-manager": "2.187.26",
+        "node-opcua-client": "2.187.26",
+        "node-opcua-nodesets": "2.187.4",
+        "node-opcua-server": "2.187.26",
+        "node-opcua-transport": "2.187.19",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-oracle": {
+      "name": "@libredb/provider-oracle",
+      "version": "0.1.0",
+      "dependencies": {
+        "oracledb": "26.0.0",
+      },
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-oxia": {
+      "name": "@libredb/provider-oxia",
+      "version": "0.1.0",
+      "devDependencies": {
+        "@grpc/grpc-js": "1.14.7",
+        "@grpc/proto-loader": "0.8.1",
+        "esbuild": "0.28.2",
+        "protobufjs": "7.6.6",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-postgres": {
+      "name": "@libredb/provider-postgres",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "pg": "^8.23.0",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-prometheus": {
+      "name": "@libredb/provider-prometheus",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-qdrant": {
+      "name": "@libredb/provider-qdrant",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-rabbitmq": {
+      "name": "@libredb/provider-rabbitmq",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-redis": {
+      "name": "@libredb/provider-redis",
+      "version": "0.1.0",
+      "dependencies": {
+        "ioredis": "5.11.1",
+      },
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-s3": {
+      "name": "@libredb/provider-s3",
+      "version": "0.1.0",
+      "dependencies": {
+        "hyparquet": "1.33.0",
+        "hyparquet-compressors": "1.1.3",
+      },
+      "devDependencies": {
+        "@duckdb/node-api": "1.5.5-r.5",
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+        "yaml": "^2.9.0",
+      },
+    },
     "packages/provider-sdk": {
       "name": "@libredb/provider-sdk",
       "version": "0.1.0",
@@ -177,6 +470,43 @@
         "ajv": "^8.17.1",
       },
       "devDependencies": {
+        "@grpc/proto-loader": "0.8.1",
+        "typescript": "^6.0.3",
+      },
+      "peerDependencies": {
+        "@grpc/grpc-js": "1.14.7",
+      },
+      "optionalPeers": [
+        "@grpc/grpc-js",
+      ],
+    },
+    "packages/provider-snmp": {
+      "name": "@libredb/provider-snmp",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-snowflake": {
+      "name": "@libredb/provider-snowflake",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-spark": {
+      "name": "@libredb/provider-spark",
+      "version": "0.1.0",
+      "dependencies": {
+        "apache-arrow": "21.2.0",
+      },
+      "devDependencies": {
+        "@grpc/grpc-js": "1.14.7",
+        "@grpc/proto-loader": "0.8.1",
+        "esbuild": "0.28.2",
+        "protobufjs": "7.6.6",
         "typescript": "^6.0.3",
       },
     },
@@ -186,6 +516,30 @@
       "dependencies": {
         "mqtt-packet": "9.0.2",
       },
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-sqlite": {
+      "name": "@libredb/provider-sqlite",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-trino": {
+      "name": "@libredb/provider-trino",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-weaviate": {
+      "name": "@libredb/provider-weaviate",
+      "version": "0.1.0",
       "devDependencies": {
         "esbuild": "0.28.2",
         "typescript": "^6.0.3",
@@ -561,15 +915,91 @@
 
     "@libredb/libredb": ["@libredb/libredb@0.2.2", "", { "bin": { "libredb": "dist/cli/main.js" } }, "sha512-x/7Bc42njLHcG2BCwGHX/UA5wmKG82NkVBlYXj7C4TNy+9LpXKQGZRzhgfORv+wlxMG7WQP4sDEqiM2rZymZUg=="],
 
+    "@libredb/provider-bigquery": ["@libredb/provider-bigquery@workspace:packages/provider-bigquery"],
+
+    "@libredb/provider-cassandra": ["@libredb/provider-cassandra@workspace:packages/provider-cassandra"],
+
+    "@libredb/provider-clickhouse": ["@libredb/provider-clickhouse@workspace:packages/provider-clickhouse"],
+
+    "@libredb/provider-couchbase": ["@libredb/provider-couchbase@workspace:packages/provider-couchbase"],
+
+    "@libredb/provider-databend": ["@libredb/provider-databend@workspace:packages/provider-databend"],
+
+    "@libredb/provider-db2": ["@libredb/provider-db2@workspace:packages/provider-db2"],
+
+    "@libredb/provider-druid": ["@libredb/provider-druid@workspace:packages/provider-druid"],
+
+    "@libredb/provider-duckdb": ["@libredb/provider-duckdb@workspace:packages/provider-duckdb"],
+
+    "@libredb/provider-elasticsearch": ["@libredb/provider-elasticsearch@workspace:packages/provider-elasticsearch"],
+
+    "@libredb/provider-etcd": ["@libredb/provider-etcd@workspace:packages/provider-etcd"],
+
+    "@libredb/provider-firestore": ["@libredb/provider-firestore@workspace:packages/provider-firestore"],
+
+    "@libredb/provider-influxdb": ["@libredb/provider-influxdb@workspace:packages/provider-influxdb"],
+
     "@libredb/provider-kafka": ["@libredb/provider-kafka@workspace:packages/provider-kafka"],
+
+    "@libredb/provider-kubernetes": ["@libredb/provider-kubernetes@workspace:packages/provider-kubernetes"],
+
+    "@libredb/provider-libredb": ["@libredb/provider-libredb@workspace:packages/provider-libredb"],
+
+    "@libredb/provider-libsql": ["@libredb/provider-libsql@workspace:packages/provider-libsql"],
 
     "@libredb/provider-loader": ["@libredb/provider-loader@file:src/lib/provider-loader", {}],
 
+    "@libredb/provider-milvus": ["@libredb/provider-milvus@workspace:packages/provider-milvus"],
+
+    "@libredb/provider-modbus": ["@libredb/provider-modbus@workspace:packages/provider-modbus"],
+
+    "@libredb/provider-mongodb": ["@libredb/provider-mongodb@workspace:packages/provider-mongodb"],
+
     "@libredb/provider-mqtt": ["@libredb/provider-mqtt@workspace:packages/provider-mqtt"],
+
+    "@libredb/provider-mssql": ["@libredb/provider-mssql@workspace:packages/provider-mssql"],
+
+    "@libredb/provider-mtconnect": ["@libredb/provider-mtconnect@workspace:packages/provider-mtconnect"],
+
+    "@libredb/provider-mysql": ["@libredb/provider-mysql@workspace:packages/provider-mysql"],
+
+    "@libredb/provider-neo4j": ["@libredb/provider-neo4j@workspace:packages/provider-neo4j"],
+
+    "@libredb/provider-netconf": ["@libredb/provider-netconf@workspace:packages/provider-netconf"],
+
+    "@libredb/provider-opcua": ["@libredb/provider-opcua@workspace:packages/provider-opcua"],
+
+    "@libredb/provider-oracle": ["@libredb/provider-oracle@workspace:packages/provider-oracle"],
+
+    "@libredb/provider-oxia": ["@libredb/provider-oxia@workspace:packages/provider-oxia"],
+
+    "@libredb/provider-postgres": ["@libredb/provider-postgres@workspace:packages/provider-postgres"],
+
+    "@libredb/provider-prometheus": ["@libredb/provider-prometheus@workspace:packages/provider-prometheus"],
+
+    "@libredb/provider-qdrant": ["@libredb/provider-qdrant@workspace:packages/provider-qdrant"],
+
+    "@libredb/provider-rabbitmq": ["@libredb/provider-rabbitmq@workspace:packages/provider-rabbitmq"],
+
+    "@libredb/provider-redis": ["@libredb/provider-redis@workspace:packages/provider-redis"],
+
+    "@libredb/provider-s3": ["@libredb/provider-s3@workspace:packages/provider-s3"],
 
     "@libredb/provider-sdk": ["@libredb/provider-sdk@workspace:packages/provider-sdk"],
 
+    "@libredb/provider-snmp": ["@libredb/provider-snmp@workspace:packages/provider-snmp"],
+
+    "@libredb/provider-snowflake": ["@libredb/provider-snowflake@workspace:packages/provider-snowflake"],
+
+    "@libredb/provider-spark": ["@libredb/provider-spark@workspace:packages/provider-spark"],
+
     "@libredb/provider-sparkplug": ["@libredb/provider-sparkplug@workspace:packages/provider-sparkplug"],
+
+    "@libredb/provider-sqlite": ["@libredb/provider-sqlite@workspace:packages/provider-sqlite"],
+
+    "@libredb/provider-trino": ["@libredb/provider-trino@workspace:packages/provider-trino"],
+
+    "@libredb/provider-weaviate": ["@libredb/provider-weaviate@workspace:packages/provider-weaviate"],
 
     "@loaderkit/resolve": ["@loaderkit/resolve@1.0.6", "", { "dependencies": { "@braidai/lang": "^1.0.0" } }, "sha512-G8FdIoF5CypfwmD9rl8BXod5HDn8JqB0CCNBXDTaRZ+yRYhARrrSToX1zg1zy9jX3zLqigsELwhT4gNtkdQAUg=="],
 
@@ -2249,7 +2679,7 @@
 
     "log-symbols": ["log-symbols@6.0.0", "", { "dependencies": { "chalk": "^5.3.0", "is-unicode-supported": "^1.3.0" } }, "sha512-i24m8rpwhmPIS4zscNzK6MSEhk0DUWa/8iYQWxhffV8jkI4Phvs3F+quL5xvS0gdQR0FyTCMMH33Y78dDTzzIw=="],
 
-    "long": ["long@5.3.2", "", {}, "sha512-mNAgZ1GmyNhD7AuqnTG3/VQ26o760+ZYBPKjPvugO8+nLbYfX6TVpJPseBvopbdY+qpZ/lKUnmEc1LeZYS3QAA=="],
+    "long": ["long@5.2.5", "", {}, "sha512-e0r9YBBgNCq1D1o5Dp8FMH0N5hsFtXDBiVa0qoJPHpakvZkmDKPRoGffZJII/XsHvj9An9blm+cRJ01yQqU+Dw=="],
 
     "loose-envify": ["loose-envify@1.4.0", "", { "dependencies": { "js-tokens": "^3.0.0 || ^4.0.0" }, "bin": { "loose-envify": "cli.js" } }, "sha512-lyuxPGr/Wfhrlem2CL/UcnUc1zcqKAImBDzukY7Y5F/yQiNdko6+fRLevlw1HgMySw7f611UIY408EtxRSoK3Q=="],
 
@@ -3107,6 +3537,8 @@
 
     "@eslint-community/eslint-utils/eslint-visitor-keys": ["eslint-visitor-keys@3.4.3", "", {}, "sha512-wpc+LXeiyiisxPlEkUzU6svyS1frIO3Mgxj1fdy7Pm8Ygzguax2N3Fa/D/ag1WqbOprdI+uY6wMUl8/a2G+iag=="],
 
+    "@grpc/proto-loader/long": ["long@5.3.2", "", {}, "sha512-mNAgZ1GmyNhD7AuqnTG3/VQ26o760+ZYBPKjPvugO8+nLbYfX6TVpJPseBvopbdY+qpZ/lKUnmEc1LeZYS3QAA=="],
+
     "@img/sharp-wasm32/@emnapi/runtime": ["@emnapi/runtime@1.11.3", "", { "dependencies": { "tslib": "^2.4.0" } }, "sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA=="],
 
     "@next/eslint-plugin-next/@eslint-community/eslint-utils": ["@eslint-community/eslint-utils@4.9.1", "", { "dependencies": { "eslint-visitor-keys": "^3.4.3" }, "peerDependencies": { "eslint": "^6.0.0 || ^7.0.0 || >=8.0.0" } }, "sha512-phrYmNiYppR7znFEdqgfWHXR6NCkZEK7hwWDHZUjit/2/U0r6XvkDl0SYnoM51Hq7FhCGdLDT6zxCCOY1hexsQ=="],
@@ -3263,8 +3695,6 @@
 
     "cacheable-request/get-stream": ["get-stream@9.0.1", "", { "dependencies": { "@sec-ant/readable-stream": "^0.4.1", "is-stream": "^4.0.1" } }, "sha512-kVCxPF3vQM/N0B1PmoqVUqgHP+EeVjmZSQn+1oCRPxd2P21P2F19lIgbR3HBosbB1PUhOAoctJnfEn2GbN2eZA=="],
 
-    "cassandra-driver/long": ["long@5.2.5", "", {}, "sha512-e0r9YBBgNCq1D1o5Dp8FMH0N5hsFtXDBiVa0qoJPHpakvZkmDKPRoGffZJII/XsHvj9An9blm+cRJ01yQqU+Dw=="],
-
     "cli-highlight/yargs": ["yargs@16.2.2", "", { "dependencies": { "cliui": "^7.0.2", "escalade": "^3.1.1", "get-caller-file": "^2.0.5", "require-directory": "^2.1.1", "string-width": "^4.2.0", "y18n": "^5.0.5", "yargs-parser": "^20.2.2" } }, "sha512-Nt9ZJjXTv5R8MHbqby/wXQ6Gi0Bb3TcYZkR1bzuL4yB2OxWPkXknz513gEF0GoA6tn00UpbPvERW8rzCuWCA6w=="],
 
     "cmdk/@radix-ui/react-primitive": ["@radix-ui/react-primitive@2.1.10", "", { "dependencies": { "@radix-ui/react-slot": "1.3.3" }, "peerDependencies": { "@types/react": "*", "@types/react-dom": "*", "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc", "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react", "@types/react-dom"] }, "sha512-MucOnzh6hR5mid6VpkbglRAMYMjKLqRnGBbjXkzjK52fuQDd1qbkx78a5P40mkcnVXJdEVxm26E9OPAiUq7nBg=="],
@@ -3320,6 +3750,8 @@
     "monaco-editor/marked": ["marked@14.0.0", "", { "bin": { "marked": "bin/marked.js" } }, "sha512-uIj4+faQ+MgHgwUW1l2PsPglZLOLOT1uErt06dAPtx2kjteLAkbsd/0FiYg/MGS+i7ZKLb7w2WClxHkzOOuryQ=="],
 
     "mssql/commander": ["commander@11.1.0", "", {}, "sha512-yPVavfyCcRhmorC7rWlkHn15b4wDVgVmBA7kV4QVBsF7kv/9TKJAbAXVTxvTnwP8HHKjRCJDClKbciiYS7p0DQ=="],
+
+    "mysql2/long": ["long@5.3.2", "", {}, "sha512-mNAgZ1GmyNhD7AuqnTG3/VQ26o760+ZYBPKjPvugO8+nLbYfX6TVpJPseBvopbdY+qpZ/lKUnmEc1LeZYS3QAA=="],
 
     "nearley/commander": ["commander@2.20.3", "", {}, "sha512-GpVkmM8vF2vQUkj2LvZmD35JxeJOLCwJ9cUkugyk2nuhbv3+mJvpLYYt+0+USMxE+oj+ey/lJEnhZw75x/OMcQ=="],
 
@@ -3381,6 +3813,8 @@
 
     "prop-types/react-is": ["react-is@16.13.1", "", {}, "sha512-24e6ynE2H+OKt4kqsOvNd8kBpV65zoxbA4BVsEOB3ARVWQki/DHzaUoC5KuON/BiccDaCCTZBuOcfZs70kR8bQ=="],
 
+    "protobufjs/long": ["long@5.3.2", "", {}, "sha512-mNAgZ1GmyNhD7AuqnTG3/VQ26o760+ZYBPKjPvugO8+nLbYfX6TVpJPseBvopbdY+qpZ/lKUnmEc1LeZYS3QAA=="],
+
     "qified/hookified": ["hookified@2.2.0", "", {}, "sha512-p/LgFzRN5FeoD3DLS6bkUapeye6E4SI6yJs6KetENd18S+FBthqYq2amJUWpt5z0EQwwHemidjY5OqJGEKm5uA=="],
 
     "restore-cursor/onetime": ["onetime@7.0.0", "", { "dependencies": { "mimic-function": "^5.0.0" } }, "sha512-VXJjc87FScF88uafS3JllDgvAm+c/Slfz06lorj2uAY34rlUu0Nt+v8wreiImcrgAjjIHp1rXpTDlLOGw29WwQ=="],
@@ -3428,6 +3862,8 @@
     "@oclif/plugin-help/@oclif/core/supports-color": ["supports-color@8.1.1", "", { "dependencies": { "has-flag": "^4.0.0" } }, "sha512-MpUEN2OodtUzxvKQl72cUF7RQ5EiHsGvSsVG0ia9c5RbWGL2CI4C7EpPS8UTBIplnlzZiNuV56w+FuNxy3ty2Q=="],
 
     "@oclif/plugin-help/@oclif/core/wsl-utils": ["wsl-utils@0.4.0", "", { "dependencies": { "is-wsl": "^3.1.0", "powershell-utils": "^0.1.0" } }, "sha512-9YmF+2sFEd+T7TkwlmE337F0IVzfDvDknhtpBQxxXzEOfgPphGlFYpyx0cTuCIFj8/p+sqwBYAeGxOMNSzPPDA=="],
+
+    "@platformatic/kafka/protobufjs/long": ["long@5.3.2", "", {}, "sha512-mNAgZ1GmyNhD7AuqnTG3/VQ26o760+ZYBPKjPvugO8+nLbYfX6TVpJPseBvopbdY+qpZ/lKUnmEc1LeZYS3QAA=="],
 
     "@swc/cli/minimatch/brace-expansion": ["brace-expansion@2.1.4", "", { "dependencies": { "balanced-match": "^1.0.0" } }, "sha512-hGfVzPxthbf3+2yjg/RBs60cB0FhqBS/zvdV/4wn4/BmN0bNMMHPc4V/BbFieqf1TKAGGAHnY4eSjajCl0f2Xg=="],
 

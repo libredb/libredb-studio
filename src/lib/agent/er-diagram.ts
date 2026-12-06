@@ -145,8 +145,8 @@ const IMPLICIT_PRIMARY_KEY = "(primary key)";
  * A set of names and an `=== name` test was what this did, and it was right only while both
  * sides of the comparison were spelled the same way. They are not: an entry's `name` is its
  * ADDRESS, qualified as far as the object read supplied segments, while `referencedTable` is
- * written by the provider in its own flat dialect — `postgres.ts` strips `public.`,
- * `mssql.ts` strips the object's own schema, `mysql.ts` is always bare. Every same-schema
+ * written by the provider in its own flat dialect: PostgreSQL's session (`packages/provider-postgres/src/session.ts`) strips `public.`,
+ * SQL Server's session (`packages/provider-mssql/src/session.ts`) strips the object's own schema, MySQL's (`packages/provider-mysql/src/session.ts`) is always bare. Every same-schema
  * foreign key on PostgreSQL `public`, SQL Server `dbo` and all of MySQL was therefore
  * annotated as pointing outside the inventory it is sitting in.
  *
@@ -282,8 +282,8 @@ function groupByPair(relations: readonly Relation[]): readonly (readonly Relatio
  * wrong there, and the reader is invited to wonder about a schema decision nobody made.
  *
  * `engineDeclaresForeignKeys` is the run's `declaresForeignKeys` (`AgentEngineCapabilities`: a legacy
- * provider's `ProviderCapabilities.declaresForeignKeys`, and absent for a provider package's engine, whose
- * declaration states none), and it is a capability rather than an engine check for the rule `CLAUDE.md` states: engine
+ * provider's `ProviderCapabilities.declaresForeignKeys`, and for a provider package's engine its object model's
+ * claim, absent where the model states none), and it is a capability rather than an engine check for the rule `CLAUDE.md` states: engine
  * behaviour is declared by the provider that has it, and `=== 'mongodb'` outside a
  * provider class is how six of these would have been listed here and the seventh
  * forgotten. The flag is optional on the published interface, so this reads `=== false`

@@ -34,6 +34,8 @@ export const CATALOG_CONFLICT_RULES = Object.freeze([
   "editor-language",
   "statement-language",
   "mcp-tool",
+  "paste-scheme",
+  "state-directory",
 ] as const);
 
 export type CatalogConflictRule = (typeof CATALOG_CONFLICT_RULES)[number];
@@ -90,7 +92,6 @@ export const PROVIDER_REFUSAL_RULES = Object.freeze({
     "entry",
   ] as const),
   PROVIDER_ID_COLLISION: Object.freeze([
-    "bundled-engine",
     "bundled-package",
     "bundled-package-name",
     "shared-engine",
@@ -103,7 +104,7 @@ export const PROVIDER_REFUSAL_RULES = Object.freeze({
   PROVIDER_SCHEMA_INVALID: SCHEMA_REFUSAL_RULES,
   PROVIDER_MODULE_FORMAT: Object.freeze(["entry-commonjs", "package-scope-unreadable", "typescript-module"] as const),
   PROVIDER_LOAD_FAILED: Object.freeze(["closure-outside", ...LOADER_REFUSAL_REASONS] as const),
-  PROVIDER_NATIVE_UNSUPPORTED: Object.freeze(["native-file", "native-declared"] as const),
+  PROVIDER_NATIVE_UNSUPPORTED: Object.freeze(["native-file", "native-declared", "native-undeclared"] as const),
   PROVIDER_RECORD_INVALID: Object.freeze([...DEFINITION_REFUSAL_RULES, "record-proxy", "manifest-differs"] as const),
   PROVIDER_CATALOG_CONFLICT: CATALOG_CONFLICT_RULES,
 });
@@ -172,14 +173,13 @@ export interface LockRefusal {
 
 /** Why a package is refused for an engine id or a name it collides on, by rule. */
 const PACKAGE_SENTENCES: Readonly<Record<string, string>> = {
-  "bundled-engine": "it serves an engine id Studio's bundled catalog serves",
   "bundled-package": "it serves an engine id a package of Studio's bundled providers directory serves",
   "bundled-package-name": "a package of its name is in Studio's bundled providers directory",
   "shared-engine": "it serves an engine id another entry of the lock serves too",
   "registered-engine": "it serves an engine id a package admitted earlier in this process serves",
   "registered-package": "a package of its name was admitted earlier in this process",
   "inherited-name": "it serves an engine id that names a member every JavaScript object inherits",
-  "legacy-package": "its name is the name LibreDB Studio serves its bundled engines under",
+  "legacy-package": "its name is the name LibreDB Studio itself is published under",
 };
 
 /** Why a package is refused at admission, by code and rule, for the rules whose sentence is fixed. */
@@ -202,23 +202,13 @@ const ADMISSION_SENTENCES: Readonly<Record<string, Readonly<Record<string, strin
   PROVIDER_NATIVE_UNSUPPORTED: {
     "native-file": "its directory holds a native addon, a .node file, which this Studio does not admit yet",
     "native-declared": "its manifest declares native packages, which this Studio does not admit yet",
+    "native-undeclared": "its directory holds a native addon its manifest does not declare under runtime.native",
   },
   PROVIDER_RECORD_INVALID: {
-    "record-proxy": "its record's implementation is a Proxy",
+    "record-proxy": "its record's implementation or function table is a Proxy",
     "manifest-differs": "its record's manifest differs from its libredb-provider.json",
   },
 };
-
-/** The refusal of a package that serves an engine id the bundled catalog serves. */
-export function bundledEngineRefusal(pkg: PackageName): PackageRefusal {
-  return Object.freeze({
-    code: "PROVIDER_ID_COLLISION",
-    rule: "bundled-engine",
-    name: pkg.name,
-    version: pkg.version,
-    sentence: `PROVIDER_ID_COLLISION: ${pkg.name} ${pkg.version}: ${PACKAGE_SENTENCES["bundled-engine"]}`,
-  });
-}
 
 /**
  * The refusal of a package that serves an engine id `others` serve too: `shared-engine` when they are other entries of
@@ -244,7 +234,7 @@ export function sharedEngineRefusal(
 
 /**
  * The refusal of a package of a collision found at admission: `registered-*`, `inherited-name`, or `legacy-package`, a
- * package named as LibreDB Studio's legacy adapter serves its bundled engines.
+ * package named as LibreDB Studio itself is published (`STUDIO_PACKAGE_NAME` in ./admission-record).
  */
 export function admittedCollisionRefusal(
   pkg: PackageName,
@@ -339,6 +329,9 @@ const CATALOG_CONFLICT_SENTENCES: Readonly<Record<CatalogConflictRule, string>> 
   "statement-language": "it is granted a statement language Studio's catalog holds or another engine is granted",
   "mcp-tool":
     "it is granted a statement language whose MCP statement tool Studio's catalog or another engine's granted language holds",
+  "paste-scheme": "it states a paste URL scheme a reader bundled with Studio claims or another package states",
+  "state-directory":
+    "it states a state directory name or variable that an engine bundled with Studio or another package states",
 };
 
 /**

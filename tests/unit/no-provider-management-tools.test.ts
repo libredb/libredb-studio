@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
-import { AGENT_EVIDENCE_TOOLS } from "@/lib/agent/languages/index";
 import { agentLanguageMcpFacets } from "@/lib/agent/languages/mcp";
 import {
   AGENT_TOOL_DEFINITIONS,
@@ -85,14 +84,5 @@ describe("no agent or MCP tool reaches provider management", () => {
 
     expect(definitions.length).toBeGreaterThan(names.length);
     expect(definitions.map(beyondRead).filter((finding) => finding !== null)).toEqual([]);
-    // An evidence tool is one a report cites, so it has to be a read, never a tool that reaches no database.
-    for (const name of Object.keys(AGENT_EVIDENCE_TOOLS) as AgentToolName[]) {
-      const definition = AGENT_TOOL_DEFINITIONS[name];
-      expect({ name, operationId: definition?.operationId === undefined ? null : "named" }).toEqual({
-        name,
-        operationId: "named",
-      });
-      expect(beyondRead(definition)).toBeNull();
-    }
   });
 });

@@ -4,10 +4,13 @@
  * never reported as a statement that may have reached the server.
  *
  * Nothing reads the fact at run time, so the provider code is its one source: the scan below reads each type-id's
- * triad code (the one file, the directory whole, or the files tests/helpers/provider-directory-map.ts gives a shared
- * directory's type-id) and finds a call of `checkoutPhase` in the TypeScript syntax tree, so a comment or a string
- * naming it is never a call. The callers found are pinned by name, so the scan cannot pass by finding nothing, and a
+ * triad code (the one file or the directory whole) and finds a call of `checkoutPhase` in the TypeScript syntax tree,
+ * so a comment or a string naming it is never a call. The callers found are pinned by name, so the scan cannot pass by finding nothing, and a
  * provider that starts or stops running its checkout through `checkoutPhase` changes this list on purpose.
+ * MySQL left the list with its move into its provider package, which cannot import Studio's errors module: its
+ * session takes a connection through its own `checkout` (packages/provider-mysql/src/session.ts), which its suite holds.
+ * PostgreSQL, the last caller, left it the same way with its move (#3177; packages/provider-postgres/src/session.ts), so
+ * the list is empty and the planted texts below are what hold the scan.
  */
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -15,13 +18,12 @@ import path from "node:path";
 import ts from "typescript";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import type { DatabaseType } from "@/lib/types";
-import { providerDirectoryFiles } from "../../helpers/provider-directory-map";
 import { providerTriad } from "../../helpers/provider-layout";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
 
 /** The type-ids whose provider code runs a checkout through `checkoutPhase`. */
-const CLAIMING: readonly DatabaseType[] = ["mysql", "oracle", "postgres"];
+const CLAIMING: readonly DatabaseType[] = [];
 
 interface SourceText {
   readonly path: string;
@@ -52,8 +54,6 @@ function callsCheckoutPhase(source: SourceText): boolean {
 function providerFiles(type: DatabaseType): string[] {
   const code = providerTriad(ROOT, type).code;
   if (statSync(code).isFile()) return [code];
-  const shared = providerDirectoryFiles(code, type);
-  if (shared !== null) return [...shared];
   return readdirSync(code, { recursive: true, encoding: "utf8" })
     .filter((entry) => entry.endsWith(".ts"))
     .map((entry) => path.join(code, entry));
@@ -64,7 +64,7 @@ function claims(type: DatabaseType): boolean {
 }
 
 describe("the providers that run a checkout through checkoutPhase", () => {
-  test("the type-ids whose provider code calls checkoutPhase are mysql, oracle and postgres", () => {
+  test("no type-id's provider code calls checkoutPhase", () => {
     const claiming = SHIPPED_DATABASE_TYPES.filter((type) => claims(type));
     expect<readonly string[]>(claiming.toSorted()).toEqual([...CLAIMING].toSorted());
   });

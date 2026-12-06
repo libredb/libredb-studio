@@ -114,6 +114,7 @@ describe("the host core's boundary", () => {
     expect(files.map(({ file }) => path.relative(CORE_DIRECTORY, file)).sort()).toEqual([
       "console.ts",
       "contract-session.ts",
+      "curated-reading.ts",
       "host-core.ts",
       "maintenance.ts",
       "monitoring.ts",
@@ -121,6 +122,7 @@ describe("the host core's boundary", () => {
       "open-once.ts",
       "page-budget.ts",
       "teardown.ts",
+      "test-connection.ts",
       "turns.ts",
     ]);
     expect(importRefusals(REPOSITORY_ROOT, CORE_DIRECTORY, files)).toEqual([]);

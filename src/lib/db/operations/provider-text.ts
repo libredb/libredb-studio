@@ -9,7 +9,8 @@
  * the sentences an object read answers in a provider's words (`scrubKindCounts`, `scrubObjectDetail` and `scrubSourceDocument`, which read
  * them under the record's grant of a package's own words, `providerSentence`) and a success answer writes in them (`scrubMonitoringData`, `scrubMaintenanceResult`,
  * `scrubMaintenancePreview`, `scrubKeyScanPage`, and an object edit's `scrubObjectEditRefusal`, `scrubObjectEditPlan`,
- * `scrubObjectEditPreimage` and `scrubObjectEditOutcome`), before any fence, prompt, ledger row, response or log line.
+ * `scrubObjectEditPreimage` and `scrubObjectEditOutcome`, or a provider package's `readObjectEditRefusal`,
+ * `readObjectEditPlan` and `readObjectEditOutcome`), before any fence, prompt, ledger row, response or log line.
  * A code a record keeps goes through `recordedProviderCode`. It reads the secret-class values
  * of the calling connection that its providers receive (`ScrubbedProviders`) through the central walk
  * (`secretFieldValues`) and expands them with `secretForms`. A text holding any form is replaced whole by
@@ -28,7 +29,7 @@ import {
   SOURCE_CHARACTER_LIMIT,
   sourceBoundTruncationReason,
 } from "@libredb/provider-sdk/calls";
-import { CONNECTION_FORM } from "@/lib/db/connection-form";
+import { CONNECTION_FORM, type ConnectionFormSpec } from "@/lib/db/connection-form";
 import { type ErrorRecord, errorCode, errorKind, errorOutcome } from "@/lib/db/error-record";
 import {
   AuthenticationError,
@@ -54,6 +55,7 @@ import type { EngineRecord } from "@/lib/db/server-catalog";
 import { typeIdRow } from "@/lib/db/type-id";
 import { holdsSecretForm, secretForms } from "@/lib/db/utils/server-text";
 import { logger } from "@/lib/logger";
+import { storedFieldClasses } from "@/lib/db/stored-field-classes";
 import { type SecretFieldRecord, secretFieldValues } from "@/lib/storage/secret-fields";
 import type {
   KeyScanPage,
@@ -122,7 +124,7 @@ export function connectionTextScrub(
   reach: ScrubbedProviders,
 ): ProviderTextScrub {
   const values: string[] = [];
-  for (const [path, value] of Object.entries(secretFieldValues(connection))) {
+  for (const [path, value] of Object.entries(secretFieldValues(connection, storedFieldClasses(connection.type)))) {
     if (!providerReceives(connection, path, reach)) continue;
     values.push(value);
   }
@@ -350,34 +352,108 @@ export function scrubKeyScanPage(words: ProviderWords, page: KeyScanPage): KeySc
 }
 
 /**
+ * How an object edit's provider text reaches the client: each sentence, and each engine code, which the client shows
+ * apart from the sentences, or undefined where the code is left out. One walk of each shape below serves both readings,
+ * the connection's scrub for a legacy provider (`scrubObjectEdit*`) and the record's words grant for a provider
+ * package (`readObjectEdit*`).
+ */
+interface EditTextReading {
+  sentence(text: string): string;
+  code(text: string): string | undefined;
+}
+
+/** The legacy reading: every sentence and code through core's scrub of the connection. */
+function scrubReading(scrub: ProviderTextScrub): EditTextReading {
+  return { sentence: (text) => scrubProviderText(scrub, text), code: (text) => scrubProviderText(scrub, text) };
+}
+
+/**
+ * A provider package's reading under `words` (`providerSentence`): where the record grants the engine its own words,
+ * each sentence and code through core's scrub, as a legacy provider's; otherwise each sentence is Studio's,
+ * `PACKAGE_SENTENCE_WITHHELD`, and each code is left out, since a code shows as a code and Studio's sentence is not
+ * one, each logged once under the route through core's scrub.
+ */
+function wordsReading(words: ProviderWords): EditTextReading {
+  return {
+    sentence: (text) => providerSentence(words, text),
+    code: (text) => {
+      if (words.ownWords === "scrubbed") return scrubProviderText(words.scrub, text);
+      logger.warn("A provider package's answer gave a code", {
+        route: words.route,
+        code: scrubProviderText(words.scrub, text),
+      });
+      return undefined;
+    },
+  };
+}
+
+/** A refusal with its sentence, code and hint as `reading` answers them; the class and the position are kept. */
+function readRefusal(reading: EditTextReading, refusal: ObjectEditRefusal): ObjectEditRefusal {
+  const { code: given, hint, ...rest } = refusal;
+  const sentence = reading.sentence(refusal.sentence);
+  const code = given === undefined ? undefined : reading.code(given);
+  return {
+    ...rest,
+    sentence,
+    ...(code === undefined ? {} : { code }),
+    ...(hint === undefined ? {} : { hint: reading.sentence(hint) }),
+  };
+}
+
+/** A revision of check `"unavailable"` with its `reason` as `reading` answers it; a token, its basis and scope kept. */
+function readRevision(reading: EditTextReading, revision: ObjectEditRevision): ObjectEditRevision {
+  if (revision.check !== "unavailable") return revision;
+  return { check: "unavailable", reason: reading.sentence(revision.reason) };
+}
+
+/** A text with its `truncated.reason` as `reading` answers it; the text, its language and the limit are kept. */
+function readTruncation<T extends { readonly truncated?: { readonly limit: number; readonly reason: string } }>(
+  reading: EditTextReading,
+  text: T,
+): T {
+  if (text.truncated === undefined) return text;
+  return { ...text, truncated: { limit: text.truncated.limit, reason: reading.sentence(text.truncated.reason) } };
+}
+
+/** A plan with an unavailable revision's reason as `reading` answers it; any other plan is answered as given. */
+function readPlan(reading: EditTextReading, plan: ObjectEditPlan): ObjectEditPlan {
+  const revision = readRevision(reading, plan.revision);
+  return revision === plan.revision ? plan : { ...plan, revision };
+}
+
+/** An outcome with each sentence and engine code the provider wrote as `reading` answers it. */
+function readOutcome(reading: EditTextReading, outcome: ObjectEditOutcome): ObjectEditOutcome {
+  switch (outcome.outcome) {
+    case "refused":
+      return { ...outcome, refusal: readRefusal(reading, outcome.refusal) };
+    case "conflict": {
+      if (outcome.conflict === "object-changed") {
+        const current = readTruncation(reading, outcome.current);
+        return current === outcome.current ? outcome : { ...outcome, current };
+      }
+      const { code: given, ...rest } = outcome;
+      const sentence = reading.sentence(outcome.sentence);
+      const code = given === undefined ? undefined : reading.code(given);
+      return { ...rest, sentence, ...(code === undefined ? {} : { code }) };
+    }
+    case "interrupted":
+      return { ...outcome, sentence: reading.sentence(outcome.sentence) };
+    case "applied":
+    case "applied-with-collateral": {
+      const revision = readRevision(reading, outcome.revision);
+      return revision === outcome.revision ? outcome : { ...outcome, revision };
+    }
+    case "applied-elsewhere":
+      return outcome;
+  }
+}
+
+/**
  * An object edit refusal with its `sentence`, and its `code` and `hint` when present, scrubbed: the engine's own words
  * and identifier. A string code is scrubbed whole, as a warning's is. The refusal class and the position are kept.
  */
 export function scrubObjectEditRefusal(scrub: ProviderTextScrub, refusal: ObjectEditRefusal): ObjectEditRefusal {
-  return {
-    ...refusal,
-    sentence: scrubProviderText(scrub, refusal.sentence),
-    ...(refusal.code === undefined ? {} : { code: scrubProviderText(scrub, refusal.code) }),
-    ...(refusal.hint === undefined ? {} : { hint: scrubProviderText(scrub, refusal.hint) }),
-  };
-}
-
-/** A revision of check `"unavailable"` with its `reason` scrubbed; a token, its basis and its scope are kept. */
-function scrubRevision(scrub: ProviderTextScrub, revision: ObjectEditRevision): ObjectEditRevision {
-  if (revision.check !== "unavailable") return revision;
-  return { check: "unavailable", reason: scrubProviderText(scrub, revision.reason) };
-}
-
-/** A text with its `truncated.reason` scrubbed; the text, its language and the limit are kept. */
-function scrubTruncation<T extends { readonly truncated?: { readonly limit: number; readonly reason: string } }>(
-  scrub: ProviderTextScrub,
-  text: T,
-): T {
-  if (text.truncated === undefined) return text;
-  return {
-    ...text,
-    truncated: { limit: text.truncated.limit, reason: scrubProviderText(scrub, text.truncated.reason) },
-  };
+  return readRefusal(scrubReading(scrub), refusal);
 }
 
 /**
@@ -385,13 +461,12 @@ function scrubTruncation<T extends { readonly truncated?: { readonly limit: numb
  * unit, session pins, revision token and basis and its consequences are database facts, never scrubbed.
  */
 export function scrubObjectEditPlan(scrub: ProviderTextScrub, plan: ObjectEditPlan): ObjectEditPlan {
-  const revision = scrubRevision(scrub, plan.revision);
-  return revision === plan.revision ? plan : { ...plan, revision };
+  return readPlan(scrubReading(scrub), plan);
 }
 
 /** A build's pre-image with its `truncated.reason` scrubbed; its text is database content, kept as given. */
 export function scrubObjectEditPreimage(scrub: ProviderTextScrub, preimage: ObjectEditPreimage): ObjectEditPreimage {
-  return scrubTruncation(scrub, preimage);
+  return readTruncation(scrubReading(scrub), preimage);
 }
 
 /**
@@ -400,29 +475,33 @@ export function scrubObjectEditPreimage(scrub: ProviderTextScrub, preimage: Obje
  * revision's reason. What was written and lost, the current text, the commit disposition and the duration are kept.
  */
 export function scrubObjectEditOutcome(scrub: ProviderTextScrub, outcome: ObjectEditOutcome): ObjectEditOutcome {
-  switch (outcome.outcome) {
-    case "refused":
-      return { ...outcome, refusal: scrubObjectEditRefusal(scrub, outcome.refusal) };
-    case "conflict":
-      if (outcome.conflict === "object-changed") {
-        const current = scrubTruncation(scrub, outcome.current);
-        return current === outcome.current ? outcome : { ...outcome, current };
-      }
-      return {
-        ...outcome,
-        sentence: scrubProviderText(scrub, outcome.sentence),
-        ...(outcome.code === undefined ? {} : { code: scrubProviderText(scrub, outcome.code) }),
-      };
-    case "interrupted":
-      return { ...outcome, sentence: scrubProviderText(scrub, outcome.sentence) };
-    case "applied":
-    case "applied-with-collateral": {
-      const revision = scrubRevision(scrub, outcome.revision);
-      return revision === outcome.revision ? outcome : { ...outcome, revision };
-    }
-    case "applied-elsewhere":
-      return outcome;
-  }
+  return readOutcome(scrubReading(scrub), outcome);
+}
+
+/**
+ * A provider package's object edit refusal as the client receives it under `words`, the record's grant of the engine's
+ * own words: its sentence and hint through `providerSentence`, its code through core's scrub where the words are
+ * granted and left out where they are not; the class and the position are kept.
+ */
+export function readObjectEditRefusal(words: ProviderWords, refusal: ObjectEditRefusal): ObjectEditRefusal {
+  return readRefusal(wordsReading(words), refusal);
+}
+
+/**
+ * A provider package's plan as the client receives it under `words`: an unavailable revision's reason through
+ * `providerSentence`; its unit, session pins, revision token and basis and its consequences are data, kept.
+ */
+export function readObjectEditPlan(words: ProviderWords, plan: ObjectEditPlan): ObjectEditPlan {
+  return readPlan(wordsReading(words), plan);
+}
+
+/**
+ * A provider package's apply outcome as the client receives it under `words`: each sentence through `providerSentence`
+ * and each engine code as `readObjectEditRefusal` reads one; what was written and lost, the current text, the commit
+ * disposition and the duration are kept.
+ */
+export function readObjectEditOutcome(words: ProviderWords, outcome: ObjectEditOutcome): ObjectEditOutcome {
+  return readOutcome(wordsReading(words), outcome);
 }
 
 /**
@@ -523,7 +602,8 @@ export function errorRecord(scrub: ProviderTextScrub, error: unknown): ErrorReco
  * @throws {UnknownProviderError} When `type` names no engine this build bundles.
  */
 export function providerAuthor(type: DatabaseType): string {
-  return bundledAuthor(typeIdRow(CONNECTION_FORM, type).label);
+  const form: ConnectionFormSpec = typeIdRow(CONNECTION_FORM, type);
+  return bundledAuthor(form.label);
 }
 
 /** The author of a provider bundled with Studio, named by its engine's label. */

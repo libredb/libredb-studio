@@ -34,11 +34,15 @@ const OWNER = "@cevheri";
 /** The modules that read a grant and compute its claim digests. */
 const CLAIM_MODULES = ["src/lib/db/claim-grants.ts", "src/lib/db/grammar-digest.ts", "src/lib/db/language-digest.ts"];
 
-/** The modules that decide where an admitted package's grant comes from: its manifest or its lock entry. */
+/**
+ * The modules that decide where an admitted package's grant comes from: its manifest or its lock entry, for a package
+ * boot admits and for one the published library's build composed.
+ */
 const GRANT_SOURCE_MODULES = [
   "src/lib/provider-host/manifest-grants.ts",
   "src/lib/provider-host/providers-lock-format.ts",
   "src/lib/provider-host/boot.ts",
+  "src/lib/provider-host/composed-admission.ts",
 ];
 
 /** The tests that hold the claim-bearing rules: the census of every bundled package's grants, and this test. */

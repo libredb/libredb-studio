@@ -1,6 +1,8 @@
 /**
- * The behaviour-neutral oracle of the agent safety strip's posture: what `agentPosture` answers for every engine Studio
- * ships, in every arm, and for no resolved connection.
+ * The behaviour-neutral oracle of the agent safety strip's posture: what `agentPosture` answers for every engine of the
+ * published catalog, Studio's own engines and every provider package the distribution lists, in every arm, and for no
+ * resolved connection. The published catalog, not the bundled one alone, since PostgreSQL moved into its provider
+ * package (#3177): the bundled catalog then holds no engine whose schema capture is a catalog read.
  *
  * The arms are the ones `posture.ts` orders: plan mode, with and without the hand-over ticked; agent mode without the
  * hand-over (reads), with it (widened), and on a connection whose last run was refused for the connection itself;
@@ -14,13 +16,12 @@
  *
  *   bun tests/fixtures/agent/posture/golden-posture.ts > tests/fixtures/agent/posture/golden-posture.json
  *
- * Nothing here builds a provider or reaches a database: `agentPosture` is a pure function of its input.
+ * Nothing here builds a provider or reaches a database: `agentPosture` is a pure function of its input, and the
+ * catalog is composed from the committed manifests.
  */
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { agentPosture } from "@/lib/agent/posture";
-import { bundledClientCatalog } from "../../../helpers/engine-catalog";
-import { getDBConfig } from "@/lib/db-ui-config";
 import type { DatabaseType } from "@/lib/types";
+import { publishedClientCatalog } from "../../../helpers/planted-client-catalog";
 
 /** The refusal the refused arm quotes: a sentence of the connection refusal's shape, fixed so the answer is too. */
 export const POSTURE_REFUSAL =
@@ -34,15 +35,22 @@ export type PostureArm = (typeof POSTURE_ARMS)[number];
 export const UNRESOLVED_ARMS = ["plan", "agent"] as const;
 export type UnresolvedArm = (typeof UNRESOLVED_ARMS)[number];
 
-/** The catalog the strip reads: the browser's copy of the bundled catalog, GET /api/engines with nothing installed. */
-const CATALOG = bundledClientCatalog();
+/** The catalog the strip reads: the browser's copy of the published catalog, GET /api/engines on a distribution. */
+const CATALOG = publishedClientCatalog();
 
-/** Every engine the walk covers: every engine Studio ships, in catalog order. */
-export const POSTURE_ENGINES: DatabaseType[] = [...SHIPPED_DATABASE_TYPES];
+/** Every engine the walk covers: every engine of the published catalog, in catalog order. */
+export const POSTURE_ENGINES: DatabaseType[] = CATALOG.engines.map(({ id }) => id as DatabaseType);
+
+/** The product label the strip names `engine` by: its catalog entry's display name. */
+function labelOf(engine: DatabaseType): string {
+  const entry = CATALOG.engines.find(({ id }) => id === engine);
+  if (entry === undefined) throw new Error(`the published catalog serves no ${engine}`);
+  return entry.client.displayName;
+}
 
 /** What the strip renders for one engine in one arm. */
 export function postureOf(engine: DatabaseType, arm: PostureArm) {
-  const base = { engine, engineLabel: getDBConfig(engine).label };
+  const base = { engine, engineLabel: labelOf(engine) };
   switch (arm) {
     case "plan":
       return agentPosture({ catalog: CATALOG, ...base, mode: "planning", handover: false });

@@ -624,7 +624,7 @@ describe("generateCode", () => {
 // ============================================================================
 
 describe("toIdentifier", () => {
-  test("redis key-prefix grouping becomes a legal identifier", () => expect(toIdentifier("user:*")).toBe("User"));
+  test("a key-prefix grouping becomes a legal identifier", () => expect(toIdentifier("user:*")).toBe("User"));
   test("a second grouping keeps its singular-stripping behaviour", () =>
     expect(toIdentifier("session:*")).toBe("Session"));
   test("a bare key is unchanged", () => expect(toIdentifier("counter")).toBe("Counter"));

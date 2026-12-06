@@ -1,16 +1,18 @@
 #!/usr/bin/env bun
 /**
- * The library's providers steps: the published library `@libredb/studio` ships the provider packages
- * `distribution/bundled-providers.json` lists as a bundled providers directory in its dist, with its lock, and its
- * browser catalog lists their engines as declared data composed at build time (docs/providers/CONTRACT.md, clause
- * C-106). `build:lib` runs `stage` before tsup and `place` after it.
+ * The library's providers steps: the published library `@libredb/studio` carries the provider packages
+ * `distribution/bundled-providers.json` lists, composed into its build: its providers entry admits them from a module
+ * the build wrote (src/lib/provider-host/composed-admission.ts), each package's entry imported by a literal path under
+ * its dist's `providers/`, and its browser catalog lists their engines as declared data composed at build time.
+ * `build:lib` runs `stage` before tsup and `place` after it.
  *
  * `stage` (`stageLibraryProviders`) writes the staging directory `.lib-build/` at the repository's root, which no other
  * step writes and git ignores:
  * 1. removes `.lib-build/` if present and makes it again; it touches no other path of the repository;
  * 2. runs the bundled step (`buildBundledProviders`, scripts/bundled-providers.ts) into a new directory under the
- *    temporary root, since that step writes nothing inside the repository, copies the result to
- *    `.lib-build/providers` and removes the temporary directory;
+ *    temporary root, since that step writes nothing inside the repository, keeping every declared native addon, since
+ *    the published library runs on whatever platform installs it, copies the result to `.lib-build/providers` and
+ *    removes the temporary directory;
  * 3. admits `.lib-build/providers` as a bundled providers directory through the server's own boot admission
  *    (`bootAdmission`, src/lib/provider-host/boot.ts), against Studio's grant register with each staged package's
  *    manifest grants and the module languages' MCP statement tools, so the build applies every set rule the server's boot applies;
@@ -22,16 +24,23 @@
  *    `clientCatalogOf` with no agent rail words, which the library draws none of;
  * 6. writes them as `.lib-build/library-package-engines.mjs` (`libraryPackageEnginesText`), a module exporting
  *    `LIBRARY_PACKAGE_ENGINES` deep-frozen, which the library's tsup build reads in place of
- *    src/workspace/library-package-engines.ts (tsup.config.ts, `library-build-inputs`).
+ *    src/workspace/library-package-engines.ts (tsup.config.ts, `library-build-inputs`);
+ * 7. writes `.lib-build/library-bundled-packages.mjs` (`libraryBundledPackagesText`), a module exporting
+ *    `LIBRARY_BUNDLED_PACKAGES`: for each package the admission admitted, in the lock's package-name order, a frozen
+ *    `ComposedPackage` of its lock entry's name, version, digest and engine ids, the JSON value of its staged
+ *    `libredb-provider.json`, deep-frozen, and `load`, a literal `import()` of
+ *    `./providers/<name>/<version>/<entry>`, its manifest's `runtime.entry` in the staging directory, which the
+ *    library's tsup build reads in place of src/lib/provider-host/library-bundled-packages.ts and keeps external, so
+ *    each chunk that holds it imports the entry from the dist's `providers/`, where the place step copies it. The
+ *    specifier is composed from the lock's data, never from a package name in Studio's code, and only for a package
+ *    the admission admitted.
  *
- * `place` (`placeLibraryProviders`) copies `.lib-build/providers` to `dist/providers`, and each of
- * `LIBRARY_COMMONJS_FILES` to its place at the root of `dist/`: the provider loader and the anchor that names the
- * bundled providers directory beside it, which the library's chunks load as external files, so a process holds one
- * loader registry whichever format a host loads. It refuses by name a missing source and a missing `dist/`, copying
- * nothing then; it replaces each destination as a whole, since only this step writes them and tsup's clean, which
- * removes dist's files, leaves their emptied directories behind; and it reads `dist/providers` back with the bundled
- * lock's own read (`readBundledProvidersLock`), refusing a lock that holds a grant and any package the read does not
- * verify.
+ * `place` (`placeLibraryProviders`) copies `.lib-build/providers` to `dist/providers`, and nothing else. It refuses by
+ * name a missing stage and a missing `dist/`, copying nothing then; it replaces the destination as a whole, since only
+ * this step writes it and tsup's clean, which removes dist's files, leaves their emptied directories behind; and it
+ * reads `dist/providers` back with the bundled lock's own read (`readBundledProvidersLock`), refusing a lock that holds
+ * a grant and any package the read does not verify, so the bytes the stage step admitted are the ones dist holds. The
+ * packed tarball's copy is read back the same way by `bun run lib:lock` (scripts/check-lib-lock.ts).
  *
  * The command answers 0 when nothing was refused and 1 when anything was, every refusal printed on standard error; 2
  * for any command line but `stage` or `place`. It runs under Bun, since the bundled step's pack runs each package's
@@ -49,30 +58,21 @@ import { STUDIO_GRANT_REGISTER } from "../src/lib/db/claim-grants";
 import type { EngineRecord } from "../src/lib/db/server-catalog";
 import { type AdmittedForCatalog, composeServerCatalog } from "../src/lib/db/server-catalog-compose";
 import { bootAdmission, PROVIDER_IMPORT_DEADLINE_MS } from "../src/lib/provider-host/boot";
+import { MANIFEST_FILE_NAME } from "../src/lib/provider-host/provider-artifact";
 import { readBundledProvidersLock } from "../src/lib/provider-host/providers-lock";
-import { gateHoldsGrammar } from "../src/lib/sql/dangerous-query";
 import { buildBundledProviders } from "./bundled-providers";
 
 /** The staging directory, relative to the repository's root. */
 export const STAGING_DIRECTORY = ".lib-build";
 
-/** The data module the stage step writes into the staging directory. */
+/** The engines module the stage step writes into the staging directory. */
 export const PACKAGE_ENGINES_MODULE = "library-package-engines.mjs";
+
+/** The module listing the packages the stage step admitted, which the stage step writes into the staging directory. */
+export const BUNDLED_PACKAGES_MODULE = "library-bundled-packages.mjs";
 
 /** The providers directory, in the staging directory and in `dist/` alike. */
 const PROVIDERS = "providers";
-
-/**
- * The library's CommonJS files the place step copies into `dist/`: each source, relative to the repository's root,
- * and the name it is placed under at the root of `dist/`, the external path the library's chunks load it by.
- */
-export const LIBRARY_COMMONJS_FILES: readonly { readonly source: string; readonly placed: string }[] = Object.freeze([
-  Object.freeze({ source: "src/lib/provider-loader/index.cjs", placed: "provider-loader.cjs" }),
-  Object.freeze({
-    source: "src/lib/provider-host/library-providers-directory.cjs",
-    placed: "library-providers-directory.cjs",
-  }),
-]);
 
 const USAGE = "Usage: bun scripts/library-providers.ts stage|place";
 const PREFIX = "library-providers";
@@ -94,8 +94,8 @@ export interface StageOptions {
 
 /**
  * The browser's facts of the engines the admitted packages `admitted` serve: the server's composition against
- * `register`, only the records a package serves, in catalog order, each as `clientCatalogOf` composes it under the
- * browser's held-grammar test, with no agent rail words.
+ * `register`, only the records a package serves, in catalog order, each as `clientCatalogOf` composes it, with no
+ * agent rail words.
  */
 export function libraryPackageEnginesOf(
   admitted: readonly AdmittedForCatalog[],
@@ -105,7 +105,7 @@ export function libraryPackageEnginesOf(
   const served = new Map<string, EngineRecord>(
     [...catalog.engines].filter(([, record]) => record.source.package !== null),
   );
-  return clientCatalogOf(served, new Map(), gateHoldsGrammar, () => null).engines;
+  return clientCatalogOf(served, new Map(), () => null).engines;
 }
 
 /** The text of the data module exporting `engines` as `LIBRARY_PACKAGE_ENGINES`, deep-frozen. */
@@ -126,6 +126,52 @@ export function libraryPackageEnginesText(engines: readonly ClientEngine[]): str
   ].join("\n");
 }
 
+/** A package the stage step admitted, as the composed module lists it: what its lock entry and its staged files give. */
+export interface StagedPackage {
+  readonly name: string;
+  readonly version: string;
+  readonly digest: string;
+  readonly engines: readonly string[];
+  /** The JSON value of its staged `libredb-provider.json`. */
+  readonly manifest: unknown;
+  /** Its entry, a POSIX path relative to its directory, its manifest's `runtime.entry`. */
+  readonly entry: string;
+}
+
+/**
+ * The text of the module exporting `packages` as `LIBRARY_BUNDLED_PACKAGES`, each a frozen row whose data is
+ * deep-frozen and whose `load` is a literal `import()` of its entry under `./providers/`, every value written with
+ * `JSON.stringify`.
+ */
+export function libraryBundledPackagesText(packages: readonly StagedPackage[]): string {
+  const rows = packages.map(({ name, version, digest, engines, manifest, entry }) =>
+    [
+      "  Object.freeze({",
+      `    name: ${JSON.stringify(name)},`,
+      `    version: ${JSON.stringify(version)},`,
+      `    digest: ${JSON.stringify(digest)},`,
+      `    engines: deepFrozen(${JSON.stringify(engines)}),`,
+      `    manifest: deepFrozen(${JSON.stringify(manifest)}),`,
+      `    load: () => import(${JSON.stringify(`./${PROVIDERS}/${name}/${version}/${entry}`)}),`,
+      "  }),",
+    ].join("\n"),
+  );
+  return [
+    "// Written by `bun scripts/library-providers.ts stage` from the packages its admission admitted; the library's tsup",
+    "// build reads it (tsup.config.ts, `library-build-inputs`) and keeps each `./providers/` import external.",
+    "// Never edit it: run the stage step.",
+    "const deepFrozen = (value) => {",
+    '  if (typeof value === "object" && value !== null && !Object.isFrozen(value)) {',
+    "    for (const member of Object.values(value)) deepFrozen(member);",
+    "    Object.freeze(value);",
+    "  }",
+    "  return value;",
+    "};",
+    `export const LIBRARY_BUNDLED_PACKAGES = Object.freeze([${rows.length === 0 ? "" : `\n${rows.join("\n")}\n`}]);`,
+    "",
+  ].join("\n");
+}
+
 /** Stages the listed packages and their composed engines into `.lib-build/`; see the module's docblock. */
 export async function stageLibraryProviders(options: StageOptions): Promise<StepResult> {
   const staging = path.join(options.repositoryRoot, STAGING_DIRECTORY);
@@ -136,7 +182,7 @@ export async function stageLibraryProviders(options: StageOptions): Promise<Step
   return { refusals };
 }
 
-/** Steps 2 to 6 of the module's docblock, into the made staging directory `staging`. */
+/** Steps 2 to 7 of the module's docblock, into the made staging directory `staging`. */
 async function stageInto(staging: string, options: StageOptions): Promise<readonly string[]> {
   const providers = path.join(staging, PROVIDERS);
   const bundled = fs.mkdtempSync(path.join(options.temporaryRoot, "libredb-library-providers-"));
@@ -146,6 +192,8 @@ async function stageInto(staging: string, options: StageOptions): Promise<readon
       out: bundled,
       temporaryRoot: options.temporaryRoot,
       environment: options.environment,
+      nativeFiles: "all",
+      withoutNative: [],
     });
     if (refusals.length > 0) return refusals;
     fs.cpSync(bundled, providers, { recursive: true });
@@ -167,43 +215,57 @@ async function stageInto(staging: string, options: StageOptions): Promise<readon
   }
   const engines = libraryPackageEnginesOf(answer.admitted, answer.register);
   fs.writeFileSync(path.join(staging, PACKAGE_ENGINES_MODULE), libraryPackageEnginesText(engines));
+  fs.writeFileSync(path.join(staging, BUNDLED_PACKAGES_MODULE), libraryBundledPackagesText(stagedPackages(providers)));
   return [];
 }
 
-/** Copies the staged providers directory and the library's CommonJS files into `dist/`; see the module's docblock. */
+/**
+ * The packages of the staged providers directory `providers`, every one of which the admission admitted, in its lock's
+ * order: each lock entry's name, version, digest and engines, and its staged manifest's JSON value and entry.
+ *
+ * @throws {Error} For a lock the admission read and this read refuses, or a package it does not verify: the staging
+ * directory changed under the step.
+ */
+function stagedPackages(providers: string): StagedPackage[] {
+  const lock = readBundledProvidersLock(providers);
+  if (!lock.read) throw new Error(`${PREFIX}: ${lock.refusal.sentence}`);
+  return lock.packages.map((pkg) => {
+    if (!pkg.verified) throw new Error(`${PREFIX}: ${providers}: ${pkg.refusal.sentence}`);
+    const manifest = JSON.parse(fs.readFileSync(path.join(pkg.directory, MANIFEST_FILE_NAME), "utf8")) as {
+      readonly runtime: { readonly entry: string };
+    };
+    return {
+      name: pkg.name,
+      version: pkg.version,
+      digest: pkg.digest,
+      engines: pkg.engines,
+      manifest,
+      entry: manifest.runtime.entry,
+    };
+  });
+}
+
+/** Copies the staged providers directory into `dist/`; see the module's docblock. */
 export function placeLibraryProviders(repositoryRoot: string): StepResult {
   const dist = path.join(repositoryRoot, "dist");
   const staged = path.join(repositoryRoot, STAGING_DIRECTORY, PROVIDERS);
-  const copies = [
-    { source: staged, destination: path.join(dist, PROVIDERS) },
-    ...LIBRARY_COMMONJS_FILES.map(({ source, placed }) => ({
-      source: path.join(repositoryRoot, ...source.split("/")),
-      destination: path.join(dist, placed),
-    })),
-  ];
+  const placed = path.join(dist, PROVIDERS);
   const refusals: string[] = [];
   if (!fs.existsSync(staged)) {
     refusals.push(
       `${PREFIX}: ${staged}: the staged providers directory is missing; run \`bun scripts/library-providers.ts stage\` before the library's build`,
     );
   }
-  for (const { source } of copies.slice(1)) {
-    if (!fs.existsSync(source)) refusals.push(`${PREFIX}: ${source}: the library's CommonJS file is missing`);
-  }
   if (!fs.existsSync(dist)) {
     refusals.push(`${PREFIX}: ${dist}: the library's dist is missing; the place step runs after tsup`);
   }
   if (refusals.length > 0) return { refusals };
-  for (const { source, destination } of copies) {
-    fs.rmSync(destination, { recursive: true, force: true });
-    fs.cpSync(source, destination, { recursive: true });
-  }
-  const lock = readBundledProvidersLock(path.join(dist, PROVIDERS));
+  fs.rmSync(placed, { recursive: true, force: true });
+  fs.cpSync(staged, placed, { recursive: true });
+  const lock = readBundledProvidersLock(placed);
   if (!lock.read) return { refusals: [`${PREFIX}: ${lock.refusal.sentence}`] };
   return {
-    refusals: lock.packages.flatMap((pkg) =>
-      pkg.verified ? [] : [`${PREFIX}: ${path.join(dist, PROVIDERS)}: ${pkg.refusal.sentence}`],
-    ),
+    refusals: lock.packages.flatMap((pkg) => (pkg.verified ? [] : [`${PREFIX}: ${placed}: ${pkg.refusal.sentence}`])),
   };
 }
 

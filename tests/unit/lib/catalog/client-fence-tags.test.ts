@@ -6,15 +6,13 @@
 import { describe, expect, test } from "bun:test";
 import type { ClientCatalog, ClientEngine } from "@/lib/catalog/client-catalog";
 import { clientFenceTags, FenceTagConflictError } from "@/lib/catalog/client-fence-tags";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { BUNDLED_FENCE_ALIASES } from "@/lib/db/engine-catalog/editor.generated";
-import { bundledClientCatalog } from "../../../helpers/engine-catalog";
+import { publishedClientCatalog } from "../../../helpers/planted-client-catalog";
 import { PLANTED_FENCE_ALIAS, PLANTED_FENCE_ENGINE, plantedFenceCatalog } from "../../../helpers/planted-fence-alias";
 import { valueImportClosure } from "../../../helpers/value-import-closure";
 
-/** A served engine of a crafted catalog: the first bundled engine's facts under `id`, declaring `aliases`. */
+/** A served engine of a crafted catalog: the first published engine's facts under `id`, declaring `aliases`. */
 function crafted(id: string, aliases: readonly string[]): ClientEngine {
-  const [template] = bundledClientCatalog().engines;
+  const [template] = publishedClientCatalog().engines;
   return {
     ...template,
     id,
@@ -49,36 +47,40 @@ describe("a client catalog's fence tags", () => {
   });
 
   test("a client catalog's fence tags are each served engine's id and aliases, naming that engine, and none of an unavailable engine", () => {
-    const tags = clientFenceTags(plantedFenceCatalog().client);
+    const planted = plantedFenceCatalog().client;
+    const tags = clientFenceTags(planted);
     expect(tags.get(PLANTED_FENCE_ENGINE)).toBe(PLANTED_FENCE_ENGINE);
     expect(tags.get(PLANTED_FENCE_ALIAS)).toBe(PLANTED_FENCE_ENGINE);
-    expect(tags.size).toBe(clientFenceTags(bundledClientCatalog()).size + 2);
+    const others = planted.engines.filter(({ id }) => id !== PLANTED_FENCE_ENGINE);
+    expect(tags.size).toBe(clientFenceTags(catalogOf(...others)).size + 2);
 
     const unavailable: ClientCatalog = {
-      engines: bundledClientCatalog().engines,
+      engines: publishedClientCatalog().engines,
       unavailable: [{ id: PLANTED_FENCE_ENGINE, codes: ["PROVIDER_LOAD_FAILED"] }],
     };
     expect(clientFenceTags(unavailable).has(PLANTED_FENCE_ENGINE)).toBe(false);
-    expect(clientFenceTags(unavailable).size).toBe(clientFenceTags(bundledClientCatalog()).size);
+    expect(clientFenceTags(unavailable).size).toBe(clientFenceTags(publishedClientCatalog()).size);
   });
 
-  test("the bundled catalog's fence tags are the type ids and the bundled aliases, as the readers answered before", () => {
+  test("the published catalog's fence tags are each published engine's id and its declared aliases", () => {
+    const { engines } = publishedClientCatalog();
     const expected = new Map<string, string>([
-      ...SHIPPED_DATABASE_TYPES.map((type): [string, string] => [type, type]),
-      ...Object.entries(BUNDLED_FENCE_ALIASES),
+      ...engines.map(({ id }): [string, string] => [id, id]),
+      ...engines.flatMap(({ id, client }) => client.editor.fenceAliases.map((alias): [string, string] => [alias, id])),
     ]);
-    const tags = clientFenceTags(bundledClientCatalog());
+    const tags = clientFenceTags(publishedClientCatalog());
 
-    expect(tags.size).toBe(SHIPPED_DATABASE_TYPES.length + Object.keys(BUNDLED_FENCE_ALIASES).length);
+    // Vacuity: the distribution publishes engines, so the comparison below reads tags.
+    expect(engines.length).toBeGreaterThan(0);
     expect(Object.fromEntries([...tags].sort(([a], [b]) => a.localeCompare(b)))).toEqual(
       Object.fromEntries([...expected].sort(([a], [b]) => a.localeCompare(b))),
     );
   });
 
   test("a catalog's fence tags are composed once per catalog", () => {
-    const catalog = bundledClientCatalog();
+    const catalog = publishedClientCatalog();
     expect(clientFenceTags(catalog)).toBe(clientFenceTags(catalog));
-    expect(clientFenceTags(bundledClientCatalog())).not.toBe(clientFenceTags(catalog));
+    expect(clientFenceTags(publishedClientCatalog())).not.toBe(clientFenceTags(catalog));
   });
 
   test("a tag two engines name, or a generic tag an engine names, is refused by name as a host defect", () => {

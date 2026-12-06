@@ -9,10 +9,11 @@ import { testConnection } from "@/lib/api/test-connection";
 import {
   clearProviderCache,
   enabledProviderTypes,
+  findCachedCatalogEntries,
+  getOrCreateCatalogSession,
   getOrCreateEditorSession,
-  getOrCreateMetadataProvider,
   getOrCreateMetadataSession,
-  getOrCreateProvider,
+  getOrCreateServerSession,
   removeProvider,
 } from "@/lib/db/factory";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
@@ -27,8 +28,9 @@ startBackend(
   {
     getOrCreateEditorSession,
     getOrCreateMetadataSession,
-    getOrCreateProvider,
-    getOrCreateMetadataProvider,
+    getOrCreateServerSession,
+    getOrCreateCatalogSession,
+    findCachedCatalogEntries,
     removeProvider,
     clearProviderCache,
     enabledProviderTypes,

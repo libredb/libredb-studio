@@ -3,11 +3,9 @@ import type { TypedConfirmationAsk } from "@/lib/db/types";
 /**
  * The shape of one row of the confirmation gate's vocabulary, for an engine whose query text is NOT SQL.
  *
- * Each row is declared in its statement language's core family module, `destructive.ts` under
- * `src/lib/languages/<language>/`, or under `src/lib/db/graph/cypher/` for Cypher, or, until the provider plugin
- * program's slice for that language moves it, beside its provider in a `destructive.ts` module
- * (docs/PROVIDER_IMPORTS.md), and `NON_SQL_DESTRUCTIVE_VOCABULARY` in `./destructive-commands.ts` only collects them. This module is a leaf: it imports nothing but a type, so a row
- * module and the gate can both import it in the browser.
+ * Each row is compiled from the statement language data its engine's declaration states (`statementLanguageRow` in
+ * `./statement-language-row.ts`). This module is a leaf: it imports nothing but a type, so the compiler and the gate
+ * can both import it in the browser.
  */
 
 /**
@@ -42,7 +40,7 @@ export interface DestructiveVocabulary {
    *
    * True is a claim that loosens the gate, so the gate counts it only where Studio grants it from the engine's register
    * row for the grammar that row reviewed, or, for an engine that states no SQL text, for the statement language data
-   * that row reviewed (`decidesAlone` of `legacyEngineGrants` in `./claim-grants.ts`). An ungranted `true` is read as
+   * that row reviewed (`decidesAlone` of `EngineGrants` in `./claim-grants.ts`). An ungranted `true` is read as
    * if the row had not declared it: the SQL keyword test stays in front, and this row is read beside it.
    */
   readonly decidesAlone: boolean;
@@ -69,9 +67,20 @@ export interface DestructiveVocabulary {
    *
    * Absent means the editor sends every statement, as it does for every engine today. A row declares it where the
    * dialect has a browser-safe verdict of its own, and a statement it refuses is never sent to any route or host
-   * callback and never written to query history, on every path either shell can take (`statementRefusal`).
+   * callback and never written to query history, on every path either shell can take (`statementRefusal`). A row read
+   * on the server only (`refusesOnServer`) has no verdict in the browser: there the statement reaches Studio's server,
+   * which refuses it before anything is sent to the engine, and Studio's editor shows that refusal as its own and
+   * writes no history entry for it (`confirmationReadByServer`).
    */
   readonly refuse?: (text: string) => string | undefined;
+  /**
+   * True where this row's `refuse` is read by the server's confirmation gate on every run path, in every mode and
+   * before anything else (`gateRun` in src/lib/api/run-confirmation.ts): a row compiled on the server with a package's
+   * confirmation reader, whose refusal the browser cannot read, since the reader runs on the server only.
+   *
+   * Absent means the gate reads no refusal of the row: a refusal the browser reads is the editor's and the provider's.
+   */
+  readonly refusesOnServer?: true;
   /**
    * The bound on a statement's text in UTF-8 bytes, the same constant the provider's own dialect declares.
    *
@@ -80,9 +89,4 @@ export interface DestructiveVocabulary {
    * console text into several requests.
    */
   readonly maxTextBytes?: number;
-}
-
-/** Whether `value` is a JSON object - not an array, not null. */
-export function isJsonObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

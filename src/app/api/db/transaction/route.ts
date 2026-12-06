@@ -8,7 +8,7 @@ import { ApiErrorCode } from "@/lib/api/error-codes";
 import { resolveServedConnection } from "@/lib/seed/resolve-connection";
 import { guardRoute } from "@/lib/api/require-session";
 import { requestCatalog } from "@/lib/db/catalog-scope";
-import { type EngineConnection, type EngineRecord, legacyProviderType } from "@/lib/db/server-catalog";
+import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import { assertEditorFieldsOffered, cachedEditorConsoleTarget, editorTarget } from "@/lib/api/editor-provider";
 import type { ConsoleTarget } from "@/lib/api/session-target";
 import { editorExecutionContext } from "@/lib/api/execution-context";
@@ -188,7 +188,7 @@ const CREDENTIAL_CHANGED_OUTCOME_UNKNOWN =
  * and the rollback sent through the provider host on its console target (`cachedEditorConsoleTarget`), a legacy
  * provider's bridged session or a provider package's own, within Studio's own allowance,
  * `CREDENTIAL_CHANGE_ROLLBACK_MS` (`rollBackAfterCredentialChange`): a transaction its session already ended
- * (PostgresProvider and MySQLProvider roll back after their own TX_TIMEOUT_MS) is not sent a second rollback, which the
+ * (a server that ends a session ends its transaction too) is not sent a second rollback, which the
  * provider would refuse with "No active transaction". A rollback that fails, or that the host stopped waiting for at
  * the allowance, is logged and answered as unconfirmed rather than waited for: the transaction runs on a credential its
  * owner no longer resolves, so their requests no longer reach it, and what is left of it ends with its session.
@@ -416,7 +416,7 @@ export async function POST(req: NextRequest) {
     // differs between engines (docs/providers/CONTRACT.md, clause C-107). Every failure of the session's calls is
     // answered once through the request's record (`packageAnswers`, clause C-112), so the route writes no second line.
     const { connection, engine } = await resolveServedConnection(body, guard.session);
-    const connectionScrub = connectionTextScrub(connection, legacyProviderType(engine), "any");
+    const connectionScrub = connectionTextScrub(connection, undefined, "any");
     scrub = connectionScrub;
     const answering = packageAnswers(engine, connectionScrub, ROUTE);
     answers = answering;
@@ -468,6 +468,7 @@ export async function POST(req: NextRequest) {
     // for every action and an unbounded page for a query's statement; neither an explain nor a key-space `database` is
     // a field of it.
     assertEditorFieldsOffered(engine, {
+      connection,
       body,
       explain: false,
       database: undefined,
@@ -539,8 +540,8 @@ export async function POST(req: NextRequest) {
       );
     }
     // THE OPEN, the query route's: the editor's session of the connection's record in the factory's editor cache
-    // (`editorTarget`), a legacy provider in the request's catalog or a provider package's session, as its console
-    // target. It is waited for within the connect budget the engine's record states (`packageConnectBudget`) and while
+    // (`editorTarget`), a provider package's session, or the session of the request's catalog on a connection that
+    // serves catalog sessions, as its console target. It is waited for within the connect budget the engine's record states (`packageConnectBudget`) and while
     // the request stays (`openWithinBudget`): a wait that ends answers 504 or 499, not-sent, and the open goes on for
     // the next request. A failure of the open is the package's open's.
     const target = await openWithinBudget(req.signal, packageConnectBudget(engine), (wait) =>
@@ -584,8 +585,8 @@ export async function POST(req: NextRequest) {
     const readChanged = recordChangedSince(owned, readMark);
     let owner = transactionOwner(owned);
     if (owner !== null) {
-      // A session that holds no transaction ended it without a call of Studio's - PostgresProvider and MySQLProvider
-      // auto-roll back after TX_TIMEOUT_MS - so the record names a transaction that no longer exists. Dropping it here
+      // A session that holds no transaction ended it without a call of Studio's - a session the server ended ends its
+      // transaction - so the record names a transaction that no longer exists. Dropping it here
       // is what stops that record from refusing the next user; under governance its end is recorded once, whichever
       // path sees it first. A state the host could not tell keeps the record: an unknown state is never read as
       // closed (docs/providers/CONTRACT.md, clause C-58), and while a call of the owner's is in flight or a stopped one
@@ -641,7 +642,7 @@ export async function POST(req: NextRequest) {
     // outside a transaction with NO_ACTIVE_TRANSACTION anyway, so this is refused with that same sentence, before the
     // provider runs anything, and the editor reads it as the end of its transaction as it does the provider's.
     if (subject !== undefined && owner === null && IN_TRANSACTION_ACTIONS.has(action)) {
-      throw new QueryError(NO_ACTIVE_TRANSACTION, legacyProviderType(engine));
+      throw new QueryError(NO_ACTIVE_TRANSACTION);
     }
 
     // A call that changes the session is counted on the record before it is sent, and its mark taken after its own
@@ -689,7 +690,7 @@ export async function POST(req: NextRequest) {
         }
         // A server that accepted BEGIN and opened nothing holds no transaction to claim.
         if (opened.sessionState === "not-in-transaction") {
-          throw new QueryError(NO_TRANSACTION_OPENED, legacyProviderType(engine));
+          throw new QueryError(NO_TRANSACTION_OPENED);
         }
         claim();
         settleTransaction(owned, opened.sessionState, markTransaction(owned));

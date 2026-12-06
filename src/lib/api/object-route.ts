@@ -1,25 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getOrCreateProvider } from "@/lib/db";
 import { readBoundedJson } from "@/lib/api/bounded-json";
 import { editorSourceTarget, metadataTreeTarget } from "@/lib/api/editor-provider";
 import { sourceModel } from "@/lib/api/object-source";
 import { createErrorResponse } from "@/lib/api/errors";
 import { type PackageAnswers, packageAnswers } from "@/lib/api/package-errors";
-import { type ObjectRead, recordingRaised, type SessionTarget, type TreeTarget } from "@/lib/api/session-target";
+import {
+  type ObjectRead,
+  type RaisedBy,
+  recordingRaised,
+  type SourceTarget,
+  type TreeTarget,
+} from "@/lib/api/session-target";
 import { resolveServedConnection } from "@/lib/seed/resolve-connection";
 import { guardRoute } from "@/lib/api/require-session";
-import { editorExecutionContext } from "@/lib/api/execution-context";
 import { FacetNotOfferedError, markNotSent } from "@/lib/db/errors";
 import { HostDefectError } from "@/lib/provider-host/access";
 import type { ObjectsSession } from "@/lib/provider-host/core/objects";
 import { connectionTextScrub, type ProviderTextScrub, type ProviderWords } from "@/lib/db/operations/provider-text";
-import {
-  type EngineConnection,
-  type EngineRecord,
-  legacyConnection,
-  legacyProviderType,
-  servedPackage,
-} from "@/lib/db/server-catalog";
+import { type EngineConnection, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import { checkObjectsFacet } from "@libredb/provider-sdk/calls";
 import {
   acceptedContainerShapes,
@@ -35,7 +33,6 @@ import {
 import type {
   DatabaseConnection,
   DatabaseObject,
-  DatabaseProvider,
   ObjectDetail,
   ObjectSourceDocument,
   ObjectSourcePart,
@@ -44,17 +41,18 @@ import type { ApiErrorCode } from "@/lib/api/error-codes";
 import type { UserPayload } from "@/lib/auth";
 
 /**
- * Shared request handling for the nine object routes under /api/db/objects (#789).
+ * Shared request handling for the ten object routes under /api/db/objects (#789).
  *
- * One handler rather than nine copies: the guard-then-parse ordering below is a security
- * property, and nine copies of it would be nine chances for one of them to drift back to
+ * One handler rather than ten copies: the guard-then-parse ordering below is a security
+ * property, and ten copies of it would be ten chances for one of them to drift back to
  * parsing first. The seventh, the source read, was built on this handler rather than beside it
  * and inherited auth-before-parse, rate limiting, connection resolution and error mapping with no
  * new line of any of them. The eighth and ninth, the edit plan and the edit apply, are Phase 3's
  * and were built the same way. SEVEN became NINE with the count's own basis, which is the route
  * directories under `src/app/api/db/objects/`, and not as a bare digit: `src/lib/api/rate-limit.ts`
  * carries the same census and moved in the same commit. All nine directories exist: this sentence
- * used to say seven of them did, because the count moved before the last two routes landed.
+ * used to say seven of them did, because the count moved before the last two routes landed. The
+ * tenth, the request route, which writes a provider package's request for an object, made it ten.
  *
  * `route` is the same string the caller passes for error-response context, so `POST /${route}`
  * reuses it rather than threading a second, guard-specific string through every call site.
@@ -89,7 +87,8 @@ import type { UserPayload } from "@/lib/auth";
  *   clause C-66). A package's session that does not offer `objects.tree` is opened and then refused by the session's
  *   offer when the route builds its tree (`objectTree` in ./object-tree), never as the route-level 501. A failure of
  *   the open, and of the run where the package's call raised it, is answered by the record through the request's one
- *   record of the engine's answers (`packageAnswers` in ./package-errors): a legacy record's as raised, a package's open failure as a not-sent error of the kind it raised or else a not-sent `ConnectionError`, a refusal
+ *   record of the engine's answers (`packageAnswers` in ./package-errors): a package's open failure as a not-sent error
+ *   of the kind it raised or else a not-sent `ConnectionError`, a refusal
  *   of what a package answered as the package's defect, and a package's own error by its record's grant of its words,
  *   logged once there. A value the session's own functions raised is answered as the read of the member that raised
  *   it, the source read's as a source read, and a host defect as the arm's read. Every other failure of the run is
@@ -101,20 +100,27 @@ import type { UserPayload } from "@/lib/auth";
  *   (`editorSourceTarget` in ./editor-provider), which it reads through the host core's source call (`objectSource` in
  *   ./object-source). Its failures are answered as the tree arm's are, the run's as a source read, and its context is
  *   the tree arm's.
- * - `{ request: "editPlan" | "editApply" | "keyScan", readBody? }`, which the edit plan and the edit apply pass: a
- *   record that does not offer the request (`EngineOffers.objectEdit`, `EngineOffers.keyScan`) is refused before any
- *   open as `FacetNotOfferedError` naming the request, 400, outcome not-sent; no provider package's record offers an
- *   edit, since the provider contract has no edit call yet. Every other record opens the editor's provider through
- *   `getOrCreateProvider`, and `run` is handed it with a context whose `words` are the record's.
- * - `{ request: "keyScan", sessionRun, readBody? }`, which the key scan passes: a record that does not offer the key
- *   scan is refused before any open as above. A record that offers it and answers per-connection facts from a provider
- *   built without connecting (`EngineOffers.connectionDeclarations`, every legacy record) is walked on the editor's
- *   provider by `run`, as above: its walk's shape is its provider's, which is the same offer provider-meta reads that
- *   shape by (src/app/api/db/provider-meta/route.ts), so the route and the Keys panel agree on where a walk comes from.
- *   Any other record, a provider package's whose manifest offers `objects.keyScan`, is walked by `sessionRun` on the
+ * - `{ request: "editPlan" | "editApply", readBody? }`, which the edit plan and the edit apply pass: a record that
+ *   does not offer the request (`EngineOffers.objectEdit`) is refused before any open as `FacetNotOfferedError` naming
+ *   the request, 400, outcome not-sent. A provider package's record whose manifest offers `objects.edit` is handed to
+ *   `run` with a function that opens the
+ *   source target of the record's editor session (`editorSourceTarget` in ./editor-provider) when the route calls it,
+ *   and not before, so every refusal the route decides from the body, the seal and the connection, read-only mode
+ *   included, is made before any open; the route makes its edit calls on that target through the host core's edit
+ *   call (./object-edit-session). Its failures are answered as the source arm's are, the run's as the route's edit
+ *   call, and its context is the tree arm's.
+ * - `{ request: "keyScan", readBody? }`, which the key scan passes: a record that does not offer the key scan is
+ *   refused before any open as above. A provider package's record whose manifest offers `objects.keyScan` is walked by
+ *   `run` on the
  *   source target of the record's editor session (`editorSourceTarget` in ./editor-provider), which it reads through
  *   the host core's key scan call (`keyScanPage` in ./key-scan); its failures are answered as the source arm's are, the
  *   run's as a key scan, and its context is the tree arm's.
+ * - `{ resolves: "engine", readBody? }`, which the request route and the SQL writing route pass: nothing is opened,
+ *   and `run` is handed the resolved record, with the tree arm's context, so a route that reads the engine's record and
+ *   the resolved connection's own fields alone, such as a package's request function called with an object's path and
+ *   told the connection's read-only mode (src/lib/provider-host/dialect-requests.ts), or a package's SQL writing
+ *   functions called with the rows the browser sent (src/lib/provider-host/server-sql-writing.ts), reaches no session
+ *   and no provider. Its failures are answered as Studio's own, an `ObjectRouteError` the run raises by its status.
  *
  * Every arm opens after the guard, the body read and the connection's resolution, with the execution context of the
  * guard's session and the resolved connection.
@@ -128,41 +134,42 @@ export async function handleObjectRequest(
 export async function handleObjectRequest(
   req: NextRequest,
   route: string,
-  run: (
-    target: SessionTarget<ObjectsSession>,
-    body: Record<string, unknown>,
-    context: TreeRequestContext,
-  ) => Promise<unknown>,
+  run: (target: SourceTarget, body: Record<string, unknown>, context: TreeRequestContext) => Promise<unknown>,
   options: { readonly reads: "source" },
 ): Promise<NextResponse>;
 export async function handleObjectRequest(
   req: NextRequest,
   route: string,
-  run: (provider: DatabaseProvider, body: Record<string, unknown>, context: ObjectRequestContext) => Promise<unknown>,
+  run: SourceRun,
   options: {
     readonly request: "keyScan";
-    readonly sessionRun: SourceRun;
     readonly readBody?: (req: NextRequest) => Promise<Record<string, unknown>>;
   },
 ): Promise<NextResponse>;
 export async function handleObjectRequest(
   req: NextRequest,
   route: string,
-  run: (provider: DatabaseProvider, body: Record<string, unknown>, context: ObjectRequestContext) => Promise<unknown>,
+  run: EditSessionRun,
   options: {
-    readonly request: ProviderRequest;
+    readonly request: EditRequestName;
     readonly readBody?: (req: NextRequest) => Promise<Record<string, unknown>>;
   },
 ): Promise<NextResponse>;
 export async function handleObjectRequest(
   req: NextRequest,
   route: string,
-  run: TreeRun | SourceRun | ProviderRun,
+  run: (engine: EngineRecord, body: Record<string, unknown>, context: TreeRequestContext) => Promise<unknown>,
+  options: { readonly resolves: "engine"; readonly readBody?: (req: NextRequest) => Promise<Record<string, unknown>> },
+): Promise<NextResponse>;
+export async function handleObjectRequest(
+  req: NextRequest,
+  route: string,
+  run: TreeRun | SourceRun | EditSessionRun | EngineRun,
   options:
     | { readonly reads: "tree" | "source" }
+    | { readonly resolves: "engine"; readonly readBody?: (req: NextRequest) => Promise<Record<string, unknown>> }
     | {
         readonly request: ProviderRequest;
-        readonly sessionRun?: SourceRun;
         readonly readBody?: (req: NextRequest) => Promise<Record<string, unknown>>;
       },
 ): Promise<NextResponse> {
@@ -185,9 +192,14 @@ export async function handleObjectRequest(
     // nor `connectionId` is a caller mistake, and reading it as a connection would turn that
     // mistake into a confusing provider error further down.
     const { connection, engine } = await resolveServedConnection(body as ObjectRequestBody, guard.session);
-    const scrub = connectionTextScrub(connection, legacyProviderType(engine), "any");
+    const scrub = connectionTextScrub(connection, undefined, "any");
     state.scrub = scrub;
     const resolved = { connection, engine, scrub, session: guard.session, route };
+    if ("resolves" in options) {
+      const words: ProviderWords = { scrub, ownWords: engine.grants.ownWords, route };
+      const context: TreeRequestContext = { connection, engine, session: guard.session, route, scrub, words };
+      return NextResponse.json(await (run as EngineRun)(engine, body, context));
+    }
     if ("reads" in options) {
       if (options.reads === "tree") {
         const tree = () => metadataTreeTarget(guard.session, connection, engine);
@@ -198,13 +210,12 @@ export async function handleObjectRequest(
       return await readRun("source read", source, run as SourceRun, body, resolved, state);
     }
     assertRequestOffered(engine, options.request);
-    if (options.sessionRun !== undefined && !engine.offers.connectionDeclarations) {
+    if (options.request === "keyScan") {
       const walk = () => editorSourceTarget(guard.session, connection, engine);
-      return await readRun("key scan", walk, options.sessionRun, body, resolved, state);
+      return await readRun("key scan", walk, run as SourceRun, body, resolved, state);
     }
-    const legacy = legacyConnection(engine, connection);
-    const words: ProviderWords = { scrub, ownWords: engine.grants.ownWords, route };
-    return await providerRun(run as ProviderRun, body, legacy, words, guard.session);
+    const open = () => editorSourceTarget(guard.session, connection, engine);
+    return await editRun(EDIT_REQUEST_READS[options.request], open, run as EditSessionRun, body, resolved, state);
   } catch (error) {
     if (error instanceof ObjectRouteError) {
       // `{ error }`, the shape this handler's own body-shape refusals above already use, plus
@@ -223,22 +234,25 @@ export async function handleObjectRequest(
   }
 }
 
-/** A provider route's `run`. */
-type ProviderRun = (
-  provider: DatabaseProvider,
-  body: Record<string, unknown>,
-  context: ObjectRequestContext,
-) => Promise<unknown>;
+/** The request route's `run`, on the resolved record alone. */
+type EngineRun = (engine: EngineRecord, body: Record<string, unknown>, context: TreeRequestContext) => Promise<unknown>;
 
 /** A tree route's `run`. */
 type TreeRun = (tree: TreeTarget, body: Record<string, unknown>, context: TreeRequestContext) => Promise<unknown>;
 
 /**
  * The source route's `run`, on the session target it reads one object's source document on (./object-source), and the
- * key scan route's `sessionRun`, on the session target it walks a provider package's key space on (./key-scan).
+ * key scan route's `run`, on the session target it walks a provider package's key space on (./key-scan).
  */
-type SourceRun = (
-  target: SessionTarget<ObjectsSession>,
+type SourceRun = (target: SourceTarget, body: Record<string, unknown>, context: TreeRequestContext) => Promise<unknown>;
+
+/**
+ * An edit route's `run`, on a provider package's engine: `open` opens the source target of the record's editor
+ * session when the route calls it, so the route decides each refusal it can make from the body, the seal and the
+ * connection before any open; the route makes its edit calls on that target (./object-edit-session).
+ */
+export type EditSessionRun = (
+  open: () => Promise<SourceTarget>,
   body: Record<string, unknown>,
   context: TreeRequestContext,
 ) => Promise<unknown>;
@@ -251,40 +265,21 @@ type SourceRun = (
  */
 type FailingCall =
   | { readonly answers: PackageAnswers; readonly call: "open" }
-  | { readonly answers: PackageAnswers; readonly call: ObjectRead; readonly raised: ReadonlyMap<unknown, ObjectRead> };
+  | { readonly answers: PackageAnswers; readonly call: ObjectRead; readonly raised: ReadonlyMap<unknown, RaisedBy> };
 
 /**
  * The call the record answers `error` as (`packageFailureAnswer`), or undefined where `error` is Studio's own: any
  * failure of the open is the open's; of the run, a value the session's own functions raised is the read of the member
- * that raised it, and a host defect, whose refusals name whose defect it is (`REFUSAL_AUTHOR` in ./package-errors),
+ * that raised it, a catalog session's failed open on a server-level connection is the open's, and a host defect, whose refusals name whose defect it is (`REFUSAL_AUTHOR` in ./package-errors),
  * such as an answer the host core refused, is the arm's read. Any other failure of the run, such as a session Studio's
  * host built stating no object model (`objectTree` in ./object-tree, `sourceModel` in ./object-source) or a read before
  * the host core's install, is Studio's own.
  */
-function raisedCall(failing: FailingCall, error: unknown): "open" | ObjectRead | undefined {
+function raisedCall(failing: FailingCall, error: unknown): RaisedBy | undefined {
   if (failing.call === "open") return "open";
   const raisedBy = failing.raised.get(error);
   if (raisedBy !== undefined) return raisedBy;
   return error instanceof HostDefectError ? failing.call : undefined;
-}
-
-/**
- * The provider arm: the editor's provider of `connection`, opened under the guard's session's editor posture, and
- * `run`'s answer on it, with `words`, the record's, whose scrub and route its context carries too.
- */
-async function providerRun(
-  run: ProviderRun,
-  body: Record<string, unknown>,
-  connection: DatabaseConnection,
-  words: ProviderWords,
-  session: ObjectRequestContext["session"] & { readonly role: string },
-): Promise<NextResponse> {
-  // Covers the edit routes and keys/scan: the DuckDB editor file-access posture is
-  // derived from the verified session role and the resolved connection (non-admin DuckDB file access), so a non-admin
-  // browsing or editing objects on a DuckDB connection opens a handle with external access off.
-  const provider = await getOrCreateProvider(connection, {}, editorExecutionContext(session, connection));
-  const { scrub, route } = words;
-  return NextResponse.json(await run(provider, body, { connection, session, route, scrub, words }));
 }
 
 /**
@@ -295,7 +290,7 @@ async function providerRun(
  * session's own functions raised, each as the read of the member that raised it (`recordingRaised`), and a host defect
  * as `read`.
  */
-async function readRun<Target extends SessionTarget<ObjectsSession>>(
+async function readRun<Target extends SourceTarget>(
   read: ObjectRead,
   open: () => Promise<Target>,
   run: (target: Target, body: Record<string, unknown>, context: TreeRequestContext) => Promise<unknown>,
@@ -312,7 +307,7 @@ async function readRun<Target extends SessionTarget<ObjectsSession>>(
   const { connection, engine, scrub, session, route } = resolved;
   const answers = packageAnswers(engine, scrub, route);
   state.failing = { answers, call: "open" };
-  const raised = new Map<unknown, ObjectRead>();
+  const raised = new Map<unknown, RaisedBy>();
   const target = recordingRaised(await open(), raised);
   state.failing = { answers, call: read, raised };
   const words: ProviderWords = { scrub, ownWords: engine.grants.ownWords, route };
@@ -320,19 +315,51 @@ async function readRun<Target extends SessionTarget<ObjectsSession>>(
 }
 
 /**
+ * The edit arm, on a provider package's engine: `run`'s answer, handed a function that opens the target `open` opens
+ * when `run` calls it, `state.failing` naming nothing before that open, so a failure before it is Studio's own; then
+ * the open, as a read arm's; then `read`, the route's edit call, which answers by the record only the values the
+ * session's own functions raised, each as the edit call that raised it (`recordingRaised`), and a host defect as `read`.
+ */
+async function editRun(
+  read: ObjectRead,
+  open: () => Promise<SourceTarget>,
+  run: EditSessionRun,
+  body: Record<string, unknown>,
+  resolved: {
+    readonly connection: EngineConnection;
+    readonly engine: EngineRecord;
+    readonly scrub: ProviderTextScrub;
+    readonly session: ObjectRequestContext["session"] & { readonly role: string };
+    readonly route: string;
+  },
+  state: { failing?: FailingCall },
+): Promise<NextResponse> {
+  const { connection, engine, scrub, session, route } = resolved;
+  const answers = packageAnswers(engine, scrub, route);
+  const opening = async (): Promise<SourceTarget> => {
+    state.failing = { answers, call: "open" };
+    const raised = new Map<unknown, RaisedBy>();
+    const target = recordingRaised(await open(), raised);
+    state.failing = { answers, call: read, raised };
+    return target;
+  };
+  const words: ProviderWords = { scrub, ownWords: engine.grants.ownWords, route };
+  return NextResponse.json(await run(opening, body, { connection, engine, session, route, scrub, words }));
+}
+
+/**
  * Refuses the source read for `engine` when its record is a provider package's whose declared calls do not offer
  * `objects.source`, before any open: `FacetNotOfferedError` of the object facet naming it, outcome not-sent
- * (docs/providers/CONTRACT.md, clause C-107). A legacy record's offer is its bridged session's, read after the open by
- * the route (`requireSourceReader`), and so is a package session's whose open withdrew the facet.
+ * (docs/providers/CONTRACT.md, clause C-107). A package session's whose open withdrew the facet is read after the open
+ * by the route (`requireSourceReader`).
  *
  * @throws {FacetNotOfferedError} Not-sent, when the package does not offer `objects.source`.
  */
 function assertSourceOffered(engine: EngineRecord): void {
-  if (engine.offers.legacyProvider) return;
   if (checkObjectsFacet(servedPackage(engine).session.calls, "source").length === 0) return;
   const error = new FacetNotOfferedError(
     "This connection's provider package does not offer objects.source, so Studio opened nothing.",
-    legacyProviderType(engine),
+    undefined,
     "objects",
     "source",
   );
@@ -342,6 +369,15 @@ function assertSourceOffered(engine: EngineRecord): void {
 
 /** A request a provider route serves, which a record offers or not, by its operation. */
 export type ProviderRequest = "editPlan" | "editApply" | "keyScan";
+
+/** The two requests of the object edit. */
+type EditRequestName = Exclude<ProviderRequest, "keyScan">;
+
+/** The edit call each edit request's failures after the open are answered as, by the record. */
+const EDIT_REQUEST_READS: Readonly<Record<EditRequestName, ObjectRead>> = Object.freeze({
+  editPlan: "object edit plan",
+  editApply: "object edit apply",
+});
 
 /** The record's offer each provider request reads, and how its refusal names it. */
 const PROVIDER_REQUESTS: Readonly<Record<ProviderRequest, { offer: "objectEdit" | "keyScan"; noun: string }>> =
@@ -362,7 +398,7 @@ function assertRequestOffered(engine: EngineRecord, request: ProviderRequest): v
   if (engine.offers[offer]) return;
   const error = new FacetNotOfferedError(
     `This connection's engine offers no ${noun} in this LibreDB Studio, so Studio opened nothing.`,
-    legacyProviderType(engine),
+    undefined,
     "objects",
     request,
   );
@@ -655,8 +691,8 @@ export function requireString(body: Record<string, unknown>, name: string): stri
  * The database one read should reach, or undefined when the caller named none.
  *
  * ONE FUNCTION FOR THE TWO ROUTES THAT TAKE IT (`POST /api/db/keys/scan` and `POST /api/db/query`),
- * because they take it for the same reason and refuse it with the same sentence: Redis has no
- * database-qualified key syntax, so a run that must reach a key in another database has to say which
+ * because they take it for the same reason and refuse it with the same sentence: an engine of
+ * numbered databases has no database-qualified key syntax, so a run that must reach a key in another database has to say which
  * one, and two routes answering "what is an invalid database" differently would be two documents
  * about one rule.
  *
@@ -888,8 +924,8 @@ export function requireSourceReader(session: ObjectsSession, engine: string, kin
  * `buildObjectEdit` can plan, and the user would meet the refusal after typing rather than before.
  *
  * `recordOffersEdit` is whether the engine's record offers the object edit (`EngineOffers.objectEdit`), which a
- * provider package's record does not yet: where it does not, no kind is editable, so a package's document reaches the
- * client with no affordance the edit routes would then refuse.
+ * provider package's record does exactly where its manifest offers `objects.edit`: where it does not, no kind is
+ * editable, so a package's document reaches the client with no affordance the edit routes would then refuse.
  */
 export function offeredSourceEdits(
   document: ObjectSourceDocument,
@@ -920,7 +956,8 @@ export function offeredSourceEdits(
  *    resolves and the pairing is named here instead. It WITHDRAWS THE OFFER; it does not make the
  *    submission impossible, and the write-path paragraph below says whose job that is.
  * 2. THE KIND IS NOT EDITABLE ON THE CONNECTED PROVIDER, by `kindAcceptsSourceEdits`, or the engine's record
- *    offers no object edit at all, as a provider package's does not yet. This is D57,
+ *    offers no object edit at all, as the record of a provider package that does not offer `objects.edit` does not.
+ *    This is D57,
  *    the defect where a client's declaration can be a different server's, closed on the read path:
  *    the affordance travels with the document from the server that answered it.
  *
@@ -933,15 +970,16 @@ export function offeredSourceEdits(
  *
  * WHICH OF THE TWO RULES HAS A LIVE PRODUCER TODAY, measured by grep at this commit rather than
  * implied by the fact that both are tested. This paragraph counted ONE producer when PostgreSQL
- * was the only engine that had landed; the day-one set is now three and the count was re-measured
+ * was the only engine that had landed; the day-one set grew and the count was re-measured
  * rather than the digit bumped, because what it counts is what the paragraph is for.
  *
- * The day-one producers of `edit` are: `PostgresProvider.readObjectSource` in `providers/sql/postgres.ts`, gated on
- * `kindAcceptsSourceEdits(capabilities, kind)`; `TrinoProvider.readObjectSource` in `providers/sql/trino/index.ts` and
- * `RedisProvider.readObjectSource` in `providers/keyvalue/redis.ts`, both gated on `spec.acceptsSourceEdits === true`, which is the
- * same fact read through the same declaration. Later engines may produce it too, as etcd does for a
- * key in `providers/keyvalue/etcd/objects.ts`. Every producer sits on the READABLE arm, verified rather
- * than assumed: no producer attaches `edit` to a part carrying `unavailable`.
+ * No legacy provider produces `edit` now: the day-one producer, PostgreSQL's `readObjectSource`, moved into its
+ * provider package (`PostgresSession.readObjectSource` in `packages/provider-postgres/src/session.ts`), gated on
+ * `kindAcceptsSourceEdits(capabilities, kind)` over its manifest's object model. Provider packages produce it: Trino's for a function in
+ * `packages/provider-trino/src/object-calls.ts` (its source read gated on `spec.acceptsSourceEdits === true`, the
+ * same fact read through its manifest's object model), and etcd's for a key in `packages/provider-etcd/src/objects.ts`, and
+ * an engine whose provider produces `edit` holds the same gates and bound in its own tests. Every producer sits on the
+ * READABLE arm, verified rather than assumed: no producer attaches `edit` to a part carrying `unavailable`.
  *
  * So rule 2 still has NO live producer, and for the same reason as before: the only thing that can
  * build its population is a DEFECTIVE or a future provider, and the unit tests construct it
@@ -950,12 +988,13 @@ export function offeredSourceEdits(
  *
  * Rule 1's producer set GREW and its character changed, which is the part a bumped digit would have
  * hidden. On PostgreSQL it is a by-product: that site spreads `truncated` and `edit` from a single
- * read, so a routine over `SOURCE_CHARACTER_LIMIT` reaches it. On Redis it is a DECIDED POSITION,
- * stated at `RedisProvider.readObjectSource` in `redis.ts`: the affordance is offered on a truncated part deliberately, because
- * the bound is the CALLER's and the same object read without one is whole, so a provider that withheld
- * it there would be answering a property of the REQUEST as a property of the object. Rule 1 is what
- * makes that position safe on the standalone path, and the pane's predicate and `buildObjectEdit`'s
- * re-read are what make it safe on the other two.
+ * read, so a routine over `SOURCE_CHARACTER_LIMIT` reaches it. A provider may instead take it as a
+ * DECIDED POSITION: the affordance offered on a truncated part deliberately, because the bound is the
+ * CALLER's and the same object read without one is whole, so a provider that withheld it there would
+ * be answering a property of the REQUEST as a property of the object. The engine taking that position
+ * states it at its reader and pins it beside that reader in its own tests. Rule 1 is what makes that
+ * position safe on the standalone path, and the pane's predicate and `buildObjectEdit`'s re-read are
+ * what make it safe on the other two.
  *
  * THE WRITE PATH IS NOT COVERED HERE AT ALL, and it never can be. Deleting a field from a READ
  * response cannot bind a caller: a client that never calls `/api/db/objects/source`, or that simply
@@ -964,17 +1003,19 @@ export function offeredSourceEdits(
  * names the enforcer of each half and where it sits, MEASURED by grep at this commit.
  *
  * THE KIND, at `POST` in `src/app/api/db/objects/edit-plan/route.ts`: that route calls
- * `requireEditableKind(provider.getCapabilities(), kind, ...)` before it reaches the builder, on the
- * CONNECTED provider and never on the client's copy of the declaration, and its comment there cites
- * this docblock by name as the reason. `POST` in `src/app/api/db/objects/edit-apply/route.ts` asks the same
- * question of the plan's kind, so neither half of the write path takes a caller's word for it.
+ * `requireEditableKind(sourceModel(target.session), address.kind, ...)` before it reaches the builder, on the
+ * OPENED session's object model and never on the client's copy of the declaration.
+ * `POST` in `src/app/api/db/objects/edit-apply/route.ts` asks the same question of the plan's kind, so neither half of
+ * the write path takes a caller's word for it, and the host core's edit call refuses a kind that takes no edit before
+ * the package is called (`checkEditRequest`).
  *
  * THE BOUND, on both sides of the same constant. `POST` in `edit-plan/route.ts` refuses a SUBMITTED text
- * longer than `EDIT_CHARACTER_LIMIT`, and all three day-one providers refuse a READ definition longer
- * than it inside `buildObjectEdit`: `PostgresProvider.buildObjectEdit` in `providers/sql/postgres.ts`, `RedisProvider.buildObjectEdit` in `providers/keyvalue/redis.ts`
- * and `TrinoProvider.buildObjectEdit` in `providers/sql/trino/index.ts`. The second is what closes the class rather than narrowing
- * it: a plan is minted only from the build's own read, so a definition the pane could only have shown
- * truncated never reaches a plan at all, whatever the client POSTs.
+ * longer than `EDIT_CHARACTER_LIMIT`, and every builder that produces `edit` refuses a READ definition
+ * longer than it inside `buildObjectEdit`, as `PostgresSession.buildObjectEdit` in `packages/provider-postgres/src/session.ts` does,
+ * and Trino's package refuses one inside its edit plan (`packages/provider-trino/src/object-calls.ts`). The second is what closes the class rather
+ * than narrowing it: a plan is minted only from the build's own read, so a definition the pane could only have shown
+ * truncated never reaches a plan at all, whatever the client POSTs. A provider package's plan is held to the same
+ * bound by the host core's answer check (`checkEditAnswer`), which refuses a preimage past it or cut.
  *
  * EVERY SITE ABOVE IS NAMED, NOT NUMBERED, AND PINNED BY A TEST, because "measured at this commit" is a
  * claim that expires at the next one and nothing in CI reads a code comment. A hand-copied line number

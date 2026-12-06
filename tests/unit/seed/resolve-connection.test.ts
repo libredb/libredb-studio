@@ -1,10 +1,13 @@
-import { describe, it, expect, beforeEach, afterEach, setSystemTime, spyOn } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, setSystemTime, spyOn } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "path";
 import { type DatabaseConnection, LITERAL_SEED_FILE } from "@/lib/types";
 import type { ManagedConnection } from "@/lib/seed/types";
 import { postgresService, writeDiscoveryExport, type DiscoveryExportFixture } from "../../helpers/discovery-fixture";
+import { randomUUID } from "node:crypto";
+import { PACKAGE_STAND_IN } from "../../helpers/fake-package-provider";
+import { admittedFor, admittedManifest, packageRow, withOperatorOnlyFields } from "../../helpers/package-catalog";
 import {
   admittedConnection,
   grantedSnapshot,
@@ -15,7 +18,7 @@ import {
 const FIXTURES = path.resolve(__dirname, "../../fixtures/seed-connections");
 process.env.SEED_CONFIG_PATH = path.join(FIXTURES, "multi-role-config.yaml");
 process.env.ADMIN_PG_PASS = "admin-secret";
-process.env.USER_MYSQL_PASS = "user-secret";
+process.env.USER_ANALYTICS_PASS = "user-secret";
 process.env.SHARED_PG_PASS = "shared-secret";
 process.env.BOTH_PG_PASS = "both-secret";
 
@@ -30,6 +33,28 @@ import { logger } from "@/lib/logger";
 import { resetLiteralModeNotices, resetPlaintextWarnings } from "@/lib/seed/credential-resolver";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { recordGovernanceFailure, recordGovernanceSnapshot, resetGovernanceState } from "@/lib/governance/state";
+import {
+  forgetServerCatalog,
+  installServerCatalog,
+  type ServerCatalog,
+  servedEngineRecord,
+} from "@/lib/db/server-catalog";
+import {
+  servingCommittedPackagesBeside,
+  servingCommittedPackagesWithFunctions,
+  withCatalogInPlaceOf,
+} from "../../helpers/committed-package-catalog";
+
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest.
+// A discovered service is connected by its provider package's discovery function, so the package serves its functions.
+const SERVED = await servingCommittedPackagesWithFunctions("provider-postgres");
+beforeAll(() => installServerCatalog(SERVED));
+afterAll(forgetServerCatalog);
+
+/** Runs `read` with `catalog` installed in place of this file's PostgreSQL catalog, which is installed again after. */
+const inPlaceOfFileCatalog = <T>(catalog: ServerCatalog, read: () => T | Promise<T>): Promise<T> =>
+  withCatalogInPlaceOf(() => SERVED, catalog, read);
 
 describe("resolve-connection", () => {
   beforeEach(() => {
@@ -53,12 +78,12 @@ describe("resolve-connection", () => {
 
   it("strips a client's managed claim from an inline connection", async () => {
     const conn = {
-      id: "user-bq",
-      name: "User BQ",
-      type: "bigquery",
+      id: "user-pg",
+      name: "User PG",
+      type: "postgres",
+      host: "localhost",
       database: "p",
       managed: true,
-      location: "EU",
       createdAt: new Date(),
     } as DatabaseConnection;
     const { connection: result } = await resolveServedConnection(
@@ -66,24 +91,7 @@ describe("resolve-connection", () => {
       { role: "user", username: "test" },
     );
     expect(result.managed).toBe(false);
-    expect(result.location).toBe("EU");
-  });
-
-  it("strips a client's managed claim from an inline Firestore connection, which would otherwise reach the server's identity", async () => {
-    const conn = {
-      id: "user-fs",
-      name: "User FS",
-      type: "firestore",
-      database: "acme-orders",
-      managed: true,
-      createdAt: new Date(),
-    } as DatabaseConnection;
-    const { connection: result } = await resolveServedConnection(
-      { connection: conn },
-      { role: "user", username: "test" },
-    );
-    expect(result.managed).toBe(false);
-    expect(result.database).toBe("acme-orders");
+    expect(result.database).toBe("p");
   });
 
   /*
@@ -294,9 +302,9 @@ describe("resolve-connection", () => {
     const conn = {
       id: "user-plant",
       name: "User Plant",
-      type: "opcua",
-      host: "opc.tcp://plc.ornek.net:4840/",
-      agentReadRoots: ["nsu=urn:plant;s=Line1"],
+      type: PACKAGE_STAND_IN.type,
+      host: "plant.ornek.net",
+      agentReadRoots: [`root-${randomUUID()}`],
       createdAt: new Date(),
     } as DatabaseConnection;
     const refused = resolveServedConnection({ connection: conn }, { role: "admin", username: "test" });
@@ -313,8 +321,8 @@ describe("resolve-connection", () => {
     const conn = {
       id: "user-plant",
       name: "User Plant",
-      host: "opc.tcp://plc.ornek.net:4840/",
-      agentReadRoots: ["nsu=urn:plant;s=Line1"],
+      host: "plant.ornek.net",
+      agentReadRoots: [`root-${randomUUID()}`],
       createdAt: new Date(),
     } as unknown as DatabaseConnection;
     await expect(
@@ -345,51 +353,94 @@ describe("resolve-connection", () => {
   });
 
   /**
-   * OPC UA's policy URI, client certificate and private key are deployment facts only the operator's seed file names
-   * (`SEED_ONLY_FIELD_NAMES` in src/lib/db/connection-fields.ts), so an inline connection that sets one is refused by
-   * name, whatever its engine, with its own sentence; `null` and an empty string are set too.
+   * A planted package engine declares three fields for itself with no dialog, set only by the operator's seed file, so
+   * an inline connection of that engine that sets one is refused by name with core's one sentence; `null` and an empty
+   * string are set too. A connection of another engine, the stand-in's, is not refused for it: no provider of that
+   * engine is handed the name.
    */
-  for (const field of ["securityPolicyUri", "clientCertificatePath", "clientPrivateKeyPath"] as const) {
+  const OPERATOR_ONLY_ENGINE = "acmeinlineonly";
+  const OPERATOR_ONLY_FIELDS = ["acmePolicyNote", "acmeCertificatePath", "acmeKeyPath"] as const;
+  const operatorOnlyCatalog = () => {
+    const pkg = admittedFor(
+      `${OPERATOR_ONLY_ENGINE}-pkg`,
+      admittedManifest(OPERATOR_ONLY_ENGINE, withOperatorOnlyFields(OPERATOR_ONLY_FIELDS)),
+    );
+    const granted = OPERATOR_ONLY_FIELDS.map((field) => ({ field, class: "identity" as const }));
+    // Beside PostgreSQL's package, which serves the seed file's connections (#3177), and LibreDB's, the other engine's
+    // (#3182).
+    return servingCommittedPackagesBeside(
+      [pkg],
+      [packageRow(pkg, OPERATOR_ONLY_ENGINE, { connectionFieldClasses: granted })],
+      "provider-postgres",
+      "provider-libredb",
+    );
+  };
+  for (const field of OPERATOR_ONLY_FIELDS) {
     const sentence = `${field} is set only on a seed connection, by the operator's seed file: a connection a browser or a client supplies cannot set it. Remove ${field} from this connection.`;
-    for (const type of ["opcua", "postgres"] as const) {
-      it(`refuses an inline ${type} connection that sets ${field}, which only an operator's seed file sets`, async () => {
-        for (const value of ["/run/secrets/client.pem", "", null]) {
-          const conn = {
-            id: `user-${type}`,
-            name: "User Plant",
-            type,
-            host: "opc.tcp://plc.ornek.net:4840/",
-            [field]: value,
-            createdAt: new Date(),
-          } as unknown as DatabaseConnection;
-          // oxlint-disable-next-line no-await-in-loop -- each refusal is read before the next request.
-          const refused = await resolveServedConnection({ connection: conn }, { role: "admin", username: "test" }).then(
+    const written = `value-${randomUUID()}`;
+    it(`refuses an inline connection that sets ${field}, a field its engine declares that only an operator's seed file sets`, async () => {
+      for (const value of [written, "", null]) {
+        const conn = {
+          id: "user-planted",
+          name: "User Planted",
+          type: OPERATOR_ONLY_ENGINE,
+          host: "planted.ornek.net",
+          [field]: value,
+          createdAt: new Date(),
+        } as unknown as DatabaseConnection;
+        // oxlint-disable-next-line no-await-in-loop -- each refusal is read before the next request.
+        const refused = await inPlaceOfFileCatalog(operatorOnlyCatalog(), () =>
+          resolveServedConnection({ connection: conn }, { role: "admin", username: "test" }).then(
             () => null,
             (error: unknown) => error,
-          );
-          expect(refused).toBeInstanceOf(SeedConnectionError);
-          expect(refused).toMatchObject({ statusCode: 400, message: sentence });
-        }
+          ),
+        );
+        expect(refused).toBeInstanceOf(SeedConnectionError);
+        expect(refused).toMatchObject({ statusCode: 400, message: sentence });
+      }
+    });
+
+    it(`an inline connection of another engine that sets ${field}, a field another engine declares, is not refused for it, and its provider is handed none`, async () => {
+      const conn = {
+        id: "user-stand-in",
+        name: "User Stand-in",
+        type: PACKAGE_STAND_IN.type,
+        database: "/data/app.libredb",
+        [field]: written,
+        createdAt: new Date(),
+      } as unknown as DatabaseConnection;
+      const { connection, fields } = await inPlaceOfFileCatalog(operatorOnlyCatalog(), async () => {
+        const resolved = await resolveServedConnection({ connection: conn }, { role: "admin", username: "test" });
+        // A package engine's provider is handed the fields its record declares, with a dialog or without one, and no
+        // other (`declaredValues` in src/lib/provider-host/open-context.ts); `providerFields` is a bundled engine's.
+        const { connection: declared } = servedEngineRecord(PACKAGE_STAND_IN.type);
+        return {
+          connection: resolved.connection,
+          fields: [...declared.fields, ...declared.operatorOnlyFields],
+        };
       });
-    }
+      expect(connection.type).toBe(PACKAGE_STAND_IN.type);
+      expect(fields).not.toContain(field);
+    });
   }
 
-  it("refuses a seed-only field before a missing type, in its own sentence", async () => {
+  it("a connection with no type is refused for its type, also when it sets a field some engine declares with no dialog", async () => {
     const conn = {
       id: "user-plant",
       name: "User Plant",
-      host: "opc.tcp://plc.ornek.net:4840/",
-      clientPrivateKeyPath: "/run/secrets/client.key",
+      host: "plant.ornek.net",
+      acmeKeyPath: "/run/secrets/client.key",
       createdAt: new Date(),
     } as unknown as DatabaseConnection;
-    await expect(
-      resolveServedConnection({ connection: conn }, { role: "admin", username: "test" }),
-    ).rejects.toMatchObject({
-      name: "SeedConnectionError",
-      statusCode: 400,
-      message:
-        "clientPrivateKeyPath is set only on a seed connection, by the operator's seed file: a connection a browser or a client supplies cannot set it. Remove clientPrivateKeyPath from this connection.",
-    });
+    // Settled by a plain await inside the catalog's lifetime, then asserted.
+    const refused = await inPlaceOfFileCatalog(operatorOnlyCatalog(), () =>
+      resolveServedConnection({ connection: conn }, { role: "admin", username: "test" }).then(
+        () => null,
+        (error: unknown) => error,
+      ),
+    );
+    expect(refused).toBeInstanceOf(UnknownProviderError);
+    expect(refused).toMatchObject({ reason: "absent", message: ABSENT_TYPE_SENTENCE });
   });
 
   it("resolves a seed id claim from the file, discarding seed-only fields the caller's copy carries", async () => {
@@ -398,17 +449,17 @@ describe("resolve-connection", () => {
       name: "Claimed",
       type: "postgres",
       host: "db.ornek.net",
-      securityPolicyUri: "http://opcfoundation.org/UA/SecurityPolicy#None",
-      clientCertificatePath: "/run/secrets/client.pem",
-      clientPrivateKeyPath: "/run/secrets/client.key",
+      acmePolicyNote: `note-${randomUUID()}`,
+      acmeCertificatePath: "/run/secrets/client.pem",
+      acmeKeyPath: "/run/secrets/client.key",
       createdAt: new Date(),
-    } as DatabaseConnection;
-    const { connection: result } = await resolveServedConnection(
-      { connection: claimed },
-      { role: "user", username: "test" },
+    } as unknown as DatabaseConnection;
+    const { connection: resolved } = await inPlaceOfFileCatalog(operatorOnlyCatalog(), () =>
+      resolveServedConnection({ connection: claimed }, { role: "user", username: "test" }),
     );
+    const result = resolved as unknown as Readonly<Record<string, unknown>>;
     expect(result.id).toBe("seed:everyone");
-    expect([result.securityPolicyUri, result.clientCertificatePath, result.clientPrivateKeyPath]).toEqual([
+    expect([result.acmePolicyNote, result.acmeCertificatePath, result.acmeKeyPath]).toEqual([
       undefined,
       undefined,
       undefined,
@@ -696,39 +747,10 @@ describe("resolve-connection with discovered connections", () => {
     expect(readVaultSecret).toHaveBeenCalledWith("secret/data/x", "y", undefined);
   });
 
-  // The marker is set in code only. A seed file that writes `literal: true` on its own connection is not the
-  // discovery source, so that connection is listed without the field and its ${vault:...} is still resolved.
-  it("ignores a literal key written in the seed file: no marker is listed and Vault is still read", async () => {
-    const seedFile = path.join(scratch, "seed-with-literal-key.json");
-    writeFileSync(
-      seedFile,
-      JSON.stringify({
-        version: "1",
-        connections: [
-          {
-            id: "file-literal",
-            name: "File seed that asks to be literal",
-            type: "postgres",
-            host: "file-pg.internal",
-            password: VAULT_REFERENCE,
-            roles: ["admin"],
-            literal: true,
-          },
-        ],
-      }),
-    );
-    process.env.SEED_CONFIG_PATH = seedFile;
-    resetCache();
-
-    const listed = (await getManagedConnections(["admin"])).find((c) => c.seedId === "file-literal");
-    expect(listed?.host).toBe("file-pg.internal");
-    expect(listed).not.toHaveProperty("literal");
-
-    const { connection: result } = await resolveServedConnection({ connectionId: "seed:file-literal" }, ADMIN);
-    expect(result.password).toBe("vault-resolved-secret");
-    expect(readVaultSecret).toHaveBeenCalledTimes(1);
-    expect(readVaultSecret).toHaveBeenCalledWith("secret/data/x", "y", undefined);
-  });
+  // A `literal` key written on a legacy engine's seed (listed without the marker, its ${vault:...} still resolved) left
+  // with LibreDB's move into its provider package (#3182): no legacy engine is left, and a package engine's seed schema
+  // refuses every member its declaration does not name, `literal` among them, so the key never reaches the listing. The
+  // legacy seed schema goes with the legacy machinery (backlog PP398).
 
   it("answers a standard user who names a discovered id with the 404 of an unknown id", async () => {
     const session = { role: "user", username: "test" };

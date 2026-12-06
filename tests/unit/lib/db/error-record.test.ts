@@ -15,6 +15,7 @@ import {
   EXECUTE_OUTCOMES,
   PROVIDER_ERROR_KEY,
   PROVIDER_ERROR_KINDS,
+  PROVIDER_PROFILE_DENY_CODES,
   providerError,
   SESSION_STATES,
 } from "@libredb/provider-sdk/errors";
@@ -559,6 +560,72 @@ describe("a provider package's record", () => {
       ["an engine code that is no string", branded({ kind: "query", engineCode: 1146 })],
       ["a malformed SQLSTATE", branded({ kind: "query", sqlState: "EPIPE" })],
       ["a SQLSTATE that is no string", branded({ kind: "query", sqlState: 42_000 })],
+    ];
+    for (const [name, value] of internal)
+      expect({ name, read: packageErrorKind(value) }).toEqual({ name, read: { kind: "internal" } });
+    expect(reads).toBe(0);
+  });
+
+  test("a package's stated deny code is read from an execution-profile record, and a code outside the set, on another kind, of another type or behind an accessor is internal", () => {
+    // Every code the SDK lets a package state is one of Studio's deny codes, and is read back as stated.
+    for (const reasonCode of PROVIDER_PROFILE_DENY_CODES) {
+      expect(EXECUTION_PROFILE_DENY_CODES).toContain(reasonCode);
+      const raised = providerError("execution-profile", { message: randomMarker(), reasonCode });
+      expect({ reasonCode, read: packageErrorKind(raised) }).toEqual({
+        reasonCode,
+        read: { kind: "execution-profile", reasonCode },
+      });
+    }
+    // No code stated: the kind alone.
+    expect(packageErrorKind(providerError("execution-profile", { message: randomMarker() }))).toEqual({
+      kind: "execution-profile",
+    });
+
+    // A hand-built record the SDK would refuse is read as internal, so its code is never passed through.
+    let reads = 0;
+    const spy = () => {
+      reads += 1;
+      return "PROFILE_PRIVILEGES_TOO_BROAD";
+    };
+    const internal: [string, unknown][] = [
+      ["a code outside the set", branded({ kind: "execution-profile", reasonCode: crypto.randomUUID() })],
+      ["a code only Studio writes", branded({ kind: "execution-profile", reasonCode: "PROFILE_ENGINE_NOT_REVIEWED" })],
+      [
+        "Studio's code for no read-only path",
+        branded({ kind: "execution-profile", reasonCode: "PROFILE_UNSUPPORTED_BY_PROVIDER" }),
+      ],
+      ["a code that is no string", branded({ kind: "execution-profile", reasonCode: 7 })],
+      ["a code on another kind", branded({ kind: "permission", reasonCode: "PROFILE_PRIVILEGES_TOO_BROAD" })],
+      [
+        "a code that is an accessor",
+        branded(Object.defineProperty({ kind: "execution-profile" }, "reasonCode", { get: spy, enumerable: true })),
+      ],
+    ];
+    for (const [name, value] of internal)
+      expect({ name, read: packageErrorKind(value) }).toEqual({ name, read: { kind: "internal" } });
+    expect(reads).toBe(0);
+  });
+
+  test("a package's fix statement is read from an authentication record, and one the SDK would refuse, on another kind or behind an accessor is internal", () => {
+    const fixStatement = `ALTER USER <name> ADD KEY PAIR k PUBLIC_KEY = '${randomMarker()}'`;
+    expect(packageErrorKind(providerError("authentication", { message: randomMarker(), fixStatement }))).toEqual({
+      kind: "authentication",
+      fixStatement,
+    });
+    let reads = 0;
+    const spy = () => {
+      reads += 1;
+      return fixStatement;
+    };
+    const internal: [string, unknown][] = [
+      ["a statement on another kind", branded({ kind: "connection", fixStatement })],
+      ["an empty statement", branded({ kind: "authentication", fixStatement: "" })],
+      ["a statement holding a bidirectional override", branded({ kind: "authentication", fixStatement: "a\u202eb" })],
+      ["a statement that is no string", branded({ kind: "authentication", fixStatement: 7 })],
+      [
+        "a statement that is an accessor",
+        branded(Object.defineProperty({ kind: "authentication" }, "fixStatement", { get: spy, enumerable: true })),
+      ],
     ];
     for (const [name, value] of internal)
       expect({ name, read: packageErrorKind(value) }).toEqual({ name, read: { kind: "internal" } });

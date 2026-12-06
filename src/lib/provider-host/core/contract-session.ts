@@ -15,18 +15,31 @@
  *    data `handle`, throws a `TypeError` naming the package's defect, and the call fails alone (clause C-31). An answer
  *    with a handle whose `serverVersion` or `engineUser` is present and no text throws the same way, once its handle is
  *    closed.
- * 5. The refinement it answered is read against the manifest's calls (`checkRefinement`) and the engine's maintenance
- *    (`sessionMaintenance`): a refusal closes the handle under a cleanup context and answers `called` true with the
- *    refusals (clause C-10).
- * 6. The session's calls are `sessionCalls` of the manifest's calls and the refinement, its maintenance
+ * 5. The refinement it answered is read against the manifest's calls (`checkRefinement`), the engine's maintenance
+ *    (`sessionMaintenance`) and the engine's explain formats (`sessionExplainFormat`): a refusal closes the handle under a cleanup context and answers `called` true with the
+ *    refusals (clause C-10), before its cautions are read, so a refused refinement is the first refusal, as `serve`
+ *    answers it.
+ * 6. The cautions it answered, where it answered any, are read by own data property, an own `undefined` read as
+ *    absent and an accessor refused at `/cautions`, and checked against the cautions the engine's declaration states
+ *    (`checkOpenCautions`, clause C-120). The record carries the check, named cautions or refusals: a refused list
+ *    never refuses the open, since only Test Connection reads it and answers it with Studio's caution that a check did
+ *    not finish.
+ * 7. The session's calls are `sessionCalls` of the manifest's calls and the refinement, its maintenance
  *    `sessionMaintenance` of the engine's, and it is a read-only statement session exactly when the open policy says
- *    `readOnly` and `sendsStatements` (clause C-78). A session that offers `objects.tree`, `objects.source` or
- *    `objects.keyScan` states the object model the engine's admitted declaration states, by reference, which the host
- *    core holds every tree, source and key scan call to (clauses M-89, C-115 and C-117); one that offers none of them
- *    states none, since nothing reads it. A read-only
+ *    `readOnly` and `sendsStatements` (clause C-78). A session that offers `objects.tree`, `objects.source`,
+ *    `objects.keyScan` or `objects.edit` states the object model the engine's admitted declaration states, by
+ *    reference, which the host core holds every tree, source, key scan and edit call to (clauses M-89, C-115 and
+ *    C-117); one that offers none of them states none, since nothing reads it. A session opened under a `readOnly`
+ *    policy that offers `objects.tree`, on an engine whose object model states an agent walk scope of `none`, withholds
+ *    its inventory (`withholdsInventory`), and the host core refuses a tree answer of it that lists or counts an entry
+ *    (clause C-62). A read-only
  *    statement session states the metadata-only operations the declaration states, by reference, which the host core
  *    holds every read-only execute answer to (clause M-62); any other session, and one whose declaration states none,
- *    states none.
+ *    states none. A session whose refinement states that its statements run on the host's own thread
+ *    (`runsStatements`) states `runsStatementsOnHostThread`, and no other session does. A session whose refinement states
+ *    an explain format (`explain`) states it as `explainFormat`, read against the formats its engine declares
+ *    (`sessionExplainFormat`, refused at step 5 as `refinement-widens` for one it does not), null where it withdraws
+ *    Explain, and no other session states one.
  *
  * `teardownContractSession` tears a session down under the teardown's deadlines (clause C-45): its close under a cleanup
  * context with the package's environment, waited for at most the close deadline, with no rollback step, since a contract
@@ -34,10 +47,12 @@
  * down with it, and Test Connection its one session.
  *
  * The session (`ContractSession`) is the object the host core's calls take: frozen, each member present exactly when its
- * calls offer it, each calling the package's own function as a method of the object that holds it, with the handle
- * first, as a served module calls `open` as a method of its implementation. `execute`, `health` and `close` are always
- * present. The host core's calls check every call against the session's `calls` before it is made, so a facet the
- * package does not offer is refused as a record and the package is never called.
+ * calls offer it, the Test Connection check (`testConnectionCheck`) and the agent reading (`agentReading`) among them,
+ * each calling the package's own function as a method of the object that holds it, with the handle first, as a served
+ * module calls `open` as a method of its implementation. `execute`, `health` and `close` are always present, and so are
+ * the curated readings its engine is granted (`readings`), which the agent reading call holds every request to. The
+ * host core's calls check every call against the session's `calls` before it is made, so a facet the package does not
+ * offer is refused as a record and the package is never called.
  *
  * Core imports only the SDK's public subpaths other than `testing`, Node built-ins and its own files, constructs no
  * class and keeps no module state (tests/unit/lib/provider-host/core-boundary.test.ts).
@@ -48,26 +63,39 @@ import {
   type CallRefusal,
   CallRefusalError,
   CLEANUP_DEADLINE_MS,
+  checkAgentFacet,
   checkCallStart,
   checkConsoleFacet,
   checkMaintenanceFacet,
   checkMonitoringFacet,
   checkObjectsFacet,
+  checkTestConnectionFacet,
   OBJECTS_FACETS,
+  checkOpenCautions,
   checkRefinement,
   cleanupContext,
   type EngineMaintenance,
   type EnvReader,
   freezeContext,
   type LateOutcome,
+  type OpenCautionsCheck,
   type OpenContext,
   type ProviderImpl,
   type Refinement,
+  runsStatementsOnHostThread,
   sessionCalls,
+  sessionExplainFormat,
   type SocketEgress,
   sessionMaintenance,
 } from "@libredb/provider-sdk/calls";
-import type { Calls, MetadataOnlyOperation, MonitoringPanels, ObjectModel } from "@libredb/provider-sdk/manifest";
+import type {
+  AgentCuratedReading,
+  Calls,
+  Caution,
+  MetadataOnlyOperation,
+  MonitoringPanels,
+  ObjectModel,
+} from "@libredb/provider-sdk/manifest";
 import {
   type ConsoleSession,
   type RefusedRecord,
@@ -76,9 +104,11 @@ import {
   startCall,
   stoppedBy,
 } from "./console";
+import type { AgentSession } from "./curated-reading";
 import type { MaintenanceSession } from "./maintenance";
 import type { HealthSession, MonitoringSession } from "./monitoring";
 import type { ObjectsSession } from "./objects";
+import type { TestConnectionSession } from "./test-connection";
 import {
   settleWithin,
   TEARDOWN_CLOSE_MS,
@@ -94,7 +124,9 @@ export interface ContractSession
     ObjectsSession,
     MaintenanceSession,
     MonitoringSession,
-    HealthSession {
+    HealthSession,
+    TestConnectionSession,
+    AgentSession {
   /** Closes the session's handle; called once, under a cleanup context. */
   close(ctx: CallContext): Promise<void>;
 }
@@ -108,6 +140,19 @@ export interface DeclaredSession {
   readonly objectModel?: ObjectModel;
   /** The engine's metadata-only operations (`safeguards.metadataOnly`), absent where its declaration states null. */
   readonly metadataOnly?: readonly MetadataOnlyOperation[];
+  /** The engine's declared cautions (`cautions`, clause M-93), absent where its declaration states none. */
+  readonly cautions?: readonly Caution[];
+  /**
+   * The curated readings the engine's register row grants it (`statementLanguageData.agent.readings`, composed in
+   * src/lib/db/server-catalog-compose.ts only where the engine's grant names its statement language data), absent where
+   * it grants none, so a reading the row did not review under its data's digest is never called.
+   */
+  readonly readings?: readonly AgentCuratedReading[];
+  /**
+   * The explain formats the engine declares (`editor.explainFormat`, then each of `editor.explainFormatAlternatives`),
+   * which a session's stated explain format is read against; absent where it declares none, so no format is admitted.
+   */
+  readonly explainFormats?: readonly string[];
 }
 
 /** An open that answered a session, with what the package reported beside its handle. */
@@ -116,10 +161,18 @@ export interface OpenedRecord {
   readonly session: ContractSession;
   readonly serverVersion?: string;
   readonly engineUser?: string;
+  /**
+   * The cautions the open answered, checked against the engine's declared ones (`checkOpenCautions`): named, or the
+   * refusals; absent where the open answered none. Only Test Connection reads them (clause C-120).
+   */
+  readonly cautions?: OpenCautionsCheck;
 }
 
 /** How an open ended: a session, refused before the call or of what it answered, or stopped. */
 export type ContractOpenRecord = OpenedRecord | RefusedRecord | StoppedRecord;
+
+/** The readings of a session whose engine is granted none. */
+const NO_READINGS: readonly AgentCuratedReading[] = Object.freeze([]);
 
 /** The package's defect when its open answered no session handle. */
 const NO_HANDLE = "The provider package's open answered no session handle, a defect of the package.";
@@ -154,6 +207,20 @@ function optionalText(answer: object, key: "serverVersion" | "engineUser"): stri
   throw new TypeError(`The provider package's open answered a ${key} that is not text, a defect of the package.`);
 }
 
+/**
+ * The cautions the answer holds, checked against `declared`: undefined where it holds none, an own data `undefined`
+ * reading as absent as it does for every optional member of an answer (`closedForm` in the SDK's answers.ts), a refusal
+ * at `/cautions` of an accessor, whose getter is never called, and otherwise `checkOpenCautions` of its own data value.
+ */
+function cautionsOf(declared: DeclaredSession, answer: object): OpenCautionsCheck | undefined {
+  const read = readOwn(answer, "cautions");
+  if (read.kind === "absent" || (read.kind === "data" && read.value === undefined)) return undefined;
+  if (read.kind === "accessor") {
+    return { kind: "refused", refusals: [{ rule: "open-answer-unreadable", pointer: "/cautions" }] };
+  }
+  return checkOpenCautions(declared.cautions, read.value);
+}
+
 /** The refinement the answer holds: its own data value, or a refusal of an accessor in its place. */
 function refinementOf(answer: object): { readonly refine: unknown } | { readonly refusals: readonly CallRefusal[] } {
   const read = readOwn(answer, "refine");
@@ -163,21 +230,30 @@ function refinementOf(answer: object): { readonly refine: unknown } | { readonly
 
 /**
  * The refinement `answer` holds, read against `declared`: its refusals, by `checkRefinement` and then by
- * `sessionMaintenance`, or the refinement and the session's maintenance it narrows.
+ * `sessionMaintenance` and `sessionExplainFormat`, or the refinement, the session's maintenance it narrows and the
+ * explain format it states, undefined where it states none.
  */
 function narrowed(
   declared: DeclaredSession,
   answer: object,
 ):
   | { readonly refusals: readonly CallRefusal[] }
-  | { readonly refine: Refinement | undefined; readonly maintenance: EngineMaintenance } {
+  | {
+      readonly refine: Refinement | undefined;
+      readonly maintenance: EngineMaintenance;
+      readonly explainFormat: string | null | undefined;
+    } {
   const read = refinementOf(answer);
   if ("refusals" in read) return read;
   const refusals = checkRefinement(declared.calls, read.refine);
   if (refusals.length > 0) return { refusals };
   const refine = read.refine as Refinement | undefined;
   try {
-    return { refine, maintenance: sessionMaintenance(declared.maintenance, refine) };
+    return {
+      refine,
+      maintenance: sessionMaintenance(declared.maintenance, refine),
+      explainFormat: sessionExplainFormat(declared.explainFormats ?? [], refine),
+    };
   } catch (error) {
     if (!(error instanceof CallRefusalError)) throw error;
     return { refusals: error.refusals };
@@ -188,8 +264,13 @@ function narrowed(
  * The session over `handle` of `impl`, with `calls`, `maintenance` and `panels` as narrowed for it: each member present
  * exactly when `calls` offers it, each calling the package's function as a method of the object that holds it, and
  * `objectModel`, the declaration's, where the declaration states one and `calls` offers `objects.tree`,
- * `objects.source` or `objects.keyScan`, and `metadataOnly`, the declaration's, where it states some and the session is a read-only
- * statement session.
+ * `objects.source`, `objects.keyScan` or `objects.edit`, and `metadataOnly`, the declaration's, where it states some
+ * and the session is a read-only statement session, and `withholdsInventory` where `readOnly`, the open's policy, is
+ * true, `calls` offers `objects.tree` and the model states an agent walk scope of `none`, and
+ * `runsStatementsOnHostThread` where `onHostThread`, the claim its open stated, is true, and `explainFormat` where
+ * `explainFormat`, the format its open stated, is not undefined. Its Test Connection check is
+ * bound where `calls` offer it, which no refinement withdraws, and so is its agent reading (`agentReading`), with
+ * `readings`, the ones its engine is granted, an empty list where it is granted none.
  */
 function bindSession(
   impl: ProviderImpl<unknown>,
@@ -200,15 +281,22 @@ function bindSession(
   objectModel: ObjectModel | undefined,
   metadataOnly: readonly MetadataOnlyOperation[] | undefined,
   readOnlyStatements: boolean,
+  readOnly: boolean,
+  onHostThread: boolean,
+  explainFormat: string | null | undefined,
+  readings: readonly AgentCuratedReading[],
 ): ContractSession {
-  const { console: consoleImpl, objects, maintenance: maintenanceImpl, monitoring } = impl;
+  const { console: consoleImpl, objects, maintenance: maintenanceImpl, monitoring, testConnection, agent } = impl;
   const offered = (refusals: readonly CallRefusal[]) => refusals.length === 0;
   return Object.freeze({
     calls,
     readOnlyStatements,
     ...(readOnlyStatements && metadataOnly !== undefined && { metadataOnly }),
+    ...(onHostThread && { runsStatementsOnHostThread: true as const }),
+    ...(explainFormat !== undefined && { explainFormat }),
     maintenance,
     panels,
+    readings,
     execute: (request, ctx) => consoleImpl.execute(handle, request, ctx),
     ...(offered(checkConsoleFacet(calls, "cancel")) && {
       cancel: (request, ctx) => consoleImpl.cancel?.(handle, request, ctx),
@@ -224,11 +312,17 @@ function bindSession(
     ...(offered(checkObjectsFacet(calls, "tree")) && {
       tree: (request, ctx) => objects?.tree?.(handle, request, ctx),
     }),
+    ...(readOnly &&
+      offered(checkObjectsFacet(calls, "tree")) &&
+      objectModel?.agentWalkScope?.mode === "none" && { withholdsInventory: true as const }),
     ...(offered(checkObjectsFacet(calls, "source")) && {
       source: (request, ctx) => objects?.source?.(handle, request, ctx),
     }),
     ...(offered(checkObjectsFacet(calls, "keyScan")) && {
       keyScan: (request, ctx) => objects?.keyScan?.(handle, request, ctx),
+    }),
+    ...(offered(checkObjectsFacet(calls, "edit")) && {
+      edit: (request, ctx) => objects?.edit?.(handle, request, ctx),
     }),
     ...(offered(checkMaintenanceFacet(calls, "run")) && {
       run: (request, ctx) => maintenanceImpl?.run?.(handle, request, ctx),
@@ -242,6 +336,12 @@ function bindSession(
     ...(offered(checkMonitoringFacet(calls, "poolStats")) && {
       poolStats: (ctx) => monitoring?.poolStats?.(handle, ctx),
     }),
+    ...(offered(checkTestConnectionFacet(calls, "check")) && {
+      testConnectionCheck: (ctx) => testConnection?.check?.(handle, ctx),
+    }),
+    ...(offered(checkAgentFacet(calls, "reading")) && {
+      agentReading: (request, ctx) => agent?.reading?.(handle, request, ctx),
+    }),
     health: (ctx) => impl.health(handle, ctx),
     close: (ctx) => impl.close(handle, ctx),
   } as ContractSession);
@@ -252,7 +352,7 @@ const CLOSE_CUT = `The provider package's close of a session Studio did not admi
 
 /**
  * Closes `handle`, which Studio does not admit, once, under a cleanup context of its own (clause C-47) with the open's
- * environment and socket egress service, waited for at most that context's deadline; answers once it settled or was cut, and never rejects. A close that fails reaches
+ * environment, socket egress service and Studio version, waited for at most that context's deadline; answers once it settled or was cut, and never rejects. A close that fails reaches
  * `late` with its error by reference, and one the deadline cut with Studio's sentence.
  */
 async function closeUnadmitted(
@@ -261,7 +361,7 @@ async function closeUnadmitted(
   ctx: OpenContext,
   late: (error: unknown) => void,
 ): Promise<void> {
-  const cleanup = freezeContext(cleanupContext(ctx.env, ctx.socketEgress));
+  const cleanup = freezeContext(cleanupContext(ctx.env, ctx.socketEgress, ctx.studioVersion));
   const settled = await settleWithin(
     startCall(() => impl.close(handle, cleanup)),
     CLEANUP_DEADLINE_MS,
@@ -331,6 +431,7 @@ export async function openContractSession(
     await closeUnadmitted(impl, handle, ctx, late);
     return { kind: "refused", called: true, refusals: narrowing.refusals };
   }
+  const cautions = cautionsOf(declared, record);
   const session = bindSession(
     impl,
     handle,
@@ -340,26 +441,33 @@ export async function openContractSession(
     declared.objectModel,
     declared.metadataOnly,
     ctx.policy.readOnly && ctx.policy.sendsStatements,
+    ctx.policy.readOnly,
+    runsStatementsOnHostThread(narrowing.refine),
+    narrowing.explainFormat,
+    declared.readings ?? NO_READINGS,
   );
   return {
     kind: "opened",
     session,
     ...(serverVersion !== undefined && { serverVersion }),
     ...(engineUser !== undefined && { engineUser }),
+    ...(cautions !== undefined && { cautions }),
   };
 }
 
 /**
  * Tears `session` down under `deadlines`, the teardown's own by default: no rollback, then its close under a cleanup
- * context with the package's environment `env` and the socket egress service of the session's open, `socketEgress`,
- * where it has one, waited for at most `deadlines.closeMs`. Answers how the close ended and never rejects; the caller
+ * context with the package's environment `env`, the socket egress service of the session's open, `socketEgress`,
+ * where it has one, and Studio's version, `studioVersion`, where the caller's build reports one (the core reads no
+ * version itself), waited for at most `deadlines.closeMs`. Answers how the close ended and never rejects; the caller
  * logs a close that failed or was cut.
  */
 export function teardownContractSession(
   session: Pick<ContractSession, "close">,
   env: EnvReader,
   socketEgress: SocketEgress | undefined,
+  studioVersion: string | undefined,
   deadlines: TeardownDeadlines = { rollbackMs: TEARDOWN_ROLLBACK_MS, closeMs: TEARDOWN_CLOSE_MS },
 ): Promise<TeardownOutcome> {
-  return teardownWithin({ close: () => session.close(cleanupContext(env, socketEgress)) }, deadlines);
+  return teardownWithin({ close: () => session.close(cleanupContext(env, socketEgress, studioVersion)) }, deadlines);
 }

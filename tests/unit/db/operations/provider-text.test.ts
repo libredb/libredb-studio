@@ -33,7 +33,6 @@ import {
 } from "@/lib/db/errors";
 import { errorOutcome } from "@/lib/db/error-record";
 import { logger } from "@/lib/logger";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import {
   engineAuthor,
   errorRecord,
@@ -45,6 +44,9 @@ import {
   type ProviderWords,
   type ProviderTextScrub,
   providerTextScrub,
+  readObjectEditOutcome,
+  readObjectEditPlan,
+  readObjectEditRefusal,
   recordedProviderCode,
   scrubKeyScanPage,
   scrubKindCounts,
@@ -67,7 +69,6 @@ import {
 import { secretForms } from "@/lib/db/utils/server-text";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { admittedFor, admittedManifest } from "../../../helpers/package-catalog";
 import { refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
@@ -87,6 +88,7 @@ import type {
   ObjectSourcePart,
 } from "@/lib/db/types";
 import type { DatabaseConnection, DatabaseType, QueryResult } from "@/lib/types";
+import { legacyRows } from "../../../helpers/legacy-rows";
 
 const generated = () => `${crypto.randomUUID()}/${crypto.randomUUID().slice(0, 8)}`;
 
@@ -814,8 +816,7 @@ describe("the success sentences of a provider's answers", () => {
     expect(Object.keys(answered).sort()).toEqual(["facts", "summary"]);
   });
 
-  test("a maintenance run's message and a preview's summary, refusal and note are scrubbed where the record grants its words and Studio's sentence where it does not, logged once, and every legacy record grants its words scrubbed", () => {
-    for (const [id, engine] of LEGACY_ENGINES) expect([id, engine.grants.ownWords]).toEqual([id, "scrubbed"]);
+  test("a maintenance run's message and a preview's summary, refusal and note are scrubbed where the record grants its words and Studio's sentence where it does not, logged once", () => {
     const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
     try {
       const own = `the engine vacuumed ${generated()}`;
@@ -998,6 +999,100 @@ describe("the success sentences of a provider's answers", () => {
     expect(scrubObjectEditPlan(scrub, clean)).toEqual(clean);
     const guarded = editPlan();
     expect(scrubObjectEditPlan(scrub, guarded)).toBe(guarded);
+  });
+
+  test("a package's edit refusal, plan and outcome sentences are read under the record's words grant", () => {
+    const own = `the reader may not write this ${crypto.randomUUID()}`;
+    const code = `E${crypto.randomUUID().slice(0, 4)}`;
+    const refusal: ObjectEditRefusal = {
+      refusal: "privilege",
+      sentence: own,
+      code,
+      hint: `ask ${password}`,
+      at: { within: "user", line: 2, column: 1 },
+    };
+    const unavailable = editPlan({ revision: { check: "unavailable", reason: own } });
+    const outcomes: readonly ObjectEditOutcome[] = [
+      { outcome: "refused", refusal, duration: 1 },
+      { outcome: "conflict", conflict: "engine-refused-concurrent", sentence: own, code, duration: 2 },
+      {
+        outcome: "conflict",
+        conflict: "object-changed",
+        current: { text: "SELECT 2", language: "sql", truncated: { limit: 8, reason: own } },
+        duration: 3,
+      },
+      { outcome: "interrupted", committed: "unknown", sentence: own, duration: 4 },
+      { outcome: "applied", revision: { check: "unavailable", reason: own }, duration: 5 },
+      { outcome: "applied-elsewhere", undone: true, wrote: own, duration: 6 },
+    ];
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      // Granted: through core's scrub, as a legacy record's are answered, the code included.
+      expect(readObjectEditRefusal(scrubbed(scrub), refusal)).toEqual(scrubObjectEditRefusal(scrub, refusal));
+      expect(readObjectEditPlan(scrubbed(scrub), unavailable)).toEqual(scrubObjectEditPlan(scrub, unavailable));
+      expect(outcomes.map((outcome) => readObjectEditOutcome(scrubbed(scrub), outcome))).toEqual(
+        outcomes.map((outcome) => scrubObjectEditOutcome(scrub, outcome)),
+      );
+      expect(warn).not.toHaveBeenCalled();
+
+      // Code-only: each sentence is Studio's and each engine code is left out, every one logged once through core's
+      // scrub; the class, the position, the texts and what was written are data and kept.
+      const codeOnly: ProviderWords = { scrub, ownWords: "code-only", route: "api/db/objects/edit-plan" };
+      const withheld: ObjectEditRefusal = {
+        refusal: "privilege",
+        sentence: PACKAGE_SENTENCE_WITHHELD,
+        hint: PACKAGE_SENTENCE_WITHHELD,
+        at: { within: "user", line: 2, column: 1 },
+      };
+      expect(readObjectEditRefusal(codeOnly, refusal)).toEqual(withheld);
+      expect(readObjectEditPlan(codeOnly, unavailable)).toEqual({
+        ...unavailable,
+        revision: { check: "unavailable", reason: PACKAGE_SENTENCE_WITHHELD },
+      });
+      expect(outcomes.map((outcome) => readObjectEditOutcome(codeOnly, outcome))).toEqual([
+        { outcome: "refused", refusal: withheld, duration: 1 },
+        {
+          outcome: "conflict",
+          conflict: "engine-refused-concurrent",
+          sentence: PACKAGE_SENTENCE_WITHHELD,
+          duration: 2,
+        },
+        {
+          outcome: "conflict",
+          conflict: "object-changed",
+          current: { text: "SELECT 2", language: "sql", truncated: { limit: 8, reason: PACKAGE_SENTENCE_WITHHELD } },
+          duration: 3,
+        },
+        { outcome: "interrupted", committed: "unknown", sentence: PACKAGE_SENTENCE_WITHHELD, duration: 4 },
+        { outcome: "applied", revision: { check: "unavailable", reason: PACKAGE_SENTENCE_WITHHELD }, duration: 5 },
+        { outcome: "applied-elsewhere", undone: true, wrote: own, duration: 6 },
+      ]);
+      const logged = warn.mock.calls.map(([line, payload]) => [line, payload as Record<string, string>]);
+      const reason = (text: string) => [
+        "A provider package's answer gave a reason",
+        { route: codeOnly.route, reason: text },
+      ];
+      const gaveCode = ["A provider package's answer gave a code", { route: codeOnly.route, code }];
+      expect(logged).toEqual([
+        // The refusal: its sentence, its code and its hint.
+        reason(own),
+        gaveCode,
+        reason(PROVIDER_TEXT_WITHHELD),
+        // The plan's revision.
+        reason(own),
+        // The outcomes, in order.
+        reason(own),
+        gaveCode,
+        reason(PROVIDER_TEXT_WITHHELD),
+        reason(own),
+        gaveCode,
+        reason(own),
+        reason(own),
+        reason(own),
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   test("scrubObjectEditPreimage withholds a truncation reason and keeps the text", () => {
@@ -1265,13 +1360,12 @@ describe("the success sentences of a provider's answers", () => {
 });
 
 describe("providerAuthor", () => {
-  test("names the PostgreSQL provider as bundled with Studio", () => {
-    expect(providerAuthor("postgres")).toBe("PostgreSQL provider, bundled with Studio");
-  });
+  // The LibreDB provider named as bundled with Studio left with its move into its provider package (#3182); a bundled
+  // engine's author goes with the legacy machinery (backlog PP398).
 
   test("names every engine by its form label", () => {
     for (const type of SHIPPED_DATABASE_TYPES) {
-      expect(providerAuthor(type)).toBe(`${CONNECTION_FORM[type].label} provider, bundled with Studio`);
+      expect(providerAuthor(type)).toBe(`${legacyRows(CONNECTION_FORM)[type].label} provider, bundled with Studio`);
     }
   });
 
@@ -1284,9 +1378,7 @@ describe("providerAuthor", () => {
 });
 
 describe("engineAuthor", () => {
-  test("names a legacy engine as providerAuthor does and a package's engine by its display name and its package", () => {
-    for (const type of SHIPPED_DATABASE_TYPES)
-      expect(engineAuthor(servedEngineRecord(type))).toBe(providerAuthor(type));
+  test("names a package's engine by its display name and its package", () => {
     const catalog = composeServerCatalog(
       [admittedFor("acme-author", admittedManifest("acmeauthor"), { version: "2.3.4" })],
       [],

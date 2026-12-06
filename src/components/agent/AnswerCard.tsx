@@ -5,6 +5,7 @@ import { LoaderCircle, PencilLine, RotateCcw, Square, TriangleAlert } from "luci
 import { CopyButton } from "@/components/copy-button";
 import { renderProse } from "@/components/rich-text";
 import type { AgentChartSpec, AgentRunStatus } from "@/lib/agent/types";
+import { nameForPrompt } from "@/lib/agent/untrusted-content";
 import type { ClientCatalog, ClientEngine } from "@/lib/catalog/client-catalog";
 import { editorLanguageOfTabType, languageAccent, tabTypeOf } from "@/lib/catalog/editor-facts";
 import type { EditorLanguage } from "@/lib/db/editor-language";
@@ -397,7 +398,10 @@ function PlanChips({
       {unknown.length > 0 && (
         /* Model and engine text, listed as the content it is rather than spliced into a
            sentence of ours. The list is named for a reader who cannot see the ⓘ beside
-           the guard line, because a bare name says nothing on its own. */
+           the guard line, because a bare name says nothing on its own. Each name is
+           written as Studio writes an identifier for the prompt (`nameForPrompt`): a
+           plain one as it is, any other quoted on one line, so a name holding a line
+           break, a quote or a format character shows where it starts and ends. */
         <ul
           data-testid="agent-answer-chip-names"
           aria-label={UNKNOWN_NAMES_NOTE.text}
@@ -406,7 +410,7 @@ function PlanChips({
           {unknown.map((name) => (
             <li key={name}>
               <Chip testId="agent-answer-chip-name" className="font-mono text-warning-bright">
-                {name}
+                {nameForPrompt(name)}
               </Chip>
             </li>
           ))}

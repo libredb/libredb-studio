@@ -6,12 +6,15 @@ import React from "react";
 import { describe, test, expect, afterEach } from "bun:test";
 import { cleanup, render } from "@testing-library/react";
 import { StorageTab } from "@/components/monitoring/tabs/StorageTab";
-import { ENGINE_FACETS } from "@/lib/db/engine-facets";
 import type { MonitoringPanel, MonitoringPanelOffer } from "@/lib/db/engine-facets/types";
+import { publishedEngine } from "../../helpers/planted-client-catalog";
 import type { MonitoringData } from "@/lib/db/types";
 
-/** PostgreSQL's row, which offers all seven panels: the offer every render passes unless a test narrows it. */
-const ALL_PANELS: MonitoringPanelOffer = ENGINE_FACETS.postgres.monitoring;
+/**
+ * PostgreSQL's offer, which offers all seven panels, as its package declares it and the published catalog serves it to
+ * the browser: the offer every render passes unless a test narrows it.
+ */
+const ALL_PANELS: MonitoringPanelOffer = publishedEngine("postgres").record.client.monitoring;
 
 /** PostgreSQL's offer with the named panels not offered. */
 const withheld = (...panels: MonitoringPanel[]): MonitoringPanelOffer => ({
@@ -748,8 +751,9 @@ describe("StorageTab draws only the panels the engine offers (FND-4)", () => {
   });
 
   test("keeps every table-derived figure where the engine offers table statistics but not indexes", () => {
-    expect(ENGINE_FACETS.bigquery.monitoring.tables).toBe("offered");
-    expect(ENGINE_FACETS.bigquery.monitoring.indexes).toBe("not-offered");
+    // LibreDB's offer, as its provider package declares it in the published catalog (#3182).
+    expect(publishedEngine("libredb").record.client.monitoring.tables).toBe("offered");
+    expect(publishedEngine("libredb").record.client.monitoring.indexes).toBe("not-offered");
     const data = { ...makeMonitoringData(), indexes: undefined } as MonitoringData;
     const view = render(<StorageTab offer={withheld("indexes")} data={data} loading={false} />);
 
@@ -760,15 +764,15 @@ describe("StorageTab draws only the panels the engine offers (FND-4)", () => {
   });
 
   test("still says why the overview failed where the engine offers storage but not table statistics", () => {
-    const redis = ENGINE_FACETS.redis.monitoring;
-    expect(redis.storage).toBe("offered");
-    expect(redis.tables).toBe("not-offered");
+    const offer = withheld("tables");
+    expect(offer.storage).toBe("offered");
+    expect(offer.tables).toBe("not-offered");
     const reason = `NOPERM ${crypto.randomUUID()}`;
     const rest: MonitoringData = { ...makeMonitoringData(), tables: undefined } as MonitoringData;
     delete rest.overview;
     const data = { ...rest, errors: { overview: reason } } as MonitoringData;
 
-    const view = render(<StorageTab offer={redis} data={data} loading={false} />);
+    const view = render(<StorageTab offer={offer} data={data} loading={false} />);
 
     expect(view.getByTestId("panel-unavailable-message").textContent).toBe(reason);
     expect(view.queryByText("Storage Breakdown")).toBeNull();

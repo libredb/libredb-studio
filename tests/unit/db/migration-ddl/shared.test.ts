@@ -13,6 +13,7 @@ import {
   standardColumnDef,
   standardCreateIndex,
   standardCreateTableForeignKey,
+  insideCreateTableForeignKey,
   standardDropColumn,
   standardDropForeignKey,
   standardDropIndex,
@@ -47,6 +48,10 @@ describe("migration-ddl shared building blocks", () => {
 
   test("standardPrimaryKey goes inside the CREATE TABLE", () => {
     expect(standardPrimaryKey(['"id"'])).toEqual({ inside: ',  PRIMARY KEY ("id")' });
+  });
+
+  test("the foreign key inside CREATE TABLE is a constraint line of the column list", () => {
+    expect(insideCreateTableForeignKey(FK)).toEqual({ inside: ',  FOREIGN KEY ("d") REFERENCES "u"("id")' });
   });
 
   test("standardCreateTableForeignKey goes after the CREATE TABLE as an ADD CONSTRAINT", () => {

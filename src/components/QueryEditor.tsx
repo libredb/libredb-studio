@@ -10,11 +10,14 @@ import { Button } from "@/components/ui/button";
 import {
   EDITOR_LANGUAGES,
   type EditorLanguage,
+  declaredConsoleLanguages,
+  declaredEngineCompletions,
+  declaredTokenizerLanguages,
   formatterForLanguage,
   registerEditorCompletions,
   registerEditorLanguages,
 } from "@/lib/db/editor-language";
-import type { EditorSchemaObject } from "@/lib/db/editor-language/types";
+import type { EditorLanguageContribution, EditorSchemaObject } from "@/lib/db/editor-language/types";
 import type { SchemaCompletionCache, SchemaColumnItem } from "@/lib/editor/sql-completions";
 import { configureMonacoLoader } from "@/lib/editor/monaco-loader";
 import { defineStudioThemes, STUDIO_THEME_DARK, STUDIO_THEME_LIGHT } from "@/lib/editor/monaco-theme";
@@ -27,7 +30,7 @@ import { setLineNumbersPreference, useLineNumbersPreference } from "@/hooks/use-
 import { writeToClipboard } from "@/components/copy-button";
 import { toast } from "sonner";
 import { cursorTarget, selectionTarget } from "@/lib/sql/run-target";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
+import { sqlTextOf } from "@/lib/db/sql-grammar";
 import type { DatabaseType } from "@/lib/types";
 import { containerSpellingOf, generatorRefusalFor, quoteIdentifier } from "@/lib/query-generators";
 
@@ -78,7 +81,10 @@ export interface QueryEditorProps {
   onExplain?: () => void;
   language?: EditorLanguage;
   /**
-   * The connected engine, whose grammar decides where a statement of an SQL tab ends.
+   * The connected engine, whose catalog entry's SQL text decides how an SQL tab completes, formats and where its
+   * statement ends: the grammar row the entry composes (`sqlTextOf`), and none where the entry serves no SQL text,
+   * its grammar reviewed by no register row: then the tab registers no SQL completion, offers no Format and runs a
+   * selection as written or the whole text.
    *
    * Optional, and a caller that omits it gets the compatibility reading - the same
    * stated default every reader in `src/lib/sql/` applies to a dialect-less call.
@@ -103,14 +109,20 @@ export interface QueryEditorProps {
 }
 
 /**
- * What the Format button's tooltip names, for each language that has a formatter: JSON for MongoDB and Kafka, a
- * request of its dialect for a language whose registry row carries a console (vector-family spec 3.5; the dialect id
- * is the engine's name in lower case, so `qdrant` reads "Qdrant request"), and SQL for the rest, the only other
- * formatter. Read from the rows, so no engine is named here.
+ * What the Format button's tooltip names, for each language that has a formatter: JSON for a JSON request, a
+ * request of its dialect for a language whose registry row carries a console or whose console the page's catalog
+ * states as data, read from `declared` (vector-family spec 3.5; the dialect id is the engine's name in lower case, and
+ * the noun is that name capitalised and "request"), and SQL for the rest, the only other formatter. Read from the rows,
+ * so no engine is named here.
  */
-function formatTitleNoun(language: QueryEditorProps["language"]): string {
+function formatTitleNoun(
+  language: QueryEditorProps["language"],
+  declared: Readonly<Record<string, EditorLanguageContribution>>,
+): string {
   if (language === "json") return "JSON";
-  const consoleSpec = Object.values(EDITOR_LANGUAGES).find((editor) => editor.monacoId === language)?.console?.spec;
+  const consoleSpec = [...Object.values(EDITOR_LANGUAGES), ...Object.values(declared)].find(
+    (editor) => editor.monacoId === language,
+  )?.console?.spec;
   if (consoleSpec === undefined) return "SQL";
   return `${consoleSpec.id.charAt(0).toUpperCase()}${consoleSpec.id.slice(1)} request`;
 }
@@ -174,9 +186,25 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
     const engineCatalog = useEngineCatalog();
     const refusal = connectionEngineRefusal(engineCatalog, databaseType, capabilities);
     if (refusal !== null) throw engineRefusalError(refusal);
-    // The SQL readers by type (the grammar, the SQL quoting and container spelling) run only for an SQL tab: no other
+    // The SQL readers (the grammar, the SQL quoting and container spelling) run only for an SQL tab: no other
     // language's completion, formatter or run target reads them.
     const sqlTab = language === "sql";
+    // The SQL tab's grammar row: the one the served engine's catalog entry composes, once per entry (`sqlTextOf`), the
+    // no-connection row with no connection, and null where the entry serves no SQL text or the tab is not SQL.
+    const sqlText = sqlTab
+      ? sqlTextOf(databaseType === undefined ? undefined : servedEngine(engineCatalog, databaseType))
+      : null;
+    // The consoles the served engines of the page's catalog state as data, composed once per catalog value: registered
+    // before the editor mounts, and read for such a tab's formatter and its Format button's title.
+    const declaredConsoles = useMemo(() => declaredConsoleLanguages(engineCatalog), [engineCatalog]);
+    // The tokenizers the served engines state as data, composed once per catalog value, registered before the editor
+    // mounts and read for such a tab's completion source; a tokenizer row has no formatter, so its tab has no Format
+    // button.
+    const declaredTokenizers = useMemo(() => declaredTokenizerLanguages(engineCatalog), [engineCatalog]);
+    // The completion tables the served engines state beside one of Studio's languages, composed once per catalog
+    // value: each completes its own engine's tab in that language, which Studio's language keeps drawing and
+    // formatting.
+    const engineCompletions = useMemo(() => declaredEngineCompletions(engineCatalog), [engineCatalog]);
     const monaco = useMonacoInstance();
     const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
     const [hasSelection, setHasSelection] = useState(false);
@@ -205,9 +233,13 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
     // registration, so it is offered on an SQL tab only: a JSON tab formats through its toolbar
     // button and the shortcut, and a PromQL, Redis or LibreDB tab has no formatter. It also asks
     // the dialect registry, as the toolbar does, so the entry is never offered where SQL's record
-    // gives no formatter. Read at invocation time for the reason the explain gate above gives.
+    // gives no formatter, nor where the engine's entry serves no grammar to name the formatter's language from. Read
+    // at invocation time for the reason the explain gate above gives.
     const canFormatSql =
-      language === "sql" && capabilities?.supportsSqlFormat !== false && formatterForLanguage(language) !== undefined;
+      language === "sql" &&
+      sqlText !== null &&
+      capabilities?.supportsSqlFormat !== false &&
+      formatterForLanguage(language, declaredConsoles) !== undefined;
     const canFormatSqlRef = useRef(canFormatSql);
     const canFormatSqlKeyRef = useRef<Monaco.editor.IContextKey<boolean> | null>(null);
 
@@ -378,11 +410,16 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
       };
     }, [parsedSchema, defaultContainer, databaseType, capabilities, sqlTab, engineCatalog]);
 
-    // The formatter of the tab's language, from its editor language row: SQL's, the JSON one MongoDB and
-    // Kafka share, or none, in which case the toolbar draws no Format button and the shortcut does nothing.
+    // The formatter of the tab's language, from its editor language row: SQL's, the JSON one every JSON engine
+    // shares, a console's, one a console the page's catalog states as data takes where a route of it takes a
+    // body, or none, in which case the toolbar draws no Format button and the shortcut does nothing.
     // A provider that declares `supportsSqlFormat: false` gets none either, so its tabs show no Format button and the
-    // shortcut does nothing.
-    const formatter = capabilities?.supportsSqlFormat === false ? undefined : formatterForLanguage(language);
+    // shortcut does nothing, and so does an SQL tab whose engine's entry serves no grammar to name the formatter's
+    // language from.
+    const formatter =
+      capabilities?.supportsSqlFormat === false || (sqlTab && sqlText === null)
+        ? undefined
+        : formatterForLanguage(language, declaredConsoles);
 
     const handleFormat = () => {
       if (!editorRef.current) return;
@@ -393,7 +430,7 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
       try {
         // The connection's grammar names the SQL formatter's language (Snowflake's keeps QUALIFY a clause,
         // SF-041); only the SQL formatter reads it.
-        const formatted = formatter(currentValue, sqlTab ? resolveSqlGrammar(databaseType) : undefined);
+        const formatted = formatter(currentValue, sqlText?.grammar);
         editorRef.current.setValue(formatted);
         onChange?.(formatted);
       } catch (e) {
@@ -421,11 +458,12 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
 
       // The rule is `runTarget`'s, in `src/lib/sql/run-target.ts`, which the VS Code channel's `query/target` shares.
       // `selectionTarget` and `cursorTarget` read the grammar only under the `sql` editor language, so another tab's
-      // rule carries the no-connection grammar and no engine's grammar is read for it.
+      // rule carries none, and so does an SQL tab whose engine's entry serves none: its selection is sent as written
+      // and its whole text otherwise.
       const rule = {
         editorLanguage: language,
         statementTerminator: capabilities?.statementTerminator,
-        grammar: sqlTab ? resolveSqlGrammar(databaseType) : resolveSqlGrammar(),
+        grammar: sqlText?.grammar ?? null,
       };
 
       // 1. A non-blank selection.
@@ -548,10 +586,12 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
     }, []);
 
     const handleBeforeMount = (monacoInstance: typeof Monaco) => {
-      // Every language Monaco does not ship, from the editor language registry, each idempotent, so a tab of any
-      // of them highlights as its own language instead of as JSON or SQL. The rows are the only input, so nothing
-      // here names a language.
+      // Every language Monaco does not ship, from the editor language registry, then each console and each tokenizer a
+      // served package engine states as data in the page's catalog, each idempotent, so a tab of any of them highlights
+      // as its own language instead of as JSON or SQL. The rows are the only input, so nothing here names a language.
       registerEditorLanguages(monacoInstance);
+      registerEditorLanguages(monacoInstance, declaredConsoles);
+      registerEditorLanguages(monacoInstance, declaredTokenizers);
 
       // Suppress Monaco's "Canceled" errors in console (with cleanup tracking)
       if (!originalConsoleErrorRef.current) {
@@ -571,19 +611,38 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
       defineStudioThemes(monacoInstance);
     };
 
-    // The completion source of the tab's language, from its registry row: SQL's on the connected engine's grammar,
-    // MongoDB's for MongoDB's JSON only, and each console language's own. Registered again whenever the schema
-    // context or the connection changes, and taken down when the language does.
+    // The completion source of the tab's language, from its registry row: SQL's on the connected engine's grammar row,
+    // none where its entry serves none, each console language's own, a package
+    // language's completion table stated as data from its tokenizer row, and the table the connected engine states
+    // beside one of Studio's languages. Registered again whenever the schema context or the connection changes, and
+    // taken down when the language does.
     useEffect(() => {
       if (!monaco) return;
-      const disposable = registerEditorCompletions(monaco, language, {
-        schemaCache: schemaCompletionCache,
-        schemaObjects: parsedSchema,
-        databaseType,
-        capabilities,
-      });
+      const disposable = registerEditorCompletions(
+        monaco,
+        language,
+        {
+          schemaCache: schemaCompletionCache,
+          schemaObjects: parsedSchema,
+          databaseType,
+          sqlText,
+          capabilities,
+        },
+        declaredTokenizers,
+        engineCompletions,
+      );
       return () => disposable?.dispose();
-    }, [monaco, language, schemaCompletionCache, parsedSchema, databaseType, capabilities]);
+    }, [
+      monaco,
+      language,
+      schemaCompletionCache,
+      parsedSchema,
+      databaseType,
+      sqlText,
+      capabilities,
+      declaredTokenizers,
+      engineCompletions,
+    ]);
 
     // Every model change reaches here: a keystroke, and equally the writes Format, Clear
     // and the imperative setValue make, since Monaco reports those through the same
@@ -666,7 +725,7 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
               size="sm"
               className="h-7 text-xs font-medium text-fg-muted hover:text-fg-bright gap-2"
               onClick={handleFormat}
-              title={`Format ${formatTitleNoun(language)} (${shortcutLabel(SHORTCUTS.formatQuery)})`}
+              title={`Format ${formatTitleNoun(language, declaredConsoles)} (${shortcutLabel(SHORTCUTS.formatQuery)})`}
             >
               <TextAlignStart strokeWidth={1.5} className="w-3 h-3" /> Format
             </Button>

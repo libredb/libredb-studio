@@ -4,7 +4,7 @@
  * its metadata calls, in order.
  *
  * A log is the array a fake client records into, or an object carrying that array as `calls`, the shape
- * `tests/helpers/etcd-fake-client.ts` set. An expected entry names a method, or a method and its arguments, which
+ * the fake clients of the key-value providers set. An expected entry names a method, or a method and its arguments, which
  * are then compared deeply; a call recorded without arguments compares as an empty argument list.
  */
 import { expect } from "bun:test";

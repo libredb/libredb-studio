@@ -1,16 +1,16 @@
 /**
  * The maintenance caller facade (src/lib/api/provider-maintenance.ts; docs/providers/CONTRACT.md, clause C-70): each
  * maintenance run and preview of the two maintenance routes is one host core maintenance call on the session of the
- * target its caller hands it, a legacy provider's bridged session (`providerMaintenanceTarget` in
- * src/lib/api/session-target.ts) or a provider package's, its maintenance read when the call is made, a legacy
- * provider's its declaration narrowed by what the connected provider accepts, under a deadline of its own, the
+ * target its caller hands it, a provider package's session (`packageMaintenanceOpening` in
+ * src/lib/api/session-target.ts), its maintenance read when the call is made, under a deadline of its own, the
  * statement timeout plus ten seconds from that call's start, and the caller's signal, and answers the provider's own
  * answer by reference.
  *
  * The real host core is installed for the file; a case that needs a record the real core would answer only at a real
  * deadline installs a core of its own around the real one and restores it. Every double signals when the call reaches
- * it, and no assertion follows a timer. `provider-maintenance-bounds.test.ts` holds a run that never answers, with a
- * real deadline, in a bounded Node child.
+ * it, and no assertion follows a timer. A bounded Node child held a run that never answers, with a real deadline, over
+ * the legacy bridge's target until LibreDB, the last legacy engine, moved into its provider package (#3182); restating
+ * it on a package session's target is backlog PP398.
  */
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
@@ -22,22 +22,35 @@ import {
   type MaintenanceRunRequest,
   type SocketEgress,
 } from "@libredb/provider-sdk/calls";
-import { EXECUTE_SLACK_MS, executeDeadline } from "@/lib/api/editor-query";
+import { EXECUTE_SLACK_MS, executeDeadlineFor } from "@/lib/api/editor-query";
 import { PACKAGE_DEFECT_PREFIX, packageAnswers } from "@/lib/api/package-errors";
 import { type MaintenanceRunOutcome, providerMaintenance } from "@/lib/api/provider-maintenance";
-import { type MaintenanceTarget, providerMaintenanceTarget } from "@/lib/api/session-target";
+import type { MaintenanceTarget } from "@/lib/api/session-target";
 import { errorCode, errorOutcome } from "@/lib/db/error-record";
 import { QueryCancelledError, StudioTimeoutRefusal, waitedSeconds } from "@/lib/db/errors";
 import { providerTextScrub } from "@/lib/db/operations/provider-text";
-import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
-import type { DatabaseProvider, MaintenanceDeclaration, MaintenanceResult } from "@/lib/db/types";
+import { type EngineRecord, forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import type { DatabaseProvider, MaintenanceResult } from "@/lib/db/types";
+import type { EngineMaintenance } from "@libredb/provider-sdk/calls";
 import { logger } from "@/lib/logger";
 import { HOST_DEFECT_PREFIX } from "@/lib/provider-host/access";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import type { MaintenancePreviewRecord, MaintenanceRunRecord } from "@/lib/provider-host/core/maintenance";
 import { forgetHostCore, HostCoreBootOrderError, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import type { DatabaseConnection } from "@/lib/types";
-import { createMockProvider } from "../../../helpers/mock-provider";
+import { createMockProvider, mockProviderSessions, statementTimeoutOf } from "../../../helpers/mock-provider";
+
+/**
+ * The sessions every case's double is served by: Milvus's committed package, whose record offers maintenance runs and
+ * previews (load and release, each on a row and previewed), its session the double (tests/helpers/mock-provider.ts
+ * `mockProviderSessions`). The cases read a legacy provider's bridged target on a declaration of their own before
+ * LibreDB, the last legacy engine, moved into its provider package (#3182); the bridge's narrowing of a declaration by
+ * what the connected provider accepts, and a legacy record's failures answered as the same object, go with the legacy
+ * machinery in M18a (backlog PP398).
+ */
+const sessions = await mockProviderSessions("provider-milvus", "milvus");
+beforeAll(() => installServerCatalog(sessions.catalog));
+afterAll(forgetServerCatalog);
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
@@ -49,28 +62,28 @@ const connectionWith = (fields: Partial<DatabaseConnection> = {}) =>
   ({
     id: "c1",
     name: "Prod",
-    type: "postgres",
+    type: "milvus",
     host: "db.internal",
     createdAt: new Date(0),
     ...fields,
   }) as DatabaseConnection;
 
-/** A declaration with vacuum on a row and whole, kill on neither and release previewed on a row. */
-const DECLARED: Required<MaintenanceDeclaration> = {
-  maintenanceOperations: ["vacuum", "kill", "release"],
-  maintenanceOperationSpecs: {
-    vacuum: { label: "Vacuum", perEntity: true, global: true },
-    kill: { label: "Terminate", perEntity: false, global: false },
-    release: { label: "Release", perEntity: true, global: false, preview: true },
-  },
-};
+/**
+ * The maintenance a crafted package form's session reads (`packageMaintenanceTarget`): vacuum on a row and whole, kill
+ * on neither and release previewed on a row.
+ */
+const DECLARED: EngineMaintenance = Object.freeze({
+  maintenance: Object.freeze(["vacuum", "kill", "release"]),
+  maintenanceSpecs: Object.freeze([
+    { operation: "vacuum", label: "Vacuum", perEntity: true, global: true },
+    { operation: "kill", label: "Terminate", perEntity: false, global: false },
+    { operation: "release", label: "Release", perEntity: true, global: false, preview: true },
+  ]),
+}) as unknown as EngineMaintenance;
 
-/** A mock provider whose statement timeout is `queryTimeout`, connected as `DECLARED`, with a recorded preview. */
+/** A mock provider whose statement timeout is `queryTimeout`, with a recorded preview. */
 function providerOf(queryTimeout?: number, previews = true): DatabaseProvider {
-  const provider = createMockProvider({
-    config: connectionWith({ queryTimeout }),
-    capabilities: { supportsMaintenance: true, ...DECLARED },
-  });
+  const provider = createMockProvider({ config: connectionWith({ queryTimeout }) });
   if (!previews) return provider;
   return Object.assign(provider, {
     previewMaintenance: mock(async (): Promise<MaintenancePreview> => ({ summary: marker(), facts: [] })),
@@ -78,19 +91,13 @@ function providerOf(queryTimeout?: number, previews = true): DatabaseProvider {
 }
 
 /**
- * The maintenance facade of `provider` on `declared` as a legacy route builds it: its bridged target, its engine's legacy
- * record and core's scrub of its connection.
+ * The maintenance facade of `provider` as a route builds it: the maintenance target of a Milvus session opened over
+ * it, its engine's record and core's scrub of its connection.
  */
-function maintenanceOf(
-  provider: DatabaseProvider,
-  declared: MaintenanceDeclaration,
-  caller: AbortSignal,
-  route: string,
-  clock?: () => number,
-) {
+async function maintenanceOf(provider: DatabaseProvider, caller: AbortSignal, route: string, clock?: () => number) {
   return providerMaintenance(
-    providerMaintenanceTarget(provider, declared),
-    packageAnswers(servedEngineRecord(provider.type), providerTextScrub(provider.config, "any"), route),
+    await sessions.maintenance(provider),
+    packageAnswers(sessions.record, providerTextScrub(sessions.connectionOf(provider), "any"), route),
     caller,
     clock,
   );
@@ -160,61 +167,65 @@ describe("providerMaintenance", () => {
         },
       }),
       async () => {
-        const maintenance = maintenanceOf(provider, DECLARED, new AbortController().signal, ROUTE, steppedClock);
-        await maintenance.run("vacuum", "users", "app");
-        await maintenance.run("vacuum");
-        await maintenance.run("kill", "4711");
+        const maintenance = await maintenanceOf(provider, new AbortController().signal, ROUTE, steppedClock);
+        await maintenance.run("load", "users", "app");
+        // Milvus loads a collection on a row only, so the session refuses a whole run after the call is made, and the
+        // request is still the one the facade built.
+        expect((await maintenance.run("load")).kind).toBe("not-sent");
+        await maintenance.run("release", "4711");
         await maintenance.preview("release", path);
       },
     );
 
     expect(seen.map(({ request }) => request)).toEqual([
-      { operation: "vacuum", target: "users", container: "app" },
-      { operation: "vacuum" },
-      { operation: "kill", target: "4711" },
+      { operation: "load", target: "users", container: "app" },
+      { operation: "load" },
+      { operation: "release", target: "4711" },
       { operation: "release", path: ["app", "orders"] },
     ]);
     expect(Object.hasOwn(seen[1]?.request ?? {}, "target")).toBe(false);
     expect(Object.hasOwn(seen[1]?.request ?? {}, "container")).toBe(false);
     expect(Object.hasOwn(seen[2]?.request ?? {}, "container")).toBe(false);
-    expect(seen.map(({ ctx }) => ctx.deadline)).toEqual(starts.map((start) => executeDeadline(provider, start)));
+    expect(seen.map(({ ctx }) => ctx.deadline)).toEqual(
+      starts.map((start) => executeDeadlineFor(statementTimeoutOf(provider), start)),
+    );
     expect(new Set(starts).size).toBe(4);
-    expect(executeDeadline(provider, starts[0] as number)).toBe((starts[0] as number) + 2_000 + EXECUTE_SLACK_MS);
+    expect(executeDeadlineFor(statementTimeoutOf(provider), starts[0] as number)).toBe(
+      (starts[0] as number) + 2_000 + EXECUTE_SLACK_MS,
+    );
     expect(Object.isFrozen(path)).toBe(false);
     const [first, , , previewed] = seen;
     if (first === undefined || previewed === undefined) throw new Error("Four calls were expected.");
     expect((previewed.request as MaintenancePreviewRequest).path).not.toBe(path);
     expect((first.session as { maintenance: unknown }).maintenance).toEqual({
-      maintenance: ["vacuum", "kill", "release"],
+      maintenance: ["load", "release"],
       maintenanceSpecs: [
-        expect.objectContaining({ operation: "vacuum", perEntity: true, global: true }),
-        expect.objectContaining({ operation: "kill", perEntity: false, global: false }),
+        expect.objectContaining({ operation: "load", perEntity: true, global: false, preview: true }),
         expect.objectContaining({ operation: "release", perEntity: true, global: false, preview: true }),
       ],
     });
     expect(mockOf(provider.runMaintenance).mock.calls).toEqual([
-      ["vacuum", "users", "app"],
-      ["vacuum", undefined, undefined],
-      ["kill", "4711", undefined],
+      ["load", "users", "app"],
+      ["release", "4711", undefined],
     ]);
   });
 
-  test("a run and a preview answer the provider's own answer by reference, and the preview's offer is the bridged session's", async () => {
+  test("a run and a preview answer the provider's own answer by reference, and the preview's offer is the session's", async () => {
     const provider = providerOf();
     const result: MaintenanceResult = { success: true, executionTime: 4, message: marker(), rows: [], fields: [] };
     const preview: MaintenancePreview = { summary: marker(), facts: [{ label: marker(), value: marker() }] };
     mockOf(provider.runMaintenance).mockImplementation(async () => result);
     mockOf(provider.previewMaintenance).mockImplementation(async () => preview);
-    const maintenance = maintenanceOf(provider, DECLARED, new AbortController().signal, ROUTE);
+    const maintenance = await maintenanceOf(provider, new AbortController().signal, ROUTE);
 
-    const ran = await maintenance.run("vacuum");
+    const ran = await maintenance.run("load", "orders");
     const previewed = await maintenance.preview("release", ["app", "orders"]);
 
     if (ran.kind !== "answered") throw new Error(`An answer was expected, not ${ran.kind}.`);
     expect(ran.result).toBe(result);
     expect(previewed).toBe(preview);
     expect(maintenance.previewOffered).toBe(true);
-    expect(maintenanceOf(providerOf(undefined, false), DECLARED, new AbortController().signal, ROUTE)).toEqual(
+    expect(await maintenanceOf(providerOf(undefined, false), new AbortController().signal, ROUTE)).toEqual(
       expect.objectContaining({ previewOffered: false }),
     );
   });
@@ -229,9 +240,9 @@ describe("providerMaintenance", () => {
     mockOf(provider.previewMaintenance).mockImplementation(async () => {
       throw previewThrown;
     });
-    const maintenance = maintenanceOf(provider, DECLARED, new AbortController().signal, ROUTE);
+    const maintenance = await maintenanceOf(provider, new AbortController().signal, ROUTE);
 
-    expect(await failure(() => maintenance.run("vacuum", "users"))).toBe(ranThrown);
+    expect(await failure(() => maintenance.run("load", "users"))).toBe(ranThrown);
     expect(await failure(() => maintenance.preview("release", ["orders"]))).toBe(previewThrown);
   });
 
@@ -252,10 +263,10 @@ describe("providerMaintenance", () => {
           return pending.promise;
         });
         const caller = new AbortController();
-        const maintenance = maintenanceOf(provider, DECLARED, caller.signal, ROUTE);
+        const maintenance = await maintenanceOf(provider, caller.signal, ROUTE);
         const calling =
           facet === "run"
-            ? maintenance.run("vacuum").then((outcome) => errorOf(outcome, "stopped"))
+            ? maintenance.run("load", "orders").then((outcome) => errorOf(outcome, "stopped"))
             : failure(() => maintenance.preview("release", ["orders"]));
         // oxlint-disable-next-line no-await-in-loop -- one call at a time, so each call's log is its own.
         await reached.promise;
@@ -298,8 +309,8 @@ describe("providerMaintenance", () => {
         return pending.promise;
       });
       const caller = new AbortController();
-      const maintenance = maintenanceOf(provider, DECLARED, caller.signal, ROUTE);
-      const calling = maintenance.run("vacuum").then((outcome) => errorOf(outcome, "stopped"));
+      const maintenance = await maintenanceOf(provider, caller.signal, ROUTE);
+      const calling = maintenance.run("load", "orders").then((outcome) => errorOf(outcome, "stopped"));
       await reached.promise;
       caller.abort(new DOMException("The request went away.", "AbortError"));
       expect(await calling).toBeInstanceOf(QueryCancelledError);
@@ -322,9 +333,9 @@ describe("providerMaintenance", () => {
     const provider = providerOf();
     const caller = new AbortController();
     caller.abort(new DOMException("The request went away.", "AbortError"));
-    const maintenance = maintenanceOf(provider, DECLARED, caller.signal, ROUTE);
+    const maintenance = await maintenanceOf(provider, caller.signal, ROUTE);
 
-    const ran = errorOf(await maintenance.run("vacuum"), "not-sent");
+    const ran = errorOf(await maintenance.run("load", "orders"), "not-sent");
     const previewed = await failure(() => maintenance.preview("release", ["orders"]));
 
     for (const error of [ran, previewed]) {
@@ -339,8 +350,8 @@ describe("providerMaintenance", () => {
     const queryTimeout = 2_000;
     const provider = providerOf(queryTimeout);
     const behind = () => Date.now() - queryTimeout - EXECUTE_SLACK_MS - 1_000;
-    const late = maintenanceOf(provider, DECLARED, new AbortController().signal, ROUTE, behind);
-    const refusedRun = errorOf(await late.run("vacuum"), "not-sent");
+    const late = await maintenanceOf(provider, new AbortController().signal, ROUTE, behind);
+    const refusedRun = errorOf(await late.run("load", "orders"), "not-sent");
     const refusedPreview = await failure(() => late.preview("release", ["orders"]));
     const stopped = await withCore(
       (real) => ({
@@ -357,9 +368,9 @@ describe("providerMaintenance", () => {
         }),
       }),
       async () => {
-        const maintenance = maintenanceOf(provider, DECLARED, new AbortController().signal, ROUTE);
+        const maintenance = await maintenanceOf(provider, new AbortController().signal, ROUTE);
         return [
-          errorOf(await maintenance.run("vacuum"), "stopped"),
+          errorOf(await maintenance.run("load", "orders"), "stopped"),
           await failure(() => maintenance.preview("release", ["orders"])),
         ];
       },
@@ -379,7 +390,7 @@ describe("providerMaintenance", () => {
     expect(mockOf(provider.previewMaintenance)).not.toHaveBeenCalled();
   });
 
-  test("a maintenance call refused for any other reason is answered as a defect of Studio's bridge, named by its rule", async () => {
+  test("a maintenance call refused for any other reason is answered as a host defect, named by its rule", async () => {
     const provider = providerOf();
     const refusal = { kind: "refused", called: false, refusals: [] } as const;
     const caught = await withCore(
@@ -396,9 +407,9 @@ describe("providerMaintenance", () => {
         }),
       }),
       async () => {
-        const maintenance = maintenanceOf(provider, DECLARED, new AbortController().signal, ROUTE);
+        const maintenance = await maintenanceOf(provider, new AbortController().signal, ROUTE);
         return [
-          errorOf(await maintenance.run("vacuum"), "not-sent"),
+          errorOf(await maintenance.run("load", "orders"), "not-sent"),
           await failure(() => maintenance.preview("release", ["orders"])),
         ];
       },
@@ -414,7 +425,9 @@ describe("providerMaintenance", () => {
     expect((caught[1] as Error).message).toContain("maintenance.preview");
   });
 
-  test("a run or a preview whose answer the core refused is thrown as a defect of Studio's bridge, never answered as a run not sent", async () => {
+  test("a run or a preview whose answer the core refused is thrown as the package's defect, never answered as a run not sent", async () => {
+    // A legacy provider's unreadable answer was a defect of Studio's bridge before LibreDB, the last legacy engine,
+    // moved into its provider package (#3182); a package's is its own defect.
     const provider = providerOf();
     const key = marker();
     // The engine ran the operation; its answer has a key the SDK's run answer cannot have.
@@ -425,28 +438,28 @@ describe("providerMaintenance", () => {
       [key]: 1,
     }));
     mockOf(provider.previewMaintenance).mockImplementation(async () => ({ summary: marker() }));
-    const maintenance = maintenanceOf(provider, DECLARED, new AbortController().signal, ROUTE);
+    const maintenance = await maintenanceOf(provider, new AbortController().signal, ROUTE);
 
-    const ran = await failure(() => maintenance.run("vacuum"));
+    const ran = await failure(() => maintenance.run("load", "orders"));
     const previewed = await failure(() => maintenance.preview("release", ["orders"]));
 
     expect(mockOf(provider.runMaintenance).mock.calls).toHaveLength(1);
-    expect((ran as Error).message.startsWith(HOST_DEFECT_PREFIX)).toBe(true);
+    expect((ran as Error).message.startsWith(PACKAGE_DEFECT_PREFIX)).toBe(true);
     expect((ran as Error).message).toContain(JSON.stringify(`/${key}`));
     expect(errorOutcome(ran)).not.toBe("not-sent");
-    expect((previewed as Error).message.startsWith(HOST_DEFECT_PREFIX)).toBe(true);
+    expect((previewed as Error).message.startsWith(PACKAGE_DEFECT_PREFIX)).toBe(true);
     expect((previewed as Error).message).toContain('"/facts"');
   });
 
   test("a maintenance call before the host core is installed fails by name and reaches no provider", async () => {
     const provider = providerOf();
+    const maintenance = await maintenanceOf(provider, new AbortController().signal, ROUTE);
     const real = hostCore();
     forgetHostCore();
     let caught: unknown[];
     let ran: MaintenanceRunOutcome;
     try {
-      const maintenance = maintenanceOf(provider, DECLARED, new AbortController().signal, ROUTE);
-      ran = await maintenance.run("vacuum");
+      ran = await maintenance.run("load", "orders");
       caught = [await failure(() => maintenance.preview("release", ["orders"]))];
     } finally {
       installHostCore(real, "test");
@@ -461,9 +474,9 @@ describe("providerMaintenance", () => {
   });
 });
 
-/** An engine record holding only what `packageFailureAnswer` reads: whether it offers a legacy provider, and its grant. */
-function engineOf(legacyProvider: boolean, ownWords: "scrubbed" | "code-only"): EngineRecord {
-  return { id: randomUUID(), offers: { legacyProvider }, grants: { ownWords } } as unknown as EngineRecord;
+/** An engine record holding only what `packageFailureAnswer` reads: its grant. */
+function engineOf(ownWords: "scrubbed" | "code-only"): EngineRecord {
+  return { id: randomUUID(), offers: {}, grants: { ownWords } } as unknown as EngineRecord;
 }
 
 /** Core's scrub of a package connection's providers. */
@@ -495,7 +508,6 @@ function packageMaintenanceTarget(timeout = 2_000) {
   const reads: unknown[] = [];
   const env = { get: () => undefined } as unknown as MaintenanceTarget["env"];
   const socketEgress: SocketEgress = { lookup: () => () => undefined };
-  const declared = providerMaintenanceTarget(providerOf(), DECLARED);
   const target: MaintenanceTarget = {
     session: {
       calls: maintenanceCalls(),
@@ -509,9 +521,8 @@ function packageMaintenanceTarget(timeout = 2_000) {
       },
     },
     maintenance: () => {
-      const read = declared.maintenance();
-      reads.push(read);
-      return read;
+      reads.push(DECLARED);
+      return DECLARED;
     },
     engineUser: () => undefined,
     env,
@@ -542,26 +553,26 @@ async function errorsOf(body: () => Promise<void>): Promise<unknown[][]> {
 }
 
 describe("the maintenance facade on a session target", () => {
-  test("the maintenance facade reads any session the target states, a package's and the bridge's alike, under its environment and timeout, counting each call on the entry, its maintenance read when the call is made", async () => {
+  test("the maintenance facade reads any session the target states, a crafted package form's and an opened package session's alike, under its environment and timeout, counting each call on the entry, its maintenance read when the call is made", async () => {
     const { target, calls, marks, reads, env, socketEgress } = packageMaintenanceTarget(2_000);
     const start = Date.now();
-    const sessions: unknown[] = [];
+    const seenSessions: unknown[] = [];
     await withCore(
       (real) => ({
         ...real,
         maintenanceRunCall: (session, request, ctx, ports) => {
-          sessions.push(session);
+          seenSessions.push(session);
           return real.maintenanceRunCall(session, request, ctx, ports);
         },
         maintenancePreviewCall: (session, request, ctx, ports) => {
-          sessions.push(session);
+          seenSessions.push(session);
           return real.maintenancePreviewCall(session, request, ctx, ports);
         },
       }),
       async () => {
         const maintenance = providerMaintenance(
           target,
-          packageAnswers(engineOf(false, "code-only"), packageScrub(), ROUTE),
+          packageAnswers(engineOf("code-only"), packageScrub(), ROUTE),
           new AbortController().signal,
           () => start,
         );
@@ -579,38 +590,42 @@ describe("the maintenance facade on a session target", () => {
     }
     expect(marks).toEqual(["started", "ended answered", "started", "ended answered"]);
     expect(reads).toHaveLength(2);
-    expect(sessions.map((session) => (session as { maintenance: unknown }).maintenance)).toEqual(reads);
-    expect((sessions[0] as { maintenance: unknown }).maintenance).toBe(reads[0]);
+    expect(seenSessions.map((session) => (session as { maintenance: unknown }).maintenance)).toEqual(reads);
+    expect((seenSessions[0] as { maintenance: unknown }).maintenance).toBe(reads[0]);
 
-    // A call the session rejects ends its mark too, a legacy record's failure passed as the same object.
+    // A call the session rejects ends its mark too, answered through the package's answers.
     const failed = packageMaintenanceTarget();
     const thrown = new Error(marker());
     Object.assign(failed.target.session, { run: () => Promise.reject(thrown) });
-    const legacy = providerMaintenance(
+    const rejected = providerMaintenance(
       failed.target,
-      packageAnswers(engineOf(true, "code-only"), packageScrub(), ROUTE),
+      packageAnswers(engineOf("code-only"), packageScrub(), ROUTE),
       new AbortController().signal,
     );
-    expect(await failure(() => legacy.run("vacuum"))).toBe(thrown);
+    expect(((await failure(() => rejected.run("vacuum"))) as Error).message).toBe(
+      "The provider package's maintenance run failed (INTERNAL_ERROR); the server's log holds its words.",
+    );
     expect(failed.marks).toEqual(["started", "ended undefined"]);
 
-    // The bridge's session of a legacy provider is read the same way, under the provider's own statement timeout.
+    // A package session opened over a double is read the same way, under its connection's own statement timeout. The
+    // case read the legacy bridge's session of a legacy provider before LibreDB, the last legacy engine, moved into its
+    // provider package (#3182); the bridge goes with the legacy machinery in M18a (backlog PP398).
     const provider = providerOf(4_000);
-    const bridged = providerMaintenanceTarget(provider, DECLARED);
-    expect(bridged.timeout()).toBe(4_000);
-    const onBridge = providerMaintenance(
-      bridged,
-      packageAnswers(servedEngineRecord("postgres"), providerTextScrub(provider.config, "any"), ROUTE),
+    const opened = await sessions.maintenance(provider);
+    expect(opened.timeout()).toBe(4_000);
+    const onSession = providerMaintenance(
+      opened,
+      packageAnswers(sessions.record, providerTextScrub(sessions.connectionOf(provider), "any"), ROUTE),
       new AbortController().signal,
     );
-    expect((await onBridge.run("vacuum")).kind).toBe("answered");
-    await onBridge.preview("release", ["orders"]);
+    expect((await onSession.run("load", "orders")).kind).toBe("answered");
+    await onSession.preview("release", ["orders"]);
     expect(mockOf(provider.runMaintenance)).toHaveBeenCalledTimes(1);
     expect(mockOf(provider.previewMaintenance)).toHaveBeenCalledTimes(1);
   });
 
   test("a package's failure of a maintenance run or preview reaches the caller as packageFailureAnswer answers it, a run whose answer the core refused thrown as the package's defect, and a legacy record's failure as the same object", async () => {
-    const codeOnly = engineOf(false, "code-only");
+    const codeOnly = engineOf("code-only");
     const thrown = new Error(marker());
     const sentence = (call: string) =>
       `The provider package's ${call} failed (${errorCode(thrown)}); the server's log holds its words.`;
@@ -666,7 +681,7 @@ describe("the maintenance facade on a session target", () => {
       raised = await failure(() =>
         providerMaintenance(
           failing.target,
-          packageAnswers(engineOf(false, "scrubbed"), packageScrub(), ROUTE),
+          packageAnswers(engineOf("scrubbed"), packageScrub(), ROUTE),
           new AbortController().signal,
         ).run("vacuum"),
       );

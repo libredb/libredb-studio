@@ -16,8 +16,8 @@
  * the agent rail composer a test's client catalog is composed with (`clientCatalogOf`), so a helper that plants an
  * engine granted its own declared language composes that language's words as the server does.
  *
- * It composes when it loads, from the legacy records, so a test that substitutes a module the records read imports it
- * after the substitution, as a dynamic import.
+ * It composes when it loads, so a test that substitutes a module the composers read imports it after the substitution,
+ * as a dynamic import.
  */
 import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import {
@@ -40,7 +40,6 @@ import type { AgentOperationId } from "@/lib/agent/tools";
 import type { AgentRunMode, AgentRunWorkflowType } from "@/lib/agent/types";
 import type { ClientAgentRail } from "@/lib/catalog/client-catalog";
 import type { EngineRecord } from "@/lib/db/server-catalog";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 
 /** Each record set's selection of language data, by the Map it was read from, so one set answers one array. */
 const SELECTIONS = new WeakMap<ReadonlyMap<string, EngineRecord>, readonly NonNullable<StatementLanguageData>[]>();
@@ -79,10 +78,11 @@ export function agentRailOfRecords(
   return (record) => agentRailOf(record, packs);
 }
 
-/** The languages the bundled records state agent data for and grant, in their order, each name branded. */
-export const DECLARED_AGENT_LANGUAGES: readonly DeclaredAgentLanguage[] = composeDeclaredLanguages(
-  grantedLanguageData(LEGACY_ENGINES),
-);
+/**
+ * The languages the bundled records state agent data for and grant, each name branded: none, since every engine is
+ * served from its provider package and Studio bundles no engine record.
+ */
+export const DECLARED_AGENT_LANGUAGES: readonly DeclaredAgentLanguage[] = composeDeclaredLanguages([]);
 
 /** The bundled registry: the module languages and `DECLARED_AGENT_LANGUAGES`. */
 export const BUNDLED_CLIENT_PACKS: AgentClientPacks = clientPacksOf(DECLARED_AGENT_LANGUAGES);

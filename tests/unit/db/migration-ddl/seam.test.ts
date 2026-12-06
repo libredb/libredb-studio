@@ -13,9 +13,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import ts from "typescript";
-import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { engineModulePath } from "../../../helpers/engine-module-path";
-import { legacyEngineIds } from "../../../helpers/shipped-engines";
+import { legacyEngineIds, shippedEngineIds } from "../../../helpers/shipped-engines";
 import { engineModules, REGISTRY, ROOT } from "./modules";
 
 const CONTRACT = "src/lib/db/migration-ddl";
@@ -23,7 +22,9 @@ const TYPES = `${CONTRACT}/types`;
 const SHARED = `${CONTRACT}/shared`;
 const NO_CONNECTION = `${CONTRACT}/no-connection.ts`;
 const GENERATOR = "src/lib/schema-diff/migration-generator.ts";
-const TYPE_IDS: ReadonlySet<string> = new Set([...EXTERNAL_DATABASE_TYPES, "libredb"]);
+// Every shipped engine's id, a provider package's included: the bundled external engines and LibreDB stood here until
+// LibreDB, the last bundled engine, moved into its provider package (#3182).
+const TYPE_IDS: ReadonlySet<string> = new Set(shippedEngineIds());
 const MODULES = engineModules();
 
 interface Reference {
@@ -126,7 +127,9 @@ describe("migration DDL seam", () => {
       .map((id) => engineModulePath(ROOT, id, "migration-ddl"))
       .filter((file): file is string => file !== null)
       .sort((a, b) => a.localeCompare(b));
-    expect(held.length).toBeGreaterThan(0);
+    // No legacy engine holds a migration DDL function of its own since DuckDB's move into its provider package (backlog
+    // PP398), so the registry imports none.
+    expect(held).toEqual([]);
     expect(MODULES.map((engine) => engine.path)).toEqual(held);
     expect(MODULES.every((engine) => TYPE_IDS.has(engine.id))).toBe(true);
   });
@@ -184,14 +187,14 @@ describe("migration DDL seam", () => {
 
   test("a planted generator that names a type id or keys a table by DatabaseType fails by name", () => {
     const planted = [
-      'const fallback = "postgres";',
+      'const fallback = "libredb";',
       "const table: Record<DatabaseType, string> = {} as never;",
       "const ids = new Set<DatabaseType>();",
       "let seen: Set<DatabaseType>;",
-      'const unrelated = "postgresql";',
+      'const unrelated = "libredbkv";',
     ].join("\n");
     expect(generatorFindings(GENERATOR, planted)).toEqual([
-      `${GENERATOR} names the type id "postgres"`,
+      `${GENERATOR} names the type id "libredb"`,
       `${GENERATOR} declares a Record<DatabaseType ...>`,
       `${GENERATOR} declares a Set<DatabaseType ...>`,
       `${GENERATOR} declares a Set<DatabaseType ...>`,

@@ -6,9 +6,11 @@
  * spend across all its reads, and a provider cannot keep that count itself: providers are cached and shared by every
  * run on the same connection (`provider-cache-key.ts`), so a counter on the provider would be one ledger for every
  * run at once. So the count lives here, created once per drive of a run and opened with what the run's earlier drives
- * spent (once per call on MCP, which has no run), and travels to the provider inside every budget that drive hands it,
- * as `ReadOnlyStatementBudget.readAllowance`. The run records its spend as it goes (`spent()`), so a resumed drive
- * starts from what is left rather than whole.
+ * spent (once per call on MCP, which has no run), and travels inside every budget that drive hands out, as
+ * `ReadOnlyStatementBudget.readAllowance`: to a legacy provider as itself, and to a provider package's read-only
+ * execute as the host's service over it on the call's context (`packageReadAllowance` in
+ * src/lib/provider-host/package-read-allowance.ts). The run records its spend as it goes (`spent()`), so a resumed
+ * drive starts from what is left rather than whole.
  *
  * The unit is engine-neutral, "billed reads": each engine that charges says in its provider doc what one unit is.
  * A provider charges BEFORE it sends the request, with what the request may cost at most, so a read that would pass

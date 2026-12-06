@@ -12,9 +12,9 @@ import { trinoJsonStrategy } from "./trino-json";
 import { duckdbJsonStrategy } from "./duckdb-json";
 import { databendTextStrategy } from "./databend-text";
 import { bigqueryDryRunStrategy } from "./bigquery-dryrun";
-import { firestoreExplainStrategy } from "./firestore-explain";
 import { snowflakeJsonStrategy } from "./snowflake-json";
 import { sparkTextStrategy } from "./spark-text";
+import { planRowsStrategy } from "./plan-rows";
 
 export type { ExplainMode, ExplainStrategy } from "./types";
 export type { ExplainPlanInput } from "./types";
@@ -36,8 +36,8 @@ const registry: Record<ExplainFormat, ExplainStrategy> = {
   "databend-text": databendTextStrategy,
   "bigquery-dryrun": bigqueryDryRunStrategy,
   "snowflake-json": snowflakeJsonStrategy,
-  "firestore-explain": firestoreExplainStrategy,
   "spark-text": sparkTextStrategy,
+  "plan-rows": planRowsStrategy,
 };
 
 /**

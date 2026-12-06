@@ -1,32 +1,32 @@
 import { describe, test, expect } from "bun:test";
 import { isDangerousQuery } from "../../helpers/browser-gate-by-type";
+import { committedPackageGrammar } from "../../helpers/committed-package-catalog";
 import { inspectAgentStatement } from "@/lib/db/operations/statement-guard";
-import { Db2Provider } from "@/lib/db/providers/sql/db2";
-import { MSSQLProvider } from "@/lib/db/providers/sql/mssql";
-import { applyQueryLimit } from "@/lib/db/utils/query-limiter";
+import { applyLimitUnderGrammar, applyQueryLimit } from "@/lib/db/utils/query-limiter";
 import { checkReadOnlyStatement } from "@/lib/mcp/guards/execution-fence";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
+import { resolveSqlGrammar, type SqlGrammar } from "@/lib/sql/grammar";
 import { hasLoneCarriageReturnInLineComment } from "@/lib/sql/spans";
 import { readStatementEnd } from "@/lib/sql/statement-end";
-import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 
 /**
  * A lone carriage return inside a `--` comment ends the comment on some engines and is comment text on others, and one
  * connection type can reach servers from both groups (the measured list is in docs/editor/query-optimization.md). So
  * the text is ambiguous whatever the grammar row says, and every safety decision fails closed on it: the editor gate
  * asks, the agent guard refuses, the EXPLAIN check counts it as more than one statement, and the limiter leaves it
- * unbounded. Each case below runs under every type here, Spark's row (which ends the comment at the carriage return)
- * and the dialect-less reading among them.
+ * unbounded. Each case below runs under every reading here: the dialect-less one, and PostgreSQL's as its provider
+ * package declares it, read from its grammar on the server and from its served entry in the browser. No engine Studio
+ * bundles has a by-type grammar row since LibreDB's move into its provider package (#3182).
  */
-const TYPES: readonly (DatabaseType | undefined)[] = [
-  undefined,
-  "postgres",
-  "mssql",
-  "mysql",
-  "sqlite",
-  "duckdb",
-  "cassandra",
-  "spark",
+interface Reading {
+  readonly label: string;
+  readonly grammar: SqlGrammar;
+  /** The connection type the browser's gate reads the engine's served entry by, undefined for no connection. */
+  readonly type: string | undefined;
+}
+
+const READINGS: readonly Reading[] = [
+  { label: "no dialect", grammar: resolveSqlGrammar(undefined), type: undefined },
+  { label: "postgres", grammar: committedPackageGrammar("provider-postgres", "postgres"), type: "postgres" },
 ];
 
 // Code after the carriage return that a reading which ends the comment there runs, while a reading that keeps the
@@ -64,17 +64,15 @@ const UNAMBIGUOUS = [
   "SELECT 1 FROM t -- note\r \r\n",
 ];
 
-const label = (type: DatabaseType | undefined) => type ?? "no dialect";
-
 describe("hasLoneCarriageReturnInLineComment", () => {
-  for (const type of TYPES) {
-    test(`${label(type)}: finds each ambiguous text`, () => {
-      for (const sql of AMBIGUOUS) expect(hasLoneCarriageReturnInLineComment(sql, resolveSqlGrammar(type))).toBe(true);
+  for (const { label, grammar } of READINGS) {
+    test(`${label}: finds each ambiguous text`, () => {
+      for (const sql of AMBIGUOUS) expect(hasLoneCarriageReturnInLineComment(sql, grammar)).toBe(true);
     });
 
-    test(`${label(type)}: passes each text the engines read alike`, () => {
+    test(`${label}: passes each text the engines read alike`, () => {
       for (const sql of UNAMBIGUOUS) {
-        expect(hasLoneCarriageReturnInLineComment(sql, resolveSqlGrammar(type))).toBe(false);
+        expect(hasLoneCarriageReturnInLineComment(sql, grammar)).toBe(false);
       }
     });
   }
@@ -86,12 +84,12 @@ describe("hasLoneCarriageReturnInLineComment", () => {
 });
 
 describe("the confirmation gate asks about such a text", () => {
-  for (const type of TYPES) {
-    test(`${label(type)}: asks`, () => {
+  for (const { label, type } of READINGS) {
+    test(`${label}: asks`, () => {
       for (const sql of AMBIGUOUS) expect(isDangerousQuery(sql, type)).toBe(true);
     });
 
-    test(`${label(type)}: asks nothing about a carriage return the engines read alike`, () => {
+    test(`${label}: asks nothing about a carriage return the engines read alike`, () => {
       for (const sql of UNAMBIGUOUS) expect(isDangerousQuery(sql, type)).toBe(false);
     });
   }
@@ -113,15 +111,15 @@ describe("the row limiter leaves such a text unbounded rather than place a bound
   const READS = ["SELECT id FROM t -- note\rWHERE id = 1", "SELECT id FROM t -- note\r/*\nWHERE id = 1 -- */"];
 
   test("the statement's end may not be cut", () => {
-    for (const sql of READS) expect(readStatementEnd(sql, resolveSqlGrammar("postgres")).rewritable).toBe(false);
-    expect(readStatementEnd(UNAMBIGUOUS[0], resolveSqlGrammar("postgres")).rewritable).toBe(true);
+    for (const sql of READS) expect(readStatementEnd(sql, resolveSqlGrammar(undefined)).rewritable).toBe(false);
+    expect(readStatementEnd(UNAMBIGUOUS[0], resolveSqlGrammar(undefined)).rewritable).toBe(true);
   });
 
-  for (const type of TYPES) {
-    test(`${label(type)}: the text comes back unchanged and not limited`, () => {
+  for (const { label, grammar } of READINGS) {
+    test(`${label}: the text comes back unchanged and not limited`, () => {
       for (const sql of READS) {
         for (const offset of [0, 100]) {
-          const limited = applyQueryLimit(sql, 50, offset, {}, type);
+          const limited = applyLimitUnderGrammar(sql, 50, offset, grammar);
           expect(limited.sql).toBe(sql);
           expect(limited.wasLimited).toBe(false);
         }
@@ -130,28 +128,8 @@ describe("the row limiter leaves such a text unbounded rather than place a bound
   }
 
   test("a comment ended by CR LF is still bounded after it", () => {
-    expect(applyQueryLimit(UNAMBIGUOUS[0], 50, 0, {}, "postgres").sql).toBe(
+    expect(applyQueryLimit(UNAMBIGUOUS[0], 50, 0, {}, undefined).sql).toBe(
       "SELECT id FROM t -- note\r\nWHERE id = 1 LIMIT 50",
     );
-  });
-
-  const connection = (type: DatabaseType) =>
-    ({ id: "c", name: "c", type, host: "h", port: 1, user: "u", password: "p", database: "d" }) as DatabaseConnection;
-
-  test("SQL Server and Db2 reach the same decision in their own clause builders", () => {
-    const providers = [new MSSQLProvider(connection("mssql")), new Db2Provider(connection("db2"))];
-    for (const provider of providers) {
-      for (const sql of READS) {
-        for (const offset of [0, 100]) {
-          expect(provider.prepareQuery(sql, { limit: 50, offset })).toEqual({
-            query: sql,
-            wasLimited: false,
-            limit: 50,
-            offset,
-          });
-        }
-      }
-      expect(provider.prepareQuery(UNAMBIGUOUS[0], { limit: 50 }).wasLimited).toBe(true);
-    }
   });
 });

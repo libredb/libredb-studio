@@ -6,9 +6,10 @@
  * package's grants are its own manifest's (docs/providers/CONTRACT.md, clause M-84).
  *
  * Every planted package lives in a planted root under the system's temporary directory, never under the repository's
- * packages/: the isolation ratchet counts any `packages/provider-<id>/` directory there as an engine. A build is a
- * fixed script the test writes, run by Node.js on PATH. Paths are compared by real path, since macOS reaches the
- * temporary directory through `/var`, a link to `/private/var`. No file mode is asserted.
+ * packages/: the isolation ratchet reads any `packages/provider-<name>/` directory there as an engine package serving
+ * the engines its manifest declares. A build is a fixed script the test writes, run by Node.js on PATH. Paths are
+ * compared by real path, since macOS reaches the temporary directory through `/var`, a link to `/private/var`. No file
+ * mode is asserted.
  */
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
@@ -19,13 +20,21 @@ import { LOCK_FILE_NAME, serializeProvidersLock } from "@/lib/provider-host/prov
 import { packageRow } from "../../helpers/package-catalog";
 import { plantedRoot, removePlantedRoot } from "../../helpers/planted-package";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
-import { BUNDLED_LIST, buildBundledProviders, bundledProviderPackages, main } from "../../../scripts/bundled-providers";
+import {
+  BUNDLED_LIST,
+  buildBundledProviders,
+  bundledArguments,
+  bundledProviderPackages,
+  main,
+  type NativeFiles,
+} from "../../../scripts/bundled-providers";
 import * as pack from "../../../scripts/providers-pack";
 import { providerPackageDirectories } from "../../../scripts/workspace-packages.mjs";
 
 const REPOSITORY_ROOT = fs.realpathSync.native(path.resolve(import.meta.dir, "..", "..", ".."));
 const PREFIX = "bundled-providers";
-const USAGE = "Usage: bun scripts/bundled-providers.ts --out <absolute directory>";
+const USAGE =
+  "Usage: bun scripts/bundled-providers.ts --out <absolute directory> [--native-target <os>-<cpu>[-<libc>] ... | --no-native-files] [--without-native <package name> ...]";
 
 const scratch = fs.realpathSync.native(scratchDirectory("libredb-bundled-providers-test-"));
 const roots: string[] = [];
@@ -90,9 +99,102 @@ function list(packages: readonly unknown[]): string {
   return `${JSON.stringify({ packages }, null, 2)}\n`;
 }
 
-/** The options the step takes for the planted root `repositoryRoot`, writing into `out`. */
-function options(repositoryRoot: string, out: string) {
-  return { repositoryRoot, out, temporaryRoot: fresh("temporary"), environment: process.env };
+/**
+ * The options the step takes for the planted root `repositoryRoot`, writing into `out`, keeping `nativeFiles` but every
+ * native file of the packages `withoutNative` names.
+ */
+function options(
+  repositoryRoot: string,
+  out: string,
+  nativeFiles: NativeFiles = "all",
+  withoutNative: readonly string[] = [],
+) {
+  return {
+    repositoryRoot,
+    out,
+    temporaryRoot: fresh("temporary"),
+    environment: process.env,
+    nativeFiles,
+    withoutNative,
+  };
+}
+
+/** The addons the native planted package's build writes, each with the target its manifest declares it for. */
+const NATIVE_TARGETS = [
+  { os: "linux", cpu: "x64", libc: "glibc", file: "dist/native/acme.linux-x64-gnu.node" },
+  { os: "linux", cpu: "x64", libc: "musl", file: "dist/native/acme.linux-x64-musl.node" },
+  { os: "darwin", cpu: "arm64", file: "dist/native/acme.darwin-arm64.node" },
+];
+
+/** Two targets whose addons each load shared libraries from beside them, as DuckDB's do. */
+const LIBRARY_TARGETS = [
+  {
+    os: "linux",
+    cpu: "x64",
+    libc: "glibc",
+    file: "dist/linked/linux-x64/acme.node",
+    libraries: ["dist/linked/linux-x64/libacme.so"],
+  },
+  {
+    os: "linux",
+    cpu: "x64",
+    libc: "musl",
+    file: "dist/linked/linux-x64-musl/acme.node",
+    libraries: ["dist/linked/linux-x64-musl/libacme.so", "dist/linked/linux-x64-musl/libacme-extra.so"],
+  },
+];
+
+/** A declared native target as the planted manifests state it. */
+interface PlantedTarget {
+  readonly os: string;
+  readonly cpu: string;
+  readonly libc?: string;
+  readonly file: string;
+  readonly libraries?: readonly string[];
+}
+
+/**
+ * A provider package `packages/<directory>/` named `name` whose manifest declares `targets` under `runtime.native` and
+ * whose build writes each of their files and libraries, empty, beside an entry that loads none of them.
+ */
+function nativePackage(
+  directory = "provider-native",
+  name = "@acme/provider-native",
+  targets: readonly PlantedTarget[] = NATIVE_TARGETS,
+): Record<string, string> {
+  const written = targets.flatMap((target) => [target.file, ...(target.libraries ?? [])]);
+  return {
+    [`packages/${directory}/package.json`]: `${JSON.stringify(
+      {
+        name,
+        version: "1.0.0",
+        private: true,
+        type: "module",
+        scripts: { build: "node build.mjs" },
+      },
+      null,
+      2,
+    )}\n`,
+    [`packages/${directory}/${MANIFEST_FILE_NAME}`]: `${JSON.stringify(
+      {
+        engines: [{ id: directory.replace(/[^a-z]/g, "") }],
+        runtime: {
+          entry: "dist/index.mjs",
+          native: [{ package: "acme-native", version: "1.0.0", targets, nodeApi: 8 }],
+        },
+      },
+      null,
+      2,
+    )}\n`,
+    [`packages/${directory}/build.mjs`]: [
+      WRITING_BUILD,
+      `for (const file of ${JSON.stringify(written)}) {`,
+      "  mkdirSync(path.dirname(path.join(outdir, file)), { recursive: true });",
+      '  writeFileSync(path.join(outdir, file), "");',
+      "}",
+      "",
+    ].join("\n"),
+  };
 }
 
 /** The console's lines while `run` runs, standard error and standard output apart, and what `run` answered. */
@@ -142,13 +244,13 @@ describe("the bundled list", () => {
       shippedList.packages.filter((directory) => !providerPackageDirectories(REPOSITORY_ROOT).includes(directory)),
     ).toEqual([]);
     expect(new Set(shippedList.packages).size).toBe(shippedList.packages.length);
-    // Two tests pack this whole list under a 60 s timeout, sized for up to 20 packages; past that the bound is re-measured.
-    const timeoutSizedFor = 20;
+    // Two tests pack this whole list under a 150 s timeout, sized for up to 45 packages; past that the bound is re-measured.
+    const timeoutSizedFor = 45;
     expect(
       shippedList.packages.length <= timeoutSizedFor
         ? []
         : [
-            `the bundled list names ${shippedList.packages.length} packages, over the ${timeoutSizedFor} that the 60 s timeouts of "an empty list writes an empty lock and packs nothing" and "the launcher runs the Next.js CLI this checkout installs" were sized for (2026-11-30 measurement, about 2.4 s per package on a loaded CI runner); backlog PP117 moves the repository-list packing out of the unit tests before then`,
+            `the bundled list names ${shippedList.packages.length} packages, over the ${timeoutSizedFor} that the 150 s timeouts of "an empty list writes an empty lock and packs nothing" and "the launcher runs the Next.js CLI this checkout installs" were sized for (2026-12-05 measurement: at 20 packages each of their two files took at most 45.7 s whole on CI, run 47429514601, about 2.3 s per listed package, so about 104 s at 45); backlog PP117 moves the repository-list packing out of the unit tests before then`,
           ],
     ).toEqual([]);
 
@@ -231,8 +333,8 @@ describe("the bundled step", () => {
     expect(fs.readFileSync(path.join(out, LOCK_FILE_NAME), "utf8")).not.toContain('"grants"');
   });
 
-  // main() packs the repository's own list: 1.05 s idle, 7,331 ms on CI (run 46315514848), so 60 s is about eight times
-  // CI's slowest run; about 2.4 s per package on CI, derived as 7,331 ms over the three listed packages.
+  // main() packs the repository's own list: about 2.3 s per listed package on CI (run 47429514601, 2026-12-05),
+  // so 150 s holds the list's 45-package bound with about a third to spare.
   test("an empty list writes an empty lock and packs nothing", () => {
     const planted = root({
       ...plantedPackage("provider-planted", "@acme/provider-planted", WRITING_BUILD),
@@ -280,7 +382,227 @@ describe("the bundled step", () => {
       const refused = captured(() => main(argv));
       expect([argv, refused.answer, refused.errors]).toEqual([argv, 2, [USAGE]]);
     }
-  }, 60_000);
+  }, 150_000);
+
+  test("--native-target keeps the stated target's addon and the lock admits the directory", () => {
+    const planted = root({
+      ...nativePackage(),
+      ...plantedPackage("provider-planted", "@acme/provider-planted", WRITING_BUILD),
+      [BUNDLED_LIST]: list(["packages/provider-native", "packages/provider-planted"]),
+    });
+    const kept = (nativeFiles: NativeFiles): string[] => {
+      const out = fresh("out");
+      const { answer, errors } = captured(() => buildBundledProviders(options(planted, out, nativeFiles)));
+      expect([answer, errors]).toEqual([{ refusals: [] }, []]);
+      const read = readBundledProvidersLock(out);
+      if (!read.read) throw new Error(read.refusal.sentence);
+      expect(read.packages.map((pkg) => [pkg.name, pkg.verified])).toEqual([
+        ["@acme/provider-native", true],
+        ["@acme/provider-planted", true],
+      ]);
+      const native = read.packages[0];
+      if (native === undefined || !native.verified) throw new Error("the native package is not verified");
+      return native.files.map((file) => file.path).filter((file) => file.endsWith(".node"));
+    };
+    const [gnu, musl, darwin] = NATIVE_TARGETS.map((target) => target.file) as [string, string, string];
+
+    expect(kept("all")).toEqual([darwin, gnu, musl]);
+    expect(kept({ targets: ["linux-x64-glibc"] })).toEqual([gnu]);
+    expect(kept({ targets: ["linux-x64-musl", "darwin-arm64"] })).toEqual([darwin, musl]);
+    // A target no package declares keeps nothing of it, and is no error: a package without native code ignores it.
+    expect(kept({ targets: ["win32-x64", "linux-x64"] })).toEqual([]);
+  });
+
+  test("--no-native-files keeps no addon", () => {
+    const planted = root({ ...nativePackage(), [BUNDLED_LIST]: list(["packages/provider-native"]) });
+    const out = fresh("out");
+    const { answer } = captured(() => buildBundledProviders(options(planted, out, "none")));
+    expect(answer).toEqual({ refusals: [] });
+    const read = readBundledProvidersLock(out);
+    if (!read.read) throw new Error(read.refusal.sentence);
+    const [native] = read.packages;
+    if (native === undefined || !native.verified) throw new Error("the native package is not verified");
+    expect(native.files.map((file) => file.path).sort()).toEqual([
+      "dist/index.mjs",
+      MANIFEST_FILE_NAME,
+      "package.json",
+    ]);
+  });
+
+  test("a target's libraries are kept and removed with its addon", () => {
+    const planted = root({
+      ...nativePackage("provider-linked", "@acme/provider-linked", LIBRARY_TARGETS),
+      [BUNDLED_LIST]: list(["packages/provider-linked"]),
+    });
+    const kept = (nativeFiles: NativeFiles): string[] => {
+      const out = fresh("out");
+      const { answer, errors } = captured(() => buildBundledProviders(options(planted, out, nativeFiles)));
+      expect([answer, errors]).toEqual([{ refusals: [] }, []]);
+      const read = readBundledProvidersLock(out);
+      if (!read.read) throw new Error(read.refusal.sentence);
+      const [linked] = read.packages;
+      if (linked === undefined || !linked.verified) throw new Error("the linked package is not verified");
+      return linked.files.map((file) => file.path).filter((file) => file.startsWith("dist/linked/"));
+    };
+    const [glibc, musl] = LIBRARY_TARGETS.map((target) => [target.file].concat(target.libraries)) as [
+      string[],
+      string[],
+    ];
+
+    expect(kept("all")).toEqual([...glibc, ...musl].sort());
+    expect(kept({ targets: ["linux-x64-glibc"] })).toEqual([...glibc].sort());
+    expect(kept({ targets: ["linux-x64-musl"] })).toEqual([...musl].sort());
+    expect(kept("none")).toEqual([]);
+  });
+
+  test("--without-native removes one package's native files", () => {
+    const planted = root({
+      ...nativePackage("provider-linked", "@acme/provider-linked", LIBRARY_TARGETS),
+      ...nativePackage(),
+      ...plantedPackage("provider-planted", "@acme/provider-planted", WRITING_BUILD),
+      [BUNDLED_LIST]: list(["packages/provider-linked", "packages/provider-native", "packages/provider-planted"]),
+    });
+    const nativeOf = (out: string): [string, string[]][] => {
+      const read = readBundledProvidersLock(out);
+      if (!read.read) throw new Error(read.refusal.sentence);
+      return read.packages.map((pkg) => {
+        if (!pkg.verified) throw new Error(`${pkg.name} is not verified`);
+        return [pkg.name, pkg.files.map((file) => file.path).filter((file) => /^dist\/(?:linked|native)\//.test(file))];
+      });
+    };
+
+    // The named package keeps none of its files whatever targets are stated; another package keeps its stated target.
+    const out = fresh("out");
+    const { answer, errors } = captured(() =>
+      buildBundledProviders(options(planted, out, { targets: ["linux-x64-glibc"] }, ["@acme/provider-linked"])),
+    );
+    expect([answer, errors]).toEqual([{ refusals: [] }, []]);
+    expect(nativeOf(out)).toEqual([
+      ["@acme/provider-linked", []],
+      ["@acme/provider-native", ["dist/native/acme.linux-x64-gnu.node"]],
+      ["@acme/provider-planted", []],
+    ]);
+    const every = fresh("out");
+    expect(
+      captured(() => buildBundledProviders(options(planted, every, "all", ["@acme/provider-native"]))).answer,
+    ).toEqual({ refusals: [] });
+    expect(nativeOf(every)).toEqual([
+      ["@acme/provider-linked", LIBRARY_TARGETS.flatMap((target) => [target.file].concat(target.libraries)).sort()],
+      ["@acme/provider-native", []],
+      ["@acme/provider-planted", []],
+    ]);
+
+    // A name the list does not pack, or a package that declares no runtime.native, is refused by name, and no lock.
+    for (const [name, why] of [
+      ["@acme/provider-missing", "the bundled list packs no package of that name"],
+      ["@acme/provider-planted", "the package @acme/provider-planted 1.0.0 declares no runtime.native"],
+    ] as const) {
+      const refused = fresh("out");
+      const run = captured(() =>
+        buildBundledProviders(options(planted, refused, "all", ["@acme/provider-native", name])),
+      );
+      expect([name, run.answer]).toEqual([name, { refusals: [`${PREFIX}: --without-native ${name}: ${why}`] }]);
+      expect(fs.existsSync(path.join(refused, LOCK_FILE_NAME))).toBe(false);
+    }
+    // An empty list packs nothing, so any name it is handed is one it does not pack.
+    const empty = root({ [BUNDLED_LIST]: list([]) });
+    const emptyOut = fresh("out");
+    expect(
+      captured(() => buildBundledProviders(options(empty, emptyOut, "all", ["@acme/provider-native"]))).answer,
+    ).toEqual({
+      refusals: [`${PREFIX}: --without-native @acme/provider-native: the bundled list packs no package of that name`],
+    });
+    expect(fs.existsSync(path.join(emptyOut, LOCK_FILE_NAME))).toBe(false);
+  });
+
+  test("a declared native target the step cannot read is refused by name and no lock is written", () => {
+    for (const target of [
+      { os: "linux", cpu: "x64", file: "../outside.node" },
+      { os: "linux", cpu: "x64" },
+      { os: "linux", file: "dist/acme.node" },
+      "linux-x64",
+      { os: "linux", cpu: "x64", file: "dist/acme.node", libraries: ["../outside.so"] },
+      { os: "linux", cpu: "x64", file: "dist/acme.node", libraries: ["dist/./libacme.so"] },
+      { os: "linux", cpu: "x64", file: "dist/acme.node", libraries: "dist/libacme.so" },
+    ]) {
+      const files = nativePackage();
+      const manifestPath = `packages/provider-native/${MANIFEST_FILE_NAME}`;
+      const manifest = JSON.parse(files[manifestPath] as string);
+      manifest.runtime.native[0].targets = [...NATIVE_TARGETS, target];
+      files[manifestPath] = `${JSON.stringify(manifest, null, 2)}\n`;
+      const planted = root({ ...files, [BUNDLED_LIST]: list(["packages/provider-native"]) });
+      const out = fresh("out");
+      const { answer } = captured(() => buildBundledProviders(options(planted, out, "none")));
+      expect([target, answer]).toEqual([
+        target,
+        {
+          refusals: [
+            `${PREFIX}: @acme/provider-native 1.0.0: its manifest's runtime.native is not a list of packages whose targets each state a string os and cpu, a package-relative file and, where they state libraries, a list of package-relative libraries`,
+          ],
+        },
+      ]);
+      expect(fs.existsSync(path.join(out, LOCK_FILE_NAME))).toBe(false);
+    }
+  });
+
+  test("the command line states the native targets to keep, or none, or keeps every addon when it states neither", () => {
+    const out = fresh("out");
+    expect(bundledArguments(["--out", out])).toEqual({ out, nativeFiles: "all", withoutNative: [] });
+    expect(bundledArguments(["--out", out, "--no-native-files"])).toEqual({
+      out,
+      nativeFiles: "none",
+      withoutNative: [],
+    });
+    expect(
+      bundledArguments(["--out", out, "--native-target", "linux-x64-glibc", "--native-target", "win32-x64"]),
+    ).toEqual({ out, nativeFiles: { targets: ["linux-x64-glibc", "win32-x64"] }, withoutNative: [] });
+    expect(bundledArguments(["--native-target", "darwin-arm64", "--out", out])).toEqual({
+      out,
+      nativeFiles: { targets: ["darwin-arm64"] },
+      withoutNative: [],
+    });
+    expect(
+      bundledArguments([
+        "--without-native",
+        "@acme/provider-native",
+        "--out",
+        out,
+        "--native-target",
+        "linux-x64-musl",
+        "--without-native",
+        "@acme/provider-other",
+      ]),
+    ).toEqual({
+      out,
+      nativeFiles: { targets: ["linux-x64-musl"] },
+      withoutNative: ["@acme/provider-native", "@acme/provider-other"],
+    });
+    expect(bundledArguments(["--out", out, "--without-native", "@acme/provider-native"])).toEqual({
+      out,
+      nativeFiles: "all",
+      withoutNative: ["@acme/provider-native"],
+    });
+    for (const argv of [
+      ["--out", out, "--native-target"],
+      ["--out", out, "--native-target", "linux"],
+      ["--out", out, "--native-target", "linux-x64-gnu"],
+      ["--out", out, "--native-target", "plan9-x64"],
+      ["--out", out, "--native-target", "linux-sparc"],
+      ["--out", out, "--native-target", "linux-x64-glibc-extra"],
+      ["--out", out, "--native-target", "linux-x64", "--native-target", "linux-x64"],
+      ["--out", out, "--native-target", "linux-x64", "--no-native-files"],
+      ["--out", out, "--no-native-files", "--no-native-files"],
+      ["--out", out, "--out", out],
+      ["--out", out, "--without-native"],
+      ["--out", out, "--without-native", ""],
+      ["--out", out, "--without-native", "@acme/provider-native", "--without-native", "@acme/provider-native"],
+      ["--out", out, "--without-native", "@acme/provider-native", "--no-native-files"],
+    ]) {
+      expect([argv, bundledArguments(argv)]).toEqual([argv, undefined]);
+      const refused = captured(() => main(argv));
+      expect([argv, refused.answer, refused.errors]).toEqual([argv, 2, [USAGE]]);
+    }
+  });
 
   test("a package the pack refuses leaves no lock", () => {
     const planted = root({

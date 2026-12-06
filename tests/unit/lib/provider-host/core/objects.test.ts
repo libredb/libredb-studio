@@ -14,7 +14,10 @@ import { randomUUID } from "node:crypto";
 import {
   type CallContext,
   type CallRefusal,
+  type EditAnswer,
+  type EditRequest,
   envReader,
+  KEY_SCAN_OPAQUE_CURSOR_MAX_LENGTH,
   type KeyScanAnswer,
   type KeyScanRequest,
   type ObjectSourceDocument,
@@ -28,8 +31,7 @@ import {
 import type { Calls, KeyScanShape, ObjectModel } from "@libredb/provider-sdk/manifest";
 import type { HostCallPorts } from "@/lib/provider-host/core/console";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
-import { keyScanCall, type ObjectsSession, sourceCall, treeCall } from "@/lib/provider-host/core/objects";
-import { bridgedConsole } from "@/lib/provider-host/legacy-bridge";
+import { editCall, keyScanCall, type ObjectsSession, sourceCall, treeCall } from "@/lib/provider-host/core/objects";
 import { createMockProvider } from "../../../../helpers/mock-provider";
 
 const HOUR = 3_600_000;
@@ -430,40 +432,80 @@ describe("treeCall", () => {
     expect(late).toEqual([]);
   });
 
-  test("a bridged session's tree answer is held to the same form, and a well-formed one is answered by reference", async () => {
-    const { ports } = portsOf();
-    const objects = [{ path: ["app", marker()], name: marker(), kind: "table" }];
-    const provider = createMockProvider({
-      capabilities: {
-        containerLevels: [{ id: "schema", label: "Schema", labelPlural: "Schemas" }],
-        objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
-      },
-      objects,
-    });
-    const { session } = bridgedConsole(provider, {});
+  test("on a session that withholds its inventory, a tree answer that lists a container or an object, or counts one, is refused as tree-answer-unreadable at its first entry, and an empty answer is answered", async () => {
+    const { ports, late } = portsOf();
+    const container = [marker()];
+    const detail = (name: string) => ({ path: [...container, name], columns: [], indexes: [], foreignKeys: [] });
+    // Each answer is well formed: only the session's withholding refuses it, and never by a value it holds.
+    const listing: [TreeRequest, TreeAnswer, string][] = [
+      [
+        { action: "containers" },
+        {
+          containers: [
+            { path: [marker()], name: marker(), level: 0 },
+            { path: [marker()], name: marker(), level: 0 },
+          ],
+        },
+        "/containers/0",
+      ],
+      [
+        { action: "list", container, kind: "table" },
+        { objects: [{ path: [...container, marker()], name: marker(), kind: "table" }] },
+        "/objects/0",
+      ],
+      [{ action: "count", container }, { counts: { table: { count: 0 }, view: { count: 2 } } }, "/counts/view"],
+      [
+        { action: "describeMany", container, kind: "table", limit: 5 },
+        { details: [detail(marker()), detail(marker())] },
+        "/details/0",
+      ],
+    ];
+    const empty: [TreeRequest, TreeAnswer][] = [
+      [{ action: "containers" }, { containers: [] }],
+      [{ action: "containers", parent: container }, { containers: [] }],
+      [{ action: "list", container, kind: "table" }, { objects: [] }],
+      [{ action: "count", container }, { counts: { table: { count: 0 }, view: { count: 0 } } }],
+      [{ action: "describeMany", container, kind: "table", limit: 5 }, { details: [] }],
+    ];
+    const withholding = (answer: TreeAnswer) => {
+      const fx = sessionOf(async () => answer);
+      const session: ObjectsSession = {
+        ...fx.session,
+        objectModel: { ...modelOf(), agentWalkScope: { mode: "none", alsoWalk: [], whenNoDefault: null } },
+        withholdsInventory: true,
+      };
+      return { ...fx, session };
+    };
 
-    const listed = await treeCall(session, { action: "list", container: ["app"], kind: "table" }, contextOf(), ports);
-    if (listed.kind !== "answered") throw new Error(`An answer was expected, not ${listed.kind}.`);
-    expect(listed.answer.objects).toBe(objects);
-
-    // The legacy provider's own answer, which the bridge passes by reference, held to its action's form.
-    provider.listObjects = mock(async () => [{ path: ["app"], name: 1, kind: "table" }]) as never;
-    provider.describeObjects = mock(async () => ({ details: [] }) as never);
-    const refused = await treeCall(session, { action: "list", container: ["app"], kind: "table" }, contextOf(), ports);
-    const batch = await treeCall(
-      session,
-      { action: "describeMany", container: ["app"], kind: "table", limit: 1 },
-      contextOf(),
-      ports,
-    );
-
-    expect(refused).toEqual({
-      kind: "refused",
-      called: true,
-      refusals: [{ rule: "tree-answer-unreadable", pointer: "/objects/0/name" }],
-    });
-    expect(batch).toEqual({ kind: "answered", answer: { details: [] } });
+    for (const [request, answer, pointer] of listing) {
+      const fx = withholding(answer);
+      // oxlint-disable-next-line no-await-in-loop -- one call at a time, so each record is its own call's.
+      const record = await treeCall(fx.session, request, contextOf(), ports);
+      expect(record, request.action).toEqual({
+        kind: "refused",
+        called: true,
+        refusals: [{ rule: "tree-answer-unreadable", pointer }],
+      });
+      expect(fx.reads).toHaveLength(1);
+      for (const part of JSON.stringify(answer).match(/[0-9a-f-]{36}/g) ?? []) {
+        expect(JSON.stringify(record)).not.toContain(part);
+      }
+      // Every other session answers the same answer by reference.
+      const other = sessionOf(async () => answer);
+      // oxlint-disable-next-line no-await-in-loop -- one call at a time.
+      expect(await treeCall(other.session, request, contextOf(), ports)).toEqual({ kind: "answered", answer });
+    }
+    for (const [request, answer] of empty) {
+      // oxlint-disable-next-line no-await-in-loop -- one call at a time.
+      const record = await treeCall(withholding(answer).session, request, contextOf(), ports);
+      if (record.kind !== "answered") throw new Error(`An answer was expected, not ${record.kind}.`);
+      expect(record.answer).toBe(answer);
+    }
+    expect(late).toEqual([]);
   });
+
+  // A bridged session's tree answer was held to the same form until LibreDB, the last engine the bridge served, moved
+  // into its provider package (#3182); the bridge goes with the legacy machinery (backlog PP398).
 });
 
 /** A session's calls with `objects.source` offered unless told otherwise, and the tree not offered. */
@@ -859,6 +901,129 @@ describe("keyScanCall", () => {
     expect(createHostCore().keyScanCall).toBe(keyScanCall);
   });
 
+  test("a key scan under an opaque shape refuses an inadmissible cursor before the call, and a page's inadmissible cursor after it", async () => {
+    const { ports } = portsOf();
+    const pattern = `${marker()}/`;
+    const OPAQUE: KeyScanShape = { ...SHAPE, cursor: "opaque" };
+    const written = `k:${Buffer.from(marker()).toString("base64url")}:h`;
+    const overBound = "a".repeat(KEY_SCAN_OPAQUE_CURSOR_MAX_LENGTH + 1);
+
+    // A request cursor over the bound or outside the allowed characters is refused before the call.
+    const before = walkSessionOf(async () => pageOf(pattern), { shape: OPAQUE });
+    for (const cursor of [overBound, "k: :n", "k:\u202e:n"]) {
+      // oxlint-disable-next-line no-await-in-loop -- one call at a time, so each record is its own call's.
+      expect(await keyScanCall(before.session, { cursor, pattern, count: 2 }, contextOf(), ports)).toEqual({
+        kind: "refused",
+        called: false,
+        refusals: [{ rule: "request-cursor-unreadable", pointer: "/cursor" }],
+      });
+    }
+    expect(before.reads).toEqual([]);
+
+    // An admitted cursor reaches the call as it was sent, and a page answering one the spelling admits is answered.
+    const answered = walkSessionOf(async () => ({ ...pageOf(pattern), cursor: written }), { shape: OPAQUE });
+    const request: KeyScanRequest = { cursor: written, pattern, count: 2 };
+    const record = await keyScanCall(answered.session, request, contextOf(), ports);
+    expect(record.kind === "answered" ? record.answer.cursor : undefined).toBe(written);
+    expect(answered.reads[0]?.request.cursor).toBe(written);
+
+    // A page whose cursor the spelling refuses is refused after the call.
+    for (const cursor of [overBound, "k:/:n", ""]) {
+      const after = walkSessionOf(async () => ({ ...pageOf(pattern), cursor }), { shape: OPAQUE });
+      // oxlint-disable-next-line no-await-in-loop -- one call at a time, so each record is its own call's.
+      expect(await keyScanCall(after.session, { cursor: "0", pattern, count: 2 }, contextOf(), ports)).toEqual({
+        kind: "refused",
+        called: true,
+        refusals: [{ rule: "key-scan-answer-unreadable", pointer: "/cursor" }],
+      });
+      expect(after.reads).toHaveLength(1);
+    }
+  });
+
+  test("a key scan under a shape that states levels passes the level to the provider and holds its page to the level, and a level the shape does not state is refused before the call", async () => {
+    const { ports } = portsOf();
+    const pattern = `${marker()}/`;
+    const LEVELS: KeyScanShape = { ...SHAPE, levels: true };
+    const levelPage: KeyScanAnswer = {
+      keys: [`${pattern}a`],
+      prefixes: [`${pattern}b/`],
+      cursor: "0",
+      types: {},
+      total: 0,
+    };
+
+    // A shape that states no levels is never asked for one.
+    const plain = walkSessionOf(async () => levelPage);
+    expect(
+      await keyScanCall(plain.session, { cursor: "0", pattern, count: 2, level: true }, contextOf(), ports),
+    ).toEqual({
+      kind: "refused",
+      called: false,
+      refusals: [{ rule: "request-key-scan-level-not-stated", pointer: "/level" }],
+    });
+    expect(plain.reads).toEqual([]);
+
+    // A shape that states levels is handed the level as it was asked, on a frozen request, and its page answered.
+    const levelled = walkSessionOf(async () => levelPage, { shape: LEVELS });
+    const request: KeyScanRequest = { cursor: "0", pattern, count: 2, level: true };
+    expect(await keyScanCall(levelled.session, request, contextOf(), ports)).toEqual({
+      kind: "answered",
+      answer: levelPage,
+    });
+    expect(levelled.reads[0]?.request).toBe(request);
+    expect(Object.isFrozen(levelled.reads[0]?.request)).toBe(true);
+
+    // A page that leaves its level is refused for what it answered, called.
+    const deeper = walkSessionOf(
+      async () => ({ ...levelPage, keys: [`${pattern}b/c`], prefixes: [`${pattern}b/c/`] }),
+      {
+        shape: LEVELS,
+      },
+    );
+    expect(
+      await keyScanCall(deeper.session, { cursor: "0", pattern, count: 2, level: true }, contextOf(), ports),
+    ).toEqual({
+      kind: "refused",
+      called: true,
+      refusals: [
+        { rule: "key-scan-answer-unreadable", pointer: "/keys/0" },
+        { rule: "key-scan-answer-unreadable", pointer: "/prefixes/0" },
+      ],
+    });
+    expect(deeper.reads).toHaveLength(1);
+  });
+
+  test("the host core refuses a database sent to a shape that states none before the call", async () => {
+    const { ports } = portsOf();
+    const NUMBERED: KeyScanShape = { ...SHAPE, pattern: "glob", totalScope: "database", database: "numbered" };
+    const counted: KeyScanAnswer = { keys: ["app:1"], cursor: "0", types: {}, total: 42, clustered: true };
+
+    // A shape that states no database is never handed one.
+    const plain = walkSessionOf(async () => counted);
+    expect(await keyScanCall(plain.session, { cursor: "0", count: 2, database: 3 }, contextOf(), ports)).toEqual({
+      kind: "refused",
+      called: false,
+      refusals: [{ rule: "request-key-scan-database-not-stated", pointer: "/database" }],
+    });
+    expect(plain.reads).toEqual([]);
+    // Nor a number that is no database, under the shape that states one.
+    const numbered = walkSessionOf(async () => counted, { shape: NUMBERED });
+    expect(await keyScanCall(numbered.session, { cursor: "0", count: 2, database: -1 }, contextOf(), ports)).toEqual({
+      kind: "refused",
+      called: false,
+      refusals: [{ rule: "request-key-scan-database-not-stated", pointer: "/database" }],
+    });
+    expect(numbered.reads).toEqual([]);
+
+    // The shape that states one is handed the number on the request as it was sent, and its page answered.
+    const request: KeyScanRequest = { cursor: "0", pattern: "app:*", count: 2, database: 3 };
+    expect(await keyScanCall(numbered.session, request, contextOf(), ports)).toEqual({
+      kind: "answered",
+      answer: counted,
+    });
+    expect(numbered.reads[0]?.request).toBe(request);
+  });
+
   test("a package session's key scan page is refused for what it answered, and a stopped call settles once", async () => {
     const { ports, late, firstLate } = portsOf();
     const pattern = `${marker()}/`;
@@ -912,5 +1077,215 @@ describe("keyScanCall", () => {
     expect(((await failure(() => keyScanCall(noFunction, request(), contextOf(), ports))) as Error).message).toBe(
       "The session offers objects.keyScan and has no key scan function, a defect of the host's session.",
     );
+  });
+});
+
+describe("editCall", () => {
+  const text = `return ${marker()}`;
+  const ADDRESS = { path: ["app", "total"], kind: "routine", partId: "body" } as const;
+  const plan: EditRequest = { action: "plan", ...ADDRESS, text };
+  const current: EditRequest = { action: "current", ...ADDRESS };
+  const unit = {
+    medium: "statement",
+    steps: [{ text, language: "sql", segments: [{ from: "user", start: 0, end: text.length }] }],
+  } as const;
+  const apply: EditRequest = {
+    action: "apply",
+    ...ADDRESS,
+    strategy: "replace-in-place-statement",
+    unit,
+    session: [],
+    revision: { check: "unavailable" },
+    consequences: [],
+  };
+  const built = (): EditAnswer => ({
+    built: true,
+    strategy: "replace-in-place-statement",
+    unit,
+    session: [],
+    revision: { check: "unavailable", reason: marker() },
+    consequences: [],
+    preimage: { text: "return 1", language: "sql" },
+  });
+
+  /** A session that offers the edit unless told otherwise, whose model states an editable `routine`, recording each call. */
+  function editSessionOf(
+    answer: (request: EditRequest, ctx: CallContext) => Promise<EditAnswer>,
+    options: { readonly offered?: boolean; readonly model?: boolean } = {},
+  ) {
+    const reads: { readonly request: EditRequest; readonly ctx: CallContext }[] = [];
+    const called = Promise.withResolvers<void>();
+    const calls = callsOf(false);
+    const routine = {
+      ...kindOf("routine"),
+      role: "routine" as const,
+      hasSource: true,
+      sourceLanguage: "sql",
+      acceptsSourceEdits: true,
+    };
+    const session: ObjectsSession = {
+      calls: {
+        ...calls,
+        objects: { ...calls.objects, source: "offered", edit: options.offered === false ? "not-offered" : "offered" },
+      },
+      ...(options.model === false ? {} : { objectModel: { ...modelOf(), objectKinds: [kindOf("table"), routine] } }),
+      edit: (request, ctx) => {
+        reads.push({ request, ctx });
+        called.resolve();
+        return answer(request, ctx);
+      },
+    };
+    return { session, reads, called: called.promise };
+  }
+
+  test("editCall refuses before the call: a passed deadline, a facet not offered, a request outside the model", async () => {
+    const fx = editSessionOf(async () => built());
+    const unoffered = editSessionOf(async () => built(), { offered: false });
+    const { ports } = portsOf();
+    const controller = new AbortController();
+    const reason = new Error(marker());
+    controller.abort(reason);
+
+    expect(await editCall(fx.session, plan, contextOf(controller), ports)).toEqual({
+      kind: "refused",
+      called: false,
+      refusals: [{ rule: "call-signal-aborted", pointer: "/signal" }],
+      cause: reason,
+    });
+    expect(await editCall(fx.session, plan, contextOf(new AbortController(), Date.now() - 1), ports)).toEqual({
+      kind: "refused",
+      called: false,
+      refusals: [{ rule: "call-deadline-passed", pointer: "/deadline" }],
+    });
+    expect(await editCall(unoffered.session, plan, contextOf(), ports)).toEqual({
+      kind: "refused",
+      called: false,
+      refusals: [{ rule: "facet-not-offered", pointer: "/objects/edit", name: "objects.edit" }],
+    });
+    const requests = [plan, current, apply];
+    const unstated = await Promise.all(
+      requests.map((request) => editCall(fx.session, { ...request, kind: "table" }, contextOf(), ports)),
+    );
+    const pathless = await Promise.all(
+      requests.map((request) => editCall(fx.session, { ...request, path: [] }, contextOf(), ports)),
+    );
+    for (const record of unstated) {
+      expect(record).toEqual({
+        kind: "refused",
+        called: false,
+        refusals: [{ rule: "request-edit-not-stated", pointer: "/kind" }],
+      });
+    }
+    for (const record of pathless) {
+      expect(record).toEqual({
+        kind: "refused",
+        called: false,
+        refusals: [{ rule: "request-field-empty", pointer: "/path", name: "path" }],
+      });
+    }
+    expect(fx.reads).toEqual([]);
+    expect(unoffered.reads).toEqual([]);
+
+    // A session that offers the facet and states no model, or holds no function, is the host's defect, named.
+    const noModel = editSessionOf(async () => built(), { model: false });
+    expect(((await failure(() => editCall(noModel.session, plan, contextOf(), ports))) as Error).message).toBe(
+      "The session offers objects.edit and states no object model, a defect of the host's session.",
+    );
+    const noFunction: ObjectsSession = { calls: fx.session.calls, objectModel: fx.session.objectModel };
+    expect(((await failure(() => editCall(noFunction, plan, contextOf(), ports))) as Error).message).toBe(
+      "The session offers objects.edit and has no edit function, a defect of the host's session.",
+    );
+  });
+
+  test("editCall answers a checked copy for each action", async () => {
+    const { ports } = portsOf();
+    const answers: readonly (readonly [EditRequest, EditAnswer])[] = [
+      [plan, built()],
+      [current, { current: { text: "return 2", language: "sql", truncated: { limit: 8, reason: "bounded" } } }],
+      [apply, { outcome: "applied-elsewhere", undone: true, wrote: marker() }],
+    ];
+    const sessions = answers.map(([, answer]) => editSessionOf(async () => answer));
+    const records = await Promise.all(
+      answers.map(([request], index) => editCall(sessions[index].session, request, contextOf(), ports)),
+    );
+    for (const [index, [request, answer]] of answers.entries()) {
+      const fx = sessions[index];
+      const record = records[index];
+      if (record.kind !== "answered") throw new Error(`An answer was expected, not ${record.kind}.`);
+      expect(record.answer).toEqual(answer);
+      expect(record.answer).not.toBe(answer);
+      expect(Object.isFrozen(record.answer)).toBe(true);
+      // The request and the context were frozen in place before the call.
+      const [read] = fx.reads;
+      expect(read?.request).toBe(request);
+      expect(Object.isFrozen(read?.request)).toBe(true);
+      expect(Object.isFrozen(read?.ctx)).toBe(true);
+    }
+    expect(createHostCore().editCall).toBe(editCall);
+  });
+
+  test("editCall refuses an unreadable answer, called true", async () => {
+    const { ports } = portsOf();
+    const offForm = editSessionOf(async () => ({ ...built(), planId: marker() }) as unknown as EditAnswer);
+    expect(await editCall(offForm.session, plan, contextOf(), ports)).toEqual({
+      kind: "refused",
+      called: true,
+      refusals: [{ rule: "edit-answer-unreadable", pointer: "/planId", name: "planId" }],
+    });
+    // A plan for another text than the request's is not this request's plan.
+    const otherText = editSessionOf(async () => built());
+    const sameLength = { ...plan, text: "x".repeat(text.length) } as EditRequest;
+    expect(await editCall(otherText.session, sameLength, contextOf(), ports)).toEqual({
+      kind: "refused",
+      called: true,
+      refusals: [{ rule: "edit-answer-unreadable", pointer: "/unit/steps/0" }],
+    });
+    // An answer of another action's form is refused too.
+    const wrongAction = editSessionOf(async () => built());
+    expect(await editCall(wrongAction.session, apply, contextOf(), ports)).toEqual({
+      kind: "refused",
+      called: true,
+      refusals: [{ rule: "edit-answer-unreadable", pointer: "/outcome" }],
+    });
+    // The provider's error reaches the caller as the same object.
+    const thrownByProvider = new Error(marker());
+    const throwing = editSessionOf(async () => {
+      throw thrownByProvider;
+    });
+    expect(await failure(() => editCall(throwing.session, apply, contextOf(), ports))).toBe(thrownByProvider);
+  });
+
+  test("editCall answers a stop and reports a late failure once", async () => {
+    const { ports, late, firstLate } = portsOf();
+    const failing = Promise.withResolvers<EditAnswer>();
+    const fx = editSessionOf(() => failing.promise);
+    const controller = new AbortController();
+    const reason = new Error(marker());
+    const running = editCall(fx.session, apply, contextOf(controller), ports);
+    await fx.called;
+    controller.abort(reason);
+    const record = await running;
+    if (record.kind !== "stopped") throw new Error(`A stop was expected, not ${record.kind}.`);
+    const thrown = new Error(marker());
+    failing.reject(thrown);
+    expect(record.reason).toBe(reason);
+    expect(await firstLate).toBe(thrown);
+    await record.settled;
+    await turn();
+    expect(late).toEqual([thrown]);
+
+    // A later answer is dropped: the stop stands and nothing reaches the late handler.
+    const answering = Promise.withResolvers<EditAnswer>();
+    const dropped = editSessionOf(() => answering.promise);
+    const stopper = new AbortController();
+    const pending = editCall(dropped.session, current, contextOf(stopper), ports);
+    await dropped.called;
+    stopper.abort(reason);
+    const stopped = await pending;
+    if (stopped.kind !== "stopped") throw new Error(`A stop was expected, not ${stopped.kind}.`);
+    answering.resolve({ current: { text: "", language: "sql" } });
+    await stopped.settled;
+    await turn();
+    expect(late).toEqual([thrown]);
   });
 });

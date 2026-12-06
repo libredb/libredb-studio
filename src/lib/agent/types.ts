@@ -50,7 +50,7 @@ import type { PolicyDenyCode } from "@/lib/db/operations/policy";
 import type { AgentStatementViolation } from "@/lib/db/operations/statement-guard";
 import type { AgentChartSpec, ColumnSchema, ForeignKeySchema, IndexSchema } from "@/lib/types";
 import type { ObjectRole } from "@/lib/db/types";
-import type { editorLanguageForTabType } from "@/lib/editor/tab-language";
+import type { EditorLanguage } from "@/lib/db/editor-language";
 import type { AgentStatementLanguageId } from "./agent-manifest";
 import type { AgentContextCharge, AgentContextRowBudget, AgentContextUnavailableCode } from "./context-snapshot";
 import type { AgentPackEvidenceEvent, AgentPackReadingDenyCode } from "./languages/pack";
@@ -60,6 +60,37 @@ import type { AgentInventoryNoun } from "./inventory-noun";
 import type { PlanStatementIdentifiers } from "./plan-statement";
 import type { AgentPlanSummary } from "./plan-summary";
 import type { AgentTableProfile } from "./table-profile";
+
+declare const declaredReadingDenyCode: unique symbol;
+
+/**
+ * A code a provider package's curated reading is refused with (`refusals[].code` of the reading), stored bare in a
+ * `reading-refused` refusal's `reasonCode`: the package's spelling, byte-equal, branded so a bare string is not one.
+ * A ledger line holding one is read by the run's language whatever the installed catalog states, so a reader indexes
+ * no record of Studio's with it, and resolves it with `Object.hasOwn` first (the timeline's `describeRefusal`).
+ */
+export type AgentDeclaredReadingDenyCode = string & { readonly [declaredReadingDenyCode]: true };
+
+declare const declaredEvidenceKind: unique symbol;
+
+/**
+ * The kind a provider package's curated reading states for an event it writes (`evidence.event`, or a refusal's
+ * `event.kind`), stored byte-equal as the `event` of Studio's `declared-evidence` event, branded so a bare string is
+ * not one. Only `composeDeclaredReadings` in `languages/declared-readings.ts` brands a spelling it reads from the
+ * installed catalog; a stored spelling the run's language no longer states is still read, and said in Studio's
+ * sentence.
+ */
+export type AgentDeclaredEvidenceKind = string & { readonly [declaredEvidenceKind]: true };
+
+declare const declaredCardChange: unique symbol;
+
+/**
+ * The change word a provider package's recommendation card states (`statementLanguageData.agent.card.change`), stored
+ * byte-equal as the `change` of a `recommendation` event the card records, branded so a bare string is not one. Only
+ * `composeDeclaredCard` in `languages/declared-card.ts` brands the word it reads from the installed catalog; a stored
+ * word the run's language no longer declares is still read, and said in Studio's sentence.
+ */
+export type AgentDeclaredCardChange = string & { readonly [declaredCardChange]: true };
 
 /**
  * Where the settings that drove a run came from — for THIS model, not for the server.
@@ -251,8 +282,8 @@ export const AGENT_WORKFLOW_PRESENTS_ANSWER: Readonly<Record<AgentRunWorkflowTyp
  * `operations` is the false one, and it is the whole reason this record exists rather
  * than a blanket rule about agent mode. Its tools are the curated provider readings
  * the run's engine offers (Studio's grant of its agent readings, its engine record's `grants.agentReadings`),
- * served under `AGENT_OPERATIONS_PROFILE`, whose acquisition does not require `queryReadOnly`
- * (`PROFILE_ACQUISITION` in `src/lib/db/factory.ts`). A refusal that ignored this axis
+ * served on the engine's read-only metadata session, which does not require read-only statements
+ * (`getOrCreateReadOnlyMetadataSession` in `src/lib/db/factory.ts`). A refusal that ignored this axis
  * would withhold from MySQL, Oracle, SQL Server, MongoDB, Redis and the rest a workflow
  * that runs on them today (#411). Where it does not open is decided by the other axis,
  * the `agent-readings` requirement in `agent-manifest.ts`: an engine that offers no
@@ -291,6 +322,37 @@ export type AgentRunTerminalStatus = "succeeded" | "failed" | "cancelled";
 export type AgentToolProtocol = "native" | "prompted";
 
 export type AgentRunStatus = "queued" | "running" | "paused" | AgentRunTerminalStatus;
+
+/** A `recommendation` event a card of Studio's own recorded, told apart from a declared card's by its change word. */
+export type AgentStudioRecommendation = Exclude<
+  Extract<AgentRunEvent, { kind: "recommendation" }>,
+  { readonly change: AgentDeclaredCardChange }
+>;
+
+/**
+ * The change words Studio's own cards record, total over the event's arms, so an arm added to the contract does not
+ * compile until it is listed: the statement card's two, and the two a module language's card recorded before its
+ * language moved into a provider package, kept so their stored runs still read.
+ */
+const STUDIO_RECOMMENDATION_CHANGES: Readonly<Record<AgentStudioRecommendation["change"], true>> = Object.freeze({
+  index: true,
+  rewrite: true,
+  resources: true,
+  "document-index": true,
+});
+
+/**
+ * Whether `event`, a stored recommendation, carries a change word of one of Studio's own cards. A reader asks first
+ * whether the run's language declares a card of the event's word (`readDeclaredCardEvent` in
+ * `languages/declared-words.ts`, with the card the installed catalog's language states on the server and the run's
+ * engine's card words in the browser), so a declared word equal to one of these is read as the declared card; a word
+ * that is neither is a card its provider package no longer declares, said in Studio's sentence.
+ */
+export function isStudioRecommendation(
+  event: Extract<AgentRunEvent, { kind: "recommendation" }>,
+): event is AgentStudioRecommendation {
+  return Object.hasOwn(STUDIO_RECOMMENDATION_CHANGES, event.change);
+}
 
 /**
  * The terminal statuses as a set, EXHAUSTIVE by construction.
@@ -351,7 +413,7 @@ export type AgentRunFailureReason =
    * workflow's own reads go through the curated provider methods its engine offers to
    * agent mode (Studio's grant of its agent readings, its engine record's `grants.agentReadings`; an engine granted none is
    * refused the workflow by the `agent-readings` requirement, not by this reason),
-   * under `AGENT_OPERATIONS_PROFILE`, so it never asks for a read-only
+   * on the read-only metadata session, so it never asks for a read-only
    * STATEMENT path; and since #411 it takes a server-side catalog capture before its
    * first turn, which does acquire a profile. WHICH profile depends on the reading, and
    * that is what keeps this reason out of an operations run (#414): the composed catalog
@@ -827,9 +889,14 @@ export interface AgentContextSnapshot extends AgentInventory {
  * it never reaches a settlement either.
  *
  * A code only one language's readings raise is that pack's own (`AgentPackReadingDenyCode`), declared beside the words
- * it is said in; the ledger persists it like the core's.
+ * it is said in; the ledger persists it like the core's. A code a provider package's curated reading states is the
+ * package's own (`AgentDeclaredReadingDenyCode`), stored bare and read by the run's language.
  */
-export type AgentReadingDenyCode = "KIND_UNSUPPORTED_BY_PROVIDER" | "READING_OVER_BUDGET" | AgentPackReadingDenyCode;
+export type AgentReadingDenyCode =
+  | "KIND_UNSUPPORTED_BY_PROVIDER"
+  | "READING_OVER_BUDGET"
+  | AgentPackReadingDenyCode
+  | AgentDeclaredReadingDenyCode;
 
 /**
  * Why a tool call produced no result. The four variants are distinct in TYPE,
@@ -843,8 +910,9 @@ export type AgentReadingDenyCode = "KIND_UNSUPPORTED_BY_PROVIDER" | "READING_OVE
  *
  * `reading-refused` carries no message at all: nothing an engine wrote is in it. It
  * is the server's own decision about a curated reading it will not deliver, and its
- * reason code is a closed union rather than prose for the same reason the policy
- * variant's is.
+ * reason code is a code rather than prose for the same reason the policy variant's
+ * is: one of Studio's or a language pack's closed union, or a code a provider
+ * package's curated reading states (`AgentDeclaredReadingDenyCode`), its own spelling.
  *
  * `elapsedMs` is on exactly the two variants that COST the run database time, and the
  * split is the accounting's and not a style choice (#512). Both are decided inside the
@@ -1016,9 +1084,10 @@ export type AgentGuidanceNotice =
    */
   | "plan-bar"
   /**
-   * A resource-efficiency run that has just READ usage, told what its report will be judged on. The `plan-bar`
-   * pattern for the cluster's optimization: delivered as a `user` message riding on the turn about to be taken, once
-   * per run, and bounded across a resume by the ledger.
+   * A run that has just taken a curated reading's evidence, told what its report will be judged on in the reading's
+   * declared held notice (`evidence.heldNotice` of a reading its language states as data). The `plan-bar` pattern:
+   * delivered as a `user` message riding on the turn about to be taken, once per run, and bounded across a resume by the
+   * ledger. Named for kubectl's usage reading, the first to say it, so a ledger written then reads as it did.
    */
   | "usage-bar"
   /**
@@ -1493,14 +1562,14 @@ export type AgentRunEvent =
       /** The engine it was written for, the connection this drive was given, by its id in the server catalog. */
       readonly dialect: string;
       /**
-       * The editor language this connection's statements render in, resolved from the drive's
-       * capabilities by the ladder `tab-language.ts` walks (#1089).
+       * The editor language this connection's statements render in: the Monaco id the served
+       * records state for the tab type the engine's record states (`servedEditorLanguageOf`, #1089).
        *
        * Recorded because the rail renders the answer card with no engine, so without it the
        * card had only `guardApplicable` to go on and drew every etcd or PromQL draft as "unknown".
        * OPTIONAL for the reason `guardApplicable` is: a ledger recorded before it carries none.
        */
-      readonly language?: ReturnType<typeof editorLanguageForTabType>;
+      readonly language?: EditorLanguage;
       readonly readOnly: boolean;
       /**
        * Whether the guard could read this draft's language at all (#414).
@@ -1603,6 +1672,22 @@ export type AgentRunEvent =
     })
   | (AgentRunEventBase & {
       /**
+       * A change a provider package's recommendation card proposes, proposed and NOT made: the card its statement
+       * language states as data (`declared-card.ts`).
+       *
+       * Flat, as every other card's event: the card's own fields are own members of this object beside these, each
+       * named as the card states it, and are read only through the SDK's reader of a card's values
+       * (`readAgentCardValues`), never by a typed member, since only the card knows them. Every reader of `change` asks
+       * first whether the run's language declares a card of that word, so a word that equals another card's is read
+       * as the declared card in that language's run. It carries no `statement`: nothing is handed to an editor.
+       */
+      readonly kind: "recommendation";
+      readonly change: AgentDeclaredCardChange;
+      readonly rationale: string;
+      readonly evidence: readonly [AgentEvidenceReference, ...AgentEvidenceReference[]];
+    })
+  | (AgentRunEventBase & {
+      /**
        * One table profiled, as COUNTS and the findings derived from them.
        *
        * The database-assessment template's own artifact. Nothing here is a value
@@ -1632,6 +1717,26 @@ export type AgentRunEvent =
     `AGENT_EVIDENCE_EVENTS` in `languages/client.ts` and names none of their kinds.
   */
   | (AgentRunEventBase & AgentPackEvidenceEvent)
+  | (AgentRunEventBase & {
+      /**
+       * An event a provider package's curated reading wrote, under Studio's own tag: the reading's evidence, written
+       * with the artifact a report cites, or the event a refusal of the reading states, written with none. One kind of
+       * Studio's rather than the package's spelling as the kind, so the union stays narrowed by `kind` and a line
+       * reads with no catalog at hand; the SDK refuses a reading that spells its event as this tag
+       * (`AGENT_STUDIO_EVENT_KINDS`).
+       *
+       * Read by the run's language (`languages/declared-readings.ts` on the server): what a resumed run is told and
+       * what the declared goal rule counts. A spelling the language no longer states is still a readable line, which
+       * the timeline and a resumed run state in Studio's own sentence naming it.
+       */
+      readonly kind: "declared-evidence";
+      /** The package's spelling of the event, byte-equal. */
+      readonly event: AgentDeclaredEvidenceKind;
+      /** The reading's result, present exactly on a reading's evidence. */
+      readonly artifact?: AgentArtifactReference;
+      /** The input fields the model wrote for the reading, by field name, as written. */
+      readonly values: Readonly<Record<string, string>>;
+    })
   | (AgentRunEventBase & {
       /**
        * This artifact IS the answer, and this is how it should be shown.
@@ -1727,6 +1832,12 @@ export type AgentRunEvent =
         readonly verifier: AgentGoalVerifierId;
         readonly unmet?: readonly AgentGoalShortfall[];
       };
+      /**
+       * The goal rule this run's header names, where it is a rule a provider package's curated reading stated and the
+       * run's language no longer states (`withheldGoalRule` in `goal-verifier.ts`): the run is judged by no rule, so
+       * no `goalVerdict` is written, and the timeline says why in Studio's sentence. Absent on every other ending.
+       */
+      readonly goalRuleWithdrawn?: AgentGoalVerifierId;
       /**
        * How the loop itself ended, when the loop is what ended it. Absent on a run
        * the drive failed out of — those carry `reason` instead, and the two are
@@ -1943,7 +2054,9 @@ export interface AgentRunRecord {
    * the SQL workflow's verifier), which is what judged every run written then. An agent-mode header naming a
    * verifier with no rule, or a retired one, or a workflow with no variant on its language, is refused when the
    * ledger is read (`runHeaderRefusal`), so a folded agent-mode record only ever resolves to a rule `goalOf`
-   * judges. A plan is judged by the planning rule whatever this field holds, so it is not checked on a plan.
+   * judges, with one exception: a rule a provider package's curated reading stated and no longer states is read
+   * with its verdict withheld (`withheldGoalRule` in `goal-verifier.ts`), and with no variant where the package
+   * dropped the reading, whose variant goes with it. A plan is judged by the planning rule whatever this field holds, so it is not checked on a plan.
    */
   readonly verifier?: AgentGoalVerifierId;
   /**

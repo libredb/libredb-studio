@@ -1,28 +1,20 @@
 import { describe, test, expect, mock, beforeEach, afterEach, beforeAll, afterAll, spyOn } from "bun:test";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { createMockProvider } from "../../helpers/mock-provider";
-import { editorEntryOf } from "../../helpers/editor-session-entry";
+import { MockProviderSlot, packageEntryOf } from "../../helpers/mock-provider-session";
+import { servingCommittedPackageOver, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
-import {
-  QueryError,
-  TimeoutError,
-  DatabaseError,
-  DatabaseConfigError,
-  ConnectionError,
-  AuthenticationError,
-  PoolExhaustedError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
-} from "@/lib/db/errors";
-import { mapDatabaseError } from "@/lib/db/map-database-error";
+import { ConnectionError } from "@/lib/db/errors";
 import { withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import type { DatabaseOverview, DatabaseProvider, HealthInfo } from "@/lib/db/types";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import type { HealthRecord, PanelRecord } from "@/lib/provider-host/core/monitoring";
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
+import { randomUUID } from "node:crypto";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { admittedFor, admittedManifest, withBilledCompute, withEngineRecord } from "../../helpers/package-catalog";
 
 // ─── Mock provider ──────────────────────────────────────────────────────────
 const mockProvider = createMockProvider();
@@ -37,16 +29,9 @@ const mockGetOrCreateProvider = mock(async () => mockProvider);
 const mockGetOrCreateMetadataProvider = mock<(...args: unknown[]) => Promise<DatabaseProvider>>(
   async () => mockProvider,
 );
-// The declarations the route reads capabilities from, the provider-meta pattern: data read off a provider.
-const declarationsOf = (provider: ReturnType<typeof createMockProvider>) => ({
-  capabilities: provider.getCapabilities(),
-  labels: provider.getLabels(),
-  supportsQueryCancel: false,
-});
-const mockReadProviderDeclarations = mock<(conn: { id: string }) => Promise<ReturnType<typeof declarationsOf>>>(
-  async () => declarationsOf(mockProvider),
-);
-const { readProviderDeclarations: realReadProviderDeclarations } = await import("@/lib/db/factory");
+// The real factory is evaluated before its mock below replaces it: a module the route loads imports members of it the
+// mock does not list, and they bind to the real module's.
+await import("@/lib/db/factory");
 const mockGetSession = mock(
   async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
 );
@@ -64,39 +49,44 @@ mock.module("@/lib/auth", () => ({
   logout: mock(async () => {}),
 }));
 
-// ─── Mock @/lib/db BEFORE importing the route ───────────────────────────────
-mock.module("@/lib/db", () => ({
-  getOrCreateProvider: mockGetOrCreateProvider,
-  readProviderDeclarations: mockReadProviderDeclarations,
-  removeProvider: mock(),
-  clearProviderCache: mock(),
-  getProviderCacheStats: mock(),
-  QueryError,
-  TimeoutError,
-  DatabaseError,
-  DatabaseConfigError,
-  ConnectionError,
-  AuthenticationError,
-  PoolExhaustedError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
-  mapDatabaseError,
-  BaseDatabaseProvider: class {},
-}));
+// LibreDB, the connection type the cases here name, is served by its committed provider package (#3182), its
+// implementation the provider double's (`MockProviderSlot` in tests/helpers/mock-provider-session.ts): the record, its
+// panels and its grants are the package's own, and each session the double the route's open is handed. The cases ran
+// the double through the legacy bridge before LibreDB, the last legacy engine, moved into its provider package; the
+// bridge goes with the legacy machinery in M18a (backlog PP398).
+const slot = new MockProviderSlot(createMockProvider());
+const fileCatalogValue = await servingCommittedPackageOver("provider-libredb", slot.impl as never);
+beforeAll(() => installServerCatalog(fileCatalogValue));
+afterAll(forgetServerCatalog);
+
+/** The file's catalog with LibreDB's record withdrawing the overview panel, as a session that cannot read it. */
+function overviewlessCatalog() {
+  return withEngineRecord(fileCatalogValue, "libredb", (engine) => {
+    const served = engine.source.package;
+    if (served === null) throw new Error("LibreDB's record is served by no package");
+    const panels = { ...served.session.panels, overview: "not-offered" as const };
+    return { ...engine, source: { ...engine.source, package: { ...served, session: { ...served.session, panels } } } };
+  });
+}
 
 // ─── Mock @/lib/db/factory BEFORE importing the route ───────────────────────
+const realFactory = { ...(await import("@/lib/db/factory")) };
 mock.module("@/lib/db/factory", () => ({
+  // tests/helpers/mock-provider-session.ts opens each session through the factory's one open function.
+  openEngineOnce: realFactory.openEngineOnce,
   // src/lib/api/editor-provider.ts imports it, and the route loads that module; this route reads no cached entry.
   findCachedEditorEntry: mock(() => null),
   // src/lib/api/editor-provider.ts imports it, and the route loads that module; this route opens no editor session.
   getOrCreateEditorSession: mock(async () => {
     throw new Error("getOrCreateEditorSession is not read by this route");
   }),
-  getOrCreateMetadataSession: async (connection: unknown, _engine: unknown, execution: unknown) =>
-    editorEntryOf(await mockGetOrCreateMetadataProvider(connection, {}, execution)),
+  getOrCreateMetadataSession: async (connection: unknown, engine: unknown, execution: unknown) =>
+    packageEntryOf(
+      slot,
+      (await mockGetOrCreateMetadataProvider(connection, {}, execution)) as DatabaseProvider,
+      connection as never,
+      engine as never,
+    ),
 }));
 
 // ─── Import route handler AFTER mocking ─────────────────────────────────────
@@ -107,12 +97,22 @@ const { POST } = await import("@/app/api/admin/fleet-health/route");
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
 
+/**
+ * A mock provider of `type` without the overview panel's member: a session whose provider cannot read a panel its
+ * engine's row offers does not offer that panel, so the overview is never asked of it.
+ */
+function withoutOverview(type: DatabaseProvider["type"]): ReturnType<typeof createMockProvider> {
+  const provider = createMockProvider({ type });
+  Reflect.deleteProperty(provider, "getOverview");
+  return provider;
+}
+
 // ─── Fixtures ───────────────────────────────────────────────────────────────
 const connections = [
   {
     id: "conn-1",
     name: "Production DB",
-    type: "postgres",
+    type: "libredb",
     host: "prod.example.com",
     port: 5432,
     database: "prod",
@@ -121,9 +121,9 @@ const connections = [
   {
     id: "conn-2",
     name: "Staging DB",
-    type: "mysql",
+    type: "libredb",
     host: "staging.example.com",
-    port: 3306,
+    port: 1521,
     database: "staging",
     createdAt: new Date(),
   },
@@ -140,8 +140,6 @@ describe("POST /api/admin/fleet-health", () => {
       async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
     );
     mockGetOrCreateMetadataProvider.mockImplementation(async () => mockProvider);
-    mockReadProviderDeclarations.mockClear();
-    mockReadProviderDeclarations.mockImplementation(async () => declarationsOf(mockProvider));
     (mockProvider.getHealth as ReturnType<typeof mock>).mockClear();
   });
 
@@ -229,28 +227,32 @@ describe("POST /api/admin/fleet-health", () => {
     expect(data.results[0].databaseSizeBytes).toBeUndefined();
   });
 
-  test("an engine that does not offer the overview panel is never asked for it, and its row carries no byte figure", async () => {
-    const s3Provider = createMockProvider({ type: "s3" });
-    mockGetOrCreateMetadataProvider.mockImplementation(async () => s3Provider);
-    const s3 = {
-      id: "conn-s3",
-      name: "Objects",
-      type: "s3",
-      host: "objects.example.com",
-      port: 9000,
-      database: "",
-      createdAt: new Date(),
-    };
+  test("a session that does not offer the overview panel is never asked for it, and its row carries no byte figure", async () => {
+    const provider = withoutOverview("libredb");
+    mockGetOrCreateMetadataProvider.mockImplementation(async () => provider);
+    const panelCall = spyOn(hostCore(), "panelCall");
 
-    const req = createMockRequest("/api/admin/fleet-health", { method: "POST", body: { connections: [s3] } });
-    const res = await POST(req);
-    const data = await parseResponseJSON<{ results: { status: string; databaseSizeBytes?: number }[] }>(res);
+    try {
+      const req = createMockRequest("/api/admin/fleet-health", {
+        method: "POST",
+        body: { connections: [connections[0]] },
+      });
+      // A session's panels are its record's: LibreDB's record crafted to withdraw the overview.
+      const res = await withCatalogInPlaceOf(
+        () => fileCatalogValue,
+        overviewlessCatalog(),
+        () => POST(req),
+      );
+      const data = await parseResponseJSON<{ results: { status: string; databaseSizeBytes?: number }[] }>(res);
 
-    expect(res.status).toBe(200);
-    expect(data.results[0].status).toBe("healthy");
-    expect(s3Provider.getHealth).toHaveBeenCalledTimes(1);
-    expect(s3Provider.getOverview).not.toHaveBeenCalled();
-    expect("databaseSizeBytes" in data.results[0]).toBe(false);
+      expect(res.status).toBe(200);
+      expect(data.results[0].status).toBe("healthy");
+      expect(provider.getHealth).toHaveBeenCalledTimes(1);
+      expect(panelCall).not.toHaveBeenCalled();
+      expect("databaseSizeBytes" in data.results[0]).toBe(false);
+    } finally {
+      panelCall.mockRestore();
+    }
   });
 
   test("returns 403 for non-admin user", async () => {
@@ -446,7 +448,7 @@ describe("POST /api/admin/fleet-health billed compute", () => {
   const billed = {
     id: "conn-billed",
     name: "Cloud Warehouse",
-    type: "postgres",
+    type: "libredb",
     host: "warehouse.example.com",
     port: 443,
     database: "default",
@@ -457,72 +459,69 @@ describe("POST /api/admin/fleet-health billed compute", () => {
   beforeEach(() => {
     clearRateLimitState();
     mockGetOrCreateMetadataProvider.mockClear();
-    mockReadProviderDeclarations.mockClear();
     mockGetSession.mockImplementation(
       async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
     );
     mockGetOrCreateMetadataProvider.mockImplementation(async () => mockProvider);
   });
 
-  test("a resumesBilledCompute connection is answered not-checked, with no cached provider and no statement", async () => {
-    const billedProvider = createMockProvider({ capabilities: { resumesBilledCompute: true } });
-    const controlProvider = createMockProvider();
-    mockReadProviderDeclarations.mockImplementation(async (conn) =>
-      declarationsOf(conn.id === billed.id ? billedProvider : createMockProvider()),
+  // "a resumesBilledCompute connection is answered not-checked, with no cached provider and no statement" read a legacy
+  // provider's declarations, which no engine has since LibreDB moved into its provider package (#3182); the case below
+  // holds the same claim on a package engine's grant, and the legacy declarations read goes with the legacy machinery in
+  // M18a (backlog PP398).
+
+  test("a package engine's connection that resumes billed compute is answered not-checked before any open, and one that does not is checked", async () => {
+    const id = "acmefleetbilled";
+    const catalog = composeServerCatalog(
+      // Its sessions are the provider double's (the file's slot), so the checked row reads the double's health.
+      [admittedFor("acme-fleet-billed", admittedManifest(id, withBilledCompute()), { impl: slot.impl })],
+      [],
+      STUDIO_GRANT_REGISTER,
     );
-    mockGetOrCreateMetadataProvider.mockImplementation(async () => controlProvider);
-
-    const req = createMockRequest("/api/admin/fleet-health", {
-      method: "POST",
-      body: { connections: [billed, connections[0]] },
+    const item = (connectionId: string, host: string) => ({
+      id: connectionId,
+      name: "Acme",
+      type: id,
+      host,
+      port: 443,
+      password: randomUUID(),
+      environment: "production",
     });
+    const answered = await withCatalogInPlaceOf(
+      () => fileCatalogValue,
+      catalog,
+      async () => {
+        const res = await POST(
+          createMockRequest("/api/admin/fleet-health", {
+            method: "POST",
+            body: {
+              connections: [item("conn-cloud", "tenant.gw.acme-cloud.example"), item("conn-own", "db.internal")],
+            },
+          }),
+        );
+        return [res.status, await parseResponseJSON<{ results: Record<string, unknown>[] }>(res)] as const;
+      },
+    );
 
-    const res = await POST(req);
-    const data = await parseResponseJSON<{
-      results: Record<string, unknown>[];
-    }>(res);
-
-    expect(res.status).toBe(200);
+    const [status, data] = answered;
+    expect(status).toBe(200);
     expect(data.results[0]).toEqual({
-      connectionId: "conn-billed",
-      connectionName: "Cloud Warehouse",
-      type: "postgres",
+      connectionId: "conn-cloud",
+      connectionName: "Acme",
+      type: id,
       environment: "production",
       status: "not-checked",
       latencyMs: 0,
     });
-    // Nothing was opened, cached or sent for the billed connection.
-    expect(billedProvider.connect).not.toHaveBeenCalled();
-    expect(billedProvider.query).not.toHaveBeenCalled();
-    expect(billedProvider.getHealth).not.toHaveBeenCalled();
-    expect(billedProvider.getOverview).not.toHaveBeenCalled();
-    expect(mockGetOrCreateMetadataProvider).toHaveBeenCalledTimes(1);
-    expect((mockGetOrCreateMetadataProvider.mock.calls[0] as unknown as [{ id: string }])[0].id).toBe("conn-1");
-
-    // The control connection beside it is checked as before.
-    expect(data.results[1].connectionId).toBe("conn-1");
-    expect(data.results[1].status).toBe("healthy");
-    expect(controlProvider.getHealth).toHaveBeenCalledTimes(1);
+    // The other row went on to its metadata session's open, the only open the request asked for.
+    expect(data.results[1]).toMatchObject({ connectionId: "conn-own", status: "healthy" });
+    expect(mockGetOrCreateMetadataProvider.mock.calls.map((call) => (call[0] as { id: string }).id)).toEqual([
+      "conn-own",
+    ]);
   });
 
-  test("a tunnelled connection's declarations are read without opening its tunnel (FND-2 slice 5)", async () => {
-    mockReadProviderDeclarations.mockImplementationOnce(realReadProviderDeclarations as never);
-    const tunnelled = {
-      ...connections[0],
-      id: "conn-tunnelled",
-      sshTunnel: { enabled: true, host: "bastion", port: 22, username: "jump", authMethod: "password" },
-    };
-
-    const res = await POST(
-      createMockRequest("/api/admin/fleet-health", { method: "POST", body: { connections: [tunnelled] } }),
-    );
-    const data = await parseResponseJSON<{ results: { connectionId: string; status: string }[] }>(res);
-
-    expect(res.status).toBe(200);
-    expect(data.results).toMatchObject([{ connectionId: "conn-tunnelled", status: "healthy" }]);
-    expect(mockReadProviderDeclarations).toHaveBeenCalledTimes(1);
-    expect(mockGetOrCreateMetadataProvider).toHaveBeenCalledTimes(1);
-  });
+  // The tunnelled connection's case left with PostgreSQL's legacy provider (#3177): no legacy engine left takes a tunnel,
+  // and LibreDB, the stand-in here, refuses one.
 
   test("other connections are checked as before", async () => {
     const req = createMockRequest("/api/admin/fleet-health", {
@@ -535,7 +534,8 @@ describe("POST /api/admin/fleet-health billed compute", () => {
 
     expect(res.status).toBe(200);
     expect(data.results.map((r) => r.status)).toEqual(["healthy", "healthy"]);
-    expect(mockReadProviderDeclarations).toHaveBeenCalledTimes(2);
+    // A package engine's billed compute is its grant's, read with no open: the legacy provider declarations read twice
+    // before LibreDB's move into its provider package (#3182) goes with the legacy machinery (backlog PP398).
     expect(mockGetOrCreateMetadataProvider).toHaveBeenCalledTimes(2);
   });
 });
@@ -549,7 +549,7 @@ describe("POST /api/admin/fleet-health fan-out cap", () => {
     return Array.from({ length: count }, (_, i) => ({
       id: `conn-${i}`,
       name: `DB ${i}`,
-      type: "postgres",
+      type: "libredb",
       host: "localhost",
       port: 5432,
       database: "db",
@@ -614,7 +614,6 @@ describe("what fleet health answers today, which the host core keeps", () => {
     mockGetSession.mockImplementation(
       async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
     );
-    mockReadProviderDeclarations.mockImplementation(async () => declarationsOf(mockProvider));
     now = spyOn(Date, "now").mockImplementation(() => clock);
   });
 
@@ -683,7 +682,7 @@ describe("what fleet health answers today, which the host core keeps", () => {
     expect(row).toEqual({
       connectionId: "conn-1",
       connectionName: "Production DB",
-      type: "postgres",
+      type: "libredb",
       status: "healthy",
       latencyMs: 12,
       activeConnections: 7,
@@ -703,7 +702,7 @@ describe("what fleet health answers today, which the host core keeps", () => {
     expect(row).toEqual({
       connectionId: "conn-1",
       connectionName: "Production DB",
-      type: "postgres",
+      type: "libredb",
       status: "error",
       latencyMs: 1234,
       error: sentence,
@@ -727,7 +726,6 @@ describe("fleet health on the host core", () => {
     mockGetSession.mockImplementation(
       async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
     );
-    mockReadProviderDeclarations.mockImplementation(async () => declarationsOf(mockProvider));
     now = spyOn(Date, "now").mockImplementation(() => clock);
   });
 
@@ -735,16 +733,6 @@ describe("fleet health on the host core", () => {
     now.mockRestore();
     mockGetOrCreateMetadataProvider.mockImplementation(async () => mockProvider);
   });
-
-  const s3Connection = {
-    id: "conn-s3",
-    name: "Objects",
-    type: "s3",
-    host: "objects.example.com",
-    port: 9000,
-    database: "",
-    createdAt: new Date(),
-  };
 
   /** Runs `body` with the core `make` builds from the real one installed, then puts the real one back. */
   async function withCore<T>(make: (real: HostCore) => HostCore, body: () => Promise<T>): Promise<T> {
@@ -759,15 +747,22 @@ describe("fleet health on the host core", () => {
     }
   }
 
-  /** The rows fleet health answers for `items`, each served by a mock provider of its own type, the request's signal `signal`. */
+  /**
+   * The rows fleet health answers for `items`, each served by a mock provider of its own type, the request's signal
+   * `signal`; a connection whose id is in `overviewless` is served by a provider without the overview panel's member.
+   * The providers are keyed by connection id: both rows are LibreDB's, the one legacy engine left (#3177).
+   */
   async function rowsOf(
-    items: readonly { readonly type: string }[],
+    items: readonly { readonly id: string; readonly type: string }[],
     signal?: AbortSignal,
+    overviewless: ReadonlySet<string> = new Set(),
   ): Promise<{ rows: Record<string, unknown>[]; providers: Map<string, ReturnType<typeof createMockProvider>> }> {
     const providers = new Map<string, ReturnType<typeof createMockProvider>>();
-    mockGetOrCreateMetadataProvider.mockImplementation((async (connection: { type: string }) => {
-      const provider = createMockProvider({ type: connection.type as never });
-      providers.set(connection.type, provider);
+    mockGetOrCreateMetadataProvider.mockImplementation((async (connection: { id: string; type: string }) => {
+      const provider = overviewless.has(connection.id)
+        ? withoutOverview(connection.type as never)
+        : createMockProvider({ type: connection.type as never });
+      providers.set(connection.id, provider);
       return provider;
     }) as never);
     const res = await POST(
@@ -798,20 +793,24 @@ describe("fleet health on the host core", () => {
           return real.panelCall(session, request, ctx, ports);
         },
       }),
-      () => rowsOf([connections[0] as { type: string }, s3Connection]),
+      () => rowsOf(connections),
     );
 
+    // Both rows are LibreDB's, whose record offers the overview; a record that withdraws it is never asked for it
+    // ("a session that does not offer the overview panel is never asked for it ..."). The overviewless row here was a
+    // legacy provider without the overview member before LibreDB's move into its provider package (#3182): a session's
+    // panels are its record's now.
     expect(health).toHaveLength(2);
-    expect(panels).toEqual([{ panel: "overview" }]);
+    expect(panels).toEqual([{ panel: "overview" }, { panel: "overview" }]);
     expect(rows.map((row) => row.status)).toEqual(["healthy", "healthy"]);
     expect(rows[0]?.databaseSizeBytes).toBe(268435456);
-    expect("databaseSizeBytes" in (rows[1] as object)).toBe(false);
-    const postgres = providers.get("postgres");
-    const s3 = providers.get("s3");
-    if (postgres === undefined || s3 === undefined) throw new Error("A provider per row was expected.");
-    expect((postgres.getOverview as Mocked).mock.calls).toEqual([[]]);
-    expect(s3.getOverview).not.toHaveBeenCalled();
-    expect((s3.getHealth as Mocked).mock.calls).toEqual([[]]);
+    expect(rows[1]?.databaseSizeBytes).toBe(268435456);
+    for (const id of ["conn-1", "conn-2"]) {
+      const provider = providers.get(id);
+      if (provider === undefined) throw new Error("A provider per row was expected.");
+      expect([id, (provider.getOverview as Mocked).mock.calls]).toEqual([id, [[]]]);
+      expect([id, (provider.getHealth as Mocked).mock.calls]).toEqual([id, [[]]]);
+    }
   });
 
   test("a row whose health read the host stopped at its deadline answers error with the health read's sentence", async () => {
@@ -827,21 +826,21 @@ describe("fleet health on the host core", () => {
           };
         },
       }),
-      () => rowsOf([connections[0] as { type: string }]),
+      () => rowsOf([connections[0] as { id: string; type: string }]),
     );
 
     expect(rows).toEqual([
       {
         connectionId: "conn-1",
         connectionName: "Production DB",
-        type: "postgres",
+        type: "libredb",
         status: "error",
         latencyMs: 70_000,
         error:
           "The health read did not answer within the statement timeout of 60 seconds and 10 seconds more for the engine's own answer, so Studio stopped waiting for it.",
       },
     ]);
-    expect(providers.get("postgres")?.getOverview).not.toHaveBeenCalled();
+    expect(providers.get("conn-1")?.getOverview).not.toHaveBeenCalled();
   });
 
   test("a row whose overview read the host stopped stays healthy and carries no byte figure", async () => {
@@ -854,7 +853,7 @@ describe("fleet health on the host core", () => {
           settled: Promise.resolve(),
         }),
       }),
-      () => rowsOf([connections[0] as { type: string }]),
+      () => rowsOf([connections[0] as { id: string; type: string }]),
     );
 
     expect(rows[0]?.status).toBe("healthy");
@@ -889,8 +888,6 @@ describe("fleet health on the metadata session", () => {
     );
     mockGetOrCreateProvider.mockClear();
     mockGetOrCreateMetadataProvider.mockClear();
-    mockReadProviderDeclarations.mockClear();
-    mockReadProviderDeclarations.mockImplementation(async () => declarationsOf(mockProvider));
   });
 
   afterEach(() => {
@@ -900,7 +897,7 @@ describe("fleet health on the metadata session", () => {
 
   const check = () => POST(createMockRequest("/api/admin/fleet-health", { method: "POST", body: { connections } }));
 
-  test("each row's health and overview are read on the connection's metadata session, opened under the posture its declarations were read with", async () => {
+  test("each row's health and overview are read on the connection's metadata session, opened under the connection's posture", async () => {
     const metadata = new Map<string, ReturnType<typeof createMockProvider>>();
     mockGetOrCreateMetadataProvider.mockImplementation((async (connection: { id: string }) => {
       const provider = createMockProvider();
@@ -917,11 +914,9 @@ describe("fleet health on the metadata session", () => {
     expect(mockGetOrCreateMetadataProvider).toHaveBeenCalledTimes(2);
     for (const [connection, options, execution] of mockGetOrCreateMetadataProvider.mock.calls) {
       const id = (connection as { id: string }).id;
-      const declarationsRead = mockReadProviderDeclarations.mock.calls.find(([read]) => read.id === id);
       expect([id, options]).toEqual([id, {}]);
-      // The execution context the row's declarations read received, built for the same session and connection, so the
-      // two reads keep one posture.
-      expect(execution).toEqual((declarationsRead as unknown[] | undefined)?.[1]);
+      // The row's open reads no legacy provider declarations, which held the same posture before LibreDB's move into its
+      // provider package (#3182; backlog PP398).
       expect(execution).toEqual({ allowExternalFileAccess: true });
       expect(metadata.has(id)).toBe(true);
       const provider = metadata.get(id) as DatabaseProvider;

@@ -1,6 +1,6 @@
 /**
  * The payload builder's bundled providers directory (scripts/build-standalone-payload.sh): every payload holds
- * `providers/` beside `server.js` and `seed-assets/`, written by the bundled step (scripts/bundled-providers.ts) from
+ * `providers/` beside `server.js`, written by the bundled step (scripts/bundled-providers.ts) from
  * the list `distribution/bundled-providers.json`, and the payload's `--smoke` boot names it with
  * `LIBREDB_BUNDLED_PROVIDERS_DIR`, so a release smoke boots through the shipped bundled lock.
  *
@@ -26,13 +26,12 @@ describe("the payload builder's bundled providers directory", () => {
     // The header lists the payload's providers/.
     expect(SCRIPT).toContain("#   - providers/");
 
-    // The step writes into the payload's providers/, made empty, after the seed assets are copied and before packing.
+    // The step writes into the payload's providers/, made empty, before packing.
     expect(SCRIPT).toContain('BUNDLED_PROVIDERS_DIR="$PAYLOAD_DIR/providers"');
     expect(SCRIPT).toContain('mkdir "$BUNDLED_PROVIDERS_DIR"');
     expect(SCRIPT).toContain('BUN_BUNDLED_PROVIDERS_DIR="$(cygpath -w "$BUNDLED_PROVIDERS_DIR")"');
     expect(SCRIPT).toContain('bun scripts/bundled-providers.ts --out "$BUN_BUNDLED_PROVIDERS_DIR"');
     const step = lineOf("bun scripts/bundled-providers.ts --out");
-    expect(lineOf('cp -R seed-assets "$PAYLOAD_DIR/seed-assets"')).toBeLessThan(step);
     expect(step).toBeLessThan(lineOf('echo "==> Packing $ARCHIVE"'));
 
     // The smoke boot names the extracted payload's providers/.
@@ -42,5 +41,25 @@ describe("the payload builder's bundled providers directory", () => {
     expect(lineOf('LIBREDB_BUNDLED_PROVIDERS_DIR="$NODE_BUNDLED_PROVIDERS_DIR"')).toBeLessThan(
       lineOf("      node server.js"),
     );
+  });
+
+  test("the payload script names no driver a bundled provider package declares, since that package's build carries its driver", () => {
+    // The bundled step packs each listed package's build, its driver inside, into providers/; a hand copy into the
+    // payload's node_modules would ship a second copy no code loads.
+    const listed = JSON.parse(readFileSync(join(ROOT, "distribution", "bundled-providers.json"), "utf8")) as {
+      packages: string[];
+    };
+    const drivers = listed.packages.flatMap((directory) =>
+      Object.keys(
+        (
+          JSON.parse(readFileSync(join(ROOT, directory, "package.json"), "utf8")) as {
+            dependencies?: Record<string, string>;
+          }
+        ).dependencies ?? {},
+      ),
+    );
+    expect(drivers.length).toBeGreaterThan(0);
+
+    expect(drivers.filter((name) => SCRIPT.includes(`node_modules/${name}`))).toEqual([]);
   });
 });

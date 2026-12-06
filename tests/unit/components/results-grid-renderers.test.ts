@@ -9,7 +9,7 @@ import { scalarRenderer } from "@/components/results-grid/renderers/scalar";
 import { binaryRenderer } from "@/components/results-grid/renderers/binary";
 import { vectorRenderer } from "@/components/results-grid/renderers/vector";
 import type { RenderContext, ValueKind } from "@/components/results-grid/renderers/types";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
+import { shippedEngineIds } from "../../helpers/shipped-engines";
 
 // =============================================================================
 // classifyValue — value-shape classification (#96)
@@ -291,9 +291,9 @@ describe("rendering layer is provider-agnostic", () => {
     const sources = readdirSync(renderersDir).map((f) => join(renderersDir, f));
     sources.push(join(root, "src/components/results-grid/utils.ts"));
 
-    // Every DatabaseType member, read from the engine catalog rather than listed here, so a type-id
-    // added later is forbidden the day it lands.
-    const providerTypeIds = new RegExp(`\\b(${SHIPPED_DATABASE_TYPES.join("|")})\\b`, "i");
+    // Every shipped engine's id, legacy or package, read from tests/helpers/shipped-engines.ts rather than listed
+    // here, so an engine added later is forbidden the day it lands and one moved into its package stays forbidden.
+    const providerTypeIds = new RegExp(`\\b(${shippedEngineIds().join("|")})\\b`, "i");
     for (const file of sources) {
       expect(readFileSync(file, "utf8")).not.toMatch(providerTypeIds);
     }
@@ -302,8 +302,7 @@ describe("rendering layer is provider-agnostic", () => {
   test("the vector renderer names no engine, vendor path, or native type or metric spelling", () => {
     const text = readFileSync(join(renderersDir, "vector.ts"), "utf8");
     const spellings = [
-      /\bmilvus\b/i,
-      /\bqdrant\b/i,
+      ...shippedEngineIds().map((id) => new RegExp(`\\b${id}\\b`, "i")),
       /\bzilliz\b/i,
       /\/v2\/vectordb\//,
       /collections\/\{/,

@@ -1,16 +1,9 @@
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
+import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { readSqlSpan, type SqlSpan } from "@/lib/sql/spans";
 import { readSqlWord } from "@/lib/sql/words";
 import { classifySelectPrefix } from "./select-prefix";
 import { INDENT, buildTree, cellText, isRecord, withRoot, type PlanLine } from "./text-plan";
 import type { ExplainMode, ExplainPlanInput, ExplainStrategy, ExplainTreeNode } from "./types";
-
-/**
- * This strategy's dialect, resolved once. Reached only through
- * `explainFormat: "databend-text"`, which only the Databend provider declares, so the
- * module's identity IS the dialect - the same shape as a provider passing `this.type`.
- */
-const DATABEND_GRAMMAR = resolveSqlGrammar("databend");
 
 /**
  * The prefix, and the decision behind it.
@@ -113,10 +106,10 @@ const STAGE_END = /[\p{White_Space},`;'"()]/u;
  * reader reads part of it as other than plain code: a backslash, or any run it opens
  * there, a `[` included.
  */
-function plainStageEnd(sql: string, index: number): number | undefined {
+function plainStageEnd(sql: string, index: number, grammar: SqlGrammar): number | undefined {
   let i = index + 1;
   while (i < sql.length && !STAGE_END.test(sql[i])) {
-    if (sql[i] === "\\" || readSqlSpan(sql, i, DATABEND_GRAMMAR) !== null) return undefined;
+    if (sql[i] === "\\" || readSqlSpan(sql, i, grammar) !== null) return undefined;
     i++;
   }
   return i;
@@ -139,20 +132,20 @@ function endsArrowAt(sql: string, index: number): boolean {
  * contents are code, and reading one to its closing bracket at every level of a nest, or
  * after every `(`, is quadratic.
  */
-function codeSpan(sql: string, index: number): SqlSpan | null {
-  return sql[index] === "[" ? null : readSqlSpan(sql, index, DATABEND_GRAMMAR);
+function codeSpan(sql: string, index: number, grammar: SqlGrammar): SqlSpan | null {
+  return sql[index] === "[" ? null : readSqlSpan(sql, index, grammar);
 }
 
 /** The spans the walk skips without reading: they are not the statement's own code. */
 const TRIVIA = new Set(["whitespace", "line-comment", "block-comment"]);
 
 /** The first code word at or after `index`, comments and whitespace skipped, or `null`. */
-function nextCodeWord(sql: string, index: number): string | null {
+function nextCodeWord(sql: string, index: number, grammar: SqlGrammar): string | null {
   let i = index;
-  let span = codeSpan(sql, i);
+  let span = codeSpan(sql, i, grammar);
   while (span !== null && TRIVIA.has(span.kind)) {
     i = span.end;
-    span = codeSpan(sql, i);
+    span = codeSpan(sql, i, grammar);
   }
   return readSqlWord(sql, i)?.text ?? null;
 }
@@ -219,7 +212,7 @@ function nameDecline(name: string): Decline | null {
  * strings and comments are skipped, a quoted identifier is read as the name it is, and an array subscript is code.
  * Text with a run that never closes declines, because what follows the run cannot be read.
  */
-function walk(sql: string, mode: ExplainMode): Decline | null {
+function walk(sql: string, mode: ExplainMode, grammar: SqlGrammar): Decline | null {
   const feed = sql.indexOf(FORM_FEED);
   if (feed >= 0) {
     const text = sql.slice(0, feed) + sql.slice(feed + FORM_FEED.length);
@@ -234,7 +227,7 @@ function walk(sql: string, mode: ExplainMode): Decline | null {
   let i = 0;
 
   while (i < sql.length) {
-    const span = codeSpan(sql, i);
+    const span = codeSpan(sql, i, grammar);
     if (span !== null) {
       if (!span.terminated) return { reason: DATABEND_EXPLAIN_DECLINES.unterminated };
       if (span.kind === "dollar-string" && !sql.startsWith(DOLLAR_LITERAL_OPENER, i)) {
@@ -267,13 +260,13 @@ function walk(sql: string, mode: ExplainMode): Decline | null {
     }
 
     if (sql[i] === "@" && i >= stageReadTo && !endsArrowAt(sql, i)) {
-      const end = plainStageEnd(sql, i);
+      const end = plainStageEnd(sql, i, grammar);
       if (end === undefined) return { reason: DATABEND_EXPLAIN_DECLINES.stage };
       stageReadTo = end;
     }
     if (sql[i] === "(") {
       depth++;
-      const opener = nextCodeWord(sql, i + 1);
+      const opener = nextCodeWord(sql, i + 1, grammar);
       if (mode === "estimate" && depth >= ARGUMENT_SUBQUERY_DEPTH && opener !== null && QUERY_OPENERS.has(opener)) {
         return { reason: DATABEND_NESTED_DECLINE };
       }
@@ -287,8 +280,8 @@ function walk(sql: string, mode: ExplainMode): Decline | null {
 }
 
 /** Whether Explain sends this statement in this mode: SELECT-shaped, and nothing in it declines. */
-function plans(sql: string, mode: ExplainMode): boolean {
-  return classifySelectPrefix(sql, DATABEND_GRAMMAR) !== null && walk(sql, mode) === null;
+function plans(sql: string, mode: ExplainMode, grammar: SqlGrammar): boolean {
+  return classifySelectPrefix(sql, grammar) !== null && walk(sql, mode, grammar) === null;
 }
 
 /**
@@ -296,11 +289,11 @@ function plans(sql: string, mode: ExplainMode): boolean {
  * obstacle a person can take out is advised out only where the text without it is planned, since the advice promises
  * a plan; with anything else in the way the reason stands alone.
  */
-function screen(sql: string, mode: ExplainMode): string | null {
-  const decline = walk(sql, mode);
+function screen(sql: string, mode: ExplainMode, grammar: SqlGrammar): string | null {
+  const decline = walk(sql, mode, grammar);
   if (decline === null) return null;
   const { reason, fix } = decline;
-  return fix !== undefined && plans(fix.text, mode) ? `${reason} ${fix.advice}` : reason;
+  return fix !== undefined && plans(fix.text, mode, grammar) ? `${reason} ${fix.advice}` : reason;
 }
 
 /** The property Databend prints its row estimate under; it becomes the node's metric. */
@@ -372,13 +365,13 @@ function toPlanLines(texts: readonly string[]): PlanLine[] {
 
 export const databendTextStrategy: ExplainStrategy = {
   format: "databend-text",
-  buildSql(sql, mode) {
-    return plans(sql, mode) ? `${EXPLAIN_PREFIX}${sql}` : null;
+  buildSql(sql, mode, grammar) {
+    return plans(sql, mode, grammar) ? `${EXPLAIN_PREFIX}${sql}` : null;
   },
   // The same walk as buildSql, so a SELECT-shaped statement gets a plan or a reason, never neither. A statement that
   // is not a SELECT gets none: the caller's own sentence says that.
-  declineReason(sql, mode) {
-    return classifySelectPrefix(sql, DATABEND_GRAMMAR) === null ? null : screen(sql, mode);
+  declineReason(sql, mode, grammar) {
+    return classifySelectPrefix(sql, grammar) === null ? null : screen(sql, mode, grammar);
   },
   // No parsing here: the rows ARE the plan, one line per row.
   extractPlan(result) {

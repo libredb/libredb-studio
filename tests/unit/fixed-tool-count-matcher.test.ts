@@ -40,7 +40,6 @@ describe("scope", () => {
       "tests/integration/mcp/protocol.test.ts",
       "tests/helpers/mcp-fixtures.ts",
       "tests/helpers/run-read-query.ts",
-      "tests/unit/mcp-documentation.test.ts",
     ])
       expect(isMcpOwned(path)).toBe(true);
     expect(isMcpOwned("docs/FEATURES.md")).toBe(false);

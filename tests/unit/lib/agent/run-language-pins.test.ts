@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -17,11 +17,18 @@ import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import { createTargetScope } from "@/lib/db/operations/policy";
-import type { DatabaseProvider, ProviderCapabilities } from "@/lib/db/types";
+import type { ProviderCapabilities } from "@/lib/db/types";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import { TABLE_LABELS } from "../../../fixtures/provider-labels";
 import { answersProse, modelOver, scriptedModel } from "../../../isolated/fixtures/agent-scripted-model";
 import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
+
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 /**
  * What a run reads off its persisted statement language. Pinned as it was before the run resolver: the truth table of
@@ -52,7 +59,7 @@ describe("groundsUnderExecutionProfile", () => {
     const table = Object.fromEntries(
       MODES.flatMap((mode) =>
         WORKFLOWS.flatMap((workflowType) =>
-          ([undefined, "sql", "mongo", "kubectl"] as const).map((statementLanguage) => [
+          ([undefined, "sql", "mongo", "acmeread"] as const).map((statementLanguage) => [
             `${mode}/${workflowType}/${statementLanguage ?? "absent"}`,
             groundsUnderExecutionProfile({
               mode,
@@ -63,21 +70,21 @@ describe("groundsUnderExecutionProfile", () => {
         ),
       ),
     );
-    // Only the context's language is read, never its family: an explicit sql answers as mongo and kubectl do,
-    // because the run store copies a persisted header as it is.
+    // Only the context's language is read, never its family: an explicit sql answers as mongo and the planted declared
+    // language acmeread do, because the run store copies a persisted header as it is.
     expect(Object.keys(table).filter((key) => table[key])).toEqual([
       "agent/investigation/sql",
       "agent/investigation/mongo",
-      "agent/investigation/kubectl",
+      "agent/investigation/acmeread",
       "agent/query-optimization/sql",
       "agent/query-optimization/mongo",
-      "agent/query-optimization/kubectl",
+      "agent/query-optimization/acmeread",
       "agent/database-assessment/sql",
       "agent/database-assessment/mongo",
-      "agent/database-assessment/kubectl",
+      "agent/database-assessment/acmeread",
       "agent/data-analysis/sql",
       "agent/data-analysis/mongo",
-      "agent/data-analysis/kubectl",
+      "agent/data-analysis/acmeread",
     ]);
     expect(Object.keys(table)).toHaveLength(MODES.length * WORKFLOWS.length * 4);
   });
@@ -109,18 +116,6 @@ async function firstError(
   forgetHeldSnapshots();
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-run-language-pins-"));
   dataDirs.push(dataDir);
-  const provider = {
-    queryReadOnly: async (): Promise<QueryResult> => ({
-      rows: [{ n: 1 }],
-      fields: ["n"],
-      rowCount: 1,
-      executionTime: 1,
-    }),
-    listContainers: async () => [],
-    countObjects: async () => ({}),
-    listObjects: async () => [],
-    describeObjects: async () => ({ details: [] }),
-  } as unknown as DatabaseProvider;
   const store = new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }) });
   const tracker = new ExecutionBudgetTracker();
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 });
@@ -149,7 +144,6 @@ async function firstError(
         deadline: new AgentRunDeadline(AGENT_WORKFLOW_BUDGETS[workflowType].runDeadlineMs, () => 10_000),
         repairs: new AgentRepairLedger(),
         sessions: LEGACY_RUN_SESSIONS,
-        acquireProvider: async () => provider,
       },
     });
   } catch (error) {
@@ -195,9 +189,6 @@ function sqlContext(modelId: string): AgentToolContext {
     deadline: new AgentRunDeadline(AGENT_WORKFLOW_BUDGETS["query-optimization"].runDeadlineMs, () => 10_000),
     repairs: new AgentRepairLedger(),
     sessions: LEGACY_RUN_SESSIONS,
-    acquireProvider: async () => {
-      throw new Error("a recommendation reaches no database");
-    },
   };
 }
 

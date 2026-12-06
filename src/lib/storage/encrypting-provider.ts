@@ -1,3 +1,4 @@
+import { storedFieldClasses } from "@/lib/db/stored-field-classes";
 import { logger } from "@/lib/logger";
 import { decryptConnections, encryptConnections, type OmittedSecret } from "./connection-secrets";
 import { readStoredSecret, sealSecret } from "./encryption";
@@ -11,6 +12,7 @@ import type {
   PasskeyRegistrationWrite,
   PasskeyRemovalWrite,
   PasskeySignInWrite,
+  SealableStorageProvider,
   ServerStorageProvider,
   StorageCollection,
   StorageData,
@@ -28,7 +30,9 @@ import type { DatabaseConnection } from "@/lib/types";
  * drift, a third provider inherits the control instead of having to remember it, and the
  * ciphertext stays portable so copying rows from a SQLite store into PostgreSQL still opens.
  * Neither shipped provider knows this exists; both simply receive a connection list whose secret
- * fields are already sealed and JSON.stringify it into their `data` column.
+ * fields are already sealed and JSON.stringify it into their `data` column. The list comes from the callback each
+ * calls with the list as stored, inside the transaction that writes it (`SealableStorageProvider`), since a record
+ * whose engine is unserved is checked against the values the store already holds.
  *
  * Of the collections, only `connections` is touched. No other collection carries a credential
  * field: history and saved_queries hold SQL text (the product's data, not its secrets), audit_log
@@ -38,7 +42,9 @@ import type { DatabaseConnection } from "@/lib/types";
  *
  * Every value is sealed for its place (./envelope-binding.ts): a connection's for the row's owner
  * (the `userId` each method receives, which the route derived from the session), the connection's
- * id, the field and its identity fields; a factor for the account's email and the field. Whether a
+ * id, the field and its identity fields; a factor for the account's email and the field. A connection's fields are
+ * classified under the classes the server catalog grants its engine, read at every read and write
+ * (`storedFieldClasses` in src/lib/db/stored-field-classes.ts). Whether a
  * version 1 envelope or an unsealed value still opens is the store's envelope state, decided ONCE, in
  * initialize: the factory memoizes one provider per process, so a read never queries it, and a
  * process observes another replica's re-seal at its next restart, which the re-seal procedure
@@ -70,6 +76,8 @@ const MIXED_ADVICE =
   "A value marked mixed is a version 1 or unsealed value in a connection whose other values are sealed as v2, which this version never writes: it was put there outside Studio, so re-enter the affected credentials.";
 const NOT_TEXT_ADVICE =
   "A value marked not-text is a number, a boolean, a list or an object where a credential is stored as text: it was put there outside Studio, so re-enter the affected credentials.";
+const ENGINE_UNSERVED_ADVICE =
+  "A value marked engine-unserved is a field of a connection whose engine this server does not serve (its provider package is missing or refused), which only that engine classifies: the connection is kept exactly as stored, and opens once its engine is served again.";
 const UNBINDABLE_ADVICE =
   "A value marked unbindable belongs to a connection whose id or identity fields nest deeper than any connection does, so no sealed value can be bound to it: delete that connection and create it again.";
 
@@ -97,6 +105,7 @@ function reportOmitted(omitted: OmittedSecret[]): void {
       ["mixed", MIXED_ADVICE],
       ["not-text", NOT_TEXT_ADVICE],
       ["unbindable", UNBINDABLE_ADVICE],
+      ["engine-unserved", ENGINE_UNSERVED_ADVICE],
     ] as const
   )
     .filter(([reason]) => omitted.some((entry) => entry.reason === reason))
@@ -105,6 +114,21 @@ function reportOmitted(omitted: OmittedSecret[]): void {
     `${UNDECRYPTABLE_WARNING_PREFIX}: ${omitted.length} field(s) were omitted: ${names}. ${advice.join(" ")}`,
     { provider: "storage-encryption" },
   );
+}
+
+/**
+ * The connection list a write is checked against, from the `data` text of the user's stored `connections` row: null
+ * when there is none, or when the text does not parse, which a read takes for no list either (`getCollection` of each
+ * shipped provider), so such a row is replaced by the write as before. Checked against no list, a record whose engine
+ * is unserved has no stored value to equal, so this reading lets through no value a parsed list would refuse.
+ */
+function storedConnectionList(stored: string | null): unknown {
+  if (stored === null) return null;
+  try {
+    return JSON.parse(stored) as unknown;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -158,7 +182,7 @@ class CredentialEncryptingProvider implements ServerStorageProvider {
   /** The store's envelope state, read once by initialize; null before it. */
   private state: CredentialEnvelopeState | null = null;
 
-  constructor(private readonly inner: ServerStorageProvider) {}
+  constructor(private readonly inner: SealableStorageProvider) {}
 
   /**
    * Opens the inner store and decides the envelope state for the life of this provider. With
@@ -213,7 +237,7 @@ class CredentialEncryptingProvider implements ServerStorageProvider {
     const state = this.envelopeState();
     const data = await this.inner.getAllData(userId);
     if (!data.connections) return data;
-    const { connections, omitted } = decryptConnections(userId, data.connections, state);
+    const { connections, omitted } = decryptConnections(userId, data.connections, state, storedFieldClasses);
     reportOmitted(omitted);
     return { ...data, connections };
   }
@@ -224,20 +248,40 @@ class CredentialEncryptingProvider implements ServerStorageProvider {
     if (collection !== CONNECTIONS || value === null) return value;
     // TypeScript cannot narrow StorageData[K] from a runtime comparison on K, so the two casts are
     // unavoidable; the runtime guard above is what makes them sound.
-    const { connections, omitted } = decryptConnections(userId, value as DatabaseConnection[], state);
+    const { connections, omitted } = decryptConnections(
+      userId,
+      value as DatabaseConnection[],
+      state,
+      storedFieldClasses,
+    );
     reportOmitted(omitted);
     return connections as StorageData[K];
   }
 
   setCollection<K extends StorageCollection>(userId: string, collection: K, data: StorageData[K]): Promise<void> {
     if (collection !== CONNECTIONS) return this.inner.setCollection(userId, collection, data);
-    const sealed = encryptConnections(userId, data as DatabaseConnection[]) as StorageData[K];
-    return this.inner.setCollection(userId, collection, sealed);
+    return this.writeConnections(userId, {}, data as DatabaseConnection[]);
   }
 
   mergeData(userId: string, data: Partial<StorageData>): Promise<void> {
     if (!data.connections) return this.inner.mergeData(userId, data);
-    return this.inner.mergeData(userId, { ...data, connections: encryptConnections(userId, data.connections) });
+    const { connections, ...others } = data;
+    return this.writeConnections(userId, others, connections);
+  }
+
+  /**
+   * Every connection list is written here: sealed by `encryptConnections` against the list as stored, which the inner
+   * store reads in the same transaction it writes in (`SealableStorageProvider.mergeOverStoredConnections`), so no
+   * write lands between that read and this one.
+   */
+  private writeConnections(
+    userId: string,
+    others: Omit<Partial<StorageData>, "connections">,
+    connections: DatabaseConnection[],
+  ): Promise<void> {
+    return this.inner.mergeOverStoredConnections(userId, others, (stored) =>
+      encryptConnections(userId, connections, storedFieldClasses, storedConnectionList(stored)),
+    );
   }
 
   // Account rows: the password hash is already a KDF output and passes through. The TOTP secret
@@ -298,6 +342,6 @@ class CredentialEncryptingProvider implements ServerStorageProvider {
   }
 }
 
-export function withCredentialEncryption(provider: ServerStorageProvider): ServerStorageProvider {
+export function withCredentialEncryption(provider: SealableStorageProvider): ServerStorageProvider {
   return new CredentialEncryptingProvider(provider);
 }

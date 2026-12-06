@@ -5,10 +5,22 @@ import { type Turn, answersProse, callsTool, reportOn } from "../isolated/fixtur
 import { chatToolCallStream } from "../isolated/fixtures/agent-transport";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
+import {
+  admitEvalPackageEngine,
+  EVAL_PACKAGE_CATALOG,
+  forgetEvalPackageEngine,
+} from "../isolated/fixtures/agent-eval-package";
 
 // The agent's statements run through the host core's read-only execute, so this file installs one for its runs.
-beforeAll(() => installHostCore(createHostCore(), "test"));
-afterAll(forgetHostCore);
+// The package engine is admitted once for the file, beside it.
+beforeAll(async () => {
+  installHostCore(createHostCore(), "test");
+  await admitEvalPackageEngine();
+});
+afterAll(async () => {
+  await forgetEvalPackageEngine();
+  forgetHostCore();
+});
 
 /**
  * The evidence the removal of the legacy AI panels rests on (#331 T7).
@@ -92,7 +104,7 @@ async function openQuestion(engine: EvalEngine): Promise<EvalRun> {
 const asksTheQuestion = () => callsTool("run_read_query", { sql: ANSWERING_QUERY, rationale: RATIONALE });
 
 describe("NL2SQL's happy path, as an agent run", () => {
-  for (const engine of ["postgres", "sqlite"] as const) {
+  for (const engine of ["postgres", "package"] as const) {
     test(`${engine}: a plain-English question is answered, and the ledger records the answering`, async () => {
       const run = await openQuestion(engine);
 
@@ -227,13 +239,43 @@ const PG_INDEXES = [
   },
 ];
 
-const SQLITE_OBJECTS = [
+/**
+ * The package engine's columns read: a row per column, the foreign key stated on the column that holds it and every
+ * other column's reference stated as none.
+ */
+const PACKAGE_COLUMNS = [
   {
-    name: "employees",
-    type: "table",
-    sql: "CREATE TABLE employees (emp_no INTEGER PRIMARY KEY, department_id INTEGER REFERENCES departments(id), hired_on TEXT)",
+    table_name: "employees",
+    column_name: "emp_no",
+    column_type: "INTEGER",
+    word: "table",
+    referenced_table: null,
+    referenced_column: null,
   },
-  { name: "departments", type: "table", sql: "CREATE TABLE departments (id INTEGER PRIMARY KEY)" },
+  {
+    table_name: "employees",
+    column_name: "department_id",
+    column_type: "INTEGER",
+    word: "table",
+    referenced_table: "departments",
+    referenced_column: "id",
+  },
+  {
+    table_name: "employees",
+    column_name: "hired_on",
+    column_type: "TEXT",
+    word: "table",
+    referenced_table: null,
+    referenced_column: null,
+  },
+  {
+    table_name: "departments",
+    column_name: "id",
+    column_type: "INTEGER",
+    word: "table",
+    referenced_table: null,
+    referenced_column: null,
+  },
 ];
 
 /**
@@ -244,7 +286,7 @@ const SQLITE_OBJECTS = [
  * composes no catalog and sends no statement, so an entry here would be a fixture for
  * a call that cannot happen.
  */
-const INVENTORY: Readonly<Record<"postgres" | "sqlite", (sql: string) => ReturnType<typeof rows> | null>> = {
+const INVENTORY: Readonly<Record<"postgres" | "package", (sql: string) => ReturnType<typeof rows> | null>> = {
   postgres: (sql) => {
     if (sql.includes("information_schema.columns")) {
       return rows(PG_COLUMNS, ["table_schema", "table_name", "columns"]);
@@ -264,18 +306,26 @@ const INVENTORY: Readonly<Record<"postgres" | "sqlite", (sql: string) => ReturnT
     }
     return null;
   },
-  sqlite: (sql) => {
-    if (!sql.includes("sqlite_master")) return null;
-    return sql.includes("'index'")
-      ? rows([], ["name", "tbl_name", "sql"])
-      : rows(SQLITE_OBJECTS, ["name", "type", "sql"]);
+  package: (sql) => {
+    if (sql.includes(EVAL_PACKAGE_CATALOG.columns)) {
+      return rows(PACKAGE_COLUMNS, [
+        "table_name",
+        "column_name",
+        "column_type",
+        "word",
+        "referenced_table",
+        "referenced_column",
+      ]);
+    }
+    if (sql.includes(EVAL_PACKAGE_CATALOG.indexes)) return rows([], ["table_name", "index_name", "column_name"]);
+    return null;
   },
 };
 
 /** 1200 rows, and 900 of them have no department. */
 const PROFILE_ROW = { row_count: 1200, present_0: 1200, present_1: 300, present_2: 1200 };
 
-async function openAssessment(engine: "postgres" | "sqlite"): Promise<EvalRun> {
+async function openAssessment(engine: "postgres" | "package"): Promise<EvalRun> {
   const run = await openEvalRun({
     engine,
     workflowType: "database-assessment",
@@ -293,7 +343,7 @@ async function openAssessment(engine: "postgres" | "sqlite"): Promise<EvalRun> {
 const profiles = callsTool("profile_table", { table: "employees" }, "call_profile");
 
 describe("Autopilot's happy path, as an agent run", () => {
-  for (const engine of ["postgres", "sqlite"] as const) {
+  for (const engine of ["postgres", "package"] as const) {
     test(`${engine}: "what is wrong with this database" profiles a table and answers`, async () => {
       const run = await openAssessment(engine);
 
@@ -399,23 +449,16 @@ describe("what the removed panels did that these runs do not", () => {
       "inspect_operations",
       "inspect_plan",
       "inspect_schema",
-      // The cluster usage reading, offered by no SQL workflow: it reaches a cluster, not a monitoring panel.
-      "inspect_usage",
       // Registered, and offered by no workflow yet — asserted over every workflow
       // type in `tests/unit/lib/agent/tools.test.ts`.
       "present_answer",
       "profile_table",
-      // The cluster workload profile, offered by no SQL workflow either: it reads a namespace's workloads.
-      "profile_workloads",
       "recommend_change",
       "run_read_query",
     ]);
     // Four canonical SQL-side operations: three composed SQL, and the curated read that names
-    // no statement at all. That fourth id is the thing B27 said did not exist. The fifth and sixth
-    // are the cluster usage reading and the workload profile, which name no statement either.
+    // no statement at all. That fourth id is the thing B27 said did not exist.
     expect([...new Set(Object.values(AGENT_TOOL_DEFINITIONS).map((tool) => tool.operationId))].sort()).toEqual([
-      "cluster.usage.read",
-      "cluster.workloads.read",
       "db.operations.read",
       "sql.explain.estimate",
       "sql.query.read",

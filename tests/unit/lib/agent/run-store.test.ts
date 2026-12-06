@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createLocalWorld, type LocalWorld } from "@workflow/world-local";
-import { type AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
+import { type AgentDeclaredLanguageId, type AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
 import { AGENT_ENABLED_ENV, AGENT_WORLD_TARGET_ENV, AgentConfigError } from "@/lib/agent/config";
 import type { AgentLedgerEntry, AgentLedgerWorld } from "@/lib/agent/run-store";
 import {
@@ -20,6 +20,8 @@ import type { AgentRunActor, AgentRunEvent } from "@/lib/agent/types";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { AGENT_WORKFLOW_VARIANTS } from "../../../helpers/bundled-agent-registry";
+import { agentPackageLanguageCatalog, mcpPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
+import { acmereadData, acmereadReadingData } from "../../../helpers/declared-agent-language";
 import { admittedFor, admittedManifest, withCatalog } from "../../../helpers/package-catalog";
 
 /**
@@ -171,25 +173,28 @@ describe("AgentRunStore — opening a run", () => {
     expect(folded?.threadId).toBe(record.runId);
   });
 
-  test("a run opened on kubectl carries its language and verifier, and a run opened without reads as neither", async () => {
-    const { store, dataDir } = storeAt();
-    const kubectl = await store.openRun({
-      ...OPEN_INPUT,
-      statementLanguage: "kubectl",
-      verifier: "agent-investigation.1",
-    });
-    const plain = await store.openRun({ ...OPEN_INPUT });
+  test("a run opened on a declared language carries its language and verifier, and a run opened without reads as neither", async () => {
+    // The planted package engine's own declared language, served while its catalog is installed.
+    await withCatalog(agentPackageLanguageCatalog(), async () => {
+      const { store, dataDir } = storeAt();
+      const declared = await store.openRun({
+        ...OPEN_INPUT,
+        statementLanguage: "acmeread" as AgentDeclaredLanguageId,
+        verifier: "agent-investigation.1",
+      });
+      const plain = await store.openRun({ ...OPEN_INPUT });
 
-    // Read back through a second store on the same files: a resumed drive in a fresh process has the ledger and
-    // nothing else, so the language and the verifier must come back from it alone.
-    const { store: resumed } = storeAt(dataDir);
-    expect((await resumed.read(kubectl.runId))?.record).toMatchObject({
-      statementLanguage: "kubectl",
-      verifier: "agent-investigation.1",
+      // Read back through a second store on the same files: a resumed drive in a fresh process has the ledger and
+      // nothing else, so the language and the verifier must come back from it alone.
+      const { store: resumed } = storeAt(dataDir);
+      expect((await resumed.read(declared.runId))?.record).toMatchObject({
+        statementLanguage: "acmeread",
+        verifier: "agent-investigation.1",
+      });
+      const folded = (await resumed.read(plain.runId))?.record;
+      expect(folded && "statementLanguage" in folded).toBe(false);
+      expect(folded && "verifier" in folded).toBe(false);
     });
-    const folded = (await resumed.read(plain.runId))?.record;
-    expect(folded && "statementLanguage" in folded).toBe(false);
-    expect(folded && "verifier" in folded).toBe(false);
   });
 
   test("a run that continues nothing folds to a thread of one named after itself", async () => {
@@ -374,43 +379,6 @@ describe("AgentRunStore — folding the ledger into a record", () => {
     expect(view?.record.events.map((entry) => (entry as { stepId: string }).stepId)).toEqual(
       Array.from({ length: 150 }, (_unused, index) => `s${index}`),
     );
-  });
-
-  test("a ledger holding a usage reading and a cluster without usage metrics folds", async () => {
-    const { store } = storeAt();
-    const { runId } = await store.openRun(OPEN_INPUT);
-    await store.appendEvent(runId, event("run-started", 1, { mode: "agent" }));
-    await store.appendEvent(
-      runId,
-      event("usage-read", 2, {
-        artifact: { ...artifactFor(runId, "usage_1"), operationId: "cluster.usage.read" },
-        namespace: "shop",
-        selector: "app=web",
-      }),
-    );
-    await store.appendEvent(runId, event("usage-unavailable", 3, { namespace: "web" }));
-
-    const view = await store.read(runId);
-    expect(view?.record.events.map((entry) => entry.kind)).toEqual(["run-started", "usage-read", "usage-unavailable"]);
-    expect(view?.record.status).toBe("running");
-  });
-
-  test("a ledger holding a workload profile folds", async () => {
-    const { store } = storeAt();
-    const { runId } = await store.openRun(OPEN_INPUT);
-    await store.appendEvent(runId, event("run-started", 1, { mode: "agent" }));
-    await store.appendEvent(
-      runId,
-      event("workloads-profiled", 2, {
-        artifact: { ...artifactFor(runId, "profile_1"), operationId: "cluster.workloads.read" },
-        namespace: "shop",
-      }),
-    );
-
-    const view = await store.read(runId);
-    expect(view?.record.events.map((entry) => entry.kind)).toEqual(["run-started", "workloads-profiled"]);
-    expect(view?.record.events[1]).toMatchObject({ kind: "workloads-profiled", namespace: "shop" });
-    expect(view?.record.status).toBe("running");
   });
 
   test("a ledger holding a resources recommendation folds", async () => {
@@ -715,6 +683,93 @@ describe("AgentRunStore — refuses a ledger it cannot trust", () => {
     expect((await captureStoreError(() => store.read(runId))).reasonCode).toBe("MALFORMED_LEDGER");
   });
 
+  test("a stored flat evidence line whose kind a served declared language states is read back as that reading's evidence", async () => {
+    // A ledger line a module language wrote before its language moved into a provider package: the event's kind is the
+    // spelling and its values sit beside `kind`, `atMs` and `artifact`. The package's language states the spellings,
+    // so the store reads each line as the core's `declared-evidence`, its values by the reading's field names.
+    const data = acmereadReadingData("acmeflat", "run_acmeflat_read");
+    await withCatalog(mcpPackageLanguageCatalog({ id: "acmeflatstore", data }), async () => {
+      const dataDir = freshDataDir();
+      const world = worldAt(dataDir);
+      const store = new AgentRunStore({ world });
+      const { runId } = await store.openRun({
+        ...OPEN_INPUT,
+        statementLanguage: "acmeflat" as AgentDeclaredLanguageId,
+      });
+      const artifact = { ...artifactFor(runId, "corr-flat"), operationId: "acmeflat.sample.read" };
+      const lines = [
+        { kind: "widgets-sampled", atMs: 2, artifact, space: "w1", filter: "big" },
+        { kind: "widgets-sampled", atMs: 3, artifact, space: "w2" },
+        { kind: "sampler-offline", atMs: 4, space: "w3" },
+      ];
+      for (const line of lines) {
+        // oxlint-disable-next-line no-await-in-loop -- a ledger is ordered: each line lands after the one before it.
+        await world.writeToStream(
+          ledgerStreamName(runId),
+          runId,
+          `${JSON.stringify({ kind: "event", event: line })}\n`,
+        );
+      }
+      const expected = [
+        {
+          kind: "declared-evidence",
+          atMs: 2,
+          event: "widgets-sampled",
+          artifact,
+          values: { space: "w1", filter: "big" },
+        },
+        { kind: "declared-evidence", atMs: 3, event: "widgets-sampled", artifact, values: { space: "w2" } },
+        { kind: "declared-evidence", atMs: 4, event: "sampler-offline", values: { space: "w3" } },
+      ];
+
+      // Read back through a second store on the same files, as a fresh process reads it, and streamed.
+      const { store: resumed } = storeAt(dataDir);
+      expect<unknown>((await resumed.read(runId))?.record.events).toEqual(expected);
+      const streamed = await takeEntries(await resumed.stream(runId), 4);
+      expect<unknown>(streamed.slice(1).map((entry) => (entry.kind === "event" ? entry.event : entry))).toEqual(
+        expected,
+      );
+    });
+  });
+
+  test("a flat evidence line a served declared language states refuses a member no field of its reading names, a value that is not text, and the other role", async () => {
+    const data = acmereadReadingData("acmeflat", "run_acmeflat_read");
+    await withCatalog(mcpPackageLanguageCatalog({ id: "acmeflatstore", data }), async () => {
+      const artifact = artifactFor("arun_flat", "corr-flat");
+      for (const [line, detail] of [
+        [
+          { kind: "widgets-sampled", atMs: 2, artifact, space: "w1", other: "x" },
+          'its event "widgets-sampled" holds the member "other", which no curated reading that states it names',
+        ],
+        [
+          { kind: "widgets-sampled", atMs: 2, artifact, space: 7 },
+          'its event "widgets-sampled" holds the member "space", which is not text',
+        ],
+        [{ kind: "widgets-sampled", atMs: 2, space: "w1" }, 'a ledger line carries the unknown kind "event"'],
+        [{ kind: "sampler-offline", atMs: 2, artifact, space: "w1" }, 'a ledger line carries the unknown kind "event"'],
+      ] as const) {
+        const dataDir = freshDataDir();
+        const world = worldAt(dataDir);
+        const store = new AgentRunStore({ world });
+        // oxlint-disable-next-line no-await-in-loop -- one case at a time, each on its own ledger.
+        const { runId } = await store.openRun({
+          ...OPEN_INPUT,
+          statementLanguage: "acmeflat" as AgentDeclaredLanguageId,
+        });
+        // oxlint-disable-next-line no-await-in-loop -- one case at a time, each on its own ledger.
+        await world.writeToStream(
+          ledgerStreamName(runId),
+          runId,
+          `${JSON.stringify({ kind: "event", event: line })}\n`,
+        );
+        // oxlint-disable-next-line no-await-in-loop -- one case at a time, each on its own ledger.
+        const error = await captureStoreError(() => store.read(runId));
+        expect(error.reasonCode, detail).toBe("MALFORMED_LEDGER");
+        expect(error.message).toBe(`agent run "${runId}" has an unreadable ledger: ${detail}`);
+      }
+    });
+  });
+
   test("refuses a header naming a statement language this build does not hold, by name, with the run's persisted actor", async () => {
     const { store } = storeAt();
     const actor: AgentRunActor = { sessionId: "sess_owner", role: "user" };
@@ -752,22 +807,27 @@ describe("AgentRunStore — refuses a ledger it cannot trust", () => {
 
   test("refuses an agent-mode header whose workflow has no variant on its language, naming both", async () => {
     const { store } = storeAt();
-    const { runId } = await store.openRun({
-      ...OPEN_INPUT,
-      workflowType: "data-analysis",
-      statementLanguage: "rediscli",
+    // A planted package's declared language, whose pack offers no query-optimization workflow, one this build holds (the
+    // SQL pack offers it): every bundled language offers it since LibreDB's libredbkv became its provider package's data
+    // (#3182).
+    const language = acmereadData().name as AgentStatementLanguageId;
+    const { runId, error } = await withCatalog(agentPackageLanguageCatalog(), async () => {
+      const opened = await store.openRun({
+        ...OPEN_INPUT,
+        workflowType: "query-optimization",
+        statementLanguage: language,
+      });
+      return { runId: opened.runId, error: await captureStoreError(() => store.read(opened.runId)) };
     });
-
-    const error = await captureStoreError(() => store.read(runId));
 
     expect(error).toBeInstanceOf(AgentRunUnavailableError);
     expect((error as AgentRunUnavailableError).refusal).toMatchObject({
       field: "workflowType",
       reason: "unknown",
-      id: "data-analysis",
+      id: "query-optimization",
     });
     expect(error.message).toBe(
-      `agent run "${runId}" names the workflow "data-analysis" in the statement language "rediscli", which this LibreDB Studio does not have`,
+      `agent run "${runId}" names the workflow "query-optimization" in the statement language "${language}", which this LibreDB Studio does not have`,
     );
   });
 
@@ -866,9 +926,6 @@ describe("AgentRunStore — refuses a ledger it cannot trust", () => {
       "agent-database-assessment.1",
       "agent-operations.2",
       "agent-data-analysis.1",
-      "agent-query-optimization-kubectl.1",
-      "agent-database-assessment-kubectl.1",
-      "agent-query-optimization-mongo.1",
     ];
     for (const statementLanguage of languages) {
       const { runId } = await store.openRun({ ...OPEN_INPUT, statementLanguage });

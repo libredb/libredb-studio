@@ -10,7 +10,7 @@
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { DB_UI_CONFIG } from "../../src/lib/db-ui-config";
+import { DB_UI_CONFIG, type DatabaseUIConfig } from "../../src/lib/db-ui-config";
 import { isExternalDatabaseType } from "../../src/lib/db/compatibility";
 
 /** One engine the showcase lists: its display name and whether it is embedded. */
@@ -47,7 +47,8 @@ export function publishedShowcase(): readonly PublishedShowcaseEntry[] {
   return order.map((id) => {
     if (Object.hasOwn(DB_UI_CONFIG, id)) {
       const bundled = id as keyof typeof DB_UI_CONFIG;
-      return { id, label: DB_UI_CONFIG[bundled].label, embedded: !isExternalDatabaseType(bundled) };
+      const row: DatabaseUIConfig = DB_UI_CONFIG[bundled];
+      return { id, label: row.label, embedded: !isExternalDatabaseType(bundled) };
     }
     const entry = packaged.get(id);
     if (entry === undefined)

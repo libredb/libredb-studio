@@ -3,12 +3,14 @@ import "../../setup-dom";
 import React from "react";
 import { afterEach, describe, expect, test } from "bun:test";
 import { cleanup, fireEvent } from "@testing-library/react";
-import { bundledClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { AGENT_PACKAGE_ENGINES, agentPackageCatalog } from "../../helpers/agent-package-catalog";
+import { agentRailOfRecords } from "../../helpers/bundled-agent-registry";
+import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
 import { SafetyStrip } from "@/components/agent/SafetyStrip";
 import { type AgentPosture, type AgentPostureTone, agentPosture } from "@/lib/agent/posture";
 import { getDBConfig } from "@/lib/db-ui-config";
 import type { DatabaseType } from "@/lib/types";
-import { legacyRegisterEngines } from "../../helpers/legacy-register";
 
 /**
  * The standing safety strip: one always-visible row saying what the SELECTED MODE does
@@ -33,16 +35,28 @@ import { legacyRegisterEngines } from "../../helpers/legacy-register";
 
 afterEach(cleanup);
 
-/** The engines whose legacy row of the grant register grants agent execution, in catalog order. */
-const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");
+/** Studio's engines and the planted agent package engines, as the browser reads them. */
+const SERVER = agentPackageCatalog();
+const CATALOG = clientCatalogOf(SERVER.engines, SERVER.unavailable, agentRailOfRecords(SERVER.engines));
 
-/** An engine agent mode has no read-only statement path on, taken from the real gate. */
-const UNSUPPORTED_ENGINE: DatabaseType = (["mongodb", "spark", "oracle", "mssql", "mysql"] as DatabaseType[]).filter(
-  (type) => !AGENT_EXECUTION.includes(type),
-)[0] as DatabaseType;
+/**
+ * An engine agent mode has no read-only statement path on: the planted package engine its register grants nothing,
+ * since every legacy engine has one after Snowflake's move into its provider package.
+ */
+const UNSUPPORTED_ENGINE = AGENT_PACKAGE_ENGINES.BARE as DatabaseType;
+const UNSUPPORTED_LABEL = "Acme Agent Bare";
 
-/** An engine it does, so this file cannot pin a tone the gate no longer produces. */
-const SUPPORTED_ENGINE: DatabaseType = AGENT_EXECUTION[0] as DatabaseType;
+/**
+ * An engine it does, so this file cannot pin a tone the gate no longer produces: the planted package engine its register
+ * grants SQL and agent execution, whose SQL a hand-over widens. PostgreSQL stood here until its move into its provider
+ * package (#3177), and LibreDB, the one legacy engine left, hands over none.
+ */
+const SUPPORTED_ENGINE = AGENT_PACKAGE_ENGINES.EXECUTING as DatabaseType;
+const SUPPORTED_LABEL = (() => {
+  const engine = CATALOG.engines.find(({ id }) => id === SUPPORTED_ENGINE);
+  if (engine === undefined) throw new Error(`the planted catalog serves no ${SUPPORTED_ENGINE}`);
+  return engine.client.displayName;
+})();
 
 interface StripCase {
   readonly mode: "planning" | "agent";
@@ -56,11 +70,18 @@ const WIDENED: StripCase = { mode: "agent", engine: SUPPORTED_ENGINE, handover: 
 const BLOCKED: StripCase = { mode: "agent", engine: UNSUPPORTED_ENGINE, handover: false };
 const UNRESOLVED: StripCase = { mode: "agent", engine: null, handover: false };
 
-const labelFor = (engine: DatabaseType | null): string => (engine === null ? "" : getDBConfig(engine).label);
+const labelFor = (engine: DatabaseType | null): string =>
+  engine === null
+    ? ""
+    : engine === UNSUPPORTED_ENGINE
+      ? UNSUPPORTED_LABEL
+      : engine === SUPPORTED_ENGINE
+        ? SUPPORTED_LABEL
+        : getDBConfig(engine).label;
 
 const postureFor = (input: StripCase): AgentPosture =>
   agentPosture({
-    catalog: bundledClientCatalog(),
+    catalog: CATALOG,
     mode: input.mode,
     engine: input.engine,
     engineLabel: labelFor(input.engine),
@@ -75,6 +96,7 @@ function renderStrip(input: StripCase) {
       engineLabel={labelFor(input.engine)}
       handover={input.handover}
     />,
+    { catalog: CATALOG },
   );
 }
 
@@ -85,18 +107,20 @@ describe("SafetyStrip on a connection that was refused", () => {
     const refused = render(
       <SafetyStrip
         mode="agent"
-        engine="mongodb"
-        engineLabel={labelFor("mongodb")}
+        engine={SUPPORTED_ENGINE}
+        engineLabel={labelFor(SUPPORTED_ENGINE)}
         handover={false}
         refusedHere={refusal}
       />,
+      { catalog: CATALOG },
     );
     expect(refused.getByTestId("agent-safety-headline").textContent).toBe("Refused on this connection");
     expect(refused.getByTestId("agent-safety-claim").textContent).toContain(refusal);
     refused.unmount();
 
     const plain = render(
-      <SafetyStrip mode="agent" engine="mongodb" engineLabel={labelFor("mongodb")} handover={false} />,
+      <SafetyStrip mode="agent" engine={SUPPORTED_ENGINE} engineLabel={labelFor(SUPPORTED_ENGINE)} handover={false} />,
+      { catalog: CATALOG },
     );
     expect(plain.getByTestId("agent-safety-headline").textContent).toBe("Reads only");
   });
@@ -113,20 +137,6 @@ describe("SafetyStrip renders the posture whole", () => {
     // compression the posture module's header says overclaims.
     expect(getByTestId("agent-safety-qualifier").className).not.toContain("sr-only");
     expect(getByTestId("agent-safety-qualifier").getAttribute("aria-hidden")).toBeNull();
-  });
-
-  test("on a cluster the strip renders the cluster's own posture, naming Studio's allowlist and RBAC", () => {
-    const CLUSTER: StripCase = { mode: "agent", engine: "kubernetes", handover: false };
-    const { getByTestId } = renderStrip(CLUSTER);
-    const expected = postureFor(CLUSTER);
-
-    expect(getByTestId("agent-safety-strip").getAttribute("data-tone")).toBe("reads");
-    expect(getByTestId("agent-safety-strip").textContent).toBe(
-      `${expected.headline}${expected.qualifier}${expected.title}${expected.body}`,
-    );
-    expect(getByTestId("agent-safety-qualifier").textContent).toContain("Studio's request allowlist");
-    expect(getByTestId("agent-safety-claim").textContent).toContain("RBAC");
-    expect(getByTestId("agent-safety-claim").textContent).not.toContain("the database enforces");
   });
 
   test("plan mode's headline is the reviewed one, so a strip rendering the wrong field fails", () => {
@@ -283,7 +293,7 @@ describe("SafetyStrip's accessible description", () => {
     expect(claim.textContent).toContain(expected.title);
     expect(claim.textContent).toContain(expected.body);
     // The engine the mode cannot execute on is named, not implied.
-    expect(claim.textContent).toContain(getDBConfig(UNSUPPORTED_ENGINE).label);
+    expect(claim.textContent).toContain(UNSUPPORTED_LABEL);
   });
 
   test("the claim reaches assistive tech while the popover is visually shut", () => {

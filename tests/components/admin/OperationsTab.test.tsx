@@ -130,11 +130,9 @@ import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog"
 import React from "react";
 
 import { OperationsTab } from "@/components/admin/tabs/OperationsTab";
-import { SNOWFLAKE_MONITORING_LABELS } from "@/lib/db/providers/sql/snowflake/monitoring";
-import { ENGINE_FACETS } from "@/lib/db/engine-facets";
 import { randomUUID } from "node:crypto";
 import { packageEngineCapabilities } from "../../helpers/package-engine-capabilities";
-import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
+import { plantedClientCatalog, publishedClientCatalog, publishedEngine } from "../../helpers/planted-client-catalog";
 import {
   SYNTHETIC_ENTITY_CAPABILITIES,
   SYNTHETIC_PREVIEW,
@@ -1271,10 +1269,10 @@ describe("OperationsTab", () => {
       },
       {
         id: "c2",
-        name: "MySQL Prod",
-        type: "mysql",
+        name: "Oracle Prod",
+        type: "postgres",
         host: "localhost",
-        port: 3306,
+        port: 50000,
         database: "prod",
         createdAt: new Date(),
       },
@@ -1285,8 +1283,8 @@ describe("OperationsTab", () => {
       renderResult = render(<OperationsTab />);
     });
     const { queryByText } = renderResult!;
-    // Should show MySQL Prod as selected (savedId matches c2)
-    expect(queryByText("MySQL Prod")).not.toBeNull();
+    // Should show Oracle Prod as selected (savedId matches c2)
+    expect(queryByText("Oracle Prod")).not.toBeNull();
   });
 
   test("falls back to first connection when savedId not found", async () => {
@@ -1410,10 +1408,10 @@ describe("OperationsTab", () => {
       },
       {
         id: "c2",
-        name: "MySQL Prod",
-        type: "mysql",
+        name: "Oracle Prod",
+        type: "postgres",
         host: "localhost",
-        port: 3306,
+        port: 50000,
         database: "prod",
         createdAt: new Date(),
       },
@@ -1453,10 +1451,10 @@ describe("OperationsTab", () => {
       },
       {
         id: "c2",
-        name: "MySQL Prod",
-        type: "mysql",
+        name: "Oracle Prod",
+        type: "libredb",
         host: "localhost",
-        port: 3306,
+        port: 50000,
         database: "prod",
         createdAt: new Date(),
       },
@@ -1478,17 +1476,17 @@ describe("OperationsTab", () => {
       fireEvent.keyDown(selectTrigger, { key: "ArrowDown" });
     });
 
-    // Pick the MySQL Prod option from the portaled listbox
+    // Pick the Oracle Prod option from the portaled listbox
     const options = Array.from(baseElement.querySelectorAll('[role="option"]'));
-    const mysqlOption = options.find((o) => o.textContent?.includes("MySQL Prod")) as HTMLElement;
-    expect(mysqlOption).not.toBeNull();
+    const oracleOption = options.find((o) => o.textContent?.includes("Oracle Prod")) as HTMLElement;
+    expect(oracleOption).not.toBeNull();
     await act(async () => {
-      fireEvent.keyDown(mysqlOption, { key: "Enter" });
+      fireEvent.keyDown(oracleOption, { key: "Enter" });
     });
 
     // handleConnectionChange found c2 and updated the selection
-    expect(container.textContent).toContain("MySQL Prod");
-    expect(container.textContent).toContain("(MySQL)");
+    expect(container.textContent).toContain("Oracle Prod");
+    expect(container.textContent).toContain("(LibreDB)");
   });
 
   // =========================================================================
@@ -1630,7 +1628,7 @@ describe("OperationsTab", () => {
   });
 
   test("no session row offers Terminate where the provider declares no maintenance at all", async () => {
-    // Cassandra's and Druid's own declaration.
+    // Druid's own declaration.
     mockMetadata = { capabilities: { supportsMaintenance: false, maintenanceOperations: [] } };
     expect(await terminateLabels()).toEqual([]);
   });
@@ -1952,13 +1950,13 @@ describe("OperationsTab", () => {
   });
 
   // #D48. The default sentence reads as "no session is open right now", which misleads
-  // on an engine whose offered list is something else: Snowflake lists running statements.
+  // on an engine whose offered list is something else, such as one that lists running statements.
   // Both branches are pinned so the fallback cannot quietly become the only path again.
   test("an engine declaring sessionsEmptyState replaces the empty-state copy", async () => {
-    const snowflake = SNOWFLAKE_MONITORING_LABELS.sessionsEmptyState;
+    const declared = `No statement is running (${randomUUID()}).`;
     mockMetadata = {
       capabilities: { supportsMaintenance: true, maintenanceOperations: ["analyze"] },
-      labels: { sessionsEmptyState: snowflake },
+      labels: { sessionsEmptyState: declared },
     };
     monitoringOverride = { data: { activeSessions: [], tables: defaultTables } };
     let renderResult: ReturnType<typeof render>;
@@ -1966,13 +1964,13 @@ describe("OperationsTab", () => {
       renderResult = render(<OperationsTab />);
     });
 
-    expect(renderResult!.getByTestId("operations-sessions-empty").textContent).toBe(snowflake);
+    expect(renderResult!.getByTestId("operations-sessions-empty").textContent).toBe(declared);
   });
 
   test("a refused read outranks the label, because a refusal is not an absence", async () => {
     mockMetadata = {
       capabilities: { supportsMaintenance: true, maintenanceOperations: ["analyze"] },
-      labels: { sessionsEmptyState: SNOWFLAKE_MONITORING_LABELS.sessionsEmptyState },
+      labels: { sessionsEmptyState: `No statement is running (${randomUUID()}).` },
     };
     monitoringOverride = {
       data: { tables: defaultTables, errors: { activeSessions: "permission denied" } },
@@ -2766,7 +2764,7 @@ describe("OperationsTab", () => {
   // An operation the gate offers globally with a `title` gets one card of its own, in
   // the provider's words, in place of the card worded from ProviderLabels; a card
   // declared with `confirmation: "typed"` sends nothing until the connection's name is
-  // typed exactly. No shipped provider declares a title before etcd, so every existing
+  // typed exactly. No shipped provider declared a title before #1089, so every existing
   // page renders as the tests above pin it.
   // =========================================================================
 
@@ -2779,7 +2777,7 @@ describe("OperationsTab", () => {
   const UNNAMED =
     "This operation is confirmed by typing the connection's name, and this connection has none. Give it a name in its connection settings first.";
 
-  /** etcd's three operations, declared in the words of section 7.2. */
+  /** Three whole-database operations, each declared with a card of its own (#1089 7.2). */
   const declaredCardsMetadata = {
     capabilities: {
       supportsMaintenance: true,
@@ -3105,7 +3103,8 @@ describe("OperationsTab", () => {
   });
 
   test("a read-only connection draws the one line in place of the declared cards, and no card of theirs", async () => {
-    // Declared cards are the section's only global operations here, as they are on etcd (Task 6 beside Task 7).
+    // Declared cards are the section's only global operations here, as they are on a key-value store's declaration
+    // (#1089 Task 6 beside Task 7).
     mockMetadata = declaredCardsMetadata;
     mockConnectionsList = [
       {
@@ -3407,9 +3406,9 @@ describe("OperationsTab", () => {
   });
 
   test("draws no Sessions card where the engine does not offer sessions", async () => {
-    expect(ENGINE_FACETS.elasticsearch.monitoring.activeSessions).toBe("not-offered");
-    expect(ENGINE_FACETS.elasticsearch.monitoring.tables).toBe("offered");
-    mockConnectionsList = [connectionOfType("elasticsearch")];
+    expect(publishedEngine("libredb").record.client.monitoring.activeSessions).toBe("not-offered");
+    expect(publishedEngine("libredb").record.client.monitoring.tables).toBe("offered");
+    mockConnectionsList = [connectionOfType("libredb")];
     mockActiveConnectionId = "c-facets";
     let view: ReturnType<typeof render>;
     await act(async () => {
@@ -3422,13 +3421,12 @@ describe("OperationsTab", () => {
   });
 
   test("draws no Tables card where the engine does not offer table statistics", async () => {
-    expect(ENGINE_FACETS.cassandra.monitoring.tables).toBe("not-offered");
-    expect(ENGINE_FACETS.cassandra.monitoring.activeSessions).toBe("offered");
-    mockConnectionsList = [connectionOfType("cassandra")];
-    mockActiveConnectionId = "c-facets";
+    // No engine Studio bundles offers sessions without table statistics, so a planted package engine's entry does.
+    savedConnectionOf(SESSIONS_ID);
+    mockMetadata = { capabilities: packageEngineCapabilities() as unknown as Record<string, unknown> };
     let view: ReturnType<typeof render>;
     await act(async () => {
-      view = render(<OperationsTab />);
+      view = render(<OperationsTab />, { catalog: plantedCatalog() });
     });
     expect(view!.queryByText("Sessions (1)")).not.toBeNull();
     expect(view!.queryByText(/^Tables/)).toBeNull();
@@ -3436,17 +3434,14 @@ describe("OperationsTab", () => {
     expect(view!.queryByTestId("operations-nothing-offered")).toBeNull();
   });
 
-  test("says the same of SNMP, whose rows are derived groupings and which offers no table statistics", async () => {
-    expect(ENGINE_FACETS.snmp.monitoring.tables).toBe("not-offered");
-    expect(ENGINE_FACETS.snmp.monitoring.activeSessions).toBe("not-offered");
-    mockConnectionsList = [connectionOfType("snmp")];
-    mockActiveConnectionId = "c-facets";
+  test("says the same of an engine whose rows are derived groupings and which offers no table statistics", async () => {
+    savedConnectionOf(NONE_ID);
     mockMetadata = {
       capabilities: { supportsMaintenance: false, maintenanceOperations: [], tablesAreDerivedGroupings: true },
     };
     let view: ReturnType<typeof render>;
     await act(async () => {
-      view = render(<OperationsTab />);
+      view = render(<OperationsTab />, { catalog: plantedCatalog() });
     });
     expect(view!.getByTestId("operations-nothing-offered").textContent).toBe(
       "This engine offers no maintenance, no session list and no table statistics in LibreDB Studio.",
@@ -3454,8 +3449,11 @@ describe("OperationsTab", () => {
   });
 
   test("never says an engine whose rows are derived groupings offers no table statistics", async () => {
-    expect(ENGINE_FACETS.libredb.monitoring.tables).toBe("offered");
-    expect(ENGINE_FACETS.libredb.monitoring.activeSessions).toBe("not-offered");
+    // LibreDB's entry in the published catalog, served from its provider package since #3182: it offers the tables
+    // panel and no session list, and its rows are derived groupings.
+    const published = publishedClientCatalog();
+    const panels = published.engines.find((engine) => engine.id === "libredb")?.client.monitoring;
+    expect(panels).toMatchObject({ tables: "offered", activeSessions: "not-offered" });
     mockConnectionsList = [connectionOfType("libredb")];
     mockActiveConnectionId = "c-facets";
     mockMetadata = {
@@ -3463,7 +3461,7 @@ describe("OperationsTab", () => {
     };
     let view: ReturnType<typeof render>;
     await act(async () => {
-      view = render(<OperationsTab />);
+      view = render(<OperationsTab />, { catalog: published });
     });
     expect(view!.queryByTestId("operations-nothing-offered")).toBeNull();
     expect(view!.queryByText(/no table statistics/)).toBeNull();
@@ -3486,9 +3484,9 @@ describe("OperationsTab", () => {
   });
 
   test("draws the Tables card and no sentence for an engine that offers table statistics on addressable rows", async () => {
-    expect(ENGINE_FACETS.elasticsearch.monitoring.tables).toBe("offered");
-    expect(ENGINE_FACETS.elasticsearch.monitoring.activeSessions).toBe("not-offered");
-    mockConnectionsList = [connectionOfType("elasticsearch")];
+    expect(publishedEngine("libredb").record.client.monitoring.tables).toBe("offered");
+    expect(publishedEngine("libredb").record.client.monitoring.activeSessions).toBe("not-offered");
+    mockConnectionsList = [connectionOfType("libredb")];
     mockActiveConnectionId = "c-facets";
     mockMetadata = {
       capabilities: { supportsMaintenance: false, maintenanceOperations: [], tablesAreDerivedGroupings: false },
@@ -3552,6 +3550,8 @@ describe("OperationsTab", () => {
   const CARDS_ID = "acmeopscards";
   /** The planted engine whose declaration offers no monitoring panel. */
   const NONE_ID = "acmemonnone";
+  /** The planted engine that offers overview and active sessions, and no table statistics. */
+  const SESSIONS_ID = "acmeopssessions";
   const offering =
     (offered: readonly string[]) =>
     (engine: Record<string, Record<string, unknown>>): void => {
@@ -3561,9 +3561,10 @@ describe("OperationsTab", () => {
       }
     };
   const plantedCatalog = () =>
-    plantedClientCatalog([CARDS_ID, NONE_ID], [], {
+    plantedClientCatalog([CARDS_ID, NONE_ID, SESSIONS_ID], [], {
       [CARDS_ID]: offering(["overview", "activeSessions", "tables"]),
       [NONE_ID]: offering([]),
+      [SESSIONS_ID]: offering(["overview", "activeSessions"]),
     }).client;
   /** One saved connection of engine `type`, named with a marker generated at run time, the active one. */
   const savedConnectionOf = (type: string) => {
@@ -3589,15 +3590,14 @@ describe("OperationsTab", () => {
   });
 
   test("a connection whose engine's entry offers no monitoring panel reads no monitoring data and says what it offers", async () => {
-    expect(Object.values(ENGINE_FACETS.s3.monitoring).every((state) => state === "not-offered")).toBe(true);
-    /** Draws a saved connection of engine `type` inside `catalog` (the bundled one when undefined) and checks it. */
-    const readsNothingFor = async (type: string, catalog?: ReturnType<typeof plantedCatalog>) => {
+    /** Draws a saved connection of engine `type` inside `catalog` and checks it. */
+    const readsNothingFor = async (type: string, catalog: ReturnType<typeof plantedCatalog>) => {
       savedConnectionOf(type);
       mockMetadata = { capabilities: { supportsMaintenance: false, maintenanceOperations: [] } };
       monitoredCalls.length = 0;
       let view: ReturnType<typeof render>;
       await act(async () => {
-        view = render(<OperationsTab />, catalog === undefined ? {} : { catalog });
+        view = render(<OperationsTab />, { catalog });
       });
       expect([type, view!.queryByText("Connection Unavailable") === null]).toEqual([type, true]);
       expect([type, monitoredCalls.length > 0]).toEqual([type, true]);
@@ -3611,7 +3611,6 @@ describe("OperationsTab", () => {
       ]);
       cleanup();
     };
-    await readsNothingFor("s3");
     await readsNothingFor(NONE_ID, plantedCatalog());
   });
 

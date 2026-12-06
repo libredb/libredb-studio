@@ -8,7 +8,7 @@
  * waits for one change that rewords it for both features (backlog MCP20). Comments are not read: no client
  * sees them.
  */
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -21,6 +21,13 @@ import { servedEngineSeeds } from "../../helpers/mcp-served-seeds";
 import { registeredMcpToolNames } from "../../helpers/mcp-tool-names";
 import { DECLARED_AGENT_LANGUAGES } from "../../helpers/bundled-agent-registry";
 import { shippedEngines } from "../../helpers/shipped-engines";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+
+// LibreDB is served from its provider package (#3182), as boot admits it, so a token reaches an engine a statement tool
+// serves and lists every tool the catalog registers: with nothing installed no engine is served since its move.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-libredb")));
+afterAll(forgetServerCatalog);
 
 pinMcpTestEnvironment();
 
@@ -126,8 +133,11 @@ describe("the string literals of MCP's own sources and statement facets", () => 
         .map(({ name }) => name)
         .sort(),
     );
+    // A language a served package states as data has no facet module either: LibreDB's libredbkv since its move into
+    // its provider package (#3182).
+    const statedAsData = new Set<string>(stated.map(({ name }) => name));
     const declared = Object.entries(agentLanguageMcpFacets())
-      .filter(([language, facet]) => facet !== null && !dataDeclared.has(language))
+      .filter(([language, facet]) => facet !== null && !dataDeclared.has(language) && !statedAsData.has(language))
       .map(([language]) => `src/lib/agent/languages/${language}/mcp.ts`);
     expect(declared.length).toBeGreaterThan(0);
     for (const file of declared) expect(sources).toContain(file);

@@ -2,8 +2,11 @@ import "../setup-dom";
 import "../helpers/mock-navigation";
 
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { act, cleanup, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
-import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  renderHookWithEngineCatalog as renderHook,
+  renderWithEngineCatalog as render,
+} from "../helpers/engine-catalog";
 import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { ObjectTree, type ObjectTreeHandle } from "@/components/object-tree";
@@ -444,7 +447,7 @@ describe("ObjectTree absence states", () => {
 });
 
 /**
- * A kind only the Keys panel enumerates draws no folder (#1089 3.4). etcd declares `key` with
+ * A kind only the Keys panel enumerates draws no folder (#1089 3.4). An engine declares such a kind with
  * `enumeratedBy: "key-browser"` so a key's Source tab and edit resolve, and a Keys folder would put
  * every key name in the tree. The folders come from `enumerableKinds`, so the kind is never listed
  * either, and every other declared kind keeps its folder and its place in the sibling group.
@@ -552,7 +555,7 @@ describe("ObjectTree engine gaps", () => {
 
   test("an engine whose objects are listed in the Keys panel says so rather than reporting nothing", async () => {
     installFetch({ counts: () => ({}), list: () => [] });
-    render(<ObjectTree connection={connectionOf("opcua")} capabilities={listedElsewhere} />);
+    render(<ObjectTree connection={connectionOf("keys-elsewhere")} capabilities={listedElsewhere} />);
 
     const panel = await screen.findByTestId("tree-listed-elsewhere");
     expect(panel.textContent).toContain("Nodes are listed in the Keys panel");
@@ -570,7 +573,7 @@ describe("ObjectTree engine gaps", () => {
     installFetch({ counts: () => ({}), list: () => [] });
     render(
       <ObjectTree
-        connection={connectionOf("opcua")}
+        connection={connectionOf("keys-elsewhere")}
         capabilities={listedElsewhere}
         // The embedded shell answers the tree's reads itself; this one answers them empty, which is
         // what an engine with nothing to enumerate answers anyway.

@@ -110,7 +110,7 @@ npx @libredb/studio
 
 然后打开 **http://localhost:3000**。首次启动时，管理员密码会打印到日志里（零配置）。
 
-> 如果浏览器不是通过 localhost 或 HTTPS 访问 Studio（例如局域网里的 `http://192.168.x.x:3000`），还需要设置 `AUTH_COOKIE_SECURE=false`。否则健康检查一切正常，登录却会静默失败，把你送回登录页。
+> 如果浏览器不是通过 localhost 或 HTTPS 访问 Studio（例如局域网里的 `http://192.168.x.x:3000`），请通过 HTTPS 提供 Studio，或在可信网络中设置 `AUTH_COOKIE_SECURE=false`。两者都没有时，浏览器会丢弃会话 cookie：健康检查一切正常，但密码登录会停下并显示说明原因的错误。
 
 > 需要 Helm、Homebrew、Snap、winget 或 deb/rpm？见[全部安装方式](#安装方式)。
 
@@ -221,14 +221,13 @@ Studio 最主要的 AI 界面是编辑器旁边的 **Agent 侧栏**，下面列�
 - **三种工作流**：**Investigate**（回答问题）、**Optimize**（比较预估执行计划，提出索引或改写）、**Assess**（做表画像，只有计数，永远不含具体值）。
 - **不会自行执行。** Agent 不会替你开始运行，不会写入编辑器，也不会执行它建议的语句。是否采用由你点击决定。
 - **有证据才有结论。** 没有引用的结论无法被写出，运行结束时会给出自己的判定，*“Run answered”* 或 *“Run did not answer”*，并与结束方式并列显示。
-- **有上限，而且界面上就能看到**：根据工作流类型，每次运行 18 到 45 条语句、整轮时限 360 到 900 秒，单次读取 200 行。各工作流的具体数值见 [docs/AGENT.md](docs/AGENT.md)。
+- **有上限，而且界面上就能看到**：根据工作流类型，每次运行 18 到 45 条语句、整轮时限 360 到 900 秒，单次读取 200 行。
 - **用你自己的模型。** Gemini（默认）、OpenAI、Ollama，或任何兼容 OpenAI 的端点。**Agent** 模式需要一个能调用工具的模型，在 Ollama 上这要靠一次真实探测来确认，而不是照抄厂商文档，指南里写了怎么跑这次探测。**Plan** 模式不需要工具，也从不做探测（the `mode === "planning"` early return in `admitAgentModel`, `src/lib/agent/capability-gate.ts`），所以被 Agent 模式拒绝的模型仍然可以用在 Plan 模式里，这也正是侧栏会向你提议的做法。
 - **不配置模型就没有 AI。** 完全没有 `LLM_*` 配置时，侧栏根本不会渲染，也不会有任何数据离开你的网络。注意，密钥并不是开关：Ollama 和自定义端点无需密钥也算配置了模型，此时 AI 就是启用的。Agent 会外发什么内容见 [`docs/AGENT_DATA_FLOW.md`](docs/AGENT_DATA_FLOW.md)。
 
 仅限独立应用：嵌入式 `@libredb/studio` 包不包含任何 Agent 界面。
 **指南：**[`docs/AGENT_GUIDE.md`](docs/AGENT_GUIDE.md) · **什么东西会离开本机：**
-[`docs/AGENT_DATA_FLOW.md`](docs/AGENT_DATA_FLOW.md) · **行为与限制：**
-[`docs/AGENT.md`](docs/AGENT.md) · **该跑哪个本地模型：**
+[`docs/AGENT_DATA_FLOW.md`](docs/AGENT_DATA_FLOW.md) · **该跑哪个本地模型：**
 [`docs/llms/`](docs/llms/README.md)
 
 ### 模型辅助功能
@@ -299,7 +298,7 @@ Studio 最主要的 AI 界面是编辑器旁边的 **Agent 侧栏**，下面列�
 | **PostgreSQL** | `pg` | 完整 SQL IDE、EXPLAIN 计划、事务、查询取消（`pg_cancel_backend`） |
 | **MySQL** | `mysql2` | 完整 SQL IDE、EXPLAIN 计划、事务、查询取消（`KILL QUERY`） |
 | **Oracle** | `oracledb`（Thin 模式） | 完整 SQL IDE、`FETCH FIRST N ROWS` 分页、`V$` 监控视图、`ANALYZE TABLE`、`ALTER INDEX REBUILD`、事务 |
-| **Db2 LUW** | `db2-node`（Rust 编写的 DRDA 客户端，原生 N-API 插件，无需 IBM 客户端） | 面向 Db2 for Linux、UNIX 和 Windows 的 SQL IDE：表、视图、物化查询表、别名、序列、模块、例程和触发器的结构浏览，存储的定义文本，`FETCH FIRST` / `OFFSET` 分页，按表执行 RUNSTATS 和 REORG。除非明确选择不安全连接，否则必须启用 TLS，因为驱动在没有 TLS 时以明文发送密码。驱动会误读部分类型（非 ASCII 文本、超过 2^53 的 BIGINT、BOOLEAN、XML、LOB），所以行内编辑、导入、EXPLAIN、事务和取消均已关闭；已知问题见 [`docs/providers/db2.md`](docs/providers/db2.md) |
+| **Db2 LUW** | `db2-node`（Rust 编写的 DRDA 客户端，原生 N-API 插件，无需 IBM 客户端） | 面向 Db2 for Linux、UNIX 和 Windows 的 SQL IDE：表、视图、物化查询表、别名、序列、模块、例程和触发器的结构浏览，存储的定义文本，`FETCH FIRST` / `OFFSET` 分页，按表执行 RUNSTATS 和 REORG。除非明确选择不安全连接，否则必须启用 TLS，因为驱动在没有 TLS 时以明文发送密码。驱动会误读部分类型（非 ASCII 文本、超过 2^53 的 BIGINT、BOOLEAN、XML、LOB），所以行内编辑、导入、EXPLAIN、事务和取消均已关闭 |
 | **SQL Server** | `mssql`（tedious） | 完整 SQL IDE、`TOP N` / `OFFSET FETCH` 分页、`sys.dm_*` DMV、`UPDATE STATISTICS`、`DBCC CHECKDB`、事务、自动识别 Azure SQL |
 | **SQLite** | `bun:sqlite` / `node:sqlite`（运行时自选） | 完整 SQL IDE，文件型或内存型数据库（文件在服务端本地） |
 | **libSQL** | 无驱动，纯 HTTP（Hrana 协议，`POST /v2/pipeline`，8080 端口） | 针对 libSQL 服务器或 Turso Cloud 的完整 SQL IDE，也就是上一行那种 SQLite 方言，只是隔着网络访问而不是读磁盘。`EXPLAIN QUERY PLAN`、`sqlite_master` 与 `pragma_*` 自省，以及 `dbstat` 给出的真实单表字节数，这些是上一行那个文件型驱动读不到的。凭据是 auth token 而不是密码。维护操作只有两个，`REINDEX` 和 `PRAGMA integrity_check`：服务端会直接拒绝 `VACUUM`、`ANALYZE`、`PRAGMA optimize` 和 `PRAGMA wal_checkpoint`，所以不为它们提供任何控件 |
@@ -342,13 +341,10 @@ Studio 最主要的 AI 界面是编辑器旁边的 **Agent 侧栏**，下面列�
 > **另有二十七种引擎没有自己的驱动。** 上面四十二种是这个构建自带的驱动。另有二十七种引擎使用其中某一种线协议，通过已有驱动原样接入，所以四十个驱动一共覆盖六十七个具名引擎所以四十个驱动一共覆盖六十六个具名引擎。它们是 MariaDB、Percona Server for MySQL、TiDB、Vitess、StarRocks、Apache Doris、OceanBase、SingleStore、Citus、Percona Distribution for PostgreSQL、[ParadeDB](https://www.paradedb.com/)、OrioleDB、TimescaleDB、YugabyteDB、AlloyDB Omni、Apache Cloudberry（孵化中）、CockroachDB、Materialize 和 RisingWave（按 PostgreSQL 或 MySQL 接入），Valkey、DragonflyDB、KeyDB 和 Garnet（按 Redis 接入），FerretDB（按 MongoDB 接入），ScyllaDB（按 Cassandra 接入），VictoriaMetrics（按 Prometheus 接入），以及 Redpanda（按 Apache Kafka 接入）。每一种都对着一个真实实例测过，而产品能用的部分因引擎而异。MariaDB、两个 Percona 发行版、TiDB、Vitess、AlloyDB Omni、Citus、TimescaleDB、YugabyteDB、ParadeDB、OrioleDB、Valkey、DragonflyDB、KeyDB 和 FerretDB 的表现与它们所借驱动自身的引擎一致，不过其中三种会报告不该信任的统计值：Citus 的分布式表和 TimescaleDB 的 hypertable 报告的行数与容量是错的而不是缺的，YugabyteDB 则在你跑 `ANALYZE` 之前一直报 0。Vitess 不属于那三种，它的行数与容量精确到字节，但在那里无法取消正在运行的查询：vtgate 拒绝 `KILL QUERY`，语句会一直跑到结束。AlloyDB Omni 也不属于那三种，2000 行就报 2000 行、270336 字节就报 270336 字节，但那里有两件事出人意料：`version()` 在任何地方都不提 AlloyDB，所以版本面板与一个原生 PostgreSQL 17 无法区分；而 AlloyDB 自己的八个 `google_ml` 表会出现在对象浏览器里，任何能连上的角色也都能读它们。StarRocks 自称 MySQL 5.1，并失去了概览、健康和会话面板，它的监控面板只渲染出六个，其中会话面板带着引擎自己的拒绝理由；Apache Doris 是 StarRocks 所 fork 的引擎，只失去概览和健康面板，原因是一种它的文法拒绝的语句形式，而在真正要紧的地方它比 StarRocks 更可信：一张确实有那么多数据的表，它报 2000 行和 10187 字节，而 StarRocks 起初也读作零（它自己的后台统计收集器更慢，实测 4.5 分钟对 3.3.22，而 Doris 大约一分钟），并且在 2026-09-16 的一次修复之前，单就容量而言此后会永远读作零，因为 StarRocks 的 `INDEX_LENGTH` 是 NULL 而不是 Doris 那样的真实 0，把 provider 在 SQL 里算的那个和值毒化了；索引从不被报告，外键会被接受、被 `SHOW CONSTRAINTS` 列出、对 ER 图不可见且不被强制执行；Cloudberry 失去监控面板及其表和索引统计，三者都源于同一条 MPP 计划器限制，并且会把外键读成似乎被强制执行的样子，实际并没有，尽管它的行数是正确的；CockroachDB 失去对象浏览器和容量面板；OceanBase 能应答十五个界面中的十四个，但只有十二个有用，健康面板直接失败，因为它的租户根本没有 `performance_schema` 库，而每一处容量都读作 0 B，不过一旦跑过 `ANALYZE TABLE`，它的行数就是正确的；SingleStore 失去五个界面，原因在我们这边而不在它那边，provider 把每条语句都走预处理语句协议，而 SingleStore 对四个面板所需的 `SHOW` 和 `EXPLAIN` 语句拒绝该协议，这五个里现在已有四个恢复，未恢复的是它的 Explain 面板，因为那里的文法要 `EXPLAIN JSON`，而该语句在两种协议下都失败；它的数字仍然是缺的而不是错的，一张 2000 行的表读作 0 行和 0 B，且任何 `ANALYZE` 都改不了；ScyllaDB 失去五个界面，连 Test Connection 一起，六个全都源于同一个缺失的 keyspace，概览、健康、性能指标、活动会话和监控面板都读 Cassandra 的 `system_views` 虚拟表，而 ScyllaDB 根本没有 `system_views` keyspace，这五个现在降级为空而不是抛错，于是 Test Connection 能通过、对话框能保存连接，而在那次改动之前它完全做不到，同时编辑器与对象浏览器完好可用，18 种 CQL 类型每一种读回来的字节都与同一轮里探测的 Cassandra 5.0.9 一致；ParadeDB 和 OrioleDB 都是完整的，代价却正好相反：ParadeDB 的九个扩展为 2 张用户表在对象浏览器里放进 41 个对象，不过 Agent Plan 模式在最小权限角色下可以正常工作，只有以 `postgres` 超级用户身份时才会被拒绝，这与任何 PostgreSQL 上的情况相同，而 OrioleDB 的浏览器很干净，但它自己的存储对 PostgreSQL 的容量函数不可见，所以每个索引都读作 0 字节，缓存命中率读作 N/A。Materialize 和 RisingWave 为部分支持：对象浏览器能显示它们的表、视图和物化视图及其列，但行数、大小和监控统计仍为空。Garnet 的表现与 Redis 一致，并且是这里三个近亲之一（另外两个是 Valkey 和 DragonflyDB），它们的 `INFO` 里会在 Redis 兼容级别旁边带上自己的版本，概览现在把后者标在前面，即 `Garnet 2.1.5 (Redis 7.4.3)`，而它有两处读数是以数值面目出现的空缺：每处容量都显示 0 B，因为它不发布 `used_memory`，缓存命中率显示 100%，因为它不发布 keyspace 计数器。
 > VictoriaMetrics 通过 Prometheus 驱动运行 PromQL，并列出它的指标及其标签列、它的抓取目标，以及序列数最多的至多五十个指标，但它的规则文件夹是空的，因为单节点服务器不评估任何规则；概览、存储统计和抓取池文件夹都会失败，因为它们读取的 Prometheus 端点中有三个它根本不提供；指标的源不显示单位，目标的源不显示抓取间隔和超时，因为它不发送这些字段，它尚未抓取过的目标也会显示为 down；此外，字符串表达式不返回任何行，子查询的数据点从求值时间往回计算，任何结果旁边也不会出现 PromQL 的 info 或 warning 提示。
 > Redpanda 通过 Apache Kafka 驱动应答每一个 Kafka 界面，主题、带延迟的消费者组、broker 和读取都可用，但它的概览把最大连接数读作 0，broker 的源只列出九项配置，因为它对 broker 配置的应答只有这些；它的存储统计没有使用百分比；每个消费者组都读作 classic，这在 Redpanda 上是对的，因为它没有别的组协议。
-> 每个引擎的细节，连同探测所用的确切版本，都在 [`docs/providers/README.md`](docs/providers/README.md#wire-compatible-engines) 里：我们只有在连上某个引擎之后才会写出它的名字，所以那里没有的名字是尚未测试，而不是不受支持。
 
 > **传输层安全是横跨各引擎的能力，而不是逐引擎的。** SSH 隧道在 provider 建连之前就已建立，连接会被改写到本地端点，因此与具体引擎无关：只要连接配置了 host 和 port 就适用，Kafka 连接除外：Kafka 客户端按每个 broker 通告的地址访问它，只转发一个地址的隧道承载不了这些地址，因此 Kafka 连接拒绝隧道。改用连接串填写的连接（MongoDB、Couchbase、ClickHouse 和 libSQL 支持这种方式）没有 host/port，因此不会走隧道；SQLite 和 DuckDB 同样两者都没有。SSL/TLS 面板在每个会显示它的引擎上都生效，也就是除 SQLite、DuckDB 和嵌入式 LibreDB 这三个文件型引擎之外的全部引擎：它们没有需要保护的传输通道，因此不提供这个面板。在 Trino 上它不是可选项，而是关键一环，因为 coordinator 会拒绝明文 HTTP 上的密码。Oracle 是唯一一个映射需要提前说明的引擎：它的 Thin 驱动始终校验证书链，所以当服务器证书是自签名时，`require` 需要一并提供该服务器的 CA；而整段粘贴的连接串会保留它自己声明的协议。
 
 > 所有 SQL 数据库共有：schema 浏览器、ER 图、schema 对比与迁移、显示脱敏（预览）、监控面板和连接串导入。Druid、Elasticsearch、OpenSearch 和 Trino 每一个都是双重例外：它们的 HTTP SQL API 没有本构建能解析的 URI 约定，所以只能按 host 和 port 配置；而生成的迁移会说明该限制，而不是对一个 SQL 里根本没有列变更语句的引擎输出列变更 DDL，对 Couchbase 的无 schema 集合也是如此。搜索集群上的 ER 图只画方框不画连线：索引不声明外键，引擎的模型里也没有外键可声明，provider 会以 `declaresForeignKeys: false` 说明这一点，而不是留给空列表去猜。
-
-> **Provider 参考文档：** 每个数据库都有一份深入参考（设计、连接、查询格式、监控、限制），位于 [`docs/providers/`](docs/providers/README.md)。provider 架构见 [`docs/DATABASE_PROVIDERS.md`](docs/DATABASE_PROVIDERS.md)。
 
 ## 技术栈
 
@@ -590,10 +586,10 @@ docker compose -f database-compose.yml --profile druid down -v
 | **S3-compatible object storage**, MinIO (profile `s3-minio`) | localhost | 9000 | studio-browse | Browse123pass! | 无（列出该 key 能列出的每个存储桶），或填一个存储桶，例如 `studio-demo`；Region 留空即按 `us-east-1` 签名 |
 | **S3-compatible object storage**, MinIO with a site region (profile `s3-region`) | localhost | 9030 | studio-browse | Browse123pass! | 无；Region 填 `eu-central-1`，该服务器强制要求 |
 | **S3-compatible object storage**, Silo | localhost | 9010 | studio-browse | Browse123pass! | 无，或填一个存储桶，例如 `studio-demo`；Region 留空 |
-| **S3-compatible object storage**, Silo over TLS (profile `s3-tls`) | localhost | 9443 | libredb | Probe123pass! | 无；SSL 模式 `verify-full`，使用夹具的 CA，取出方法见 `docker/s3/README.md` |
-| **S3-compatible object storage**, Garage | localhost | 3900 | GK000000000000000000000002 | `browse` key 的 secret，读取方法见 `docker/s3/README.md` | 无；Region 填 `garage`，Garage 强制要求 |
+| **S3-compatible object storage**, Silo over TLS (profile `s3-tls`) | localhost | 9443 | libredb | Probe123pass! | 无；SSL 模式 `verify-full`，使用夹具的 CA，取出方法见该引擎的夹具 README |
+| **S3-compatible object storage**, Garage | localhost | 3900 | GK000000000000000000000002 | `browse` key 的 secret，读取方法见该引擎的夹具 README | 无；Region 填 `garage`，Garage 强制要求 |
 | **S3-compatible object storage**, RustFS | localhost | 9020 | studio-browse | Browse123pass! | 无，或填一个存储桶，例如 `studio-demo`；Region 留空 |
-| **Kubernetes**, k3s 1.35.5（`docker/kubernetes/README.md`） | 127.0.0.1 | 26443 | 无 | `docker/kubernetes/seed.sh` 生成的 ServiceAccount token | `shop`（默认命名空间） |
+| **Kubernetes**, k3s 1.35.5（见该引擎的夹具 README） | 127.0.0.1 | 26443 | 无 | 夹具的 seed 脚本生成的 ServiceAccount token | `shop`（默认命名空间） |
 
 ### PostgreSQL 示例数据
 
@@ -687,7 +683,7 @@ bun run test:coverage
 >
 > **CapRover：** 打开你的 CapRover 面板 → **Apps → One-Click Apps/Databases**，搜索 **LibreDB Studio**，然后部署。
 >
-> **Koyeb：** 部署前先设置一个强 `JWT_SECRET`（至少 32 个字符，用 `openssl rand -base64 32` 生成）和各项凭据（Koyeb 无法自动生成密钥）。预填的值是刻意不可用的：那个密钥比 32 字符下限还短，所以应用会在启动时停下并说明原因，而不是用一个印在本文件里的密钥运行。按钮用的是 `STORAGE_PROVIDER=local`，连接元数据留在浏览器里，这适合 Koyeb 的临时文件系统。要让连接在重新部署后仍然存在，改成 `STORAGE_PROVIDER=postgres`，并把 `STORAGE_POSTGRES_URL` 指向 Koyeb 托管 Postgres 或 Neon 数据库。按钮也会填好 `LLM_PROVIDER`/`LLM_MODEL`/`LLM_API_KEY`，但 Agent 运行只能在服务端自己列出的种子连接（seed connection）上启动，所以在界面中创建的连接上，无论 `STORAGE_PROVIDER` 是什么，Start 按钮都是禁用的（见 [docs/AGENT.md](docs/AGENT.md#turning-it-on)）。详见 [`deploy/koyeb/`](deploy/koyeb/)。
+> **Koyeb：** 部署前先设置一个强 `JWT_SECRET`（至少 32 个字符，用 `openssl rand -base64 32` 生成）和各项凭据（Koyeb 无法自动生成密钥）。预填的值是刻意不可用的：那个密钥比 32 字符下限还短，所以应用会在启动时停下并说明原因，而不是用一个印在本文件里的密钥运行。按钮用的是 `STORAGE_PROVIDER=local`，连接元数据留在浏览器里，这适合 Koyeb 的临时文件系统。要让连接在重新部署后仍然存在，改成 `STORAGE_PROVIDER=postgres`，并把 `STORAGE_POSTGRES_URL` 指向 Koyeb 托管 Postgres 或 Neon 数据库。按钮也会填好 `LLM_PROVIDER`/`LLM_MODEL`/`LLM_API_KEY`，但 Agent 运行只能在服务端自己列出的种子连接（seed connection）上启动，所以在界面中创建的连接上，无论 `STORAGE_PROVIDER` 是什么，Start 按钮都是禁用的。详见 [`deploy/koyeb/`](deploy/koyeb/)。
 >
 > **Fly.io：** 仓库里已经带了一份可用的 [`fly.toml`](fly.toml)，完整步骤（应用名、volume、secrets）见 [`docs/FLY.md`](docs/FLY.md)。
 >
@@ -1006,12 +1002,10 @@ docker compose -f docker-compose.vault-demo.yml up
 | [Agent 指南](docs/AGENT_GUIDE.md) | 使用 Agent：一次运行、三种工作流、"已回答"的含义、预算表以及 Ollama 路径 |
 | [Agent 数据流向](docs/AGENT_DATA_FLOW.md) | 什么数据会离开本机、什么时候离开、发往哪个模型 provider，按调用点撰写 |
 | [本地模型](docs/llms/README.md) | 哪个本地模型真能驱动一次 Agent 运行，跨三种工作流实测，每个模型一页 |
-| [Agent 运行时](docs/AGENT.md) | Agent 的行为、边界、部署方式与已知限制 |
 | [OIDC SSO](docs/OIDC.md) | SSO 配置（Auth0、Keycloak、Okta、Azure AD、Zitadel、Google）以及子系统内部实现与安全模型 |
 | [双因素认证](docs/MFA.md) | local provider 上的 TOTP：生成密钥、为应用注册、Docker/Helm 接线，以及它没有覆盖的部分 |
 | [主题指南](docs/ui/theming.md) | CSS 主题、深色模式与样式定制 |
 | [登录页](docs/ui/login-page.md) | 登录页布局、OIDC/local 模式与设计系统 |
-| [编辑器文档](docs/editor/) | SQL 编辑器内部实现：补全、性能、查询优化 |
 
 ### 跨浏览器测试
 
@@ -1061,7 +1055,6 @@ _成为第一个赞助 libredb-studio 的人！_
 
 深入内容目前只有英文版本：
 
-- [数据库提供方](docs/DATABASE_PROVIDERS.md) · [各引擎参考](docs/providers/README.md)
 - [OIDC 配置](docs/OIDC.md) · [存储层](docs/STORAGE.md)
 - [Helm Chart](docs/HELM_CHART.md) · [分发渠道](docs/CHANNELS.md)
 

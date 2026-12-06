@@ -10,6 +10,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import * as auth from "@/lib/auth";
 import { resetCache } from "@/lib/seed";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
 import type { KubernetesDiscoveredDatabase } from "@/lib/seed/kubernetes-discovery-export";
 import { resetKubernetesDiscoveryCache } from "@/lib/seed/kubernetes-discovery-loader";
 import { type FakeKubernetesApi, startFakeKubernetesApi } from "../../helpers/kubernetes-access/fake-api";
@@ -66,6 +68,9 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
+  // The MongoDB Community row's engine is served by the MongoDB provider package, and the PostgreSQL operators' rows'
+  // engine by the PostgreSQL provider package (#3177), as a deployment bundles them.
+  installServerCatalog(servingCommittedPackages("provider-mongodb", "provider-postgres"));
   api.reset();
   api.useEnv();
   resetAccessReviewDecisions();
@@ -92,6 +97,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  forgetServerCatalog();
   for (const spy of spies.splice(0)) spy.mockRestore();
   api.restoreEnv();
   exportFile.remove();

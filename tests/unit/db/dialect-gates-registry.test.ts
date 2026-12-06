@@ -61,15 +61,32 @@ function everyRow(): DialectOffers[] {
 }
 
 describe("the row-menu gates take a dialect's answers from the row their reader passes", () => {
-  test("a record that offers profiling, code generation and a count is offered all three", () => {
+  test("a record that offers profiling, code generation and a count is offered code and a count, and no profile beside JSON", () => {
     const caps = makeCaps({ queryDialect: "libredb" });
-    expect(offersColumnProfiling(caps, OFFERS_EVERYTHING)).toBe(true);
+    // The profile route writes SQL alone, so profiling follows the language whatever the record offers.
+    expect(offersColumnProfiling(caps, OFFERS_EVERYTHING)).toBe(false);
+    expect(offersColumnProfiling({ ...caps, queryLanguage: "sql" }, OFFERS_EVERYTHING)).toBe(true);
     expect(offersCodeGeneration(caps, OFFERS_EVERYTHING)).toBe(true);
     expect(offersCountQuery(caps, OFFERS_EVERYTHING)).toBe(true);
   });
 
-  test("a record that offers nothing is offered nothing, Redis's dialect included", () => {
-    const caps = makeCaps({ queryDialect: "redis" });
+  test("a row whose package writes its requests is offered the profile beside JSON exactly where it offers one and names its count function", () => {
+    const caps = makeCaps();
+    const counting = { count: "countRequest" };
+    expect(offersColumnProfiling(caps, { ...OFFERS_EVERYTHING, requestFunctions: counting })).toBe(true);
+    expect(offersColumnProfiling(caps, { ...OFFERS_NOTHING, requestFunctions: counting })).toBe(false);
+    expect(offersColumnProfiling(caps, { ...OFFERS_EVERYTHING, requestFunctions: {} })).toBe(false);
+    // An engine that declines the profiler is refused it whatever its row offers.
+    expect(
+      offersColumnProfiling(
+        { ...caps, supportsColumnProfiling: false },
+        { ...OFFERS_EVERYTHING, requestFunctions: counting },
+      ),
+    ).toBe(false);
+  });
+
+  test("a record that offers nothing is offered nothing, LibreDB's dialect included", () => {
+    const caps = makeCaps({ queryDialect: "libredb" });
     expect(offersColumnProfiling(caps, OFFERS_NOTHING)).toBe(false);
     expect(offersCodeGeneration(caps, OFFERS_NOTHING)).toBe(false);
     expect(offersCountQuery(caps, OFFERS_NOTHING)).toBe(false);
@@ -80,11 +97,11 @@ describe("the row-menu gates take a dialect's answers from the row their reader 
     expect(offersCountQuery(caps, OFFERS_EVERYTHING)).toBe(false);
   });
 
-  test("the row passed decides, whatever dialect the capabilities name", () => {
-    // The same capabilities, naming one dialect, answer each crafted row as the row says.
-    const caps = makeCaps({ queryDialect: "redis" });
+  test("the row passed decides code and the count, whatever dialect the capabilities name", () => {
+    // The same capabilities, naming one dialect, answer each crafted row as the row says, and no profile beside JSON.
+    const caps = makeCaps({ queryDialect: "libredb" });
     for (const row of everyRow()) {
-      expect([row, offersColumnProfiling(caps, row)]).toEqual([row, row.offersColumnProfiling]);
+      expect([row, offersColumnProfiling(caps, row)]).toEqual([row, false]);
       expect([row, offersCodeGeneration(caps, row)]).toEqual([row, row.offersCodeGeneration]);
       expect([row, offersCountQuery(caps, row)]).toEqual([row, row.offersCountQuery]);
     }
@@ -93,7 +110,7 @@ describe("the row-menu gates take a dialect's answers from the row their reader 
   test("with no row each gate answers by the language alone", () => {
     for (const queryLanguage of ["sql", "json"] as const) {
       const caps = makeCaps({ queryLanguage });
-      expect([queryLanguage, offersColumnProfiling(caps, null)]).toEqual([queryLanguage, true]);
+      expect([queryLanguage, offersColumnProfiling(caps, null)]).toEqual([queryLanguage, queryLanguage === "sql"]);
       expect([queryLanguage, offersCodeGeneration(caps, null)]).toEqual([queryLanguage, true]);
       expect([queryLanguage, offersCountQuery(caps, null)]).toEqual([queryLanguage, true]);
     }

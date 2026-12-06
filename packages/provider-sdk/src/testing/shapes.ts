@@ -15,10 +15,12 @@
  * than the frame text. It still reads every key by its own descriptor, never calling a getter, and stops a list at its
  * first hole, so a value no frame produced is refused by name rather than walked to its length.
  */
+import { isStatementTimeout } from "../calls/deadline";
 import { isPlainRecord, pointerTo, readOwn } from "../calls/records";
 import type { SessionState } from "../errors";
 import type {
-  AdmittedHostPaths,
+  AgentReadingAnswer,
+  AgentReadingRequest,
   BatchLimit,
   CallContext,
   CancelAnswer,
@@ -27,7 +29,7 @@ import type {
   ActiveSession,
   ActiveSessionDetails,
   ColumnSchema,
-  ConnectionFieldValues,
+  ContractFieldValues,
   Container,
   DatabaseObject,
   DatabaseOverview,
@@ -61,6 +63,27 @@ import type {
   ObjectDetailBatch,
   ObjectPartEdit,
   ObjectReadRange,
+  EditAnswer,
+  EditApplyAnswer,
+  EditApplyRequest,
+  EditApplyRevision,
+  EditConsequence,
+  EditConsequenceClass,
+  EditCurrentAnswer,
+  EditCurrentRequest,
+  EditPlanAnswer,
+  EditPlanRequest,
+  EditPosition,
+  EditRefusal,
+  EditRefusalClass,
+  EditRequest,
+  EditRevision,
+  EditSegment,
+  EditSessionPin,
+  EditStep,
+  EditStrategy,
+  EditText,
+  EditUnit,
   KeyScanAnswer,
   KeyScanRequest,
   ObjectSourceDocument,
@@ -82,6 +105,8 @@ import type {
   SourceRequest,
   StorageStats,
   TableStats,
+  TestConnectionCheckAnswer,
+  CheckCaution,
   TlsSettings,
   TransactionAnswer,
   TransactionRequest,
@@ -125,17 +150,36 @@ interface Optional {
 /** One entry per member of `T`, `required` or `optional` as the member is. */
 export type ShapeOf<T> = { readonly [K in keyof T]-?: Partial<Pick<T, K>> extends Pick<T, K> ? Optional : Required };
 
-/** The data a context carries in a frame: everything but its host services, `signal`, `env` and `socketEgress`. */
-export type ContextData<C extends CallContext> = Omit<C, "signal" | "env" | "socketEgress">;
+/**
+ * The data a context carries in a frame: everything but its host services, `signal`, `env`, `socketEgress`,
+ * `readAllowance` and an open's `metadataEgress`.
+ */
+export type ContextData<C extends CallContext> = Omit<
+  C,
+  "signal" | "env" | "socketEgress" | "readAllowance" | "metadataEgress"
+>;
 
 /** The data a pull's limit carries in a frame: its numbers, without the host's measure. */
 export type BatchLimitData = Omit<BatchLimit, "measure">;
 
-/** A result source as its descriptor crosses in an execute answer: its id, its columns and the provider's row count. */
+/**
+ * A result source as its descriptor crosses in an execute answer: its id, its columns, the provider's row count and
+ * its statement of sparse rows.
+ */
 export interface ResultDescriptor {
   readonly result: string;
   readonly columns: readonly Column[];
   readonly rowCount?: number;
+  readonly sparseRows?: true;
+}
+
+/**
+ * A batch as it crosses in a `result.next` answer frame. JSON has no `undefined`, so a batch of a result that states
+ * sparse rows crosses with `null` in each absent place and `absent`, the `[row, cell]` index pair of each such place
+ * in ascending order, present only when the batch has one (./absent-cells.ts writes and reads it).
+ */
+export interface RowBatchFrame extends RowBatch {
+  readonly absent?: readonly (readonly number[])[];
 }
 
 /** An open answer in its frame: the handle stays with the provider's side. */
@@ -184,6 +228,11 @@ export interface FrameShapes {
     readonly request: KeyScanRequest;
     readonly answer: KeyScanAnswer;
   };
+  readonly "objects.edit": {
+    readonly context: ContextData<CallContext>;
+    readonly request: EditRequest;
+    readonly answer: EditAnswer;
+  };
   readonly "maintenance.run": {
     readonly context: ContextData<CallContext>;
     readonly request: MaintenanceRunRequest;
@@ -200,7 +249,16 @@ export interface FrameShapes {
     readonly answer: MonitoringPanelAnswer;
   };
   readonly "monitoring.poolStats": { readonly context: ContextData<CallContext>; readonly answer: PoolStats };
-  readonly "result.next": { readonly request: BatchLimitData; readonly answer: RowBatch };
+  readonly "testConnection.check": {
+    readonly context: ContextData<CallContext>;
+    readonly answer: TestConnectionCheckAnswer;
+  };
+  readonly "agent.reading": {
+    readonly context: ContextData<CallContext>;
+    readonly request: AgentReadingRequest;
+    readonly answer: AgentReadingAnswer;
+  };
+  readonly "result.next": { readonly request: BatchLimitData; readonly answer: RowBatchFrame };
   readonly "result.close": Readonly<Record<never, never>>;
 }
 
@@ -256,18 +314,26 @@ function listOf(reader: Reader): Reader {
   };
 }
 
+/** Keys a closed record admits beside its shape's: each key of the form `name`, read by `reader`. */
+interface OtherKeys {
+  readonly name: RegExp;
+  readonly reader: Reader;
+}
+
 /**
- * A reader of a closed record of `shape`: every own key, enumerable or not, is one the shape defines, each required
- * key is present, and each member is a data property its reader admits. A getter is never called.
+ * A reader of a closed record of `shape`: every own key, enumerable or not, is one the shape defines, or of the form
+ * `others` admits, each required key is present, and each member is a data property its reader admits. A getter is
+ * never called.
  */
-function record<T>(shape: ShapeOf<T>): Reader {
+function record<T>(shape: ShapeOf<T>, others?: OtherKeys): Reader {
   const entries: Readonly<Record<string, Required | Optional>> = shape;
   return (item, pointer, found) => {
     if (!isPlainRecord(item)) return unreadable(pointer, found);
     const keys = Object.getOwnPropertyNames(item);
     for (const key of keys) {
       const at = pointerTo(pointer, key);
-      const entry = Object.hasOwn(entries, key) ? entries[key] : undefined;
+      const other = others !== undefined && others.name.test(key) ? { optional: others.reader } : undefined;
+      const entry = Object.hasOwn(entries, key) ? entries[key] : other;
       if (entry === undefined) {
         found.push({ rule: "frame-key-unknown", pointer: at, name: key });
         continue;
@@ -658,6 +724,8 @@ const keyScanRequest = record<KeyScanRequest>({
   cursor: required(text),
   pattern: optional(text),
   count: required(number),
+  level: optional(exactlyTrue),
+  database: optional(number),
 });
 
 const READ_OUTCOME_SCOPES = Object.freeze<Record<NonNullable<KeyScanAnswer["readOutcome"]>["scope"], true>>({
@@ -665,12 +733,17 @@ const READ_OUTCOME_SCOPES = Object.freeze<Record<NonNullable<KeyScanAnswer["read
   unknown: true,
 });
 
-/** A key scan page: its keys, cursor, descriptors by key and total, and what it skipped and could not establish. */
+/**
+ * A key scan page: its keys, a level page's folders, cursor, descriptors by key and total, whether it describes one node
+ * of a clustered deployment, and what it skipped and could not establish.
+ */
 const keyScanAnswer = record<KeyScanAnswer>({
   keys: required(listOf(text)),
+  prefixes: optional(listOf(text)),
   cursor: required(text),
   types: required(mapOf(text)),
   total: required(number),
+  clustered: optional(boolean),
   skipped: optional(record<NonNullable<KeyScanAnswer["skipped"]>>({ count: required(number), reason: required(text) })),
   readOutcome: optional(
     record<NonNullable<KeyScanAnswer["readOutcome"]>>({
@@ -680,6 +753,256 @@ const keyScanAnswer = record<KeyScanAnswer>({
     }),
   ),
 });
+
+/**
+ * A record read as the closed shape of one of `arms`, chosen by its own data member `key`, a text or a boolean, by its
+ * text: a record without `key` is refused as `frame-key-missing` there, one whose `key` is an accessor or names no arm
+ * as `frame-value-unreadable` there, and any other value at its pointer. The member is read by its own descriptor, so
+ * a getter is never called.
+ */
+function byMember(key: string, arms: Readonly<Record<string, Reader>>): Reader {
+  return (item, pointer, found) => {
+    if (!isPlainRecord(item)) return unreadable(pointer, found);
+    const read = readOwn(item, key);
+    const at = pointerTo(pointer, key);
+    if (read.kind === "absent") {
+      found.push({ rule: "frame-key-missing", pointer: at, name: key });
+      return;
+    }
+    const chosen = read.kind === "data" ? read.value : undefined;
+    const name = typeof chosen === "string" || typeof chosen === "boolean" ? String(chosen) : undefined;
+    if (name === undefined || !Object.hasOwn(arms, name)) return unreadable(at, found);
+    arms[name](item, pointer, found);
+  };
+}
+
+const EDIT_STRATEGIES = Object.freeze<Record<EditStrategy, true>>({
+  "guarded-atomic-batch": true,
+  "transactional-replace": true,
+  "replace-in-place-statement": true,
+  "replace-in-place-command": true,
+  "alter-in-place": true,
+  "temp-name-test-create": true,
+});
+const EDIT_CONSEQUENCE_CLASSES = Object.freeze<Record<EditConsequenceClass, true>>({
+  "replaces-whole-container": true,
+  "destroys-sibling-part": true,
+  "destroys-overloads": true,
+  "destroys-index": true,
+  "destroys-comment": true,
+  "forks-object": true,
+  "transfers-security-principal": true,
+  "changes-module-semantics": true,
+});
+const EDIT_REFUSAL_CLASSES = Object.freeze<Record<EditRefusalClass, true>>({
+  identity: true,
+  privilege: true,
+  definition: true,
+  guard: true,
+  unsupported: true,
+});
+const REVISION_SCOPES = Object.freeze<Record<Extract<EditRevision, { readonly scope: string }>["scope"], true>>({
+  server: true,
+  connection: true,
+});
+
+/** An edit step's segment: the package's text or a range of the reader's text, by its `from`. */
+const editSegment = byMember("from", {
+  provider: record<Extract<EditSegment, { readonly from: "provider" }>>({
+    from: required(text),
+    text: required(text),
+  }),
+  user: record<Extract<EditSegment, { readonly from: "user" }>>({
+    from: required(text),
+    start: required(number),
+    end: required(number),
+  }),
+});
+
+const editStep = record<EditStep>({
+  text: required(text),
+  language: required(text),
+  segments: required(listOf(editSegment)),
+});
+
+/** An edit unit: statements or one command, by its `medium`. */
+const editUnit = byMember("medium", {
+  statement: record<Extract<EditUnit, { readonly medium: "statement" }>>({
+    medium: required(text),
+    steps: required(listOf(editStep)),
+  }),
+  command: record<Extract<EditUnit, { readonly medium: "command" }>>({
+    medium: required(text),
+    name: required(text),
+    arguments: required(listOf(text)),
+    payload: required(editStep),
+    trailing: optional(listOf(text)),
+    payloadLabel: optional(text),
+  }),
+});
+
+const editPin = byMember("mode", {
+  asserted: record<Extract<EditSessionPin, { readonly mode: "asserted" }>>({
+    mode: required(text),
+    setting: required(text),
+    value: required(text),
+  }),
+  pinned: record<Extract<EditSessionPin, { readonly mode: "pinned" }>>({
+    mode: required(text),
+    setting: required(text),
+    value: required(text),
+  }),
+});
+
+const editRevision = byMember("check", {
+  guarded: record<Extract<EditRevision, { readonly check: "guarded" }>>({
+    check: required(text),
+    token: required(text),
+    basis: required(text),
+    scope: required(vocabulary(REVISION_SCOPES)),
+  }),
+  compared: record<Extract<EditRevision, { readonly check: "compared" }>>({
+    check: required(text),
+    token: required(text),
+    basis: required(text),
+    scope: required(vocabulary(REVISION_SCOPES)),
+  }),
+  unavailable: record<Extract<EditRevision, { readonly check: "unavailable" }>>({
+    check: required(text),
+    reason: required(text),
+  }),
+});
+
+/** The revision an apply request hands back: an `unavailable` one carries no reason, the others as answered. */
+const editApplyRevision = byMember("check", {
+  guarded: record<Extract<EditApplyRevision, { readonly check: "guarded" }>>({
+    check: required(text),
+    token: required(text),
+    basis: required(text),
+    scope: required(vocabulary(REVISION_SCOPES)),
+  }),
+  compared: record<Extract<EditApplyRevision, { readonly check: "compared" }>>({
+    check: required(text),
+    token: required(text),
+    basis: required(text),
+    scope: required(vocabulary(REVISION_SCOPES)),
+  }),
+  unavailable: record<Extract<EditApplyRevision, { readonly check: "unavailable" }>>({ check: required(text) }),
+});
+
+const editConsequence = record<EditConsequence>({
+  loses: required(vocabulary(EDIT_CONSEQUENCE_CLASSES)),
+  fact: required(record<EditConsequence["fact"]>({ source: required(text), observed: required(text) })),
+});
+
+const editPosition = byMember("within", {
+  user: record<Extract<EditPosition, { readonly within: "user" }>>({
+    within: required(text),
+    line: required(number),
+    column: required(number),
+  }),
+  outside: record<Extract<EditPosition, { readonly within: "outside" }>>({ within: required(text) }),
+  none: record<Extract<EditPosition, { readonly within: "none" }>>({ within: required(text) }),
+});
+
+const editRefusal = record<EditRefusal>({
+  refusal: required(vocabulary(EDIT_REFUSAL_CLASSES)),
+  sentence: required(text),
+  code: optional(text),
+  hint: optional(text),
+  at: required(editPosition),
+});
+
+const editText = record<EditText>({
+  text: required(text),
+  language: required(text),
+  truncated: optional(record<NonNullable<EditText["truncated"]>>({ limit: required(number), reason: required(text) })),
+});
+
+/** The address every edit request names: the object's path and kind, and the part's id. */
+const EDIT_ADDRESS = { path: required(path), kind: required(text), partId: required(text) } as const;
+
+/** An edit request, read as the closed shape of the action it names. */
+const editRequest = byMember("action", {
+  plan: record<EditPlanRequest>({ action: required(text), ...EDIT_ADDRESS, text: required(text) }),
+  current: record<EditCurrentRequest>({ action: required(text), ...EDIT_ADDRESS }),
+  apply: record<EditApplyRequest>({
+    action: required(text),
+    ...EDIT_ADDRESS,
+    strategy: required(vocabulary(EDIT_STRATEGIES)),
+    unit: required(editUnit),
+    session: required(listOf(editPin)),
+    revision: required(editApplyRevision),
+    consequences: required(listOf(editConsequence)),
+  }),
+});
+
+const editPlanAnswer = byMember("built", {
+  true: record<Extract<EditPlanAnswer, { readonly built: true }>>({
+    built: required(exactlyTrue),
+    strategy: required(vocabulary(EDIT_STRATEGIES)),
+    unit: required(editUnit),
+    session: required(listOf(editPin)),
+    revision: required(editRevision),
+    consequences: required(listOf(editConsequence)),
+    preimage: required(editText),
+  }),
+  false: record<Extract<EditPlanAnswer, { readonly built: false }>>({
+    built: required(exactlyFalse),
+    refusal: required(editRefusal),
+  }),
+});
+
+const editApplyAnswer = byMember("outcome", {
+  applied: record<Extract<EditApplyAnswer, { readonly outcome: "applied" }>>({
+    outcome: required(text),
+    revision: required(editRevision),
+  }),
+  "applied-with-collateral": record<Extract<EditApplyAnswer, { readonly outcome: "applied-with-collateral" }>>({
+    outcome: required(text),
+    lost: required(listOf(editConsequence)),
+    revision: required(editRevision),
+  }),
+  "applied-elsewhere": record<Extract<EditApplyAnswer, { readonly outcome: "applied-elsewhere" }>>({
+    outcome: required(text),
+    undone: required(boolean),
+    wrote: optional(text),
+  }),
+  conflict: byMember("conflict", {
+    "object-changed": record<Extract<EditApplyAnswer, { readonly conflict: "object-changed" }>>({
+      outcome: required(text),
+      conflict: required(text),
+      current: required(editText),
+    }),
+    "engine-refused-concurrent": record<Extract<EditApplyAnswer, { readonly conflict: "engine-refused-concurrent" }>>({
+      outcome: required(text),
+      conflict: required(text),
+      sentence: required(text),
+      code: optional(text),
+    }),
+  }),
+  refused: record<Extract<EditApplyAnswer, { readonly outcome: "refused" }>>({
+    outcome: required(text),
+    refusal: required(editRefusal),
+  }),
+  interrupted: record<Extract<EditApplyAnswer, { readonly outcome: "interrupted" }>>({
+    outcome: required(text),
+    committed: required(vocabulary(Object.freeze({ unknown: true, "rolled-back": true }))),
+    sentence: required(text),
+  }),
+});
+
+/**
+ * An edit answer, read as the form of the member that names it: a plan by its `built`, an apply outcome by its
+ * `outcome`, and a current text by its `current` alone; a record with none of the three is refused at its pointer.
+ */
+const editAnswer: Reader = (item, pointer, found) => {
+  const keys = isPlainRecord(item) ? Object.getOwnPropertyNames(item) : [];
+  if (keys.includes("built")) return editPlanAnswer(item, pointer, found);
+  if (keys.includes("outcome")) return editApplyAnswer(item, pointer, found);
+  if (keys.includes("current")) return record<EditCurrentAnswer>({ current: required(editText) })(item, pointer, found);
+  unreadable(pointer, found);
+};
 
 const MAINTENANCE_OPERATION_WORDS = Object.freeze<Record<MaintenanceRunRequest["operation"], true>>({
   vacuum: true,
@@ -944,6 +1267,10 @@ const poolStats = record<PoolStats>({
   max: optional(number),
 });
 
+const testConnectionCheck = record<TestConnectionCheckAnswer>({
+  cautions: required(listOf(record<CheckCaution>({ text: required(text), id: optional(text) }))),
+});
+
 const health = record<HealthInfo>({
   activeConnections: optional(number),
   databaseSize: required(text),
@@ -975,31 +1302,33 @@ const connectionValue: Reader = (item, pointer, found) => {
 
 const field = optional(connectionValue);
 
-/** The connection's values, keyed by the contract's field names, every one optional. */
-const CONNECTION = Object.freeze<ShapeOf<ConnectionFieldValues>>({
+/**
+ * A field an engine declares for itself, keyed by a name of the manifest's `declaredFieldName` form, read as a
+ * connection value beside the contract's fields: the open context carries each one the connection sets.
+ */
+const DECLARED_CONNECTION_FIELDS: OtherKeys = Object.freeze({
+  name: /^[a-z][A-Za-z0-9]{0,63}$/,
+  reader: connectionValue,
+});
+
+/** The values of the contract's connection fields, keyed by field name, every one optional. */
+const CONNECTION = Object.freeze<ShapeOf<ContractFieldValues>>({
   host: field,
   port: field,
   connectionString: field,
   allowInsecureAuth: field,
   user: field,
   password: field,
-  saslMechanism: field,
   authMethod: field,
   privateKey: field,
   privateKeyPassphrase: field,
-  hostKeyFingerprint: field,
   database: field,
-  dataServers: field,
   warehouse: field,
   location: field,
   region: field,
   namespaces: field,
-  amqpPort: field,
   apiPath: field,
   tlsServerName: field,
-  registerMap: field,
-  securityMode: field,
-  serverCertificateThumbprint: field,
   schema: field,
   role: field,
   authSource: field,
@@ -1008,26 +1337,25 @@ const CONNECTION = Object.freeze<ShapeOf<ConnectionFieldValues>>({
   localDataCenter: field,
   serviceName: field,
   instanceName: field,
-  securityPolicyUri: field,
-  clientCertificatePath: field,
-  clientPrivateKeyPath: field,
-  agentReadRoots: field,
 });
 
-const callContext = record<ContextData<CallContext>>({ deadline: required(number) });
+const callContext = record<ContextData<CallContext>>({ deadline: required(number), studioVersion: optional(text) });
 
 const openContext = record<ContextData<OpenContext>>({
   deadline: required(number),
+  studioVersion: optional(text),
   engine: required(text),
   connectionId: required(text),
   seedId: optional(text),
-  connection: required(record<ConnectionFieldValues>(CONNECTION)),
+  connection: required(record<ContractFieldValues>(CONNECTION, DECLARED_CONNECTION_FIELDS)),
+  serverLevel: optional(exactlyTrue),
   tunnelFarEnd: optional(record<TunnelFarEnd>({ host: required(text), port: required(number) })),
   tunnelRoute: optional(text),
   admittedFile: optional(text),
-  admittedHostPaths: optional(
-    record<AdmittedHostPaths>({ clientCertificatePath: optional(text), clientPrivateKeyPath: optional(text) }),
-  ),
+  // A record keyed by the engine's own host path field names, each an admitted path (`AdmittedHostPaths`).
+  admittedHostPaths: optional(mapOf(text)),
+  agentReadRoots: optional(listOf(text)),
+  stateDirectory: optional(text),
   tls: optional(
     record<TlsSettings>({
       mode: required(vocabulary(TLS_MODES)),
@@ -1060,12 +1388,14 @@ const openContext = record<ContextData<OpenContext>>({
     }),
   ),
   timezone: optional(text),
+  statementTimeoutMs: optional(value(isStatementTimeout)),
 });
 
 const openAnswer = record<OpenAnswerFrame>({
   serverVersion: optional(text),
   refine: optional(anyValue),
   engineUser: optional(text),
+  cautions: optional(anyValue),
 });
 
 const executeRequest = record<ExecuteRequest>({
@@ -1086,6 +1416,7 @@ const executeRequest = record<ExecuteRequest>({
       mode: optional(vocabulary(READ_ONLY_MODE_WORDS)),
     }),
   ),
+  plan: optional(exactlyTrue),
 });
 
 const column = record<Column>({
@@ -1108,6 +1439,7 @@ const executeAnswer = record<ExecuteAnswerFrame>({
         result: required(text),
         columns: required(listOf(column)),
         rowCount: optional(number),
+        sparseRows: optional(exactlyTrue),
       }),
     ),
   ),
@@ -1119,6 +1451,36 @@ const executeAnswer = record<ExecuteAnswerFrame>({
   boundApplied: optional(exactlyTrue),
   explainPlan: optional(anyValue),
   sessionState: optional(vocabulary(SESSION_STATE_WORDS)),
+});
+
+const agentReadingRequest = record<AgentReadingRequest>({
+  reading: required(text),
+  input: required(mapOf(text)),
+  maxRows: required(number),
+  maxBytes: required(number),
+});
+
+/** A reader of exactly `word`, the kind of the one form of a union `byMember` chose by it. */
+const exactly = (word: string): Reader => value((item) => item === word);
+
+/**
+ * An agent reading answer, read as the closed shape of the form its `kind` names: its columns and its rows, each row a
+ * list of values in the codec's domain; a refusal's code; or the reading's over-ceiling. Whether the rows are one cell
+ * for each column, at most the request's maxRows, and the code one the reading declares is `checkAgentReadingAnswer`'s.
+ */
+const agentReadingAnswer = byMember("kind", {
+  rows: record<Extract<AgentReadingAnswer, { kind: "rows" }>>({
+    kind: required(exactly("rows")),
+    columns: required(listOf(column)),
+    rows: required(listOf(listOf(anyValue))),
+  }),
+  refused: record<Extract<AgentReadingAnswer, { kind: "refused" }>>({
+    kind: required(exactly("refused")),
+    code: required(text),
+  }),
+  "over-ceiling": record<Extract<AgentReadingAnswer, { kind: "over-ceiling" }>>({
+    kind: required(exactly("over-ceiling")),
+  }),
 });
 
 /** The reader of each part of each call's frame, typed so every part `FrameShapes` names has one. */
@@ -1150,13 +1512,20 @@ const READERS = Object.freeze<{
   "objects.tree": { context: callContext, request: treeRequest, answer: treeAnswer },
   "objects.source": { context: callContext, request: sourceRequest, answer: sourceAnswer },
   "objects.keyScan": { context: callContext, request: keyScanRequest, answer: keyScanAnswer },
+  "objects.edit": { context: callContext, request: editRequest, answer: editAnswer },
   "maintenance.run": { context: callContext, request: maintenanceRunRequest, answer: maintenanceRunAnswer },
   "maintenance.preview": { context: callContext, request: maintenancePreviewRequest, answer: maintenancePreview },
   "monitoring.panel": { context: callContext, request: panelRequest, answer: panelAnswer },
   "monitoring.poolStats": { context: callContext, answer: poolStats },
+  "testConnection.check": { context: callContext, answer: testConnectionCheck },
+  "agent.reading": { context: callContext, request: agentReadingRequest, answer: agentReadingAnswer },
   "result.next": {
     request: record<BatchLimitData>({ maxRows: required(number), maxBytes: required(number) }),
-    answer: record<RowBatch>({ rows: required(listOf(listOf(anyValue))), done: required(boolean) }),
+    answer: record<RowBatchFrame>({
+      rows: required(listOf(listOf(anyValue))),
+      done: required(boolean),
+      absent: optional(listOf(listOf(number))),
+    }),
   },
   "result.close": {},
 });

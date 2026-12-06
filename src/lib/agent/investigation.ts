@@ -96,7 +96,7 @@ import {
 import { mergeDisjoint } from "./disjoint-merge";
 import { erDetailForWorkflow, renderErDiagram } from "./er-diagram";
 import { recommendsIndex } from "./goal-claims";
-import { type AgentGoalShortfall, verifyRunGoal } from "./goal-verifier";
+import { type AgentGoalShortfall, verifyRunGoal, withheldGoalRule } from "./goal-verifier";
 import { type AgentInventoryNoun, inventoryNoun } from "./inventory-noun";
 import {
   CALL_NAMING_KEYS,
@@ -158,14 +158,15 @@ import {
 } from "./tools";
 import { AGENT_EVIDENCE_CONTRACT, capturedSnapshot, citeSnapshot, handoverText } from "./tool-contracts";
 import { evidenceEventSpec, isPackEvidenceEvent, statementFamilyOf } from "./languages/client";
-import { runServerPack } from "./languages/engines/server";
-import { AGENT_EVIDENCE_TOOLS, agentLanguagePack } from "./languages/index";
-import type { EvidenceToolName, ShortfallAdvice, ShortfallContext, ShortfallNotice } from "./languages/pack";
+import { agentLanguagePack, type DeclaredReadingTool, declaredReadingTool } from "./languages/index";
+import type { ShortfallAdvice, ShortfallContext, ShortfallNotice } from "./languages/pack";
 import {
+  declaredCardPriorProgress,
+  declaredPriorProgress,
+  declaredShortfallNotice,
   LANGUAGE_SHORTFALL_NOTICES,
-  LANGUAGE_USAGE_BAR_NOTICE,
-  LANGUAGE_USAGE_BAR_TOOL,
   languageServer,
+  runServerPack,
   serverLanguageClientPack,
   servedClientPacks,
 } from "./languages/server";
@@ -182,6 +183,7 @@ import {
   type AgentRunStopReason,
   type AgentRunTerminalStatus,
   type AgentRunWorkflowType,
+  isStudioRecommendation,
 } from "./types";
 import {
   UNTRUSTED_CONTENT_BEGIN,
@@ -196,8 +198,8 @@ import {
 import { isStatementReadOperation } from "@/lib/db/operations/descriptors";
 import { scrubProviderText } from "@/lib/db/operations/provider-text";
 import { RunReadAllowance } from "@/lib/db/read-allowance";
-import type { EngineConnection } from "@/lib/db/server-catalog";
-import { editorLanguageForTabType, resolveTabType } from "@/lib/editor/tab-language";
+import { servedEditorLanguageOf } from "@/lib/catalog/served-editor-language";
+import { type EngineConnection, servedEngineRecord } from "@/lib/db/server-catalog";
 import type { AgentEngineCapabilities } from "./engine-view";
 
 /** Everything a tool call needs EXCEPT what the run's own record decides. */
@@ -259,7 +261,7 @@ export type AgentInvestigationResult =
  * so a new database tool stops this file compiling until it names its handler. Adding a
  * tool means deciding, here, which side it is on.
  */
-type DatabaseToolName = Exclude<AgentToolName, LedgerOnlyToolName | EvidenceToolName>;
+type DatabaseToolName = Exclude<AgentToolName, LedgerOnlyToolName>;
 
 /**
  * Tools that do NOT go through `invokeDatabaseTool`.
@@ -404,16 +406,21 @@ interface PlanningEngine {
    */
   readonly derivedGroupings: boolean;
   /**
-   * `ProviderLabels.statementLanguage`, and absent on every engine that declares
-   * none, which is all but the two search products, and every provider package's
-   * engine, whose declaration states no such label. See the contract below.
+   * The words the engine's statements are written in: the run's `statementLanguage` label, a legacy engine's
+   * `ProviderLabels.statementLanguage` or the written-in words a package SQL engine's SQL statement facts state, which
+   * its labels carry only under the register row's grant of its statement language (`agentEngineDeclarations` in
+   * ./engine-view); else the `writtenIn` of a package engine's declared language, carried by the run's own server pack
+   * only under the register row's grant of that language. The two never meet: no legacy declaration states statement
+   * language data, and a package engine stating that data states no words among its SQL statement facts, which
+   * admission refuses. Absent on every engine that states neither. Said by agent mode's rules and by
+   * `planningStatementContract`.
    */
   readonly statementLanguage?: string;
   /**
    * The planning rules of the run's own server pack (`runServerPack`), empty where its `grounding` carries none. A
-   * MongoDB plan draft names a collection the way a command does, so plan mode is told the collection rule agent mode
-   * is told (`MONGO_COLLECTION_RULE` in `languages/mongo/server.ts`): without it, three of ten live plan drafts on 2026-10-17 named
-   * `"collection": "shop.orders"`, which the editor reads as a collection that does not exist and answers with no rows.
+   * language whose plan draft names an object the way a statement does tells plan mode the rule agent mode is told:
+   * without it, three of ten live MongoDB plan drafts on 2026-10-17 named `"collection": "shop.orders"`, which the editor
+   * reads as a collection that does not exist and answers with no rows.
    */
   readonly planningRules: readonly string[];
   /**
@@ -425,6 +432,14 @@ interface PlanningEngine {
   readonly toolRules: Readonly<Partial<Record<AgentRunWorkflowType, string>>>;
 }
 
+/**
+ * The identity a held snapshot of `connection` is kept under (`connectionIdentity`), with the fields its engine
+ * declares for the agent identity.
+ */
+function heldIdentity(connection: EngineConnection): string {
+  return connectionIdentity(connection, servedEngineRecord(connection.type).connection.agentIdentityFields);
+}
+
 /** The engine facts a run's prose needs, taken from what its engine declared (`AgentToolContext.capabilities`). */
 function planningEngine(context: AgentToolContext): PlanningEngine {
   const server = runServerPack(context.statementLanguage, context.connection.type);
@@ -433,7 +448,11 @@ function planningEngine(context: AgentToolContext): PlanningEngine {
     language: context.capabilities.queryLanguage,
     noun: inventoryNoun(context.labels),
     derivedGroupings: context.capabilities.tablesAreDerivedGroupings === true,
-    ...(context.labels.statementLanguage === undefined ? {} : { statementLanguage: context.labels.statementLanguage }),
+    ...(context.labels.statementLanguage !== undefined
+      ? { statementLanguage: context.labels.statementLanguage }
+      : server.writtenIn !== undefined
+        ? { statementLanguage: server.writtenIn }
+        : {}),
     planningRules: server.grounding.planningRules ?? [],
     ...(server.grounding.ungroundedPlanning === undefined
       ? {}
@@ -612,6 +631,8 @@ function shortfallsIfReported(
   events: readonly AgentRunEvent[],
   claims: readonly AgentReportClaim[],
 ): readonly AgentGoalShortfall[] {
+  // A run whose goal rule its provider package no longer states is judged by no rule, so nothing is missing from it.
+  if (withheldGoalRule(record) !== null) return [];
   return verifyRunGoal(
     {
       mode: record.mode,
@@ -854,12 +875,20 @@ const SHORTFALL_NOTICES = mergeDisjoint([CORE_SHORTFALL_NOTICES, LANGUAGE_SHORTF
  * rule applied per case: `no-report` is impossible here (a report is being submitted),
  * `cancelled` is not the model's to fix, and the shortfalls that already have a purpose-
  * written notice keep it, because those carry ids this generic sentence cannot.
+ *
+ * A shortfall a curated reading of the run's language `language` states is told in its declared notice
+ * (`declaredShortfallNotice`), read first, and narrowed: the reading's tool is its variant's narrowed extra, so the
+ * tool the notice asks for stays in reach, as kubectl's notices were narrowed before its language moved into its
+ * package. A declared id never shares a spelling with Studio's, which the manifest validator refuses.
  */
 function shortfallNotice(
   shortfall: AgentGoalShortfall,
   table: string | undefined,
   context: ShortfallContext,
+  language: AgentStatementLanguageId | undefined,
 ): ShortfallAdvice | null {
+  const declared = declaredShortfallNotice(language, shortfall);
+  if (declared !== undefined) return { said: declared, narrow: true };
   const notice = Object.hasOwn(SHORTFALL_NOTICES, shortfall) ? SHORTFALL_NOTICES[shortfall] : undefined;
   return notice === undefined ? null : notice(table, context);
 }
@@ -1232,8 +1261,9 @@ const planningStatementContract = (
     engine.language === "sql"
       ? `Produce ONE runnable statement: ${deliverable.noun}.`
       : `Produce ONE runnable statement or command, written in this ${engine.type} database's own query language: ${deliverable.noun}. This engine speaks no SQL, and SQL written for it would answer a question about a different database.`,
-    // Only where the PROVIDER declared one, which today is the two search engines and
-    // nothing else. `queryLanguage: "sql"` is true of them and settles nothing for a
+    // Only where the engine states one (`PlanningEngine.statementLanguage`): a legacy
+    // provider's label, or a granted declared language's writtenIn. For the search
+    // engines `queryLanguage: "sql"` is true and settles nothing for a
     // model: asked for a statement on a connection stamped `elasticsearch`, a live run
     // on 2026-08-19 wrote a native aggregation body, which is correct for the product
     // and unrunnable through the SQL endpoint this provider speaks to. The sentence
@@ -1702,8 +1732,9 @@ function systemPrompt(record: AgentRunRecord, grounding: PlanningGrounding, engi
           ? planningNoSchemaRules(deliverable, engine.noun)
           : [...engine.ungroundedPlanning, planningStatementContract(deliverable, engine, false)].join(" ");
   const planningRules = `${PLANNING_TOOLLESS_RULE} ${planningDeliverableRules}`;
-  // The language sentence is said only where the engine declares a language of its own;
-  // no SQL agent engine does, so the SQL prompt is unchanged.
+  // The language sentence is said only where the engine states the words its statements are
+  // written in (`PlanningEngine.statementLanguage`), so the prompt of an engine stating none is
+  // unchanged.
   const languageSentence =
     engine.statementLanguage === undefined ? "" : ` Write every statement in ${engine.statementLanguage}.`;
   const rules =
@@ -2007,10 +2038,23 @@ function describeSettled(event: AgentSettledStepEvent, toolName: string, connect
 }
 
 /**
- * A recommendation a resumed run already made, told apart by its `change`. Every name in it is the model's own
- * argument to an earlier call (a container and its owner, a collection, a statement), so none of it is database text.
+ * A recommendation a resumed run already made, told apart by its `change`: first by the card the run's language
+ * `language` declares, in the card's own words or in Studio's sentence for a card its provider package no longer
+ * declares (`declaredCardPriorProgress`), then by Studio's own cards. Every name in it is the model's own argument to an
+ * earlier call (a container and its owner, a collection, a statement, a declared card's values), so none of it is
+ * database text.
  */
-function describePriorRecommendation(event: Extract<AgentRunEvent, { kind: "recommendation" }>): string {
+function describePriorRecommendation(
+  event: Extract<AgentRunEvent, { kind: "recommendation" }>,
+  language: AgentStatementLanguageId | undefined,
+): string {
+  const declared = declaredCardPriorProgress(language, event);
+  if (declared !== undefined) return declared;
+  if (!isStudioRecommendation(event)) {
+    throw new Error(
+      `A recommendation of the card ${JSON.stringify(event.change)} is read as no card of Studio's own and was not read as a declared one: a host defect.`,
+    );
+  }
   switch (event.change) {
     case "resources":
       return `New requests and limits for container ${event.container} of ${event.ownerKind}/${event.ownerName} were already recommended and are recorded. Do not propose them a second time.`;
@@ -2088,8 +2132,12 @@ function describePriorProgress(record: AgentRunRecord, connection: EngineConnect
     } else if (isPackEvidenceEvent(event)) {
       // Durable and non-terminal like the profile above, so a resumed run is told in the words its pack declares.
       lines.push(evidenceEventSpec(event).priorProgress(event));
+    } else if (event.kind === "declared-evidence") {
+      // The same, for a provider package's curated reading: in its reading's words, read by the run's own language,
+      // or in Studio's sentence naming the stored spelling where the language no longer declares it.
+      lines.push(declaredPriorProgress(record.statementLanguage, event));
     } else if (event.kind === "recommendation") {
-      lines.push(describePriorRecommendation(event));
+      lines.push(describePriorRecommendation(event, record.statementLanguage));
     }
   }
 
@@ -2235,10 +2283,9 @@ function identifyingInput(input: unknown, language: AgentStatementLanguageId): u
  * whose field stays `sql` whatever the language calls its argument, so a persisted event reads the same.
  *
  * Read by the language's own `canonicalize`, the one the tool dispatch reads with (`runReadQueryTool`), so the draft,
- * the ledger's statement, the repair identity and the provider's read are one text by construction: a mongo command
- * arrives as a JSON OBJECT and is written out in the order the model wrote it.
+ * the ledger's statement, the repair identity and the provider's read are one text by construction.
  */
-export function draftedStatement(
+function draftedStatement(
   input: unknown,
   language: AgentStatementLanguageId,
 ): { sql: string; rationale: string } | null {
@@ -2439,22 +2486,13 @@ function narrowedToolNames(record: AgentRunRecord, since = Number.POSITIVE_INFIN
   return kept;
 }
 
-/** What a core instrument writes when it worked. A pack's evidence tool writes the event its own row names. */
-const CORE_INSTRUMENT_RESULT: Readonly<Partial<Record<AgentToolName, AgentRunEvent["kind"]>>> = Object.freeze({
+/** What an instrument writes when it worked, so a narrowed run can be asked how often it has. */
+const AGENT_INSTRUMENT_RESULT: Readonly<Partial<Record<AgentToolName, AgentRunEvent["kind"]>>> = Object.freeze({
   recommend_change: "recommendation",
   compare_plans: "plan-comparison",
   profile_table: "table-profiled",
   present_answer: "answer-composed",
 });
-
-/** What an instrument writes when it worked, so a narrowed run can be asked how often it has. */
-const AGENT_INSTRUMENT_RESULT: Readonly<Partial<Record<AgentToolName, AgentRunEvent["kind"]>>> = mergeDisjoint(
-  [
-    CORE_INSTRUMENT_RESULT,
-    Object.fromEntries(Object.entries(AGENT_EVIDENCE_TOOLS).map(([name, evidence]) => [name, evidence.event])),
-  ],
-  "AGENT_INSTRUMENT_RESULT",
-);
 
 /**
  * Whether a narrowed run has used one of its kept instruments enough times to stop keeping it.
@@ -2488,9 +2526,17 @@ const AGENT_INSTRUMENT_RESULT: Readonly<Partial<Record<AgentToolName, AgentRunEv
 const AGENT_NARROWED_INSTRUMENT_USES = 3;
 
 function usedUp(record: AgentRunRecord, name: AgentToolName, since: number): boolean {
-  const result = AGENT_INSTRUMENT_RESULT[name];
+  const events = record.events.slice(since);
+  // A curated reading the run's own language declares counts its own evidence events, read by its spelling.
+  const reading = declaredReadingTool(record.statementLanguage, name);
+  if (reading !== undefined) {
+    const spelling = reading.declared.evidence;
+    const held = events.filter((event) => event.kind === "declared-evidence" && event.event === spelling);
+    return held.length >= AGENT_NARROWED_INSTRUMENT_USES;
+  }
+  const result = Object.hasOwn(AGENT_INSTRUMENT_RESULT, name) ? AGENT_INSTRUMENT_RESULT[name] : undefined;
   if (result === undefined) return false;
-  return record.events.slice(since).filter((event) => event.kind === result).length >= AGENT_NARROWED_INSTRUMENT_USES;
+  return events.filter((event) => event.kind === result).length >= AGENT_NARROWED_INSTRUMENT_USES;
 }
 
 /** The tool set the SDK is given: the server's selection, declared but never executed by it. */
@@ -3173,7 +3219,7 @@ export async function runInvestigation(
 
     const establishPlanningContext = async (): Promise<void> => {
       const recorded = reusableSnapshot(record.events, record.connectionId);
-      const held = recorded === null ? heldSnapshotForConnection(connectionIdentity(context.connection)) : null;
+      const held = recorded === null ? heldSnapshotForConnection(heldIdentity(context.connection)) : null;
       let snapshot = recorded ?? held;
       // Only the process-held reading is somebody else's. A recorded one is this run's
       // own earlier drive, and telling the model otherwise would be a false
@@ -3237,7 +3283,7 @@ export async function runInvestigation(
       // what another run may later be handed is an inventory durably part of some run's
       // own history. Re-holding a reading that came from the hold is not a no-op either
       // — it moves the connection back to the newest end of the eviction order.
-      holdSnapshotForConnection(snapshot, connectionIdentity(context.connection));
+      holdSnapshotForConnection(snapshot, heldIdentity(context.connection));
       // What the prompt is shown: a recorded or held snapshot may predate the walk's scrub of its provider sentences.
       const packed = scrubSnapshotSentences(snapshot, runTextScrub(context));
       if (operations) {
@@ -3397,7 +3443,7 @@ export async function runInvestigation(
         // Held on the reuse path too, not only on the capture: a resumed drive in a
         // fresh process is exactly where the hold is empty, and this is the reading
         // that refills it from what the ledger already proved.
-        holdSnapshotForConnection(recorded, connectionIdentity(context.connection));
+        holdSnapshotForConnection(recorded, heldIdentity(context.connection));
         show(recorded);
         return;
       }
@@ -3442,7 +3488,7 @@ export async function runInvestigation(
       // After the ledger, never before it: what a plan run may later be handed is an
       // inventory that is durably part of some run's own history, not one this process
       // read and failed to write down.
-      holdSnapshotForConnection(snapshot, connectionIdentity(context.connection));
+      holdSnapshotForConnection(snapshot, heldIdentity(context.connection));
       contextCaptured = true;
       show(snapshot);
     };
@@ -3467,10 +3513,6 @@ export async function runInvestigation(
     let reserveAnnounced = delivered["report-reserve"] > 0;
     // Read from the ledger for the reason the line above is: a resumed run has already heard it.
     let planBarAnnounced = delivered["plan-bar"] > 0;
-    // The usage bar, seeded the same way.
-    let usageBarAnnounced = delivered["usage-bar"] > 0;
-    /** Whether THIS turn read usage, so the usage bar is announced after the turn's results, as the plan bar is. */
-    let usageBarDue = false;
     /*
       Whether THIS turn read a plan, so the bar can be announced once the turn's results are all in.
       It cannot be announced where the plan is read: every tool call in one assistant message must
@@ -3480,6 +3522,10 @@ export async function runInvestigation(
       measurement harness read that as a transport fault and threw two whole cells away.
     */
     let planBarDue = false;
+    // A curated reading's held notice, seeded the same way: the ledger records it delivered as `usage-bar`.
+    let heldNoticeAnnounced = delivered["usage-bar"] > 0;
+    /** The held notice THIS turn earned, announced after the turn's results for the reason the plan bar is. */
+    let heldNoticeDue: string | null = null;
     /** Tool calls this run has completed on a plan-judged workflow without inspecting a plan. */
     let planlessCalls = 0;
     /** Whether a tool this run HOLDS has been called; see `remindToReport`. */
@@ -3568,14 +3614,15 @@ export async function runInvestigation(
     };
 
     /**
-     * Tells a resource-efficiency run, once, what its report is judged on, at the moment it holds a usage reading.
-     * Safe for the reasons `announcePlanBar` is. Due only on a reading that landed: a cluster with no usage metrics
-     * gave the run nothing to cite, and telling it that it holds a reading would be false.
+     * Tells a run, once, what its report is judged on, at the moment it holds the evidence of a curated reading whose
+     * language states a held notice for it (`evidence.heldNotice`): the reading of the run's own language. Safe for the
+     * reasons `announcePlanBar` is. Due only on a reading that answered rows: a refused reading gave the run nothing to
+     * cite, and telling it that it holds a reading would be false.
      */
-    const announceUsageBar = async (): Promise<void> => {
-      if (!usageBarDue || usageBarAnnounced) return;
-      usageBarAnnounced = true;
-      messages.push({ role: "user", content: notice(LANGUAGE_USAGE_BAR_NOTICE) });
+    const announceHeldNotice = async (): Promise<void> => {
+      if (heldNoticeDue === null || heldNoticeAnnounced) return;
+      heldNoticeAnnounced = true;
+      messages.push({ role: "user", content: notice(heldNoticeDue) });
       await issueGuidance("usage-bar");
     };
 
@@ -3751,9 +3798,11 @@ export async function runInvestigation(
         // The engine this drive was given, not one read off the record: a statement is
         // written for the connection it would actually be run against.
         dialect: context.connection.type,
-        // The language its editor renders it in, from the capabilities this drive holds, because the
-        // rail's answer card has none to read it from and tinted every etcd draft "unknown" (#1089).
-        language: editorLanguageForTabType(resolveTabType(context.capabilities)),
+        // The language its editor renders it in, because the rail's answer card has none to read it from
+        // and tinted every etcd draft "unknown" (#1089): the Monaco id the served records state for the tab type the
+        // engine's record states, as the web editor's tab renders it, so a package engine whose dialect and console
+        // are its own is tinted in its own language, never in its query language's (a console request as JSON).
+        language: servedEditorLanguageOf(runEngine(context)),
         // The engine's own query language goes in beside the inventory (#414): both
         // halves of this validation are SQL readers, and on an engine that speaks no SQL
         // both were wrong at once — the guard marking every correct draft as not
@@ -4309,18 +4358,23 @@ export async function runInvestigation(
             event.kind === "context-captured" && event.snapshot !== undefined ? event.snapshot.objects : [],
           );
           const spoken = would.flatMap((shortfall) => {
-            const advice = shortfallNotice(shortfall, tableToProfile(inventory, previewClaims(call.input)), {
-              // Counted the way `compareBeforeReportNotice` counts them below: a plan is a
-              // completed step under a plan-estimate operation, not an event kind of its own.
-              plans: inspectedPlans(sofar.events),
-              readingsHeld: sofar.events.filter((event) => event.kind === "tool-completed").length,
-              readings: agentReadingsOf(record.engine),
-              // Asked of the same function `present_answer` asks, so "presentable" cannot
-              // drift between the notice and the tool it points at.
-              holdsPresentable: presentableArtifact(sofar.events) !== undefined,
-              holdsCompare: holdsTool("compare_plans"),
-              noun: serverLanguageClientPack(statementFamilyOf(record.statementLanguage)).copy.noun,
-            });
+            const advice = shortfallNotice(
+              shortfall,
+              tableToProfile(inventory, previewClaims(call.input)),
+              {
+                // Counted the way `compareBeforeReportNotice` counts them below: a plan is a
+                // completed step under a plan-estimate operation, not an event kind of its own.
+                plans: inspectedPlans(sofar.events),
+                readingsHeld: sofar.events.filter((event) => event.kind === "tool-completed").length,
+                readings: agentReadingsOf(record.engine),
+                // Asked of the same function `present_answer` asks, so "presentable" cannot
+                // drift between the notice and the tool it points at.
+                holdsPresentable: presentableArtifact(sofar.events) !== undefined,
+                holdsCompare: holdsTool("compare_plans"),
+                noun: serverLanguageClientPack(statementFamilyOf(record.statementLanguage)).copy.noun,
+              },
+              record.statementLanguage,
+            );
             return advice === null ? [] : [{ shortfall, advice }];
           })[0];
           if (spoken !== undefined) {
@@ -4482,15 +4536,19 @@ export async function runInvestigation(
           if (call.toolName === "inspect_plan") planBarDue = true;
           else if (++planlessCalls >= 2) planBarDue = true;
         }
-        if (call.toolName === LANGUAGE_USAGE_BAR_TOOL && holdsTool(LANGUAGE_USAGE_BAR_TOOL) && !usageBarAnnounced) {
+        const reading = declaredReadingTool(record.statementLanguage, call.toolName);
+        if (reading?.declared.heldNotice !== undefined && !heldNoticeAnnounced && heldNoticeDue === null) {
           const { record: sofar } = await service.resume(context.runId);
-          const barEvent = AGENT_EVIDENCE_TOOLS[LANGUAGE_USAGE_BAR_TOOL].event;
-          if (sofar.events.some((event) => event.kind === barEvent)) usageBarDue = true;
+          const spelling = reading.declared.evidence;
+          const holds = sofar.events.some(
+            (event) => event.kind === "declared-evidence" && event.event === spelling && event.artifact !== undefined,
+          );
+          if (holds) heldNoticeDue = reading.declared.heldNotice;
         }
       }
       // After every result this turn owes, never between two of them.
       await announcePlanBar();
-      await announceUsageBar();
+      await announceHeldNotice();
       return null;
     };
 
@@ -4560,10 +4618,10 @@ async function handleCall(input: {
   // own inventory rather than from the model's arguments, so its step identity is
   // the table and depth it names. Handled here, where the run record is in hand.
   if (call.toolName === "profile_table") return profileTable(service, context, call, known);
-  // An evidence reading reaches the cluster as a database tool does, and writes its own event beside the step.
-  if (Object.hasOwn(AGENT_EVIDENCE_TOOLS, call.toolName)) {
-    return readEvidence(service, context, call, known, call.toolName as EvidenceToolName);
-  }
+  // A curated reading the run's own language declares reaches the engine as a database tool does, and writes its
+  // declared event beside the step; read by the run's language first, so its name never resolves to another's tool.
+  const reading = declaredReadingTool(context.statementLanguage, call.toolName);
+  if (reading !== undefined) return readDeclaredReading(service, context, call, known, reading);
 
   const name = call.toolName as DatabaseToolName;
   const language = statementFamilyOf(context.statementLanguage);
@@ -4696,44 +4754,44 @@ export async function profileTable(
 }
 
 /**
- * One evidence reading, settled as a step and recorded as the event its verdict reads.
+ * One curated reading a declared language states, settled as a step and recorded as the event its goal rule reads.
  *
  * Modelled on `profileTable`: the step settles through `service.runStep`, so a replay, a cancellation and the audit
  * trail treat it as every other reach, and the event is written inside the settled step, so a reader never sees
- * evidence whose read was not also recorded. A completed reading writes the event its tool builds from the artifact
- * and what it covered, of the kind `AGENT_EVIDENCE_TOOLS[tool].event`. A refusal writes the event its tool builds for
- * it, if any: a refusal alone cannot tell the verdict that the engine, not the run, is why the reading was never taken.
+ * evidence whose read was not also recorded. A completed reading writes its `declared-evidence` event with the artifact
+ * and the values the model wrote (`tool.completed`); a declared refusal that states an event writes it with the values
+ * and no artifact (`tool.refused`), since a refusal alone cannot tell the goal rule that the engine, not the run, is
+ * why the reading was never taken.
  *
  * The step id is derived from the PARSED arguments where they parse, so two calls that differ only in key order are
- * one step; arguments that do not parse keep their raw form and the tool answers them as invalid.
+ * one step; arguments that do not parse keep their raw form and the tool answers them as invalid, writing no event.
  */
-async function readEvidence(
+async function readDeclaredReading(
   service: AgentRunService,
   context: AgentToolContext,
   call: { readonly input: unknown },
   known: Set<string>,
-  tool: EvidenceToolName,
+  tool: DeclaredReadingTool,
 ): Promise<CallResult> {
-  const parsed = AGENT_EVIDENCE_TOOLS[tool].input.safeParse(call.input);
+  const parsed = tool.input.safeParse(call.input);
   const covered = parsed.success ? parsed.data : undefined;
-  const stepId = deriveStepId(tool, covered ?? call.input);
+  const stepId = deriveStepId(tool.name, covered ?? call.input);
   known.add(stepId);
 
-  const { operationId } = agentToolDefinition(context.statementLanguage, context.workflowType, tool);
   let modelText = "";
   const result = await service.runStep(
     context.runId,
-    { stepId, tool, ...(operationId === undefined ? {} : { operationId }) },
+    { stepId, tool: tool.name, operationId: tool.operationId },
     async () => {
-      const outcome = await AGENT_EVIDENCE_TOOLS[tool].run(context, call.input);
+      const outcome = await tool.run(context, call.input);
       modelText = outcome.modelText;
       const event =
         covered === undefined
           ? null
           : outcome.kind === "completed"
-            ? AGENT_EVIDENCE_TOOLS[tool].completed(outcome.artifact, covered)
+            ? tool.completed(outcome.artifact, covered)
             : outcome.kind === "refused"
-              ? AGENT_EVIDENCE_TOOLS[tool].refused(outcome.refusal, covered)
+              ? tool.refused(outcome.refusal, covered)
               : null;
       if (event !== null) await service.recordEvent(context.runId, event);
       return settlementOf(outcome);
@@ -4747,10 +4805,10 @@ async function readEvidence(
   if (result.kind === "replayed") {
     return {
       kind: "answered",
-      text: `This exact call was already made in this run. ${describeSettled(result.event, tool, context.connection)}`,
+      text: `This exact call was already made in this run. ${describeSettled(result.event, tool.name, context.connection)}`,
     };
   }
-  return { kind: "answered", text: indeterminateText(result.stepId, tool) };
+  return { kind: "answered", text: indeterminateText(result.stepId, tool.name) };
 }
 
 /**

@@ -3,6 +3,8 @@ import { SQL_GRAMMAR } from "@/lib/db/sql-grammar";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { hasResultOrder } from "@/lib/sql/result-order";
 import { spanGrammarOf } from "@/lib/sql/spans";
+import { plantedSqlGrammar } from "../../helpers/planted-sql-grammar";
+import { legacyRows } from "../../helpers/legacy-rows";
 
 /** Statements whose own result is ordered. */
 const ORDERED: [string, string][] = [
@@ -55,17 +57,26 @@ describe("hasResultOrder", () => {
 
   /**
    * WHICH runs are not code is the dialect's answer, exactly as it is for every other
-   * reader in this folder (#292). `#` opens a comment in MySQL and is an ordinary
+   * reader in this folder (#292). `#` opens a comment in one grammar and is an ordinary
    * character in PostgreSQL, and `[…]` is a quoted identifier in T-SQL and a subscript
    * elsewhere — so the same text has two right answers and only the grammar says which.
    */
-  test("reads a MySQL hash comment as a comment", () => {
-    expect(hasResultOrder("SELECT * FROM t # ORDER BY id", resolveSqlGrammar("mysql"))).toBe(false);
-    expect(hasResultOrder("SELECT * FROM t # ORDER BY id", resolveSqlGrammar("postgres"))).toBe(true);
+  test("reads a hash comment as a comment under a grammar that reads `#` as one", () => {
+    const hashComment = plantedSqlGrammar((facts) => {
+      facts.hash = "comment";
+    });
+    expect(hasResultOrder("SELECT * FROM t # ORDER BY id", hashComment)).toBe(false);
+    const hashCode = plantedSqlGrammar((facts) => {
+      facts.hash = "code";
+    });
+    expect(hasResultOrder("SELECT * FROM t # ORDER BY id", hashCode)).toBe(true);
   });
 
-  test("reads a T-SQL bracketed identifier as an identifier", () => {
-    expect(hasResultOrder("SELECT * FROM [ORDER BY id]", resolveSqlGrammar("mssql"))).toBe(false);
+  test("reads a bracketed identifier as an identifier under a grammar that quotes names in brackets", () => {
+    const quotedNames = plantedSqlGrammar((facts) => {
+      facts.bracket = "quoted-identifier";
+    });
+    expect(hasResultOrder("SELECT * FROM [ORDER BY id]", quotedNames)).toBe(false);
   });
 
   /**
@@ -93,7 +104,7 @@ describe("hasResultOrder", () => {
       ["a hash run", "SELECT * FROM t # ORDER BY id"],
       ["a bracketed run", "SELECT * FROM [ORDER BY id]"],
     ].map(([, sql]) => sql);
-    for (const row of Object.values(SQL_GRAMMAR)) {
+    for (const row of Object.values(legacyRows(SQL_GRAMMAR))) {
       const span = spanGrammarOf(row.grammar);
       for (const sql of statements) expect(hasResultOrder(sql, span)).toBe(hasResultOrder(sql, row.grammar));
     }

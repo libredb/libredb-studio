@@ -1,7 +1,6 @@
 import type { AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
 import { agentLanguageMcpFacets } from "@/lib/agent/languages/mcp";
 import type { EngineGrants } from "@/lib/db/claim-grants";
-import { readOnlyStatementRecordRefusal } from "@/lib/db/factory";
 import { type EngineRecord, servedEngines } from "@/lib/db/server-catalog";
 
 /**
@@ -16,20 +15,20 @@ import { type EngineRecord, servedEngines } from "@/lib/db/server-catalog";
  * and the core read path read the agent execution grant again at run time, so an engine without it is refused by name
  * there too.
  *
- * Where the tool can send its statements is read from the record itself:
- * - a record that offers the execution profiles (`offers.executionProfiles`), every legacy record, is served by the
- *   tool of its language, which acquires its provider under the agent-read-only profile;
- * - a provider package's record, which offers none, is served only by a tool fenced by its language's own admission
- *   (the language's MCP facet's `fence`), since `run_read_query`'s fence, paging and refusal texts read Studio's
- *   accepted-forms row of a legacy engine; only where its package takes a read-only execute
- *   (`offers.readOnlyStatements`), since its statements go through the read-only statement session its package opens;
- *   only where the opener refuses none of its connections by its record (`readOnlyStatementRecordRefusal` in
- *   src/lib/db/factory.ts: read roots); and only where its record requires no agent credential, since
- *   MCP's open refuses every connection of such a package record (`assertAgentCredentialWhereRequired` in ../context).
- *   So no statement tool lists an engine it could only refuse for every connection.
+ * Where the tool can send its statements is read from the record itself: a provider package's record is served by a
+ * tool fenced by its language's own admission (the
+ *   language's MCP facet's `fence`), or by `run_read_query`, whose fence is the read-only statement fence, only where
+ *   its record holds read query forms (`EngineRecord.readQueryForms`), since the tool's refusal and paging texts read
+ *   them and Studio holds them only under a grammar a register row reviewed, where it writes the engine's pages or the
+ *   engine's session writes its own (docs/providers/CONTRACT.md, clause S-27); only where its package takes a read-only
+ *   execute (`offers.readOnlyStatements`), since its statements go through the read-only statement session its package opens.
+ *   A record that requires an agent credential is served too: its read-only statement session opens as
+ *   the seed's agent credential, and MCP's open refuses a connection that carries none
+ *   (`assertAgentCredentialWhereRequired` in ../context). A record that requires read roots is served too: its read-only statement session is handed the seed's roots, and MCP's open refuses a connection that declares
+ *   none (`assertReadRootsWhereRequired` there). So no statement tool lists an engine it could only refuse for every
+ *   connection.
  *
- * Every record the server serves is asked, in catalog order (`servedEngines`): the installed catalog's records, or the
- * legacy records with nothing installed. The statement tools read this set through one accessor that composes it after
+ * Every record the server serves is asked, in catalog order (`servedEngines`): the installed catalog's records. The statement tools read this set through one accessor that composes it after
  * boot, once per installed catalog (`mcpStatementSurface` in ./statement-arms), never when a module loads.
  */
 export type McpExposure = (
@@ -40,7 +39,7 @@ export type McpExposure = (
  * The records of `engines` an MCP tool whose statements are in `language` serves, in their order and by reference, read
  * when called, so a caller takes each engine's id and display name from one record; `engines` defaults to the served
  * records, and `exposure`, the reader of an engine's four MCP grants, to the engine record's, both injectable for the
- * tests. The offers, the opener's record refusals and the agent credential grant are read from the record itself.
+ * tests. The offers are read from the record itself.
  */
 export function mcpStatementEngines(
   language: AgentStatementLanguageId,
@@ -53,12 +52,9 @@ export function mcpStatementEngines(
     if (!(grants.agentExecution && grants.exposable && grants.statementRead && grants.statementLanguage === language)) {
       return false;
     }
-    if (engine.offers.executionProfiles) return true;
     return (
-      fence === "language-admission" &&
-      engine.offers.readOnlyStatements &&
-      readOnlyStatementRecordRefusal(engine) === null &&
-      !engine.grants.agentCredentialRequired
+      (fence === "language-admission" || (fence === "read-only-statement" && engine.readQueryForms !== null)) &&
+      engine.offers.readOnlyStatements
     );
   });
 }

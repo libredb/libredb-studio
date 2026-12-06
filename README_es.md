@@ -109,7 +109,7 @@ npx @libredb/studio
 
 Luego abrí **http://localhost:3000**. En el primer arranque la contraseña de administrador se imprime en el log, sin ningún archivo de configuración.
 
-> Si el navegador no entra por localhost ni por HTTPS (por ejemplo `http://192.168.x.x:3000` en la red local), hay que agregar `AUTH_COOKIE_SECURE=false`. Si no, el health check pasa sin problemas pero el login falla en silencio y vuelve a la pantalla de inicio de sesión una y otra vez.
+> Si el navegador no entra por localhost ni por HTTPS (por ejemplo `http://192.168.x.x:3000` en la red local), sirve Studio por HTTPS o, en una red de confianza, agrega `AUTH_COOKIE_SECURE=false`. Sin ninguna de las dos, el navegador descarta la cookie de sesión: el health check pasa, pero el inicio de sesión con contraseña se detiene con un error que lo explica.
 
 ¿Necesitás Helm, Homebrew, Snap, winget o deb/rpm? Ver [Instalación](#instalación) más abajo.
 
@@ -148,7 +148,7 @@ Todos los motores SQL comparten el mismo explorador de esquemas, los diagramas E
 | **PostgreSQL** | `pg` | IDE SQL completo, planes de ejecución EXPLAIN, transacciones, cancelación de consultas (`pg_cancel_backend`) |
 | **MySQL** | `mysql2` | IDE SQL completo, EXPLAIN, transacciones, cancelación de consultas (`KILL QUERY`) |
 | **Oracle** | `oracledb` (modo Thin) | IDE SQL completo, paginación con `FETCH FIRST N ROWS`, vistas de monitoreo `V$`, `ANALYZE TABLE`, `ALTER INDEX REBUILD`, transacciones |
-| **Db2 LUW** | `db2-node` (un cliente DRDA escrito en Rust mediante un complemento nativo N-API, sin necesidad del cliente de IBM) | IDE SQL para Db2 en Linux, UNIX y Windows: explorador de esquemas con tablas, vistas, tablas de consultas materializadas, alias, secuencias, módulos, rutinas y triggers, definiciones almacenadas, paginación con `FETCH FIRST` / `OFFSET`, ejecución de RUNSTATS y REORG por tabla, edición en línea e importación en tablas existentes. TLS es obligatorio, a menos que se desactive expresamente, porque sin él la contraseña se transmite por la red sin cifrar. Los valores asignados a columnas CLOB, DBCLOB o BLOB grandes no se guardan y no se muestra ningún error; por eso, la vista previa de la tabla omite esas columnas y no permite editarlas. Las opciones Create Table, EXPLAIN, transacciones y cancelación no están disponibles. Los problemas conocidos se describen en [`docs/providers/db2.md`](docs/providers/db2.md) |
+| **Db2 LUW** | `db2-node` (un cliente DRDA escrito en Rust mediante un complemento nativo N-API, sin necesidad del cliente de IBM) | IDE SQL para Db2 en Linux, UNIX y Windows: explorador de esquemas con tablas, vistas, tablas de consultas materializadas, alias, secuencias, módulos, rutinas y triggers, definiciones almacenadas, paginación con `FETCH FIRST` / `OFFSET`, ejecución de RUNSTATS y REORG por tabla, edición en línea e importación en tablas existentes. TLS es obligatorio, a menos que se desactive expresamente, porque sin él la contraseña se transmite por la red sin cifrar. Los valores asignados a columnas CLOB, DBCLOB o BLOB grandes no se guardan y no se muestra ningún error; por eso, la vista previa de la tabla omite esas columnas y no permite editarlas. Las opciones Create Table, EXPLAIN, transacciones y cancelación no están disponibles. |
 | **SQL Server** | `mssql` (tedious) | IDE SQL completo, paginación con `TOP N` / `OFFSET FETCH`, DMV `sys.dm_*`, `UPDATE STATISTICS`, `DBCC CHECKDB`, transacciones, detección automática de Azure SQL |
 | **SQLite** | `bun:sqlite` / `node:sqlite` (según el runtime) | IDE SQL completo, sobre archivo o en memoria |
 | **libSQL** | Sin driver, HTTP puro (protocolo Hrana, `POST /v2/pipeline`, puerto 8080) | IDE SQL completo. El mismo type-id conecta tanto a un servidor libSQL propio (`sqld`) como a Turso Cloud. Es el dialecto de SQLite a través de la red, y con `dbstat` da el tamaño real en bytes de tablas e índices. La credencial es un auth token, no una contraseña. Solo hay dos operaciones de mantenimiento, Reindex y verificación de integridad: `VACUUM`, `ANALYZE` y `PRAGMA optimize` los rechaza el servidor |
@@ -291,7 +291,6 @@ bun run test:coverage  # reporte de cobertura
 
 El material en profundidad está por ahora solo en inglés:
 
-- [Proveedores de bases de datos](docs/DATABASE_PROVIDERS.md) · [Referencia por motor](docs/providers/README.md)
 - [Configuración de OIDC](docs/OIDC.md) · [Capa de almacenamiento](docs/STORAGE.md)
 - [Helm Chart](docs/HELM_CHART.md) · [Canales de distribución](docs/CHANNELS.md)
 

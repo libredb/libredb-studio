@@ -62,8 +62,8 @@ export function OverviewTab({ offer, data, loading, history = [] }: OverviewTabP
   const bufferPoolUsage = performance?.bufferPoolUsage;
   const deadlocks = performance?.deadlocks;
 
-  // A limit of 0 means "no limit published", not "no capacity": mssql.ts says so in
-  // as many words, and Druid genuinely has no connection pool and no SQL-readable
+  // A limit of 0 means "no limit published", not "no capacity": SQL Server's session
+  // (packages/provider-mssql/src/session.ts) says so in as many words, and Druid genuinely has no connection pool and no SQL-readable
   // limit. Dividing by it produced NaN, which rendered as the literal "NaN% used"
   // and an NaN-width progress bar, so a usage share only exists when a limit does.
   const connectionLimit = overview?.maxConnections ?? 0;
@@ -367,8 +367,8 @@ function PerformanceSummaryCard({
  * src/lib/db/base-provider.ts: `slowQueryLimit = 10` and `sessionLimit = 50`, passed into
  * `getSlowQueries` and `getActiveSessions`, and MonitoringDashboard overrides neither (it
  * sets only the three `include*` flags). The providers that fill the session list apply the
- * ceiling in SQL or in memory - `$2` in postgres.ts, `LIMIT` in mysql.ts, `SELECT TOP` in
- * mssql.ts, `ROWNUM <=` in oracle/index.ts, `.slice(0, limit)` over `currentOp` in mongodb/index.ts -
+ * ceiling in SQL or in memory - `$2` in packages/provider-postgres/src/session.ts, `LIMIT` in packages/provider-mysql/src/session.ts, `SELECT TOP` in
+ * packages/provider-mssql/src/session.ts, `ROWNUM <=` in packages/provider-oracle/src/session.ts, `.slice(0, limit)` over `currentOp` in MongoDB's provider package -
  * so a server past either ceiling hands this card a truncated list and nothing in the
  * payload says how much was cut.
  *

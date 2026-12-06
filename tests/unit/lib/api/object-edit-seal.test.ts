@@ -4,14 +4,27 @@ import {
   PLAN_FIELDS,
   PLAN_TOKEN_TTL_SECONDS,
   digestPlan,
+  digestPreimage,
   mintPlanToken,
   planDigestLeaves,
+  type PlanSealSession,
   verifyPlanToken,
 } from "@/lib/api/object-edit-plan-token";
 import { getJwtSecret } from "@/lib/config/auth-env";
 import type { ObjectEditPlan } from "@/lib/db/types";
 
 const FINGERPRINT = "fp-under-test";
+
+/** The Studio session every token below is minted under, unless a case names another. */
+const SESSION: PlanSealSession = Object.freeze({ username: "reader" });
+
+/** A legacy plan's seal: the session, and no read of the object. */
+const SEAL = Object.freeze({ session: SESSION });
+
+/** What a legacy apply expects of a token: the server `fingerprint`, the session, and no sealed read of the object. */
+function legacy(fingerprint: string) {
+  return { fingerprint, session: SESSION, preimage: "none" } as const;
+}
 
 function plan(): ObjectEditPlan {
   // Every LEAF value is a distinct string or number, so a tamper at one leaf cannot accidentally
@@ -274,10 +287,10 @@ describe("the plan digest", () => {
   });
 
   /**
-   * The command arm's two optional fields (etcd spec 3.4, 4.5), sealed by the walk as it stands.
+   * The command arm's two optional fields (#1089 3.4, 4.5), sealed by the walk as it stands.
    *
-   * The walk sorts and descends into every own key of the unit, so `trailing`, whose tokens etcd
-   * receives, and `payloadLabel`, which names the payload in the preview, are leaves with no change
+   * The walk sorts and descends into every own key of the unit, so `trailing`, whose tokens the provider's
+   * grammar reads, and `payloadLabel`, which names the payload in the preview, are leaves with no change
    * to it, and `planVersion` stays 1. This proves that over the leaves the walk itself reports, so
    * a later walk driven from a fixed key list that forgets either field fails here by name.
    */
@@ -313,11 +326,13 @@ describe("the plan digest", () => {
       delete stripped.unit[field];
       return stripped as unknown as ObjectEditPlan;
     };
-    const token = await mintPlanToken(commandPlan());
-    expect(await verifyPlanToken(token, commandPlan(), FINGERPRINT)).toEqual({ valid: true });
+    const token = await mintPlanToken(commandPlan(), SEAL);
+    expect(await verifyPlanToken(token, commandPlan(), legacy(FINGERPRINT))).toEqual({ valid: true });
     const refused = { valid: false, reason: "this preview no longer matches the plan it was issued for" };
     const verdicts = await Promise.all(
-      [without("trailing"), without("payloadLabel")].map((stripped) => verifyPlanToken(token, stripped, FINGERPRINT)),
+      [without("trailing"), without("payloadLabel")].map((stripped) =>
+        verifyPlanToken(token, stripped, legacy(FINGERPRINT)),
+      ),
     );
     expect(verdicts).toEqual([refused, refused]);
   });
@@ -342,15 +357,15 @@ describe("the plan digest", () => {
 describe("the plan token", () => {
   test("a minted token verifies against its own plan", async () => {
     const subject = plan();
-    const token = await mintPlanToken(subject);
-    expect(await verifyPlanToken(token, subject, FINGERPRINT)).toEqual({ valid: true });
+    const token = await mintPlanToken(subject, SEAL);
+    expect(await verifyPlanToken(token, subject, legacy(FINGERPRINT))).toEqual({ valid: true });
   });
 
   test("a tampered plan does not verify, and the reason names the digest", async () => {
     const subject = plan();
-    const token = await mintPlanToken(subject);
+    const token = await mintPlanToken(subject, SEAL);
     const mutated = { ...subject, partId: "body" };
-    expect(await verifyPlanToken(token, mutated, FINGERPRINT)).toEqual({
+    expect(await verifyPlanToken(token, mutated, legacy(FINGERPRINT))).toEqual({
       valid: false,
       reason: "this preview no longer matches the plan it was issued for",
     });
@@ -361,12 +376,12 @@ describe("the plan token", () => {
     // rather than waited out.
     const subject = plan();
     const minted = Date.parse("2026-09-13T12:00:00.000Z");
-    const token = await mintPlanToken(subject, () => minted);
+    const token = await mintPlanToken(subject, SEAL, () => minted);
     expect(PLAN_TOKEN_TTL_SECONDS).toBe(900);
-    expect(await verifyPlanToken(token, subject, FINGERPRINT, () => minted + (900 - 1) * 1000)).toEqual({
+    expect(await verifyPlanToken(token, subject, legacy(FINGERPRINT), () => minted + (900 - 1) * 1000)).toEqual({
       valid: true,
     });
-    expect(await verifyPlanToken(token, subject, FINGERPRINT, () => minted + (900 + 1) * 1000)).toEqual({
+    expect(await verifyPlanToken(token, subject, legacy(FINGERPRINT), () => minted + (900 + 1) * 1000)).toEqual({
       valid: false,
       reason: "this preview has expired",
     });
@@ -380,7 +395,7 @@ describe("the plan token", () => {
       .setIssuedAt()
       .setExpirationTime("15m")
       .sign(getJwtSecret());
-    expect(await verifyPlanToken(forged, plan(), FINGERPRINT)).toEqual({
+    expect(await verifyPlanToken(forged, plan(), legacy(FINGERPRINT))).toEqual({
       valid: false,
       reason: "this preview could not be verified",
     });
@@ -388,8 +403,8 @@ describe("the plan token", () => {
 
   test("a plan for a different server is refused even with a valid token", async () => {
     const subject = plan();
-    const token = await mintPlanToken(subject);
-    expect(await verifyPlanToken(token, subject, "a-different-server")).toEqual({
+    const token = await mintPlanToken(subject, SEAL);
+    expect(await verifyPlanToken(token, subject, legacy("a-different-server"))).toEqual({
       valid: false,
       reason: "this preview was built against a different connection",
     });
@@ -397,15 +412,15 @@ describe("the plan token", () => {
 
   test("an unknown planVersion is refused rather than mis-verified", async () => {
     const subject = { ...plan(), planVersion: 2 } as unknown as ObjectEditPlan;
-    const token = await mintPlanToken(subject);
-    expect(await verifyPlanToken(token, subject, FINGERPRINT)).toEqual({
+    const token = await mintPlanToken(subject, SEAL);
+    expect(await verifyPlanToken(token, subject, legacy(FINGERPRINT))).toEqual({
       valid: false,
       reason: "this preview was issued by a different version of this server",
     });
   });
 
   test("garbage is refused with the verification sentence and never a throw", async () => {
-    expect(await verifyPlanToken("not-a-token", plan(), FINGERPRINT)).toEqual({
+    expect(await verifyPlanToken("not-a-token", plan(), legacy(FINGERPRINT))).toEqual({
       valid: false,
       reason: "this preview could not be verified",
     });
@@ -426,7 +441,7 @@ describe("the plan token", () => {
       planVersion: 1,
     });
     expect(subject.connectionFingerprint).toBe(FINGERPRINT);
-    expect(await verifyPlanToken(token, subject, FINGERPRINT)).toEqual({
+    expect(await verifyPlanToken(token, subject, legacy(FINGERPRINT))).toEqual({
       valid: false,
       reason: "this preview was built against a different connection",
     });
@@ -435,7 +450,7 @@ describe("the plan token", () => {
   test("the PLAN's fingerprint alone refuses, with the claim matching", async () => {
     const subject = { ...plan(), connectionFingerprint: "a-different-server" };
     const token = await forgePlanToken({ digest: await digestPlan(subject), fingerprint: FINGERPRINT, planVersion: 1 });
-    expect(await verifyPlanToken(token, subject, FINGERPRINT)).toEqual({
+    expect(await verifyPlanToken(token, subject, legacy(FINGERPRINT))).toEqual({
       valid: false,
       reason: "this preview was built against a different connection",
     });
@@ -445,7 +460,7 @@ describe("the plan token", () => {
     const subject = plan();
     const token = await forgePlanToken({ digest: await digestPlan(subject), fingerprint: FINGERPRINT, planVersion: 2 });
     expect(subject.planVersion).toBe(1);
-    expect(await verifyPlanToken(token, subject, FINGERPRINT)).toEqual({
+    expect(await verifyPlanToken(token, subject, legacy(FINGERPRINT))).toEqual({
       valid: false,
       reason: "this preview was issued by a different version of this server",
     });
@@ -454,9 +469,59 @@ describe("the plan token", () => {
   test("the PLAN's planVersion alone refuses, with the claim at 1", async () => {
     const subject = { ...plan(), planVersion: 2 } as unknown as ObjectEditPlan;
     const token = await forgePlanToken({ digest: await digestPlan(subject), fingerprint: FINGERPRINT, planVersion: 1 });
-    expect(await verifyPlanToken(token, subject, FINGERPRINT)).toEqual({
+    expect(await verifyPlanToken(token, subject, legacy(FINGERPRINT))).toEqual({
       valid: false,
       reason: "this preview was issued by a different version of this server",
     });
+  });
+
+  test("a token names the session that built the plan, and another session's is refused with its own sentence", async () => {
+    const subject = plan();
+    const idpSubject = crypto.randomUUID();
+    const builder: PlanSealSession = { username: "ada", idpSubject };
+    const token = await mintPlanToken(subject, { session: builder });
+    const expected = (session: PlanSealSession) => ({ fingerprint: FINGERPRINT, session, preimage: "none" }) as const;
+    expect(await verifyPlanToken(token, subject, expected(builder))).toEqual({ valid: true });
+    const refused = { valid: false, reason: "this preview was built in another Studio session" };
+    // Another username, the same username under another identity provider subject, and the same username with none.
+    const others: PlanSealSession[] = [
+      { username: "bob", idpSubject },
+      { username: "ada", idpSubject: crypto.randomUUID() },
+      { username: "ada" },
+    ];
+    const verdicts = await Promise.all(others.map((other) => verifyPlanToken(token, subject, expected(other))));
+    expect(verdicts).toEqual(others.map(() => refused));
+    // A session with no identity provider subject seals none, and one that has a subject does not verify it.
+    const plain = await mintPlanToken(subject, SEAL);
+    expect(await verifyPlanToken(plain, subject, expected(SESSION))).toEqual({ valid: true });
+    expect(await verifyPlanToken(plain, subject, expected({ ...SESSION, idpSubject }))).toEqual(refused);
+  });
+
+  test("a token sealing a preimage digest verifies only with that claim", async () => {
+    const subject = plan();
+    const preimage = await digestPreimage(`definition ${crypto.randomUUID()}`);
+    const token = await mintPlanToken(subject, { session: SESSION, preimage });
+    // The verdict answers the sealed digest, which the apply compares the object's current text with.
+    expect(
+      await verifyPlanToken(token, subject, { fingerprint: FINGERPRINT, session: SESSION, preimage: "sealed" }),
+    ).toEqual({ valid: true, preimage });
+    expect(await verifyPlanToken(token, subject, legacy(FINGERPRINT))).toEqual({
+      valid: false,
+      reason: "this preview was issued for an apply of another kind",
+    });
+    // The digest is over the text's UTF-16 code units, so two texts that differ in one unit differ.
+    expect(await digestPreimage("a\u00e9")).not.toBe(await digestPreimage("ae\u0301"));
+  });
+
+  test("a token with no preimage claim is refused where one is required", async () => {
+    const subject = plan();
+    const token = await mintPlanToken(subject, SEAL);
+    expect(
+      await verifyPlanToken(token, subject, { fingerprint: FINGERPRINT, session: SESSION, preimage: "sealed" }),
+    ).toEqual({
+      valid: false,
+      reason: "this preview was issued without the text it read, so the object cannot be compared",
+    });
+    expect(await verifyPlanToken(token, subject, legacy(FINGERPRINT))).toEqual({ valid: true });
   });
 });

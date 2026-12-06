@@ -1,0 +1,66 @@
+/**
+ * PostgreSQL's typed literal for the SQL INSERT export (`postgresLiteral`), the function its manifest names at
+ * `sqlWriting.export.typedLiteral`, called as Studio's server calls it: handed a cell, its column's declared type or
+ * null, and Studio's generic writer, which `scalar` below stands in for with the escape, binary and non-finite literals
+ * the manifest names. Each case is a cell of Studio's export golden (`TYPED_CELLS` in
+ * tests/unit/db/sql-writing/export-fixtures.ts) and what the legacy writer (postgresLiteral in src/lib/db/providers/sql/postgres-typed-literals.ts at 704cd08d5) wrote for it, as the golden at that commit
+ * records it (tests/unit/db/sql-writing/golden/postgres.txt): a literal, or the words of a skipped row; a null answer
+ * leaves the cell to Studio.
+ */
+import { describe, expect, test } from "bun:test";
+import { checkFunctionAnswer, readFunctionSlots } from "@libredb/provider-sdk/calls";
+import * as sql from "@libredb/provider-sdk/sql";
+import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import record from "../../src/index";
+import { postgresLiteral } from "../../src/sql-writing";
+
+const [engine] = manifestJson.engines;
+const writing = engine.sqlWriting;
+const escape = (sql as unknown as Record<string, (text: string) => string>)[writing.escapeLiteral];
+const binary = (sql as unknown as Record<string, (bytes: Uint8Array) => string>)[writing.export.binaryLiteral];
+const nonFinite: Record<string, string> = writing.export.nonFinite;
+
+/** Studio's generic writer for a scalar, as the export writes one under this manifest's literals. */
+function scalar(value: unknown): string {
+  if (value === null || value === undefined) return "NULL";
+  if (typeof value === "bigint" || typeof value === "boolean") return String(value);
+  if (typeof value === "number") {
+    if (Number.isFinite(value)) return String(value);
+    return nonFinite[Number.isNaN(value) ? "NaN" : value > 0 ? "Infinity" : "-Infinity"];
+  }
+  if (value instanceof Date) return escape(value.toISOString());
+  if (value instanceof Uint8Array) return binary(value);
+  return escape(typeof value === "object" ? JSON.stringify(value) : String(value));
+}
+
+/** A cell's declared type, the cell, and what the legacy writer wrote: a literal, a skipped row's words, or null. */
+type Case = readonly [declared: string | undefined, value: unknown, expected: string | { unwritable: string } | null];
+
+const CASES: readonly Case[] = [
+  ["integer[]", [1], "'{\"1\"}'"],
+  ["interval[]", [{ weeks: 1 }, 1.5], '\'{"{\\"weeks\\":1}","1.5"}\''],
+  ["jsonb[]", ["hello", 1, null], '\'{"\\"hello\\"","1",NULL}\''],
+  ["  INTEGER[] ", [1], "'{\"1\"}'"],
+  ["DECIMAL(9,2)[]", ["1", 2.5, "x"], '\'{"1","2.5","x"}\''],
+  ["INTERVAL", { months: 1, days: 2 }, "'1 months 2 days'"],
+];
+
+describe("PostgreSQL's typed literal", () => {
+  test("the SQL INSERT export writes PostgreSQL's typed cells as its legacy writer did", () => {
+    for (const [declared, value, expected] of CASES) {
+      const args = [value, declared ?? null, scalar] as const;
+      const answer = postgresLiteral(...args);
+      expect([declared, value, answer]).toEqual([declared, value, expected]);
+      expect(checkFunctionAnswer("/sqlWriting/export/typedLiteral", answer, args)).toEqual({ kind: "read", answer });
+    }
+  });
+
+  test("the manifest names it at the typed literal slot and the function table serves it under that name", () => {
+    expect(writing.export.typedLiteral).toBe("postgresLiteral");
+    expect(readFunctionSlots(engine).names).toContainEqual({
+      slot: "/sqlWriting/export/typedLiteral",
+      name: "postgresLiteral",
+    });
+    expect(record.functions?.postgres?.postgresLiteral).toBe(postgresLiteral);
+  });
+});

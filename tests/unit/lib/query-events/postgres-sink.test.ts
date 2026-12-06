@@ -7,12 +7,19 @@
  * `pg` is the fake of tests/helpers/governance/pg-fake.ts, so each statement and its parameters are seen, and the
  * events are recorded through `recordQueryEvent()`, as a route records them, on fake timers.
  */
-import { afterEach, beforeEach, describe, expect, jest, mock, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, mock, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { grantedSnapshot } from "../../../helpers/governance/granted-snapshot";
 import { type FakeClient, FakePool, fakePg, nodeError, pgError, settle } from "../../../helpers/governance/pg-fake";
 import { queryEventInput, startInTheFuture } from "../../../helpers/governance/query-event-input";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
+
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 const realPg = await import("pg");
 mock.module("pg", () => ({ Pool: FakePool, Client: realPg.Client, types: realPg.types }));

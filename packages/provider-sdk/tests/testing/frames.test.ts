@@ -9,6 +9,7 @@ import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { sparseBatchOfFrame } from "../../src/testing/absent-cells";
 import {
   FRAME_REFUSAL_RULES,
   type FramePart,
@@ -40,7 +41,9 @@ function openContext(change: (draft: Json) => void = () => {}): Json {
     tunnelFarEnd: { host: marker(), port: 22 },
     tunnelRoute: marker(),
     admittedFile: ":memory:",
-    admittedHostPaths: { clientCertificatePath: `/${marker()}`, clientPrivateKeyPath: `/${marker()}` },
+    admittedHostPaths: { acmeCertificatePath: `/${marker()}`, acmeKeyPath: `/${marker()}` },
+    agentReadRoots: [marker(), marker()],
+    stateDirectory: `/${marker()}`,
     tls: { mode: "verify-full", caCert: marker(), clientCert: marker(), clientKey: marker(), rejectUnauthorized: true },
     egress: { blocksPrivateHosts: true, source: "default" },
     trust: { certificates: [marker()] },
@@ -72,6 +75,7 @@ function executeAnswer(change: (draft: Json) => void = () => {}): Json {
           },
         ],
         rowCount: 2,
+        sparseRows: true,
       },
     ],
     warnings: [
@@ -299,6 +303,96 @@ function panelAnswers(): readonly Json[] {
 }
 
 /** One well-formed value of each part of each call, and a second, minimal one where a part has optional members. */
+/** A well-formed request and answer of every action of `objects.edit`, each arm of its unions once. */
+function editFrames(): readonly (readonly ["objects.edit", "request" | "answer", unknown])[] {
+  const address = { path: [marker(), ""], kind: "routine", partId: "body" };
+  const step = {
+    text: "ab",
+    language: "sql",
+    segments: [
+      { from: "provider", text: "a" },
+      { from: "user", start: 0, end: 1 },
+    ],
+  };
+  const revision = { check: "guarded", token: marker(), basis: "xmin", scope: "server" };
+  const consequence = { loses: "forks-object", fact: { source: "pg_proc", observed: marker() } };
+  const refusal = {
+    refusal: "guard",
+    sentence: marker(),
+    code: "X",
+    hint: marker(),
+    at: { within: "user", line: 1, column: 1 },
+  };
+  const unit = {
+    medium: "command",
+    name: "FUNCTION",
+    arguments: ["LOAD"],
+    payload: step,
+    trailing: ["get"],
+    payloadLabel: "value",
+  };
+  return [
+    ["objects.edit", "request", { action: "plan", ...address, text: marker() }],
+    ["objects.edit", "request", { action: "current", ...address }],
+    [
+      "objects.edit",
+      "request",
+      {
+        action: "apply",
+        ...address,
+        strategy: "guarded-atomic-batch",
+        unit: { medium: "statement", steps: [step] },
+        session: [
+          { mode: "asserted", setting: "a", value: "" },
+          { mode: "pinned", setting: "b", value: "c" },
+        ],
+        revision: { check: "compared", token: marker(), basis: "b", scope: "connection" },
+        consequences: [consequence],
+      },
+    ],
+    [
+      "objects.edit",
+      "request",
+      {
+        action: "apply",
+        ...address,
+        strategy: "replace-in-place-command",
+        unit,
+        session: [],
+        revision: { check: "unavailable" },
+        consequences: [],
+      },
+    ],
+    [
+      "objects.edit",
+      "answer",
+      {
+        built: true,
+        strategy: "replace-in-place-command",
+        unit,
+        session: [],
+        revision,
+        consequences: [],
+        preimage: { text: marker(), language: "sql" },
+      },
+    ],
+    ["objects.edit", "answer", { built: false, refusal }],
+    ["objects.edit", "answer", { built: false, refusal: { ...refusal, at: { within: "outside" } } }],
+    ["objects.edit", "answer", { current: { text: "", language: "sql", truncated: { limit: 1, reason: marker() } } }],
+    ["objects.edit", "answer", { outcome: "applied", revision: { check: "unavailable", reason: marker() } }],
+    ["objects.edit", "answer", { outcome: "applied-with-collateral", lost: [consequence], revision }],
+    ["objects.edit", "answer", { outcome: "applied-elsewhere", undone: true, wrote: marker() }],
+    [
+      "objects.edit",
+      "answer",
+      { outcome: "conflict", conflict: "object-changed", current: { text: "", language: "x" } },
+    ],
+    ["objects.edit", "answer", { outcome: "conflict", conflict: "engine-refused-concurrent", sentence: marker() }],
+    ["objects.edit", "answer", { outcome: "refused", refusal: { ...refusal, at: { within: "none" } } }],
+    ["objects.edit", "answer", { outcome: "interrupted", committed: "unknown", sentence: marker() }],
+  ];
+}
+
 function wellFormed(): readonly (readonly [ServedCall, FramePart, unknown])[] {
   return [
     ["open", "context", openContext()],
@@ -306,7 +400,17 @@ function wellFormed(): readonly (readonly [ServedCall, FramePart, unknown])[] {
       "open",
       "context",
       openContext((c) => {
-        for (const key of ["seedId", "tunnelFarEnd", "tunnelRoute", "admittedFile", "admittedHostPaths", "tls", "pool"])
+        for (const key of [
+          "seedId",
+          "tunnelFarEnd",
+          "tunnelRoute",
+          "admittedFile",
+          "admittedHostPaths",
+          "agentReadRoots",
+          "stateDirectory",
+          "tls",
+          "pool",
+        ])
           delete c[key];
         delete c.timezone;
         c.connection = {};
@@ -433,6 +537,12 @@ function wellFormed(): readonly (readonly [ServedCall, FramePart, unknown])[] {
         readOutcome: { scope: "unknown", endReason: marker(), provenLoss: [marker()] },
       },
     ],
+    ["objects.keyScan", "request", { cursor: "0", pattern: marker(), count: 10, level: true }],
+    ["objects.keyScan", "answer", { keys: [marker()], prefixes: [marker()], cursor: "0", types: {}, total: 0 }],
+    ["objects.keyScan", "request", { cursor: "0", pattern: marker(), count: 10, database: 3 }],
+    ["objects.keyScan", "answer", { keys: [marker()], cursor: "0", types: {}, total: 42, clustered: true }],
+    ["objects.edit", "context", { deadline: 1 }],
+    ...editFrames(),
     ["maintenance.run", "context", { deadline: 1 }],
     ["maintenance.run", "request", { operation: "vacuum", target: marker(), container: marker() }],
     ["maintenance.run", "request", { operation: "kill", target: "4711" }],
@@ -460,6 +570,31 @@ function wellFormed(): readonly (readonly [ServedCall, FramePart, unknown])[] {
     ["monitoring.poolStats", "context", { deadline: 1 }],
     ["monitoring.poolStats", "answer", { total: 5, idle: 2, active: 3, waiting: 0, max: 10 }],
     ["monitoring.poolStats", "answer", { total: 0, idle: 0, active: 0, waiting: 0 }],
+    ["testConnection.check", "context", { deadline: 1 }],
+    ["testConnection.check", "answer", { cautions: [] }],
+    ["testConnection.check", "answer", { cautions: [{ text: marker() }, { id: "named-object", text: marker() }] }],
+    ["agent.reading", "context", { deadline: 1 }],
+    [
+      "agent.reading",
+      "request",
+      { reading: "sample", input: { space: "a", filter: marker() }, maxRows: 50, maxBytes: 1 },
+    ],
+    ["agent.reading", "request", { reading: "sample", input: {}, maxRows: 1, maxBytes: 1 }],
+    [
+      "agent.reading",
+      "answer",
+      {
+        kind: "rows",
+        columns: [{ name: "id" }, { name: "label", type: "text" }],
+        rows: [
+          [1, marker()],
+          [null, { a: [1] }],
+        ],
+      },
+    ],
+    ["agent.reading", "answer", { kind: "rows", columns: [], rows: [] }],
+    ["agent.reading", "answer", { kind: "refused", code: "SAMPLER_OFFLINE" }],
+    ["agent.reading", "answer", { kind: "over-ceiling" }],
     ["result.next", "request", { maxRows: 100, maxBytes: 1_048_576 }],
     [
       "result.next",
@@ -473,6 +608,7 @@ function wellFormed(): readonly (readonly [ServedCall, FramePart, unknown])[] {
       },
     ],
     ["result.next", "answer", { rows: [], done: false }],
+    ["result.next", "answer", { rows: [[1, null]], done: true, absent: [[0, 1]] }],
   ];
 }
 
@@ -554,6 +690,9 @@ describe("readFrame", () => {
       "objects.keyScan context",
       "objects.keyScan request",
       "objects.keyScan answer",
+      "objects.edit context",
+      "objects.edit request",
+      "objects.edit answer",
       "maintenance.run context",
       "maintenance.run request",
       "maintenance.run answer",
@@ -565,6 +704,11 @@ describe("readFrame", () => {
       "monitoring.panel answer",
       "monitoring.poolStats context",
       "monitoring.poolStats answer",
+      "testConnection.check context",
+      "testConnection.check answer",
+      "agent.reading context",
+      "agent.reading request",
+      "agent.reading answer",
       "result.next request",
       "result.next answer",
     ]);
@@ -648,6 +792,9 @@ describe("readFrame", () => {
     expect(readFrame("monitoring.poolStats", "answer", { total: 0, idle: 0, active: 0, waiting: 0, min: 0 })).toEqual([
       refusal("frame-key-unknown", "monitoring.poolStats", "answer", "/min", "min"),
     ]);
+    expect(readFrame("testConnection.check", "answer", { cautions: [{ text: marker(), level: 1 }] })).toEqual([
+      refusal("frame-key-unknown", "testConnection.check", "answer", "/cautions/0/level", "level"),
+    ]);
     expect(
       readFrame("health", "answer", {
         databaseSize: "0 B",
@@ -728,6 +875,20 @@ describe("readFrame", () => {
         openContext((c) => (c.egress.source = "inferred")),
       ),
     ).toEqual([unreadable("open", "context", "/egress/source")]);
+    expect(
+      readFrame(
+        "open",
+        "context",
+        openContext((c) => (c.agentReadRoots = marker())),
+      ),
+    ).toEqual([unreadable("open", "context", "/agentReadRoots")]);
+    expect(
+      readFrame(
+        "open",
+        "context",
+        openContext((c) => (c.agentReadRoots = [marker(), 1])),
+      ),
+    ).toEqual([unreadable("open", "context", "/agentReadRoots/1")]);
     expect(
       readFrame(
         "open",
@@ -1004,6 +1165,40 @@ describe("readFrame", () => {
     expect(answer({ storage: {} })).toEqual([unreadable("/storage")]);
     expect(answer({ storage: [{ name: marker(), size: "0 B", sizeBytes: 0, extra: 1 }] })).toEqual([
       unknown("/storage/0/extra", "extra"),
+    ]);
+  });
+
+  test("an agent reading request and answer are each read as their closed shape, the answer as the form its kind names", () => {
+    const request = (value: unknown) => readFrame("agent.reading", "request", value);
+    const answer = (value: unknown) => readFrame("agent.reading", "answer", value);
+    const unreadable = (part: "request" | "answer", pointer: string) =>
+      refusal("frame-value-unreadable", "agent.reading", part, pointer);
+    const missing = (part: "request" | "answer", key: string) =>
+      refusal("frame-key-missing", "agent.reading", part, `/${key}`, key);
+
+    expect(request({ input: { space: "a" }, maxRows: 1, maxBytes: 1 })).toEqual([missing("request", "reading")]);
+    expect(request({ reading: "sample", input: { space: 1 }, maxRows: "1", maxBytes: 1 })).toEqual([
+      unreadable("request", "/input/space"),
+      unreadable("request", "/maxRows"),
+    ]);
+    expect(request({ reading: "sample", input: [], maxRows: 1, maxBytes: 1, extra: 1 })).toEqual([
+      unreadable("request", "/input"),
+      refusal("frame-key-unknown", "agent.reading", "request", "/extra", "extra"),
+    ]);
+
+    // The kind names the form, and a kind outside the three is refused there, nothing more read.
+    expect(answer({ kind: "rows", columns: [] })).toEqual([missing("answer", "rows")]);
+    expect(answer({ kind: "maybe", rows: [] })).toEqual([unreadable("answer", "/kind")]);
+    expect(answer({ rows: [] })).toEqual([missing("answer", "kind")]);
+    expect(answer([])).toEqual([unreadable("answer", "")]);
+    expect(answer({ kind: "refused" })).toEqual([missing("answer", "code")]);
+    expect(answer({ kind: "refused", code: 1 })).toEqual([unreadable("answer", "/code")]);
+    expect(answer({ kind: "over-ceiling", rows: [] })).toEqual([
+      refusal("frame-key-unknown", "agent.reading", "answer", "/rows", "rows"),
+    ]);
+    expect(answer({ kind: "rows", columns: [{ name: 1 }], rows: {} })).toEqual([
+      unreadable("answer", "/columns/0/name"),
+      unreadable("answer", "/rows"),
     ]);
   });
 
@@ -1340,6 +1535,69 @@ describe("readFrame", () => {
     ]);
   });
 
+  test("the kit frames and serves objects.edit under the checks", () => {
+    const request = (value: unknown) => readFrame("objects.edit", "request", value);
+    const answer = (value: unknown) => readFrame("objects.edit", "answer", value);
+    const unreadable = (part: FramePart, pointer: string) =>
+      refusal("frame-value-unreadable", "objects.edit", part, pointer);
+    const unknown = (part: FramePart, pointer: string, key: string) =>
+      refusal("frame-key-unknown", "objects.edit", part, pointer, key);
+    const missing = (part: FramePart, pointer: string, key: string) =>
+      refusal("frame-key-missing", "objects.edit", part, pointer, key);
+
+    for (const [, part, value] of editFrames()) expect(readFrame("objects.edit", part, value)).toEqual([]);
+    // A request is the closed shape of the action it names.
+    expect(request({ action: "current", path: [], kind: "k", partId: "p", text: "t" })).toEqual([
+      unknown("request", "/text", "text"),
+    ]);
+    expect(request({ action: "rewrite", path: [], kind: "k", partId: "p" })).toEqual([
+      unreadable("request", "/action"),
+    ]);
+    expect(request({ path: [], kind: "k", partId: "p" })).toEqual([missing("request", "/action", "action")]);
+    // An answer is a plan, a current text or an apply outcome, each by the member that names it.
+    expect(answer({ built: true, refusal: {} })).toEqual([
+      unknown("answer", "/refusal", "refusal"),
+      missing("answer", "/strategy", "strategy"),
+      missing("answer", "/unit", "unit"),
+      missing("answer", "/session", "session"),
+      missing("answer", "/revision", "revision"),
+      missing("answer", "/consequences", "consequences"),
+      missing("answer", "/preimage", "preimage"),
+    ]);
+    expect(answer({ outcome: "applied", revision: { check: "unavailable", reason: "r" }, duration: 1 })).toEqual([
+      unknown("answer", "/duration", "duration"),
+    ]);
+    expect(answer({ outcome: "conflict", conflict: "elsewhere" })).toEqual([unreadable("answer", "/conflict")]);
+    expect(answer({ unit: {} })).toEqual([unreadable("answer", "")]);
+  });
+
+  test("an apply request's unavailable revision carrying a reason is refused by its frame shape", () => {
+    const applying = {
+      action: "apply",
+      path: [marker()],
+      kind: "routine",
+      partId: "body",
+      strategy: "replace-in-place-statement",
+      unit: {
+        medium: "statement",
+        steps: [{ text: "a", language: "sql", segments: [{ from: "provider", text: "a" }] }],
+      },
+      session: [],
+      consequences: [],
+    };
+    expect(readFrame("objects.edit", "request", { ...applying, revision: { check: "unavailable" } })).toEqual([]);
+    expect(
+      readFrame("objects.edit", "request", { ...applying, revision: { check: "unavailable", reason: marker() } }),
+    ).toEqual([refusal("frame-key-unknown", "objects.edit", "request", "/revision/reason", "reason")]);
+    // An answer's unavailable revision still states its reason, the package's own words.
+    expect(
+      readFrame("objects.edit", "answer", { outcome: "applied", revision: { check: "unavailable", reason: marker() } }),
+    ).toEqual([]);
+    expect(readFrame("objects.edit", "answer", { outcome: "applied", revision: { check: "unavailable" } })).toEqual([
+      refusal("frame-key-missing", "objects.edit", "answer", "/revision/reason", "reason"),
+    ]);
+  });
+
   test("a containers answer may carry needsConfiguration as text, read as part of its closed shape", () => {
     const tree = (answer: unknown) => readFrame("objects.tree", "answer", answer);
     const reason = marker();
@@ -1353,7 +1611,7 @@ describe("readFrame", () => {
     ]);
   });
 
-  test("a connection's keys are the contract's field names and each value a connection field value", () => {
+  test("a connection's keys are the contract's field names or a declared field's name, and each value a connection field value", () => {
     const fieldNames = SCHEMA.$defs.fieldName?.enum ?? [];
     const connection = (value: Json) =>
       readFrame(
@@ -1363,13 +1621,15 @@ describe("readFrame", () => {
       );
     const unreadable = (pointer: string) => refusal("frame-value-unreadable", "open", "context", pointer);
 
-    expect(fieldNames).toHaveLength(35);
+    expect(fieldNames).toHaveLength(24);
     expect(connection(Object.fromEntries(fieldNames.map((name) => [name, marker()])))).toEqual([]);
     expect(connection({ host: marker(), port: 1, allowInsecureAuth: true, namespaces: [marker(), marker()] })).toEqual(
       [],
     );
-    expect(connection({ notAField: marker() })).toEqual([
-      refusal("frame-key-unknown", "open", "context", "/connection/notAField", "notAField"),
+    // A name of the declared field form is a field the engine declares for itself; a key of no field form is refused.
+    expect(connection({ notAField: marker() })).toEqual([]);
+    expect(connection({ not_a_field: marker() })).toEqual([
+      refusal("frame-key-unknown", "open", "context", "/connection/not_a_field", "not_a_field"),
     ]);
     expect(connection({ host: null, port: { value: 1 }, namespaces: [1], database: [[marker()]] })).toEqual([
       unreadable("/connection/host"),
@@ -1400,6 +1660,31 @@ describe("readFrame", () => {
 
     expect(refusals.length).toBe(8);
     for (const value of planted) expect(text).not.toContain(value);
+  });
+});
+
+describe("the open context's connection values", () => {
+  test("a field the engine declares for itself is read as a connection value, and a key of another form is refused", () => {
+    const declared = openContext((draft) => {
+      draft.connection.plannedRoute = marker();
+      draft.connection.routeHops = 3;
+    });
+    const wrongValue = openContext((draft) => (draft.connection.plannedRoute = { nested: marker() }));
+    const otherForm = openContext((draft) => (draft.connection.Planned_route = marker()));
+
+    expect(read("open", "context", declared)).toEqual([]);
+    expect(read("open", "context", wrongValue)).toEqual([
+      { rule: "frame-value-unreadable", call: "open", part: "context", pointer: "/connection/plannedRoute" },
+    ]);
+    expect(read("open", "context", otherForm)).toEqual([
+      {
+        rule: "frame-key-unknown",
+        call: "open",
+        part: "context",
+        pointer: "/connection/Planned_route",
+        name: "Planned_route",
+      },
+    ]);
   });
 });
 
@@ -1447,5 +1732,101 @@ describe("frameRefusalSentence", () => {
     expect(frameRefusalSentence(error.refusals[0] as FrameRefusal)).toBe(
       'The key "extra" at "/extra" of the context of the open frame is one its shape does not define.',
     );
+  });
+});
+
+describe("the absent cells of a sparse batch's frame", () => {
+  const unreadable = (pointer: string) => refusal("frame-value-unreadable", "result.next", "answer", pointer);
+
+  /** What reading `frame` as the batch of a result that states sparse rows, or not, threw. */
+  function refusedBy(frame: Json, sparseRows = true): readonly FrameRefusal[] {
+    try {
+      sparseBatchOfFrame(frame as Parameters<typeof sparseBatchOfFrame>[0], sparseRows);
+    } catch (error) {
+      if (error instanceof FrameRefusalError) return error.refusals;
+      throw error;
+    }
+    throw new Error("The frame was expected to be refused, and it was read.");
+  }
+
+  test("a batch frame's absent pairs restore an absent cell in each place, and a frame with none is read as it is", () => {
+    const label = marker();
+    const read = sparseBatchOfFrame(
+      {
+        rows: [
+          [1, null, label],
+          [2, "Fault", null],
+        ],
+        done: true,
+        absent: [
+          [0, 1],
+          [1, 2],
+        ],
+      },
+      true,
+    );
+
+    expect(Object.keys(read).sort()).toEqual(["done", "rows"]);
+    expect(read.done).toBe(true);
+    expect(read.rows.map((row) => row.map((cell) => (cell === undefined ? "absent" : cell)))).toEqual([
+      [1, "absent", label],
+      [2, "Fault", "absent"],
+    ]);
+    expect(Object.hasOwn(read.rows[0] as object, 1)).toBe(true);
+    // A null the frame does not name as absent stays a null.
+    expect(sparseBatchOfFrame({ rows: [[1, null]], done: false }, true)).toEqual({ rows: [[1, null]], done: false });
+    expect(sparseBatchOfFrame({ rows: [[1, null]], done: false }, false)).toEqual({ rows: [[1, null]], done: false });
+  });
+
+  test("an absent list the frame should not carry is refused: out of range, out of order, repeated, at a cell that is not null, on a result not stated sparse", () => {
+    const rows = (): unknown[][] => [
+      [1, null, null],
+      [2, null, marker()],
+    ];
+    const cases: readonly (readonly [Json, readonly FrameRefusal[]])[] = [
+      [{ rows: rows(), done: true, absent: [[2, 0]] }, [unreadable("/absent/0")]],
+      [{ rows: rows(), done: true, absent: [[0, 3]] }, [unreadable("/absent/0")]],
+      [{ rows: rows(), done: true, absent: [[0, -1]] }, [unreadable("/absent/0")]],
+      [{ rows: rows(), done: true, absent: [[0, 1.5]] }, [unreadable("/absent/0")]],
+      [{ rows: rows(), done: true, absent: [[0, 1, 2]] }, [unreadable("/absent/0")]],
+      [
+        {
+          rows: rows(),
+          done: true,
+          absent: [
+            [0, 2],
+            [0, 1],
+          ],
+        },
+        [unreadable("/absent/1")],
+      ],
+      [
+        {
+          rows: rows(),
+          done: true,
+          absent: [
+            [1, 1],
+            [0, 1],
+          ],
+        },
+        [unreadable("/absent/1")],
+      ],
+      [
+        {
+          rows: rows(),
+          done: true,
+          absent: [
+            [0, 1],
+            [0, 1],
+          ],
+        },
+        [unreadable("/absent/1")],
+      ],
+      [{ rows: rows(), done: true, absent: [[1, 2]] }, [unreadable("/absent/0")]],
+      [{ rows: rows(), done: true, absent: [[0, 0]] }, [unreadable("/absent/0")]],
+      [{ rows: rows(), done: true, absent: [] }, [unreadable("/absent")]],
+    ];
+    for (const [frame, refused] of cases) expect(refusedBy(frame)).toEqual(refused);
+    expect(refusedBy({ rows: rows(), done: true, absent: [[0, 1]] }, false)).toEqual([unreadable("/absent")]);
   });
 });

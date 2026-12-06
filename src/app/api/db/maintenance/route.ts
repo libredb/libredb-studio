@@ -1,12 +1,11 @@
 import { NextResponse } from "next/server";
 import { emitAuditEvent } from "@/lib/audit";
 import { scrubMaintenanceResult } from "@/lib/db/operations/provider-text";
-import { mapDatabaseError } from "@/lib/db/map-database-error";
 import { maintenanceControl, type MaintenancePlacement } from "@/lib/db/types";
 import { auditRoleDenial, guardRoute, adminRequiredResponse } from "@/lib/api/require-session";
 import { handleMaintenanceRequest, type MaintenanceRouteForm } from "@/lib/api/maintenance-route";
 import { type MaintenanceRunOutcome, providerMaintenance } from "@/lib/api/provider-maintenance";
-import { type EngineConnection, legacyProviderType } from "@/lib/db/server-catalog";
+import type { EngineConnection } from "@/lib/db/server-catalog";
 import { QueryCancelledError } from "@/lib/db/errors";
 import { clientAddress } from "@/lib/api/client-address";
 import { ApiErrorCode } from "@/lib/api/error-codes";
@@ -41,7 +40,8 @@ const RUN: MaintenanceRouteForm<string | undefined> = {
  * shares, in `handleMaintenanceRequest` (src/lib/api/maintenance-route.ts): a JSON object body; the connection and the
  * record of its engine (`resolveServedConnection`); `type` present and text; `container` and `target` text or absent;
  * the operation listed in the record's maintenance, before any session opens (`400 FACET_NOT_OFFERED`, outcome
- * not-sent); a catalog the record does not offer, refused by name before any open (clause C-111); then, on the opened
+ * not-sent); a catalog on a connection that serves no catalog session, refused by name before any open (clause C-111),
+ * while on one that does the operation runs in that catalog's session; then, on the opened
  * session, the operation its server accepts (the same code and outcome, before any call); and the placement its spec
  * declares.
  *
@@ -75,7 +75,7 @@ export async function POST(request: Request) {
   }
 
   return await handleMaintenanceRequest(request, guard.session, RUN, async (served) => {
-    const { connection, engine, type, target, container: requestedContainer, answers, words } = served;
+    const { connection, type, target, container: requestedContainer, answers, words } = served;
     const capabilities = served.accepted;
 
     // The session's `maintenanceOperations`, checked on the shared path, says only that the
@@ -193,14 +193,8 @@ export async function POST(request: Request) {
       } catch (auditError) {
         logger.error("Failed to record maintenance audit event", auditError, { route: ROUTE });
       }
-      // The driver's error, typed (#1387). A provider hands the engine's refusal on as the driver
-      // raised it, and the outer catch read every untyped error as Studio's own failure: an engine
-      // that refuses the statement (CockroachDB's `VACUUM` syntax error, TiDB's `CHECK TABLE`)
-      // answered 500 INTERNAL_ERROR. Mapped here, a refusal the driver codes as the statement's
-      // own fault answers 400 with the engine's sentence, and anything else keeps a 5xx. A provider
-      // package's failure is already the request's answer of it (`PackageAnswers`), never mapped.
-      const legacyType = legacyProviderType(engine);
-      throw legacyType === undefined ? error : mapDatabaseError(error, legacyType);
+      // A provider package's failure is already the request's answer of it (`PackageAnswers`), never mapped.
+      throw error;
     }
     // A run that ended without the provider's answer is Studio's own error, answered as the accessor built it and
     // never mapped as the engine's: a caller that left is `cancelled`, every other end an `error`.

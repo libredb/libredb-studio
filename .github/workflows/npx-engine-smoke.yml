@@ -135,8 +135,8 @@ jobs:
           # users, so replacing it would test something nobody runs. The package
           # is this repository's own, published minutes earlier by this same
           # release chain. `--ignore-scripts` is not the mitigation either - the
-          # published dependency tree carries native modules (better-sqlite3,
-          # oracledb) whose install steps a real user does run.
+          # published dependency tree carries native modules (better-sqlite3
+          # among them) whose install steps a real user does run.
           npx -y @libredb/studio --port 3105 --host 127.0.0.1 > npx.log 2>&1 & # NOSONAR
           for _ in $(seq 1 150); do
             curl -sf -o /dev/null http://127.0.0.1:3105/api/db/health && break

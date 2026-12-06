@@ -6,6 +6,7 @@
  */
 import type * as Monaco from "monaco-editor";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
+import { sqlGrammarFor } from "@/lib/db/sql-grammar";
 import { registerSQLCompletionProvider, type SchemaCompletionCache } from "@/lib/editor/sql-completions";
 import { maskCredentials, redactStatement } from "@/lib/query-events/redact";
 import { readsSqlText, resolveSqlGrammar } from "@/lib/sql/grammar";
@@ -19,7 +20,7 @@ import type { DatabaseType } from "@/lib/types";
  * Every engine id, then the one lookup that is not one: no connection. Every other value outside the type-id union is
  * refused by name (FND-1), which the registry census pins.
  */
-export const GOLDEN_KEYS: readonly string[] = [...EXTERNAL_DATABASE_TYPES, "libredb", "no-connection"];
+export const GOLDEN_KEYS: readonly string[] = [...EXTERNAL_DATABASE_TYPES, "no-connection"];
 
 export const SPAN_STATEMENTS: readonly string[] = [
   "SELECT 1 # c\nFROM t",
@@ -166,7 +167,7 @@ const COMPLETION_CACHES: readonly [string, SchemaCompletionCache][] = [
 /** `[label, insertText]` of every table (Class) and column (Field) suggestion at the end of `line`, sorted. */
 function completionRows(cache: SchemaCompletionCache, type: DatabaseType | undefined, line: string): string[][] {
   const monaco = createMockMonaco();
-  const disposable = registerSQLCompletionProvider(monaco, cache, type);
+  const disposable = registerSQLCompletionProvider(monaco, cache, sqlGrammarFor(type));
   const provider = monaco._getProvider();
   if (provider === null) throw new Error("registerSQLCompletionProvider registered no provider");
   const position = { lineNumber: 1, column: line.length + 1 } as Monaco.Position;
@@ -196,12 +197,12 @@ export function renderGolden(key: string | undefined): string {
   }
   for (const s of UPDATE_TARGET_STATEMENTS) {
     lines.push(
-      `resolveUpdateTarget(${stringify(s)}, ${stringify(type)}) => ${stringify(resolveUpdateTarget(s, type))}`,
+      `resolveUpdateTarget(${stringify(s)}, ${stringify(type)}) => ${stringify(resolveUpdateTarget(s, sqlGrammarFor(type)))}`,
     );
   }
   const plain = "SELECT id, note FROM products";
   lines.push(
-    `selectsPlainColumn(${stringify(plain)}, "note", ${stringify(type)}) => ${stringify(selectsPlainColumn(plain, "note", type))}`,
+    `selectsPlainColumn(${stringify(plain)}, "note", ${stringify(type)}) => ${stringify(selectsPlainColumn(plain, "note", sqlGrammarFor(type)))}`,
   );
   for (const s of REDACTION_STATEMENTS) {
     const engine = type as DatabaseType;

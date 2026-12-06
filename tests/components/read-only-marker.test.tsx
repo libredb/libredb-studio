@@ -1,13 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { showsReadOnlyMarker } from "@/components/read-only-marker";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import type { DatabaseType } from "@/lib/types";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../helpers/outside-the-union";
-import { legacyRegisterTable } from "../helpers/legacy-register";
-import { bundledClientCatalog } from "../helpers/engine-catalog";
-import { plantedClientCatalog, withGrants } from "../helpers/planted-client-catalog";
-
-const writeReach = legacyRegisterTable("writeReach");
+import { bundledClientCatalog, defaultClientCatalog } from "../helpers/engine-catalog";
+import { plantedClientCatalog, publishedClientCatalog, withGrants } from "../helpers/planted-client-catalog";
+import { nonEmptySubjects } from "../helpers/served-subjects";
 
 /**
  * Whether a connection carries the "Read-only" marker (#1089): its own `readOnly`, or the write reach Studio grants its
@@ -27,32 +24,35 @@ describe("showsReadOnlyMarker", () => {
     expect(showsReadOnlyMarker(none, { type: "acmestoreone" as DatabaseType, readOnly: undefined })).toBe(true);
     expect(showsReadOnlyMarker(none, { type: "acmestoreone" as DatabaseType, readOnly: false })).toBe(true);
 
-    // A bundled engine reads its own entry, never a table: postgres granted none in the catalog carries the marker.
-    const postgresNone = withGrants(bundledClientCatalog(), "postgres", { writeReach: "none" });
+    // A served engine reads its own entry, never a table: PostgreSQL, served by its package, granted none in the
+    // published catalog carries the marker.
+    const postgresNone = withGrants(defaultClientCatalog(), "postgres", { writeReach: "none" });
     expect(showsReadOnlyMarker(postgresNone, { type: "postgres", readOnly: undefined })).toBe(true);
   });
 
   test("a connection without readOnly carries it exactly where its engine has no write path", () => {
-    const catalog = bundledClientCatalog();
-    const none = SHIPPED_DATABASE_TYPES.filter((type) => writeReach[type] === "none");
-    // Vacuity, by name: both answers occur.
-    expect(none.length).toBeGreaterThan(0);
+    const catalog = publishedClientCatalog();
+    const engines = nonEmptySubjects("the published client catalog's engines", catalog.engines);
+    const none = engines.filter(({ grants }) => grants.writeReach === "none").map(({ id }) => id);
+    // The published catalog may grant no engine none; the planted cases above hold the marker on a none grant.
     expect(none).not.toContain("postgres");
-    for (const type of SHIPPED_DATABASE_TYPES) {
+    for (const { id } of engines) {
+      const type = id as DatabaseType;
       expect({ type, shown: showsReadOnlyMarker(catalog, { type, readOnly: undefined }) }).toEqual({
         type,
-        shown: none.includes(type),
+        shown: none.includes(id),
       });
       expect({ type, shown: showsReadOnlyMarker(catalog, { type, readOnly: false }) }).toEqual({
         type,
-        shown: none.includes(type),
+        shown: none.includes(id),
       });
     }
   });
 
   test("a connection with readOnly: true carries it on every engine", () => {
-    const catalog = bundledClientCatalog();
-    for (const type of SHIPPED_DATABASE_TYPES) {
+    const catalog = publishedClientCatalog();
+    for (const { id } of nonEmptySubjects("the published client catalog's engines", catalog.engines)) {
+      const type = id as DatabaseType;
       expect({ type, shown: showsReadOnlyMarker(catalog, { type, readOnly: true }) }).toEqual({ type, shown: true });
     }
   });

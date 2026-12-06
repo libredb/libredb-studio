@@ -8,10 +8,6 @@
  * plus (R), (C), (TM) and currency symbols, so an em dash or a curly quote
  * copied out of our own prose is a silent rejection), and a competing cloud
  * named in the copy.
- *
- * The numeral-versus-list rule of the engine claim belongs to the repo-wide gate
- * in tests/unit/lib/catalog-copy-engine-count.test.ts, which these files are
- * registered with.
  */
 import { describe, expect, test } from "bun:test";
 import * as fs from "fs";

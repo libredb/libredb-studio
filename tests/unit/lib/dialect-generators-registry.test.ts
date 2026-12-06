@@ -4,10 +4,10 @@
  * no arm in either generator.
  *
  * Each engine is crafted here: its entry states a dialect of its own, named at run time, whose row states request
- * templates with member names generated at run time, beside PromQL or InfluxQL capabilities, which no real declaration
+ * templates with member names generated at run time, beside PromQL or Cypher capabilities, which no real declaration
  * pairs with a dialect. So a generator that still looked a dialect up by the capabilities' name could not write the
- * row's request, and one that asked its language arm first would write PromQL or InfluxQL. The shipped rows' text is
- * pinned in `dialect-generators-inputs.test.ts` and by the golden file of `tests/isolated/dialect-golden.test.ts`.
+ * row's request, and one that asked its language arm first would write PromQL or Cypher. The shipped rows' text is
+ * pinned in `dialect-generators-inputs.test.ts`.
  */
 import { randomUUID } from "node:crypto";
 import { describe, expect, test } from "bun:test";
@@ -35,6 +35,7 @@ function craftedEngine(generators: NonNullable<DialectRequests>): GeneratorEngin
     id: generatedName("acme"),
     client: {
       sqlGenerators: null,
+      sqlRequestFunctions: null,
       editor: {
         queryDialect: generatedName("x"),
         dialect: {
@@ -80,11 +81,12 @@ describe("the generators take a dialect's text from the engine's catalog entry",
   });
 });
 
-describe("the entry's row comes ahead of the InfluxQL arm too (InfluxDB spec 6.7)", () => {
-  test("a tree click and Generate Query write the entry's text, never the InfluxQL preview", () => {
+describe("the entry's row comes ahead of the Cypher arm too", () => {
+  test("a tree click and Generate Query write the entry's text, never the Cypher read", () => {
     const requests = templates();
     const engine = craftedEngine(requests);
-    const caps = makeCaps({ queryLanguage: "influxql" });
+    // Cypher's arm is a row of Studio's LANGUAGE_GENERATORS, which a generator asking the language first would write.
+    const caps = makeCaps({ queryLanguage: "cypher" });
     expect(generateTableQuery(["orders"], engine, caps)).toBe(writtenRequest(requests.table, ["orders"]));
     expect(generateSelectQuery(["orders"], [], engine, caps)).toBe(writtenRequest(requests.select, ["orders"]));
   });

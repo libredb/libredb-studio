@@ -89,8 +89,8 @@ Feature suggestions are welcome! Please provide:
    `bun run test -- --bail` does not work, because `bun run` removes the first `--` before the script sees it, and bun removes one that sits straight after the script path too.
 5. **Keep the provider triad.** Anything under `src/lib/db/providers/**` has a matching
    `tests/integration/db/<type-id>-provider.test.ts`, and the two change together in the same PR;
-   `docs/providers/<type-id>.md` is frozen until its engine moves into its package, where it is
-   rewritten from the manifest.
+   the per-engine document leg is paused until the documentation is rewritten, so a change writes no
+   per-engine document.
 6. **Localized READMEs are guarded.** `README_es.md`, `README_hi.md`, `README_ja.md`, `README_pt.md`, `README_ru.md`, `README_ur.md`, and `README_zh.md` must list the same engines
    as `README.md` and quote install commands verbatim; `bun run readme:check` enforces it.
 7. **Follow the coding style**, write clear commit messages, and update documentation with the code.
@@ -193,8 +193,8 @@ maintainers and written down where you can read them and disagree.
   we put you here, and the reason is written beside your name.
 - **Area owner** — you own one area: a database provider, or a subsystem such as the Helm chart or
   the SQL editor. For a provider that means the triad the repository is built on: the code under
-  `src/lib/db/providers/` and the tests under `tests/integration/db/` move together, the doc under
-  `docs/providers/` is frozen until the engine moves into its package, and a change to your area is
+  `src/lib/db/providers/` and the tests under `tests/integration/db/` move together, no per-engine
+  document is written until the documentation is rewritten, and a change to your area is
   reviewed with you. Offered by
   the maintainers, and offered to people who have already been answering questions about that area.
 - **Maintainer** — carries the project: the releases, the review, and the decisions nobody else can
@@ -328,6 +328,10 @@ lists, or the required `Unit & Integration Tests` check fails:
 - `URL_PATH_VARIABLES` — the name looks like a path but the value is not a file or directory
   (a URL prefix or a mount name); the entry carries a one-line reason and the launcher leaves
   the value alone.
+
+A built-in sample's path override, `<ENGINE>_EMBEDDED_SAMPLE_PATH`, needs no entry: the launcher
+classifies it by its name's form, `SAMPLE_PATH_VARIABLE_FORM`, since every sample's variables
+follow from its engine id (`src/lib/seed/sample-names.ts`).
 
 A guard test in [`tests/unit/launcher-utils.test.ts`](tests/unit/launcher-utils.test.ts)
 enforces this, so classify the variable when you add it rather than waiting for CI to flag it.

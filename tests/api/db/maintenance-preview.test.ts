@@ -1,42 +1,36 @@
-import { afterAll, beforeAll, describe, test, expect, mock, beforeEach, spyOn } from "bun:test";
+import { afterAll, beforeAll, describe, test, expect, mock, beforeEach } from "bun:test";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { createMockProvider } from "../../helpers/mock-provider";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
-import type { DatabaseProvider, MaintenanceOperation, MaintenancePreview } from "@/lib/db/types";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
-import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { admittedFor, admittedManifest, withCatalog } from "../../helpers/package-catalog";
-import { editorEntryOf } from "../../helpers/editor-session-entry";
-import {
-  QueryError,
-  DatabaseError,
-  DatabaseConfigError,
-  ConnectionError,
-  TimeoutError,
-  AuthenticationError,
-  PoolExhaustedError,
-  PermissionDeniedError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
-} from "@/lib/db/errors";
-import { mapDatabaseError } from "@/lib/db/map-database-error";
+import type { MaintenanceOperation, MaintenancePreview } from "@/lib/db/types";
+import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
+import { withEngineRecord } from "../../helpers/package-catalog";
+import { STAND_IN_TYPE } from "../../helpers/stand-in-vocabulary";
+import { publishedPlantedClientCatalog } from "../../helpers/planted-client-catalog";
 import { SYNTHETIC_ENTITY_CAPABILITIES, SYNTHETIC_PREVIEW } from "../../fixtures/maintenance-entity-operations";
-import { PROVIDER_TEXT_WITHHELD, withheldErrorMessage } from "@/lib/db/operations/provider-text";
-import { TIMEOUT_SENTENCE } from "@/lib/api/error-body";
-import { errorKind } from "@/lib/db/error-record";
-import { logger } from "@/lib/logger";
-import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
-import type { MaintenancePreviewRecord } from "@/lib/provider-host/core/maintenance";
-import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
+import { createHostCore } from "@/lib/provider-host/core/host-core";
+import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 
 // The route previews through the process's host core (src/lib/provider-host/instance.ts), so this file composes its
 // own.
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
+
+/** The type id of a planted package engine whose declaration offers no maintenance. */
+const PLANTED_NONE = "acmemaintnone";
+
+// The routes read an engine's maintenance list off its installed record, before the factory, so this file installs a
+// catalog of its own: the published one, with the stand-in and the planted engine above admitted beside it and the
+// stand-in's record offering the synthetic declaration's `compact`, `defragment` and `disarm`.
+beforeAll(() =>
+  installServerCatalog(
+    withEngineRecord(publishedPlantedClientCatalog([STAND_IN_TYPE, PLANTED_NONE]).server, STAND_IN_TYPE, (engine) => ({
+      ...engine,
+      maintenance: Object.freeze(["compact", "defragment", "disarm"] as const),
+    })),
+  ),
+);
+afterAll(forgetServerCatalog);
 
 /**
  * `POST /api/db/maintenance/preview` (spec 3.11, E36): an admin-only read beside the maintenance route. It makes the
@@ -52,15 +46,6 @@ const mockPreviewMaintenance = mock(
   async (_type: MaintenanceOperation, _path: readonly string[]): Promise<MaintenancePreview> => SYNTHETIC_PREVIEW,
 );
 const mockGetOrCreateProvider = mock(async () => mockProvider as never);
-/**
- * The provider the factory stand-in last built, whose capabilities the declarations read answers: a route's connected
- * checks and the session's maintenance then agree, as they do for every shipped provider.
- */
-let lastBuilt: { getCapabilities(): unknown } = mockProvider;
-const mockReadProviderDeclarations = mock(async (...args: unknown[]) => {
-  void args;
-  return { capabilities: lastBuilt.getCapabilities(), labels: {}, supportsQueryCancel: false };
-});
 const mockGetSession = mock(
   async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
 );
@@ -113,50 +98,16 @@ mock.module("@/lib/audit", () => ({
   saveAuditToStorage: () => {},
 }));
 
-mock.module("@/lib/db", () => ({
-  getOrCreateProvider: async (...args: unknown[]) => {
-    const built = await (mockGetOrCreateProvider as (...given: unknown[]) => Promise<{ getCapabilities(): unknown }>)(
-      ...args,
-    );
-    lastBuilt = built;
-    return built;
-  },
-  readProviderDeclarations: mockReadProviderDeclarations,
-  createDatabaseProvider: mock(async () => mockProvider),
-  removeProvider: mock(async () => {}),
-  clearProviderCache: mock(async () => {}),
-  getProviderCacheStats: mock(() => ({ size: 0, connections: [] })),
-  QueryError,
-  DatabaseError,
-  DatabaseConfigError,
-  ConnectionError,
-  TimeoutError,
-  AuthenticationError,
-  PoolExhaustedError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
-  mapDatabaseError,
-}));
-
 /**
- * The editor's session the preview is read on, opened through `getOrCreateEditorSession`, whose stand-in answers the
- * entry a legacy record's open answers for the provider the barrel's `getOrCreateProvider` stand-in answers with the
- * same arguments, recorded as the last one built, so the declarations read agrees.
+ * The editor's session the preview would be read on, opened through `getOrCreateEditorSession`, whose stand-in counts the
+ * open on `mockGetOrCreateProvider` and opens nothing: every case here is refused before any open.
  */
 mock.module("@/lib/db/factory", () => ({
   // src/lib/api/editor-provider.ts imports it, and the route loads that module; this route reads no cached entry.
   findCachedEditorEntry: mock(() => null),
   getOrCreateEditorSession: async (connection: unknown, _engine: unknown, execution: unknown) => {
-    const provider = (await (mockGetOrCreateProvider as (...given: unknown[]) => Promise<unknown>)(
-      connection,
-      {},
-      execution,
-    )) as DatabaseProvider;
-    lastBuilt = provider;
-    return editorEntryOf(provider);
+    await (mockGetOrCreateProvider as (...given: unknown[]) => Promise<unknown>)(connection, {}, execution);
+    throw new Error("no case of this route opens an editor session");
   },
   // src/lib/api/editor-provider.ts imports it, and the route loads that module; a preview opens no metadata session.
   getOrCreateMetadataSession: mock(async () => {
@@ -175,14 +126,13 @@ const { POST } = await import("@/app/api/db/maintenance/preview/route");
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 /**
- * An etcd connection: the route reads the record's maintenance list, the engine facets row of the connection's type,
- * before the factory, so the type is one whose row offers the synthetic declaration's `compact`, `defragment` and `disarm`. Its `analyze` is
- * offered by PostgreSQL's row, and the test that posts it says so.
+ * A connection on the stand-in type, whose record this file installs with the synthetic declaration's `compact`,
+ * `defragment` and `disarm` as its maintenance list: the route reads that list before the factory.
  */
 const validConnection = {
   id: "test-1",
   name: "Test DB",
-  type: "etcd",
+  type: STAND_IN_TYPE,
   host: "localhost",
   port: 2379,
 };
@@ -269,27 +219,11 @@ describe("POST /api/db/maintenance/preview", () => {
     expect(calledMethods()).toEqual([]);
   });
 
-  test("an admin reads the preview: the provider is asked once, with the object's path, and nothing else runs", async () => {
-    const res = await preview({ type: "compact", target: "orders", container: "app", connection: validConnection });
-
-    expect(res.status).toBe(200);
-    expect(await parseResponseJSON<{ preview: MaintenancePreview }>(res)).toEqual({ preview: SYNTHETIC_PREVIEW });
-    expect(mockPreviewMaintenance).toHaveBeenCalledTimes(1);
-    expect(mockPreviewMaintenance).toHaveBeenCalledWith("compact", ["app", "orders"]);
-    expect(calledMethods()).toEqual(["getCapabilities", "previewMaintenance"]);
-    // A preview changes nothing, so it writes no maintenance row.
-    expect(mockAuditPush).not.toHaveBeenCalled();
-  });
-
-  test.each<[string, Record<string, unknown>]>([
-    ["absent", {}],
-    ["empty", { container: "" }],
-  ])("a container that is %s maps to the object alone", async (_label, container) => {
-    const res = await preview({ type: "compact", target: "orders", ...container, connection: validConnection });
-
-    expect(res.status).toBe(200);
-    expect(mockPreviewMaintenance).toHaveBeenCalledWith("compact", ["orders"]);
-  });
+  // The cases that read a preview from the session, its answers, its failures and the host core's bounds on it, ran on a
+  // legacy provider the factory stand-in built under the stand-in engine, through the legacy bridge. They left with
+  // LibreDB's move into its provider package (#3182): the stand-in is a package engine, whose preview the route reads
+  // from its package session, as tests/api/db/monitoring-package-engine.test.ts holds; the legacy bridge goes with the
+  // legacy machinery (backlog PP398). The cases below hold the route's checks made before any session is reached.
 
   test.each<[string, Record<string, unknown>, string]>([
     ["a missing type", { target: "orders" }, "Maintenance type is required"],
@@ -317,8 +251,7 @@ describe("POST /api/db/maintenance/preview", () => {
     expect(
       await parseResponseJSON<{ error: string; code: string; statusCode: number; kind: string; outcome: string }>(res),
     ).toEqual({
-      error:
-        '"optimize" is not a maintenance operation LibreDB Studio offers on etcd, which offers compact, defragment, disarm; no connection was opened and nothing was run.',
+      error: `"optimize" is not a maintenance operation LibreDB Studio offers on ${servedEngineRecord(STAND_IN_TYPE).displayName}, which offers compact, defragment, disarm; no connection was opened and nothing was run.`,
       code: "FACET_NOT_OFFERED",
       statusCode: 400,
       kind: "not-offered",
@@ -329,17 +262,13 @@ describe("POST /api/db/maintenance/preview", () => {
   });
 
   test("an operation the engine does not offer is refused FACET_NOT_OFFERED before any provider is built", async () => {
-    // A planted package engine whose declaration offers no maintenance.
-    const id = "acmemaintnone";
-    const catalog = composeServerCatalog(
-      [admittedFor("acme-maint-none", admittedManifest(id))],
-      [],
-      STUDIO_GRANT_REGISTER,
-    );
-    const displayName = catalog.engines.get(id)?.displayName;
-    const res = await withCatalog(catalog, () =>
-      preview({ type: "compact", target: "orders", connection: { ...validConnection, type: id } }),
-    );
+    // The planted package engine of this file's catalog, whose declaration offers no maintenance.
+    const displayName = servedEngineRecord(PLANTED_NONE).displayName;
+    const res = await preview({
+      type: "compact",
+      target: "orders",
+      connection: { ...validConnection, type: PLANTED_NONE },
+    });
 
     expect(res.status).toBe(400);
     expect(
@@ -353,30 +282,6 @@ describe("POST /api/db/maintenance/preview", () => {
     });
     expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
     expect(calledMethods()).toEqual([]);
-  });
-
-  test("an engine with no maintenance answers 400 and previews nothing", async () => {
-    (mockProvider.getCapabilities as ReturnType<typeof mock>).mockImplementation(() => ({
-      ...declaredCapabilities,
-      supportsMaintenance: false,
-    }));
-
-    const res = await preview({ type: "compact", target: "orders", connection: validConnection });
-
-    // The row offers compact on etcd, so the refusal comes from the connected server, after connect.
-    expect(res.status).toBe(400);
-    expect(
-      await parseResponseJSON<{ error: string; code: string; statusCode: number; kind: string; outcome: string }>(res),
-    ).toEqual({
-      error:
-        '"compact" is not a maintenance operation the etcd server this connection reaches accepts, which accepts none; nothing was run.',
-      code: "FACET_NOT_OFFERED",
-      statusCode: 400,
-      kind: "not-offered",
-      outcome: "not-sent",
-    });
-    expect(mockGetOrCreateProvider).toHaveBeenCalledTimes(1);
-    expect(mockPreviewMaintenance).not.toHaveBeenCalled();
   });
 
   test.each<[string, unknown]>([
@@ -398,129 +303,9 @@ describe("POST /api/db/maintenance/preview", () => {
     },
   );
 
-  test("a whole-database operation answers the placement 400 in the provider's words", async () => {
-    const res = await preview({ type: "defragment", target: "orders", connection: validConnection });
-
-    expect(res.status).toBe(400);
-    expect(await errorOf(res)).toBe(
-      "Defragment takes no target on this database: it runs over the whole database. Omit 'target'.",
-    );
-    expect(calledMethods()).toEqual(["getCapabilities"]);
-  });
-
-  test.each<[string, string, string]>([
-    ["a typed-target operation", "disarm", "etcd"],
-    // etcd's row offers no analyze, so this one posts a connection whose row does.
-    ["an operation with no confirmation", "analyze", "postgres"],
-  ])("%s whose spec declares no preview answers 400", async (_label, type, engine) => {
-    const res = await preview({ type, target: "orders", connection: { ...validConnection, type: engine } });
-
-    expect(res.status).toBe(400);
-    expect(await errorOf(res)).toBe("This operation has no preview");
-    expect(calledMethods()).toEqual(["getCapabilities"]);
-  });
-
-  test("a preview declared on an operation no row offers answers 400 and previews nothing", async () => {
-    const specs = declaredCapabilities.maintenanceOperationSpecs ?? {};
-    const compact = specs.compact;
-    if (compact === undefined) throw new Error("the fixture declares no compact spec");
-    (mockProvider.getCapabilities as ReturnType<typeof mock>).mockImplementation(() => ({
-      ...declaredCapabilities,
-      maintenanceOperationSpecs: { ...specs, compact: { ...compact, perEntity: false, global: false } },
-    }));
-
-    const res = await preview({ type: "compact", target: "orders", connection: validConnection });
-
-    expect(res.status).toBe(400);
-    expect(await errorOf(res)).toBe("This operation has no preview");
-    expect(mockPreviewMaintenance).not.toHaveBeenCalled();
-  });
-
-  test("a provider that declares a preview but lacks previewMaintenance answers 400", async () => {
-    delete (mockProvider as { previewMaintenance?: unknown }).previewMaintenance;
-
-    const res = await preview({ type: "compact", target: "orders", connection: validConnection });
-
-    expect(res.status).toBe(400);
-    expect(await errorOf(res)).toBe("This operation has no preview");
-  });
-
-  test("an object the provider cannot find is refused with its sentence, after exactly one preview read", async () => {
-    mockPreviewMaintenance.mockImplementation(async () => {
-      throw new QueryError("No object named orders in app", "postgres");
-    });
-
-    const res = await preview({ type: "compact", target: "orders", container: "app", connection: validConnection });
-
-    expect(res.status).toBe(400);
-    expect(await errorOf(res)).toContain("No object named orders in app");
-    expect(mockPreviewMaintenance).toHaveBeenCalledTimes(1);
-    expect(calledMethods()).toEqual(["getCapabilities", "previewMaintenance"]);
-  });
-
-  test("an error that holds the connection's credential keeps its status and code and holds none of it", async () => {
-    const password = crypto.randomUUID();
-    const connection = { ...validConnection, password };
-    const send = () => preview({ type: "compact", target: "orders", container: "app", connection });
-    mockPreviewMaintenance.mockImplementationOnce(async () => {
-      throw new QueryError(`No object named orders for ${password}`, "postgres");
-    });
-    const withheld = await send();
-    const body = await parseResponseJSON<Record<string, unknown>>(withheld);
-    expect(withheld.status).toBe(400);
-    expect(body).toMatchObject({ code: "QUERY_ERROR", error: withheldErrorMessage("QueryError") });
-    expect(JSON.stringify(body)).not.toContain(password);
-
-    mockPreviewMaintenance.mockImplementationOnce(async () => {
-      throw new QueryError("No object named orders in app", "postgres");
-    });
-    const clean = await send();
-    expect(clean.status).toBe(400);
-    expect(await parseResponseJSON(clean)).toMatchObject({
-      code: "QUERY_ERROR",
-      error: "No object named orders in app",
-    });
-  });
-
-  test("a preview's summary, refusal and note that hold the connection's credential answer the withheld sentence, and its facts as the provider answered them", async () => {
-    const password = crypto.randomUUID();
-    const connection = { ...validConnection, password };
-    const send = () => preview({ type: "compact", target: "orders", container: "app", connection });
-    const facts = [{ label: "Revision", value: "42" }];
-    mockPreviewMaintenance.mockImplementationOnce(async () => ({
-      summary: `Compacts the history of ${password}`,
-      facts,
-      refusal: `the server refused ${password}`,
-      note: `read as ${password}`,
-    }));
-    const withheld = await send();
-    const body = await parseResponseJSON<Record<string, unknown>>(withheld);
-    expect(withheld.status).toBe(200);
-    expect(body).toEqual({
-      preview: {
-        summary: PROVIDER_TEXT_WITHHELD,
-        facts,
-        refusal: PROVIDER_TEXT_WITHHELD,
-        note: PROVIDER_TEXT_WITHHELD,
-      },
-    });
-    expect(JSON.stringify(body)).not.toContain(password);
-
-    const clean = { summary: "Compacts the history up to revision 42", facts, note: "as reported by the server" };
-    mockPreviewMaintenance.mockImplementationOnce(async () => clean);
-    expect(await parseResponseJSON(await send())).toEqual({ preview: clean });
-  });
-
-  test("a provider failure answers what it maps to", async () => {
-    mockPreviewMaintenance.mockImplementation(async () => {
-      throw new DatabaseError("Internal preview failure", "postgres", "DATABASE_ERROR");
-    });
-
-    const res = await preview({ type: "compact", target: "orders", connection: validConnection });
-
-    expect(res.status).toBe(500);
-    expect(await errorOf(res)).toContain("Internal preview failure");
-  });
+  // The cases read after the open, a server that accepts no maintenance, a whole-database operation's placement, an
+  // operation whose spec declares no preview and a preview no row offers, read a legacy provider's opening, deleted in
+  // M18a (backlog PP398).
 
   test("a missing connection answers 400", async () => {
     const res = await preview({ type: "compact", target: "orders" });
@@ -528,228 +313,5 @@ describe("POST /api/db/maintenance/preview", () => {
     expect(res.status).toBe(400);
     expect(await errorOf(res)).toContain("required");
     expect(calledMethods()).toEqual([]);
-  });
-});
-
-describe("what the preview route answers today, which the host core keeps", () => {
-  /** Each Studio error class a provider raises, and the status, code and retry hint its answer carries. */
-  const STUDIO_ERRORS: readonly {
-    readonly name: string;
-    readonly raise: (text: string) => Error;
-    readonly status: number;
-    readonly code: string;
-    readonly retryable?: true;
-    readonly sentence?: string;
-  }[] = [
-    { name: "QueryError", raise: (text) => new QueryError(text, "etcd"), status: 400, code: "QUERY_ERROR" },
-    {
-      name: "ConnectionError",
-      raise: (text) => new ConnectionError(text, "etcd"),
-      status: 503,
-      code: "CONNECTION_ERROR",
-      retryable: true,
-    },
-    {
-      name: "TimeoutError",
-      raise: (text) => new TimeoutError(text, "etcd", 1000),
-      status: 504,
-      code: "TIMEOUT_ERROR",
-      retryable: true,
-      sentence: TIMEOUT_SENTENCE,
-    },
-    {
-      name: "PoolExhaustedError",
-      raise: (text) => new PoolExhaustedError(text, "etcd", 10),
-      status: 503,
-      code: "POOL_EXHAUSTED",
-      retryable: true,
-    },
-    {
-      name: "PermissionDeniedError",
-      raise: (text) => new PermissionDeniedError(text, "etcd"),
-      status: 403,
-      code: "PERMISSION_DENIED",
-    },
-  ];
-
-  beforeEach(() => {
-    clearRateLimitState();
-    mockGetSession.mockImplementation(async () => ({ role: "admin", username: "admin" }));
-    mockGetOrCreateProvider.mockImplementation(async () => mockProvider as never);
-    (mockProvider.getCapabilities as ReturnType<typeof mock>).mockImplementation(() => declaredCapabilities);
-    mockPreviewMaintenance.mockReset();
-    (mockProvider as { previewMaintenance?: unknown }).previewMaintenance = mockPreviewMaintenance;
-  });
-
-  test("a preview's Studio error answers by its class, with its code, kind and outcome", async () => {
-    for (const studio of STUDIO_ERRORS) {
-      const text = `refused ${crypto.randomUUID()}`;
-      const error = studio.raise(text);
-      mockPreviewMaintenance.mockImplementation(async () => {
-        throw error;
-      });
-
-      // oxlint-disable-next-line no-await-in-loop -- one request at a time, so each answer is its own error's.
-      const response = await preview({ type: "compact", target: "orders", connection: validConnection });
-      // oxlint-disable-next-line no-await-in-loop -- the answer of the request above.
-      const body = await parseResponseJSON<Record<string, unknown>>(response);
-
-      expect([studio.name, response.status]).toEqual([studio.name, studio.status]);
-      expect([studio.name, body]).toEqual([
-        studio.name,
-        {
-          error: studio.sentence ?? text,
-          code: studio.code,
-          statusCode: studio.status,
-          ...(studio.retryable === undefined ? {} : { retryable: true }),
-          kind: errorKind(error),
-          outcome: "unknown",
-        },
-      ]);
-    }
-  });
-
-  test("a preview's raw error answers 500 INTERNAL_ERROR with its own words, and no kind or outcome", async () => {
-    const text = `socket ${crypto.randomUUID()}`;
-    mockPreviewMaintenance.mockImplementation(async () => {
-      throw new Error(text);
-    });
-
-    const response = await preview({ type: "compact", target: "orders", connection: validConnection });
-    const body = await parseResponseJSON<Record<string, unknown>>(response);
-
-    expect(response.status).toBe(500);
-    expect(body).toEqual({ error: text, code: "INTERNAL_ERROR", statusCode: 500 });
-  });
-
-  test("the provider is asked once with the operation and the object's path, its container first, and the answer is its preview", async () => {
-    const answered: MaintenancePreview = {
-      summary: `Compacting orders ${crypto.randomUUID()}`,
-      facts: [{ label: "Revision", value: "40" }],
-      refusal: "orders is busy",
-      note: "as reported by the server",
-    };
-    const calls: [Record<string, unknown>, [MaintenanceOperation, readonly string[]]][] = [
-      [{ type: "compact", target: "orders" }, ["compact", ["orders"]]],
-      [{ type: "compact", target: "orders", container: "app" }, ["compact", ["app", "orders"]]],
-    ];
-
-    for (const [body, args] of calls) {
-      mockPreviewMaintenance.mockReset();
-      mockPreviewMaintenance.mockImplementation(async () => answered);
-
-      // oxlint-disable-next-line no-await-in-loop -- one request at a time, so each call is its own request's.
-      const response = await preview({ ...body, connection: validConnection });
-      // oxlint-disable-next-line no-await-in-loop -- the answer of the request above.
-      const answer = await parseResponseJSON<Record<string, unknown>>(response);
-
-      expect([body, response.status]).toEqual([body, 200]);
-      expect([body, mockPreviewMaintenance.mock.calls]).toEqual([body, [args]]);
-      expect([body, answer]).toEqual([body, { preview: answered }]);
-    }
-  });
-});
-
-describe("the preview route on the host core", () => {
-  beforeEach(() => {
-    clearRateLimitState();
-    mockGetSession.mockImplementation(async () => ({ role: "admin", username: "admin" }));
-    mockGetOrCreateProvider.mockImplementation(async () => mockProvider as never);
-    (mockProvider.getCapabilities as ReturnType<typeof mock>).mockImplementation(() => declaredCapabilities);
-    mockPreviewMaintenance.mockReset();
-    mockPreviewMaintenance.mockImplementation(async () => SYNTHETIC_PREVIEW);
-    (mockProvider as { previewMaintenance?: unknown }).previewMaintenance = mockPreviewMaintenance;
-    mockReadProviderDeclarations.mockClear();
-    mockAuditPush.mockClear();
-  });
-
-  /** A preview request whose signal is `signal`, as a browser that may leave sends it. */
-  function previewWith(signal?: AbortSignal): Promise<Response> {
-    return POST(
-      new Request("http://localhost:3000/api/db/maintenance/preview", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ type: "compact", target: "orders", container: "app", connection: validConnection }),
-        ...(signal === undefined ? {} : { signal }),
-      }) as never,
-    );
-  }
-
-  test("a preview whose request leaves while the provider reads answers 499 at once, outcome unknown", async () => {
-    const warn = spyOn(logger, "warn").mockImplementation(() => {});
-    const pending = Promise.withResolvers<never>();
-    const reached = Promise.withResolvers<void>();
-    mockPreviewMaintenance.mockImplementation(() => {
-      reached.resolve();
-      return pending.promise;
-    });
-    const caller = new AbortController();
-    try {
-      const answering = previewWith(caller.signal);
-      await reached.promise;
-      caller.abort(new DOMException("The request went away.", "AbortError"));
-      const response = await answering;
-
-      expect(response.status).toBe(499);
-      expect(await parseResponseJSON(response)).toMatchObject({ code: "QUERY_CANCELLED", outcome: "unknown" });
-      expect(mockAuditPush).not.toHaveBeenCalled();
-      pending.reject(new Error(crypto.randomUUID()));
-      await pending.promise.catch(() => undefined);
-      await new Promise((resolve) => setImmediate(resolve));
-    } finally {
-      warn.mockRestore();
-    }
-  });
-
-  test("a preview whose request is already gone answers 499 not-sent and asks the provider nothing", async () => {
-    const caller = new AbortController();
-    caller.abort(new DOMException("The request went away.", "AbortError"));
-
-    const response = await previewWith(caller.signal);
-
-    expect(response.status).toBe(499);
-    expect(await parseResponseJSON(response)).toMatchObject({ code: "QUERY_CANCELLED", outcome: "not-sent" });
-    expect(mockPreviewMaintenance).not.toHaveBeenCalled();
-  });
-
-  test("a preview past its deadline answers 504 studio-timeout-refusal naming the preview", async () => {
-    const real = hostCore();
-    const stopping: HostCore = {
-      ...real,
-      maintenancePreviewCall: async (): Promise<MaintenancePreviewRecord> => ({
-        kind: "stopped",
-        reason: new DOMException("The call's deadline has passed.", "TimeoutError"),
-        settled: Promise.resolve(),
-      }),
-    };
-    forgetHostCore();
-    installHostCore(stopping, "test");
-    let response: Response;
-    try {
-      response = await previewWith();
-    } finally {
-      forgetHostCore();
-      installHostCore(real, "test");
-    }
-    const body = await parseResponseJSON<Record<string, unknown>>(response);
-
-    expect(response.status).toBe(504);
-    expect(body).toMatchObject({ code: "TIMEOUT_ERROR", kind: "studio-timeout-refusal", outcome: "unknown" });
-    expect(body.error).toBe(
-      "The maintenance preview did not answer within the statement timeout of 60 seconds and 10 seconds more for the engine's own answer, so Studio stopped waiting for it.",
-    );
-  });
-
-  test("whether a preview is offered is read from the bridged session", async () => {
-    const offered = await previewWith();
-    delete (mockProvider as { previewMaintenance?: unknown }).previewMaintenance;
-    const withdrawn = await previewWith();
-
-    expect(offered.status).toBe(200);
-    expect(withdrawn.status).toBe(400);
-    expect(await errorOf(withdrawn)).toBe("This operation has no preview");
-    // The bridged session is built once the declarations are read, so both requests read them.
-    expect(mockReadProviderDeclarations).toHaveBeenCalledTimes(2);
-    expect(mockPreviewMaintenance).toHaveBeenCalledTimes(1);
   });
 });

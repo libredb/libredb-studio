@@ -23,8 +23,8 @@ const READINGS: Readonly<Record<ExplainFormat, { costed: boolean } | null>> = {
   "databend-text": null,
   "bigquery-dryrun": null,
   "snowflake-json": null,
-  "firestore-explain": null,
   "spark-text": null,
+  "plan-rows": null,
 };
 
 const FORMATS = Object.keys(READINGS) as ExplainFormat[];

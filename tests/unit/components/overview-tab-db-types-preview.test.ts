@@ -1,16 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import { DB_TYPES_PREVIEW } from "@/components/admin/tabs/OverviewTab";
-import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import type { DatabaseType } from "@/lib/types";
+import { publishedClientCatalog } from "../../helpers/planted-client-catalog";
 
-// Use the real preview and external-engine catalog, without module mocks. The card's
-// render tests read the served catalog's display names, so category coverage is checked
-// independently here using stable type-ids rather than display copy.
+// Use the real preview and the published catalog (the bundled engines and the provider packages Studio's build bundles,
+// as GET /api/engines answers it), without module mocks. The card's render tests read the served catalog's display
+// names, so category coverage is checked independently here using stable type-ids rather than display copy.
+const EXTERNAL_ENGINES: readonly string[] = publishedClientCatalog()
+  .engines.filter((engine) => engine.client.location === "external")
+  .map((engine) => engine.id);
 
 describe("OverviewTab DB_TYPES_PREVIEW", () => {
   test("every previewed type-id is a real external engine", () => {
     for (const type of DB_TYPES_PREVIEW) {
-      expect<readonly string[]>(EXTERNAL_DATABASE_TYPES).toContain(type);
+      expect(EXTERNAL_ENGINES).toContain(type);
     }
   });
 
@@ -32,6 +35,6 @@ describe("OverviewTab DB_TYPES_PREVIEW", () => {
   });
 
   test("stays shorter than the full catalog, so the card still names a hidden remainder", () => {
-    expect(DB_TYPES_PREVIEW.length).toBeLessThan(EXTERNAL_DATABASE_TYPES.length);
+    expect(DB_TYPES_PREVIEW.length).toBeLessThan(EXTERNAL_ENGINES.length);
   });
 });

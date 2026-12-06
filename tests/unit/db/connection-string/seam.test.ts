@@ -1,7 +1,6 @@
 /**
  * The seam around each engine's connection string module: an engine module reads only the registry's leaves
- * (`types`, `shared`) and the modules of its own provider directory (Snowflake's browser-safe `account-host`, a paste
- * reader beside its provider), never the parser, the seed loader, the dialog's table, the registry index or another
+ * (`types`, `shared`) and the modules of its own provider directory (a paste reader beside its provider), never the parser, the seed loader, the dialog's table, the registry index or another
  * engine's module, so one engine's URL TLS reader, paste reader or seed check can never reach another's output. Only an
  * engine whose declaration names a connection string function has a module: the registry index imports its
  * `<ID>_URL_TLS`, `<ID>_PASTE_READER` and `<ID>_SEED_CHECK` exports. The seed loader and the connection-field record
@@ -12,11 +11,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, extname, join, relative } from "node:path";
 import ts from "typescript";
 import { BUNDLED_CONNECTION_STRINGS } from "@/lib/db/engine-catalog/connection-string.generated";
+import { legacyRows } from "../../../helpers/legacy-rows";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const REGISTRY = join(ROOT, "src/lib/db/connection-string");
 /** The engines whose declaration names a URL TLS reader, a paste reader or a seed check. */
-const NAMING: readonly string[] = Object.entries(BUNDLED_CONNECTION_STRINGS)
+const NAMING: readonly string[] = Object.entries(legacyRows(BUNDLED_CONNECTION_STRINGS))
   .filter(([, entry]) => entry.urlTls !== null || entry.paste !== null || entry.seedCheck !== null)
   .map(([id]) => id)
   .sort();
@@ -25,7 +25,8 @@ const BOUND_EXPORT = /^([A-Z0-9]+)_(URL_TLS|PASTE_READER|SEED_CHECK)$/;
 
 const TYPES = "@/lib/db/connection-string/types";
 const SHARED = "@/lib/db/connection-string/shared";
-const ACCOUNT_HOST = "@/lib/db/providers/sql/snowflake/account-host";
+/** A module of the DuckDB provider's own directory, which no other engine's connection string module may import. */
+const DUCKDB_OWN = "@/lib/db/providers/sql/duckdb/client";
 const PARSER = join(ROOT, "src/lib/connection-string-parser.ts");
 const PROVIDERS = join(ROOT, "src/lib/db/providers");
 
@@ -83,8 +84,7 @@ function importFacts(path: string, source: string): ImportFact[] {
 }
 
 /**
- * The repository file a specifier names, or null for a package. A JSON import names its file with its extension (the
- * root package.json, which src/lib/provider-host/legacy-adapter/identity.ts reads for its version).
+ * The repository file a specifier names, or null for a package. A JSON import names its file with its extension.
  */
 function resolveLocal(from: string, specifier: string): string | null {
   const base = specifier.startsWith("@/")
@@ -129,7 +129,7 @@ const MODULES = engineModules();
 
 /**
  * The provider directory an engine module owns: the directory it sits in when that directory is named for the engine
- * (`sql/snowflake/connection-string.ts`), otherwise none, since a flat module shares its directory with other engines.
+ * (`sql/<id>/connection-string.ts`), otherwise none, since a flat module shares its directory with other engines.
  */
 function ownDirectory(id: string, path: string): string | null {
   return basename(dirname(path)) === id ? slashed(dirname(path)) : null;
@@ -182,7 +182,8 @@ describe("the engine connection string modules", () => {
   test("the registry index imports the module of exactly the engines whose declaration names a connection string function, each once", () => {
     expect(MODULES.map(({ id }) => id).sort()).toEqual([...NAMING]);
     expect(new Set(MODULES.map(({ specifier }) => specifier)).size).toBe(NAMING.length);
-    expect(NAMING.length).toBeGreaterThan(0);
+    // No bundled declaration names a connection string function since PostgreSQL's moved into its provider package
+    // (#3177), so both lists are empty until the legacy declarations leave in M18a (PP398).
   });
 
   test.each(MODULES.map(({ id, path }) => [id, path] as const))("%s imports only the registry's leaves", (id, path) => {
@@ -190,11 +191,12 @@ describe("the engine connection string modules", () => {
   });
 
   test("an engine module that imports another engine's module fails by name", () => {
-    const mysql = MODULES.find(({ id }) => id === "mysql");
-    if (mysql === undefined) throw new Error("no mysql module");
-    const planted = 'import { POSTGRES_PASTE_READER } from "@/lib/db/providers/sql/postgres-connection-string";\n';
-    expect(engineFindings("mysql", mysql.path, planted)).toEqual([
-      `mysql: ${relative(ROOT, mysql.path)} imports @/lib/db/providers/sql/postgres-connection-string`,
+    // A planted flat module stands in for the flat modules the moves into provider packages took with them, the last
+    // PostgreSQL's (#3177); the seam reads only its path and the text handed to it.
+    const flat = join(PROVIDERS, "sql", "acmeflat.ts");
+    const planted = 'import { x } from "@/lib/db/providers/sql/duckdb/client";\n';
+    expect(engineFindings("acmeflat", flat, planted)).toEqual([
+      `acmeflat: ${relative(ROOT, flat)} imports @/lib/db/providers/sql/duckdb/client`,
     ]);
     for (const forbidden of [
       "@/lib/connection-string-parser",
@@ -202,24 +204,13 @@ describe("the engine connection string modules", () => {
       "@/lib/db-ui-config",
       "@/lib/db/connection-string/index",
       "@/lib/db/connection-string",
-      "./no-connection",
     ]) {
-      expect(engineFindings("mysql", mysql.path, `import { x } from "${forbidden}";\n`)).toHaveLength(1);
+      expect(engineFindings("acmeflat", flat, `import { x } from "${forbidden}";\n`)).toHaveLength(1);
     }
-    expect(engineFindings("mysql", mysql.path, `import { x } from "${ACCOUNT_HOST}";\n`)).toHaveLength(1);
-    const snowflake = MODULES.find(({ id }) => id === "snowflake");
-    if (snowflake === undefined) throw new Error("no snowflake module");
-    expect(engineFindings("snowflake", snowflake.path, `import { x } from "${ACCOUNT_HOST}";\n`)).toEqual([]);
-    expect(engineFindings("snowflake", snowflake.path, 'import { x } from "./paste";\n')).toEqual([]);
-    expect(
-      engineFindings("snowflake", snowflake.path, 'import { x } from "@/lib/db/providers/sql/databend/paste";\n'),
-    ).toHaveLength(1);
-    // A flat module shares its directory with other engines, so a sibling engine's module there is another engine's.
-    expect(engineFindings("mysql", mysql.path, 'import { x } from "./postgres-connection-string";\n')).toEqual([
-      `mysql: ${relative(ROOT, mysql.path)} imports ./postgres-connection-string`,
-    ]);
-    expect(engineFindings("mysql", mysql.path, 'import { SSL } from "@/lib/types";\n')).toHaveLength(1);
-    expect(engineFindings("mysql", mysql.path, 'import type { SSLMode } from "@/lib/types";\n')).toEqual([]);
+    expect(engineFindings("acmeflat", flat, `import { x } from "${DUCKDB_OWN}";\n`)).toHaveLength(1);
+    // No engine's connection string module sits in a directory of its own since Db2's moved into its provider package.
+    expect(engineFindings("acmeflat", flat, 'import { SSL } from "@/lib/types";\n')).toHaveLength(1);
+    expect(engineFindings("acmeflat", flat, 'import type { SSLMode } from "@/lib/types";\n')).toEqual([]);
   });
 
   test.each(MODULES.map(({ id, path }) => [id, path] as const))(

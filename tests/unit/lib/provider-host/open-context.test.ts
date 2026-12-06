@@ -3,27 +3,66 @@
  * docs/providers/CONTRACT.md, clause C-109): only the fields the declaration admits, core's own decisions, the
  * deadline the caller derived from the engine's connect budget, and the package's declared environment.
  *
- * Engines are composed in memory from the SDK's minimal manifest (tests/helpers/package-catalog.ts); every secret is
- * generated at run time. The trust material setting is kept per process, so the case that reads it runs the engine
- * that does not read it first. No platform behaviour is relied on.
+ * Engines are composed in memory from the SDK's minimal manifest (tests/helpers/package-catalog.ts), except in the
+ * connection string census, which composes each shipped package's own manifest; every secret is generated at run time. The trust material setting is kept per process, so the case that reads it runs the engine
+ * that does not read it first.
+ *
+ * An engine with no register row reads the local file claim at its restrictive value (clause M-53), so the `database`
+ * of its connections is read as a file name and checked against Studio's reserved paths: the whole file runs against a
+ * storage location and providers directories under a scratch directory named by its real path
+ * (tests/helpers/reserved-file-paths.ts), so the reserved storage case reaches the same step on every platform and
+ * nothing of the checkout is read as reserved. No file mode, link or line ending is relied on.
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import type { LookupAddress } from "node:dns";
 import type { LookupFunction } from "node:net";
+import { parseGrantRegister } from "@libredb/grant-register";
 import { DEFAULT_CONNECT_BUDGET_MS, type SocketEgress, UndeclaredEnvironmentError } from "@libredb/provider-sdk/calls";
+import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { READ_ROOTS_REQUIRED_SENTENCE } from "@/lib/db/compatibility";
 import { egressDecision } from "@/lib/db/egress-decision";
-import { DatabaseConfigError } from "@/lib/db/errors";
+import { DatabaseConfigError, StudioProfileRefusal } from "@/lib/db/errors";
 import { errorOutcome } from "@/lib/db/error-record";
 import { BLOCKED_HOST, LINK_LOCAL_HOST } from "@/lib/db/http/egress-policy";
+import { RESERVED_STATE_DIRECTORY_PATH, RESERVED_STORAGE_PATH } from "@/lib/db/provider-files";
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { DEFAULT_POOL_CONFIG } from "@/lib/db/types";
-import { packageConnectBudget, packageEnvironment, packageOpenContext } from "@/lib/provider-host/open-context";
-import { LITERAL_SEED_FILE, TUNNEL_FAR_END } from "@/lib/types";
+import { setExtraCaCerts } from "../../../helpers/extra-ca-certs";
+import {
+  METADATA_HOST_REFUSED,
+  packageConnectBudget,
+  packageEnvironment,
+  packageOpenContext,
+} from "@/lib/provider-host/open-context";
+import { recordedSocketEgressRefusal } from "@/lib/provider-host/socket-egress-refusals";
+import { ADMITTED_HOST_PATHS, LITERAL_SEED_FILE, TUNNEL_FAR_END } from "@/lib/types";
 import { setEgressFlag } from "../../../helpers/egress-flag";
-import { admittedFor, admittedManifest, type EditableEngine } from "../../../helpers/package-catalog";
+import {
+  admittedFor,
+  admittedManifest,
+  type EditableEngine,
+  opensLocalFile,
+  hostPathGrants,
+  packageRow,
+  PLANTED_HOST_PATH_FIELDS,
+  withCatalog,
+  withEngineRecord,
+  withHostPathFields,
+  withMetadataEndpoint,
+  withOperatorOnlyFields,
+  withStateDirectory,
+} from "../../../helpers/package-catalog";
+import { takeReservedScratch } from "../../../helpers/reserved-file-paths";
+import { shippedEngines } from "../../../helpers/shipped-engines";
+import { withStudioVersion } from "../../../helpers/studio-version";
+
+const scratch = takeReservedScratch("libredb-open-context-");
+const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
 
 /** The engine of `id` composed from the minimal manifest changed by `edit`, as the server catalog holds it. */
 function engineOf(id: string, edit: (engine: EditableEngine) => void = () => undefined): EngineRecord {
@@ -67,6 +106,7 @@ const flagBefore = process.env.DB_HTTP_BLOCK_PRIVATE_HOSTS;
 afterAll(() => {
   delete process.env[ENV_SET];
   setEgressFlag(flagBefore);
+  scratch.restore();
 });
 
 /** The error `service.lookup(host)` throws before any lookup is answered. */
@@ -159,6 +199,41 @@ describe("the open context of a provider package's engine", () => {
     expect(Object.hasOwn(granted, "tls")).toBe(false);
   });
 
+  test("the open context carries Studio's version where the build reports one, read when it is built, and no key where it reports none", async () => {
+    const version = randomUUID();
+    const build = () =>
+      packageOpenContext({
+        connection: connectionOf(plain),
+        engine: plain,
+        execution: {},
+        deadline: Date.now() + 60_000,
+        signal,
+      });
+
+    const reported = await withStudioVersion(version, build);
+    const unreported = await withStudioVersion(undefined, build);
+
+    expect(reported.studioVersion).toBe(version);
+    expect(Object.hasOwn(unreported, "studioVersion")).toBe(false);
+  });
+
+  test("the open context carries the statement timeout the request names, and no key where it names none", () => {
+    const statementTimeoutMs = 1_000 + Math.floor(Math.random() * 60_000);
+    const request = {
+      connection: connectionOf(plain),
+      engine: plain,
+      execution: {},
+      deadline: Date.now() + 60_000,
+      signal,
+    };
+
+    const named = packageOpenContext({ ...request, statementTimeoutMs });
+    const unnamed = packageOpenContext(request);
+
+    expect(named.statementTimeoutMs).toBe(statementTimeoutMs);
+    expect(Object.hasOwn(unnamed, "statementTimeoutMs")).toBe(false);
+  });
+
   test("a field value outside the contract's value forms is refused by field, never by value", () => {
     const secret = randomUUID();
     for (const [field, value] of [
@@ -182,14 +257,16 @@ describe("the open context of a provider package's engine", () => {
       expect(error.message).not.toContain(secret);
       expect(errorOutcome(error)).toBe("not-sent");
     }
+    // A list of texts is handed on, on a field that names no file: an engine with no register row has its `database`
+    // read as the file it opens (clause M-53), which must be text.
     const listed = packageOpenContext({
-      connection: connectionOf(plain, { host: "h", port: 7001, user: "u", database: ["a", "b"], password: null }),
+      connection: connectionOf(plain, { host: "h", port: 7001, user: ["a", "b"], password: null }),
       engine: plain,
       execution: {},
       deadline: Date.now() + 1000,
       signal,
     });
-    expect(listed.connection).toEqual({ host: "h", port: 7001, user: "u", database: ["a", "b"] });
+    expect(listed.connection).toEqual({ host: "h", port: 7001, user: ["a", "b"] });
   });
 
   test("tls is the connection's ssl only for a mode the declaration lists, and refused by name otherwise", () => {
@@ -228,7 +305,7 @@ describe("the open context of a provider package's engine", () => {
       engine.connection.readsTrustMaterial = true;
     });
     const before = process.env.NODE_EXTRA_CA_CERTS;
-    process.env.NODE_EXTRA_CA_CERTS = `/nonexistent-${randomUUID()}/ca.pem`;
+    setExtraCaCerts(`/nonexistent-${randomUUID()}/ca.pem`);
     try {
       const notRead = packageOpenContext({
         connection: connectionOf(plain),
@@ -251,8 +328,8 @@ describe("the open context of a provider package's engine", () => {
       expect(error).toBeInstanceOf(DatabaseConfigError);
       expect(error.message.startsWith("Invalid NODE_EXTRA_CA_CERTS:")).toBe(true);
     } finally {
-      if (before === undefined) delete process.env.NODE_EXTRA_CA_CERTS;
-      else process.env.NODE_EXTRA_CA_CERTS = before;
+      // The refused file is kept per process until forgotten, so the census below reads the variable afresh.
+      setExtraCaCerts(before);
     }
   });
 
@@ -296,9 +373,10 @@ describe("the open context of a provider package's engine", () => {
   });
 
   test("the policy is read-only where the caller's execution context asks for readOnly, and a read-only statement session's exactly where it asks for both readOnly and sendsStatements", () => {
+    // `plain`'s grant requires read roots, without which its read-only statement session is refused before the policy.
     const policy = (execution: Record<string, unknown>) => {
       const { readOnly, sendsStatements, refuseWrites } = packageOpenContext({
-        connection: connectionOf(plain),
+        connection: connectionOf(plain, { agentReadRoots: [randomUUID()] }),
         engine: plain,
         execution,
         deadline: Date.now() + 1000,
@@ -330,6 +408,36 @@ describe("the open context of a provider package's engine", () => {
         execution,
         policy: { readOnly: false, sendsStatements: false, refuseWrites: false },
       });
+    }
+  });
+});
+
+describe("the read-only switch a package's open is handed", () => {
+  test("the policy refuses writes exactly where the connection's read-only switch is on, whatever the session", () => {
+    // `plain`'s grant requires read roots, without which its read-only statement session is refused before the policy.
+    const refuseWrites = (fields: Record<string, unknown>, execution: Record<string, unknown>) =>
+      packageOpenContext({
+        connection: connectionOf(plain, { ...fields, agentReadRoots: [randomUUID()] }),
+        engine: plain,
+        execution,
+        deadline: Date.now() + 1000,
+        signal,
+      }).policy.refuseWrites;
+    // The switch is the connection's own mode (a seed's `readOnly: true`, the dialog's toggle), not the session's: an
+    // editor session on a read-only connection refuses writes, and a read-only agent session on a writable one does not
+    // on that account.
+    for (const execution of [{}, { readOnly: true }, { readOnly: true, sendsStatements: true }]) {
+      expect({ execution, refuseWrites: refuseWrites({ readOnly: true }, execution) }).toEqual({
+        execution,
+        refuseWrites: true,
+      });
+      for (const fields of [{}, { readOnly: false }, { readOnly: "true" }]) {
+        expect({ execution, fields, refuseWrites: refuseWrites(fields, execution) }).toEqual({
+          execution,
+          fields,
+          refuseWrites: false,
+        });
+      }
     }
   });
 });
@@ -399,6 +507,138 @@ describe("the socket egress service of a package's open", () => {
   });
 });
 
+describe("the metadata egress service of a package's open", () => {
+  const suffix = randomUUID().replaceAll("-", "_").toUpperCase();
+  const OPT_IN = `ACME_OC_IDENTITY_${suffix}`;
+  const HOST = `ACME_OC_METADATA_${suffix}`;
+  const DEFAULT_HOST = "169.254.169.254";
+  const SEEDED = { id: "seed:meta", seedId: "meta", managed: true, host: "db.acme.example" };
+
+  /** An engine whose manifest declares the metadata endpoint, granted `metadataEndpoint` by its row where `granted`. */
+  const endpointEngine = (id: string, granted: boolean, declared = true): EngineRecord => {
+    const manifest = admittedManifest(
+      id,
+      undefined,
+      [],
+      declared ? withMetadataEndpoint(OPT_IN, HOST, DEFAULT_HOST) : () => undefined,
+    );
+    const pkg = admittedFor(`acme-${id}`, manifest);
+    const register = parseGrantRegister([packageRow(pkg, id, { metadataEndpoint: granted })], []);
+    return composeServerCatalog([pkg], [], register).engines.get(id) as EngineRecord;
+  };
+  const granted = endpointEngine("acmeocmeta", true);
+  const contextOf = (engine: EngineRecord, fields: Record<string, unknown> = SEEDED) =>
+    packageOpenContext({
+      connection: connectionOf(engine, fields),
+      engine,
+      execution: {},
+      deadline: Date.now() + 1000,
+      signal,
+    });
+  /** Runs `body` with the opt-in variable set to `optIn` and the host variable to `host`, each unset for undefined. */
+  const under = <T>(optIn: string | undefined, host: string | undefined, body: () => T): T => {
+    const set = (name: string, value: string | undefined) => {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    };
+    set(OPT_IN, optIn);
+    set(HOST, host);
+    try {
+      return body();
+    } finally {
+      delete process.env[OPT_IN];
+      delete process.env[HOST];
+    }
+  };
+  const refusedAs = (error: unknown, sentence: string) => {
+    expect(error).toBeInstanceOf(DatabaseConfigError);
+    expect((error as Error).message).toBe(sentence);
+    expect(errorOutcome(error)).toBe("not-sent");
+  };
+
+  test("a granted, opted-in, operator-seeded open is handed a metadata egress that answers its one declared host at a link-local address", async () => {
+    setEgressFlag(undefined);
+    const atDefault = under("true", undefined, () => contextOf(granted).metadataEgress as SocketEgress);
+    expect(Object.isFrozen(atDefault)).toBe(true);
+    const answered = await answerOf(atDefault.lookup(DEFAULT_HOST), DEFAULT_HOST);
+    expect(answered.error).toBeNull();
+    expect(answered.addresses.map(({ address }) => address)).toEqual([DEFAULT_HOST]);
+
+    // The host variable, where set, names the one host instead of the default, its port read past.
+    const named = under("true", "169.254.169.253:8080", () => contextOf(granted).metadataEgress as SocketEgress);
+    const elsewhere = await answerOf(named.lookup("169.254.169.253"), "169.254.169.253");
+    expect(elsewhere.error).toBeNull();
+    expect(elsewhere.addresses.map(({ address }) => address)).toEqual(["169.254.169.253"]);
+    refusedAs(thrownAt(named, DEFAULT_HOST), METADATA_HOST_REFUSED);
+
+    // The operator's private host guard still applies to the declared host, in its own sentence.
+    setEgressFlag("true");
+    const guarded = under("true", undefined, () => contextOf(granted).metadataEgress as SocketEgress);
+    refusedAs(thrownAt(guarded, DEFAULT_HOST), BLOCKED_HOST);
+    setEgressFlag(undefined);
+  });
+
+  test("a browser-sent connection is handed none", () => {
+    setEgressFlag(undefined);
+    under("true", undefined, () => {
+      // A connection a browser or a client sends is never the operator's (its managed flag is false), and a seed
+      // file read in literal mode is written from data its users control.
+      const browser = contextOf(granted, { id: "conn-meta", managed: false, host: "db.acme.example" });
+      const literal = contextOf(granted, { ...SEEDED, [LITERAL_SEED_FILE]: true });
+      const unmarked = contextOf(granted, { id: "conn-meta", host: "db.acme.example" });
+      for (const ctx of [browser, literal, unmarked]) expect(Object.hasOwn(ctx, "metadataEgress")).toBe(false);
+      expect(Object.hasOwn(contextOf(granted), "metadataEgress")).toBe(true);
+    });
+  });
+
+  test("without the operator's opt-in it is handed none", () => {
+    setEgressFlag(undefined);
+    for (const optIn of [undefined, "", "TRUE", "True", " true", "true ", "1", "yes"]) {
+      const ctx = under(optIn, undefined, () => contextOf(granted));
+      expect([optIn, Object.hasOwn(ctx, "metadataEgress")]).toEqual([optIn, false]);
+    }
+  });
+
+  test("without the grant it is handed none", () => {
+    setEgressFlag(undefined);
+    under("true", undefined, () => {
+      // A declared endpoint whose row does not grant it, and a row that grants it to a manifest declaring none.
+      const ungranted = endpointEngine("acmeocmetanogrant", false);
+      const undeclared = endpointEngine("acmeocmetanone", true, false);
+      expect(ungranted.grants.metadataEndpoint).toBe(false);
+      expect(undeclared.grants.metadataEndpoint).toBe(false);
+      expect(granted.grants.metadataEndpoint).toBe(true);
+      for (const engine of [ungranted, undeclared, plain]) {
+        expect(Object.hasOwn(contextOf(engine), "metadataEgress")).toBe(false);
+      }
+    });
+  });
+
+  test("the metadata egress refuses every other host in core's sentence, not sent", async () => {
+    setEgressFlag(undefined);
+    const service = under("true", undefined, () => contextOf(granted).metadataEgress as SocketEgress);
+    // The connection's own host, another link-local address, a name and a loopback address are all refused.
+    for (const host of ["db.acme.example", "169.254.169.253", "metadata.google.internal", "127.0.0.1", ""]) {
+      const refused = thrownAt(service, host);
+      refusedAs(refused, METADATA_HOST_REFUSED);
+      // Recorded as core's own refusal, so a package that rejects with it is answered in core's words.
+      expect(recordedSocketEgressRefusal(refused)?.message).toBe(METADATA_HOST_REFUSED);
+    }
+    expect(METADATA_HOST_REFUSED).not.toContain("db.acme.example");
+    // A host variable that names no host leaves no host the service answers.
+    const unreadable = under("true", "http://169.254.169.254", () => contextOf(granted).metadataEgress as SocketEgress);
+    for (const host of [DEFAULT_HOST, "http://169.254.169.254"])
+      refusedAs(thrownAt(unreadable, host), METADATA_HOST_REFUSED);
+  });
+
+  test("the socket egress of the same open still refuses a link-local address", () => {
+    setEgressFlag(undefined);
+    const ctx = under("true", undefined, () => contextOf(granted));
+    expect(Object.hasOwn(ctx, "metadataEgress")).toBe(true);
+    refusedAs(thrownAt(ctx.socketEgress, DEFAULT_HOST), LINK_LOCAL_HOST);
+  });
+});
+
 describe("the SSH tunnel a package's open runs through", () => {
   test("a tunnelled package open is handed the local end and the far end, never the record's address as the far end", () => {
     const password = randomUUID();
@@ -457,5 +697,401 @@ describe("the SSH tunnel a package's open runs through", () => {
     const untunnelled = open(narrow, connectionOf(narrow, { host: "db.internal", port: 5432 }));
     expect(Object.hasOwn(untunnelled, "tunnelFarEnd")).toBe(false);
     expect(untunnelled.connection).toEqual({ host: "db.internal" });
+  });
+});
+
+describe("the local file a package's open is handed", () => {
+  test("a record granted a local file is handed the file core admitted, as an absolute path or the in-memory name, and a record not granted one is handed none", () => {
+    const granted = admittedFor("acme-ocfile", admittedManifest("acmeocfile", opensLocalFile));
+    const noString = admittedFor(
+      "acme-ocfilenostring",
+      admittedManifest("acmeocfilenostring", (engine) => {
+        opensLocalFile(engine);
+        (engine.connection.connectionString as Record<string, unknown>).accepted = false;
+      }),
+    );
+    const refused = admittedFor("acme-ocnofile", admittedManifest("acmeocnofile"));
+    const fileNoRow = admittedFor("acme-ocfilenorow", admittedManifest("acmeocfilenorow", opensLocalFile));
+    const serverNoRow = admittedFor("acme-ocservernorow", admittedManifest("acmeocservernorow"));
+    const catalog = composeServerCatalog(
+      [granted, noString, refused, fileNoRow, serverNoRow],
+      [],
+      STUDIO_GRANT_REGISTER.withPackageRows([
+        packageRow(granted, "acmeocfile", { opensLocalFile: true }),
+        packageRow(noString, "acmeocfilenostring", { opensLocalFile: true }),
+        packageRow(refused, "acmeocnofile", { opensLocalFile: false }),
+      ]),
+    );
+    const contextOf = (id: string, fields: Record<string, unknown>) => {
+      const engine = catalog.engines.get(id) as EngineRecord;
+      return packageOpenContext({
+        connection: connectionOf(engine, fields),
+        engine,
+        execution: {},
+        deadline: Date.now() + 1000,
+        signal,
+      });
+    };
+    const absolute = path.join(scratch.directory, "acme.db");
+
+    // A relative name is resolved against the working directory, an absolute one is handed as it is.
+    const relative = contextOf("acmeocfile", { database: "data/app.db" });
+    expect(relative.admittedFile).toBe(path.resolve("data/app.db"));
+    expect(relative.connection).toEqual({ database: "data/app.db" });
+    expect(contextOf("acmeocfile", { database: absolute }).admittedFile).toBe(absolute);
+    expect(contextOf("acmeocfile", { database: ":memory:" }).admittedFile).toBe(":memory:");
+    // A connection string the declaration accepts names the file, after its scheme.
+    expect(contextOf("acmeocfile", { database: "x.db", connectionString: "file:data/y.db" }).admittedFile).toBe(
+      path.resolve("data/y.db"),
+    );
+    // One the declaration does not accept is not read: `database` names the file.
+    expect(contextOf("acmeocfilenostring", { database: "x.db", connectionString: "file:data/y.db" }).admittedFile).toBe(
+      path.resolve("x.db"),
+    );
+    // No name, or an empty one, hands no file, so the package's own open refuses it in its own words.
+    for (const fields of [{}, { database: "" }]) {
+      expect(Object.hasOwn(contextOf("acmeocfile", fields), "admittedFile")).toBe(false);
+    }
+
+    // A declaration and a row that both state no local file: none, whatever the connection holds, a caller's own
+    // `admittedFile` included.
+    const none = contextOf("acmeocnofile", { database: absolute, admittedFile: absolute });
+    expect(Object.hasOwn(none, "admittedFile")).toBe(false);
+    expect(none.connection).toEqual({ database: absolute });
+
+    // With no row the claim reads its restrictive value, so the file is admitted whatever the declaration states.
+    expect(contextOf("acmeocfilenorow", { database: absolute }).admittedFile).toBe(absolute);
+    expect(contextOf("acmeocservernorow", { host: "h", database: "app" }).admittedFile).toBe(path.resolve("app"));
+
+    // Every refusal is core's, not-sent, naming no provider.
+    const error = refusalOf(() => contextOf("acmeocfile", { database: scratch.storageFile }));
+    expect(error).toBeInstanceOf(DatabaseConfigError);
+    expect(error.message).toBe(RESERVED_STORAGE_PATH);
+    expect(error.provider).toBeUndefined();
+    expect(errorOutcome(error)).toBe("not-sent");
+  });
+});
+
+describe("the state directory an engine declares, against a package's local file", () => {
+  test("a package engine's local file in a declared state directory is refused before its open, naming no provider", async () => {
+    const granted = admittedFor("acme-ocstated", admittedManifest("acmeocstated", opensLocalFile));
+    const composed = composeServerCatalog(
+      [granted],
+      [],
+      STUDIO_GRANT_REGISTER.withPackageRows([packageRow(granted, "acmeocstated", { opensLocalFile: true })]),
+    );
+    const declared = Object.freeze({ name: "acme-state", environment: "ACME_STATE_ROOT" });
+    const catalog = withEngineRecord(composed, "acmeocstated", (engine) => ({ ...engine, stateDirectory: declared }));
+    const engine = catalog.engines.get("acmeocstated") as EngineRecord;
+    const root = path.join(path.dirname(scratch.storageFile), declared.name);
+    await withCatalog(catalog, () => {
+      const error = refusalOf(() =>
+        packageOpenContext({
+          connection: connectionOf(engine, { database: path.join(root, "x.db") }),
+          engine,
+          execution: {},
+          deadline: Date.now() + 1000,
+          signal,
+        }),
+      );
+      expect(error).toBeInstanceOf(DatabaseConfigError);
+      expect(error.message).toBe(RESERVED_STATE_DIRECTORY_PATH);
+      expect(error.provider).toBeUndefined();
+      expect(errorOutcome(error)).toBe("not-sent");
+    });
+  });
+});
+
+describe("the fields a package's open is handed that only the operator's seed file sets", () => {
+  test("a field declared with no dialog reaches the package's open, and a host path field reaches it only as admitted", () => {
+    const declaring = (engine: EditableEngine) => withOperatorOnlyFields(["acmePolicy"])(engine);
+    const pkg = admittedFor("acme-ocoperator", admittedManifest("acmeocoperator", declaring));
+    const register = STUDIO_GRANT_REGISTER.withPackageRows([
+      packageRow(pkg, "acmeocoperator", { connectionFieldClasses: [{ field: "acmePolicy", class: "identity" }] }),
+    ]);
+    const engine = composeServerCatalog([pkg], [], register).engines.get("acmeocoperator") as EngineRecord;
+    const contextOf = (record: EngineRecord, fields: Record<string, unknown>) =>
+      packageOpenContext({
+        connection: connectionOf(record, fields),
+        engine: record,
+        execution: {},
+        deadline: Date.now() + 1000,
+        signal,
+      });
+    const policy = `policy-${randomUUID()}`;
+
+    // Set on its seed, it is handed under its name, as a field of the dialog is.
+    expect(engine.connection.operatorOnlyFields).toEqual(["acmePolicy"]);
+    expect(contextOf(engine, { acmePolicy: policy }).connection).toEqual({ acmePolicy: policy });
+    // Absent or null, nothing is handed for it.
+    expect(contextOf(engine, {}).connection).toEqual({});
+    expect(contextOf(engine, { acmePolicy: null }).connection).toEqual({});
+    // An engine that does not declare the name is handed nothing for it.
+    expect(contextOf(plain, { acmePolicy: policy }).connection).toEqual({});
+
+    // An engine that declares a host path field beside it: the policy under its name, the path only as admitted.
+    const hosting = (edited: EditableEngine) => {
+      withOperatorOnlyFields(["acmePolicy", ...PLANTED_HOST_PATH_FIELDS])(edited);
+      edited.connection.hostPathFields = [...PLANTED_HOST_PATH_FIELDS];
+    };
+    const hosted = admittedFor("acme-ocoperatorhost", admittedManifest("acmeocoperatorhost", hosting));
+    const grants = hostPathGrants();
+    const hostRegister = STUDIO_GRANT_REGISTER.withPackageRows([
+      packageRow(hosted, "acmeocoperatorhost", {
+        ...grants,
+        connectionFieldClasses: [{ field: "acmePolicy", class: "identity" }, ...grants.connectionFieldClasses],
+      }),
+    ]);
+    const host = composeServerCatalog([hosted], [], hostRegister).engines.get("acmeocoperatorhost") as EngineRecord;
+    const [certificate] = PLANTED_HOST_PATH_FIELDS;
+    const file = path.join(scratch.directory, "acme-c.pem");
+    const opened = contextOf(host, { acmePolicy: policy, [certificate]: file });
+    expect(host.connection.operatorOnlyFields).toEqual(["acmePolicy", ...PLANTED_HOST_PATH_FIELDS]);
+    expect(opened.connection).toEqual({ acmePolicy: policy });
+    expect(opened.admittedHostPaths).toEqual({ [certificate]: file });
+  });
+});
+
+describe("the host files a package's open is handed", () => {
+  test("a record that offers host files is handed the files core admitted for its host path fields, and never their raw values", async () => {
+    const hosted = admittedFor("acme-ochost", admittedManifest("acmeochost", withHostPathFields()));
+    const register = STUDIO_GRANT_REGISTER.withPackageRows([packageRow(hosted, "acmeochost", hostPathGrants())]);
+    const composed = composeServerCatalog([hosted], [], register);
+    const engine = composed.engines.get("acmeochost") as EngineRecord;
+    expect(engine.offers.hostFiles).toBe(true);
+    const contextOf = (record: EngineRecord, fields: Record<string | symbol, unknown>) =>
+      packageOpenContext({
+        connection: connectionOf(record, fields as Record<string, unknown>),
+        engine: record,
+        execution: {},
+        deadline: Date.now() + 1000,
+        signal,
+      });
+    const key = path.join(scratch.directory, "acme-k.pem");
+    const [certificatePath, keyPath] = PLANTED_HOST_PATH_FIELDS;
+
+    // A relative path is resolved against the working directory at the open, an absolute one handed as it is.
+    const both = contextOf(engine, { [certificatePath]: "pki/c.pem", [keyPath]: key });
+    expect(both.admittedHostPaths).toEqual({
+      [certificatePath]: path.resolve("pki/c.pem"),
+      [keyPath]: key,
+    });
+    expect(Object.isFrozen(both.admittedHostPaths)).toBe(true);
+    // The raw values never reach the package's connection values.
+    expect(Object.keys(both.connection).filter((field) => field.endsWith("Path"))).toEqual([]);
+
+    // One field set, the other absent, null or empty: the one; none set: the empty frozen record.
+    for (const empty of [undefined, null, ""]) {
+      expect([empty, contextOf(engine, { [certificatePath]: key, [keyPath]: empty }).admittedHostPaths]).toEqual([
+        empty,
+        { [certificatePath]: key },
+      ]);
+    }
+    const none = contextOf(engine, {});
+    expect(none.admittedHostPaths).toEqual({});
+    expect(Object.isFrozen(none.admittedHostPaths)).toBe(true);
+
+    // A caller-set member or marker is never what the context carries: core's admission alone sets it.
+    const marked = contextOf(engine, {
+      [certificatePath]: key,
+      admittedHostPaths: { [certificatePath]: "/caller/chose.pem" },
+      [ADMITTED_HOST_PATHS]: { [certificatePath]: "/caller/marked.pem" },
+    });
+    expect(marked.admittedHostPaths).toEqual({ [certificatePath]: key });
+
+    // A record that offers no host files is handed none.
+    expect(Object.hasOwn(contextOf(plain, { [certificatePath]: key }), "admittedHostPaths")).toBe(false);
+
+    // Each refusal is core's, not-sent, naming no provider.
+    const reserved = refusalOf(() => contextOf(engine, { [keyPath]: scratch.storageFile }));
+    expect(reserved).toBeInstanceOf(DatabaseConfigError);
+    expect(reserved.message).toBe(`${keyPath}: ${RESERVED_STORAGE_PATH}`);
+    expect(reserved.provider).toBeUndefined();
+    expect(errorOutcome(reserved)).toBe("not-sent");
+
+    // A record whose connection fields list a host path field still hands its raw value only as the admitted file.
+    const listed = Object.freeze({
+      ...engine,
+      connection: Object.freeze({
+        ...engine.connection,
+        fields: Object.freeze([...engine.connection.fields, certificatePath]),
+      }),
+    }) as EngineRecord;
+    const crafted = contextOf(listed, { [certificatePath]: key });
+    expect(Object.hasOwn(crafted.connection, certificatePath)).toBe(false);
+    expect(crafted.admittedHostPaths).toEqual({ [certificatePath]: key });
+
+    // A path in a state directory a served record declares is admitted, as for a legacy engine: only a database file
+    // may not name one.
+    const declared = Object.freeze({ name: "acme-state", environment: "ACME_STATE_ROOT" });
+    const stated = withEngineRecord(composed, "acmeochost", (record) => ({ ...record, stateDirectory: declared }));
+    const inState = path.join(path.dirname(scratch.storageFile), declared.name, "client.pem");
+    await withCatalog(stated, () => {
+      const record = stated.engines.get("acmeochost") as EngineRecord;
+      expect(contextOf(record, { [certificatePath]: inState }).admittedHostPaths).toEqual({
+        [certificatePath]: inState,
+      });
+    });
+  });
+});
+
+describe("the state directory a package's open is handed", () => {
+  test("a package Studio ships is handed the root of the state directory its manifest states, resolved at each open", () => {
+    const variable = `ACME_OC_STATE_${randomUUID().replaceAll("-", "_").toUpperCase()}`;
+    const stated = admittedManifest("acmeocstate", undefined, [], withStateDirectory("acme-state", variable));
+    const engine = composeServerCatalog(
+      [admittedFor("acme-ocstate", stated, { bundled: true })],
+      [],
+      STUDIO_GRANT_REGISTER,
+    ).engines.get("acmeocstate") as EngineRecord;
+    const contextOf = (record: EngineRecord) =>
+      packageOpenContext({
+        connection: connectionOf(record),
+        engine: record,
+        execution: {},
+        deadline: Date.now() + 1000,
+        signal,
+      });
+    const defaultRoot = path.join(path.dirname(scratch.storageFile), "acme-state");
+    try {
+      delete process.env[variable];
+      expect(contextOf(engine).stateDirectory).toBe(defaultRoot);
+      // The host creates nothing there.
+      expect(existsSync(defaultRoot)).toBe(false);
+      // The variable is read at each open.
+      const elsewhere = path.join(scratch.directory, "acme-elsewhere");
+      process.env[variable] = elsewhere;
+      expect(contextOf(engine).stateDirectory).toBe(elsewhere);
+
+      process.env[variable] = "relative/state";
+      const refused = refusalOf(() => contextOf(engine));
+      expect(refused).toBeInstanceOf(DatabaseConfigError);
+      expect(refused.message).toBe(
+        `${variable} is an absolute path, and this one is relative: relative/state. A relative path would resolve against whatever directory the server happened to start in.`,
+      );
+      expect(refused.provider).toBeUndefined();
+      expect(errorOutcome(refused)).toBe("not-sent");
+    } finally {
+      delete process.env[variable];
+    }
+    // A package whose manifest states none is handed no key.
+    expect(Object.hasOwn(contextOf(plain), "stateDirectory")).toBe(false);
+  });
+});
+
+describe("the read roots a package's open is handed", () => {
+  // `plain` has no register row, so its grant states readRootsRequired at the claim's restrictive value, true.
+  const STATEMENTS = { readOnly: true, sendsStatements: true };
+  const METADATA = { readOnly: true };
+  const contextOf = (engine: EngineRecord, fields: Record<string, unknown>, execution: Record<string, unknown>) =>
+    packageOpenContext({
+      connection: connectionOf(engine, fields),
+      engine,
+      execution,
+      deadline: Date.now() + 1000,
+      signal,
+    });
+  /** The engine `acmeocnoroots`, whose register row states readRootsRequired false. */
+  const unrooted = (): EngineRecord => {
+    const pkg = admittedFor("acme-acmeocnoroots", admittedManifest("acmeocnoroots"));
+    const register = parseGrantRegister([packageRow(pkg, "acmeocnoroots", { readRootsRequired: false })], []);
+    return composeServerCatalog([pkg], [], register).engines.get("acmeocnoroots") as EngineRecord;
+  };
+
+  test("a record whose grant requires read roots is handed the connection's roots on each read-only session, frozen, and on no other session", () => {
+    expect(plain.grants.readRootsRequired).toBe(true);
+    const roots = [randomUUID(), randomUUID()];
+    for (const execution of [STATEMENTS, METADATA]) {
+      const handed = contextOf(plain, { agentReadRoots: roots }, execution).agentReadRoots;
+      expect({ execution, handed }).toEqual({ execution, handed: roots });
+      expect(handed).not.toBe(roots);
+      expect(Object.isFrozen(handed)).toBe(true);
+    }
+    for (const execution of [{}, { sendsStatements: true }, { readOnly: false, sendsStatements: true }]) {
+      expect({
+        execution,
+        has: Object.hasOwn(contextOf(plain, { agentReadRoots: roots }, execution), "agentReadRoots"),
+      }).toEqual({ execution, has: false });
+    }
+  });
+
+  test("a read-only statement session of such a record with no read roots is refused before the open, not-sent, and the metadata session's context is built without them", () => {
+    let refusal: unknown;
+    try {
+      contextOf(plain, {}, STATEMENTS);
+    } catch (error) {
+      refusal = error;
+    }
+    expect(refusal).toBeInstanceOf(StudioProfileRefusal);
+    expect((refusal as StudioProfileRefusal).reasonCode).toBe("READ_ROOTS_REQUIRED");
+    expect((refusal as StudioProfileRefusal).message).toBe(READ_ROOTS_REQUIRED_SENTENCE);
+    expect(errorOutcome(refusal)).toBe("not-sent");
+    const metadata = contextOf(plain, {}, METADATA);
+    expect(Object.hasOwn(metadata, "agentReadRoots")).toBe(false);
+    expect(metadata.policy.readOnly).toBe(true);
+  });
+
+  test("a record whose grant requires none is handed none, whatever the connection carries", () => {
+    const engine = unrooted();
+    expect(engine.grants.readRootsRequired).toBe(false);
+    for (const agentReadRoots of [[randomUUID()], null, [], randomUUID(), undefined]) {
+      for (const execution of [STATEMENTS, METADATA, {}]) {
+        const context = contextOf(engine, { agentReadRoots }, execution);
+        expect({ agentReadRoots, execution, has: Object.hasOwn(context, "agentReadRoots") }).toEqual({
+          agentReadRoots,
+          execution,
+          has: false,
+        });
+      }
+    }
+  });
+
+  test("roots that are not a well-formed list are refused by the field's name before the open", () => {
+    const marker = randomUUID();
+    for (const agentReadRoots of [null, marker, [], [marker, 1], [marker, " "]]) {
+      for (const execution of [STATEMENTS, METADATA]) {
+        const refused = refusalOf(() => contextOf(plain, { agentReadRoots }, execution));
+        expect(refused).toBeInstanceOf(DatabaseConfigError);
+        expect(refused.message).toStartWith("The connection's agentReadRoots is refused: ");
+        expect(refused.message).not.toContain(marker);
+        expect(errorOutcome(refused)).toBe("not-sent");
+      }
+    }
+    // The editor's session never reads them, so it is not refused on their account.
+    expect(Object.hasOwn(contextOf(plain, { agentReadRoots: null }, {}), "agentReadRoots")).toBe(false);
+  });
+});
+
+describe("the connection string a shipped package's open is handed", () => {
+  test("every shipped package engine that accepts a connection string and opens no local file is handed the connection's string", () => {
+    // A package is handed only the fields its declaration names, so a declaration that accepts a connection string and
+    // leaves it out of its fields would have its provider dial what the other fields name instead, without a word. An
+    // engine that opens a local file reads its string as `admittedFile` (the describe above), not as a field.
+    const accepting = shippedEngines().filter(
+      ({ layout, declaration, grants }) =>
+        layout === "package" && declaration.connection.connectionString.accepted && !grants.opensLocalFile,
+    );
+    const unhanded = accepting.flatMap(({ id, packageDirectory }) => {
+      const manifest = JSON.parse(
+        readFileSync(path.join(REPOSITORY_ROOT, packageDirectory as string, "libredb-provider.json"), "utf8"),
+      ) as ProviderManifest;
+      const admitted = admittedFor(`acme-shipped-${id}`, manifest);
+      const engine = composeServerCatalog([admitted], [], STUDIO_GRANT_REGISTER.withPackageRows([])).engines.get(
+        id,
+      ) as EngineRecord;
+      const connectionString = randomUUID();
+      const ctx = packageOpenContext({
+        connection: connectionOf(engine, { host: "db.local", database: "app", connectionString }),
+        engine,
+        execution: {},
+        deadline: Date.now() + 1000,
+        signal,
+      });
+      return ctx.connection.connectionString === connectionString ? [] : [id];
+    });
+
+    expect(unhanded).toEqual([]);
+    // Vacuity: more than one shipped package engine accepts a connection string.
+    expect(accepting.length).toBeGreaterThan(1);
   });
 });

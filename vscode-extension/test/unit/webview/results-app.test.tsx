@@ -18,6 +18,8 @@ import {
 } from "../../../src/webview/notices";
 import { createResultsStore, type ResultsStore, type VsCodeApi } from "../../../src/webview/results-store";
 import { useDom } from "../../setup/dom";
+// The repository's data-only cell values (tests/helpers/package-cell-values.ts), so this leg loads no server module.
+import { CELL_BYTES_HEX, PACKAGE_BODY_ROWS_TEXT } from "../../../../tests/helpers/package-cell-values";
 
 const A = "6f1c2b8e-3d4a-4b5c-9d6e-7f8091a2b3c4";
 const B = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
@@ -172,6 +174,14 @@ describe("the results app", () => {
   it("shows the empty sentence before any run", () => {
     mount();
     page_().getByText(EMPTY_SENTENCE);
+  });
+
+  it("a package engine's blob draws as binary in the results view, as in the web grid", () => {
+    const store = mount();
+    // The rows the backend answers of a package's page, as the text the query route's case holds the real body to.
+    receive(store, started(), succeeded(A, page(JSON.parse(PACKAGE_BODY_ROWS_TEXT) as Record<string, unknown>[])));
+    // Counts, never elements: node:assert's message for a DOM element inspects it whole (see showsOrderBadge).
+    assert.ok(page_().queryAllByText(CELL_BYTES_HEX).length > 0, "the blob draws as its hex");
   });
 
   it("shows the running statement's first line and the whole seconds since it started", () => {

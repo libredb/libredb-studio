@@ -49,13 +49,25 @@ export function boundFunction<Bound>(id: string, table: FunctionTable<Bound>, na
 }
 
 /**
+ * The function `table` holds for engine `id` under `name` where the table holds a row for the engine, or undefined where
+ * it holds none. A held row that lacks the name is refused by name (`boundFunction`): the row is Studio's own, so a name
+ * it lacks is a defect, never a reason to bind nothing. The one by-row rule of a composition from a catalog entry
+ * (docs/providers/CONTRACT.md, clause M-32): the connection form's `catalogBinding` (src/lib/db/connection-form.ts) and
+ * the served paste's `composeServedPaste` (src/lib/db/connection-string/index.ts) both bind through it, so a provider
+ * package's engine, which no table holds a row for, binds no function.
+ */
+export function heldRowFunction<Bound>(id: string, table: FunctionTable<Bound>, name: string): Bound | undefined {
+  return Object.hasOwn(table, id) ? boundFunction(id, table, name) : undefined;
+}
+
+/**
  * The table of one slot kind whose every function is named by the slot's own `name`: each engine of `functions` mapped
  * to its function, held under `name` alone, both levels frozen.
  *
- * Studio's declarations name each migration DDL and SQL generator function, and each SQL writing function an engine
+ * Studio's declarations name each SQL generator function, and each SQL writing and migration DDL function an engine
  * holds of its own, by the slot it fills (docs/providers/CONTRACT.md, clauses M-31 and S-16), so those three tables
- * build each of their slot kinds here from the engines that fill the slot; a shared SQL writing function is named by
- * its vocabulary name instead and bound in the SQL writing table's `shared` member. The helper invents no binding: the
+ * build each of their slot kinds here from the engines that fill the slot; a shared SQL writing or migration DDL
+ * function is named by its vocabulary name instead and bound in its table's `shared` member. The helper invents no binding: the
  * compose tests of each, tests/unit/db/sql-writing/compose.test.ts, tests/unit/db/migration-ddl/compose.test.ts and
  * tests/unit/lib/query-generators-compose.test.ts, hold each table to exactly the names the committed declarations
  * give.

@@ -71,7 +71,7 @@
  * Core answers plain records and passes a provider's errors by reference; it constructs no class a caller in another
  * bundle would test with `instanceof`, so the caller's accessor builds its own classes from the records. It imports only
  * the SDK's public subpaths other than `testing`, Node built-ins and its own files, and keeps no module state
- * (tests/unit/lib/provider-host/core-boundary.test.ts). The tree, source and key scan calls
+ * (tests/unit/lib/provider-host/core-boundary.test.ts). The tree, source, key scan and edit calls
  * (src/lib/provider-host/core/objects.ts) read the same machinery, `refusedBefore`, `stoppedBy`, `lateFailure`,
  * `settledOf` and `startCall`, exported from here.
  */
@@ -132,6 +132,18 @@ export interface ConsoleSession {
    * package whose declaration states some, and by no bridged session.
    */
   readonly metadataOnly?: readonly MetadataOnlyOperation[];
+  /**
+   * That the session's statements run on the host's own thread, so the host answers no other request while one runs;
+   * stated only by a provider package's session whose open stated it (the refinement's `runsStatements`), and by no
+   * bridged session.
+   */
+  readonly runsStatementsOnHostThread?: true;
+  /**
+   * The explain format the session's open stated it measured (the refinement's `explain`), one its engine declares, or
+   * null where the open withdrew Explain for the session; stated only by a provider package's session whose open stated
+   * one, and by no bridged session. Absent, the engine's declared explain format stands.
+   */
+  readonly explainFormat?: string | null;
   execute(request: ExecuteRequest, ctx: CallContext): Promise<ExecuteAnswer>;
   cancel?(request: CancelRequest, ctx: CallContext): Promise<CancelAnswer>;
   endScope?(request: EndScopeRequest, ctx: CallContext): Promise<EndScopeAnswer>;
@@ -174,6 +186,11 @@ export interface PageRecord {
   readonly resultCount: number;
   /** The first result's own row count, where the provider gave one. */
   readonly rowCount?: number;
+  /**
+   * Set when the first result stated sparse rows, as `checkExecuteAnswer` read it and the pump measured the page under
+   * it: a row's own cell of the page whose value is `undefined` is then a member the row lacks.
+   */
+  readonly sparseRows?: true;
   readonly pageApplied: boolean;
   readonly boundApplied?: true;
   readonly executionTimeMs: number;
@@ -463,12 +480,16 @@ async function runExecute(
   // The check read the first result as an own data object; the others are closed by `closeResults` from index 1.
   const first = sources.length === 0 ? undefined : (sources[0] as ResultSource);
   let page: Page;
+  // The wrapped source is frozen, so the statement the record carries is the one the pump read.
+  let sparseRows = false;
   enterPhase(progress, "page", ctx);
   try {
-    page =
-      first === undefined
-        ? EMPTY_PAGE
-        : await pumpPage(withLargePageSlot(withTurns(first, ctx), budget, ctx, hold), limits, ctx);
+    if (first === undefined) page = EMPTY_PAGE;
+    else {
+      const pumped = withLargePageSlot(withTurns(first, ctx), budget, ctx, hold);
+      sparseRows = pumped.sparseRows === true;
+      page = await pumpPage(pumped, limits, ctx);
+    }
   } catch (error) {
     releaseHold(hold);
     enterPhase(progress, "other-results", ctx);
@@ -507,6 +528,7 @@ async function runExecute(
     page,
     resultCount: sources.length,
     ...(first?.rowCount === undefined ? {} : { rowCount: first.rowCount }),
+    ...(sparseRows ? { sparseRows: true as const } : {}),
     pageApplied: answer.pageApplied,
     ...(answer.boundApplied === true ? { boundApplied: true as const } : {}),
     executionTimeMs: answer.executionTimeMs,
@@ -522,7 +544,7 @@ async function runExecute(
 
 /**
  * Sends the cancel of the run `request` names, when the session offers `console.cancel` and the request names a run,
- * under a cleanup context of its own; its failure, or its cut at the cleanup deadline, reaches `ports.cancelFailed`.
+ * under a cleanup context of its own with the environment, socket egress service and Studio version of `ctx`; its failure, or its cut at the cleanup deadline, reaches `ports.cancelFailed`.
  */
 function cancelStoppedRun(
   session: ConsoleSession,
@@ -531,7 +553,7 @@ function cancelStoppedRun(
   ports: HostCallPorts,
 ): void {
   if (request.runId === undefined || checkConsoleFacet(session.calls, "cancel").length > 0) return;
-  const cleanup = freezeContext(cleanupContext(ctx.env, ctx.socketEgress));
+  const cleanup = freezeContext(cleanupContext(ctx.env, ctx.socketEgress, ctx.studioVersion));
   const cancelRequest = freezeData({ runId: request.runId });
   awaitWithin(
     startCall(() => sessionCancel(session, cancelRequest, cleanup)),

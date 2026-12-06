@@ -7,7 +7,7 @@ import type { AcceptedMaintenance, MaintenanceOpening } from "@/lib/api/session-
 import { requestCatalog } from "@/lib/db/catalog-scope";
 import { assertMaintenanceAccepted, assertMaintenanceOffered } from "@/lib/db/engine-facets/maintenance";
 import { connectionTextScrub, type ProviderTextScrub, type ProviderWords } from "@/lib/db/operations/provider-text";
-import { type EngineConnection, type EngineRecord, legacyProviderType } from "@/lib/db/server-catalog";
+import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import type { MaintenanceOperation } from "@/lib/db/types";
 import { resolveServedConnection } from "@/lib/seed/resolve-connection";
 
@@ -73,7 +73,7 @@ export async function handleMaintenanceRequest<Target extends string | undefined
     const { type, target, container } = body;
 
     const { connection, engine } = await resolveServedConnection(body, session);
-    const connectionScrub = connectionTextScrub(connection, legacyProviderType(engine), "any");
+    const connectionScrub = connectionTextScrub(connection, undefined, "any");
     scrub = connectionScrub;
     const opening = packageAnswers(engine, connectionScrub, form.route);
     answers = opening;

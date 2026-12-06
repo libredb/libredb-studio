@@ -45,6 +45,7 @@
           "database",
           "allowInsecureAuth"
         ],
+        "declaredFields": [],
         "defaults": {
           "port": 1883
         },
@@ -178,7 +179,8 @@
           "cursor": "decimal",
           "pattern": "prefix",
           "totalScope": "none"
-        }
+        },
+        "declaresForeignKeys": false
       },
       "agent": {
         "statementLanguage": "mqttread",
@@ -775,7 +777,9 @@
           "confirmExemptForms": [],
           "decidesAlone": true,
           "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-          "languageSha256": "112a88b5770a53d7cf8c26d2638979250918917a330d7e476cf13fc8ae491150"
+          "languageSha256": "112a88b5770a53d7cf8c26d2638979250918917a330d7e476cf13fc8ae491150",
+          "connectionFieldClasses": [],
+          "metadataEndpoint": false
         },
         "reasons": {
           "writeReach": "Structural rather than a mode: the encoder has no function that writes a PUBLISH, so there is no write to enforce against. The valve repeats the check on the bytes.",

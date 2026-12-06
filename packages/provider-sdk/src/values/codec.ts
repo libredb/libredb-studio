@@ -31,6 +31,10 @@
  * `MAX_VALUE_DEPTH` others, which a cycle always is) is refused with a `ValueCodecError`
  * naming the kind and the JSON Pointer of the place, never the value.
  *
+ * One measure reads a row beside the codec's domain: `encodedSparseRowLengthWithin` sizes the row of a result that
+ * states sparse rows, where a row's own top-level `undefined` cell is a member the row lacks, as if that cell were
+ * `null`. It encodes nothing, and `encodeValue` still refuses such a row.
+ *
  * `decodeValue` is strict and canonical: an unknown tag, a payload of the wrong type or
  * in a non-canonical spelling, any value `JSON.parse` cannot produce (meeting one means
  * a value skipped the encoder) and nesting past `MAX_VALUE_DEPTH` are refused the same
@@ -41,11 +45,11 @@
  * No Node-only global is used (base64 is written and read through lookup tables), so the module
  * loads in the browser and the VS Code webview as well as on the server.
  *
- * The SQLite worker's child runs from `node -e` and cannot import this module, so its
+ * The SQLite package's worker child runs from `node -e` and cannot import this module, so its
  * bootstrap carries a plain-JavaScript copy restricted to what the child binds and reads
- * (`ser` and `deser` in `src/lib/db/providers/sql/sqlite-worker.ts`). Its agreement with
+ * (`ser` and `deser` in `packages/provider-sqlite/src/worker.ts`). Its agreement with
  * this module is held by round trips through the real child in
- * `tests/integration/db/sqlite-worker.test.ts`.
+ * `packages/provider-sqlite/tests/integration/worker.test.ts`.
  */
 
 /** A value as it stands on the wire: plain JSON. */
@@ -378,6 +382,30 @@ function lengthAt(value: unknown, segments: string[], count: number, limit: numb
 export function encodedLengthWithin(value: unknown, limit: number): number {
   const length = lengthAt(value, [], 0, limit);
   return length > limit ? limit + 1 : length;
+}
+
+/**
+ * `encodedLengthWithin` for the row of a result that states sparse rows, where a row's own cell whose value is
+ * `undefined` is a member the row lacks: the row's length with `null` written in each such place, 4 bytes, when it is
+ * at most `limit`, and `limit + 1` when it is larger. Only the row's own top-level cells can be absent: an `undefined`
+ * inside a cell and an array hole, the row's own included, are refused as `encodeValue` refuses them, and a value
+ * that is not an array is measured as `encodedLengthWithin` measures it.
+ */
+export function encodedSparseRowLengthWithin(row: readonly unknown[], limit: number): number {
+  if (!Array.isArray(row)) return encodedLengthWithin(row, limit);
+  const segments: string[] = [];
+  let total = 1;
+  for (let index = 0; index < row.length; index++) {
+    if (index > 0) total += 1;
+    if (total > limit) return limit + 1;
+    segments.push(String(index));
+    if (!(index in row)) refuse("encode", "an array hole", segments);
+    const cell = row[index];
+    total = cell === undefined ? total + 4 : lengthAt(cell, segments, total, limit);
+    segments.pop();
+    if (total > limit) return limit + 1;
+  }
+  return total + 1 > limit ? limit + 1 : total + 1;
 }
 
 /** Encode one value into its wire form; refuses a value outside the domain with `ValueCodecError`. */

@@ -203,7 +203,7 @@ function writeSeedFile(dbFile) {
     if (s.authSource) lines.push(`    authSource: "${s.authSource}"`);
   }
   // Admin only: a SQLite seed shared with any other role is refused, agent runs included
-  // (docs/providers/sqlite.md), and the lane signs in as the admin anyway.
+  // (packages/provider-sqlite/docs/sqlite.md), and the lane signs in as the admin anyway.
   lines.push('    roles: ["admin"]', "    managed: true", "");
   const path = join(WORK, "seed-connections.yaml");
   writeFileSync(path, lines.join("\n"));
@@ -236,8 +236,6 @@ async function startStudio(seedPath) {
     WORKFLOW_LOCAL_DATA_DIR: join(data, "workflow"),
     LIBREDB_EMBEDDED_SAMPLE_PATH: join(data, "sample.libredb"),
     SQLITE_EMBEDDED_SAMPLE_PATH: join(data, "sample-employees.db"),
-    // The built-in samples' assets of the build under test (docs/DISTRIBUTION.md, "Built-in sample assets").
-    SEED_ASSETS_DIR: join(BUILD, "seed-assets"),
     SEED_CONFIG_PATH: seedPath,
     BE2E_AGENT_PASSWORD: SECRETS.agent,
   };

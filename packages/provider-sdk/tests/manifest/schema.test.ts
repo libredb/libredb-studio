@@ -5,30 +5,14 @@
  * like the Kafka provider's.
  */
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { compileManifestValidator, type SchemaRefusal } from "@libredb/provider-sdk/manifest";
+import { engineIds } from "../helpers/engine-ids";
 
 const SCHEMA_BYTES = readFileSync(path.join(import.meta.dir, "../../src/manifest/manifest.schema.json"));
 const SCHEMA = JSON.parse(SCHEMA_BYTES.toString("utf8")) as unknown;
 const validator = compileManifestValidator(SCHEMA_BYTES);
-
-/**
- * Engine ids as the isolation ratchet defines them (scripts/isolation-ratchet.ts): the base name of every legacy
- * declaration under src/lib/db/engine-declarations/ and the id of every packages/provider-<id>/ directory but the SDK's.
- * The leg reads Studio's tree from the repository root; when the SDK leaves this repository it is dropped, since the
- * ratchet's `nonEnginePackages` counter holds the same rule.
- */
-function engineIds(): Set<string> {
-  const root = path.join(import.meta.dir, "../../../..");
-  const declarations = readdirSync(path.join(root, "src/lib/db/engine-declarations"))
-    .filter((file) => file.endsWith(".json"))
-    .map((file) => file.slice(0, -".json".length));
-  const packaged = readdirSync(path.join(root, "packages"))
-    .filter((directory) => directory.startsWith("provider-") && directory !== "provider-sdk")
-    .map((directory) => directory.slice("provider-".length));
-  return new Set([...declarations, ...packaged]);
-}
 
 /** Every `enum` value in the document, by the JSON Pointer of the schema that states it. */
 function enumValues(node: unknown, pointer: string, found: [string, unknown][]): [string, unknown][] {
@@ -158,6 +142,12 @@ describe("the manifest schema", () => {
     const template = (members: unknown[]) => ({ objectMember: "topic", members });
     const pair = (table: unknown) => () => ({ table, select: template([]) });
     const member = (value: unknown, name = "from") => template([{ name, value }]);
+    /** A template filling one member `s<index>` from each listed path segment, under `objectMember`. */
+    const segmented = (objectMember: string | null, segments: unknown[]) => ({
+      objectMember,
+      segments: segments.map((segment, index) => ({ name: `s${index}`, segment })),
+      members: [],
+    });
     const refused = (change: (generators: Json) => unknown) => {
       const verdict = validator.validate(manifest(change));
       return verdict.admitted
@@ -178,6 +168,9 @@ describe("the manifest schema", () => {
       pair(member(null)),
       pair(member("x".repeat(256))),
       pair(template(Array.from({ length: 16 }, (_, index) => ({ name: `m${index}`, value: index })))),
+      pair(segmented(null, [0, 1, 2])),
+      pair(segmented("topic", [0, 7])),
+      pair(segmented(null, [0, 1, 2, 3, 4, 5, 6, 7])),
     ].map((change) => validator.validate(manifest(change)).admitted);
 
     expect(admitted).toEqual(admitted.map(() => true));
@@ -200,11 +193,33 @@ describe("the manifest schema", () => {
     expect(refused(pair(template([{ value: 1 }])))).toEqual([["missing-key", `${at}/table/members/0`, "name"]]);
     for (const value of ["latest", 50, []]) expect(refused(() => value)).toEqual([["wrong-type", at, undefined]]);
     for (const name of ["Topic", "1topic", "__proto__", "", `t${"x".repeat(64)}`]) {
+      // The object member is a member name or null, so a name of neither form matches no variant.
       expect(refused(pair({ objectMember: name, members: [] }))).toEqual([
-        ["pattern-mismatch", `${at}/table/objectMember`, undefined],
+        ["no-variant", `${at}/table/objectMember`, undefined],
       ]);
       expect(refused(pair(member(1, name)))).toEqual([["pattern-mismatch", `${at}/table/members/0/name`, undefined]]);
+      expect(refused(pair({ ...segmented(null, [0]), segments: [{ name, segment: 0 }] }))).toEqual([
+        ["pattern-mismatch", `${at}/table/segments/0/name`, undefined],
+      ]);
     }
+    for (const segment of [8, -1]) {
+      expect(refused(pair(segmented(null, [segment])))).toEqual([
+        ["out-of-range", `${at}/table/segments/0/segment`, undefined],
+      ]);
+    }
+    expect(refused(pair(segmented(null, [1.5])))).toEqual([
+      ["wrong-type", `${at}/table/segments/0/segment`, undefined],
+    ]);
+    expect(refused(pair(segmented(null, [0, 1, 2, 3, 4, 5, 6, 7, 0])))).toEqual([
+      ["too-many", `${at}/table/segments`, undefined],
+    ]);
+    expect(refused(pair(segmented(null, [])))).toEqual([["too-few", `${at}/table/segments`, undefined]]);
+    expect(refused(pair({ ...segmented(null, [0]), segments: [{ name: "group", segment: 0, bogus: 1 }] }))).toEqual([
+      ["unknown-key", `${at}/table/segments/0`, "bogus"],
+    ]);
+    expect(refused(pair({ ...segmented(null, [0]), segments: [{ name: "group" }] }))).toEqual([
+      ["missing-key", `${at}/table/segments/0`, "segment"],
+    ]);
     for (const value of [{}, [], 0.5, Number.MAX_SAFE_INTEGER + 2, -Number.MAX_SAFE_INTEGER - 2, "x".repeat(257)]) {
       expect(refused(pair(member(value)))).toEqual([["no-variant", `${at}/table/members/0/value`, undefined]]);
     }
@@ -218,7 +233,95 @@ describe("the manifest schema", () => {
       .engineDeclaration;
     const optional = Object.keys(declaration.properties).filter((member) => !declaration.required.includes(member));
 
-    expect(optional.sort()).toEqual(["grants", "objects", "presentation"]);
+    expect(optional.sort()).toEqual([
+      "cautions",
+      "discovery",
+      "grants",
+      "objects",
+      "presentation",
+      "sample",
+      "sqlStatements",
+    ]);
+  });
+
+  test("an engine's connection, SQL writing, editor, object model and icon shapes leave out only the members an engine may state alone", () => {
+    const defs = (SCHEMA as { $defs: Record<string, { properties: object; required?: string[] }> }).$defs;
+    const optional = (name: string) =>
+      Object.keys(defs[name].properties)
+        .filter((member) => !(defs[name].required ?? []).includes(member))
+        .sort();
+
+    expect(optional("sqlWriting")).toEqual(["forms"]);
+    expect(optional("exportFacts")).toEqual(["compositeLiterals"]);
+    expect(optional("editor")).toEqual([
+      "explainFormatAlternatives",
+      "implicitCommit",
+      "schemaRefresh",
+      "withholdsColumnProfile",
+    ]);
+    expect(optional("editorLanguageFacts")).toEqual(["completionData", "consoleData", "tokenizerData"]);
+    expect(optional("editorCompletion")).toEqual(["commandLine", "positions"]);
+    expect(optional("editorCompletionWordList")).toEqual(["detail"]);
+    expect(optional("editorCompletionNameList")).toEqual(["detail", "join", "prefix", "suffix"]);
+    expect(optional("editorCompletionTyped")).toEqual(["open", "texts"]);
+    expect(optional("editorCompletionColumns")).toEqual(["detail", "omitTypes", "typeDetails"]);
+    expect(optional("editorCompletionCommandLine")).toEqual(["lead"]);
+    expect(optional("editorCompletionCommand")).toEqual(["positional"]);
+    expect(optional("editorCompletionFlag")).toEqual(["names", "values"]);
+    expect(optional("editorCompletionGlobalFlag")).toEqual(["names", "values"]);
+    expect(optional("editorTokenizerState")).toEqual(["lineEnd"]);
+    expect(optional("editorTokenizerRule")).toEqual(["pop", "push", "switchTo", "words"]);
+    expect(optional("consoleQueryKey")).toEqual(["words"]);
+    expect(optional("objectModel")).toEqual(["addressNameList", "declaresForeignKeys", "keyScan"]);
+    expect(optional("keyScanShape")).toEqual(["count", "database", "levels"]);
+    expect(optional("iconCircle")).toEqual(["fill", "stroke"]);
+    expect(optional("iconEllipse")).toEqual(["fill", "stroke"]);
+    expect(optional("iconRect")).toEqual(["fill", "rx", "stroke"]);
+    expect(optional("iconPath")).toEqual(["fill", "stroke"]);
+    expect(optional("iconPolyline")).toEqual(["fill", "stroke"]);
+    expect(optional("connection")).toEqual(["billedCompute", "hostEndpoint"]);
+    // An engine that shortens a long name without an error states its identifier byte bound; every other leaves it out.
+    expect(optional("createTableForm")).toEqual(["maxIdentifierBytes"]);
+    // Inside each new member every fact is required.
+    for (const name of [
+      "writingForms",
+      "autoIncrementKey",
+      "schemaRefreshPattern",
+      "compositeLiterals",
+      "compositeArrayCall",
+      "compositeArraySuffix",
+      "compositeMapInterleaved",
+      "compositeMapPairs",
+      "compositeMapArrays",
+      "compositeRowPositional",
+      "compositeRowNamed",
+      "billedComputeAlways",
+      "billedComputeNamed",
+      "columnDefinitionForm",
+      "columnRestatement",
+      "columnRestatementFacts",
+      "droppedDefaultRemoval",
+      "consoleData",
+      "consoleDialect",
+      "consoleRoute",
+      "consoleRouteParam",
+      "editorTokenizer",
+      "editorTokenizerWordList",
+      "editorTokenizerWordCase",
+      "editorTokenizerPair",
+      "editorCompletionDelimiters",
+      "editorCompletionEscape",
+      "editorCompletionPosition",
+      "editorCompletionWordsOffer",
+      "editorCompletionNamesOffer",
+      "editorCompletionColumnsOffer",
+      "editorCompletionTypeDetail",
+      "editorCompletionLead",
+      "hostEndpointForm",
+      "hostEndpointScheme",
+    ]) {
+      expect([name, optional(name)]).toEqual([name, []]);
+    }
   });
 
   test("the statement language data's optional members are the members a declared language adds after M-8's amendment", () => {
@@ -252,12 +355,32 @@ describe("the manifest schema", () => {
     walk({ $ref: "#/$defs/statementLanguageData" }, null);
 
     expect(optional.sort()).toEqual([
+      "agentCardLeaf.maxLength",
+      "agentLanguageText.dataAnalysis",
+      "agentLanguageText.writtenIn",
+      // Exactly one of the two, a rule the schema cannot state (mcp-read-past-not-one).
+      "agentMcpText.readPast",
+      "agentMcpText.readPastByCut",
       "agentMcpTool.answersWarnings",
       "agentMcpTool.leastTimeout",
       "agentMcpTool.withholdsDatabase",
+      "agentReadingEvidence.heldNotice",
+      "agentReadingField.maxLength",
+      "agentReadingRefusal.event",
+      "agentReadingShortfalls.unavailable",
+      "agentReadingShortfalls.uncited",
+      "agentReadingWorkflow.planStatement",
+      "agentRequestObjectForm.reader",
+      "agentRequestObjectForm.readerRefusals",
       "agentRequestRefusedNames.contains",
+      "agentRequestTextForm.inventoryCheck",
+      "agentTextDataAnalysis.planStatement",
+      "agentTextGrounding.ungroundedPlanning",
       "agentTextInvestigation.planDeliverable",
       "agentTextPosture.plan",
+      "statementConfirmation.function",
+      "statementLanguageAgent.card",
+      "statementLanguageAgent.readings",
     ]);
   });
 

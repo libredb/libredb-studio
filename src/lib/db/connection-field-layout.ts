@@ -6,12 +6,19 @@
  * engine lists its host, the login row where it lists its first credential (first of all where it takes no address,
  * and right after the address row, empty, where it takes no credential), and the API-key pair as one row. A field the
  * engine shows only under a condition (`fieldShownWhen`) leaves its row and is drawn at its own place while the
- * condition holds.
+ * condition holds. A field the engine declares for itself (`declaredFields` of its form) is drawn at its own place in
+ * that order, never in a row of several fields and never behind Advanced.
  *
  * UI-free, like the two tables it reads, so it is tested without a render.
  */
-import { connectionFieldPlacement, type ConnectionFormSpec } from "@/lib/db/connection-form";
-import { connectionFieldShown } from "@/lib/db/connection-field-rules";
+import {
+  connectionFieldPlacement,
+  type ConnectionFormSpec,
+  type DialogField,
+  isDeclaredField,
+} from "@/lib/db/connection-form";
+import { connectionFieldShown, type DialogFieldValues } from "@/lib/db/connection-field-rules";
+import type { DeclaredFieldName } from "@libredb/provider-sdk/manifest";
 import {
   type BodyConnectionField,
   bodyFieldDescriptor,
@@ -24,6 +31,9 @@ import {
   type PlaceableField,
 } from "@/lib/db/connection-fields";
 
+/** A field the one renderer draws: a core field its descriptor row describes, or one its engine declares for itself. */
+export type DrawnField = BodyConnectionField | DeclaredFieldName;
+
 /** One row of the dialog's body. */
 export type ConnectionFormSlot =
   /** The Host box, with the Port box beside it where the engine takes one. */
@@ -34,7 +44,7 @@ export type ConnectionFormSlot =
       readonly group: ConnectionFieldGroupName;
       readonly fields: readonly BodyConnectionField[];
     }
-  | { readonly kind: "field"; readonly field: BodyConnectionField };
+  | { readonly kind: "field"; readonly field: DrawnField };
 
 export interface ConnectionFormLayout {
   /** Whether the address row has a Port box: an engine whose whole address is one URL takes none. */
@@ -56,17 +66,23 @@ function groupOf(config: ConnectionFormSpec, field: BodyConnectionField): Connec
 /**
  * The dialog's body for one engine, given the form's current values, which decide the fields `fieldShownWhen` draws.
  */
-export function connectionFormLayout(
-  config: ConnectionFormSpec,
-  values: Partial<Record<ConnectionField, unknown>>,
-): ConnectionFormLayout {
+export function connectionFormLayout(config: ConnectionFormSpec, values: DialogFieldValues): ConnectionFormLayout {
   const fields = drawnOrder(config);
   const body: ConnectionFormSlot[] = [];
   const advanced: BodyConnectionField[] = [];
   const drawnGroups = new Set<ConnectionFieldGroupName>();
   for (const field of fields) {
+    if (isDeclaredField(config, field)) {
+      if (connectionFieldShown(config, field, values)) body.push({ kind: "field", field });
+      continue;
+    }
     if (!isBodyConnectionField(field)) {
-      if (CONNECTION_FIELD_DESCRIPTORS[field].slot === "address" && !body.some((slot) => slot.kind === "address")) {
+      // Neither declared nor drawn by the renderer: a field of the dialog's own layout, which the form's composer
+      // admitted as one of core's fields (`dialogField` in ./connection-form).
+      if (
+        CONNECTION_FIELD_DESCRIPTORS[field as ConnectionField].slot === "address" &&
+        !body.some((slot) => slot.kind === "address")
+      ) {
         body.push({ kind: "address" });
       }
       continue;
@@ -100,7 +116,7 @@ export function connectionFormLayout(
 }
 
 /** The engine's fields in the order the dialog draws them: its `dialogOrder`, then any field that leaves out. */
-function drawnOrder(config: ConnectionFormSpec): readonly ConnectionField[] {
+function drawnOrder(config: ConnectionFormSpec): readonly DialogField[] {
   const order = config.dialogOrder;
   if (order === undefined) return config.connectionFields;
   const named = order.filter((field) => config.connectionFields.includes(field));

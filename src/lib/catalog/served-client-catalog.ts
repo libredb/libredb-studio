@@ -5,20 +5,22 @@
  * - `servedClientCatalog` answers the client catalog `GET /api/engines` serves (src/app/api/engines/route.ts): every
  *   served engine, legacy or package alike and in the catalog's order, with its id, its client facts as its record
  *   holds them (`EngineRecord.client`, declared data) and the grants the browser reads, each Studio's grant from the
- *   record, the exempt forms only where the browser's gate reads them (`ClientEngineGrants` in ./client-catalog),
- *   and its declared relatives and presentation as its record holds them (`EngineRecord.relatives` and
- *   `EngineRecord.presentation`, declared data);
+ *   record (`ClientEngineGrants` in ./client-catalog), its declared SQL text and explain reading where the record's
+ *   grant says a register row reviewed its grammar (`ClientSqlText`), its declared relatives and presentation as
+ *   its record holds them (`EngineRecord.relatives` and `EngineRecord.presentation`, declared data), and whether its
+ *   package declares a catalog capture on the dialect its register row grants (`ClientEngine.declaredCatalogCapture`);
  *   then every id only refused packages name, with the codes they were refused with and no package name. Each served
  *   engine granted a statement language declared as data carries its agent rail's words (`ClientAgentRail`), the
  *   reads arm of the language's client facet filled with the per-statement bounds agent mode runs under, and its plan
  *   arm where the language states one, composed by
  *   `agentRailOf` (src/lib/agent/posture.ts) over the server's registry of client facets,
  *   `clientPacksOf(composeDeclaredLanguages(servedLanguageData()))`, the very registry object `servedClientPacks()`
- *   answers (both are memoized per list), without loading the server packs; every other engine carries null. It never
- *   reads a record's source, its offers, its grammar, its statement language data or any other grant, so the body
- *   holds no package name, version, digest or code, no register row, no claim request, no grammar or SQL text, no
- *   agent text of a language but the rail's posture words of an engine's granted declared language, and no MCP or
- *   request-form text. It composes with `clientCatalogOf` (./client-catalog-of), the pure composer the published
+ *   answers (both are memoized per list), without loading the server packs; every other engine carries null. It reads
+ *   a record's source only for that one boolean of its granted dialect, and never its offers, its composed grammar, its
+ *   statement language data or any other grant, so the
+ *   body holds no package name, version, digest or code, no register row, no claim request, no redaction, no grammar
+ *   or SQL text no register row reviews, no agent text of a language but the rail's posture words of an engine's
+ *   granted declared language, and no MCP or request-form text. It composes with `clientCatalogOf` (./client-catalog-of), the pure composer the published
  *   library composes its catalog with.
  * - With it, the catalog's canonical text (`canonicalJsonText`, members sorted, no white space) and its strong entity
  *   tag, the text's SHA-256 in lower-case hex between double quotes. One catalog has one text and one tag in every
@@ -30,8 +32,12 @@
  *   order; and the showcase, every served engine in the order distribution/showcase-order.json states
  *   (`loginShowcaseOf` in ./login-showcase), the file imported here so the server's bundle carries it and read once
  *   when this module loads.
+ * - `operatorOnlyFieldsOf` answers the fields the served record of a connection's type declares for itself with no
+ *   dialog, the names the browser's record lists as operator-only, which the managed connection list withholds from
+ *   the browser (src/app/api/connections/managed/route.ts). It reads the one record by the connection's type
+ *   (`serverEngine`) and composes nothing.
  *
- * Each is composed once per installed catalog, keyed by the Map of served records (`servedEngines`), so a catalog
+ * The first two are composed once per installed catalog, keyed by the Map of served records (`servedEngines`), so a catalog
  * installed later is never answered from an earlier composition and nothing is composed at load. Both read the boot's
  * state first: a read while boot has begun and not installed the catalog is a defect of Studio's own composition order
  * (`ClientCatalogOrderError`), and a read after a boot that ended unfinished is that boot's failure
@@ -49,12 +55,12 @@ import { WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
 import {
   type EngineRecord,
   serverCatalogBooting,
+  serverEngine,
   serverCatalogBootUnfinished,
   servedEngines,
   unavailableEngines,
 } from "@/lib/db/server-catalog";
 import { servedLanguageData } from "@/lib/db/operations/served-language-data";
-import { gateHoldsGrammar } from "@/lib/sql/dangerous-query";
 import showcaseOrder from "../../../distribution/showcase-order.json";
 
 /** The showcase order the distribution states, read once: a malformed file stops the module's load by name. */
@@ -132,9 +138,7 @@ const LOGIN = new WeakMap<ReadonlyMap<string, EngineRecord>, LoginCatalogFacts>(
 export function servedClientCatalog(): ServedClientCatalog {
   return composedOnce(SERVED, "The client catalog was", (engines) => {
     const packs = clientPacksOf(composeDeclaredLanguages(servedLanguageData()));
-    const catalog = clientCatalogOf(engines, unavailableEngines(), gateHoldsGrammar, (record) =>
-      agentRailOf(record, packs),
-    );
+    const catalog = clientCatalogOf(engines, unavailableEngines(), (record) => agentRailOf(record, packs));
     const text = canonicalJsonText(catalog, "client catalog");
     const etag = `"${createHash("sha256").update(text).digest("hex")}"`;
     return Object.freeze({ catalog, text, etag });
@@ -163,4 +167,15 @@ export function loginCatalogFacts(): LoginCatalogFacts {
       showcase: loginShowcaseOf(records, SHOWCASE_ORDER),
     });
   });
+}
+
+/**
+ * The fields the server's record of `type`, a connection's type, declares for itself with no dialog
+ * (`connection.operatorOnlyFields`), in declaration order: fields only the operator's seed file or an embedder's own code
+ * sets, which no listing sent to a browser holds. None for a type the server serves no record of: a connection of such
+ * a type holds no field Studio copied for an engine.
+ */
+export function operatorOnlyFieldsOf(type: unknown): readonly string[] {
+  const engine = serverEngine(type);
+  return engine.kind === "served" ? engine.engine.connection.operatorOnlyFields : [];
 }

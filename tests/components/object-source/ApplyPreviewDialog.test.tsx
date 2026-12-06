@@ -219,6 +219,8 @@ import type {
   ObjectEditPreimage,
   ObjectEditStep,
 } from "@/lib/db/types";
+import type { DatabaseType } from "@/lib/types";
+import { STAND_IN_TYPE } from "../../helpers/stand-in-vocabulary";
 
 /** The sent length the identity line and the payload line both report, verbatim from the brief. */
 const SENT_LENGTH = 1234;
@@ -314,39 +316,42 @@ const TRINO_PLAN: ObjectEditPlan = {
   session: [],
 };
 
-const REDIS_PAYLOAD_TEXT = `#!lua name=orders
-redis.register_function('order_total', function(keys, args) return 1 end)
+const LIBRARY_PAYLOAD_TEXT = `#!lua name=orders
+register_function('order_total', function(keys, args) return 1 end)
 `.padEnd(SENT_LENGTH, "-");
 
-const REDIS_PLAN: ObjectEditPlan = {
+/** A type no engine owns: the dialog reads the plan's unit, never its `type`. */
+const COMMAND_ENGINE_TYPE: string = "acmecommands";
+
+const COMMAND_PLAN: ObjectEditPlan = {
   ...PLAN,
-  planId: "plan-redis",
-  type: "redis",
+  planId: "plan-command",
+  type: COMMAND_ENGINE_TYPE as DatabaseType,
   strategy: "replace-in-place-command",
   unit: {
     medium: "command",
     name: "FUNCTION",
     arguments: ["LOAD", "REPLACE"],
     payload: {
-      text: REDIS_PAYLOAD_TEXT,
+      text: LIBRARY_PAYLOAD_TEXT,
       language: "lua",
-      segments: [{ from: "user", start: 0, end: REDIS_PAYLOAD_TEXT.length }],
+      segments: [{ from: "user", start: 0, end: LIBRARY_PAYLOAD_TEXT.length }],
     },
   },
   session: [],
 };
 
 /**
- * etcd's value edit (etcd spec 3.4, 4.5): one `Txn` in etcdctl's txn words, compares, success,
- * failure. The failure branch's read comes AFTER the payload, so the unit carries it as
- * `trailing`, and it names its payload `value` rather than inheriting Redis's "library code".
+ * A guarded value edit as one command unit (#1089 3.4, 4.5): compares, success, failure. The failure
+ * branch's read comes AFTER the payload, so the unit carries it as
+ * `trailing`, and it names its payload `value` rather than inheriting a command unit's default payload label, "library code".
  */
-const ETCD_VALUE = '{"feature":true}';
+const TXN_VALUE = '{"feature":true}';
 
-const ETCD_PLAN: ObjectEditPlan = {
+const TXN_PLAN: ObjectEditPlan = {
   ...PLAN,
-  planId: "plan-etcd",
-  type: "etcd",
+  planId: "plan-txn",
+  type: STAND_IN_TYPE,
   path: ["/app/cfg"],
   kind: "key",
   partId: "value",
@@ -354,34 +359,34 @@ const ETCD_PLAN: ObjectEditPlan = {
   unit: {
     medium: "command",
     name: "txn",
-    arguments: ['mod("/app/cfg") = "7"', "put", "--ignore-lease", "/app/cfg"],
+    arguments: ['check("/app/cfg") = "7"', "write", "/app/cfg"],
     payload: {
-      text: ETCD_VALUE,
+      text: TXN_VALUE,
       language: "json",
-      segments: [{ from: "user", start: 0, end: ETCD_VALUE.length }],
+      segments: [{ from: "user", start: 0, end: TXN_VALUE.length }],
     },
-    trailing: ["get", "/app/cfg"],
+    trailing: ["read", "/app/cfg"],
     payloadLabel: "value",
   },
   session: [],
   revision: { check: "guarded", token: "7", basis: "mod_revision", scope: "server" },
 };
 
-/** Redis's command unit with one of the two optional fields set, the only way to see each one alone. */
-function redisPlanWith(extra: {
+/** The command unit with one of the two optional fields set, the only way to see each one alone. */
+function commandPlanWith(extra: {
   readonly trailing?: readonly string[];
   readonly payloadLabel?: string;
 }): ObjectEditPlan {
   return {
-    ...REDIS_PLAN,
+    ...COMMAND_PLAN,
     unit: {
       medium: "command",
       name: "FUNCTION",
       arguments: ["LOAD", "REPLACE"],
       payload: {
-        text: REDIS_PAYLOAD_TEXT,
+        text: LIBRARY_PAYLOAD_TEXT,
         language: "lua",
-        segments: [{ from: "user", start: 0, end: REDIS_PAYLOAD_TEXT.length }],
+        segments: [{ from: "user", start: 0, end: LIBRARY_PAYLOAD_TEXT.length }],
       },
       ...extra,
     },
@@ -527,7 +532,7 @@ describe("ApplyPreviewDialog", () => {
     expect(TRINO_USER_TEXT.indexOf(TRINO_SPLICE)).toBeGreaterThanOrEqual(0);
     expect(TRINO_USER_TEXT.indexOf(TRINO_SPLICE)).toBeLessThan(TRINO_SPLICE_AT);
     expect(PG_STEP.text.length).toBe(SENT_LENGTH);
-    expect(REDIS_PLAN.unit.medium === "command" && REDIS_PLAN.unit.payload.text.length).toBe(SENT_LENGTH);
+    expect(COMMAND_PLAN.unit.medium === "command" && COMMAND_PLAN.unit.payload.text.length).toBe(SENT_LENGTH);
   });
 
   test("building draws a spinner and a disabled primary, and no diff at all", () => {
@@ -867,36 +872,34 @@ describe("ApplyPreviewDialog", () => {
   test("the COMMAND arm draws a payload block above the diff, summarised by length", () => {
     // The verb is shown as DATA and never as something that reads like SQL, because a reader who
     // thinks they are approving a statement will read the diff as one.
-    draw({ kind: "preview", plan: REDIS_PLAN, preimage: { text: "#!lua name=orders\n", language: "lua" } });
+    draw({ kind: "preview", plan: COMMAND_PLAN, preimage: { text: "#!lua name=orders\n", language: "lua" } });
     expect(text("-payload")).toBe("FUNCTION LOAD REPLACE <library code, 1,234 characters>");
-    expect(diffProps?.modified).toBe(REDIS_PAYLOAD_TEXT);
+    expect(diffProps?.modified).toBe(LIBRARY_PAYLOAD_TEXT);
     expect(diffProps?.language).toBe("lua");
     // The identity line belongs to the statement arm: on a command the payload block is what
     // carries the length, and a sentence about "the right side" would be describing the argument.
     expect(query("-identity")).toBeNull();
   });
 
-  test("an etcd txn unit names its payload and draws the failure branch's read after it", () => {
-    // Every operation etcd receives is on this line, in the order the apply sends them, so a
-    // reader approves the compare and the read-back as well as the put.
-    draw({ kind: "preview", plan: ETCD_PLAN, preimage: { text: '{"feature":false}', language: "json" } });
-    expect(text("-payload")).toBe(
-      'txn mod("/app/cfg") = "7" put --ignore-lease /app/cfg <value, 16 characters> get /app/cfg',
-    );
-    expect(diffProps?.modified).toBe(ETCD_VALUE);
+  test("a txn unit names its payload and draws the failure branch's read after it", () => {
+    // Every operation the engine receives is on this line, in the order the apply sends them, so a
+    // reader approves the compare and the read-back as well as the write.
+    draw({ kind: "preview", plan: TXN_PLAN, preimage: { text: '{"feature":false}', language: "json" } });
+    expect(text("-payload")).toBe('txn check("/app/cfg") = "7" write /app/cfg <value, 16 characters> read /app/cfg');
+    expect(diffProps?.modified).toBe(TXN_VALUE);
     expect(query("-identity")).toBeNull();
   });
 
   test("each optional field acts alone: the label renames the payload, the tokens follow the summary", () => {
-    draw({ kind: "preview", plan: redisPlanWith({ payloadLabel: "script" }), preimage: PREIMAGE });
+    draw({ kind: "preview", plan: commandPlanWith({ payloadLabel: "script" }), preimage: PREIMAGE });
     expect(text("-payload")).toBe("FUNCTION LOAD REPLACE <script, 1,234 characters>");
     cleanup();
-    draw({ kind: "preview", plan: redisPlanWith({ trailing: ["LIBRARYNAME", "orders"] }), preimage: PREIMAGE });
+    draw({ kind: "preview", plan: commandPlanWith({ trailing: ["LIBRARYNAME", "orders"] }), preimage: PREIMAGE });
     expect(text("-payload")).toBe("FUNCTION LOAD REPLACE <library code, 1,234 characters> LIBRARYNAME orders");
   });
 
   test("no trailing tokens draw nothing after the summary, not even a space", () => {
-    draw({ kind: "preview", plan: redisPlanWith({ trailing: [] }), preimage: PREIMAGE });
+    draw({ kind: "preview", plan: commandPlanWith({ trailing: [] }), preimage: PREIMAGE });
     expect(text("-payload")).toBe("FUNCTION LOAD REPLACE <library code, 1,234 characters>");
   });
 
@@ -1749,9 +1752,9 @@ describe("ApplyPreviewDialog", () => {
    *
    * The first inventory read `dialog.textContent` in twelve states over a plan whose
    * `consequences` was `[]`, so no state in it ever drew a consequence row, and the row is not a
-   * corner case: `libraryCollateral` in `src/lib/db/providers/keyvalue/redis.ts` attaches
-   * `replaces-whole-container` to every Redis function plan whose library registers at least one
-   * function, and that same provider is the only day-one producer of `applied-with-collateral`.
+   * corner case: a provider that edits a function library attaches `replaces-whole-container` to
+   * every function plan whose library registers at least one function, and that same provider is
+   * the producer of `applied-with-collateral`.
    * So every screen the collateral frame exists for carries a consequence row, and each of the
    * eight sentences `describeConsequence` composes opens with `Applying this ...`.
    *
@@ -1767,13 +1770,13 @@ describe("ApplyPreviewDialog", () => {
    * The same three rows on a COMMAND-medium plan, which is the shape the collateral frame actually
    * ships over and which the statement plan above cannot stand in for.
    *
-   * `libraryCollateral` in `src/lib/db/providers/keyvalue/redis.ts` is the only day-one producer of
-   * `applied-with-collateral`, and every Redis plan carries `medium: "command"`, so the completed
+   * The provider that edits function libraries is the producer of `applied-with-collateral`, and
+   * every plan it builds carries `medium: "command"`, so the completed
    * screen a reader meets first is this one. It draws one row no statement plan has,
    * `This apply sends a command, not a statement.`, and it draws no identity line at all.
    */
   const LOADED_COMMAND: ObjectEditPlan = {
-    ...REDIS_PLAN,
+    ...COMMAND_PLAN,
     consequences: [COLLATERAL],
     revision: { check: "compared", token: "md5:9f1", basis: "md5(prosrc)", scope: "server" },
   };
@@ -1791,7 +1794,7 @@ describe("ApplyPreviewDialog", () => {
    * The same read for the COMMAND screen, and a DIFFERENT set rather than the list above reused.
    *
    * MEASURED off `dialog.textContent` on a `preview` holding `LOADED_COMMAND`: the identity line is
-   * gated on `medium === "statement"` and the Redis plan pins no session setting, so two of the
+   * gated on `medium === "statement"` and the command plan pins no session setting, so two of the
    * seven above are never on that screen and asserting them as a control would assert nothing.
    */
   const FUTURE_COMMAND = [
@@ -1886,9 +1889,9 @@ describe("ApplyPreviewDialog", () => {
 
   test("a refusal LibreDB made ITSELF does not tell the reader an engine spoke", () => {
     /*
-     * MEASURED, `src/lib/db/providers/sql/postgres.ts`: a pooled client somebody else left inside a
-     * transaction is refused with `refusal: "guard"` and the comment "No engine spoke, so there is
-     * no SQLSTATE to carry". That is a day-one PostgreSQL path, filed as D78, and a title reading
+     * MEASURED, PostgreSQL's session (packages/provider-postgres/src/session.ts): a pooled client
+     * somebody else left inside a transaction is refused with `refusal: "guard"` and the comment
+     * "No engine spoke, so there is no SQLSTATE to carry". That is a day-one PostgreSQL path, filed as D78, and a title reading
      * "The engine refused this change" over it sends the reader to the database to look for an
      * error that is not there. `auditReadingFor` already separates a `guard` refusal from an
      * engine's for exactly this reason.

@@ -4,9 +4,10 @@ import type { DatabaseType } from "@/lib/types";
 
 /**
  * Which shipped entries declare a connection import. A declaration puts a paste box for credentials in the dialog,
- * so the list is written out here, and an entry that gains or loses one changes this test in the same commit.
+ * so the list is written out here, and an entry that gains or loses one changes this test in the same commit. An
+ * import is a provider package's, read on the server by its importer, so no shipped entry of Studio's own declares one.
  */
-const DECLARING: readonly DatabaseType[] = ["kubernetes"];
+const DECLARING: readonly DatabaseType[] = [];
 
 describe("connectionImport", () => {
   test("is declared by exactly the listed entries", () => {

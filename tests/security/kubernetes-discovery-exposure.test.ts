@@ -18,6 +18,8 @@ import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../helpers/committed-package-catalog";
 
 const logged: unknown[] = [];
 const record = mock((...args: unknown[]) => {
@@ -211,6 +213,9 @@ function exportedSecret(name: string): unknown {
 }
 
 beforeAll(async () => {
+  // The MongoDB Community row's engine is served by the MongoDB provider package, and the PostgreSQL operators' rows'
+  // engine by the PostgreSQL provider package (#3177), as a deployment bundles them.
+  installServerCatalog(servingCommittedPackages("provider-mongodb", "provider-postgres"));
   api = await startFakeDiscoveryApi();
   for (const c of GOLDEN_CASES) api.addGoldenCase(c);
   seedAdversaries();
@@ -232,6 +237,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  forgetServerCatalog();
   delete process.env.SEED_KUBERNETES_DISCOVERY_PATH;
   rmSync(dir, { recursive: true, force: true });
   await api.close();

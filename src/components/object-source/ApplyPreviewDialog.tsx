@@ -209,7 +209,7 @@ function applyFrame(state: ApplyPreviewState): {
   if (outcome.outcome === "refused") {
     /*
      * WHO refused, which the title may not get wrong. A `guard` refusal is THIS DESIGN'S
-     * precondition failing and no engine spoke: MEASURED in `postgres.ts`, an apply on a pooled
+     * precondition failing and no engine spoke: MEASURED in `packages/provider-postgres/src/session.ts`, an apply on a pooled
      * client somebody else left inside a transaction is refused before any bytes leave, carrying
      * no SQLSTATE because there was nothing to carry one, and it is a day-one PostgreSQL path
      * (D78). "The engine refused this change" over it sends the reader to the database to look for

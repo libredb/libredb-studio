@@ -538,6 +538,12 @@ describe("proxy", () => {
       await expectSessionRequired(res, "Authentication required");
     });
 
+    test("/api/db/objects/request without token answers 401 JSON: a package's request is not public", async () => {
+      const res = await proxy(createNextRequest("/api/db/objects/request"));
+
+      await expectSessionRequired(res, "Authentication required");
+    });
+
     test("/api/db/query with an expired token answers 401 JSON, not a redirect", async () => {
       const res = await proxy(createNextRequest("/api/db/query", await createToken("user", "-1h")));
 

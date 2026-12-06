@@ -1,7 +1,8 @@
 /**
  * The SQL writing names a package's engine may state (src/lib/provider-host/sql-writing-names.ts;
  * docs/providers/CONTRACT.md, clause S-16): only the vocabulary of Studio's shared SQL writing functions, the SDK's
- * `SHARED_SQL_WRITING_FUNCTIONS`, each at its own slot. The check is pure, so these cases hand it the SQL writing of
+ * `SHARED_SQL_WRITING_FUNCTIONS`, each at its own slot, but at the slots a package's engine may name a function of
+ * its own at (`PACKAGE_SQL_WRITING_SLOTS`), which this check leaves to the function table. The check is pure, so these cases hand it the SQL writing of
  * the SDK's minimal manifest with one slot changed at a time.
  */
 import { describe, expect, test } from "bun:test";
@@ -57,6 +58,14 @@ const SLOTS: readonly (readonly [string, (writing: Draft, name: string) => void]
   ["/sqlWriting/insertDocuments", (w, name) => (w.insertDocuments = name)],
 ];
 
+/** The pointers of the slots a package's engine may name a function of its own at, the SDK's `PACKAGE_SQL_WRITING_SLOTS`. */
+const PACKAGE_OWN: readonly string[] = [
+  "/sqlWriting/inlineEdit/boundEdit",
+  "/sqlWriting/export/declareFromSample",
+  "/sqlWriting/export/typedLiteral",
+  "/sqlWriting/export/createTableKey/clause",
+];
+
 describe("unsharedSqlWritingPointers", () => {
   test("an SQL writing name outside Studio's shared functions is answered by its slot's pointer, in member order, and a shared name or null by none", () => {
     // The minimal manifest names shared functions and null only, and an engine stating no SQL writing names nothing.
@@ -80,7 +89,9 @@ describe("unsharedSqlWritingPointers", () => {
     }
     expect(shared).toBe(23);
     // Each slot alone naming what no vocabulary list holds there is its one pointer: a slot's own name, another
-    // slot's vocabulary name, a name of the package's own and an inherited member of an object.
+    // slot's vocabulary name, a name of the package's own and an inherited member of an object; but at a slot a
+    // package may name its own function at, whose name its function table holds (`checkProviderModule`) and whose
+    // collision with another slot's shared name the manifest validator refuses (`function-name-shared`).
     const outside = [
       "escapeLiteral",
       "typedLiteral",
@@ -93,7 +104,7 @@ describe("unsharedSqlWritingPointers", () => {
         if (pointer.endsWith("/binaryLiteral") && name === "binaryStandardHex") continue;
         expect({ name, pointers: unsharedSqlWritingPointers(engine((w) => at(w, name))) }).toEqual({
           name,
-          pointers: [pointer],
+          pointers: PACKAGE_OWN.includes(pointer) ? [] : [pointer],
         });
       }
     }
@@ -104,6 +115,13 @@ describe("unsharedSqlWritingPointers", () => {
     const all = engine((w) => {
       for (const [, at] of [...SLOTS].reverse()) at(w, "escapeLiteral");
     });
-    expect(unsharedSqlWritingPointers(all)).toEqual(SLOTS.map(([pointer]) => pointer));
+    expect(unsharedSqlWritingPointers(all)).toEqual(
+      SLOTS.map(([pointer]) => pointer).filter((pointer) => !PACKAGE_OWN.includes(pointer)),
+    );
+  });
+
+  test("a temporal literal stated as data names no function", () => {
+    const templated = engine((w) => (w.temporalLiteral = { date: "D('{text}')", timestamp: null }));
+    expect(unsharedSqlWritingPointers(templated)).toEqual([]);
   });
 });

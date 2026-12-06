@@ -9,16 +9,14 @@
  *
  *   bun tests/fixtures/query-generators/generator-corpus.ts > tests/fixtures/query-generators/generator-corpus.json
  *
- * The declarations are every shipped provider's own, built unconnected through the real factory, and synthetic ones
- * that reach each SQL engine row, language and declared-quoting arm alone and in combination, as a host's own
- * declaration to `StudioWorkspace` may.
- * Each provider's declaration is read under its own type id.
+ * The declarations are synthetic ones that reach each SQL engine row, language and declared-quoting arm alone and in
+ * combination, as a host's own declaration to `StudioWorkspace` may. The shipped legacy providers' own declarations
+ * were read beside them until LibreDB, the last legacy engine, moved into its provider package (#3182); the factory
+ * that built them went in M18a (#3204).
  * Each synthetic one is read under `TYPE_OF_PORT[port]`, the type whose SQL engine row its port selected when the
  * generators still keyed those rows by port, so the committed digests hold across the move to type ids.
  */
 import { createHash } from "node:crypto";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { createDatabaseProvider } from "@/lib/db/factory";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import {
   generateCountQuery,
@@ -30,10 +28,9 @@ import {
   quoteTypedName,
 } from "@/lib/query-generators";
 import type { ColumnSchema, DatabaseType } from "@/lib/types";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
 import { generatorEngine } from "../../helpers/generator-engine";
 
-const PATHS: readonly (readonly string[])[] = [
+export const PATHS: readonly (readonly string[])[] = [
   [],
   ["orders"],
   ["public", "Order"],
@@ -57,7 +54,7 @@ const PATHS: readonly (readonly string[])[] = [
 
 const NAMES: readonly string[] = ["id", "ORDERS", "Order", "when", "a b", 'q"t', "b`t", "br]k", "x$y", "count", ""];
 
-const COLUMN_SETS: readonly (readonly ColumnSchema[])[] = [
+export const COLUMN_SETS: readonly (readonly ColumnSchema[])[] = [
   [],
   [
     { name: "id", type: "integer", nullable: false, isPrimary: true },
@@ -83,14 +80,7 @@ const COLUMN_SETS: readonly (readonly ColumnSchema[])[] = [
   ],
 ];
 
-const SCOPES = [
-  undefined,
-  { readOnly: true },
-  { readOnly: false, namesKey: true },
-  { readRanges: [{ prefix: "/app/config/" }, { key: "k\r1" }, { start: "a", end: "b" }] },
-  { readRanges: [] },
-  { kind: "Pod" },
-] as const;
+export const SCOPES = [undefined, { namesKey: true }, { kind: "Pod" }] as const;
 
 const ROW_ACTIONS: readonly string[] = ["describe", "logs", "list", "nope"];
 
@@ -120,12 +110,6 @@ const TYPE_OF_PORT: ReadonlyMap<number | null, DatabaseType | undefined> = new M
 >([
   [null, undefined],
   [5432, "postgres"],
-  [3306, "mysql"],
-  [1433, "mssql"],
-  [1521, "oracle"],
-  [8091, "couchbase"],
-  [8888, "druid"],
-  [8123, "clickhouse"],
 ]);
 
 /** A declaration and the type it is read under. */
@@ -218,9 +202,7 @@ function answers(type: DatabaseType | undefined, caps: ProviderCapabilities): un
     out.push(attempt(() => generateTableQuery(path, engine, caps)));
     for (const action of ROW_ACTIONS) {
       out.push(attempt(() => generateRowActionQuery(path, action, engine, caps, { kind: "Pod" })));
-      out.push(
-        attempt(() => generateRowActionQuery(path, action, engine, caps, { kind: "Deployment", readOnly: true })),
-      );
+      out.push(attempt(() => generateRowActionQuery(path, action, engine, caps, { kind: "Deployment" })));
     }
   }
   return out;
@@ -229,26 +211,14 @@ function answers(type: DatabaseType | undefined, caps: ProviderCapabilities): un
 const digest = (value: unknown): string => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 /** The oracle: one digest per declaration, keyed by its label, as one JSON object with a final newline. */
-export async function generatorCorpusDigests(): Promise<string> {
+export function generatorCorpusDigests(): string {
   const out: Record<string, string> = {};
-  const realLog = console.log;
-  console.log = () => undefined;
-  try {
-    const providers = await Promise.all(
-      SHIPPED_DATABASE_TYPES.map((type) => createDatabaseProvider(CENSUS_CONNECTION[type])),
-    );
-    for (const [index, type] of SHIPPED_DATABASE_TYPES.entries()) {
-      out[`provider ${type}`] = digest(answers(type, providers[index].getCapabilities()));
-    }
-  } finally {
-    console.log = realLog;
-  }
   for (const [label, { type, caps }] of Object.entries(syntheticDeclarations()))
     out[label] = digest(answers(type, caps));
   return `${JSON.stringify(out, null, 1)}\n`;
 }
 
 if (import.meta.main) {
-  process.stdout.write(await generatorCorpusDigests());
+  process.stdout.write(generatorCorpusDigests());
   process.exit(0);
 }

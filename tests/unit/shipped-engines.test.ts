@@ -6,13 +6,12 @@
  * census reads its counts, lists and pins from the list.
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { SHIPPED_DATABASE_TYPES, WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
 import { bundledProviderPackages } from "../../scripts/bundled-providers";
 import { providerPackageDirectories } from "../../scripts/workspace-packages.mjs";
-import { legacyRegisterTable } from "../helpers/legacy-register";
 import {
   publishedConnectableProductCount,
   publishedPackageEngineDeclarations,
@@ -40,18 +39,6 @@ describe("the shipped engines", () => {
     for (const engine of engines) {
       expect(engine.declaration.id).toBe(engine.id);
       expect(engine.packageDirectory === undefined).toBe(engine.layout === "legacy");
-    }
-    // A legacy engine's grants are its register row's, member for member, as the grant reader reads the row.
-    for (const engine of engines.filter(({ layout }) => layout === "legacy")) {
-      const members = Object.keys(engine.grants) as (keyof typeof engine.grants)[];
-      expect(members.length).toBeGreaterThan(0);
-      for (const member of members) {
-        expect([engine.id, member, engine.grants[member]]).toEqual([
-          engine.id,
-          member,
-          legacyRegisterTable(member)[engine.id as keyof ReturnType<typeof legacyRegisterTable>],
-        ]);
-      }
     }
   });
 
@@ -86,7 +73,10 @@ describe("the list refuses by name", () => {
     const root = mkdtempSync(path.join(tmpdir(), "shipped-engines-"));
     roots.push(root);
     const declarations = path.join("src", "lib", "db", "engine-declarations");
-    cpSync(path.join(ROOT, declarations), path.join(root, declarations), { recursive: true });
+    // Git keeps no empty directory, so a checkout holds no declaration directory once no engine is declared there.
+    if (existsSync(path.join(ROOT, declarations))) {
+      cpSync(path.join(ROOT, declarations), path.join(root, declarations), { recursive: true });
+    }
     const register = path.join(root, "packages", "grant-register");
     mkdirSync(path.join(register, "src"), { recursive: true });
     cpSync(path.join(ROOT, "packages", "grant-register", "package.json"), path.join(register, "package.json"));
@@ -112,14 +102,13 @@ describe("the list refuses by name", () => {
     return { ...first!.declaration, id, grants: { grants: first!.grants } };
   }
 
-  test("the list refuses by name an id in both layouts, a stale catalog, a manifest it cannot read and an engine with no id", () => {
+  test("the list refuses by name a stale catalog, a manifest it cannot read and an engine with no id", () => {
     // A planted engine reads as the last package engine.
     expect(packageEngineIds(plantedRoot([plantedEngine("acmeplanted")]))).toEqual(["acmeplanted"]);
 
-    const legacyId = SHIPPED_DATABASE_TYPES[0] as string;
-    expect(() => shippedEngines(plantedRoot([plantedEngine(legacyId)]))).toThrow(
-      `${legacyId} is shipped twice: an engine lives in exactly one layout`,
-    );
+    // An id in both layouts, a stale catalog's row with no declaration and a legacy engine with no register row were
+    // refused on a legacy id until LibreDB, the last legacy engine, moved into its provider package (#3182): no legacy
+    // id is left to plant them on (backlog PP398).
 
     const missing = plantedRoot(undefined);
     expect(() => shippedEngines(missing)).toThrow(
@@ -138,30 +127,13 @@ describe("the list refuses by name", () => {
     const noGrants = plantedRoot([{ ...plantedEngine("acmeplanted"), grants: undefined }]);
     expect(() => shippedEngines(noGrants)).toThrow("states no grants for acmeplanted");
 
-    // A declaration file the generated catalog holds no row for, and a catalog row with no file: a stale catalog.
+    // A declaration file the generated catalog holds no row for: a stale catalog.
     const extra = plantedRoot([]);
     const declarations = path.join(extra, "src", "lib", "db", "engine-declarations");
+    mkdirSync(declarations, { recursive: true });
     writeFileSync(path.join(declarations, "acmestale.json"), JSON.stringify({ id: "acmestale" }));
     expect(() => shippedEngines(extra)).toThrow("declares acmestale, which the generated engine catalog holds no row");
-    const gone = plantedRoot([]);
-    rmSync(path.join(gone, "src", "lib", "db", "engine-declarations", `${legacyId}.json`));
-    expect(() => shippedEngines(gone)).toThrow(`the generated engine catalog holds a row for ${legacyId}`);
 
-    // A legacy engine with no register row.
-    const unregistered = plantedRoot([]);
-    const registerFile = path.join(unregistered, "packages", "grant-register", "src", "register.json");
-    const rows = JSON.parse(readFileSync(registerFile, "utf8")) as { engine: string }[];
-    writeFileSync(registerFile, JSON.stringify(rows.filter(({ engine }) => engine !== legacyId)));
-    expect(() => shippedEngines(unregistered)).toThrow(`${legacyId} is a legacy engine with no row in`);
-
-    // A register row with no grants member.
-    const grantless = plantedRoot([]);
-    const grantlessFile = path.join(grantless, "packages", "grant-register", "src", "register.json");
-    const grantlessRows = JSON.parse(readFileSync(grantlessFile, "utf8")) as { engine: string; grants?: unknown }[];
-    writeFileSync(
-      grantlessFile,
-      JSON.stringify(grantlessRows.map((row) => (row.engine === legacyId ? { ...row, grants: undefined } : row))),
-    );
-    expect(() => shippedEngines(grantless)).toThrow(`${legacyId} has a register row with no grants member in`);
+    // A legacy register row with no grants member was refused the same way, until no legacy row was left (#3182).
   });
 });

@@ -2,8 +2,7 @@
  * The seam around the execution UI registry: its index reads each engine's row from the generated execution UI record
  * (`src/lib/db/engine-catalog/editor.generated.ts`) and imports no provider module, so no engine's code can reach
  * another engine's commit keyword or consent deadline. `shared.ts` reads at most `types`, `explain-request.ts` reads
- * only the default connection type, a leaf that loads nothing at run time, and each module loads in a fresh process on
- * its own.
+ * nothing, and each module loads in a fresh process on its own.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -80,13 +79,9 @@ describe("the execution UI registry", () => {
     expect(specifiers.filter((specifier) => specifier !== "./types" && specifier !== TYPES)).toEqual([]);
   });
 
-  test("explain-request.ts imports only the default connection type, which loads nothing at run time", () => {
+  test("explain-request.ts imports nothing", () => {
     const path = join(REGISTRY, "explain-request.ts");
-    expect(importFacts(path, readFileSync(path, "utf8"))).toEqual([
-      { specifier: "@/lib/db/default-connection-type", typeOnly: false },
-    ]);
-    const leaf = join(ROOT, "src/lib/db/default-connection-type.ts");
-    expect(importFacts(leaf, readFileSync(leaf, "utf8")).every(({ typeOnly }) => typeOnly)).toBe(true);
+    expect(importFacts(path, readFileSync(path, "utf8"))).toEqual([]);
   });
 });
 

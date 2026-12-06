@@ -3,16 +3,14 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CONNECTION_FORM } from "@/lib/db/connection-form";
 import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
-import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { channelEnabledEngines } from "../../src/backend/channel";
+import { HELD_BACK } from "../../src/backend/channel";
 import { MORE_OPTIONS_TOOLTIP } from "../../src/host/connections/add-connection-flow";
 import { COMMANDS, CONTEXT_KEYS } from "../../src/host/names";
+import { committedPackageCatalog } from "../fakes/package-catalog";
+import { legacyRows } from "../fakes/legacy-rows";
 
 const root = join(__dirname, "..", "..");
 const readme = readFileSync(join(root, "README.md"), "utf8");
-/** The engines the backend enables over the legacy records; the VSIX's backend serves these and its bundled packages'. */
-const ENABLED = channelEnabledEngines(LEGACY_ENGINES);
 const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 
 interface Command {
@@ -42,15 +40,20 @@ const SCREENSHOT_BASE = `https://raw.githubusercontent.com/libredb/libredb-studi
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 describe("the Marketplace README", () => {
-  it("names each enabled engine by its label, and no other engine", () => {
-    for (const type of EXTERNAL_DATABASE_TYPES.filter((id) => ENABLED.includes(id))) {
-      assert.ok(readme.includes(CONNECTION_FORM[type].label), type);
-    }
-    const others = Object.entries(CONNECTION_FORM).filter(
-      ([type, form]) => !ENABLED.includes(type) && !PRODUCT_NAMES.has(form.label),
-    );
-    assert.ok(others.length > 0);
-    for (const [, form] of others) assert.ok(!new RegExp(`\\b${escape(form.label)}\\b`).test(readme), form.label);
+  it("names no engine the channel holds back, nor any engine of the bundled forms", () => {
+    // The engines the channel holds back are served from their provider packages since Db2's and DuckDB's moves, so
+    // their names are read from the packages' records beside the bundled forms the channel does not enable.
+    const served = committedPackageCatalog("provider-db2", "provider-duckdb").engines;
+    const heldBack = Object.keys(HELD_BACK).map((type) => {
+      const record = served.get(type);
+      if (record === undefined) throw new Error(`no committed package serves the held-back engine ${type}`);
+      return record.displayName;
+    });
+    const others = Object.entries(legacyRows(CONNECTION_FORM))
+      .filter(([, form]) => !PRODUCT_NAMES.has(form.label))
+      .map(([, form]) => form.label);
+    assert.ok([...others, ...heldBack].length > 0);
+    for (const label of [...others, ...heldBack]) assert.ok(!new RegExp(`\\b${escape(label)}\\b`).test(readme), label);
   });
 
   it("calls itself a pre-release exactly when the manifest's version has an odd minor", () => {

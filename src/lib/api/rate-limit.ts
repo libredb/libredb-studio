@@ -14,10 +14,10 @@
  * There are no timers here. A setInterval would hold the event loop open and leak one per process;
  * entries expire lazily on access instead.
  *
- * Memory bound: MAX_ENTRIES_PER_BUCKET (1000) x 6 buckets = 6000 counters total. Each counter is a
+ * Memory bound: MAX_ENTRIES_PER_BUCKET (1000) x 7 buckets = 7000 counters total. Each counter is a
  * map entry keyed by up to MAX_KEY_LENGTH (200) UTF-16 characters (~400 bytes) plus a small
  * {count, resetAt, notified} object and Map/object overhead, so the realistic bound is roughly
- * 3-3.6 MB, not a flat "100 bytes per counter" - correct this comment again if either constant
+ * 3.5-4.2 MB, not a flat "100 bytes per counter" - correct this comment again if either constant
  * changes. Nobody may add a second, unbounded map alongside these.
  *
  * Capacity is partitioned PER BUCKET, not shared across buckets: see pruneIfAtCapacity. A single
@@ -30,7 +30,15 @@
  * bucket can only ever evict entries already in that same bucket's own store.
  */
 
-export type RateLimitBucket = "login_client" | "login_account" | "passkey_client" | "ai" | "query" | "anon";
+export type RateLimitBucket =
+  | "login_client"
+  | "login_account"
+  | "passkey_client"
+  | "ai"
+  | "query"
+  | "import"
+  | "paste"
+  | "anon";
 
 export interface RateLimitDecision {
   allowed: boolean;
@@ -150,7 +158,11 @@ const BUCKETS: Record<RateLimitBucket, BucketSpec> = {
   // same count found db/keys/scan, which reaches this bucket through handleObjectRequest as the
   // object routes do and was never counted, so the total had been one short since it joined.
   //
-  // THIRTY-SEVEN route files today, and there are three ways in, which is why one grep under-counts.
+  // RE-COUNTED 2026-12-02, when db/objects/request joined: one more object route.
+  //
+  // RE-COUNTED 2026-12-06, when db/sql-writing joined: one more route through handleObjectRequest.
+  //
+  // THIRTY-NINE route files today, and there are three ways in, which is why one grep under-counts.
   // Directly, twenty-six route files that pass bucket: "query" to guardRoute themselves
   // (grep -rl 'bucket: "query"' src/app/api/ answers twenty-six files; grep -c on the same list
   // finds one call site in each but auth/passkey and auth/totp, which have one per method, two
@@ -164,15 +176,16 @@ const BUCKETS: Record<RateLimitBucket, BucketSpec> = {
   // runs no query: its POST is metered here because the credential it mints reaches this workload,
   // and its GET reads the channel status with getSession and is charged nothing, as
   // GET /api/agent/config is in the ai bucket.
-  // Indirectly, the NINE object routes under db/objects (containers, counts, list, describe,
-  // search, inventory, source, edit-plan, edit-apply), which reach this bucket through
+  // Indirectly, the TEN object routes under db/objects (containers, counts, list, describe,
+  // search, inventory, source, edit-plan, edit-apply, request), which reach this bucket through
   // handleObjectRequest in object-route.ts and so carry no bucket literal of their own. Counted
   // from the route directories under src/app/api/db/objects/ and not from a grep, which is the
-  // whole reason this second paragraph exists: those nine carry no literal to find. All nine
+  // whole reason this second paragraph exists: those ten carry no literal to find. All ten
   // directories exist; this passage used to say seven did, because the count moved ahead of the
-  // last two routes landing, and a reader who counts today gets nine. db/keys/scan is the tenth:
-  // it is not an object route, but it hands its request to handleObjectRequest all the same, so
-  // grep -rl 'handleObjectRequest(' src/app/api/ answers ten files.
+  // last routes landing, and a reader who counts today gets ten. db/keys/scan is the eleventh and
+  // db/sql-writing the twelfth: neither is an object route, but each hands its request to
+  // handleObjectRequest all the same, so grep -rl 'handleObjectRequest(' src/app/api/ answers twelve
+  // files.
   // And by calling consumeRateLimit("query", ...) with no bucket literal at all, which is what
   // POST /api/mcp does: it verifies a bearer token instead of a session, so it cannot use
   // guardRoute, and it charges one slot per authenticated POST before reading the body, keyed on
@@ -204,12 +217,37 @@ const BUCKETS: Record<RateLimitBucket, BucketSpec> = {
   // The storage family joined when AU1 moved it onto the shared 401 (2026-08-22), and that gave it
   // a limiter it never had. It belongs here rather than in a bucket of its own: under
   // STORAGE_PROVIDER=sqlite or postgres these routes read and write a real database, which is what
-  // this bucket meters. A bucket of its own would be a fourth configurable pair for a workload
+  // this bucket meters. A bucket of its own would be one more configurable pair for a workload
   // that is debounced write-through sync, far under 120 requests a minute in normal use.
   query: {
     maxVar: "RATE_LIMIT_QUERY_MAX",
     windowVar: "RATE_LIMIT_QUERY_WINDOW_SEC",
     maxDefault: 120,
+    windowDefault: 60,
+  },
+  // Connection imports per signed-in user: POST /api/connections/import, the one route that
+  // passes bucket: "import" to guardRoute, which hands a pasted text to a provider package's
+  // importer on the server's event loop. A bucket of its own because one import costs up to about
+  // 1.3 s of synchronous CPU for a 1 MiB text (measured 2026-12-04 with the browser's kubeconfig
+  // reader), where the query bucket's 120 a minute would let one account hold the event loop for
+  // the whole minute; an import is a person's action, a few a minute at most, so 10 per minute
+  // bounds one account to about 13 s of the minute at that cost.
+  import: {
+    maxVar: "RATE_LIMIT_IMPORT_MAX",
+    windowVar: "RATE_LIMIT_IMPORT_WINDOW_SEC",
+    maxDefault: 10,
+    windowDefault: 60,
+  },
+  // Connection pastes per signed-in user: POST /api/connections/paste, the one route that passes
+  // bucket: "paste" to guardRoute, which hands a pasted connection string to a provider package's
+  // paste reader on the server's event loop. A bucket of its own, apart from imports, because a
+  // paste is a smaller and more frequent action: its text is at most 16 KiB, a connection string a
+  // person pastes into the Paste URL box and may correct and paste again, so 30 per minute leaves
+  // room for that while one account cannot spend the event loop on the import bucket's terms.
+  paste: {
+    maxVar: "RATE_LIMIT_PASTE_MAX",
+    windowVar: "RATE_LIMIT_PASTE_WINDOW_SEC",
+    maxDefault: 30,
     windowDefault: 60,
   },
   // Bounds permission_denied audit volume from unauthenticated probes. Without it an internet
@@ -228,16 +266,18 @@ const bucketStores: Record<RateLimitBucket, Map<string, Counter>> = {
   passkey_client: new Map(),
   ai: new Map(),
   query: new Map(),
+  import: new Map(),
+  paste: new Map(),
   anon: new Map(),
 };
 
 /**
  * A clamped integer from the environment. One helper rather than a branch per variable, so the
- * coverage cost of twelve configurable numbers is one small tested function.
+ * coverage cost of sixteen configurable numbers is one small tested function.
  * A value of 0 for a *_MAX means unlimited; the caller decides what 0 means for its own variable.
  * Unlike the boolean flags in src/lib/security/config.ts, an out-of-range number here silently
  * falls back rather than warning: these are budget knobs, not a security posture toggle, and this
- * function backs twelve of them plus TRUSTED_PROXY_HOPS - warning here would either fire on every
+ * function backs sixteen of them plus TRUSTED_PROXY_HOPS - warning here would either fire on every
  * request or need its own per-variable latch for a case that isn't a security-relevant mistake.
  */
 export function parsePositiveInt(value: string | undefined, fallback: number, max: number): number {

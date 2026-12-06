@@ -6,7 +6,14 @@
  * route's sentences, and its page by the host core's `checkKeyScanAnswer`; the page's skipped reason and read outcome
  * sentences reach the client as the record grants the engine its words, and so does the package's own error; each page
  * is recorded as one key-scan query event; a package that offers no key scan is refused by the record's offer before
- * any open, and a session whose open withdrew the facet by the session's offer.
+ * any open, and a session whose open withdrew the facet by the session's offer. A package stating an opaque cursor is
+ * handed back the cursor it answered byte for byte, and a cursor outside the SDK's opaque spelling is refused in the
+ * route's words before the call and by the answer check after it. A package whose walk states levels is handed the level
+ * it was asked for and its level page reaches the client with its folders, held to its level by the answer check; a
+ * package that states none is refused the level in the route's words before the call. A package whose walk names a
+ * numbered database is handed the number a request names, on the stored connection's own session, and its page's
+ * total and clustered flag reach the client; a package whose walk names none is refused one before any call, whatever
+ * its container levels.
  *
  * The packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts); each function calls the hook a case sets, and every planted value is
@@ -22,6 +29,7 @@ import {
   type CallContext,
   type CallRefusal,
   callRefusalSentence,
+  KEY_SCAN_OPAQUE_CURSOR_MAX_LENGTH,
   type KeyScanRequest,
   type OpenContext,
 } from "@libredb/provider-sdk/calls";
@@ -36,6 +44,7 @@ import {
 import { logger } from "@/lib/logger";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { installHostCore } from "@/lib/provider-host/instance";
+import { buildQueryEvent } from "@/lib/query-events/build";
 import * as querySink from "@/lib/query-events/sink";
 import type { QueryEventInput } from "@/lib/query-events/types";
 import { parseResponseJSON } from "../../helpers/mock-next";
@@ -99,10 +108,35 @@ const WALK_MODEL: ObjectModel = {
   keyScan: SHAPE,
 };
 
-/** A package offering the key scan, granted no words; one granted its words; one offering only the tree. */
+/** One container level, whose containers a numbered walk names by number. */
+const ONE_LEVEL = [{ id: "catalog", label: "Store", labelPlural: "Stores" }] as const;
+
+/** A walk of one numbered database by a glob pattern, its total the database's count, its count a hint. */
+const NUMBERED_SHAPE = Object.freeze({
+  defaultCount: 20,
+  maxCount: 50,
+  separator: ":",
+  cursor: "decimal",
+  pattern: "glob",
+  totalScope: "database",
+  database: "numbered",
+  count: "hint",
+} as const);
+
+/**
+ * A package offering the key scan, granted no words; one granted its words; one offering only the tree; one whose walk
+ * states an opaque cursor; one whose opaque walk also answers one level at a time; one whose level walk names the kind
+ * whose tree rows are its first segment; one whose walk names a numbered database; one whose model states a container
+ * level and whose walk names no database.
+ */
 const WALK = "acmewalkroute";
 const WORDS = "acmewalkwords";
 const TREE = "acmewalktree";
+const OPAQUE = "acmewalkopaque";
+const LEVELS = "acmewalklevels";
+const ROOTED = "acmewalkrooted";
+const NUMBERED = "acmewalknumbered";
+const UNNUMBERED = "acmewalkunnumbered";
 const walking = {
   offered: ["objects.keyScan"],
   edit: (engine: Record<string, unknown>) => (engine.objects = structuredClone(WALK_MODEL) as never),
@@ -116,6 +150,61 @@ beforeAll(async () => {
     [
       { name: "acme-walk-route", engine: WALK, ...walking },
       { name: "acme-walk-words", engine: WORDS, ...walking },
+      {
+        name: "acme-walk-opaque",
+        engine: OPAQUE,
+        offered: ["objects.keyScan"],
+        edit: (engine: Record<string, unknown>) =>
+          (engine.objects = { ...structuredClone(WALK_MODEL), keyScan: { ...SHAPE, cursor: "opaque" } } as never),
+      },
+      {
+        name: "acme-walk-levels",
+        engine: LEVELS,
+        offered: ["objects.keyScan"],
+        edit: (engine: Record<string, unknown>) =>
+          (engine.objects = {
+            ...structuredClone(WALK_MODEL),
+            keyScan: { ...SHAPE, cursor: "opaque", levels: true },
+          } as never),
+      },
+      {
+        name: "acme-walk-rooted",
+        engine: ROOTED,
+        offered: ["objects.keyScan"],
+        edit: (engine: Record<string, unknown>) => {
+          const model = structuredClone(WALK_MODEL);
+          engine.objects = {
+            ...model,
+            objectKinds: [
+              ...model.objectKinds,
+              { ...model.objectKinds[0], id: "shelf", label: "Shelf", labelPlural: "Shelves", enumeratedBy: null },
+            ],
+            keyScan: { ...SHAPE, levels: { rootKind: "shelf" } },
+          } as never;
+        },
+      },
+      {
+        name: "acme-walk-numbered",
+        engine: NUMBERED,
+        offered: ["objects.keyScan"],
+        edit: (engine: Record<string, unknown>) =>
+          (engine.objects = {
+            ...structuredClone(WALK_MODEL),
+            containerLevels: structuredClone(ONE_LEVEL),
+            keyScan: NUMBERED_SHAPE,
+          } as never),
+      },
+      {
+        name: "acme-walk-unnumbered",
+        engine: UNNUMBERED,
+        offered: ["objects.keyScan"],
+        edit: (engine: Record<string, unknown>) =>
+          (engine.objects = {
+            ...structuredClone(WALK_MODEL),
+            containerLevels: structuredClone(ONE_LEVEL),
+            keyScan: { ...NUMBERED_SHAPE, database: undefined },
+          } as never),
+      },
       {
         name: "acme-walk-tree",
         engine: TREE,
@@ -289,6 +378,92 @@ describe("POST /api/db/keys/scan on a provider package's engine", () => {
     expect(names(seen)).toEqual(["open"]);
   });
 
+  test("a package stating an opaque cursor is handed back the cursor it answered, byte for byte", async () => {
+    const connection = connectionOf(OPAQUE);
+    const prefix = `${randomUUID()}/`;
+    const written = `k:${Buffer.from(randomUUID()).toString("base64url")}:`;
+    const longest = written.padEnd(KEY_SCAN_OPAQUE_CURSOR_MAX_LENGTH, "h");
+    const seen = hooksFor(OPAQUE, {
+      keyScan: (request) => Promise.resolve({ ...pageOf(prefix), cursor: request.cursor === "0" ? longest : "0" }),
+    });
+
+    // The first page's cursor reaches the client as the package answered it.
+    const first = await post({ connection, pattern: prefix, count: 2 });
+    expect(first.status).toBe(200);
+    const cursor = (first.body as { cursor: string }).cursor;
+    expect(cursor).toBe(longest);
+    // Sent back as it came, it reaches the package byte for byte, and the walk ends at "0".
+    expect(await post({ connection, cursor, pattern: prefix, count: 2 })).toEqual({
+      status: 200,
+      body: pageOf(prefix),
+    });
+    expect(asked(seen).map((request) => request.cursor)).toEqual(["0", longest]);
+  });
+
+  test("an opaque package's page records its cursor in the key-scan event's statement, and capture keeps none of it where no register row reviewed the package's grammar", async () => {
+    const events = spyOn(querySink, "recordQueryEvent").mockImplementation(() => undefined);
+    try {
+      const connection = connectionOf(OPAQUE);
+      const prefix = `${randomUUID()}/`;
+      const cursor = `k:${Buffer.from(randomUUID()).toString("base64url")}:h`;
+      hooksFor(OPAQUE);
+      expect((await post({ connection, cursor, pattern: prefix, count: 2 })).status).toBe(200);
+      const [input] = events.mock.calls.map(([event]) => event as QueryEventInput);
+      expect(input?.statement).toBe(`SCAN ${cursor} MATCH ${prefix} COUNT 2`);
+      // Read as the builder reads it under a governed connection, in each mode that keeps a statement: the planted
+      // package's record holds no grammar a register row reviewed, so no mode keeps the cursor.
+      const recorded = input as QueryEventInput;
+      const governed: QueryEventInput = {
+        ...recorded,
+        principal: { ...recorded.principal, subject: "admin" },
+        connection: { ...recorded.connection, id: "seed:walk", accessLevel: "read" },
+      };
+      for (const statementCapture of ["redacted", "full"] as const) {
+        const row = buildQueryEvent(
+          governed,
+          { statementCapture, maxStatementBytes: 65_536 },
+          { studioInstance: "studio" },
+        );
+        expect([statementCapture, row.statement, row.statement_fingerprint]).toEqual([statementCapture, null, null]);
+      }
+    } finally {
+      events.mockRestore();
+    }
+  });
+
+  test("an opaque cursor over the bound or outside the allowed characters is refused in both directions", async () => {
+    const connection = connectionOf(OPAQUE);
+    const prefix = `${randomUUID()}/`;
+    const seen = hooksFor(OPAQUE);
+    const inadmissible = ["a".repeat(KEY_SCAN_OPAQUE_CURSOR_MAX_LENGTH + 1), "k: :n", "k:\u202e:n"];
+
+    // A request's cursor is refused in the route's own words before the call: not a host defect.
+    for (const cursor of inadmissible) {
+      expect(await post({ connection, cursor, pattern: prefix })).toEqual({
+        status: 400,
+        body: { error: '"cursor" must be the cursor the previous page answered with' },
+      });
+    }
+    expect(names(seen)).toEqual(["open"]);
+
+    // A page's cursor is refused by the answer check, the package's defect, its page never reaching the client.
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      for (const cursor of inadmissible) {
+        hooksFor(OPAQUE, { keyScan: async () => ({ ...pageOf(prefix), cursor }) });
+        const defect = await post({ connection: connectionOf(OPAQUE), pattern: prefix });
+        expect(defect).toEqual({
+          status: 500,
+          body: expect.objectContaining({
+            error: `${PACKAGE_DEFECT_PREFIX} it broke the rule key-scan-answer-unreadable; the server's log names where.`,
+          }),
+        });
+      }
+    } finally {
+      error.mockRestore();
+    }
+  });
+
   test("a package's page is checked, and its sentences reach the client as its record grants them", async () => {
     const prefix = `${randomUUID()}/`;
     const reason = `skipped ${randomUUID()}`;
@@ -442,5 +617,175 @@ describe("POST /api/db/keys/scan on a provider package's engine", () => {
       events.mockRestore();
       error.mockRestore();
     }
+  });
+
+  test("a package stating levels serves a level page, its folders beside its keys, and is handed the level it was asked for", async () => {
+    const connection = connectionOf(LEVELS);
+    const prefix = `${randomUUID()}/`;
+    const resumed = `after:${randomUUID()}`.replaceAll("-", "_");
+    const levelPage = (cursor: string) => ({
+      keys: [`${prefix}a`, prefix],
+      prefixes: [`${prefix}b/`, `${prefix}a/`],
+      types: { [`${prefix}a`]: "variable" },
+      cursor,
+      total: 0,
+    });
+    const seen = hooksFor(LEVELS, {
+      keyScan: (request) => Promise.resolve(levelPage(request.cursor === "0" ? resumed : "0")),
+    });
+
+    // The page reaches the client with its folders, and its cursor, posted back, reaches the package as it came.
+    expect(await post({ connection, level: true, pattern: prefix, count: 4 })).toEqual({
+      status: 200,
+      body: levelPage(resumed),
+    });
+    expect(await post({ connection, level: true, pattern: prefix, count: 4, cursor: resumed })).toEqual({
+      status: 200,
+      body: levelPage("0"),
+    });
+    expect(asked(seen)).toEqual([
+      { cursor: "0", pattern: prefix, count: 4, level: true },
+      { cursor: resumed, pattern: prefix, count: 4, level: true },
+    ]);
+    // A level other than the literal true is refused in the route's words before the call.
+    expect(await post({ connection, level: "true", pattern: prefix })).toEqual({
+      status: 400,
+      body: { error: '"level" must be true, or absent for a walk of keys only' },
+    });
+    expect(asked(seen)).toHaveLength(2);
+  });
+
+  test("a level is forwarded to a package whose shape names its level walk's root kind", async () => {
+    const connection = connectionOf(ROOTED);
+    const prefix = `${randomUUID()}/`;
+    const page = { keys: [`${prefix}a`], prefixes: [`${prefix}b/`], types: {}, cursor: "0", total: 0 };
+    const seen = hooksFor(ROOTED, { keyScan: () => Promise.resolve(page) });
+
+    expect(await post({ connection, level: true, pattern: prefix, count: 4 })).toEqual({ status: 200, body: page });
+    expect(asked(seen)).toEqual([{ cursor: "0", pattern: prefix, count: 4, level: true }]);
+  });
+
+  test("a level page that leaves its level is refused as the package's defect, and a package stating no levels is still refused the level before any call", async () => {
+    const prefix = `${randomUUID()}/`;
+    const outside: Record<string, unknown>[] = [
+      // A key one level too deep.
+      { keys: [`${prefix}b/c`], prefixes: [] },
+      // A folder two levels deep.
+      { keys: [], prefixes: [`${prefix}b/c/`] },
+      // A folder twice.
+      { keys: [], prefixes: [`${prefix}b/`, `${prefix}b/`] },
+      // More keys and folders together than the page was asked for.
+      { keys: [`${prefix}a`, `${prefix}c`], prefixes: [`${prefix}b/`] },
+      // No folders at all.
+      { keys: [`${prefix}a`] },
+    ];
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      for (const page of outside) {
+        hooksFor(LEVELS, { keyScan: async () => ({ cursor: "0", types: {}, total: 0, ...page }) });
+        expect([
+          page,
+          await post({ connection: connectionOf(LEVELS), level: true, pattern: prefix, count: 2 }),
+        ]).toEqual([
+          page,
+          {
+            status: 500,
+            body: expect.objectContaining({
+              error: `${PACKAGE_DEFECT_PREFIX} it broke the rule key-scan-answer-unreadable; the server's log names where.`,
+            }),
+          },
+        ]);
+      }
+    } finally {
+      error.mockRestore();
+    }
+    // A package whose walk states no levels is refused the level before any call, in the route's words.
+    const plain = hooksFor(WALK);
+    expect(await post({ connection: connectionOf(WALK), level: true, pattern: prefix })).toEqual({
+      status: 400,
+      body: {
+        error: `${WALK} declares no folder listing: its walk pages keys only, so "level" has nothing to ask for`,
+      },
+    });
+    expect(asked(plain)).toEqual([]);
+  });
+
+  test("a package whose walk names a numbered database is handed the database a request names, and its total and clustered flag reach the client", async () => {
+    const connection = connectionOf(NUMBERED);
+    const key = randomUUID();
+    const page = { keys: [`app:${key}`, "app:b", "app:c"], cursor: "17", types: {}, total: 42, clustered: true };
+    const seen = hooksFor(NUMBERED, { keyScan: () => Promise.resolve(page) });
+
+    // A glob pattern is trimmed, the number reaches the package as the request named it, and a page past the count
+    // under the shape's count hint reaches the client whole, its total and its clustered flag with it.
+    expect(await post({ connection, pattern: " app:* ", count: 2, database: 3 })).toEqual({ status: 200, body: page });
+    expect(await post({ connection, database: 0 })).toEqual({ status: 200, body: page });
+    expect(asked(seen)).toEqual([
+      { cursor: "0", pattern: "app:*", count: 2, database: 3 },
+      { cursor: "0", count: NUMBERED_SHAPE.defaultCount, database: 0 },
+    ]);
+    // A number that is no database is refused in the route's words before any call.
+    expect(await post({ connection, database: -1 })).toEqual({
+      status: 400,
+      body: { error: '"database" must be a non-negative integer' },
+    });
+    expect(asked(seen)).toHaveLength(2);
+  });
+
+  test("a request that names no database sends the package no database member", async () => {
+    const connection = connectionOf(NUMBERED);
+    const seen = hooksFor(NUMBERED, {
+      keyScan: () => Promise.resolve({ keys: [], cursor: "0", types: {}, total: 0 }),
+    });
+
+    expect(await post({ connection, pattern: "app:*" })).toEqual({
+      status: 200,
+      body: { keys: [], cursor: "0", types: {}, total: 0 },
+    });
+    const [request] = asked(seen);
+    expect(request).toEqual({ cursor: "0", pattern: "app:*", count: NUMBERED_SHAPE.defaultCount });
+    expect(Object.hasOwn(request as object, "database")).toBe(false);
+  });
+
+  test("a package whose walk names no database is still refused one before any call", async () => {
+    // Its model states a container level, so only the walk's own shape says no number is taken.
+    const connection = connectionOf(UNNUMBERED);
+    const seen = hooksFor(UNNUMBERED);
+    expect(await post({ connection, database: 1 })).toEqual({
+      status: 400,
+      body: {
+        error: `${UNNUMBERED} walks one key space and declares no database level: "database" names the numbered database to walk, and this engine has none to name`,
+      },
+    });
+    expect(asked(seen)).toEqual([]);
+  });
+
+  test("the walk runs on the stored connection's own session, whatever database the request names", async () => {
+    const stored = String(Math.floor(Math.random() * 100) + 5);
+    const connection = { ...connectionOf(NUMBERED), database: stored };
+    const seen = hooksFor(NUMBERED, {
+      keyScan: () => Promise.resolve({ keys: [], cursor: "0", types: {}, total: 7 }),
+    });
+
+    expect((await post({ connection, database: 3 })).status).toBe(200);
+    expect((await post({ connection, database: 4 })).status).toBe(200);
+    expect((await post({ connection })).status).toBe(200);
+    // One session, opened once with the connection's own database; each number travels on its request alone.
+    const opens = seen.calls.filter(({ name }) => name === "open").map(({ args }) => args[0] as OpenContext);
+    expect(opens).toHaveLength(1);
+    expect(opens[0]?.connection.database).toBe(stored);
+    expect(asked(seen).map((request) => request.database)).toEqual([3, 4, undefined]);
+  });
+
+  test("a walk without level on a package stating levels sends no level key", async () => {
+    const prefix = `${randomUUID()}/`;
+    const seen = hooksFor(LEVELS);
+    expect(await post({ connection: connectionOf(LEVELS), pattern: prefix, count: 2 })).toEqual({
+      status: 200,
+      body: pageOf(prefix),
+    });
+    const [request] = asked(seen);
+    expect(request).toEqual({ cursor: "0", pattern: prefix, count: 2 });
+    expect(Object.hasOwn(request as object, "level")).toBe(false);
   });
 });

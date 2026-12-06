@@ -23,9 +23,10 @@ export const ApiErrorCode = {
    */
   PROVIDER_UNAVAILABLE: "PROVIDER_UNAVAILABLE",
   /**
-   * The connection's type is an engine an admitted provider package serves, and the caller needs a legacy provider for
-   * it (501, `PackageEngineUnsupportedError`): the provider factory's legacy entry points, its open of a session among
-   * them. Every request of this Studio serves such an engine or refuses it by its record's offer
+   * The connection's type is an engine an admitted provider package serves, and the caller asked a member of the
+   * published library's session-backed provider the package's declaration does not back (501,
+   * `PackageEngineUnsupportedError`).
+   * Every request of this Studio serves such an engine or refuses it by its record's offer
    * (docs/providers/CONTRACT.md, clause C-107), so no request answers it. No setting is at fault and no retry succeeds.
    */
   PACKAGE_ENGINE_UNSUPPORTED: "PACKAGE_ENGINE_UNSUPPORTED",
@@ -84,6 +85,13 @@ export const ApiErrorCode = {
    * nothing ran. Distinct from CONFIRMATION_REQUIRED: asking again with `"confirmation": "ask"` issues a new token.
    */
   CONFIRMATION_INVALID: "CONFIRMATION_INVALID",
+
+  /**
+   * The statement language's confirmation reader, read on the server, refuses the statement (400,
+   * `src/lib/api/run-confirmation.ts`): the sentence is the reader's. Nothing was built, opened, sent or recorded, in
+   * every mode and whatever confirmation the request carried, so sending the same statement again is refused again.
+   */
+  STATEMENT_REFUSED: "STATEMENT_REFUSED",
 
   // LLM errors
   LLM_SAFETY: "LLM_SAFETY",

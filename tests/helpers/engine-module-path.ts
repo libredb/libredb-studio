@@ -6,11 +6,9 @@
  * The placements, for the module named `<name>`:
  * - inside the provider's directory, `<directory>/<name>.ts`, where the provider's code is a directory;
  * - beside the provider's code, `<parent>/<type-id>-<name>.ts`, where the code is a file, and also where it is a
- *   directory whose engine kept its flat module when the provider was split (Oracle's are).
+ *   directory whose engine kept its flat module when the provider was split (Oracle's were, at 06446c4c0).
  *
- * The provider's code is the one tests/helpers/provider-layout.ts resolves. A directory that serves two type-ids
- * (tests/helpers/provider-directory-map.ts) answers its `<directory>/<name>.ts` for both, so a registry test reading
- * the two would see the module twice and fail by its path.
+ * The provider's code is the one tests/helpers/provider-layout.ts resolves.
  */
 import { existsSync } from "node:fs";
 import path from "node:path";

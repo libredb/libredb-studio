@@ -6,14 +6,12 @@
  */
 
 import type * as Monaco from "monaco-editor";
-import { sqlGrammarFor } from "@/lib/db/sql-grammar";
+import type { SqlGrammarSpec } from "@/lib/db/sql-grammar/types";
 import { extractAliases, resolveAlias } from "@/lib/sql";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { type SqlGrammar } from "@libredb/provider-sdk/sql";
 import { readSqlSpan, type SqlSpanKind } from "@/lib/sql/spans";
 import { statementScope, type DerivedSource, type ScopeSource } from "./sql-scope";
 import type { ContainerSpelling } from "@/lib/query-generators";
-import type { DatabaseType } from "@/lib/types";
 
 // ---------------------------------------------------------------------------
 // Static constants
@@ -193,7 +191,7 @@ export const SNIPPET_ITEMS: PrecomputedItem[] = SQL_SNIPPETS.map((s) => ({
 }));
 
 // ---------------------------------------------------------------------------
-// Schema completion cache type (shared with MongoDB completions)
+// Schema completion cache type
 // ---------------------------------------------------------------------------
 
 export interface SchemaTableItem {
@@ -415,15 +413,17 @@ function blankSpans(sql: string, grammar: SqlGrammar, kinds: ReadonlySet<SqlSpan
  *
  * @param monaco  - The Monaco namespace (from `useMonaco()` or `beforeMount`)
  * @param schemaCompletionCache - Pre-computed schema data for table/column completions
+ * @param sqlText - The grammar row of the connected engine, the one its catalog entry composes (`sqlTextOf` in
+ *   src/lib/db/sql-grammar), or Studio's no-connection row: its grammar decides where code is and the dialect's own
+ *   words, and its completion readers how a name segment is quoted and a quoted qualifier read.
  * @returns An `IDisposable` that should be called on cleanup.
  */
 export function registerSQLCompletionProvider(
   monaco: typeof Monaco,
   schemaCompletionCache: SchemaCompletionCache,
-  databaseType?: DatabaseType,
+  sqlText: SqlGrammarSpec,
 ): Monaco.IDisposable {
-  const grammar = resolveSqlGrammar(databaseType);
-  const { completion } = sqlGrammarFor(databaseType);
+  const { grammar, completion } = sqlText;
   // The shared lists, then the dialect's own words (SF-042); the same lists on every dialect that declares none.
   const dialect = dialectItems(grammar);
   const keywordItems = [...KEYWORD_ITEMS, ...dialect.keywords];
@@ -455,7 +455,8 @@ export function registerSQLCompletionProvider(
       const typedQualifier = typed.text;
       // Preserve ordinary identifiers; quote catalog names only when needed
       // to preserve case, escape special characters, or avoid keywords.
-      // A dialect with its own quoting rule (PostgreSQL's keyword-aware one) keeps it; every other
+      // A dialect with its own quoting rule keeps it (PostgreSQL's keyword-aware quote_ident rule and Oracle's
+      // upper-case one, which their provider packages state as data); every other
       // dialect quotes through the connection's capabilities, so a MySQL `e2e-other` or a SQL Server
       // segment with a space is written in a form the engine parses.
       const quoteSegment = schemaCompletionCache.quoteSegment;
@@ -556,7 +557,8 @@ export function registerSQLCompletionProvider(
       // Dot-triggered: Show columns for specific table or alias
       if (lastChar === ".") {
         const textToDot = line.substring(0, position.column - 1);
-        // Only a dialect whose completions introduce quoted table names reads one back (PostgreSQL's).
+        // Only a dialect whose completions introduce quoted table names reads one back (PostgreSQL and Oracle, whose
+        // provider packages state the quote as data).
         // Other dialects retain their existing bare-identifier lookup.
         const quotedIdentifier = completion.readQuotedQualifier?.(textToDot);
         const identifier = (quotedIdentifier ?? textToDot.match(/(\w+)\.$/)?.[1])?.toLowerCase();

@@ -38,9 +38,8 @@ export class DatabaseError extends Error {
    * constructor of `RefusedBeforeSendError`, so every refusal before send carries it; the constructor of
    * `TransactionLostError`, when the provider raising it says it found the held session ended before sending;
    * `connectPhase`, on what a provider's connect raised, the `ConnectionError` of an open a removal or a cache close overtook included (the
-   * factory raises it inside the connect it runs there); `buildPhase`, which the factory's `createDatabaseProvider`,
-   * `readProviderDeclarations` and `openEngineOnce` run around the one open function
-   * (src/lib/provider-host/open-engine.ts), on what building a provider or opening Test Connection's one session raised; `withheldProviderError` in ./operations/provider-text, which copies `not-sent` onto the
+   * factory raises it inside the connect it runs there); `buildPhase`, which the factory's `openEngineOnce` runs around the one open function
+   * (src/lib/provider-host/open-engine.ts), on what opening Test Connection's one session raised; `withheldProviderError` in ./operations/provider-text, which copies `not-sent` onto the
    * error it answers in place of one; and the provider host's accessor (src/lib/provider-host/access.ts), through
    * `markNotSent`, on the class it builds for a console call the host refused before making it; and `checkoutPhase`,
    * which a provider's execute runs around taking a connection or session from its pool or client before it sends, on
@@ -151,10 +150,9 @@ export class ProviderUnavailableError extends DatabaseConfigError {
 }
 
 /**
- * A legacy provider asked for an engine an admitted provider package serves, by one of the provider factory's legacy
- * entry points, its open of a session among them (`legacyProviderEngine` in ./server-catalog). Every request of this
- * Studio serves such an engine or refuses it by its record's offer (docs/providers/CONTRACT.md, clause C-107), so no
- * request answers it.
+ * A member of the published library's session-backed provider that the package's declaration does not back,
+ * `getLabels` of an engine that declares no labels (src/lib/provider-host/session-backed-provider.ts). Every request of this Studio serves such
+ * an engine or refuses it by its record's offer (docs/providers/CONTRACT.md, clause C-107), so no request answers it.
  * Answered 501 `PACKAGE_ENGINE_UNSUPPORTED` with its sentence. A `DatabaseError` and not a `DatabaseConfigError`: no
  * setting of the connection is wrong, as `FacetNotOfferedError` reasons.
  */
@@ -314,8 +312,8 @@ export class QueryError extends DatabaseError {
 }
 
 /**
- * What `prepareQuery()` raises for a positive offset on an engine whose SQL cannot page a result: Cassandra's CQL and
- * Elasticsearch SQL have no OFFSET clause. A `QueryError`, so the query route answers it as before; its own class, so
+ * What `prepareQuery()` raises for a positive offset on an engine whose SQL cannot page a result. A `QueryError`, so
+ * the query route answers it as before; its own class, so
  * MCP `run_read_query` answers exactly this refusal as `mcp_offset_unsupported`, in the provider's own sentence behind a
  * notice naming the provider, and every other failure of `prepareQuery()` as the engine's. Studio's own refusal of an
  * offset a provider's prepare did not apply is its subclass `StudioOffsetRefusal`.
@@ -329,9 +327,11 @@ export class OffsetUnsupportedError extends QueryError {
 }
 
 /**
- * Studio's refusal of a non-zero offset a legacy provider's `prepareQuery()` did not apply to a read-only statement,
- * raised by the legacy bridge's read-only statement session before the provider's read path is called, so the first
- * rows are never answered as the page the offset names (docs/providers/CONTRACT.md, clause C-85). An
+ * Studio's refusal of a non-zero offset it will not send: one a legacy provider's `prepareQuery()` did not apply to a
+ * read-only statement, raised by the legacy bridge's read-only statement session before the provider's read path is
+ * called; one a provider package's session does not honour, raised by the accessor; and one asked of a statement the
+ * host's page writer did not bound (`unwrittenOffsetRefusal` in ./host-paging), raised before the statement is sent. So
+ * the first rows are never answered as the page the offset names (docs/providers/CONTRACT.md, clause C-85). An
  * `OffsetUnsupportedError`, so a reader of an offset refusal sees it whoever raised it; its own class, so its error
  * record answers kind `studio-offset-refusal`, outcome `not-sent`, and MCP says it in Studio's words where it answers a
  * provider's behind a notice naming the provider. Its message is Studio's sentence and names no statement text. Its
@@ -515,11 +515,14 @@ export const NO_TRANSACTION_OPENED =
   "This server accepted BEGIN but did not open a transaction, so nothing run in it could be rolled back. Transactions and SANDBOX are not available on this connection.";
 
 /**
- * What every transaction provider (postgres, mysql, mssql, oracle) raises for a statement, COMMIT or ROLLBACK sent
- * while it holds no transaction, and what `POST /api/db/transaction` raises under governance for a caller who owns no
- * transaction there (docs/GOVERNANCE.md#query-events). Raised as a `QueryError`, so the route answers 400 QUERY_ERROR
- * with this sentence, and the editor's `transactionGone()` reads exactly this sentence as "the transaction is gone" and
- * leaves transaction mode. One constant for every producer and the one reader, so the two can never drift apart.
+ * What `POST /api/db/transaction` raises under governance for a caller who owns no transaction there
+ * (docs/GOVERNANCE.md#query-events), in the words every transaction provider package's session raises for a statement,
+ * COMMIT or ROLLBACK sent while it holds no transaction: no legacy provider holds a transaction since the transaction
+ * engines moved into their provider packages, each raising its own copy of these words (`NO_ACTIVE_TRANSACTION` in
+ * the errors module of packages/provider-db2, provider-mssql, provider-mysql, provider-oracle and provider-postgres).
+ * Raised as a `QueryError`, so the route answers 400 QUERY_ERROR with this sentence, and the editor's
+ * `transactionGone()` reads exactly this sentence as "the transaction is gone" and leaves transaction mode. One
+ * constant for the producer in core and the one reader, so the two can never drift apart.
  */
 export const NO_ACTIVE_TRANSACTION = "No active transaction";
 
@@ -639,18 +642,10 @@ export type ExecutionProfileDenyCode =
   /**
    * The engine is one agent mode and MCP read only beneath read roots the seed declares (Studio's grant of
    * `policy.readRootsRequired`, src/lib/db/claim-grants.ts), and the connection declares none, so nothing is read. Raised by the provider when a
-   * statement-sending agent profile opens, and by MCP's acquisition, its own code so both answer it in Studio's words.
+   * statement-sending agent profile opens, by MCP's acquisition, and by core before a provider package's read-only
+   * statement session opens (`handedReadRoots` in ./read-roots), its own code so each answers it in Studio's words.
    */
-  | "READ_ROOTS_REQUIRED"
-  /**
-   * The connection configures an agent credential, and its engine's session opens through its provider package with
-   * the connection's own credential, which takes no agent credential (docs/providers/CONTRACT.md, clause C-109), so
-   * agent mode reads nothing on it rather than read as a login the seed did not name for the agent. Raised by the
-   * agent's grounding walk before the package's open, and by the provider factory before it opens a provider package's
-   * read-only statement session (`getOrCreateReadOnlyStatementSession`), and its own code because no other one's repair
-   * is this one.
-   */
-  | "AGENT_CREDENTIAL_NOT_TAKEN";
+  | "READ_ROOTS_REQUIRED";
 
 /**
  * Raised when a provider cannot be vended under a requested execution profile.

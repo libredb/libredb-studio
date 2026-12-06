@@ -1,10 +1,9 @@
 import { describe, test, expect } from "bun:test";
 import { sandboxRefusal } from "@/lib/editor/sandbox-refusal";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
-import { MySQLProvider } from "@/lib/db/providers/sql/mysql";
-import { PostgresProvider } from "@/lib/db/providers/sql/postgres";
-import { OracleProvider } from "@/lib/db/providers/sql/oracle/index";
-import type { DatabaseConnection, DatabaseType } from "@/lib/types";
+import { recordCapabilities } from "@/lib/db/client-capabilities";
+import { declaredSessionModel, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
+import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
 
 /**
  * SANDBOX promises a rollback, so a statement that ends the transaction it runs in must
@@ -12,44 +11,39 @@ import type { DatabaseConnection, DatabaseType } from "@/lib/types";
  * `CREATE TABLE` left the table behind under "Changes auto-rolled back. No data was modified."
  */
 
-function connection(type: DatabaseType, extra: Partial<DatabaseConnection> = {}): DatabaseConnection {
-  return {
-    id: `sandbox-refusal-${type}`,
-    name: type,
-    type,
-    host: "localhost",
-    port: 1,
-    database: "db",
-    createdAt: new Date(0),
-    ...extra,
-  } as DatabaseConnection;
-}
-
-// The providers' own declarations, not copies, so this pins what the editor will read.
-const mysqlCaps = new MySQLProvider(connection("mysql")).getCapabilities();
-const pgCaps = new PostgresProvider(connection("postgres")).getCapabilities();
-const oracleCaps = new OracleProvider(
-  connection("oracle", { serviceName: "ORCL" } as Partial<DatabaseConnection>),
-).getCapabilities();
+// The providers' own declarations, not copies, so this pins what the editor will read: MySQL's, PostgreSQL's and Db2's
+// from the record each provider package's committed manifest is served as, the capabilities `POST /api/db/provider-meta`
+// answers the browser from.
+const mysqlRecord = publishedServerCatalog().engines.get("mysql") as EngineRecord;
+const mysqlCaps = recordCapabilities(
+  mysqlRecord,
+  declaredSessionModel(mysqlRecord),
+  servedPackage(mysqlRecord).session,
+);
+const pgRecord = publishedServerCatalog().engines.get("postgres") as EngineRecord;
+const pgCaps = recordCapabilities(pgRecord, declaredSessionModel(pgRecord), servedPackage(pgRecord).session);
+const db2Record = publishedServerCatalog().engines.get("db2") as EngineRecord;
+const db2Caps = recordCapabilities(db2Record, declaredSessionModel(db2Record), servedPackage(db2Record).session);
 
 const onMysql = (sql: string) =>
   sandboxRefusal(
     sql,
-    resolveSqlGrammar("mysql"),
+    mysqlRecord.statementGrammar,
     mysqlCaps.implicitCommitStatements,
     mysqlCaps.implicitCommitExceptions,
   );
 const onPostgres = (sql: string) =>
-  sandboxRefusal(sql, resolveSqlGrammar("postgres"), pgCaps.implicitCommitStatements, pgCaps.implicitCommitExceptions);
-const onOracle = (sql: string) =>
-  sandboxRefusal(
-    sql,
-    resolveSqlGrammar("oracle"),
-    oracleCaps.implicitCommitStatements,
-    oracleCaps.implicitCommitExceptions,
-  );
+  sandboxRefusal(sql, pgRecord.statementGrammar, pgCaps.implicitCommitStatements, pgCaps.implicitCommitExceptions);
+const onDb2 = (sql: string) =>
+  sandboxRefusal(sql, db2Record.statementGrammar, db2Caps.implicitCommitStatements, db2Caps.implicitCommitExceptions);
 
 describe("sandboxRefusal", () => {
+  test("SANDBOX refuses a statement the served MySQL record declares as committing implicitly, and runs a declared exception", () => {
+    expect(mysqlRecord.source.package).not.toBeNull();
+    expect(onMysql("ALTER TABLE t ADD COLUMN c INT")).toContain("SANDBOX cannot run ALTER");
+    expect(onMysql("CREATE TEMPORARY TABLE tmp (id INT)")).toBeUndefined();
+  });
+
   test("refuses a statement the provider declares, with a sentence that claims no more than it knows", () => {
     expect(onMysql("CREATE TABLE e2e.sbx (id INT)")).toBe(
       "SANDBOX cannot run CREATE: on this database it can end the open transaction (it commits implicitly, or runs code that may), so the rollback that follows could undo nothing. Turn SANDBOX off to run it for real.",
@@ -59,7 +53,7 @@ describe("sandboxRefusal", () => {
   test("lets DML through, which the rollback really undoes", () => {
     expect(onMysql("INSERT INTO t VALUES (1)")).toBeUndefined();
     expect(onMysql("DELETE FROM t WHERE id = 77")).toBeUndefined();
-    expect(onOracle("UPDATE t SET a = 1")).toBeUndefined();
+    expect(onDb2("UPDATE t SET a = 1")).toBeUndefined();
   });
 
   test("lets PostgreSQL DDL through, because its DDL rolls back", () => {
@@ -70,7 +64,9 @@ describe("sandboxRefusal", () => {
     expect(onPostgres("INSERT INTO t VALUES (1); COMMIT")).toBe(
       "SANDBOX cannot run COMMIT: it would make the changes permanent, and the rollback that follows would undo nothing. Turn SANDBOX off to commit.",
     );
-    expect(sandboxRefusal("COMMIT", resolveSqlGrammar("mssql"), undefined, undefined)).toContain("cannot run COMMIT");
+    // Read under no dialect's grammar: LibreDB's legacy row, the other engine here, left with its move into its provider
+    // package (#3182), and a bundled engine's by-type grammar goes with the legacy machinery (backlog PP398).
+    expect(sandboxRefusal("COMMIT", resolveSqlGrammar(undefined), undefined, undefined)).toContain("cannot run COMMIT");
   });
 
   test("refuses ROLLBACK and ABORT, which would end the transaction early", () => {
@@ -80,7 +76,8 @@ describe("sandboxRefusal", () => {
     expect(onPostgres("ABORT")).toContain("cannot run ABORT");
   });
 
-  test("refuses PostgreSQL's END and PREPARE TRANSACTION, but not a prepared statement", () => {
+  test("refuses PostgreSQL's END and PREPARE TRANSACTION, but not a prepared statement, as its served record declares", () => {
+    expect(pgRecord.source.package).not.toBeNull();
     expect(onPostgres("INSERT INTO t VALUES (1); END")).toContain("cannot run END");
     expect(onPostgres("PREPARE TRANSACTION 'gid1'")).toContain("cannot run PREPARE TRANSACTION");
     expect(onPostgres("PREPARE q AS SELECT 1")).toBeUndefined();
@@ -98,12 +95,10 @@ describe("sandboxRefusal", () => {
     expect(onMysql("ANALYZE TABLE t")).toContain("cannot run ANALYZE");
   });
 
-  test("lets Oracle's session and system control through, and refuses its DDL and PL/SQL", () => {
-    expect(onOracle("ALTER SESSION SET NLS_DATE_FORMAT = 'YYYY-MM-DD'")).toBeUndefined();
-    expect(onOracle("ALTER SYSTEM FLUSH SHARED_POOL")).toBeUndefined();
-    expect(onOracle("ALTER TABLE t ADD (c NUMBER)")).toContain("cannot run ALTER");
-    expect(onOracle("BEGIN EXECUTE IMMEDIATE 'CREATE TABLE x (id NUMBER)'; END;")).toContain("cannot run BEGIN");
-    expect(onOracle("DECLARE n NUMBER; BEGIN n := 1; END;")).toContain("cannot run DECLARE");
+  test("lets Db2's transactional DDL through, and refuses the compound block and the CALL that can commit", () => {
+    expect(onDb2("CREATE TABLE t (id INT)")).toBeUndefined();
+    expect(onDb2("BEGIN COMMIT; END")).toContain("cannot run BEGIN");
+    expect(onDb2("CALL shop.refund(1)")).toContain("cannot run CALL");
   });
 
   test("a keyword quoted inside a literal is not a statement", () => {
@@ -113,6 +108,15 @@ describe("sandboxRefusal", () => {
   test("a sequence stops at a literal or punctuation, which is not a word of the verb", () => {
     expect(onPostgres("PREPARE 'x'")).toBeUndefined();
     expect(onPostgres("END;")).toContain("cannot run END");
+  });
+
+  test("with no grammar every statement is refused, naming why", () => {
+    const sentence =
+      "SANDBOX cannot run a statement of this engine: Studio reads its statements with no grammar, so it cannot tell whether one ends the transaction SANDBOX rolls back. Turn SANDBOX off to run it.";
+    for (const sql of ["SELECT 1", "COMMIT", "", "UPDATE t SET a = 1; SELECT 2"]) {
+      expect([sql, sandboxRefusal(sql, null, undefined, undefined)]).toEqual([sql, sentence]);
+      expect([sql, sandboxRefusal(sql, null, ["CREATE"], [])]).toEqual([sql, sentence]);
+    }
   });
 
   test("an empty text has nothing to refuse", () => {

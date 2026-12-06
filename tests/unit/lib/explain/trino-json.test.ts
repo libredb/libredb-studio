@@ -2,6 +2,15 @@ import { describe, test, expect } from "bun:test";
 import { getExplainStrategy } from "@/lib/explain";
 import { trinoJsonStrategy } from "@/lib/explain/trino-json";
 import type { ExplainTreeNode } from "@/lib/explain/types";
+import {
+  grammarDeclaring,
+  SELECT_BEHIND_A_FLAT_COMMENT,
+  WRITE_BEHIND_A_NESTED_COMMENT,
+  withBlockComment,
+} from "../../../helpers/strategy-grammar";
+
+/** The statement grammar of the engines that declare the format, the grammar the route and the browser hand the strategy. */
+const HANDED_GRAMMAR = grammarDeclaring("trino-json");
 
 /**
  * The exact bytes of the one result cell, captured from Trino 476 for
@@ -204,7 +213,7 @@ function findNode(node: ExplainTreeNode, label: string): ExplainTreeNode | undef
 
 describe("trinoJsonStrategy.buildSql", () => {
   test("wraps a SELECT in the JSON explain form", () => {
-    expect(trinoJsonStrategy.buildSql("SELECT 1", "estimate")).toBe("EXPLAIN (FORMAT JSON) SELECT 1");
+    expect(trinoJsonStrategy.buildSql("SELECT 1", "estimate", HANDED_GRAMMAR)).toBe("EXPLAIN (FORMAT JSON) SELECT 1");
   });
 
   test("builds the same statement for analyze, because Trino's EXPLAIN never executes", () => {
@@ -215,17 +224,21 @@ describe("trinoJsonStrategy.buildSql", () => {
     // Explain action always builds with mode "analyze" (use-query-execution.ts), so
     // returning null there would disable the feature, and emitting EXPLAIN ANALYZE
     // would run the statement the user only asked to see.
-    expect(trinoJsonStrategy.buildSql("SELECT 1", "analyze")).toBe(trinoJsonStrategy.buildSql("SELECT 1", "estimate"));
+    expect(trinoJsonStrategy.buildSql("SELECT 1", "analyze", HANDED_GRAMMAR)).toBe(
+      trinoJsonStrategy.buildSql("SELECT 1", "estimate", HANDED_GRAMMAR),
+    );
   });
 
   test("explains a CTE, which Trino plans without running", () => {
-    expect(trinoJsonStrategy.buildSql("WITH t AS (SELECT 1 AS a) SELECT * FROM t", "analyze")).toBe(
+    expect(trinoJsonStrategy.buildSql("WITH t AS (SELECT 1 AS a) SELECT * FROM t", "analyze", HANDED_GRAMMAR)).toBe(
       "EXPLAIN (FORMAT JSON) WITH t AS (SELECT 1 AS a) SELECT * FROM t",
     );
   });
 
   test("explains a statement behind a leading comment", () => {
-    expect(trinoJsonStrategy.buildSql("-- note\nSELECT 1", "analyze")).toBe("EXPLAIN (FORMAT JSON) -- note\nSELECT 1");
+    expect(trinoJsonStrategy.buildSql("-- note\nSELECT 1", "analyze", HANDED_GRAMMAR)).toBe(
+      "EXPLAIN (FORMAT JSON) -- note\nSELECT 1",
+    );
   });
 
   test("reads a block comment FLAT, the way Trino does", () => {
@@ -234,16 +247,16 @@ describe("trinoJsonStrategy.buildSql", () => {
     // run and what follows is the statement. A nesting reader would see the whole
     // rest as comment text and refuse to classify - hiding the Explain button on a
     // statement Trino explains perfectly well.
-    expect(trinoJsonStrategy.buildSql("/* a /* b */ SELECT 1", "analyze")).toBe(
+    expect(trinoJsonStrategy.buildSql("/* a /* b */ SELECT 1", "analyze", HANDED_GRAMMAR)).toBe(
       "EXPLAIN (FORMAT JSON) /* a /* b */ SELECT 1",
     );
   });
 
   test("declines a statement that is not a query", () => {
-    expect(trinoJsonStrategy.buildSql("INSERT INTO t VALUES (1)", "analyze")).toBeNull();
-    expect(trinoJsonStrategy.buildSql("SHOW CATALOGS", "analyze")).toBeNull();
-    expect(trinoJsonStrategy.buildSql("-- just a comment", "analyze")).toBeNull();
-    expect(trinoJsonStrategy.buildSql("", "analyze")).toBeNull();
+    expect(trinoJsonStrategy.buildSql("INSERT INTO t VALUES (1)", "analyze", HANDED_GRAMMAR)).toBeNull();
+    expect(trinoJsonStrategy.buildSql("SHOW CATALOGS", "analyze", HANDED_GRAMMAR)).toBeNull();
+    expect(trinoJsonStrategy.buildSql("-- just a comment", "analyze", HANDED_GRAMMAR)).toBeNull();
+    expect(trinoJsonStrategy.buildSql("", "analyze", HANDED_GRAMMAR)).toBeNull();
   });
 });
 
@@ -395,4 +408,18 @@ describe("the explain registry", () => {
   test("resolves the trino-json format to this strategy", () => {
     expect(getExplainStrategy("trino-json")).toBe(trinoJsonStrategy);
   });
+});
+
+describe("trinoJsonStrategy grammar", () => {
+  test.each(["estimate", "analyze"] as const)(
+    "reads the statement under the grammar it is handed, not under one its module resolves (%s)",
+    (mode) => {
+      const nesting = withBlockComment(HANDED_GRAMMAR, "nesting");
+      const flat = withBlockComment(HANDED_GRAMMAR, "flat");
+      expect(trinoJsonStrategy.buildSql(WRITE_BEHIND_A_NESTED_COMMENT, mode, nesting)).toBeNull();
+      expect(trinoJsonStrategy.buildSql(SELECT_BEHIND_A_FLAT_COMMENT, mode, flat)).toBe(
+        `EXPLAIN (FORMAT JSON) ${SELECT_BEHIND_A_FLAT_COMMENT}`,
+      );
+    },
+  );
 });

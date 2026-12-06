@@ -67,14 +67,14 @@ updates:
     # and the split collapses into one pull request; separate them with
     # `patterns` then.
     groups:
-      # The node-opcua trio, in one pull request of its own. node-opcua-client
-      # and node-opcua-certificate-manager ship and node-opcua-server is the
-      # devDependency the integration suite starts, so without this group they
+      # The node-opcua packages, in one pull request of their own. They are the
+      # OPC UA provider package's development dependencies, bundled into its
+      # driver chunk at the exact versions its build checks, and the bun
+      # ecosystem at "/" reads that workspace, so without this group they
       # split across the production and development pull requests whenever
       # both sides have an update. They move together and to one version
-      # (781e89b6c, docs/providers/opcua.md section 2.1): a client and server
-      # on different releases install a second node-opcua-types, whose classes
-      # then register twice.
+      # (781e89b6c): a client and server on different releases install a
+      # second node-opcua-types, whose classes then register twice.
       #
       # Group order does not decide this, whatever the options reference says
       # about "the first group that it matches". dependabot-core ranks every
@@ -85,13 +85,13 @@ updates:
       # node-opcua-client for group 'node-opcua' - belongs to more specific
       # group 'production'", the same for the other two, then "Skipping update
       # group for 'node-opcua' as it does not match any allowed dependencies".
-      # So the two groups below exclude the trio with `exclude-patterns`,
+      # So the two groups below exclude the node-opcua packages with `exclude-patterns`,
       # which makes them stop containing it at all.
       #
-      # It does not make the three share a version: Dependabot offers each
+      # It does not make them share a version: Dependabot offers each
       # package its own newest release, and the monorepo publishes a package
       # only when it changes (there is no node-opcua-certificate-manager
-      # 2.187.18), so check that all three land on one version before merging.
+      # 2.187.18), so check that they all land on one version before merging.
       node-opcua:
         applies-to: version-updates
         patterns: ["node-opcua-*"]
@@ -119,8 +119,8 @@ updates:
       # request) and, more importantly, our unit tests mock these
       # drivers - so a major that changes wire behaviour passes CI green and
       # breaks only against a real server. ioredis 6 is the live example: it
-      # defaults to RESP3, and src/lib/db/providers/keyvalue/redis.ts parses
-      # INFO, SLOWLOG GET and CLIENT LIST by hand. A bot pull request for that
+      # defaults to RESP3, and packages/provider-redis (src/replies.ts,
+      # src/monitoring.ts) parses INFO, SLOWLOG GET and CLIENT LIST by hand. A bot pull request for that
       # would look safe and would not be. Patch and minor updates still flow.
       - dependency-name: "pg"
         update-types: ["version-update:semver-major"]
@@ -165,8 +165,9 @@ updates:
         versions: ["1.0.26", "1.0.27"]
 
       # neo4j-driver-lite 6.3.0 waits for the agent-boundary captures of
-      # tests/live/neo4j-agent-captures.ts, which need Neo4j Enterprise, whose
-      # licence only the person running them can accept (backlog P13).
+      # packages/provider-neo4j/tests/live/neo4j-agent-captures.ts, which need
+      # Neo4j Enterprise, whose licence only the person running them can accept
+      # (backlog P13).
       # The weekly production group proposed it in #2167 and again in #2188, to
       # be held by hand each time. Only this version is ignored, so a later
       # release is still proposed, and it is measured before it merges. Remove

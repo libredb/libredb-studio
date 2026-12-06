@@ -1,7 +1,7 @@
 import type { ObjectSourceDocument } from "@libredb/provider-sdk/calls";
 import type { ObjectModel } from "@libredb/provider-sdk/manifest";
 import { callContext, EXECUTE_SLACK_MS, executeDeadlineFor } from "@/lib/api/editor-query";
-import type { SessionTarget } from "@/lib/api/session-target";
+import { catalogAddress, type SessionTarget, type SourceTarget } from "@/lib/api/session-target";
 import { errorCode, errorKind } from "@/lib/db/error-record";
 import { waitedSeconds } from "@/lib/db/errors";
 import { logger } from "@/lib/logger";
@@ -38,6 +38,12 @@ import { hostCore } from "@/lib/provider-host/instance";
  * `HostDefectError` naming the rule `source-answer-unreadable` and its pointer, never a value of the answer. A
  * provider's error passes as the same object. A read's failure after its wait ended is logged by route, the request's
  * object kind, and the failure's kind and code, never its text, which can carry a server's words.
+ *
+ * A server-level connection. A target of a server-level connection's server session holds the route to its catalogs'
+ * sessions (`SourceTarget.catalogs`, built by `serverSourceTarget` in src/lib/api/session-target.ts): a read runs on
+ * the session of the catalog its path names first, with the path within that catalog, and its document's path carries
+ * the catalog in front again. A path that names no catalog is refused as `StudioObjectModelRefusal`, not-sent, before
+ * any read.
  *
  * This module value-imports no provider factory module, so a caller hands it a target of any session.
  */
@@ -78,13 +84,33 @@ function sourceLate(route: string, objectKind: string): (failure: unknown) => vo
 /**
  * The object source of `target`'s session: each read a host core source call on it under its own deadline, taken from
  * `clock` at its start and the target's timeout, the target's environment and `caller`, counted on the target, its
- * failures after the caller left logged under `route`.
+ * failures after the caller left logged under `route`; on a server-level connection's target, on the session of the
+ * catalog the path names first (`SourceTarget.catalogs`).
  */
 export function objectSource(
-  target: SessionTarget<ObjectsSession>,
+  target: SourceTarget,
   caller: AbortSignal,
   route: string,
   clock: () => number = Date.now,
+): ObjectSource {
+  const { catalogs } = target;
+  const read = (on: SessionTarget<ObjectsSession>) => targetSource(on, caller, route, clock);
+  if (catalogs === undefined) return read(target);
+  return {
+    read: async (path, kind) => {
+      const { catalog, within } = catalogAddress(path);
+      const document = await read(await catalogs.open(catalog)).read(within, kind);
+      return { ...document, path: [catalog, ...document.path] };
+    },
+  };
+}
+
+/** The object source of `target`'s session alone, as `objectSource` reads a target that routes no catalog. */
+function targetSource(
+  target: SessionTarget<ObjectsSession>,
+  caller: AbortSignal,
+  route: string,
+  clock: () => number,
 ): ObjectSource {
   const view: CallerView = {
     caller,

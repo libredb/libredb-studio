@@ -24,8 +24,7 @@
  *    the catalog does not serve by name), the agent manifest, the module languages' client facets
  *    (`languageClientPack` in `languages/client.ts`, where each module language's reads, widened and hand-over words
  *    live; a language declared as data has its reads words, and its plan words where it states them, in the engine's
- *    catalog entry, `agentRail`, which the server composes with `agentRailOf` below), the engines' client
- *    facets (`languages/engines/client.ts`), `getDBConfig` and the policy constants. A provider module here would drag `oracledb`/`mssql` toward a bundle
+ *    catalog entry, `agentRail`, which the server composes with `agentRailOf` below) and the policy constants. A provider module here would drag its database driver toward a bundle
  *    that must not have them, which is the rule the review record's docblock in `src/lib/db/claim-grants.ts` records.
  *  - **Every engine name and every number is DERIVED.** Not one is typed as a literal, and
  *    not one is a count. The point of #425 is that "7+" was written when the answer was 7
@@ -61,10 +60,8 @@ import {
   languageClientPack,
   MODULE_CLIENT_PACKS,
 } from "@/lib/agent/languages/client";
-import { enginesSupporting } from "@/lib/agent/languages/engines/client";
 import type { AgentPostureCopy } from "@/lib/agent/languages/pack";
 import type { AgentRunMode, AgentRunWorkflowType } from "@/lib/agent/types";
-import { getDBConfig } from "@/lib/db-ui-config";
 import type { DatabaseType } from "@/lib/types";
 
 /**
@@ -95,18 +92,6 @@ function rendered(tone: AgentPostureTone, headline: string, copy: AgentPostureCo
 }
 
 /**
- * The dialects whose grounding capture is a COMPOSED CATALOG READ rather than a request that
- * the provider describe its own schema: the engines whose server `catalogCapture` is supplied.
- *
- * Read from the engines' client dialects rather than the server one, and for the reason this
- * module exists at all: the server dialect reaches the composed reads and the tool layer, so
- * importing it would put the agent's server tree behind a browser bundle. Each client overlay
- * is typed from its server overlay, so the two cannot disagree, and
- * `tests/unit/lib/agent/posture.test.ts` reads the server dialect to hold the copy to it.
- */
-const CATALOG_CAPTURE_ENGINES: readonly DatabaseType[] = enginesSupporting("catalogCapture");
-
-/**
  * The per-statement bounds agent mode runs under, taken from one policy row.
  *
  * One row and not a fold, because the posture is read with no workflow in hand: the strip is
@@ -118,15 +103,6 @@ const CATALOG_CAPTURE_ENGINES: readonly DatabaseType[] = enginesSupporting("cata
  * workflow, never to edit a digit.
  */
 const STATEMENT_BOUNDS = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets;
-
-/**
- * Engines named as the product names them.
- *
- * The join is `namedList` and not `join(" and ")`: with three execution engines the local
- * join printed "PostgreSQL and SQLite and DuckDB" here and on the login hero, which had a
- * copy of the same line. One helper serves both.
- */
-const engineNames = (types: readonly DatabaseType[]): string => namedList(types.map((type) => getDBConfig(type).label));
 
 /**
  * The engines agent mode can execute on: the display names of the engines of `catalog` whose grants hold agent
@@ -225,8 +201,8 @@ function moduleHandsOver(language: AgentModuleLanguageId, workflow?: AgentRunWor
 /**
  * The module language `language` hands `workflow`'s answer over in, or null: the language itself where its variant of
  * the workflow may auto-execute. A language declared as data hands nothing over (`composeDeclaredClientPack` fixes
- * `canAutoExecute` false on both its variants, which `agentRailOf` asserts when the server composes its words). The
- * rail offers the hand-over, and raises the consent step in that language's terms, only where this answers one.
+ * `canAutoExecute` false on every variant it composes, which `agentRailOf` asserts when the server composes its words).
+ * The rail offers the hand-over, and raises the consent step in that language's terms, only where this answers one.
  */
 export function handoverLanguageOf(
   language: RailLanguage,
@@ -240,9 +216,10 @@ export function handoverLanguageOf(
  * The agent rail's words `engine` is served for its granted statement language, composed from the registry `packs`
  * that granted it (the server's `servedClientPacks()`, as the server's client catalog hands it): null where the
  * engine is granted no language or a module language, whose words the browser holds as Studio's code; for a declared
- * language, the reads arm's words of its facet filled with `STATEMENT_BOUNDS`, and its plan arm's words where its facet
- * has one (the language's data states a plan posture), frozen. A language that states none carries no `plan` member,
- * so its entry is the one it was before a language could state one.
+ * language, the reads arm's words of its facet filled with `STATEMENT_BOUNDS`, its plan arm's words where its facet
+ * has one (the language's data states a plan posture), and the words of the curated readings it states where it states
+ * one (`readingWords`, by reference, frozen by its composer), frozen. A language that states none of the last two carries
+ * no `plan` or `readings` member, so its entry is the one it was before a language could state one.
  *
  * @throws {Error} `agentLanguageOfGrant`'s, naming the engine and the language, where `packs` holds no facet for the
  *   granted language.
@@ -272,31 +249,57 @@ export function agentRailOf(
     ...(plan === undefined
       ? {}
       : { plan: Object.freeze({ qualifier: plan.qualifier, title: plan.title, body: plan.body }) }),
+    ...(pack.readingWords === undefined ? {} : { readings: pack.readingWords }),
   });
 }
 
-/** The plan words every engine reads unless its language says its own. */
-function sharedPlanCopy(): AgentPostureCopy {
+/**
+ * The engines whose grounding is a composed catalog read, as the product names them: each engine of `catalog` whose
+ * entry declares a catalog capture (`ClientEngine.declaredCatalogCapture`) by its display name, in the catalog's order.
+ * The join is `namedList` and not `join(" and ")`: with three engines a local join printed "PostgreSQL and SQLite and
+ * DuckDB" here and on the login hero, which had a copy of the same line. One helper serves both.
+ */
+function catalogCaptureNames(catalog: ClientCatalog): string {
+  const declared = catalog.engines
+    .filter((engine) => engine.declaredCatalogCapture)
+    .map((engine) => engine.client.displayName);
+  return namedList(declared);
+}
+
+/**
+ * The sentence of the plan words that says how the schema capture reaches each engine of `catalog`: the capturing
+ * engines named, then every other engine; or, where `catalog` names none (a deployment that serves no capturing package),
+ * every engine describing its own schema, so no empty list is printed.
+ */
+function captureSentence(catalog: ClientCatalog): string {
+  const names = catalogCaptureNames(catalog);
+  return names === ""
+    ? "On every engine it asks the provider to describe its own schema."
+    : `On ${names} that capture is itself a catalog read; on every other engine it asks the provider to describe its own schema.`;
+}
+
+/** The plan words every engine reads unless its language says its own, naming the capturing engines of `catalog`. */
+function sharedPlanCopy(catalog: ClientCatalog): AgentPostureCopy {
   return {
     qualifier: "one schema read grounds it, nothing else reaches the database",
     title: "Plan mode drafts, and never runs what it drafted",
-    body: `Plan mode never executes the statement it wrote, on any engine — production included. Its one reach is the schema capture that grounds it: metadata only, no data rows, and it is where the inventory in Run details came from. On ${engineNames(CATALOG_CAPTURE_ENGINES)} that capture is itself a catalog read; on every other engine it asks the provider to describe its own schema.`,
+    body: `Plan mode never executes the statement it wrote, on any engine — production included. Its one reach is the schema capture that grounds it: metadata only, no data rows, and it is where the inventory in Run details came from. ${captureSentence(catalog)}`,
   };
 }
 
 /**
  * Plan mode, on every engine, with or without the hand-over ticked: the shared words, or the language's own where the
- * shared ones are not true of it (a module language's pack's `posture.plan`, Modbus's among them, or the plan words a
- * declared language's catalog entry carries). Safe either way, because plan mode never executes what it drafts.
+ * shared ones are not true of it (a module language's pack's `posture.plan`, or the plan words a declared language's
+ * catalog entry carries). Safe either way, because plan mode never executes what it drafts.
  */
-function planPosture(language: RailLanguage | null): AgentPosture {
+function planPosture(language: RailLanguage | null, catalog: ClientCatalog): AgentPosture {
   const own =
     language === null
       ? undefined
       : language.module === null
         ? language.plan
         : languageClientPack(language.module).posture.plan?.();
-  return rendered("safe", "Executes nothing it drafts", own ?? sharedPlanCopy());
+  return rendered("safe", "Executes nothing it drafts", own ?? sharedPlanCopy(catalog));
 }
 
 /**
@@ -479,12 +482,13 @@ function readsPosture(language: RailLanguage): AgentPosture {
  *
  * Plan mode first, because the hand-over cannot widen it - there is no statement of the run's
  * to hand over. It is safe on every engine, in the shared words except where the engine's language pack
- * says its own, because the shared ones are not true of it (Modbus). Then the arms that know no bounds to
- * state: no connection, an engine with no statement language, and an engine whose language the review
- * record does not back. Only then does a refusal of this connection, and only then the hand-over, which
- * is why a ticked hand-over on an unsupported engine still reads as blocked rather than as widened. The
- * hand-over widens only in a language some of whose variants hand a statement over; elsewhere a tick
- * consents to nothing and the reading stays the reads one.
+ * says its own, because the shared ones are not true of it (an engine whose grounding sends no
+ * request). Then the arms that know no bounds to state: no connection, an engine with no statement
+ * language, and an engine whose language the review record does not back. Only then does a refusal
+ * of this connection, and only then the hand-over, which is why a ticked hand-over on an unsupported
+ * engine still reads as blocked rather than as widened. The hand-over widens only in a language some
+ * of whose variants hand a statement over; elsewhere a tick consents to nothing and the reading stays
+ * the reads one.
  *
  * Each arm decides its tone and its headline here; a language pack supplies the words of the plan,
  * reads and widened arms and nothing that ranks them: a module language's from Studio's code, a language declared as
@@ -494,7 +498,8 @@ function readsPosture(language: RailLanguage): AgentPosture {
  * Whether the engine executes is its grants' answer, read from its entry in `catalog`, the page's engine catalog:
  * `statementLanguage` and then `agentExecution`, in the order the start route refuses from them
  * (`workflowAvailability`), so the strip and the refusal cannot disagree about an engine. The engines it names as
- * executing are the catalog's too (`agentExecutionEngineNames`). Both are read on every call, not folded into a
+ * executing are the catalog's too (`agentExecutionEngineNames`), and so are the package engines plan mode names as
+ * grounded by a composed catalog read (`catalogCaptureNames`). All are read on every call, not folded into a
  * constant at module load, so the copy follows the catalog the page holds. The language is also what the executing arms
  * speak in, so a cluster's posture names Studio's allowlist and RBAC where a SQL engine's names the database's
  * read-only session.
@@ -519,7 +524,7 @@ export function agentPosture(input: {
 }): AgentPosture {
   const engine = input.engine === null ? null : servedEngine(input.catalog, input.engine);
   const language = engine === null ? null : railLanguageOf(engine);
-  if (input.mode === "planning") return planPosture(language);
+  if (input.mode === "planning") return planPosture(language, input.catalog);
   if (engine === null) return unresolvedPosture(input.catalog);
   if (language === null) return unsupportedPosture(engine, input.engineLabel, input.catalog);
   if (!engine.grants.agentExecution) return notReviewedPosture(engine, input.engineLabel);

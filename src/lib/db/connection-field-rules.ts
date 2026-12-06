@@ -5,7 +5,10 @@
  * anything else (`connectionFieldRefusal`, read by `testConnection` in src/lib/api/test-connection.ts), and the open
  * check reads it before any session of any engine opens to connect, for the required secrets (`requiredSecretOf`, read
  * by `assertOpenable` in ./open-check). The seed load reads it over a seed entry of a provider package's engine
- * (`connectionFieldRuleRefusal`, read in src/lib/seed/types.ts), so a seed file is refused what the dialog refuses.
+ * (`connectionFieldRuleRefusal`, read in src/lib/seed/types.ts), so a seed file is refused what the dialog refuses,
+ * except a required field the entry's agent credential meets where its own login leaves a required secret blank
+ * (`agentCredentialStandIn`): the load alone is handed that stand-in, since the dialog, the test-connection path and
+ * the open check of the editor's session read the connection's own login.
  * The rules themselves are data, the projection of each engine's declaration; this module only reads them, so every
  * reader answers the same refusal with the same sentence (docs/providers/CONTRACT.md, clause M-33).
  *
@@ -13,11 +16,47 @@
  * dialog's bundle and the server load the same functions. tests/unit/lib/db/connection-field-rules.test.ts holds its
  * run-time graph.
  */
-import type { ConnectionFieldRule, FieldRuleSpec } from "@/lib/db/connection-form";
-import type { ConnectionField } from "@/lib/db/connection-fields";
+import type { ConnectionFieldRule, DialogField, FieldRuleSpec } from "@/lib/db/connection-form";
+import type { ConnectionField, SeedAgentCredential } from "@/lib/db/connection-fields";
+import type { AgentCredentialForm } from "@/lib/db/types";
 // The storage classification, aliased because ./connection-form's own `CONNECTION_FIELDS` is the field lists: whether
-// a field is a credential is answered there once, for storage, the VS Code prompts and a required secret's blank rule.
+// a core field is a credential is answered there once, for storage, the VS Code prompts and a required secret's blank
+// rule; whether a field an engine declares for itself is one is the class Studio grants it, which its form carries
+// (`fieldClasses`).
 import { CONNECTION_FIELDS as FIELD_CLASS } from "@/lib/storage/secret-fields";
+
+/**
+ * A connection's fields as the rules and the dialog's layout read them, by name: a connection record, typed by core's
+ * fields, or a record of the fields the form holds, the fields its engine declares for itself among them.
+ */
+export type DialogFieldValues =
+  | Readonly<Partial<Record<ConnectionField, unknown>>>
+  | Readonly<Partial<Record<DialogField, unknown>>>;
+
+/**
+ * The value `values` holds in `field`. A declared name is read the same way, since the SDK's validator holds it to a
+ * name no member of `Object.prototype` takes.
+ */
+function valueOf(values: DialogFieldValues, field: DialogField): unknown {
+  return (values as Readonly<Record<string, unknown>>)[field];
+}
+
+/**
+ * Whether `field` is stored as a secret: the storage classification's class for a core field, and the class Studio
+ * grants a field the engine declares for itself, from `config.fieldClasses`.
+ *
+ * @throws {Error} Naming the field, for one that is neither a core field nor granted a class by `config`: no composer
+ * writes a rule for such a field, since every field an engine declares is granted a class.
+ */
+function isSecretField(config: Pick<FieldRuleSpec, "fieldClasses">, field: DialogField): boolean {
+  if (Object.hasOwn(FIELD_CLASS, field)) return FIELD_CLASS[field as ConnectionField] === "secret";
+  if (config.fieldClasses !== undefined && Object.hasOwn(config.fieldClasses, field)) {
+    return config.fieldClasses[field] === "secret";
+  }
+  throw new Error(
+    `The field ${field} is neither a connection field of Studio's nor one its engine's form grants a storage class.`,
+  );
+}
 
 /**
  * Whether the dialog draws a field the engine takes, by the engine's `fieldShownWhen`: true when the field has no
@@ -27,12 +66,12 @@ import { CONNECTION_FIELDS as FIELD_CLASS } from "@/lib/storage/secret-fields";
  */
 export function connectionFieldShown(
   config: Pick<FieldRuleSpec, "fieldShownWhen" | "fieldDefaults">,
-  field: ConnectionField,
-  connection: Partial<Record<ConnectionField, unknown>>,
+  field: DialogField,
+  connection: DialogFieldValues,
 ): boolean {
   const condition = config.fieldShownWhen?.[field];
   if (condition === undefined) return true;
-  const value = connection[condition.field] ?? config.fieldDefaults?.[condition.field];
+  const value = valueOf(connection, condition.field) ?? config.fieldDefaults?.[condition.field];
   return value !== undefined && String(value) === condition.equals;
 }
 
@@ -45,12 +84,12 @@ function holdsNoValue(value: unknown): boolean {
 }
 
 /**
- * Whether `value` is blank for the `required` rule of `field`: for a field the storage classification calls `secret`,
- * a value that is not text or holds only whitespace, as the provider reads a secret it cannot sign in without; for any
- * other field, no value (`holdsNoValue`).
+ * Whether `value` is blank for the `required` rule of `field`: for a secret field (`isSecretField`), a value that is
+ * not text or holds only whitespace, as the provider reads a secret it cannot sign in without; for any other field, no
+ * value (`holdsNoValue`).
  */
-function blankForRequired(field: ConnectionField, value: unknown): boolean {
-  if (FIELD_CLASS[field] === "secret") return typeof value !== "string" || value.trim() === "";
+function blankForRequired(config: Pick<FieldRuleSpec, "fieldClasses">, field: DialogField, value: unknown): boolean {
+  if (isSecretField(config, field)) return typeof value !== "string" || value.trim() === "";
   return holdsNoValue(value);
 }
 
@@ -63,10 +102,7 @@ function blankForRequired(field: ConnectionField, value: unknown): boolean {
  * absent, null or empty. A field `connectionFieldShown` hides is not checked, since the dialog neither draws nor
  * writes it.
  */
-export function connectionFieldRefusal(
-  config: FieldRuleSpec,
-  values: Readonly<Partial<Record<ConnectionField, unknown>>>,
-): string | undefined {
+export function connectionFieldRefusal(config: FieldRuleSpec, values: DialogFieldValues): string | undefined {
   return connectionFieldRuleRefusal(config, values)?.sentence;
 }
 
@@ -76,16 +112,20 @@ export function connectionFieldRefusal(
  * `required` and its named check only, never by its format or its length range: the seed load hands it a credential
  * reference in a field the resolver resolves, in a file not read in literal mode, which names a value the file does not
  * hold (`refuseByFieldRules` in src/lib/seed/types.ts). Every field is judged whole when `judged` is left out.
+ * `standIn` answers, for a field, the value that stands in for it where the field's own value is blank, which meets
+ * its `required` rule when it is not blank by the same test: the seed load hands it the entry's agent credential
+ * (`agentCredentialStandIn`), and every other caller leaves it out, so nothing stands in.
  */
 export function connectionFieldRuleRefusal(
   config: FieldRuleSpec,
-  values: Readonly<Partial<Record<ConnectionField, unknown>>>,
-  judged: (field: ConnectionField) => boolean = () => true,
-): { readonly field: ConnectionField; readonly sentence: string } | undefined {
+  values: DialogFieldValues,
+  judged: (field: DialogField) => boolean = () => true,
+  standIn: (field: DialogField) => unknown = () => undefined,
+): { readonly field: DialogField; readonly sentence: string } | undefined {
   for (const field of config.connectionFields) {
     const rule = config.fieldRules?.[field];
     if (rule === undefined || !connectionFieldShown(config, field, values)) continue;
-    const sentence = ruleRefusal(rule, field, values[field], judged(field));
+    const sentence = ruleRefusal(config, rule, field, valueOf(values, field), judged(field), standIn(field));
     if (sentence !== undefined) return { field, sentence };
   }
   return undefined;
@@ -93,16 +133,22 @@ export function connectionFieldRuleRefusal(
 
 /**
  * The refusal of `rule` for `field` holding `value`, or `undefined` when every check of the rule passes: `required`
- * on a blank value (`blankForRequired`) first; then, on a value that holds one, its format and its length range where
- * the value is `judged`, and its named check, in that order.
+ * on a blank value (`blankForRequired`) first, met instead by `standIn` where that is not blank by the same test, and
+ * then no other check reads the blank value; then, on a value that holds one, its format and its length range where
+ * the value is `judged`, and its named check, in that order. A stand-in is never read beside a value that is not
+ * blank.
  */
 function ruleRefusal(
+  config: Pick<FieldRuleSpec, "fieldClasses">,
   rule: ConnectionFieldRule,
-  field: ConnectionField,
+  field: DialogField,
   value: unknown,
   judged: boolean,
+  standIn: unknown,
 ): string | undefined {
-  if (rule.required !== undefined && blankForRequired(field, value)) return rule.required;
+  if (rule.required !== undefined && blankForRequired(config, field, value)) {
+    return blankForRequired(config, field, standIn) ? rule.required : undefined;
+  }
   if (holdsNoValue(value)) return undefined;
   const text = String(value);
   if (!judged) return rule.check?.(text);
@@ -113,25 +159,77 @@ function ruleRefusal(
   return rule.check?.(text);
 }
 
+/** What `agentCredentialStandIn` reads of an engine record: its `grants` and its `fieldRules`. */
+interface AgentCredentialEngine {
+  readonly grants: {
+    readonly agentCredential: SeedAgentCredential | null;
+    readonly agentCredentialForm: AgentCredentialForm | null;
+  };
+  readonly fieldRules: FieldRuleSpec;
+}
+
+/** Whether an agent field holds a value the overlay hands on: text that is not empty. */
+function agentFieldSet(value: unknown): value is string {
+  return typeof value === "string" && value !== "";
+}
+
+/**
+ * The value that stands in for each field of `values`, a seed entry, when the field's own value is blank: the agent
+ * credential, where the record's `grants` take one, the entry holds it complete in the form they take, and the entry's
+ * own login leaves a secret its `fieldRules` require blank (`requiredSecretOf`), else nothing. That last condition is
+ * what keeps the editor's session safe: the open check refuses it that blank secret, so only the read-only sessions,
+ * which open as the agent, ever open. Where every required secret is set, the editor's session opens with the entry's
+ * own login, so a blank required user beside it is refused as it is without an agent credential.
+ * It mirrors the overlay of a provider package's read-only sessions (`agentSessionConnection` in ./factory), which hands
+ * `agentUser` as `user` and `agentPassword` as `password`, the same for every engine; whether an engine takes one, and
+ * in which form, is its record's grant:
+ * - no agent credential granted (`agentCredential` null), or a granted form of `"none"`: nothing stands in;
+ * - a pair (`"pair"`, `"dedicated-pair"`): both `agentUser` and `agentPassword` set, each text that is not empty, then
+ *   `agentUser` stands in for `user` and `agentPassword` for `password`;
+ * - a secret alone (`"secret"`): `agentPassword` set and no `agentUser`, then `agentPassword` stands in for `password`
+ *   and nothing for `user`;
+ * - any other field: nothing.
+ * An incomplete or mis-formed credential stands in for nothing; the seed load refuses it by its own sentence. Only the
+ * seed load is handed it (`refuseByFieldRules` in src/lib/seed/types.ts): the load opens nothing, and each session it
+ * admits opens through the open check on the connection it opens with, the read-only sessions as the agent. The
+ * dialog, the test-connection path and the open check of the editor's session read the connection's own login, which
+ * an agent credential does not sign in.
+ */
+export function agentCredentialStandIn(
+  engine: AgentCredentialEngine,
+  values: DialogFieldValues,
+): (field: DialogField) => unknown {
+  const nothing = () => undefined;
+  const credential = engine.grants.agentCredential;
+  if (credential === null || engine.grants.agentCredentialForm === "none") return nothing;
+  if (requiredSecretOf(engine.fieldRules, values) === undefined) return nothing;
+  const agentUser = valueOf(values, "agentUser");
+  const agentPassword = valueOf(values, "agentPassword");
+  if (credential.form === "secret") {
+    if (agentUser !== undefined || !agentFieldSet(agentPassword)) return nothing;
+    return (field) => (field === "password" ? agentPassword : undefined);
+  }
+  if (!agentFieldSet(agentUser) || !agentFieldSet(agentPassword)) return nothing;
+  return (field) => (field === "user" ? agentUser : field === "password" ? agentPassword : undefined);
+}
+
 /**
  * The sentence of the first required secret `config` declares that `values`, a connection's fields, shows and leaves
  * blank, or `undefined` when there is none. `config` is an engine record's field rules (`fieldRules`), a bundled
  * engine's form entry or a provider package's engine's (`packageFieldRules` in ./connection-form). A required secret is
- * a `fieldRules` entry with `required` on a field the storage classification calls `secret`, shown by
+ * a `fieldRules` entry with `required` on a secret field, one the storage classification calls `secret` or a declared
+ * field whose granted class is `secret` (`isSecretField`), shown by
  * `connectionFieldShown` (an absent controlling field read as its `fieldDefaults` value), and blank as
  * `connectionFieldRefusal` reads it, not text or only whitespace. The fields are read in `connectionFields` order, and
  * only these: every other rule is the dialog's and the provider's. The one ordered open check reads it over every
  * engine's record before an open that may connect (`assertOpenable` in ./open-check).
  */
-export function requiredSecretOf(
-  config: FieldRuleSpec,
-  values: Readonly<Partial<Record<ConnectionField, unknown>>>,
-): string | undefined {
+export function requiredSecretOf(config: FieldRuleSpec, values: DialogFieldValues): string | undefined {
   for (const field of config.connectionFields) {
     const required = config.fieldRules?.[field]?.required;
-    if (required === undefined || FIELD_CLASS[field] !== "secret") continue;
+    if (required === undefined || !isSecretField(config, field)) continue;
     if (!connectionFieldShown(config, field, values)) continue;
-    if (blankForRequired(field, values[field])) return required;
+    if (blankForRequired(config, field, valueOf(values, field))) return required;
   }
   return undefined;
 }

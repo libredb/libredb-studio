@@ -3,14 +3,13 @@
  * the opted-in connections without credentials or file paths, paged under the 32 KiB result cap,
  * in one compact JSON block with no untrusted-content notice, and one audit event per call.
  */
-import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { parseGrantRegister } from "@libredb/grant-register";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getServerAuditBuffer } from "@/lib/audit";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { getDBConfig, isFileBased } from "@/lib/db-ui-config";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
@@ -21,45 +20,56 @@ import { MCP_RESULT_CAP_BYTES } from "@/lib/mcp/output";
 import { agentLanguageMcpFacets } from "@/lib/agent/languages/mcp";
 import { LIST_CONNECTIONS_DESCRIPTION, registerListConnections } from "@/lib/mcp/tools/list-connections";
 import { mcpStatementToolFor, mcpWithholdsDatabase, servingStatementArms } from "@/lib/mcp/tools/statement-arms";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
+import { createHostCore } from "@/lib/provider-host/core/host-core";
+import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { resetCache } from "@/lib/seed";
 import type { DatabaseType } from "@/lib/types";
-import {
-  createSqliteFile,
-  pinMcpTestEnvironment,
-  resetMcpTestState,
-  writeSeedFile,
-  type SeedEntry,
-} from "../../helpers/mcp-fixtures";
+import { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile, type SeedEntry } from "../../helpers/mcp-fixtures";
 import { connectClient, handlerServe, testAuthInfo, type Negotiation } from "../../helpers/mcp-harness";
 import { mcpPackageLanguageCatalog } from "../../helpers/agent-package-catalog";
 import { acmereadData } from "../../helpers/declared-agent-language";
-import { admittedFor, admittedManifest, type EditableEngine, packageRow } from "../../helpers/package-catalog";
 import {
-  legacyRegisterEngines,
-  legacyRegisterTable,
-  legacyStatementLanguageTable,
-} from "../../helpers/legacy-register";
+  admittedFor,
+  admittedManifest,
+  type EditableEngine,
+  opensLocalFile,
+  packageRow,
+} from "../../helpers/package-catalog";
+import {
+  type PlantedMcpSqlSeeds,
+  plantedRows,
+  plantMcpSqlSeeds,
+  servePlantedSql,
+} from "../../helpers/mcp-planted-sql-seed";
+import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 
-/** The engines whose legacy row of the grant register grants agent execution, in catalog order. */
-const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");
-
-const exposable = legacyRegisterTable("exposable");
-const statementRead = legacyRegisterTable("statementRead");
-const statementLanguage = legacyStatementLanguageTable();
-
-const STAND_IN_AGENT_PASSWORD_MARKER = ["not", "a", "real", "agent", "password", "marker"].join("-");
+import { committedPackagesWithFunctions } from "../../helpers/committed-package-catalog";
 
 pinMcpTestEnvironment();
 
 const dir = mkdtempSync(join(tmpdir(), "libredb-mcp-list-"));
 const serve = handlerServe(testAuthInfo());
+/**
+ * The planted SQL and file engines (tests/helpers/mcp-planted-sql-seed.ts), installed for the describes above the one
+ * of an admitted package's engine, whose cases install catalogs of their own.
+ */
+const providers = scratchDirectory("studio-mcp-list-planted-");
+let planted: PlantedMcpSqlSeeds;
+
+beforeAll(async () => {
+  installHostCore(createHostCore(), "test");
+  // LibreDB is served beside the planted engines by its provider package since #3182.
+  planted = await plantMcpSqlSeeds(providers, [], await committedPackagesWithFunctions("provider-libredb"));
+});
 
 afterEach(async () => {
   await resetMcpTestState();
 });
 
 afterAll(() => {
+  forgetServerCatalog();
+  forgetHostCore();
+  removeScratch(providers);
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -83,25 +93,30 @@ const handlerBytes = (result: Listed) =>
   new TextEncoder().encode(JSON.stringify({ content: result.content, structuredContent: result.structuredContent }))
     .byteLength;
 
-const SHOP: SeedEntry = {
+/** A seed of the planted file engine, offered to admins alone unless a case names its roles. */
+const shop = (): SeedEntry => ({
   id: "shop",
-  type: "sqlite",
+  type: planted.file.id,
   database: "/srv/libredb/data/shop.db",
   environment: "production",
-};
-const ANALYTICS: SeedEntry = {
+});
+/**
+ * A seed of the planted SQL engine, a networked one MCP's run_read_query reads: PostgreSQL's seed until it moved into
+ * its provider package (#3177).
+ */
+const analytics = (): SeedEntry => ({
   id: "analytics",
-  type: "postgres",
+  type: planted.sql.id,
   host: "db.internal",
   port: 5432,
   database: "analytics",
-};
+});
 
 describe("the answer", () => {
   test.each(["legacy", "pinned"] as const)(
     "is the connections structured, in one compact JSON block and no notice (%s)",
     async (negotiation) => {
-      writeSeedFile(dir, [SHOP, ANALYTICS]);
+      writeSeedFile(dir, [shop(), analytics()]);
       const result = await list({}, negotiation);
       expect(result.isError ?? false).toBe(false);
       expect(result.structuredContent).toEqual({
@@ -109,7 +124,7 @@ describe("the answer", () => {
           {
             id: "seed:shop",
             name: "shop",
-            engine: "sqlite",
+            engine: planted.file.id,
             database: "shop.db",
             environment: "production",
             read_tool: "run_read_query",
@@ -117,7 +132,7 @@ describe("the answer", () => {
           {
             id: "seed:analytics",
             name: "analytics",
-            engine: "postgres",
+            engine: planted.sql.id,
             database: "analytics",
             read_tool: "run_read_query",
           },
@@ -133,7 +148,7 @@ describe("the answer", () => {
   );
 
   test("carries no read_only, host, port, user, password, connection string or file path", async () => {
-    writeSeedFile(dir, [SHOP, { ...ANALYTICS, environment: "production" }]);
+    writeSeedFile(dir, [shop(), { ...analytics(), environment: "production" }]);
     const text = JSON.stringify(await list());
     for (const hidden of ["read_only", "db.internal", "5432", "/srv/libredb", "password", "connectionString"]) {
       expect(text).not.toContain(hidden);
@@ -141,118 +156,30 @@ describe("the answer", () => {
   });
 
   test("carries no server-side marker of whom a seed is offered to", async () => {
-    writeSeedFile(dir, [{ ...ANALYTICS, roles: ["admin", "user"] }]);
+    writeSeedFile(dir, [{ ...analytics(), roles: ["admin", "user"] }]);
     const result = await list();
     expect(result.structuredContent?.connections).toHaveLength(1);
     expect(JSON.stringify(result)).not.toContain("sharedWithNonAdminRoles");
   });
 
-  test("carries neither field of an agent credential, nor either value, on any page", async () => {
-    const agent = { agentUser: "not-a-real-agent-user-marker", agentPassword: STAND_IN_AGENT_PASSWORD_MARKER };
-    const many = Array.from({ length: 40 }, (_, index) => ({ ...ANALYTICS, id: `analytics-${index}`, ...agent }));
-    writeSeedFile(dir, [SHOP, ...many]);
-    let offset: number | null = 0;
-    let listed = 0;
-    while (offset !== null) {
-      // oxlint-disable-next-line no-await-in-loop -- each page names the offset of the one after it.
-      const result: Listed = await list({ offset });
-      const text = JSON.stringify(result);
-      for (const hidden of ["agentUser", "agentPassword", "agent_user", "not-a-real-agent"]) {
-        expect(text).not.toContain(hidden);
-      }
-      listed += result.structuredContent?.connections.length ?? 0;
-      offset = result.structuredContent?.next_offset ?? null;
-    }
-    expect(listed).toBe(41);
-  });
+  // The case of a page carrying neither field of an agent credential ran on PostgreSQL's seeds, an engine granted an
+  // agent credential, until PostgreSQL moved into its provider package (#3177); the planted SQL engine is granted
+  // none, and tests/security/seed-agent-credential-leak.test.ts holds list_connections to the same rule.
 
   test("names a file-based database by its file name alone, a Windows path included", async () => {
     writeSeedFile(dir, [
-      { id: "warehouse", type: "duckdb", database: "C:\\data\\warehouse.duckdb" },
+      { id: "warehouse", type: "libredb", database: "C:\\data\\warehouse.libredb" },
       { id: "notes", type: "libredb", database: "/var/lib/studio/notes.libredb" },
     ]);
     const databases = (await list()).structuredContent?.connections.map(
       (connection: { database: string }) => connection.database,
     );
-    expect(databases).toEqual(["warehouse.duckdb", "notes.libredb"]);
+    expect(databases).toEqual(["warehouse.libredb", "notes.libredb"]);
   });
 
-  test("names the tool that runs a statement on each connection, and null where inspect_schema is the read", async () => {
-    // The expected tool of each row comes from the served-engine resolver, which list_connections also answers from,
-    // so the two independent pins are the wire's own tools/list and the records read directly, in both directions:
-    // a row names a tool exactly when agent mode executes on the engine, MCP offers it, its statement read is open
-    // and its language declares a facet, and then the facet's own tool. Druid is the control seed that only its
-    // statement-read record keeps closed; Snowflake and InfluxDB over InfluxQL are closed by their other records.
-    const CLUSTER = {
-      id: "cluster",
-      type: "kubernetes",
-      host: "api.example",
-      port: 6443,
-      database: "shop",
-      password: "TEST_PASSWORD",
-    };
-    const WAREHOUSE = {
-      id: "warehouse",
-      type: "snowflake",
-      host: "org-account",
-      user: "svc",
-      role: "RO",
-      password: "token",
-      authMethod: "pat",
-    };
-    const seeds = [
-      SHOP,
-      { id: "events", type: "clickhouse", host: "127.0.0.1", port: 8123, database: "demo" },
-      { id: "edge", type: "libsql", host: "127.0.0.1", port: 8080 },
-      { id: "metrics", type: "influxdb3", host: "127.0.0.1", port: 8181, database: "home" },
-      { id: "legacy-metrics", type: "influxdb", host: "127.0.0.1", port: 8086, database: "home" },
-      { id: "search", type: "elasticsearch", host: "127.0.0.1", port: 9200 },
-      { id: "fork-search", type: "opensearch", host: "127.0.0.1", port: 9201 },
-      { id: "ledger", type: "oracle", host: "127.0.0.1", port: 1521, database: "FREEPDB1" },
-      { id: "mainframe", type: "db2", host: "127.0.0.1", port: 50000, database: "SAMPLE" },
-      { id: "ring", type: "cassandra", host: "127.0.0.1", port: 9042, database: "shop" },
-      { id: "mongo", type: "mongodb", host: "127.0.0.1", port: 27017, database: "app" },
-      { id: "travel", type: "couchbase", host: "127.0.0.1", port: 8091, database: "travel" },
-      CLUSTER,
-      { id: "kv", type: "libredb", database: join(dir, "kv.libredb") },
-      { id: "semantic", type: "weaviate", host: "127.0.0.1", port: 8080 },
-      { id: "vectors", type: "qdrant", host: "127.0.0.1", port: 6333 },
-      { id: "embeddings", type: "milvus", host: "127.0.0.1", port: 19530 },
-      { id: "broker", type: "rabbitmq", host: "127.0.0.1", port: 15672 },
-      { id: "cache", type: "redis", host: "127.0.0.1", port: 6379 },
-      { id: "olap", type: "druid", host: "127.0.0.1", port: 8888 },
-      WAREHOUSE,
-    ];
-    writeSeedFile(dir, seeds);
-    const session = await connectClient(serve);
-    try {
-      const listed = new Set((await session.client.listTools()).tools.map((tool) => tool.name));
-      const answer = (await session.client.callTool({ name: "list_connections", arguments: {} })) as Listed;
-      const rows: Array<{ id: string; read_tool: string | null }> = answer.structuredContent?.connections;
-      expect(rows.map((row) => [row.id, row.read_tool])).toEqual(
-        seeds.map((seed) => [`seed:${seed.id}`, mcpStatementToolFor(seed.type as DatabaseType)]),
-      );
-      const served = new Set<string>(servingStatementArms().flatMap((arm) => arm.types));
-      for (const [index, row] of rows.entries()) {
-        const type = seeds[index].type as DatabaseType;
-        if (row.read_tool !== null) expect(listed.has(row.read_tool)).toBe(true);
-        expect(row.read_tool === null).toBe(!served.has(type));
-        const language = statementLanguage[type];
-        const facet = language === null ? null : agentLanguageMcpFacets()[language];
-        const open = AGENT_EXECUTION.includes(type) && exposable[type] && statementRead[type];
-        expect([row.id, row.read_tool]).toEqual([row.id, open && facet !== null ? facet.tool : null]);
-      }
-      const closed = new Set(["seed:legacy-metrics", "seed:olap", "seed:warehouse"]);
-      expect(rows.filter((row) => closed.has(row.id)).map((row) => [row.id, row.read_tool])).toEqual([
-        ["seed:legacy-metrics", null],
-        ["seed:olap", null],
-        ["seed:warehouse", null],
-      ]);
-      expect([AGENT_EXECUTION.includes("druid"), exposable.druid, statementRead.druid]).toEqual([true, true, false]);
-    } finally {
-      await session.close();
-    }
-  });
+  // Each connection's read tool pinned against the legacy tables (agent execution, exposure, statement read and the
+  // language's facet by type) had LibreDB's seed as its last subject; it is served by its provider package since #3182,
+  // whose record answers its tool, and the legacy tables go with the legacy machinery (backlog PP398).
 
   test("with no seed file at all is the empty list", async () => {
     process.env.SEED_CONFIG_PATH = join(dir, "absent-seed-connections.yaml");
@@ -266,7 +193,7 @@ describe("the answer", () => {
   });
 
   test("is filtered by environment before it is counted", async () => {
-    writeSeedFile(dir, [SHOP, ANALYTICS]);
+    writeSeedFile(dir, [shop(), analytics()]);
     const result = await list({ environment: "production" });
     expect(result.structuredContent?.connections.map((connection: { id: string }) => connection.id)).toEqual([
       "seed:shop",
@@ -312,14 +239,14 @@ describe("a connection no tool can read", () => {
     ["the user role, to a user token", BOB, ["user"]],
     ["admin and user, to an admin token, as a seed another role can use opens for no caller", ALICE, ["admin", "user"]],
   ] as const)(
-    "a SQLite seed offered to %s lists read_tool null and the unavailable sentence",
+    "a seed of an engine whose record refuses denied file access, offered to %s, lists read_tool null and the unavailable sentence",
     async (_, caller, roles) => {
-      writeSeedFile(dir, [{ ...SHOP, roles }]);
+      writeSeedFile(dir, [{ ...shop(), roles }]);
       expect((await listAs(caller)).structuredContent?.connections).toEqual([
         {
           id: "seed:shop",
           name: "shop",
-          engine: "sqlite",
+          engine: planted.file.id,
           database: "shop.db",
           environment: "production",
           read_tool: null,
@@ -329,13 +256,13 @@ describe("a connection no tool can read", () => {
     },
   );
 
-  test("a SQLite seed offered to admins alone keeps its read tool for an admin token, and carries no unavailable", async () => {
-    writeSeedFile(dir, [{ ...SHOP, roles: ["admin"] }]);
+  test("a seed of an engine whose record refuses denied file access, offered to admins alone, keeps its read tool for an admin token, and carries no unavailable", async () => {
+    writeSeedFile(dir, [{ ...shop(), roles: ["admin"] }]);
     expect((await listAs(ALICE)).structuredContent?.connections).toEqual([
       {
         id: "seed:shop",
         name: "shop",
-        engine: "sqlite",
+        engine: planted.file.id,
         database: "shop.db",
         environment: "production",
         read_tool: "run_read_query",
@@ -343,35 +270,28 @@ describe("a connection no tool can read", () => {
     ]);
   });
 
-  test("a DuckDB seed offered to every role keeps its read tool, since DuckDB confines a handle opened with file access denied", async () => {
-    writeSeedFile(dir, [
-      { id: "warehouse", type: "duckdb", database: "/srv/libredb/data/warehouse.duckdb", roles: ["*"] },
-    ]);
+  test("a seed of an engine whose record refuses no denied file access, offered to every role, keeps its read tool", async () => {
+    writeSeedFile(dir, [{ id: "warehouse", type: planted.sql.id, host: "db.example.test", roles: ["*"] }]);
     expect((await listAs(BOB)).structuredContent?.connections).toEqual([
-      {
-        id: "seed:warehouse",
-        name: "warehouse",
-        engine: "duckdb",
-        database: "warehouse.duckdb",
-        read_tool: "run_read_query",
-      },
+      { id: "seed:warehouse", name: "warehouse", engine: planted.sql.id, read_tool: "run_read_query" },
     ]);
   });
 
-  test("a connection lists unavailable exactly where acquiring it for the token's caller is refused, under both MCP profiles", async () => {
+  test("a connection lists unavailable exactly where opening it for the token's caller is refused, for its statements and its metadata", async () => {
     const file = join(dir, "agree.db");
-    createSqliteFile(file, ["CREATE TABLE IF NOT EXISTS t (id INTEGER)"]);
+    const type = planted.file.id;
+    servePlantedSql(type, () => plantedRows([], []));
     writeSeedFile(dir, [
-      { id: "everyone", type: "sqlite", database: file, roles: ["*"] },
-      { id: "both", type: "sqlite", database: file, roles: ["admin", "user"] },
-      { id: "users", type: "sqlite", database: file, roles: ["user"] },
-      { id: "admins", type: "sqlite", database: file, roles: ["admin"] },
+      { id: "everyone", type, database: file, roles: ["*"] },
+      { id: "both", type, database: file, roles: ["admin", "user"] },
+      { id: "users", type, database: file, roles: ["user"] },
+      { id: "admins", type, database: file, roles: ["admin"] },
     ]);
     const outcomeOf = (acquisition: Promise<unknown>) =>
       acquisition.then(
         () => "opened",
         (error: unknown) =>
-          error instanceof Error && error.message.includes("require an administrator") ? "refused" : String(error),
+          error instanceof Error && error.message.includes(planted.fileRefusal) ? "refused" : String(error),
       );
     const seen: Array<[string, string, boolean, string, string]> = [];
     for (const caller of [ALICE, BOB]) {
@@ -384,12 +304,10 @@ describe("a connection no tool can read", () => {
         if (connection === null || connection === MCP_CONNECTIONS_UNREADABLE)
           throw new Error(`${row.id} did not resolve`);
         // oxlint-disable-next-line no-await-in-loop -- one caller at a time.
-        const readOnly = await outcomeOf(
-          context.acquire(connection, "agent-read-only", { signal: new AbortController().signal }),
-        );
+        const readOnly = await outcomeOf(context.statementTarget(connection, { signal: new AbortController().signal }));
         // oxlint-disable-next-line no-await-in-loop -- one caller at a time.
         const operations = await outcomeOf(
-          context.acquire(connection, "agent-operations", { signal: new AbortController().signal }),
+          context.metadataTarget(connection, { signal: new AbortController().signal }),
         );
         seen.push([caller.role, row.id, row.unavailable !== undefined, readOnly, operations]);
       }
@@ -405,7 +323,7 @@ describe("a connection no tool can read", () => {
   });
 
   test("a page holding an unavailable connection is one audit event, as every list is", async () => {
-    writeSeedFile(dir, [{ ...SHOP, roles: ["*"] }, ANALYTICS]);
+    writeSeedFile(dir, [{ ...shop(), roles: ["*"] }, analytics()]);
     await listAs(ALICE);
     const events = getServerAuditBuffer()
       .getAll()
@@ -417,15 +335,18 @@ describe("a connection no tool can read", () => {
 });
 
 describe("paging under the 32 KiB cap", () => {
-  const MANY: SeedEntry[] = Array.from({ length: 300 }, (_, index) => ({
-    id: `conn-${index}`,
-    type: "postgres",
-    host: "db.internal",
-    database: `database_${index}`,
-    name: `${"connection name written out at length ".repeat(3)}${index}`,
-  }));
+  // Built when a case runs, since the planted engine is admitted in the file's `beforeAll`.
+  const many = (): SeedEntry[] =>
+    Array.from({ length: 300 }, (_, index) => ({
+      id: `conn-${index}`,
+      type: planted.sql.id,
+      host: "db.internal",
+      database: `database_${index}`,
+      name: `${"connection name written out at length ".repeat(3)}${index}`,
+    }));
 
   test("lists every connection exactly once across pages, each page within the cap", async () => {
+    const MANY = many();
     writeSeedFile(dir, MANY);
     const seen: string[] = [];
     let offset = 0;
@@ -445,8 +366,8 @@ describe("paging under the 32 KiB cap", () => {
 
   test("an entry that alone does not fit ends the page before it, and is then refused by name and recorded as too large", async () => {
     writeSeedFile(dir, [
-      ANALYTICS,
-      { id: "huge", type: "postgres", host: "db.internal", database: "d".repeat(40_000) },
+      analytics(),
+      { id: "huge", type: planted.sql.id, host: "db.internal", database: "d".repeat(40_000) },
     ]);
     const first = await list();
     expect(first.structuredContent).toMatchObject({ has_more: true, next_offset: 1 });
@@ -471,7 +392,7 @@ describe("paging under the 32 KiB cap", () => {
 
 describe("the audit record", () => {
   test("is one mcp_operation event for the token's user, with no connection", async () => {
-    writeSeedFile(dir, [SHOP]);
+    writeSeedFile(dir, [shop()]);
     await list();
     const events = getServerAuditBuffer()
       .getAll()
@@ -483,7 +404,7 @@ describe("the audit record", () => {
   });
 
   test("that cannot be written withholds the list behind the fixed error", async () => {
-    writeSeedFile(dir, [SHOP]);
+    writeSeedFile(dir, [shop()]);
     const sink = spyOn(console, "log").mockImplementation(() => {
       throw new Error("audit sink unavailable");
     });
@@ -506,7 +427,7 @@ describe("the registration", () => {
   test.each(["legacy", "pinned"] as const)(
     "gives the tool its title, description, annotations and output schema (%s)",
     async (negotiation) => {
-      writeSeedFile(dir, [SHOP]);
+      writeSeedFile(dir, [shop()]);
       const session = await connectClient(serve, { negotiation });
       try {
         const tool = (await session.client.listTools()).tools.find(
@@ -536,6 +457,11 @@ describe("the registration", () => {
 // one granting its own declared language it is listed with that language's tool; and its database is then listed whole,
 // since a package's record opens no host file.
 describe("a connection of an engine an admitted provider package serves", () => {
+  // Each case installs a catalog of its own, so the planted one is forgotten first.
+  beforeAll(() => {
+    forgetServerCatalog();
+  });
+
   afterEach(() => {
     forgetServerCatalog();
   });
@@ -585,7 +511,7 @@ describe("a connection of an engine an admitted provider package serves", () => 
           deniedFileAccessRefusal: null,
         }),
       ],
-      LEGACY_ENGINE_IDS,
+      [],
     );
     installServerCatalog(composeServerCatalog([rowed, bare], [], register));
     expect(await listed([record("acmelistbare"), record("acmelistrowed")])).toEqual([
@@ -619,7 +545,7 @@ describe("a connection of an engine an admitted provider package serves", () => 
           deniedFileAccessRefusal: null,
         }),
       ],
-      LEGACY_ENGINE_IDS,
+      [],
     );
     installServerCatalog(composeServerCatalog([pkg], [], register));
     // Through a seed file, so the entry is the one the seed loader parses by its engine's record.
@@ -646,7 +572,8 @@ describe("a connection of an engine an admitted provider package serves", () => 
 
   test("a package engine granted its own language is listed with that language's tool as its read tool", async () => {
     const data = acmereadData("acmelistlangql", "run_acmelistlang_read");
-    installServerCatalog(mcpPackageLanguageCatalog({ id: "acmelistlang", data }));
+    // Its row states that it opens no local file, so the database the assertion lists whole is no host file.
+    installServerCatalog(mcpPackageLanguageCatalog({ id: "acmelistlang", data, row: { opensLocalFile: false } }));
     expect(await listed([record("acmelistlang")])).toEqual([
       {
         id: "seed:acmelistlang",
@@ -658,20 +585,39 @@ describe("a connection of an engine an admitted provider package serves", () => 
     ]);
   });
 
-  test("each listed database is cut to a file name exactly where the engine's record holds a host file, the same as before for every legacy engine", async () => {
-    const rows = await listed(SHIPPED_DATABASE_TYPES.map((type) => record(type, "/srv/acme/data/store.db")));
-    expect(rows.map((row) => row.engine)).toEqual([...SHIPPED_DATABASE_TYPES]);
-    for (const row of rows) {
-      const type = row.engine as DatabaseType;
-      const expected = mcpWithholdsDatabase(type)
-        ? undefined
-        : isFileBased(getDBConfig(type))
-          ? "store.db"
-          : "/srv/acme/data/store.db";
-      expect([type, row.database]).toEqual([type, expected]);
-    }
-    // Vacuity: both answers occur.
-    expect(rows.some((row) => row.database === "store.db")).toBe(true);
-    expect(rows.some((row) => row.database === "/srv/acme/data/store.db")).toBe(true);
+  test("a package engine granted a local file is listed by its file name alone, a Windows path included", async () => {
+    const plant = (id: string, opens: boolean, declare?: (engine: EditableEngine) => void) => {
+      forgetServerCatalog();
+      const data = acmereadData(`${id}ql`, `run_${id}_read`);
+      installServerCatalog(mcpPackageLanguageCatalog({ id, data, declare, row: { opensLocalFile: opens } }));
+      return data.agent?.mcp?.tool;
+    };
+    // The path is text here and is never resolved, so both separators cut it on every platform.
+    const tool = plant("acmelistfile", true, opensLocalFile);
+    expect(await listed([record("acmelistfile", "/srv/acme/data/store.db")])).toEqual([
+      { id: "seed:acmelistfile", name: "Acme Store", engine: "acmelistfile", database: "store.db", read_tool: tool },
+    ]);
+    expect((await listed([record("acmelistfile", "C:\\data\\store.db")]))[0]?.database).toBe("store.db");
+
+    // Through a seed file, so the entry is the one the seed loader parses by its engine's record.
+    writeSeedFile(dir, [{ id: "acmestore", type: "acmelistfile", database: "/srv/acme/data/store.db" }]);
+    expect((await list()).structuredContent?.connections).toEqual([
+      { id: "seed:acmestore", name: "acmestore", engine: "acmelistfile", database: "store.db", read_tool: tool },
+    ]);
+
+    // An engine that declares further fields still reads its database as the file the admission reads.
+    plant("acmelistfields", true, (engine) => {
+      opensLocalFile(engine);
+      engine.connection.fields = ["database", "user"];
+    });
+    expect((await listed([record("acmelistfields")]))[0]?.database).toBe("store.db");
+
+    // A row that grants no local file lists the setting whole.
+    plant("acmelistnofile", false);
+    expect((await listed([record("acmelistnofile")]))[0]?.database).toBe("/srv/acme/store.db");
   });
+
+  // The cut of each legacy engine's listed database walked the legacy engines, none since LibreDB's move into its
+  // provider package (#3182); a package engine's cut is the case above, and the legacy census goes with the legacy
+  // machinery (backlog PP398).
 });

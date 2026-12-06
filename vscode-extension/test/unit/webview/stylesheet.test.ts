@@ -107,6 +107,7 @@ const HUE_FAMILIES: Record<string, string> = {
   taupe: "--vscode-descriptionForeground",
   mauve: "--vscode-descriptionForeground",
   zinc: "--vscode-descriptionForeground",
+  olive: "--vscode-descriptionForeground",
 };
 
 describe("the VS Code theming bridge", () => {

@@ -16,32 +16,21 @@
 #   - node_modules/better-sqlite3   -> native binding for server storage
 #                                      (self-contained since v13: N-API
 #                                      prebuilds live inside the package)
-#   - node_modules/@libredb/libredb -> lazy-imported, not seen by file tracing
-#   - node_modules/@duckdb          -> the DuckDB driver, all of it: the API
-#                                      package, the binding loader and the
-#                                      per-platform bindings package holding
-#                                      duckdb.node + libduckdb.so
-#   - node_modules/detect-libc      -> what the DuckDB binding loader uses to
-#                                      pick between a glibc and a musl package
-#   - node_modules/oracledb         -> the Oracle driver, whole: Thick mode
-#                                      (ORACLE_CLIENT_LIB_DIR) loads a native
-#                                      addon from build/Release, which file
-#                                      tracing never sees (#538)
-#   - node_modules/db2-node         -> the Db2 driver: traced (no copy),
-#                                      pruned to the addons this target loads
 #   - THIRD_PARTY_NOTICES.txt       -> notices for the crates compiled into
-#                                      db2-node's addons
-#   - seed-assets/                  -> the built-in samples' assets (read at
-#                                      runtime from SEED_ASSETS_DIR, which
-#                                      every launcher sets; not seen by file
-#                                      tracing)
+#                                      db2-node's addons, which the Db2
+#                                      provider package under providers/
+#                                      carries
 #   - providers/                    -> Studio's bundled providers directory:
 #                                      the packages
 #                                      distribution/bundled-providers.json
 #                                      lists, packed and locked by
 #                                      scripts/bundled-providers.ts (read at
 #                                      runtime from
-#                                      LIBREDB_BUNDLED_PROVIDERS_DIR)
+#                                      LIBREDB_BUNDLED_PROVIDERS_DIR), with
+#                                      the native files this target loads
+#                                      (the Db2 driver's addon, and the
+#                                      DuckDB driver's addon and the shared
+#                                      library it links)
 #   - data/                         -> default SQLite storage directory
 #
 # Usage: scripts/build-standalone-payload.sh <output-dir> [--smoke]
@@ -214,109 +203,11 @@ fi
 rm -rf "${PAYLOAD_DIR:?}/node_modules/better-sqlite3"
 cp -R "node_modules/better-sqlite3" "$PAYLOAD_DIR/node_modules/better-sqlite3"
 
-if [ ! -d node_modules/@libredb/libredb ]; then
-  echo "node_modules/@libredb/libredb not found - run 'bun install --frozen-lockfile' first" >&2
-  exit 1
-fi
-mkdir -p "$PAYLOAD_DIR/node_modules/@libredb"
-rm -rf "$PAYLOAD_DIR/node_modules/@libredb/libredb"
-cp -R node_modules/@libredb/libredb "$PAYLOAD_DIR/node_modules/@libredb/libredb"
-
-# The DuckDB driver: the whole @duckdb scope, never one directory of it.
-# @duckdb/node-bindings resolves the addon with a bare top-level
-# `require('@duckdb/node-bindings-<platform>-<arch>/duckdb.node')` executed at
-# module load - there is no lazy path and no graceful degradation - and that
-# addon has NEEDED libduckdb.so with RUNPATH $ORIGIN, so the ~70 MB library has
-# to travel in the same directory. Copying the scope wholesale is also the
-# arch-safe form: the install picks whichever optional bindings package matches
-# this platform. detect-libc is the loader's own dependency (see the Dockerfile
-# runner stage, which this mirrors).
-if [ ! -d node_modules/@duckdb/node-api ]; then
-  echo "node_modules/@duckdb/node-api not found - run 'bun install --frozen-lockfile' first" >&2
-  exit 1
-fi
-# Stat-ing the directory proves nothing here: the failure mode is a scope with
-# no bindings package for this platform, which only shows up on require.
-if ! node -e "require('@duckdb/node-api')" 2>/dev/null; then
-  TARGET="$(node -p 'process.platform')-$(node -p 'process.arch')"
-  echo "@duckdb/node-api does not load for ${TARGET} under $(node --version)." >&2
-  echo "The binding lives in a separate optional package (@duckdb/node-bindings-${TARGET}), so this" >&2
-  echo "normally means an incomplete node_modules - reinstall with 'bun install --frozen-lockfile'." >&2
-  exit 1
-fi
-rm -rf "${PAYLOAD_DIR:?}/node_modules/@duckdb"
-cp -R node_modules/@duckdb "$PAYLOAD_DIR/node_modules/@duckdb"
-rm -rf "${PAYLOAD_DIR:?}/node_modules/detect-libc"
-cp -R node_modules/detect-libc "$PAYLOAD_DIR/node_modules/detect-libc"
-
-# The Oracle driver (#538). Thin mode is pure JavaScript, so this package looked
-# like an ordinary traced dependency for a long time. Thick mode is not: setting
-# ORACLE_CLIENT_LIB_DIR makes node-oracledb load build/Release/oracledb-<ver>-
-# <platform>-<arch>.node, reached through a computed require(path) that output
-# file tracing cannot follow, so the standalone tree got the JavaScript and none
-# of the binaries. Copy the whole package: build/ carries one binary per
-# platform and arch (~3 MB), which is what keeps this arch-agnostic.
-if [ ! -d node_modules/oracledb ]; then
-  echo "node_modules/oracledb not found - run 'bun install --frozen-lockfile' first" >&2
-  exit 1
-fi
-rm -rf "${PAYLOAD_DIR:?}/node_modules/oracledb"
-cp -R node_modules/oracledb "$PAYLOAD_DIR/node_modules/oracledb"
-# Unlike the two probes above, this one cannot `require` its way to proof: the
-# addon only loads under initOracleClient(), which needs an Oracle Instant
-# Client that no build runner has. What IS checkable is the failure the copy
-# exists to prevent - the addon for THIS target missing from the payload.
-# The targets the installed driver ships no addon for are named here, so their
-# payloads run Thin mode only (oracledb 26.0.0 dropped darwin-x64; see
-# docs/providers/oracle.md section 4.4); tests/unit/packaging-oracledb-thick.test.ts
-# holds this list to the installed package's build/Release.
-ORACLEDB_THIN_ONLY_TARGETS="darwin-x64"
-case " ${ORACLEDB_THIN_ONLY_TARGETS} " in
-  *" ${OS}-${ARCH} "*)
-    echo "==> node_modules/oracledb ships no Thick-mode addon for ${OS}-${ARCH}: this payload runs Oracle in Thin mode only"
-    ;;
-  *)
-    if ! ls "$PAYLOAD_DIR"/node_modules/oracledb/build/Release/oracledb-*-"${OS}"-"${ARCH}".node >/dev/null 2>&1; then
-      echo "node_modules/oracledb has no Thick-mode addon for ${OS}-${ARCH} in build/Release." >&2
-      echo "The published package ships one per platform, so this normally means an incomplete" >&2
-      echo "node_modules - reinstall with 'bun install --frozen-lockfile'." >&2
-      exit 1
-    fi
-    ;;
-esac
-
-# The Db2 driver (#786). No copy here, unlike the three above: db2-node's
-# index.js reaches its eight prebuilt addons through static require literals,
-# so file tracing already put the whole package into the payload at the
-# `cp -R .next/standalone/.` step. The work is the reverse, keeping only what
-# this target can load (both libcs on Linux, because npx serves Alpine from the
-# same tarball); the script fails when the package, a kept addon or the addon
-# count is wrong. Then prove the survivor loads under this host's node.
-"$ROOT_DIR/scripts/lib/prune-db2-node.sh" "$PAYLOAD_DIR" "$OS" "$ARCH"
-if ! (cd "$PAYLOAD_DIR" && node -e "require('db2-node')") 2>/dev/null; then
-  echo "db2-node does not load for ${OS}-${ARCH} under $(node --version)." >&2
-  exit 1
-fi
-
-# The npm tarball of db2-node ships no LICENSE and no notices for the Rust
-# crates linked into its addons, so the generated notices travel at the payload
-# root, next to LICENSE (prune-standalone-payload.sh keeps both).
+# The npm tarball of db2-node, whose files the Db2 provider package carries under
+# providers/, ships no LICENSE and no notices for the Rust crates linked into
+# its addons, so the generated notices travel at the payload root, next to
+# LICENSE (prune-standalone-payload.sh keeps both).
 cp THIRD_PARTY_NOTICES.txt "$PAYLOAD_DIR/THIRD_PARTY_NOTICES.txt"
-
-# The built-in sample assets (seed-assets/): read at runtime from
-# SEED_ASSETS_DIR, which every launcher sets to this directory of its payload
-# (docs/DISTRIBUTION.md, "Built-in sample assets"), so output file tracing
-# never includes them: copy explicitly (mirrors the Dockerfile runner stage
-# COPY). Every asset the sample table
-# (src/lib/seed/samples.ts) pins must be here.
-for asset in seed-assets/sqlite/employee.db seed-assets/libredb/sample.libredb; do
-  if [ ! -f "$asset" ]; then
-    echo "$asset not found - the repo checkout is incomplete" >&2
-    exit 1
-  fi
-done
-rm -rf "$PAYLOAD_DIR/seed-assets"
-cp -R seed-assets "$PAYLOAD_DIR/seed-assets"
 
 # Studio's bundled providers directory (providers/): the provider packages
 # distribution/bundled-providers.json lists, packed and locked by the bundled
@@ -332,8 +223,63 @@ BUN_BUNDLED_PROVIDERS_DIR="$BUNDLED_PROVIDERS_DIR"
 if [ "$OS" = "win32" ]; then
   BUN_BUNDLED_PROVIDERS_DIR="$(cygpath -w "$BUNDLED_PROVIDERS_DIR")"
 fi
+# A package's native files are kept for this target alone (the Db2 driver's
+# addon, the Oracle driver's Thick mode addon, glibc alone on Linux and none
+# for darwin-x64, and the DuckDB driver's addon and the shared library it links from
+# beside it): both libcs on Linux, because npx serves Alpine from the same
+# tarball. A declared target the install does not hold is absent from the
+# package's build, so the checks below fail on an incomplete install, naming the
+# file.
+case "$OS" in
+  linux) NATIVE_TARGETS=(--native-target "linux-${ARCH}-glibc" --native-target "linux-${ARCH}-musl") ;;
+  *) NATIVE_TARGETS=(--native-target "${OS}-${ARCH}") ;;
+esac
 echo "==> Packing and locking the bundled providers directory"
-bun scripts/bundled-providers.ts --out "$BUN_BUNDLED_PROVIDERS_DIR"
+bun scripts/bundled-providers.ts --out "$BUN_BUNDLED_PROVIDERS_DIR" "${NATIVE_TARGETS[@]}"
+DB2_DRIVER_DIR="$BUNDLED_PROVIDERS_DIR/@libredb/provider-db2/0.1.0/dist/db2-node"
+DUCKDB_DRIVER_DIR="$BUNDLED_PROVIDERS_DIR/@libredb/provider-duckdb/0.1.0/dist/duckdb"
+case "$OS" in
+  linux) DB2_ADDONS=("db2-node.linux-${ARCH}-gnu.node" "db2-node.linux-${ARCH}-musl.node") ;;
+  darwin) DB2_ADDONS=("db2-node.darwin-${ARCH}.node") ;;
+  win32) DB2_ADDONS=("db2-node.win32-${ARCH}-msvc.node") ;;
+esac
+ORACLE_DRIVER_DIR="$BUNDLED_PROVIDERS_DIR/@libredb/provider-oracle/0.1.0/dist/oracledb"
+case "$OS-$ARCH" in
+  linux-*|darwin-arm64|win32-x64) ORACLE_ADDONS=("oracledb-26.0.0-${OS}-${ARCH}.node") ;;
+  *) ORACLE_ADDONS=() ;;
+esac
+case "$OS" in
+  linux) DUCKDB_TARGETS=("linux-${ARCH}-glibc" "linux-${ARCH}-musl"); DUCKDB_LIBRARY=libduckdb.so ;;
+  darwin) DUCKDB_TARGETS=("darwin-${ARCH}"); DUCKDB_LIBRARY=libduckdb.dylib ;;
+  win32) DUCKDB_TARGETS=("win32-${ARCH}"); DUCKDB_LIBRARY=duckdb.dll ;;
+esac
+for addon in "${DB2_ADDONS[@]}"; do
+  if [ ! -f "$DB2_DRIVER_DIR/$addon" ]; then
+    echo "The Db2 provider package holds no $addon for ${OS}-${ARCH} in $DB2_DRIVER_DIR." >&2
+    exit 1
+  fi
+done
+# Expanded so an empty list stays empty under set -u on every bash, macOS's 3.2 among them.
+for addon in ${ORACLE_ADDONS[@]+"${ORACLE_ADDONS[@]}"}; do
+  if [ ! -f "$ORACLE_DRIVER_DIR/$addon" ]; then
+    echo "The Oracle provider package holds no $addon for ${OS}-${ARCH} in $ORACLE_DRIVER_DIR." >&2
+    exit 1
+  fi
+done
+for target in "${DUCKDB_TARGETS[@]}"; do
+  for file in duckdb.node "$DUCKDB_LIBRARY"; do
+    if [ ! -f "$DUCKDB_DRIVER_DIR/$target/$file" ]; then
+      echo "The DuckDB provider package holds no $target/$file for ${OS}-${ARCH} in $DUCKDB_DRIVER_DIR." >&2
+      echo "Its build copies the files of the bindings packages the install holds, so this normally means" >&2
+      echo "an incomplete node_modules - reinstall with 'bun install --frozen-lockfile'." >&2
+      exit 1
+    fi
+  done
+done
+if [ "$(find "$BUNDLED_PROVIDERS_DIR" -name '*.node' | wc -l | tr -d ' ')" -ne "$(( ${#DB2_ADDONS[@]} + ${#ORACLE_ADDONS[@]} + ${#DUCKDB_TARGETS[@]} ))" ]; then
+  echo "The bundled providers directory holds another set of native addons than the Db2 addons ${DB2_ADDONS[*]}, the Oracle addons ${ORACLE_ADDONS[*]+"${ORACLE_ADDONS[*]}"} and the DuckDB targets ${DUCKDB_TARGETS[*]}." >&2
+  exit 1
+fi
 
 # The commit this payload was built from, one line beside .next/BUILD_ID: the
 # out-of-tree acceptance (scripts/out-of-tree-acceptance.ts --standalone)
@@ -362,16 +308,14 @@ if [ "$RUN_SMOKE" = "true" ]; then
   mkdir -p "$SMOKE_DIR" "$STORAGE_DIR"
   # The native node.exe on Windows cannot resolve Git Bash's POSIX-style
   # mktemp paths (/tmp/... would land on the current drive root), so every
-  # path handed to node goes through cygpath there; NODE_STORAGE_DIR,
-  # NODE_SEED_ASSETS_DIR and NODE_BUNDLED_PROVIDERS_DIR stay the plain POSIX
+  # path handed to node goes through cygpath there; NODE_STORAGE_DIR and
+  # NODE_BUNDLED_PROVIDERS_DIR stay the plain POSIX
   # paths everywhere else. The server boots through the payload's own bundled
   # providers lock, so a payload whose lock is refused fails the health wait.
   NODE_STORAGE_DIR="$STORAGE_DIR"
-  NODE_SEED_ASSETS_DIR="$SMOKE_DIR/seed-assets"
   NODE_BUNDLED_PROVIDERS_DIR="$SMOKE_DIR/providers"
   if [ "$OS" = "win32" ]; then
     NODE_STORAGE_DIR="$(cygpath -w "$STORAGE_DIR")"
-    NODE_SEED_ASSETS_DIR="$(cygpath -w "$SMOKE_DIR/seed-assets")"
     NODE_BUNDLED_PROVIDERS_DIR="$(cygpath -w "$SMOKE_DIR/providers")"
     # Flat zip: nothing to strip. Use the System32 bsdtar explicitly - it
     # reads zip natively, while Git Bash's own `tar` is GNU tar (no zip).
@@ -384,17 +328,18 @@ if [ "$RUN_SMOKE" = "true" ]; then
   echo "==> Smoke: better-sqlite3 native binding loads"
   (cd "$SMOKE_DIR" && NODE_PROBE_DB="$NODE_STORAGE_DIR/probe.db" node -e "const db = require('better-sqlite3')(process.env.NODE_PROBE_DB); db.exec('CREATE TABLE t (id INTEGER)'); db.close();")
 
-  # Same probe for the second native module, run against the EXTRACTED tarball
-  # rather than the staging dir: a copy that dropped libduckdb.so, or an archive
-  # step that dropped the platform bindings package, fails here and nowhere else
-  # until a user opens a DuckDB connection.
-  echo "==> Smoke: @duckdb/node-api native binding loads"
-  (cd "$SMOKE_DIR" && node -e "const { DuckDBInstance } = require('@duckdb/node-api'); DuckDBInstance.create(':memory:').then((i) => i.connect()).then((c) => c.runAndReadAll('SELECT 42 AS a')).then((r) => { if (r.getRowObjectsJson()[0].a !== 42) { throw new Error('unexpected DuckDB result'); } });")
+  # Same probe for the second native module, inside the DuckDB provider
+  # package, run against the EXTRACTED tarball rather than the staging dir: an
+  # archive step that dropped libduckdb.so or the addon beside it fails here and
+  # nowhere else until a user opens a DuckDB connection.
+  echo "==> Smoke: the DuckDB provider package's native binding loads"
+  (cd "$SMOKE_DIR/providers/@libredb/provider-duckdb/0.1.0/dist/duckdb" && node -e "const { DuckDBInstance } = require('./api.cjs'); DuckDBInstance.create(':memory:').then((i) => i.connect()).then((c) => c.runAndReadAll('SELECT 42 AS a')).then((r) => { if (r.getRowObjectsJson()[0].a !== 42) { throw new Error('unexpected DuckDB result'); } });")
 
-  # The third native module. A bare require is a complete probe: index.js
-  # throws at load when the addon for this platform is not on disk.
-  echo "==> Smoke: db2-node native binding loads"
-  (cd "$SMOKE_DIR" && node -e "const m = require('db2-node'); if (typeof m.Client !== 'function') { throw new Error('db2-node loaded without Client'); }")
+  # The third native module, inside the Db2 provider package. A require of its
+  # driver is a complete probe: the loader throws when the addon for this
+  # platform is not on disk.
+  echo "==> Smoke: the Db2 provider package's native binding loads"
+  (cd "$SMOKE_DIR/providers/@libredb/provider-db2/0.1.0/dist/db2-node" && node -e "const m = require('./index.cjs'); if (typeof m.Client !== 'function') { throw new Error('db2-node loaded without Client'); }")
   test -f "$SMOKE_DIR/THIRD_PARTY_NOTICES.txt"
 
   PORT=$(( (RANDOM % 20000) + 20001 ))
@@ -407,7 +352,6 @@ if [ "$RUN_SMOKE" = "true" ]; then
       PORT="$PORT" \
       STORAGE_PROVIDER=sqlite \
       STORAGE_SQLITE_PATH="$NODE_STORAGE_DIR/storage.db" \
-      SEED_ASSETS_DIR="$NODE_SEED_ASSETS_DIR" \
       LIBREDB_BUNDLED_PROVIDERS_DIR="$NODE_BUNDLED_PROVIDERS_DIR" \
       node server.js
   ) >"$STAGE_DIR/server.log" 2>&1 &
@@ -436,10 +380,10 @@ if [ "$RUN_SMOKE" = "true" ]; then
   echo "==> Smoke: /api/db/health returned 200"
 
   # Both built-in samples are copied asynchronously after boot: their assets
-  # must have shipped in the payload and both copies must land in the data dir.
-  # This catches a payload missing seed-assets/ on every platform without
-  # needing a browser (the full Playwright gate is
-  # scripts/channel-embedded-sample-e2e.sh).
+  # must have shipped in the payload, inside their provider packages under
+  # providers/, and both copies must land in the data dir. This catches a
+  # payload missing a sample's asset on every platform without needing a
+  # browser (the full Playwright gate is scripts/channel-embedded-sample-e2e.sh).
   SAMPLE_SEEDED=false
   for _ in $(seq 1 30); do
     if [ -f "$STORAGE_DIR/sample-employees.db" ] && [ -f "$STORAGE_DIR/sample.libredb" ]; then
