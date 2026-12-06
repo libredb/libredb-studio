@@ -283,8 +283,11 @@ describe("a connection that names no database", () => {
    * A session over `connection` whose connect is taken as done, with no pool: a call the session refuses before it
    * takes a client reaches no socket, and any other call fails on the missing pool.
    */
-  function connected(connection: OpenContext["connection"]): PostgresSession {
-    const session = new PostgresSession(openContext(connection));
+  function connected(
+    connection: OpenContext["connection"],
+    overrides: Partial<Omit<OpenContext, "connection">> = {},
+  ): PostgresSession {
+    const session = new PostgresSession(openContext(connection, overrides));
     (session as unknown as { connected: boolean }).connected = true;
     return session;
   }
@@ -324,5 +327,43 @@ describe("a connection that names no database", () => {
     expect((kill as Error).message).not.toBe(NO_DATABASE);
     const named = await rejectionOf(() => connected({ host: DB_HOST, database: "app" }).query("SELECT 1"));
     expect((named as Error).message).not.toBe(NO_DATABASE);
+  });
+
+  test("a server session refuses a tree read below the databases, a source read and an edit in the legacy sentence", async () => {
+    // A server session lists the databases only; every read in one runs on a session the host opens in it.
+    const session = connected({ host: DB_HOST }, { serverLevel: true });
+    const calls: [string, () => Promise<unknown>][] = [
+      ["listContainers", () => session.listContainers(["shop"])],
+      ["countObjects", () => session.countObjects(["shop"])],
+      ["listObjects", () => session.listObjects(["shop"], "table")],
+      ["describeObject", () => session.describeObject(["shop", "orders"], "table")],
+      ["describeObjects", () => session.describeObjects(["shop"], "table")],
+      ["readObjectSource", () => session.readObjectSource(["shop", "recent"], "view")],
+      ["buildObjectEdit", () => session.buildObjectEdit({} as never)],
+      ["readObjectEditCurrent", () => session.readObjectEditCurrent({} as never)],
+      ["applyObjectEdit", () => session.applyObjectEdit({} as never)],
+    ];
+    for (const [name, call] of calls) {
+      // oxlint-disable-next-line no-await-in-loop -- each call is refused before the next one runs.
+      const error = await rejectionOf(call);
+      expect({ name, refused: error instanceof DatabaseConfigError }).toEqual({ name, refused: true });
+      expect({ name, message: (error as Error).message }).toEqual({ name, message: NO_DATABASE });
+    }
+  });
+
+  test("an open that states serverLevel on a connection naming a database is refused", () => {
+    const sentence =
+      "Studio opened a server session on a PostgreSQL connection that names a database or a connection string, and opens one only on a connection that names neither";
+    for (const connection of [
+      { host: DB_HOST, database: "app" },
+      { connectionString: `postgresql://${DB_HOST}` },
+      { connectionString: `postgresql://${DB_HOST}/app` },
+    ]) {
+      expect(refusal(() => new PostgresSession(openContext(connection, { serverLevel: true }))).message).toBe(sentence);
+    }
+    expect(() => new PostgresSession(openContext({ host: DB_HOST }, { serverLevel: true }))).not.toThrow();
+    expect(
+      () => new PostgresSession(openContext({ host: DB_HOST, database: "" }, { serverLevel: true })),
+    ).not.toThrow();
   });
 });

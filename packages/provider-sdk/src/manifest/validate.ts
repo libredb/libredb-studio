@@ -270,6 +270,11 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "agent-walk-none-reads-containers",
   "agent-walk-none-schema-diff",
   "agent-walk-none-unlisted",
+  "server-level-database-field",
+  "server-level-model-unstated",
+  "server-level-catalog-declared",
+  "server-level-key-scan",
+  "server-level-local-file",
   "request-member-duplicate",
   "request-template-unaddressed",
   "dialect-requests-twice",
@@ -1650,6 +1655,34 @@ function objectModelRuleRefusals(engine: EngineDeclaration, at: string): SchemaR
       refusals.push(schemaRefusal("agent-walk-none-unlisted", `${base}/agentWalkScope/mode`));
     }
   }
+  return refusals;
+}
+
+/**
+ * The rules of an engine that states `connection.serverLevelWithoutDatabase`, whose connection that names no database
+ * and no connection string reaches every database of the server: Studio lists the server's databases above the levels
+ * the engine's model states, and sends each database's requests to a session opened with that database in `database`.
+ * So the connection takes the database field, refused at the claim as `server-level-database-field`; the model states
+ * no catalog level of its own, since Studio's database level goes above it, refused at the levels as
+ * `server-level-catalog-declared`; the model states no key scan, which Studio never sends to one database's session,
+ * refused at the shape as `server-level-key-scan`; and the engine opens no local file, which has no server to reach,
+ * refused at the claim as `server-level-local-file`. That the engine states a model and its package offers
+ * objects.tree, the call that lists the databases, is the manifest's rule (`manifestRuleRefusals`), since the offer is
+ * the package's; a declaration read alone is held to these four.
+ */
+function serverLevelRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
+  const { connection, objects } = engine;
+  if (!connection.serverLevelWithoutDatabase) return [];
+  const refusals: SchemaRefusal[] = [];
+  const claim = `${at}/connection/serverLevelWithoutDatabase`;
+  if (!connection.fields.includes("database")) refusals.push(schemaRefusal("server-level-database-field", claim));
+  if (objects?.containerLevels.some(({ id }) => id === "catalog")) {
+    refusals.push(schemaRefusal("server-level-catalog-declared", `${at}/objects/containerLevels`));
+  }
+  if ((objects?.keyScan ?? null) !== null) {
+    refusals.push(schemaRefusal("server-level-key-scan", `${at}/objects/keyScan`));
+  }
+  if (connection.opensLocalFile) refusals.push(schemaRefusal("server-level-local-file", claim));
   return refusals;
 }
 
@@ -3145,6 +3178,7 @@ function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
   refusals.push(...claimRuleRefusals(engine, at));
   refusals.push(...safeguardRuleRefusals(engine, at));
   refusals.push(...objectModelRuleRefusals(engine, at));
+  refusals.push(...serverLevelRuleRefusals(engine, at));
   refusals.push(...cautionRuleRefusals(engine, at));
   refusals.push(...writingFormRuleRefusals(engine, at));
   refusals.push(...schemaRefreshRuleRefusals(engine, at));
@@ -3348,6 +3382,8 @@ const PROXY_VARIABLES: readonly string[] = Object.freeze(["HTTP_PROXY", "HTTPS_P
  * The rules of a whole manifest the schema cannot state: no proxy variable in the environment, a state directory
  * whose variable the environment declares, unique engine ids, compatibility entries that match, fence aliases that
  * name one engine each, an object model stated by every engine where the package offers objects.tree, objects.source or objects.keyScan, since each is read only through it,
+ * a model and an offer of objects.tree for every engine that states `connection.serverLevelWithoutDatabase`
+ * (`server-level-model-unstated`), since the server's databases are listed only through it,
  * no kind with source where the package does not offer objects.source, since an engine's source is read only through
  * it, a key scan shape in the model exactly where the package offers objects.keyScan, an absent shape read as null
  * and an absent offer as not-offered (M-8's amendment), an object edit offered only beside objects.source, whose
@@ -3413,6 +3449,11 @@ function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVoc
       for (const [, pointer] of facetKindReferences(engine, `/engines/${index}`)) {
         refusals.push(schemaRefusal("object-kind-unstated", pointer));
       }
+      if (engine.connection.serverLevelWithoutDatabase) {
+        refusals.push(
+          schemaRefusal("server-level-model-unstated", `/engines/${index}/connection/serverLevelWithoutDatabase`),
+        );
+      }
     } else {
       if (source !== "offered") {
         engine.objects.objectKinds.forEach(({ hasSource }, position) => {
@@ -3422,6 +3463,11 @@ function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVoc
             );
           }
         });
+      }
+      if (engine.connection.serverLevelWithoutDatabase && tree !== "offered") {
+        refusals.push(
+          schemaRefusal("server-level-model-unstated", `/engines/${index}/connection/serverLevelWithoutDatabase`),
+        );
       }
       const shape = engine.objects.keyScan ?? null;
       if (keyScan === "offered" && shape === null) {
@@ -3968,6 +4014,16 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The schema diff scope at ${at} reads the agent walk, and an agent walk scope of none walks no container: state session-container or null.`;
     case "agent-walk-none-unlisted":
       return `The agent walk scope at ${at} is none, and the object model states no kind the object tree lists, so there is no inventory to withhold: state the scope only on a model with a kind whose enumeratedBy is null.`;
+    case "server-level-database-field":
+      return `The server level at ${at} is stated for an engine whose connection takes no database field, the field that tells a connection reaching one database from one reaching the whole server.`;
+    case "server-level-model-unstated":
+      return `The server level at ${at} is stated for an engine that states no object model, or whose package does not offer objects.tree, the call that lists the server's databases.`;
+    case "server-level-catalog-declared":
+      return `The container levels at ${at} already state a catalog level, and Studio puts the server's databases above the levels of an engine that reaches the whole server.`;
+    case "server-level-key-scan":
+      return `The key scan at ${at} is stated for an engine that reaches the whole server, and a key scan is never sent to one database's session.`;
+    case "server-level-local-file":
+      return `The server level at ${at} is stated for an engine that opens a local file, which has no server to reach.`;
     case "request-member-duplicate":
       return `The member name at ${at} is already the object member or an earlier member of its request template.`;
     case "request-template-unaddressed":

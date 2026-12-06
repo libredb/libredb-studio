@@ -1861,11 +1861,14 @@
       "openedBy": "#3177",
       "foundIn": null,
       "legacy": "A PostgreSQL connection that named no database was a server-level connection: getCapabilities in src/lib/db/providers/sql/postgres.ts@704cd08d5 answered containerLevels [catalog, schema] and catalogSessions true, the tree listed every database above its schemas, each database's requests ran in a session forCatalog opened for it, and an editor run was refused until a database was chosen (refuseWithoutCatalog).",
-      "now": "The manifest states one schema level for every connection: a connection that names no database opens the maintenance database (postgres, then template1) and its tree and panels read that database's schemas only, with no Database level and no editor choice of database: the schema tree. An editor run, an agent read, a transaction and a maintenance run other than kill on it are refused as before, in the legacy provider's sentence, until a database is chosen. A manifest states one object model, and a package session is handed no catalog.",
-      "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "now": "The manifest states connection.serverLevelWithoutDatabase and its grant: on a connection that names no database, provider-meta and the VS Code backend answer a Database level above the schema level and catalog sessions, the tree lists the databases the role can connect to on a server session opened with serverLevel, and each database's requests (tree, source, edit, editor run, transaction, monitoring, maintenance, agent run) run on a session opened with that database, admitted on the server session's listing first and bounded at five per record key and owner; a cancel is sent to the connection's editor session and to every catalog session cached for the same record key and owner, so it reaches a run in a catalog.",
+      "closingItem": "m18a-10-server-catalogs (#3191)",
+      "state": "closed",
+      "closedBy": "#3191",
+      "heldBy": {
+        "file": "packages/provider-postgres/tests/integration/postgres-provider.test.ts",
+        "test": "a connection that names no database lists the databases the role can connect to above their schemas"
+      }
     },
     {
       "id": "postgres/explainPlan",
@@ -8556,7 +8559,7 @@
       "surface": "governance",
       "openedBy": "#3177",
       "legacy": "Governance mode admitted a PostgreSQL connection row by default: postgres was the one engine of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@4e9f405c3), and a governed PostgreSQL row opened the legacy provider.",
-      "now": "A governed PostgreSQL row is admitted only when GOVERNANCE_ALLOWED_ENGINES names postgres: ALLOWED_ENGINES_DEFAULT is empty, so a governance install admits no engine it does not name, and a row it does not name is skipped as ENGINE_NOT_ALLOWED. A row without a database is admitted rather than skipped as SERVER_LEVEL_NOT_ALLOWED, and opens the maintenance database only, since the PostgreSQL package's record grants no server level without a database (serverLevelWithoutDatabase false in packages/provider-postgres/libredb-provider.json).",
+      "now": "A governed PostgreSQL row is admitted only when GOVERNANCE_ALLOWED_ENGINES names postgres: ALLOWED_ENGINES_DEFAULT is empty, so a governance install admits no engine it does not name, and a row it does not name is skipped as ENGINE_NOT_ALLOWED.",
       "why": "No engine id is named in core: GOVERNANCE_ALLOWED_ENGINES denies by default, and an install names each engine it governs, as every engine an admitted provider package serves is admitted by its record's grants alone (lead decision D1 of #3200)."
     },
     {

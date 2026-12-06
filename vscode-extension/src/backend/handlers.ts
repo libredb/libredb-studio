@@ -8,20 +8,30 @@
 // fakes, so this module value-imports neither src/lib/db/factory.ts nor src/lib/api/test-connection.ts itself.
 // Every engine the backend serves, an admitted provider package's, is opened through the
 // factory's session openers and read through the entry they answer (`entryTreeTarget`, `entryConsoleTarget`), as the
-// server's routes open and read it, and every fact of an engine is read from its record in the served catalog.
+// server's routes open and read it, and every fact of an engine is read from its record in the served catalog. A
+// server-level connection's tree is read on its server session and routed by the catalog each address names first
+// (`serverTreeTarget`), and a run naming a catalog runs on that catalog's session, as the server's routes do.
 import { type CancellationToken, ErrorCodes, type MessageConnection, ResponseError } from "vscode-jsonrpc";
 import { assertEditorFieldsOffered } from "@/lib/api/editor-provider";
-import { cancelEditorRun, checkEditorQuery, openWithinBudget, runEditorQuery } from "@/lib/api/editor-query";
+import { cancelEditorRunOnEach, checkEditorQuery, openWithinBudget, runEditorQuery } from "@/lib/api/editor-query";
 import { databaseErrorBody, internalErrorBody, withWithheldText } from "@/lib/api/error-body";
 import { type ObjectTree, objectTree } from "@/lib/api/object-tree";
 import { type PackageCall, packageFailureAnswer } from "@/lib/api/package-errors";
-import { entryConsoleTarget, entryTreeTarget, type ObjectRead, recordingRaised } from "@/lib/api/session-target";
+import {
+  entryConsoleTarget,
+  entryTreeTarget,
+  type RaisedBy,
+  recordingRaised,
+  serverTreeTarget,
+  type TreeTarget,
+} from "@/lib/api/session-target";
 import { pageOptionError } from "@/lib/api/page-probe";
 import { gateRun, type RunGateAnswerBody, type RunGateRequest } from "@/lib/api/run-confirmation";
 import { runConfirmationIssuerForProcess } from "@/lib/api/run-confirmation-token";
 import type { testConnection } from "@/lib/api/test-connection";
 import { parsePaste } from "@/lib/connection-string-parser";
 import { readServedPaste } from "@/lib/api/connection-paste";
+import { catalogSessionConnection, connectionObjectModel, servesCatalogSessions } from "@/lib/db/catalog-scope";
 import { recordCapabilities, sessionRunControls, withSessionRunControls } from "@/lib/db/client-capabilities";
 import { servedPasteRows } from "@/lib/db/connection-string";
 import {
@@ -33,19 +43,16 @@ import {
   scrubObjectDetail,
   withheldProviderError,
 } from "@/lib/db/operations/provider-text";
-import {
-  declaredSessionModel,
-  type EngineRecord,
-  servedEngineRecord,
-  servedEngines,
-  servedPackage,
-} from "@/lib/db/server-catalog";
+import { type EngineRecord, servedEngineRecord, servedEngines, servedPackage } from "@/lib/db/server-catalog";
 import type {
   CachedSession,
   clearProviderCache,
   enabledProviderTypes,
+  findCachedCatalogEntries,
+  getOrCreateCatalogSession,
   getOrCreateEditorSession,
   getOrCreateMetadataSession,
+  getOrCreateServerSession,
 } from "@/lib/db/factory";
 import { findKind, kindHasColumns } from "@/lib/db/object-kinds";
 import type {
@@ -95,6 +102,12 @@ export interface BackendFactory {
   getOrCreateEditorSession: typeof getOrCreateEditorSession;
   /** The tree calls' session of any served engine, the connection's metadata session (docs/providers/CONTRACT.md, clause C-66). */
   getOrCreateMetadataSession: typeof getOrCreateMetadataSession;
+  /** The tree calls' session of a server-level connection, on which its databases are listed. */
+  getOrCreateServerSession: typeof getOrCreateServerSession;
+  /** The session of one database of a server-level connection: the tree calls and query/run naming that database. */
+  getOrCreateCatalogSession: typeof getOrCreateCatalogSession;
+  /** The cached catalog sessions of a server-level connection under its editor session's frame: query/cancel's. */
+  findCachedCatalogEntries: typeof findCachedCatalogEntries;
   /** Never a scope: the child serves one person's process (part 1). */
   removeProvider(connectionId: string): Promise<void>;
   clearProviderCache: typeof clearProviderCache;
@@ -148,9 +161,10 @@ export function openAnswerSpanGrammar(engine: EngineRecord): SqlSpanGrammar | nu
 
 /**
  * The capabilities and labels a handler reads of an opened connection of `engine`: the record's own,
- * `recordCapabilities` of its declared session model, calls and maintenance, and the labels its presentation
- * declares, null where it declares none, as provider-meta answers a package's engine (docs/providers/CONTRACT.md,
- * clause C-119).
+ * `recordCapabilities` of the object model the connection answers (`connectionObjectModel`: the declared session
+ * model, with the Database level above its levels on a server-level connection), its calls and maintenance, catalog
+ * sessions where the connection serves them (`servesCatalogSessions`), and the labels its presentation declares, null
+ * where it declares none, as provider-meta answers a package's engine (docs/providers/CONTRACT.md, clause C-119).
  *
  * Where `editorEntry`, the connection's editor session the caller just opened, is handed, the capabilities carry that
  * session's own run controls (`sessionRunControls`), its cancel offer, its blocking claim and the plan its open
@@ -163,7 +177,10 @@ function declarationsOf(
   engine: EngineRecord,
   editorEntry?: CachedSession,
 ): { capabilities: ProviderCapabilities & { supportsQueryCancel: boolean }; labels: ProviderLabels | null } {
-  const declared = recordCapabilities(engine, declaredSessionModel(engine), servedPackage(engine).session);
+  const declared = {
+    ...recordCapabilities(engine, connectionObjectModel(engine, connection), servedPackage(engine).session),
+    ...(servesCatalogSessions(engine, connection) ? { catalogSessions: true as const } : {}),
+  };
   const capabilities =
     editorEntry === undefined
       ? declared
@@ -380,12 +397,24 @@ export function createHandlers(
   // from the record after the idle sweep closed the old one. Engine-shape checks of a path stay with the engine.
   const editorEntryOf = (record: OpenRecord, wait?: OpenWait) =>
     factory.getOrCreateEditorSession(record.connection, engineOf(record), record.posture, wait);
-  // The session the four tree calls and selectStatement's describe read on, as the six tree routes resolve theirs: the
-  // connection's metadata session, beside the editor's, so a tree call never waits for the editor's statements,
-  // except on a connection that serves one session, whose tree reads on the editor's (docs/providers/CONTRACT.md,
-  // clause C-66). The record's connection is the one the editor opens before its per-run catalog scope.
-  const treeEntryOf = (record: OpenRecord) =>
-    factory.getOrCreateMetadataSession(record.connection, engineOf(record), record.posture);
+  // The target the four tree calls and selectStatement's describe read on, as the six tree routes resolve theirs
+  // (`metadataTreeTarget` in src/lib/api/editor-provider.ts): the connection's metadata session, beside the editor's,
+  // so a tree call never waits for the editor's statements, except on a connection that serves one session, whose tree
+  // reads on the editor's (docs/providers/CONTRACT.md, clause C-66). On a server-level connection
+  // (`servesCatalogSessions`) it is the server session's, which lists the databases, with every read below them routed
+  // to the session of the database its address names first (`serverTreeTarget`), admitted on that listing first.
+  const treeTargetOf = async (record: OpenRecord): Promise<TreeTarget> => {
+    const engine = engineOf(record);
+    const { connection, posture } = record;
+    if (!servesCatalogSessions(engine, connection)) {
+      return entryTreeTarget(await factory.getOrCreateMetadataSession(connection, engine, posture), connection);
+    }
+    const entries = {
+      server: await factory.getOrCreateServerSession(connection, engine, posture),
+      openCatalog: (catalog: string) => factory.getOrCreateCatalogSession(connection, engine, posture, catalog),
+    };
+    return serverTreeTarget(entries, connection, engine);
+  };
   /**
    * Answers `error`, a failure of the `call` of an open record's engine, as the routes answer it (`packageFailureAnswer`
    * in src/lib/api/package-errors.ts; docs/providers/CONTRACT.md, clauses C-112 and E-9): Studio's own as raised; a
@@ -399,38 +428,40 @@ export function createHandlers(
     (error: unknown): never => {
       throw packageFailureAnswer(engineOf(record), call, error, providerTextScrub(record.connection, "any"), route);
     };
-  // The tree calls' session of an open record, a failure of its open answered as the open's.
-  const openTreeEntry = (record: OpenRecord, route: string) =>
-    treeEntryOf(record).catch(failedAs(record, "open", route));
+  // The tree calls' target of an open record, a failure of its open answered as the open's.
+  const openTreeTarget = (record: OpenRecord, route: string) =>
+    treeTargetOf(record).catch(failedAs(record, "open", route));
   /**
-   * `read` on the object tree of `entry`, the tree calls' session of an open record, as the object routes read it
+   * `read` on the object tree of `target`, the tree calls' target of an open record, as the object routes read it
    * (`readRun` in src/lib/api/object-route.ts): a value the session's own tree function raised (`recordingRaised`) or a
-   * host defect, whose refusals name whose defect it is, is answered as the tree read's (`failedAs`); any other
-   * failure, such as the host core's own timeout or cancel, is Studio's own and answered as raised.
+   * host defect, whose refusals name whose defect it is, is answered as the tree read's (`failedAs`), and a failed open
+   * of a server-level connection's catalog session as the open's; any other failure, such as the host core's own
+   * timeout or cancel, is Studio's own and answered as raised.
    */
   const readTree = async <T>(
     record: OpenRecord,
-    entry: CachedSession,
+    target: TreeTarget,
     signal: AbortSignal,
     route: string,
     read: (tree: ObjectTree) => Promise<T>,
   ): Promise<T> => {
-    const raised = new Map<unknown, ObjectRead>();
-    const target = recordingRaised(entryTreeTarget(entry, record.connection), raised);
+    const raised = new Map<unknown, RaisedBy>();
     try {
-      return await read(objectTree(target, signal, route));
+      return await read(objectTree(recordingRaised(target, raised), signal, route));
     } catch (error) {
-      if (raised.has(error) || error instanceof HostDefectError) failedAs(record, "tree read", route)(error);
+      const raisedBy = raised.get(error);
+      if (raisedBy === "open") failedAs(record, "open", route)(error);
+      if (raisedBy !== undefined || error instanceof HostDefectError) failedAs(record, "tree read", route)(error);
       throw error;
     }
   };
-  // `read` on the tree of an open record's metadata session, opened first.
+  // `read` on the tree of an open record's tree target, opened first.
   const treeOf = async <T>(
     record: OpenRecord,
     signal: AbortSignal,
     route: string,
     read: (tree: ObjectTree) => Promise<T>,
-  ): Promise<T> => readTree(record, await openTreeEntry(record, route), signal, route, read);
+  ): Promise<T> => readTree(record, await openTreeTarget(record, route), signal, route, read);
   // How the provider's sentences in a tree answer reach the host, as the object routes answer them: through the
   // connection's scrub, by the engine record's grant of its own words (`providerSentence`), under the method's name.
   const treeWords = (record: OpenRecord, route: string): ProviderWords => ({
@@ -631,6 +662,7 @@ export function createHandlers(
       // gate and any open.
       await answeringFor(record.connection, async () =>
         assertEditorFieldsOffered(engine, {
+          connection: record.connection,
           body: { catalog },
           explain: false,
           database: undefined,
@@ -650,10 +682,18 @@ export function createHandlers(
         return await answeringFor(record.connection, async () => {
           // The open waits within the engine's connect budget its record states, as the query route's does: the call
           // stops waiting when the wait ends, and the open goes on for the next call. The run reads the editor's session
-          // of the record; a catalog was refused before the open (`assertEditorFieldsOffered`). A failure of the open is the open's, and any failure of the run
-          // the execute's, as the query route answers them.
+          // of the record, or, naming a catalog on a server-level connection, that catalog's session
+          // (`getOrCreateCatalogSession`, which admits the catalog on the server's listing first), as `editorTarget`
+          // routes the query route's; a catalog on any other connection was refused before the open
+          // (`assertEditorFieldsOffered`). A failure of the open is the open's, and any failure of the run the
+          // execute's, as the query route answers them.
           const target = await openWithinBudget(controller.signal, packageConnectBudget(engine), async (wait) =>
-            entryConsoleTarget(await editorEntryOf(record, wait), record.connection),
+            catalog === undefined
+              ? entryConsoleTarget(await editorEntryOf(record, wait), record.connection)
+              : entryConsoleTarget(
+                  await factory.getOrCreateCatalogSession(record.connection, engine, record.posture, catalog, wait),
+                  catalogSessionConnection(record.connection, catalog),
+                ),
           ).catch(failedAs(record, "open", RUN_ROUTE));
           const { body, resultSetCount } = await runEditorQuery(target, {
             statement,
@@ -674,8 +714,9 @@ export function createHandlers(
       }
     },
 
-    // As POST /api/db/cancel: the editor's session of the connection, which finds a statement in whichever session runs
-    // it.
+    // As POST /api/db/cancel (`editorCancelTargets` in src/lib/api/editor-provider.ts): the editor's session of the
+    // connection, then each catalog session of a server-level connection the cache holds under that session's frame,
+    // since a run that named a catalog runs there; it opens no catalog session.
     async cancelQuery(params, token) {
       const connectionId = connectionIdOf(params);
       const queryId = nonEmptyString(fieldOf(params, "queryId"), "queryId");
@@ -689,14 +730,22 @@ export function createHandlers(
         return await answeringFor(record.connection, async () => {
           // A failure of the open is the open's, and any failure of the cancel the cancel's, as the cancel route answers
           // them.
-          const target = await openWithinBudget(
+          const editorEntry = await openWithinBudget(
             controller.signal,
             packageConnectBudget(engineOf(record)),
-            async (wait) => entryConsoleTarget(await editorEntryOf(record, wait), record.connection),
+            (wait) => editorEntryOf(record, wait),
           ).catch(failedAs(record, "open", CANCEL_ROUTE));
-          // Through the provider host core's cancel call on the session, bounded by its cleanup deadline and the
-          // request's signal.
-          const answer = await cancelEditorRun(target, queryId, controller.signal, CANCEL_ROUTE).catch(
+          const targets = [
+            entryConsoleTarget(editorEntry, record.connection),
+            ...factory
+              .findCachedCatalogEntries(editorEntry.connectionId, editorEntry.frame)
+              .map(({ catalog, entry }) =>
+                entryConsoleTarget(entry, catalogSessionConnection(record.connection, catalog)),
+              ),
+          ];
+          // Through the provider host core's cancel call on each session in turn, bounded by its cleanup deadline and
+          // the request's signal.
+          const answer = await cancelEditorRunOnEach(targets, queryId, controller.signal, CANCEL_ROUTE).catch(
             failedAs(record, "cancel", CANCEL_ROUTE),
           );
           if (!answer.offered) {
@@ -783,13 +832,13 @@ export function createHandlers(
         answeringFor(record.connection, async () => {
           const engine = engineOf(record);
           if (requestWrittenOnServer(engine)) return packageStatementOf(engine);
-          const entry = await openTreeEntry(record, METHODS.selectStatement);
+          const target = await openTreeTarget(record, METHODS.selectStatement);
           const { capabilities } = declarationsOf(record.connection, engine);
           let columns: readonly ColumnSchema[] | undefined;
           if (capabilities.previewProjection !== undefined && kindHasColumns(findKind(capabilities, object.kind))) {
             columns = await readTree(
               record,
-              entry,
+              target,
               signal,
               METHODS.selectStatement,
               async (tree) => (await tree.describeObject(object.path, object.kind)).columns,

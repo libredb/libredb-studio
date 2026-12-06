@@ -230,6 +230,7 @@ export async function POST(req: NextRequest) {
     // malformed field's 400 and before the gate, so nothing is classified, opened or run for it
     // (`assertEditorFieldsOffered`).
     assertEditorFieldsOffered(engine, {
+      connection,
       body,
       explain: explain.explain !== undefined,
       database,

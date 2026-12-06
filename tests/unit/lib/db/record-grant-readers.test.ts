@@ -41,7 +41,7 @@ import {
   admittedManifest,
   packageRow,
   withEngineRecord,
-  withLoosestClaims,
+  LOOSEST_SERVER_LEVEL,
 } from "../../../helpers/package-catalog";
 
 /** Capabilities that declare catalog sessions and a masking exemption of the provider's own, which no gate reads. */
@@ -130,8 +130,9 @@ describe("the db and open readers of a grant", () => {
   });
 
   test("an admitted package's engine is read at its register row's grant on every db and open reader, and at each claim's restrictive value where no row exists", async () => {
-    const rowed = admittedFor("acme-rowed", admittedManifest("acmerowed", withLoosestClaims));
-    const bare = admittedFor("acme-bare", admittedManifest("acmebare", withLoosestClaims));
+    const { engine: serverLevel, manifest: offersTree } = LOOSEST_SERVER_LEVEL;
+    const rowed = admittedFor("acme-rowed", admittedManifest("acmerowed", serverLevel, [], offersTree));
+    const bare = admittedFor("acme-bare", admittedManifest("acmebare", serverLevel, [], offersTree));
     const exemption = { column: "^acme_id$", reason: "An opaque id no rule needs to mask." };
     const row: RegisterRow = packageRow(rowed, "acmerowed", {
       serverLevelWithoutDatabase: true,

@@ -3351,8 +3351,8 @@ describe("the context the handler hands run", () => {
 /** A server-level connection's root is every database, so a walk must name one database's containers. */
 // A server-level connection's walks, read through catalog sessions (`catalogSessions` and `forCatalog`), were a legacy
 // provider's declaration, which LibreDB's legacy provider stood in for before its move into its provider package
-// (#3182): the host serves a provider package no catalog session, and the legacy machinery goes in M18a (backlog
-// PP398).
+// (#3182). The host now routes a provider package's server-level connection to its catalogs' sessions, and refuses a
+// walk over every container of one by name: tests/api/db/objects/server-level-catalogs.test.ts holds it.
 
 // ============================================================================
 // What the tree routes answer today (the host core keeps it)

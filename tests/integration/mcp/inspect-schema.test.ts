@@ -1085,7 +1085,8 @@ describe("the deadline", () => {
   );
 
   // The cases of a connection that reaches a whole server, read through catalog sessions, left with PostgreSQL's legacy
-  // provider (#3177): no legacy engine left is granted catalog sessions, and the host serves a provider package none.
+  // provider (#3177): no legacy engine left is granted catalog sessions, and MCP opens a provider package's connection
+  // none (`DATABASE_ARGUMENT_DESCRIPTION` in src/lib/mcp/tools/database-choice.ts).
 
   test("a cancel during a held step is answered at once as mcp_cancelled, and nothing after it starts", async () => {
     const gate = gateMethod(FixedProvider.prototype, "listContainers");
@@ -1329,8 +1330,8 @@ describe("the host core", () => {
   });
 
   // A database listing held past the deadline, read through catalog sessions on a server-level connection, left with
-  // LibreDB's move into its provider package (#3182): the host serves a provider package no catalog session, and the
-  // legacy provider's catalog sessions go with the legacy machinery in M18a (backlog PP398). A container listing held
+  // LibreDB's move into its provider package (#3182): MCP opens a provider package's connection no catalog session, and
+  // the legacy provider's catalog sessions went with the legacy machinery in M18a (backlog PP398). A container listing held
   // past the deadline is "a container listing held past the deadline is the timeout, and nothing after it starts".
 });
 
@@ -1445,7 +1446,8 @@ describe("schema names", () => {
   });
 
   // The cases of a connection that reaches a whole server, read through catalog sessions, left with PostgreSQL's legacy
-  // provider (#3177): no legacy engine left is granted catalog sessions, and the host serves a provider package none.
+  // provider (#3177): no legacy engine left is granted catalog sessions, and MCP opens a provider package's connection
+  // none.
 
   test("count toward the 32 KiB result limit, so a page of wide tables holds fewer of them beside long names", async () => {
     const names = Array.from({ length: 60 }, (_, index) => `${"n".repeat(60)}${index}`);
@@ -1639,7 +1641,7 @@ describe("a provider's text on inspect_schema", () => {
     expect(result).toEqual({
       isError: true,
       content: [
-        { type: "text", text: "This connection reads only the database it names; call again without database." },
+        { type: "text", text: "MCP reads this connection only in the database it opens; call again without database." },
       ],
     });
   });

@@ -26,8 +26,8 @@ const PREVIEW: MaintenanceRouteForm<string> = {
  * before it runs anything, one path both routes call (`handleMaintenanceRequest` in src/lib/api/maintenance-route.ts),
  * so the two cannot disagree about a request: the connection and the record of its engine (`resolveServedConnection`), for any engine the server serves (docs/providers/CONTRACT.md,
  * clause C-107), `type` present and text, `container` text or absent, the operation listed in the record's maintenance
- * before any session opens (`400 FACET_NOT_OFFERED`, outcome not-sent), a catalog the record does not offer refused by
- * name before any open (clause C-111), and the operation the opened session's server accepts (the same code and outcome,
+ * before any session opens (`400 FACET_NOT_OFFERED`, outcome not-sent), a catalog on a connection that serves no
+ * catalog session refused by name before any open (clause C-111), and the operation the opened session's server accepts (the same code and outcome,
  * before any call). A preview is per object, so a non-empty `target` is required where the maintenance route reads its
  * absence as the whole-database form.
  *

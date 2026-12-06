@@ -70,11 +70,16 @@ const mockAdmitAgentModel = mock<typeof realGate.admitAgentModel>(async () => ({
   protocol: "native",
 }));
 
-const mockResolveConnection = mock(async (body: { connectionId?: string }) => ({
-  id: body.connectionId ?? "seed:sales",
-  name: "Sales",
-  type: "postgres",
-}));
+// A connection that names its own database: PostgreSQL's connection that names none reaches its whole server, where a
+// run names the database it reads in `catalog` (tests/api/agent/runs-server-level.test.ts).
+const mockResolveConnection = mock(
+  async (body: { connectionId?: string }): Promise<{ id: string; name: string; type: string; database?: string }> => ({
+    id: body.connectionId ?? "seed:sales",
+    name: "Sales",
+    type: "postgres",
+    database: "sales",
+  }),
+);
 
 /**
  * The real connect budgets, with `connectBudgetFor` answering `budgetOverride` while a case sets one, so the case that
@@ -400,6 +405,7 @@ describe("POST /api/agent/runs", () => {
       id: body.connectionId ?? "seed:sales",
       name: "Sales",
       type: "postgres",
+      database: "sales",
       role,
     });
     try {
@@ -766,7 +772,12 @@ describe("POST /api/agent/runs", () => {
 
   test("an operations run on an engine that offers agent mode no reading is refused 400 with the requirement's sentence before a run is opened", async () => {
     // PostgreSQL's record, crafted to offer agent mode no reading.
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:plant", name: "Plant", type: "postgres" });
+    mockResolveConnection.mockResolvedValueOnce({
+      id: "seed:plant",
+      name: "Plant",
+      type: "postgres",
+      database: "plant",
+    });
 
     const res = await withCatalogInPlaceOf(
       fileCatalog,
@@ -790,7 +801,12 @@ describe("POST /api/agent/runs", () => {
     before a run exists, rather than after its first read; plan mode reads nothing beneath roots and still opens.
   */
   test("refuses a run that sends statements on a connection without read roots where the engine record requires them", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:sales", name: "Sales", type: "postgres" });
+    mockResolveConnection.mockResolvedValueOnce({
+      id: "seed:sales",
+      name: "Sales",
+      type: "postgres",
+      database: "sales",
+    });
 
     const res = await withCatalogInPlaceOf(
       fileCatalog,
@@ -818,7 +834,7 @@ describe("POST /api/agent/runs", () => {
 
   test("plan mode opens on a connection without read roots where the engine record requires them, and roots open the investigation", async () => {
     // PostgreSQL's record, crafted to require read roots and to offer agent mode no reading.
-    const rootless = { id: "seed:sales", name: "Sales", type: "postgres" };
+    const rootless = { id: "seed:sales", name: "Sales", type: "postgres", database: "sales" };
     await withCatalogInPlaceOf(
       fileCatalog,
       craftedCatalog({ postgres: { readRootsRequired: true, agentReadings: [] } }, {}, fileCatalog()),
@@ -1627,10 +1643,9 @@ describe("GET /api/agent/runs/[runId]/stream", () => {
 });
 
 // ─── Server-level connections (#1530) ───────────────────────────────────────
-// The server-level cases (a run naming its database, its catalog open's waits and failures) left with PostgreSQL's
-// legacy provider (#3177): no legacy engine left opens a server-level connection, and the host serves a provider
-// package no catalog session, so a catalog on a package engine's connection is refused, as the package describe below
-// pins.
+// A run on a server-level connection of a provider package's engine, which names the database it reads in `catalog`,
+// is held by tests/api/agent/runs-server-level.test.ts over a planted package; a catalog on a connection that serves no
+// catalog session is refused, as the package describe below pins.
 
 /*
   A connection of an engine an admitted provider package serves, resolved through the served resolve and read by its

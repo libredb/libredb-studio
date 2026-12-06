@@ -122,7 +122,7 @@ import {
   rawManifest,
   withApiKeyPair,
   withHostPathFields,
-  withLoosestClaims,
+  LOOSEST_SERVER_LEVEL,
   withStatementLanguageData,
 } from "../../helpers/package-catalog";
 import { committedPackageEngineDeclaration } from "../../helpers/committed-package-catalog";
@@ -1238,11 +1238,16 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       engine.mcp = { ...engine.mcp, agentCredentialRequired: true };
     });
     // A planted SQL engine whose catalog read is a command and whose agent credential the API key pair supersedes.
-    const command = planted("acmecommand", (engine) => {
-      withLoosestClaims(engine);
-      withApiKeyPair(engine);
-      engine.connection.agentCredential = { form: "pair", supersededBy: ["apiKeyId", "apiKeySecret"] };
-    });
+    const command = admittedManifest(
+      "acmecommand",
+      (engine) => {
+        LOOSEST_SERVER_LEVEL.engine(engine);
+        withApiKeyPair(engine);
+        engine.connection.agentCredential = { form: "pair", supersededBy: ["apiKeyId", "apiKeySecret"] };
+      },
+      [],
+      LOOSEST_SERVER_LEVEL.manifest,
+    ).engines[0] as BundledDeclaration;
     // The two committed declarations left since PostgreSQL's moved into its provider package (#3177); the planted
     // command engine stands for the networked SQL engine PostgreSQL's declaration was here.
     const set = [claims, keyed, command, ...[admitted("libredb"), DUCKDB]];

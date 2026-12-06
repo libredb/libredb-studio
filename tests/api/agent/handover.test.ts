@@ -218,8 +218,9 @@ describe("POST /api/agent/runs/[runId]/handover", () => {
   // legacy engine, moved into its provider package (#3182). Their claims on a package engine's replay are held by
   // tests/api/agent/handover-package-engine.test.ts: "an auto-executed answer of a package engine is replayed on its
   // read-only statement session, and a request never names the statement", "a package engine's replay opens the run's own
-  // connection as the run's actor, ...", "a run recorded with a database on a package engine that offers no catalog
-  // session is refused by name before anything opens", "a package engine's replay runs under the hand-over budget, ...",
+  // connection as the run's actor, ...", "a run recorded with a database on a connection that serves no catalog session
+  // is refused by name before anything opens", "a run recorded with a database on a server-level connection replays its
+  // answer in that database", "a package engine's replay runs under the hand-over budget, ...",
   // "a package engine's replay hands its package a read allowance of the request's own, ..." and "a package engine's
   // replay answers its cells and vector columns in the form a legacy replay has, and its failure in the words its record
   // grants"; the review record's refusal before any send is held by the agent statement gate's own tests. The acquisition

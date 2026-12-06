@@ -108,8 +108,9 @@
  * its statements and the units of its scripts on it (`editorTarget`; src/lib/api/editor-transaction.ts,
  * `openTransactionScript` in src/lib/api/editor-script.ts), the multi-query route opens the same editor session and
  * runs each unit of its script on it (`editorTarget`; `openEditorScript` in src/lib/api/editor-script.ts), refusing an
- * engine that states no SQL text before any open, the cancel route cancels a run on that session with one cancel
- * (`editorConsoleTarget`, `cancelEditorRun`), a disconnect removes every cache entry the record's key names
+ * engine that states no SQL text before any open, the cancel route cancels a run on that session, and on each
+ * catalog session of a server-level connection the caller's requests opened (`editorCancelTargets`,
+ * `cancelEditorRunOnEach`), a disconnect removes every cache entry the record's key names
  * (`editorCacheKey` in ./factory), the six tree routes read every record's metadata session through one tree facade
  * (`metadataTreeTarget` in src/lib/api/editor-provider.ts, `objectTree` in src/lib/api/object-tree.ts), the source
  * route reads every record's editor session through one source facade (`editorSourceTarget` in

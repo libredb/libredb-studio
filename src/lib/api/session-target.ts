@@ -47,6 +47,7 @@ import {
   type PumpLimits,
   type SocketEgress,
 } from "@libredb/provider-sdk/calls";
+import type { ObjectModel } from "@libredb/provider-sdk/manifest";
 import {
   type EditorQueryAnswer,
   type EditorQueryRun,
@@ -57,7 +58,8 @@ import {
 import { packageRows } from "@/lib/api/package-rows";
 import { packageColumnChannels } from "@/lib/api/package-result-columns";
 import type { CachedSession } from "@/lib/db/factory";
-import { StudioByteBudgetRefusal } from "@/lib/db/errors";
+import { StudioByteBudgetRefusal, StudioObjectModelRefusal } from "@/lib/db/errors";
+import { catalogSessionConnection, connectionObjectModel } from "@/lib/db/catalog-scope";
 import {
   type HostPaging,
   hostScriptUnitText,
@@ -82,7 +84,7 @@ import type { ObjectsSession } from "@/lib/provider-host/core/objects";
 import { HostDefectError } from "@/lib/provider-host/access";
 import type { OpenedPackageSession } from "@/lib/provider-host/open-engine";
 import type { ExecutionUnit } from "@/lib/sql/statement-splitter";
-import type { DatabaseType, QueryResult, QueryWarning } from "@/lib/types";
+import type { QueryResult, QueryWarning } from "@/lib/types";
 
 /**
  * What a builder of a target from an entry reads of it: what its open answered, its engine's record and its run marks.
@@ -120,14 +122,35 @@ export interface SessionTarget<Session> {
   ended(record: CallEnd): void;
 }
 
+/**
+ * How a server-level connection's requests reach the session of the catalog each names (`servesCatalogSessions` in
+ * src/lib/db/catalog-scope.ts): the connection's object model, the declared one with the Database level above it
+ * (`connectionObjectModel`), and the target of one catalog's session, opened, or answered from the cache, when a request
+ * names that catalog first in its address. A facade that reads a target holding one (`objectTree` in ./object-tree,
+ * `objectSource` in ./object-source, `packageEdit` in ./object-edit-session) answers the top-level listing on the
+ * target's own session, the server session, and runs every other call on the session of the catalog its address names
+ * first, the address without it, and puts the catalog back in front of every path the answer holds.
+ */
+export interface CatalogRoute<Target> {
+  /** The object model the connection answers, a Database level above the declared levels. */
+  readonly model: ObjectModel;
+  /** The target of `catalog`'s session; it rejects for a catalog the server does not list, before any open in it. */
+  open(catalog: string): Promise<Target>;
+}
+
 /** A session target of the object tree's reads (src/lib/api/object-tree.ts). */
 export interface TreeTarget extends SessionTarget<ObjectsSession> {
   /**
-   * The type of a connection that reaches every database on its server, which a walk over every container must not
-   * read (`assertNotWholeServer` in src/lib/db/catalog-scope.ts); null for every connection a provider package serves,
-   * whose record offers no catalog session.
+   * The engine id of a connection that reaches every database on its server, a server-level connection, which a walk
+   * over every container must not read (`assertNotWholeServer` in src/lib/db/catalog-scope.ts); null for every other
+   * connection.
    */
-  wholeServer(): DatabaseType | null;
+  wholeServer(): string | null;
+  /**
+   * Where the target is a server-level connection's server session, how each request naming a catalog reaches that
+   * catalog's session (`CatalogRoute`); absent on every other target, the agent's and MCP's trees among them.
+   */
+  readonly catalogs?: CatalogRoute<TreeTarget>;
   /**
    * The agent run's read allowance, the ledger an agent run's grounding walk spends on a provider package's session:
    * each tree call on the target carries the host's service over it (`packageReadAllowance` in
@@ -135,6 +158,15 @@ export interface TreeTarget extends SessionTarget<ObjectsSession> {
    * target, an editor's or an MCP call's tree among them.
    */
   readonly readAllowance?: RunReadAllowance;
+}
+
+/**
+ * A session target of the object source read and the object edit (src/lib/api/object-source.ts,
+ * src/lib/api/object-edit-session.ts): where it is a server-level connection's server session, how each request
+ * reaches the session of the catalog its path names first (`CatalogRoute`), absent on every other target.
+ */
+export interface SourceTarget extends SessionTarget<ObjectsSession> {
+  readonly catalogs?: CatalogRoute<SessionTarget<ObjectsSession>>;
 }
 
 /** The maintenance a session's server accepts, in the form Studio's maintenance checks and its clients read. */
@@ -738,6 +770,90 @@ export function entrySourceTarget(entry: TargetEntry, connection: EngineConnecti
 }
 
 /**
+ * The opens a server-level connection's targets read through: the entry of its server session, and the entry of one
+ * catalog's session (`getOrCreateCatalogSession` in src/lib/db/factory.ts), which admits the catalog first. The
+ * builders that open through the factory hand them (src/lib/api/editor-provider.ts), and so does the VS Code backend,
+ * which is handed the factory's functions.
+ */
+export interface ServerEntries {
+  readonly server: TargetEntry;
+  openCatalog(catalog: string): Promise<TargetEntry>;
+}
+
+/**
+ * The route of `connection`, a server-level connection of `engine`, to its catalogs' sessions, each built by `build`
+ * from the entry `entries` opens for it and the connection naming that catalog (`catalogSessionConnection`).
+ *
+ * @throws {Error} A host defect, when the engine's declared session states no object model (`connectionObjectModel`).
+ */
+function catalogRoute<Target>(
+  entries: ServerEntries,
+  connection: EngineConnection,
+  engine: EngineRecord,
+  build: (entry: TargetEntry, connection: EngineConnection) => Target,
+): CatalogRoute<Target> {
+  const model = connectionObjectModel(engine, connection);
+  if (model === null) throw new Error("A server-level connection's engine states no object model: a host defect.");
+  return {
+    model,
+    open: async (catalog) => build(await entries.openCatalog(catalog), catalogSessionConnection(connection, catalog)),
+  };
+}
+
+/**
+ * The tree target of `connection`, a server-level connection of `engine` (`servesCatalogSessions` in
+ * src/lib/db/catalog-scope.ts): its server session's (`entryTreeTarget` of `entries.server`), which answers the
+ * top-level listing of the server's databases, naming the engine as a whole server (`wholeServer`), with the route of
+ * every other read to the session of the catalog its address names first (`TreeTarget.catalogs`).
+ */
+export function serverTreeTarget(
+  entries: ServerEntries,
+  connection: EngineConnection,
+  engine: EngineRecord,
+): TreeTarget {
+  return {
+    ...entryTreeTarget(entries.server, connection),
+    wholeServer: () => engine.id,
+    catalogs: catalogRoute(entries, connection, engine, entryTreeTarget),
+  };
+}
+
+/**
+ * The source target of `connection`, a server-level connection of `engine`: its server session's
+ * (`entrySourceTarget` of `entries.server`), whose model and offer a route reads, with the route of every source read
+ * and edit call to the session of the catalog its path names first (`SourceTarget.catalogs`).
+ */
+export function serverSourceTarget(
+  entries: ServerEntries,
+  connection: EngineConnection,
+  engine: EngineRecord,
+): SourceTarget {
+  return {
+    ...entrySourceTarget(entries.server, connection),
+    catalogs: catalogRoute(entries, connection, engine, entrySourceTarget),
+  };
+}
+
+/**
+ * The catalog `address` names first and the address within that catalog, for a request routed to a server-level
+ * connection's catalog (`CatalogRoute`).
+ *
+ * @throws {StudioObjectModelRefusal} Not-sent, when the address names no catalog.
+ */
+export function catalogAddress(address: readonly string[]): {
+  readonly catalog: string;
+  readonly within: readonly string[];
+} {
+  const [catalog, ...within] = address;
+  if (catalog === undefined) {
+    throw new StudioObjectModelRefusal(
+      "This connection reaches every database on its server, so a request below its databases names the database first.",
+    );
+  }
+  return { catalog, within };
+}
+
+/**
  * The target of a provider package's `session` held by `entry`, the one the tree, source, monitoring and maintenance
  * targets of an entry build on (`entryTreeTarget`, `entrySourceTarget`, `entryMonitoringTarget`,
  * `packageMaintenanceOpening`): its declared environment `env` and the socket egress service of its open
@@ -771,6 +887,12 @@ export type ObjectRead =
   | "object edit current read"
   | "object edit apply";
 
+/**
+ * What `recordingRaised` records a raised value by: the read of the session's member that raised it, or the open of a
+ * server-level connection's catalog session a routed read opened (`CatalogRoute.open`).
+ */
+export type RaisedBy = ObjectRead | "open";
+
 /** The noun of an edit call of each action, the one `recordingRaised` records what it raised by. */
 const EDIT_READS: Readonly<Record<EditAction, ObjectRead>> = Object.freeze({
   plan: "object edit plan",
@@ -786,13 +908,14 @@ const EDIT_READS: Readonly<Record<EditAction, ObjectRead>> = Object.freeze({
  * by the record only what the session's own calls raised, and the object routes as the read that raised it. The session
  * handed on holds exactly the members `target`'s session holds, so a function is present exactly where the session
  * offers its call, as `ObjectsSession` states, and `withholdsInventory` exactly where the session states it, so
- * `treeCall` holds the tree answers read through it to the inventory the engine withholds (clause C-62).
+ * `treeCall` holds the tree answers read through it to the inventory the engine withholds (clause C-62). Where `target`
+ * routes catalogs, each catalog's target is read the same way, and a catalog session's failed open is recorded as the
+ * open.
  */
-export function recordingRaised<Target extends SessionTarget<ObjectsSession>>(
-  target: Target,
-  raised: Map<unknown, ObjectRead>,
-): Target {
-  const { session } = target;
+export function recordingRaised<
+  Target extends SessionTarget<ObjectsSession> & { readonly catalogs?: CatalogRoute<SessionTarget<ObjectsSession>> },
+>(target: Target, raised: Map<unknown, RaisedBy>): Target {
+  const { session, catalogs } = target;
   const { tree, source, keyScan, edit } = session;
   const recorded =
     <Request, Answer>(call: (request: Request, ctx: CallContext) => Promise<Answer>, read: ObjectRead) =>
@@ -806,6 +929,7 @@ export function recordingRaised<Target extends SessionTarget<ObjectsSession>>(
     };
   return {
     ...target,
+    ...(catalogs === undefined ? {} : { catalogs: recordingCatalogs(catalogs, raised) }),
     session: {
       calls: session.calls,
       ...(session.objectModel === undefined ? {} : { objectModel: session.objectModel }),
@@ -818,6 +942,29 @@ export function recordingRaised<Target extends SessionTarget<ObjectsSession>>(
         : {
             edit: (request: EditRequest, ctx: CallContext) => recorded(edit, EDIT_READS[request.action])(request, ctx),
           }),
+    },
+  };
+}
+
+/**
+ * `catalogs` with each catalog's target read through `recordingRaised`, and each failure of a catalog session's open
+ * recorded in `raised` as the open's.
+ */
+function recordingCatalogs<Target extends SessionTarget<ObjectsSession>>(
+  catalogs: CatalogRoute<Target>,
+  raised: Map<unknown, RaisedBy>,
+): CatalogRoute<Target> {
+  return {
+    model: catalogs.model,
+    open: async (catalog) => {
+      let target: Target;
+      try {
+        target = await catalogs.open(catalog);
+      } catch (error) {
+        raised.set(error, "open");
+        throw error;
+      }
+      return recordingRaised(target, raised);
     },
   };
 }
@@ -841,7 +988,7 @@ export function entryMonitoringTarget(entry: TargetEntry, connection: EngineConn
  * one of the session's functions raised, or a host defect, whose refusals name whose defect it is (`REFUSAL_AUTHOR` in
  * ./package-errors), such as a tree answer the host core refused. Any other failure is Studio's own.
  */
-export function raisedByTreeRead(raised: ReadonlyMap<unknown, ObjectRead>, error: unknown): boolean {
+export function raisedByTreeRead(raised: ReadonlyMap<unknown, RaisedBy>, error: unknown): boolean {
   return raised.has(error) || error instanceof HostDefectError;
 }
 

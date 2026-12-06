@@ -47,13 +47,11 @@ describe("the manifest", () => {
   });
 
   test("the engine entry equals PostgreSQL's legacy declaration but the rows this package states as data", () => {
-    // Each difference is a row the move states as data in place of a function Studio held under the engine's id, or a
-    // fact it cannot serve: the paste's claims for the package's own paste reader and its formats naming
-    // postgresql:// beside postgres://, with no URL TLS reader, the completion quoting stated as data in place of its
-    // two functions, the INSERT export's typed literal the package's own (src/sql-writing.ts), a connection with no
-    // database opening the maintenance database rather
-    // than reaching the whole server (gap postgres/serverLevelCatalogs); the host paging and the read query forms that
-    // serve run_read_query, the schema refresh pattern, the implicit commit lists and the writing forms the legacy
+    // Each difference is a row the move states as data in place of a function Studio held under the engine's id: the
+    // paste's claims for the package's own paste reader and its formats naming postgresql:// beside postgres://, with
+    // no URL TLS reader, the completion quoting stated as data in place of its two functions, the INSERT export's typed
+    // literal the package's own (src/sql-writing.ts); the host paging and the read query forms that serve
+    // run_read_query, the schema refresh pattern, the implicit commit lists and the writing forms the legacy
     // provider answered in code, and the explain grammars it measured at connect, which a session now states among the
     // formats the manifest declares; the object model, the grants and the presentation it stated in code and in the
     // register; and the container discovery Studio's CapRover discovery held in its own tables. The connection string
@@ -64,7 +62,6 @@ describe("the manifest", () => {
       "/connection/connectionString/paste/formats",
       "/connection/connectionString/urlTls",
       "/connection/fields",
-      "/connection/serverLevelWithoutDatabase",
       "/discovery (added)",
       "/editor/explainFormatAlternatives (added)",
       "/editor/implicitCommit (added)",
@@ -94,9 +91,9 @@ describe("the manifest", () => {
     expect(engine?.connection.connectionString.scheme).toBe("postgres");
   });
 
-  test("a connection with no database opens one database, so neither the connection nor the grants reach the whole server", () => {
-    expect(engine?.connection.serverLevelWithoutDatabase).toBe(false);
-    expect(engine?.grants?.grants.serverLevelWithoutDatabase).toBe(false);
+  test("a connection with no database reaches the whole server, as the connection states and the grants grant", () => {
+    expect(engine?.connection.serverLevelWithoutDatabase).toBe(true);
+    expect(engine?.grants?.grants.serverLevelWithoutDatabase).toBe(true);
   });
 
   test("Studio writes the page as LIMIT and OFFSET, so run_read_query is served with PostgreSQL's read query forms", () => {
@@ -221,14 +218,12 @@ describe("the manifest", () => {
     expect(objects.declaresForeignKeys).toBe(true);
   });
 
-  test("the grants equal the legacy register row but serverLevelWithoutDatabase, its reasons byte for byte", () => {
-    const { serverLevelWithoutDatabase: legacyServerLevel, ...legacyGrants } = legacyRow.grants;
-    const { serverLevelWithoutDatabase, ...grants } = engine?.grants?.grants ?? {};
-    expect(legacyServerLevel).toBe(true);
-    expect(serverLevelWithoutDatabase).toBe(false);
+  test("the grants equal the legacy register row, its reasons but serverLevelWithoutDatabase's byte for byte", () => {
     // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
-    expect(grants).toEqual({ ...legacyGrants, metadataEndpoint: false } as never);
-    // The legacy row's reason for the server-level grant leaves with the grant; the other two are its own.
+    expect(engine?.grants?.grants).toEqual({ ...legacyRow.grants, metadataEndpoint: false } as never);
+    // The legacy row's reason for the server-level grant named the legacy provider's code; the package states none, and
+    // the session's docblock and tests hold what the grant reads (src/session.ts, `NO_DATABASE_CHOSEN`). The other two
+    // are its own.
     const legacyReasons = Object.fromEntries(
       Object.entries(legacyRow.reasons).filter(([grant]) => grant !== "serverLevelWithoutDatabase"),
     );

@@ -62,7 +62,7 @@
         },
         "hostPathFields": [],
         "opensLocalFile": true,
-        "serverLevelWithoutDatabase": true,
+        "serverLevelWithoutDatabase": false,
         "agentCredential": null,
         "dialog": {
           "order": null,

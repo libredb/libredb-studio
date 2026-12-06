@@ -89,6 +89,7 @@ import {
   rawManifest,
   VALIDATOR,
   withFieldRules,
+  LOOSEST_SERVER_LEVEL,
   withLoosestClaims,
   withDeclaredFields,
   withDeclaredRelative,
@@ -2325,7 +2326,10 @@ describe("a package engine's register row", () => {
   } as const satisfies RegisterGrants;
 
   test("a package record's grants are its register row for its name, version, digest and engine, and the restrictive value of every claim where no row exists", () => {
-    const loose = admittedFor("acme-row", admittedManifest("acmerow", withLoosestClaims));
+    const loose = admittedFor(
+      "acme-row",
+      admittedManifest("acmerow", LOOSEST_SERVER_LEVEL.engine, [], LOOSEST_SERVER_LEVEL.manifest),
+    );
     const tight = admittedFor("acme-tight", admittedManifest("acmetight"));
 
     // The loosest request against the loosest row: every claim is the row's value.

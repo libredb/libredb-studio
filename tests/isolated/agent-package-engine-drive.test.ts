@@ -4,8 +4,9 @@
  * resolve under the run's persisted actor, grounds a plan-mode run on the package's read-only metadata session, reading
  * what the package answers under the read-only policy that sends no statement, refuses by name before its first model
  * turn an agent-mode run whose workflow sends statements where availability closes it or where its record now grants
- * another language than the run was recorded in, and a run recorded with a database its engine offers no catalog
- * session for, grounds and sends the statements of an agent-mode run in the package's own declared language through the
+ * another language than the run was recorded in, and a run recorded with a database on a connection that serves no
+ * catalog session, reads a run recorded with a database on a server-level connection on a session opened in that
+ * database, grounds and sends the statements of an agent-mode run in the package's own declared language through the
  * package's read-only statement session, a failure of its statement repairable as a legacy engine's, and reads the
  * operations workflow's granted readings on the package's read-only metadata session, a reading's failure answered by
  * the engine's record and logged once; each read-only session opens as the seed's agent credential where the
@@ -334,6 +335,12 @@ const withModelAndReadings = (engine: EditableEngine) => {
 };
 /** Opens the engine for a caller whose file access is denied, the run's actor being no administrator. */
 const OPEN = { deniedFileAccessRefusal: null } as const;
+/**
+ * A package whose engine reaches a whole server when its connection names no database
+ * (`connection.serverLevelWithoutDatabase`), its row granting it, so a run recorded with a database reads a connection
+ * naming that database.
+ */
+const SERVER_LEVEL = "acmedriveserver";
 const HEALTH = { ...OPEN, agentReadings: Object.freeze(["health"] as const) };
 const providers = scratchDirectory("studio-agent-package-drive-");
 
@@ -425,6 +432,15 @@ beforeAll(async () => {
       SQL_CAPTURE_PACKAGE,
       SQL_PLANNING_PACKAGE,
       {
+        name: "acme-drive-server",
+        engine: SERVER_LEVEL,
+        offered: ["objects.tree"],
+        edit: (engine) => {
+          withModel(engine);
+          engine.connection.serverLevelWithoutDatabase = true;
+        },
+      },
+      {
         name: "acme-drive-lang-token",
         engine: LANG_TOKEN,
         offered: ["objects.tree"],
@@ -485,6 +501,7 @@ beforeAll(async () => {
         readRootsRequired: false,
       },
       [READS_PAIR]: { ...HEALTH, ...PAIR_FORM.row },
+      [SERVER_LEVEL]: { ...OPEN, serverLevelWithoutDatabase: true },
       [SQL_ARM]: {
         ...OPEN,
         statementLanguage: "sql",
@@ -1629,20 +1646,47 @@ describe("an agent run's drive on a provider package's engine", () => {
     ]);
   });
 
-  test("a run recorded with a database on an engine whose record offers no catalog session no longer resolves, refused by name before anything opens", async () => {
-    const seen = hooksFor(READS);
-    const on = connectionOf(READS);
-    const run = await drive(on, "planning", "investigation", [answersProse("No plan.")], "shop");
+  test("a run recorded with a database on a connection that serves no catalog session no longer resolves, refused by name before anything opens", async () => {
+    // An engine whose record grants no server level, and a server-level engine's connection that now names a database.
+    const cases = [
+      { engine: READS, on: connectionOf(READS) },
+      { engine: SERVER_LEVEL, on: { ...connectionOf(SERVER_LEVEL), database: "crm" } },
+    ];
+    for (const { engine, on } of cases) {
+      const seen = hooksFor(engine);
+      // oxlint-disable-next-line no-await-in-loop -- one drive at a time, each reading the recorders the one before left.
+      const run = await drive(on, "planning", "investigation", [answersProse("No plan.")], "shop");
 
-    expect(run.outcome).toBeUndefined();
-    expect(run.thrown).toBeInstanceOf(SeedConnectionError);
-    expect((run.thrown as SeedConnectionError).statusCode).toBe(409);
-    expect((run.thrown as Error).message).toBe(
-      `This run reads the database "shop" of connection "${on.id}", and its engine, ${servedEngineRecord(READS).displayName}, offers no catalog session in this LibreDB Studio, so the run's connection no longer resolves.`,
+      expect(run.outcome).toBeUndefined();
+      expect(run.thrown).toBeInstanceOf(SeedConnectionError);
+      expect((run.thrown as SeedConnectionError).statusCode).toBe(409);
+      expect((run.thrown as Error).message).toBe(
+        `This run reads the database "shop" of connection "${on.id}", and that connection of ${servedEngineRecord(engine).displayName} no longer reaches every database on its server in this LibreDB Studio, so the run's connection no longer resolves.`,
+      );
+      expect(finishedOf(run.events)).toMatchObject({ status: "failed", reason: "connection-unresolvable" });
+      expect(createAgentModel).not.toHaveBeenCalled();
+      expect(seen).toEqual([]);
+    }
+  });
+
+  test("the run's drive reads a connection naming the catalog", async () => {
+    const seen = hooksFor(SERVER_LEVEL);
+    const on = connectionOf(SERVER_LEVEL);
+    const run = await drive(
+      on,
+      "planning",
+      "investigation",
+      [answersProse("No plan."), answersProse("No plan.")],
+      "shop",
     );
-    expect(finishedOf(run.events)).toMatchObject({ status: "failed", reason: "connection-unresolvable" });
-    expect(createAgentModel).not.toHaveBeenCalled();
-    expect(seen).toEqual([]);
+
+    expect(run.thrown).toBeUndefined();
+    expect(run.outcome?.kind).toBe("finished");
+    expect(finishedOf(run.events)).toMatchObject({ status: "succeeded" });
+    // The grounding walk read the package on a session opened in the run's database, never on a server session.
+    expect(seen.filter((call) => call === "open")).toEqual(["open"]);
+    expect(handed.map((connection) => [connection.host, connection.database])).toEqual([[on.host, "shop"]]);
+    expect(JSON.stringify(run.events.find((event) => event.kind === "context-captured"))).toContain("orders");
   });
 
   test("the operations workflow reads a package engine's granted readings on its package's read-only metadata session, and refuses every other by name", async () => {

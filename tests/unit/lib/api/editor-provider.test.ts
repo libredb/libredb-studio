@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { callRefusalSentence } from "@libredb/provider-sdk/calls";
 import { isStudioFailure, packageFailureAnswer } from "@/lib/api/package-errors";
 import { DatabaseConfigError, FacetNotOfferedError } from "@/lib/db/errors";
 import { errorOutcome } from "@/lib/db/error-record";
@@ -8,12 +7,11 @@ import type { ProviderTextScrub } from "@/lib/db/operations/provider-text";
 import type { CachedSession } from "@/lib/db/factory";
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import type { MaintenanceDeclaration } from "@/lib/db/types";
-import { HOST_DEFECT_PREFIX, HostDefectError } from "@/lib/provider-host/access";
 import type { DatabaseConnection } from "@/lib/types";
 
 /** The editor cache's entries by connection id and frame, as `findCachedEditorEntry` reads them, and each lookup. */
 const cachedEntries = new Map<string, CachedSession>();
-const lookups: [string, string][] = [];
+const lookups: string[][] = [];
 /** Every open of an editor session, as `getOrCreateEditorSession` receives it, and the entry the case sets it to answer. */
 const openedEditor: { connection: EngineConnection; engine: EngineRecord; context: unknown; rest: unknown[] }[] = [];
 let editorEntry: CachedSession;
@@ -25,6 +23,13 @@ const openedMetadataSessions: {
   rest: unknown[];
 }[] = [];
 let metadataEntry: CachedSession;
+/**
+ * Every open of a catalog's session, as `getOrCreateCatalogSession` receives it, answering the entry the case sets. A
+ * server-level connection's tree and source targets, rooted on its server session, are read over a planted package
+ * (tests/api/db/objects/server-level-catalogs.test.ts), since their model is the engine's declared one.
+ */
+const openedCatalogs: { connection: EngineConnection; engine: EngineRecord; context: unknown; rest: unknown[] }[] = [];
+let catalogEntry: CachedSession;
 /** Every open of a read-only statement session, as `getOrCreateReadOnlyStatementSession` receives it, and its entry. */
 const openedReadOnly: { connection: EngineConnection; engine: EngineRecord; context: unknown; rest: unknown[] }[] = [];
 let readOnlyEntry: CachedSession;
@@ -50,9 +55,25 @@ mock.module("@/lib/db/factory", () => ({
     openedMetadataSessions.push({ connection, engine, context, rest });
     return metadataEntry;
   },
-  findCachedEditorEntry: (connectionId: string, frame: string) => {
-    lookups.push([connectionId, frame]);
-    return cachedEntries.get(`${connectionId}\u0000${frame}`) ?? null;
+  findCachedEditorEntry: (connectionId: string, frame: string, catalog?: string) => {
+    lookups.push(catalog === undefined ? [connectionId, frame] : [connectionId, frame, catalog]);
+    return cachedEntries.get([connectionId, frame, ...(catalog === undefined ? [] : [catalog])].join("\u0000")) ?? null;
+  },
+  getOrCreateCatalogSession: async (
+    connection: EngineConnection,
+    engine: EngineRecord,
+    context: unknown,
+    ...rest: unknown[]
+  ) => {
+    openedCatalogs.push({ connection, engine, context, rest });
+    return catalogEntry;
+  },
+  getOrCreateServerSession: async () => {
+    throw new Error("getOrCreateServerSession is not read by this suite");
+  },
+  // The cancel's targets are read over a planted package (tests/api/db/objects/server-level-catalogs.test.ts).
+  findCachedCatalogEntries: () => {
+    throw new Error("findCachedCatalogEntries is not read by this suite");
   },
   getOrCreateEditorSession: async (
     connection: EngineConnection,
@@ -88,9 +109,21 @@ beforeAll(() => installServerCatalog(craftedCatalog({ libredb: { serverLevelAtCa
 afterAll(forgetServerCatalog);
 const session = (role: string) => ({ role });
 
+/**
+ * A provider package's record stand-in of `id`: no offer set, and the server level at the choice of database granted
+ * where `serverLevel` says so, the one grant a catalog's routing reads.
+ */
+function packageRecord(id: string, serverLevel = false): EngineRecord {
+  return { id, offers: {}, grants: { serverLevelAtCatalogChoice: serverLevel } } as unknown as EngineRecord;
+}
+
+/** The refusal of `catalog` on a connection of `engine` that serves no catalog session (`assertCatalogServed`). */
+const catalogRefusal = (engine: string, catalog: string) =>
+  `This ${engine} connection runs every request in its own database and cannot run one in "${catalog}"`;
+
 /** What the query route runs one statement on, for any record: the editor's session of the record, opened once. */
 describe("editorTarget", () => {
-  const packageEngine = { id: "acmeps", offers: {} } as unknown as EngineRecord;
+  const packageEngine = packageRecord("acmeps");
   const packageConnection = { id: "p", name: "p", type: "acmeps", queryTimeout: 1234 } as unknown as EngineConnection;
   /** A provider package's session entry, its session and environment stand-ins the case reads back by reference. */
   function sessionEntry() {
@@ -126,29 +159,37 @@ describe("editorTarget", () => {
     expect(openedEditor[0]?.rest[0]).toBe(wait);
   });
 
-  test("a catalog handed with a provider package's session is Studio's host defect, raised by name before any run", async () => {
+  test("a catalog on a connection that serves no catalog session is refused, not-sent, before any open", async () => {
     editorEntry = sessionEntry().entry;
     openedEditor.length = 0;
+    openedCatalogs.length = 0;
 
     const raised = await editorTarget(session("user"), packageConnection, packageEngine, "shop").catch(
       (error: unknown) => error,
     );
-    const refusal = { rule: "request-field-not-honoured", pointer: "/catalog", name: "catalog" } as const;
-    expect(raised).toBeInstanceOf(HostDefectError);
-    expect((raised as HostDefectError).refusals).toEqual([refusal]);
-    expect((raised as HostDefectError).message).toBe(`${HOST_DEFECT_PREFIX} ${callRefusalSentence(refusal)}`);
-    expect(openedEditor).toHaveLength(1);
+    expect(raised).toBeInstanceOf(DatabaseConfigError);
+    expect((raised as DatabaseConfigError).message).toBe(catalogRefusal("acmeps", "shop"));
+    expect(errorOutcome(raised)).toBe("not-sent");
+    // Studio's own refusal, so the query route's open answers it as itself, never as the package's.
+    expect(isStudioFailure(raised)).toBe(true);
+    expect(packageFailureAnswer(packageEngine, "open", raised, {} as ProviderTextScrub, "/api/db/query")).toBe(raised);
+    expect([openedEditor, openedCatalogs]).toEqual([[], []]);
   });
 
-  test("the catalog host defect is Studio's own failure, so the query route's open answers it as itself, never as the package's", async () => {
-    editorEntry = sessionEntry().entry;
-    const raised = await editorTarget(session("user"), packageConnection, packageEngine, "shop").catch(
-      (error: unknown) => error,
-    );
+  test("a catalog on a server-level connection runs on that catalog's session, opened with the request's wait", async () => {
+    const served = packageRecord("acmeps", true);
+    const { entry, session: catalogSession } = sessionEntry();
+    catalogEntry = entry;
+    openedEditor.length = 0;
+    openedCatalogs.length = 0;
+    const wait = { signal: new AbortController().signal };
 
-    expect(isStudioFailure(raised)).toBe(true);
-    // Studio's own failure returns before the scrub or the route is read, so neither is a working stand-in here.
-    expect(packageFailureAnswer(packageEngine, "open", raised, {} as ProviderTextScrub, "/api/db/query")).toBe(raised);
+    const target = await editorTarget(session("user"), packageConnection, served, "shop", wait);
+    expect(target.session as unknown).toBe(catalogSession);
+    expect(openedCatalogs.map((open) => [open.connection, open.engine, open.context, ...open.rest])).toEqual([
+      [packageConnection, served, { allowExternalFileAccess: false }, "shop", wait],
+    ]);
+    expect(openedEditor).toEqual([]);
   });
 });
 
@@ -157,6 +198,7 @@ describe("assertEditorFieldsOffered", () => {
   const offering = (offers: Partial<EngineRecord["offers"]>) =>
     ({
       id: "acmefields",
+      grants: { serverLevelAtCatalogChoice: false },
       offers: {
         explain: false,
         database: false,
@@ -171,7 +213,9 @@ describe("assertEditorFieldsOffered", () => {
     database: true,
     unboundedPage: true,
   });
+  const fieldConnection = { id: "f", name: "f", type: "acmefields" } as unknown as EngineConnection;
   const request = (fields: { explain?: boolean; database?: number; unlimited?: boolean; catalog?: unknown }) => ({
+    connection: fieldConnection,
     body: fields.catalog === undefined ? {} : { catalog: fields.catalog },
     explain: fields.explain === true,
     database: fields.database,
@@ -188,15 +232,17 @@ describe("assertEditorFieldsOffered", () => {
   };
   const fieldSentence = (field: string) =>
     `This connection's engine does not offer the request field ${field} in this LibreDB Studio, so Studio opened nothing.`;
-  const CATALOG_SENTENCE =
-    "This connection's engine offers no catalog session in this LibreDB Studio, so Studio opened nothing.";
+  const CATALOG_SENTENCE = catalogRefusal("acmefields", "shop");
 
   test("refuses the first field the record does not offer by name, FacetNotOfferedError not-sent, explain before database before catalog before options.unlimited, and reads a catalog before any of them", () => {
     const all = { explain: true, database: 2, catalog: "shop", unlimited: true };
+    // A catalog on a connection that serves no catalog session is refused in its place, a not-sent DatabaseConfigError.
+    const catalogRefused = refusalOf(NOTHING, { catalog: "shop", unlimited: true });
+    expect(catalogRefused).toBeInstanceOf(DatabaseConfigError);
+    expect([(catalogRefused as Error).message, errorOutcome(catalogRefused)]).toEqual([CATALOG_SENTENCE, "not-sent"]);
     for (const [fields, operation, sentence] of [
       [all, "explain", fieldSentence("explain")],
       [{ ...all, explain: false }, "database", fieldSentence("database")],
-      [{ catalog: "shop", unlimited: true }, "catalog", CATALOG_SENTENCE],
       [{ unlimited: true }, "options.unlimited", fieldSentence("options.unlimited")],
     ] as const) {
       const refused = refusalOf(NOTHING, fields);
@@ -212,10 +258,13 @@ describe("assertEditorFieldsOffered", () => {
     }
 
     // A request setting none of them, and a record that offers each field it sets, are refused nothing; a catalog is
-    // refused on every record.
+    // refused on every connection that serves no catalog session.
     expect(refusalOf(NOTHING, {})).toBeUndefined();
     expect(refusalOf(EVERYTHING, { ...all, catalog: undefined })).toBeUndefined();
-    expect((refusalOf(EVERYTHING, all) as FacetNotOfferedError).message).toBe(CATALOG_SENTENCE);
+    expect((refusalOf(EVERYTHING, all) as DatabaseConfigError).message).toBe(CATALOG_SENTENCE);
+    // On a server-level connection a catalog is taken.
+    const served = { ...EVERYTHING, grants: { serverLevelAtCatalogChoice: true } } as unknown as EngineRecord;
+    expect(refusalOf(served, all)).toBeUndefined();
 
     // A malformed catalog is read first, so its 400 comes before any field's refusal.
     expect(refusalOf(NOTHING, { explain: true, catalog: 7 })).toBeInstanceOf(DatabaseConfigError);
@@ -246,7 +295,7 @@ describe("assertEditorFieldsOffered", () => {
 /** The object tree's session of any record: the record's metadata session by its form (C-66). */
 describe("readOnlyStatementSession", () => {
   test("a provider package's read-only statement session opens under the session's editor posture with the caller's wait, and answers the statements and tree targets of its one entry", async () => {
-    const packageEngine = { id: "acmeros", offers: {} } as unknown as EngineRecord;
+    const packageEngine = packageRecord("acmeros");
     const password = randomUUID();
     const packageConnection = { id: "p", name: "p", type: "acmeros", password } as unknown as EngineConnection;
     const packageSession = { calls: {}, marker: randomUUID() };
@@ -283,7 +332,7 @@ describe("readOnlyStatementSession", () => {
 });
 
 describe("metadataTreeTarget", () => {
-  const packageEngine = { id: "acmeps", offers: {} } as unknown as EngineRecord;
+  const packageEngine = packageRecord("acmeps");
   const packageConnection = { id: "p", name: "p", type: "acmeps", queryTimeout: 1234 } as unknown as EngineConnection;
 
   test("the metadata tree target is a package record's metadata session", async () => {
@@ -342,7 +391,7 @@ describe("metadataTreeTarget", () => {
 
 /** The monitoring reads' session of any record: the metadata session for the dashboard and health, the editor's for pool statistics. */
 describe("the monitoring openers", () => {
-  const packageEngine = { id: "acmemon", offers: {} } as unknown as EngineRecord;
+  const packageEngine = packageRecord("acmemon");
   const packageConnection = { id: "p", name: "p", type: "acmemon", queryTimeout: 1234 } as unknown as EngineConnection;
   /** A provider package's session entry, its session and environment stand-ins read back by reference. */
   function sessionEntry() {
@@ -364,33 +413,42 @@ describe("the monitoring openers", () => {
       expect([target.session as unknown, target.env as unknown, target.timeout()]).toEqual([packageSession, env, 1234]);
     }
 
-    // A catalog the record does not offer is refused by name, not-sent, before any open.
+    // A catalog on a connection that serves no catalog session is refused by name, not-sent, before any open.
     openedMetadataSessions.length = 0;
     openedEditor.length = 0;
     for (const open of [metadataMonitoringTarget, editorMonitoringTarget]) {
       const refused = await open(session("user"), packageConnection, packageEngine, "shop").catch(
         (error: unknown) => error,
       );
-      expect(refused).toBeInstanceOf(FacetNotOfferedError);
-      const { message, facet, operation, provider } = refused as FacetNotOfferedError;
-      expect([message, facet, operation, provider]).toEqual([
-        "This connection's engine offers no catalog session in this LibreDB Studio, so Studio opened nothing.",
-        "monitoring",
-        "catalog",
-        undefined,
+      expect(refused).toBeInstanceOf(DatabaseConfigError);
+      expect([(refused as Error).message, errorOutcome(refused)]).toEqual([
+        catalogRefusal("acmemon", "shop"),
+        "not-sent",
       ]);
-      expect(errorOutcome(refused)).toBe("not-sent");
     }
+    expect([openedMetadataSessions, openedEditor]).toEqual([[], []]);
+
+    // On a server-level connection both read that catalog's session, with the connection naming it.
+    const catalog = sessionEntry();
+    catalogEntry = catalog.entry;
+    openedCatalogs.length = 0;
+    const served = packageRecord("acmemon", true);
+    for (const open of [metadataMonitoringTarget, editorMonitoringTarget]) {
+      // oxlint-disable-next-line no-await-in-loop -- each opener is read after the one before, in the order asserted.
+      const target = await open(session("user"), packageConnection, served, "shop");
+      expect(target.session as unknown).toBe(catalog.packageSession);
+    }
+    expect(openedCatalogs.map((open) => [open.connection, open.rest])).toEqual([
+      [packageConnection, ["shop"]],
+      [packageConnection, ["shop"]],
+    ]);
     expect([openedMetadataSessions, openedEditor]).toEqual([[], []]);
   });
 });
 
 /** What a maintenance request opens, for any record: the editor's session, or the metadata session for a kill (C-66). */
 describe("the maintenance openings", () => {
-  const packageEngine = {
-    id: "acmemaint",
-    offers: {},
-  } as unknown as EngineRecord;
+  const packageEngine = packageRecord("acmemaint");
   const packageConnection = {
     id: "p",
     name: "p",
@@ -432,29 +490,41 @@ describe("the maintenance openings", () => {
       expect(packageTarget.engineUser()).toBeUndefined();
     }
 
-    // A catalog the record does not offer is refused by name, not-sent, before any open.
+    // A catalog on a connection that serves no catalog session is refused by name, not-sent, before any open.
     openedMetadataSessions.length = 0;
     openedEditor.length = 0;
     for (const open of [editorMaintenanceOpening, metadataMaintenanceOpening]) {
       const refused = await open(session("user"), packageConnection, packageEngine, "shop").catch(
         (error: unknown) => error,
       );
-      expect(refused).toBeInstanceOf(FacetNotOfferedError);
-      const { message, facet, operation, provider: refusedProvider } = refused as FacetNotOfferedError;
-      expect([message, facet, operation, refusedProvider]).toEqual([
-        "This connection's engine offers no catalog session in this LibreDB Studio, so Studio opened nothing.",
-        "maintenance",
-        "catalog",
-        undefined,
+      expect(refused).toBeInstanceOf(DatabaseConfigError);
+      expect([(refused as Error).message, errorOutcome(refused)]).toEqual([
+        catalogRefusal("acmemaint", "shop"),
+        "not-sent",
       ]);
-      expect(errorOutcome(refused)).toBe("not-sent");
     }
+    expect([openedMetadataSessions, openedEditor]).toEqual([[], []]);
+
+    // On a server-level connection both open that catalog's session, its target the connection naming the catalog.
+    catalogEntry = entry;
+    openedCatalogs.length = 0;
+    const served = packageRecord("acmemaint", true);
+    for (const open of [editorMaintenanceOpening, metadataMaintenanceOpening]) {
+      // oxlint-disable-next-line no-await-in-loop -- each opener is read after the one before, in the order asserted.
+      const opened = await open(session("user"), packageConnection, served, "shop");
+      // oxlint-disable-next-line no-await-in-loop -- the target of the opening just read.
+      expect((await opened.target()).session as unknown).toBe(packageSession);
+    }
+    expect(openedCatalogs.map((open) => [open.connection, open.rest])).toEqual([
+      [packageConnection, ["shop"]],
+      [packageConnection, ["shop"]],
+    ]);
     expect([openedMetadataSessions, openedEditor]).toEqual([[], []]);
   });
 });
 
 describe("editorSourceTarget", () => {
-  const packageEngine = { id: "acmeps", offers: {} } as unknown as EngineRecord;
+  const packageEngine = packageRecord("acmeps");
   const packageConnection = { id: "p", name: "p", type: "acmeps", queryTimeout: 1234 } as unknown as EngineConnection;
 
   test("the editor's source target is a package record's editor session", async () => {
@@ -555,16 +625,20 @@ describe("cachedEditorConsoleTarget", () => {
     expect(openedEditor).toEqual([]);
   });
 
-  test("a package's entry handed a catalog is refused as Studio's own defect", async () => {
+  test("a catalog names the entry of that catalog's session under the frame", async () => {
     cachedEntries.clear();
-    cachedEntries.set(`${packageConnection.id}\u0000package-frame`, sessionEntry().entry);
+    lookups.length = 0;
+    const own = sessionEntry();
+    const catalog = sessionEntry();
+    cachedEntries.set(`${packageConnection.id}\u0000package-frame`, own.entry);
+    cachedEntries.set(`${packageConnection.id}\u0000package-frame\u0000shop`, catalog.entry);
 
-    const raised = await cachedEditorConsoleTarget(packageConnection, "package-frame", "shop").catch(
-      (error: unknown) => error,
-    );
-    const refusal = { rule: "request-field-not-honoured", pointer: "/catalog", name: "catalog" } as const;
-    expect(raised).toBeInstanceOf(HostDefectError);
-    expect((raised as HostDefectError).refusals).toEqual([refusal]);
-    expect(isStudioFailure(raised)).toBe(true);
+    const target = await cachedEditorConsoleTarget(packageConnection, "package-frame", "shop");
+    expect(target?.session as unknown).toBe(catalog.packageSession);
+    expect(await cachedEditorConsoleTarget(packageConnection, "package-frame", "crm")).toBeNull();
+    expect(lookups).toEqual([
+      [packageConnection.id, "package-frame", "shop"],
+      [packageConnection.id, "package-frame", "crm"],
+    ]);
   });
 });

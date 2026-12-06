@@ -8,6 +8,7 @@ import { isPackageFailure, packageFailureAnswer } from "@/lib/api/package-errors
 import { runReadOnlyExecute } from "@/lib/api/read-only-execute";
 import type { ReadOnlyStatementTarget } from "@/lib/api/session-target";
 import { createErrorResponse } from "@/lib/api/errors";
+import { catalogSessionConnection, runCatalogUnresolvedSentence, servesCatalogSessions } from "@/lib/db/catalog-scope";
 import { connectionTextScrub, type ProviderTextScrub, withScrubbedWarnings } from "@/lib/db/operations/provider-text";
 import { RunReadAllowance } from "@/lib/db/read-allowance";
 import { logger } from "@/lib/logger";
@@ -47,9 +48,11 @@ import { resolveServedConnection, SeedConnectionError } from "@/lib/seed/resolve
  *  - **The connection is the run's own**, resolved server-side from the persisted
  *    `connectionId` under the persisted actor through the served resolve, the same
  *    authority a drive authorizes against. A caller cannot name a different database for
- *    a statement another database approved. A run recorded with a database is refused by name
- *    before anything opens, as the drive refuses it, since a provider package's engine
- *    offers no catalog session.
+ *    a statement another database approved. A run recorded with a database, a server-level
+ *    connection's (#1530), replays in that database, on a session of the connection naming it,
+ *    since the run drafted the statement against that database's objects; where the connection
+ *    no longer serves catalog sessions it is refused by name before anything opens, as the
+ *    drive refuses it.
  *  - **A run answers once** (`ANSWER_ALREADY_RECORDED` in `tools.ts`), so "the
  *    answer" is unambiguous and needs no id in the path.
  *
@@ -118,16 +121,16 @@ export async function POST(req: Request, context?: HandoverParams) {
       { role: record.actor.role, username: record.actor.sessionId },
     );
     engine = resolved.engine;
-    connection = resolved.connection;
-    // A run recorded with a database has no catalog session to replay in, since a provider package's engine offers
-    // none, so its connection no longer resolves: refused by name before anything opens, in the sentence the drive
-    // refuses it with.
-    if (record.catalog !== undefined) {
-      throw new SeedConnectionError(
-        `This run reads the database "${record.catalog}" of connection "${record.connectionId}", and its engine, ${engine.displayName}, offers no catalog session in this LibreDB Studio, so the run's connection no longer resolves.`,
-        409,
-      );
+    // A run recorded with a database (#1530) replays in that database, on the connection naming it. One whose
+    // connection no longer serves catalog sessions has no such session, so its connection no longer resolves: refused
+    // by name before anything opens, in the sentence the drive refuses it with.
+    if (record.catalog !== undefined && !servesCatalogSessions(engine, resolved.connection)) {
+      throw new SeedConnectionError(runCatalogUnresolvedSentence(record.catalog, record.connectionId, engine), 409);
     }
+    connection =
+      record.catalog === undefined
+        ? resolved.connection
+        : catalogSessionConnection(resolved.connection, record.catalog);
   } catch (error) {
     return createErrorResponse(error, { route: ROUTE });
   }

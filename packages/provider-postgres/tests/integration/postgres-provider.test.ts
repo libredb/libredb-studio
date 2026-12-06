@@ -68,15 +68,19 @@
  *   "the probe runs again on the next connect, because the next server may be another engine". The read-only profile's
  *   "the profile connection never probes the EXPLAIN grammar, so nothing it runs leaves the envelope" and its control
  *   are kept, without the probe in the editor's list.
- * - The server-level connection's whole-server browse (#1530): a connection with no database opens its maintenance
- *   database and serves that one's schemas (gap postgres/serverLevelCatalogs): "an empty database declares Databases
- *   above Schemas and takes its database per request", the "the databases" describe ("lists only the databases the
- *   role can connect to, and marks none as the session's", "one database's schemas come from a session opened in it,
- *   under a small pool of its own", "a database the role cannot open is refused before any session opens in it", "a
- *   connection pinned to a database names no other one", "a session is opened once and reused, also when two requests
- *   ask for it at once", "a session keeps the connection's tunnel, and its read-only profile with the role check"),
- *   the "the session limit" describe ("a sixth database closes the idle session used least recently", "a session just
- *   handed out, or one still at work, is never the one closed", "each piece of work a session holds keeps it open"),
+ * - The server-level connection's per-database sessions (#1530): Studio's host opens a session per database now, and
+ *   the package's session lists the databases only when the host opens it as the connection's server session
+ *   (`OpenContext.serverLevel`). In the "the databases" describe, "lists only the databases the role can connect to,
+ *   and marks none as the session's" is restated "a server session lists the databases the role can connect to, and
+ *   marks none as the session's", and "one database's schemas come from a session opened in it, under a small pool of
+ *   its own" is "a connection that names no database lists the databases the role can connect to above their
+ *   schemas", the pool being the host's. Gone, their subject the host's: "an empty database declares Databases above
+ *   Schemas and takes its database per request", the rest of the "the databases" describe ("a database the role
+ *   cannot open is refused before any session opens in it", "a connection pinned to a database names no other one", "a
+ *   session is opened once and reused, also when two requests ask for it at once", "a session keeps the connection's
+ *   tunnel, and its read-only profile with the role check"), the "the session limit" describe ("a sixth database
+ *   closes the idle session used least recently", "a session just handed out, or one still at work, is never the one
+ *   closed", "each piece of work a session holds keeps it open"),
  *   "statements, transactions and maintenance are refused until a database is chosen", "the read-only profile refuses
  *   a statement until a database is chosen", "a cancel reaches the statement in whichever database it runs", the "the
  *   object surface" describe ("a path of the wrong depth is refused before any database is opened", "an edit plan is
@@ -11507,11 +11511,13 @@ describe("PostgreSQL object edit (#789 Phase 3)", () => {
 // ============================================================================
 
 /**
- * A connection with an empty `database`: the session opens the maintenance database (`postgres`, then `template1`)
- * and serves that database's schemas. The legacy provider reached the whole server from such a connection, the
- * databases its role can CONNECT to as the outer container level and a per-database session for every request; the
- * package serves no catalog session (gap postgres/serverLevelCatalogs), so the titles of that browse are gone (see the
- * file's docblock) and the ones about the connection itself are kept.
+ * A connection with an empty `database`: the session opens the maintenance database (`postgres`, then `template1`).
+ * The legacy provider reached the whole server from such a connection, the databases its role can CONNECT to as the
+ * outer container level and a per-database session for every request. The package's session lists those databases
+ * when the host opens it as the connection's server session (`OpenContext.serverLevel`), and a session the host opens
+ * with a database named serves that database; the per-database sessions, their admission and their bound are the
+ * host's now, so the titles about them are gone (see the file's docblock), and the ones about the connection itself
+ * and its listing are kept. Opened without `serverLevel`, the session serves the maintenance database's schemas.
  */
 describe("PostgreSQL server-level connection (#1530)", () => {
   function serverLevel(overrides: LegacyConnection = {}) {
@@ -11592,6 +11598,103 @@ describe("PostgreSQL server-level connection (#1530)", () => {
         Object.assign(new Error(`database "${String(config.database)}" does not exist`), { code: "3D000" });
       await expect(serverLevel().connect()).rejects.toThrow(/database "template1" does not exist/);
       expect(poolsIn("template1")[0].ended).toBe(true);
+    });
+  });
+
+  describe("the databases", () => {
+    const DATABASES = ["analytics", "postgres", "shop"];
+    const SCHEMAS = [
+      { name: "app", is_session_default: 0 },
+      { name: "public", is_session_default: 1 },
+    ];
+
+    /**
+     * The server: a role the read-only profile admits, its database listing and a database's schemas, then
+     * `defaultMockQuery`, each statement recorded.
+     */
+    function serverAnswers(asked: string[]): typeof mockQueryFn {
+      return async (sql) => {
+        asked.push(sql);
+        if (sql.includes("is_superuser")) {
+          return {
+            rows: [
+              { is_superuser: false, reads_server_files: false, writes_server_files: false, executes_programs: false },
+            ],
+          };
+        }
+        if (sql.includes("has_database_privilege") && sql.includes("ORDER BY d.datname")) {
+          return { rows: DATABASES.map((name) => ({ name })) };
+        }
+        if (sql.includes("pg_namespace") && sql.includes("is_session_default")) return { rows: SCHEMAS };
+        return defaultMockQuery(sql);
+      };
+    }
+
+    /** The connection's server session, as the host opens it, connected. */
+    async function serverSession(profile: { readonly readOnly?: boolean } = {}) {
+      const session = newSession(makePgConfig({ database: "" }), profile, { serverLevel: true });
+      await session.connect();
+      return session;
+    }
+
+    test("a server session lists the databases the role can connect to, and marks none as the session's", async () => {
+      const asked: string[] = [];
+      mockQueryFn = serverAnswers(asked);
+      const session = await serverSession();
+      const databases = DATABASES.map((name) => ({ path: [name], name, level: 0 }));
+      expect(await session.listContainers()).toEqual(databases);
+      const listing = asked.at(-1) ?? "";
+      expect(listing).toContain("d.datallowconn");
+      expect(listing).toContain("NOT d.datistemplate");
+      expect(listing).toContain("has_database_privilege(d.oid, 'CONNECT')");
+      // An empty parent is the top level too, and the listing runs on the session's own pool.
+      expect(await session.listContainers([])).toEqual(databases);
+      expect(mockPoolsMade.map((pool) => pool.config.database)).toEqual(["postgres"]);
+      await session.disconnect();
+    });
+
+    test("a server session under the read-only profile lists the databases inside a read-only transaction", async () => {
+      const asked: string[] = [];
+      mockQueryFn = serverAnswers(asked);
+      const session = await serverSession({ readOnly: true });
+      asked.length = 0;
+      expect((await session.listContainers()).map(({ name }) => name)).toEqual(DATABASES);
+      expect(asked.map((sql) => sql.trim().split(/\s+/, 1)[0])).toEqual(["BEGIN", "SELECT", "ROLLBACK"]);
+      expect(asked[0]).toBe("BEGIN READ ONLY");
+      await session.disconnect();
+    });
+
+    test("a connection that names no database lists the databases the role can connect to above their schemas", async () => {
+      const asked: string[] = [];
+      mockQueryFn = serverAnswers(asked);
+      const server = await serverSession();
+      const [, , shop] = await server.listContainers();
+      expect(shop).toEqual({ path: ["shop"], name: "shop", level: 0 });
+      // One database's schemas come from a session opened in it, as the host opens one: the database named, no
+      // server level.
+      const inShop = newSession(makePgConfig({ database: shop?.name }));
+      await inShop.connect();
+      expect(await inShop.listContainers()).toEqual([
+        { path: ["app"], name: "app", level: 0, isSessionDefault: false },
+        { path: ["public"], name: "public", level: 0, isSessionDefault: true },
+      ]);
+      expect(mockPoolsMade.map((pool) => pool.config.database)).toEqual(["postgres", "shop"]);
+      await inShop.disconnect();
+      await server.disconnect();
+    });
+
+    test("without serverLevel the maintenance database's schemas are listed as before", async () => {
+      const asked: string[] = [];
+      mockQueryFn = serverAnswers(asked);
+      const provider = serverLevel();
+      await provider.connect();
+      expect(await provider.listContainers()).toEqual([
+        { path: ["app"], name: "app", level: 0, isSessionDefault: false },
+        { path: ["public"], name: "public", level: 0, isSessionDefault: true },
+      ]);
+      expect(asked.some((sql) => sql.includes("has_database_privilege"))).toBe(false);
+      expect(mockPoolsMade.map((pool) => pool.config.database)).toEqual(["postgres"]);
+      await provider.disconnect();
     });
   });
 

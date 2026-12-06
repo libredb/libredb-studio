@@ -54,8 +54,8 @@ import { type RecordedUnit, runRecorded } from "@/lib/query-events/recorded-run"
  *
  * The connection resolves for any engine the server serves (`resolveServedConnection`). An engine whose record offers
  * no column profile is refused by name before the open, outcome not-sent, 400 `FACET_NOT_OFFERED`
- * (docs/providers/CONTRACT.md, clause C-107), and so is a catalog its record does not offer
- * (`assertEditorFieldsOffered`). Every failure of the open and of each read is the request's one answer of the engine's
+ * (docs/providers/CONTRACT.md, clause C-107), and so is a catalog on a connection that serves no catalog session
+ * (`assertEditorFieldsOffered`); on one that does, the profile reads in that catalog's session (`editorTarget`). Every failure of the open and of each read is the request's one answer of the engine's
  * failures (`packageAnswers` in src/lib/api/package-errors.ts): a legacy record's and Studio's own as themselves, a
  * provider package's in the words its register row grants, logged once, so a kind that ends the profile answers its own
  * status and any other failure is one measure's refusal.
@@ -336,9 +336,9 @@ export async function POST(req: NextRequest) {
       markNotSent(refusal);
       throw refusal;
     }
-    // A catalog the record does not offer is refused before the open, as the editor's statement routes refuse it; the
-    // profile asks no plan, no database and no unbounded page.
-    assertEditorFieldsOffered(engine, { body, explain: false, database: undefined, unlimited: false });
+    // A catalog on a connection that serves no catalog session is refused before the open, as the editor's statement
+    // routes refuse it; the profile asks no plan, no database and no unbounded page.
+    assertEditorFieldsOffered(engine, { connection, body, explain: false, database: undefined, unlimited: false });
     const path = tablePath as string[];
     // The LABEL, for the response alone: the profiler names its export after it.
     const tableName = objectSegment(path);

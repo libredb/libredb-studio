@@ -466,11 +466,15 @@ describe("inspect_schema on a provider package's engine", () => {
   });
 
   test("a database named on a package engine's connection is refused before any open", async () => {
+    // The argument's schema text says what MCP does with it: no call is read in another database (#1530).
+    expect(InspectSchemaInputSchema.shape.database.description).toBe(
+      "Not taken: MCP reads a connection only in the database it opens, the one it names or, where it names none, the one its engine opens without a name, so a call that names a database is refused.",
+    );
     const seen = hooksFor(TREE);
     const result = await inspect(listedOf(TREE), { database: "other" });
     expect(result).toEqual({
       content: [
-        { type: "text", text: "This connection reads only the database it names; call again without database." },
+        { type: "text", text: "MCP reads this connection only in the database it opens; call again without database." },
       ],
       isError: true,
     });

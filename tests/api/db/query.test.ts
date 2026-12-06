@@ -1920,10 +1920,9 @@ describe("POST /api/db/query on a server-level connection (#1530)", () => {
     (mockProvider.query as ReturnType<typeof mock>).mockClear();
   });
 
-  // A catalog session was a legacy provider's declaration (`catalogSessions` and `forCatalog`), which PostgreSQL's
-  // provider made; it moved into its provider package (#3177), whose record offers none, and no legacy engine left
-  // declares one, so the cases of a run in the session of the named database and of a declared catalog refused on a
-  // pinned connection left with it. The refusal below holds for every engine whose record offers no catalog session.
+  // A run in the session of the named database is a server-level connection's (`servesCatalogSessions` in
+  // src/lib/db/catalog-scope.ts), read over a planted package in tests/api/db/objects/server-level-catalogs.test.ts. A
+  // connection that names its own database serves no catalog session, so a catalog on it is refused before any open.
   test("refuses a catalog on a connection pinned to its database", async () => {
     const res = await POST(
       createMockRequest("/api/db/query", {
@@ -1933,7 +1932,7 @@ describe("POST /api/db/query on a server-level connection (#1530)", () => {
     );
     expect(res.status).toBe(400);
     expect((await parseResponseJSON<{ error: string }>(res)).error).toBe(
-      "This connection's engine offers no catalog session in this LibreDB Studio, so Studio opened nothing.",
+      'This postgres connection runs every request in its own database and cannot run one in "shop": it names its own database',
     );
     expect(mockProvider.query).not.toHaveBeenCalled();
   });

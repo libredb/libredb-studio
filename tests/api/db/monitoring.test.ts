@@ -1191,6 +1191,6 @@ describe("the monitoring route on the metadata session", () => {
   });
 
   // A catalog session was a legacy provider's declaration, which PostgreSQL's provider made; PostgreSQL moved into
-  // its provider package (#3177), whose record offers none, and no legacy engine left declares one, so the case of a
-  // dashboard in a catalog's session left with it.
+  // its provider package (#3177), and the host now opens a package's catalog sessions itself, so the case of a
+  // dashboard in a catalog's session is tests/api/db/objects/server-level-catalogs.test.ts's, over a planted package.
 });

@@ -20,9 +20,10 @@
  * pool full and idle at none, the panels and the health check each answer within 1,000 ms, and, once the holders end,
  * the editor's session answers the same panels.
  *
- * The routes' own composition of these calls (the metadata provider cache, the host core, the editor's catalog session
- * on a connection that names no database) is Studio's, and is not driven here: a connection that names no database
- * opens the maintenance database and browses that one (PostgreSQL's parity gap `postgres/serverLevelCatalogs`).
+ * The routes' own composition of these calls (the metadata provider cache, the host core, the server and catalog
+ * sessions of a connection that names no database) is Studio's, and is not driven here: Studio lists the server's
+ * databases on a server session and reads each one on a session opened in it, held over a planted package by
+ * Studio's tests/api/db/objects/server-level-catalogs.test.ts.
  *
  * It is NOT in `bun run test`: the runner excludes `tests/live/` by name (`EXCLUDED` in Studio's
  * `tests/runner/discover.ts`). It needs Docker and nothing else, from packages/provider-postgres:

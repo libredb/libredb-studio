@@ -78,8 +78,8 @@ import {
  * record offers none, it reads the record's read-only metadata session instead (`metadataTargetWithinCall`, clause
  * C-66), opened through the package's own `open` under the read-only policy that sends no statement, so the package may
  * answer it less than it answers the editor, signed in as the seed's agent credential where the seed sets one (C-109);
- * a database named on the call is refused before that open (`packageDatabaseChoice`), since a package's record offers
- * no catalog session. A failure the package's open raised, and one a tree read of the package's session raised
+ * a database named on the call is refused before that open (`packageDatabaseChoice`), since MCP opens no catalog
+ * session. A failure the package's open raised, and one a tree read of the package's session raised
  * (`recordingRaised`, `raisedByTreeRead`), is answered by the record (`packageFailureAnswer`, clause C-112), logged
  * once: behind the notice naming the package where its register row grants the package its own words, and in Studio's
  * sentence naming its code otherwise, a refused execution profile behind that notice in this tool's sentence, as a
@@ -95,14 +95,13 @@ import {
  * with no record written and nothing opened (docs/providers/CONTRACT.md, clause C-82).
  *
  * One deadline, the call's start plus timeout_ms, covers every provider call, and none starts after it, while one
- * already started runs on. The open's scrub, the acquisition or the read-only metadata session's open, and the database
- * choice each run through `raceDeadline`; the acquisition and the read-only metadata session's open also hand the open
- * the call's wait (`acquireWithinCall`, `metadataTargetWithinCall`), so the host's open releases the call at its
- * deadline or when its request leaves (clause C-81), and the choice's catalog session open is bounded by that race
- * alone. Each container listing, each relation kind's listing and each table's description, and the choice's database
- * listing, is a host core tree call on the call's tree (`mcpTargetTree`, clause C-82), under the call's deadline and
- * the request's signal; a read the call stopped waiting for that fails afterwards is logged under `/api/mcp` by its
- * action, kind and code.
+ * already started runs on. The open's scrub and the read-only metadata session's open each run through
+ * `raceDeadline`; the session's open also hands the open the call's wait (`metadataTargetWithinCall`), so the host's
+ * open releases the call at its deadline or when its request leaves (clause C-81). The database choice is made before
+ * any open and calls no provider (`packageDatabaseChoice`). Each container listing, each relation kind's listing and
+ * each table's description is a host core tree call on the call's tree (`mcpTargetTree`, clause C-82), under the
+ * call's deadline and the request's signal; a read the call stopped waiting for that fails afterwards is logged under
+ * `/api/mcp` by its action, kind and code.
  * Foreign keys come from the description the call makes for columns or indexes anyway, so asking for them alone adds
  * a description only where the engine may declare keys.
  * The schema names are what the last container listing `chooseContainer` made answered, so asking for them sends

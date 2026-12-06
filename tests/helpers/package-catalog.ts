@@ -437,7 +437,10 @@ export function kindWordsModel(kindWords: readonly { readonly kind: string }[]):
  * its catalog read requested as a command, and an object model stating the kinds its catalog capture's kind words name
  * (`kindWordsModel`). The agent segment states its retry and its capture as null: Studio binds no function for a retry
  * (docs/providers/CONTRACT.md, clause M-68), which admission refuses a package stating, and an engine planted with these
- * claims exports no function table, so a capture builder it named would be refused as missing.
+ * claims exports no function table, so a capture builder it named would be refused as missing. The server level, whose
+ * two gates read it at opposite values, is requested false, the loosest at governance admission: the SDK admits it true
+ * only for an engine whose package offers objects.tree (`server-level-model-unstated`), which a manifest this edit is
+ * applied to does not.
  */
 export function withLoosestClaims(engine: EditableEngine): void {
   const postgres = (
@@ -478,7 +481,7 @@ export function withLoosestClaims(engine: EditableEngine): void {
   };
   engine.connection.sshTunnel = { offered: true };
   engine.connection.opensLocalFile = false;
-  engine.connection.serverLevelWithoutDatabase = true;
+  engine.connection.serverLevelWithoutDatabase = false;
   engine.connection.agentCredential = { form: "pair", supersededBy: [] };
   engine.facets = {
     ...engine.facets,
@@ -493,6 +496,20 @@ export function withLoosestClaims(engine: EditableEngine): void {
   (engine as Record<string, unknown>).agent = postgres.agent;
   (engine as Record<string, unknown>).objects = kindWordsModel(kindWords);
 }
+
+/**
+ * `withLoosestClaims` with the server level requested true, the loosest at the choice of database, as the two edits
+ * of `admittedManifest`: the engine's, and the manifest's offer of objects.tree, which the SDK requires beside it.
+ */
+export const LOOSEST_SERVER_LEVEL = Object.freeze({
+  engine(engine: EditableEngine): void {
+    withLoosestClaims(engine);
+    engine.connection.serverLevelWithoutDatabase = true;
+  },
+  manifest(manifest: EditableManifest): void {
+    (manifest.calls as Record<string, Record<string, unknown>>).objects.tree = "offered";
+  },
+});
 
 /**
  * Statement language data a fixture package declares: `acmeql`, a request language whose statements name no operation,

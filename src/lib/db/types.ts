@@ -1819,8 +1819,8 @@ export interface ProviderCapabilities {
    * The connection reaches a whole server and names no catalog (#1530): each request runs in the
    * catalog the caller picks through `forCatalog()`. Absent means requests run where it points.
    *
-   * No provider package's record offers a catalog session, so Studio refuses a caller's catalog by name
-   * (docs/providers/CONTRACT.md clause M-57).
+   * A provider package's engine states it per connection, read off its record and never off a session
+   * (`servesCatalogSessions` in src/lib/db/catalog-scope.ts), as `POST /api/db/provider-meta` answers it.
    */
   catalogSessions?: true;
   /**

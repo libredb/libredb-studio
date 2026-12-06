@@ -17,7 +17,8 @@ const ROUTE = "api/db/pool-stats";
  * (docs/providers/CONTRACT.md, clause C-74) under its own deadline and the request's signal, on the record's editor
  * session, whose pool it reports, for any engine the server serves: a legacy provider's bridged session or a provider
  * package's own (clause C-107), where the session offers it; a session that reads no pool statistics answers zeros and
- * a sentence saying so. A catalog the record does not offer is refused by name before any open (clause C-111). A
+ * a sentence saying so. A catalog reports that catalog session's pool on a connection that serves catalog sessions,
+ * and is refused by name before any open on every other (`editorMonitoringTarget`, clause C-111). A
  * package's failure, of its open or of the read, is answered and logged once through the request's `PackageAnswers`
  * (clause C-112), so the route writes no second line for it.
  */

@@ -19,8 +19,9 @@ const ROUTE = "api/db/monitoring";
  * by `providerMonitoring` (docs/providers/CONTRACT.md, clause C-74), each under its own deadline and the request's
  * signal, so a request that leaves answers 499 `QUERY_CANCELLED` and a read past its deadline 504. The panels are read
  * on the record's metadata session (clause C-66), never behind the editor's statements, for any engine the server
- * serves: a legacy provider's bridged session or a provider package's own (clause C-107). A catalog the record does
- * not offer, and a session that does not offer `monitoring.panel`, are refused by name before any call (clause C-111).
+ * serves: a legacy provider's bridged session or a provider package's own (clause C-107), or the session of the
+ * request's catalog on a connection that serves catalog sessions. A catalog on any other connection, and a session that
+ * does not offer `monitoring.panel`, are refused by name before any call (clause C-111).
  * A package's failure, of its open or of a read, is answered and logged once through the request's `PackageAnswers`
  * (clause C-112), so the route writes no second line for it, and the two sentences a panel answer writes, the
  * overview's table count sentence and the cache advice, reach the client under the record's grant of its words.

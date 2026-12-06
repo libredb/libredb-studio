@@ -87,7 +87,7 @@
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevelWithoutDatabase": false,
+        "serverLevelWithoutDatabase": true,
         "agentCredential": {
           "form": "pair",
           "supersededBy": []
@@ -918,7 +918,7 @@
           "agentCredentialRequired": false,
           "opensLocalFile": false,
           "hostPathFields": [],
-          "serverLevelWithoutDatabase": false,
+          "serverLevelWithoutDatabase": true,
           "sshTunnel": null,
           "agentCredential": {
             "form": "pair",
