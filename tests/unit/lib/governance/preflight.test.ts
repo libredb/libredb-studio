@@ -15,7 +15,6 @@ import { resetGovernanceKeyring } from "@/lib/governance/keyring";
 import { verifyGovernanceEnvAtBoot } from "@/lib/governance/preflight";
 import { readMcpSwitch } from "@/lib/mcp/config";
 import { sampleSwitchVariable } from "@/lib/seed/sample-names";
-import { SAMPLES } from "@/lib/seed/samples";
 import { keyringFileOf, removeKeyringFiles, testKey, writeKeyringFile } from "../../../helpers/governance/keyring-file";
 
 /** Recognisable on sight as test values; the banner must never carry one. */
@@ -385,6 +384,7 @@ describe("governance/preflight verifyGovernanceEnvAtBoot", () => {
   test("every served sample's switch variable is read by the preflight", () => {
     // A planted engine's switch, named by the sample naming rule, not by a list the preflight holds.
     const planted = sampleSwitchVariable("acmepreflight");
+    const earlier = sampleSwitchVariable("acmeapreflight");
     const sentence = (name: string, value: string) =>
       `${name} is ${JSON.stringify(value)}: governance mode offers no sample connection, so set it to false or unset it`;
     try {
@@ -399,21 +399,18 @@ describe("governance/preflight verifyGovernanceEnvAtBoot", () => {
         expect(run.problems).toEqual([sentence(planted, value)]);
       }
 
-      // Every switch set to a value other than false is named, in name order: the table's rows as before.
-      const rows = [...SAMPLES.values()].map(({ switchVariable }) => switchVariable);
-      for (const name of rows) process.env[name] = "true";
+      // Every switch set to a value other than false is named, in name order: a second planted engine's sorts first.
+      process.env[earlier] = "true";
       const run = runPreflight();
-      expect(run.problems).toEqual(
-        [...rows, planted].sort().map((name) => sentence(name, name === planted ? "1" : "true")),
-      );
+      expect(run.problems).toEqual([sentence(earlier, "true"), sentence(planted, "1")]);
       // A variable that only resembles the form is not read.
-      for (const name of rows) delete process.env[name];
+      delete process.env[earlier];
       delete process.env[planted];
       process.env[`${planted}S`] = "true";
       process.env[`X_${planted}`] = "true";
       expect(runPreflight().passed).toBe(true);
     } finally {
-      for (const name of [planted, `${planted}S`, `X_${planted}`]) delete process.env[name];
+      for (const name of [planted, earlier, `${planted}S`, `X_${planted}`]) delete process.env[name];
     }
   });
 

@@ -1,8 +1,7 @@
 /**
  * The managed connections listing over two declared samples, as the boot hook hands them: the planted sample offered
  * to administrators only and a second one offered to every role (tests/helpers/planted-declared-sample.ts), each with
- * its asset in an artifact directory of its own. The second one stands where the sample table's LibreDB row stood
- * before LibreDB's sample moved into its provider package's manifest; its sample is held end to end by
+ * its asset in an artifact directory of its own. LibreDB's own sample is held end to end by
  * packages/provider-libredb/tests/integration/sample-opens.test.ts.
  */
 import { describe, test, expect, afterEach, beforeEach, spyOn } from "bun:test";
@@ -95,7 +94,7 @@ function removeSecondAsset(): void {
 }
 
 /** The sentence a declared sample's missing asset is listed unavailable with. */
-const ASSET_MISSING = unavailableSentence("asset-missing", undefined, "package");
+const ASSET_MISSING = unavailableSentence("asset-missing");
 
 describe("getManagedConnections: a sample every role is offered", () => {
   beforeEach(() => {

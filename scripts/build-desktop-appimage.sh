@@ -486,7 +486,7 @@ if [ "$RUN_SMOKE" = "true" ]; then
   # .next/node_modules holds the externalized database drivers; it is absent when
   # the symlink materialization above is skipped or regresses, and then every
   # request fails with "Failed to load external module <driver>-<hash>".
-  for required in server.js .next/BUILD_ID .next/node_modules seed-assets providers/providers.lock.json; do
+  for required in server.js .next/BUILD_ID .next/node_modules providers/providers.lock.json; do
     if [ ! -e "$APPDIR_PAYLOAD/$required" ]; then
       echo "Smoke test FAILED: bundled payload is missing $required" >&2
       exit 1
@@ -505,7 +505,6 @@ if [ "$RUN_SMOKE" = "true" ]; then
       PORT="$PORT" \
       STORAGE_PROVIDER=sqlite \
       STORAGE_SQLITE_PATH="$STORAGE_DIR/libredb-storage.db" \
-      SEED_ASSETS_DIR="$APPDIR_PAYLOAD/seed-assets" \
       LIBREDB_BUNDLED_PROVIDERS_DIR="$APPDIR_PAYLOAD/providers" \
       "$APPDIR_NODE" server.js
   ) > "$WORK_DIR/server.log" 2>&1 &
@@ -540,7 +539,7 @@ if [ "$RUN_SMOKE" = "true" ]; then
   fi
   echo "==> Smoke: auth-bootstrap.json written (desktop auth handoff can read it)"
 
-  # SEED_ASSETS_DIR and LIBREDB_BUNDLED_PROVIDERS_DIR above mirror what the
+  # LIBREDB_BUNDLED_PROVIDERS_DIR above mirrors what the
   # shell's sidecar_env sets (desktop/src-tauri/src/sidecar.rs), so the boot
   # reads the bundled lock the required list checks for. Both built-in samples are copied
   # asynchronously after boot, so wait for both files in the data directory,

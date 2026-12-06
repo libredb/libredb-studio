@@ -1,28 +1,15 @@
 /**
  * The built-in sample service (src/lib/seed/samples.ts): the one enablement rule every sample follows, the targets and
- * their admission, the asset directory setting, the per-sample seed state, and startSampleSeeding, which copies every
- * enabled, admitted sample and logs each outcome once.
+ * their admission, the per-sample seed state, and startSampleSeeding, which copies every enabled, admitted sample and
+ * logs each outcome once.
  *
  * A case about two samples lists a planted bundled package's declared sample, offered to administrators, first and a
  * second planted one, offered to every role, second (tests/helpers/planted-declared-sample.ts), as the boot hook hands
- * declared samples; each asset is read from its own artifact directory. The sample table (`SAMPLES`) holds no row
- * since LibreDB's sample moved into its provider package's manifest, so the cases that read a row (the table's rows
- * and roles, a row's asset path under the seed assets directory, a row's copy from it and its asset-directory-unset
- * refusal) left with that row; the second planted sample stands where the row stood in every other case. The
- * enabled providers' rule, which reads a type id a catalog serves, is held over planted declared samples by
- * tests/unit/seed/package-samples.test.ts "every rule of a table row runs on a declared sample ...".
+ * declared samples; each asset is read from its own artifact directory. The enabled providers' rule, which reads a
+ * type id a catalog serves, is held over planted declared samples by tests/unit/seed/package-samples.test.ts.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import {
-  chmodSync,
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { forgetStorageLocation, storageLocation } from "@/lib/data-dir";
@@ -32,12 +19,10 @@ import {
   type PackageSamples,
   resetSampleSeedStates,
   sampleAdmissions,
-  sampleAssetPath,
   sampleConnection,
   sampleConsidered,
   sampleEnabled,
   sampleTarget,
-  seedAssetsDirectory,
   seededSampleAdmissions,
   setSampleSeedState,
   startSampleSeeding,
@@ -68,8 +53,6 @@ import { servingCommittedPackages } from "../../helpers/committed-package-catalo
 beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
 afterAll(forgetServerCatalog);
 
-const ROOT = path.resolve(import.meta.dir, "../../..");
-
 const ENV_KEYS = [
   "GOVERNANCE_SOURCE",
   "KUBERNETES_ACCESS_REVIEW",
@@ -79,7 +62,6 @@ const ENV_KEYS = [
   PLANTED_SAMPLE_PATH,
   SECOND_SAMPLE_SWITCH,
   SECOND_SAMPLE_PATH,
-  "SEED_ASSETS_DIR",
   "STORAGE_SQLITE_PATH",
   "NODE_ENV",
 ];
@@ -137,7 +119,6 @@ beforeEach(() => {
   }
   // A data directory of this test's own, so a default target never names the developer's ./data.
   process.env.STORAGE_SQLITE_PATH = path.join(temporaryDirectory(), "libredb-storage.db");
-  process.env.SEED_ASSETS_DIR = path.join(ROOT, "seed-assets");
   planted = plantDeclaredSample(temporaryDirectory());
   second = plantSecondDeclaredSample(temporaryDirectory());
   both = { declared: [planted.declared, second.declared], refused: new Map() };
@@ -462,26 +443,6 @@ describe("targets and their admission", () => {
   });
 });
 
-describe("the seed assets directory", () => {
-  test("reads the seed assets directory from SEED_ASSETS_DIR, and has none when it is unset or blank, whatever the working directory holds", () => {
-    // The working directory holds a seed-assets directory, so a fallback to it could not pass unnoticed.
-    expect(existsSync(path.join(process.cwd(), "seed-assets"))).toBe(true);
-    const spec = admissions()[1]?.spec;
-    if (spec === undefined) throw new Error("the second planted sample is not admitted");
-    process.env.SEED_ASSETS_DIR = "/opt/studio/seed-assets";
-    expect(seedAssetsDirectory()).toBe(path.resolve("/opt/studio/seed-assets"));
-    expect(sampleAssetPath(spec)).toBe(path.join(path.resolve("/opt/studio/seed-assets"), "sample", "data.db"));
-    process.env.SEED_ASSETS_DIR = "  relative/assets ";
-    expect(seedAssetsDirectory()).toBe(path.resolve(process.cwd(), "relative/assets"));
-    for (const value of [undefined, "", "   "]) {
-      if (value === undefined) delete process.env.SEED_ASSETS_DIR;
-      else process.env.SEED_ASSETS_DIR = value;
-      expect(seedAssetsDirectory()).toBeNull();
-      expect(sampleAssetPath(spec)).toBeNull();
-    }
-  });
-});
-
 describe("the seed state and the connection record", () => {
   test("a state is kept per seed id, on the process, until reset", () => {
     expect(getSampleSeedState(PLANTED_SAMPLE_SEED_ID)).toBeUndefined();
@@ -489,7 +450,7 @@ describe("the seed state and the connection record", () => {
     setSampleSeedState(SECOND_SAMPLE_SEED_ID, {
       phase: "failed",
       reason: "asset-missing",
-      sentence: unavailableSentence("asset-missing", undefined, "package"),
+      sentence: unavailableSentence("asset-missing"),
     });
     expect(getSampleSeedState(PLANTED_SAMPLE_SEED_ID)).toEqual({ phase: "seeding" });
     expect(getSampleSeedState(SECOND_SAMPLE_SEED_ID)?.phase).toBe("failed");
@@ -515,14 +476,11 @@ describe("the seed state and the connection record", () => {
   });
 
   test("every reason has a sentence that names no path, and a failure names its code when it has one", () => {
-    expect(unavailableSentence("asset-directory-unset")).toBe(
-      "No seed assets directory is set (SEED_ASSETS_DIR), so this sample was not copied. Start the server through its launcher, or set SEED_ASSETS_DIR to the seed-assets directory of this release.",
-    );
     expect(unavailableSentence("asset-missing")).toBe(
-      "This sample's file is not in the seed assets directory (SEED_ASSETS_DIR), so it was not copied. The server log names the path.",
+      "This sample's file is not in its provider package, so it was not copied. The server log names the path.",
     );
     expect(unavailableSentence("digest-mismatch")).toBe(
-      "This sample's file in the seed assets directory is not the one this LibreDB Studio ships, so it was not copied.",
+      "This sample's file in its provider package is not the one its manifest declares, so it was not copied.",
     );
     expect(unavailableSentence("copy-failed", "EACCES")).toBe(
       "This sample could not be copied into the server's data directory (EACCES). The server log names the path.",
@@ -531,10 +489,13 @@ describe("the seed state and the connection record", () => {
       "This sample could not be copied into the server's data directory. The server log names the path.",
     );
     expect(unavailableSentence("asset-unreadable", "EACCES")).toBe(
-      "This sample's file in the seed assets directory (SEED_ASSETS_DIR) could not be read (EACCES), so it was not copied. The server log names the path.",
+      "This sample's file in its provider package could not be read (EACCES), so it was not copied. The server log names the path.",
     );
     expect(unavailableSentence("asset-unreadable")).toBe(
-      "This sample's file in the seed assets directory (SEED_ASSETS_DIR) could not be read, so it was not copied. The server log names the path.",
+      "This sample's file in its provider package could not be read, so it was not copied. The server log names the path.",
+    );
+    expect(unavailableSentence("provider-refused", "PROVIDER_LOAD_FAILED")).toBe(
+      "This sample's provider package was refused when the server started (PROVIDER_LOAD_FAILED), so the sample is not offered. The server log names the package and the reason.",
     );
     expect(unavailableSentence("target-unreadable", "ENOTDIR")).toBe(
       "The server could not check this sample's path (ENOTDIR), so the sample is not created there. The server log names the path.",
@@ -620,12 +581,12 @@ describe("startSampleSeeding", () => {
       expect(getSampleSeedState(PLANTED_SAMPLE_SEED_ID)).toEqual({
         phase: "failed",
         reason: "asset-missing",
-        sentence: unavailableSentence("asset-missing", undefined, "package"),
+        sentence: unavailableSentence("asset-missing"),
       });
       expect(getSampleSeedState(SECOND_SAMPLE_SEED_ID)).toEqual({
         phase: "failed",
         reason: "asset-missing",
-        sentence: unavailableSentence("asset-missing", undefined, "package"),
+        sentence: unavailableSentence("asset-missing"),
       });
       expect(
         warn.mock.calls.map(([message, context]) => `${message}: ${context?.seedId} ${context?.reason}`).sort(),
@@ -646,30 +607,6 @@ describe("startSampleSeeding", () => {
     }
   });
 
-  test("a sample whose file is in place stays done with SEED_ASSETS_DIR unset, and nothing warns", async () => {
-    delete process.env.SEED_ASSETS_DIR;
-    const dataDir = path.dirname(process.env.STORAGE_SQLITE_PATH ?? "");
-    writeFileSync(path.join(dataDir, PLANTED_SAMPLE_FILE), "the user's edits");
-    writeFileSync(path.join(dataDir, SECOND_SAMPLE_FILE), "the user's edits");
-    const warn = spyOn(logger, "warn").mockImplementation(() => {});
-    const debug = spyOn(logger, "debug").mockImplementation(() => {});
-    try {
-      await seed();
-      expect(getSampleSeedState(PLANTED_SAMPLE_SEED_ID)).toEqual({ phase: "done" });
-      expect(getSampleSeedState(SECOND_SAMPLE_SEED_ID)).toEqual({ phase: "done" });
-      expect(warn).not.toHaveBeenCalled();
-      expect(debug.mock.calls.map(([message, context]) => `${message}: ${context?.seedId}`).sort()).toEqual([
-        `Embedded sample already present: ${PLANTED_SAMPLE_SEED_ID}`,
-        `Embedded sample already present: ${SECOND_SAMPLE_SEED_ID}`,
-      ]);
-      expect(readFileSync(path.join(dataDir, PLANTED_SAMPLE_FILE), "utf8")).toBe("the user's edits");
-      expect(readFileSync(path.join(dataDir, SECOND_SAMPLE_FILE), "utf8")).toBe("the user's edits");
-    } finally {
-      warn.mockRestore();
-      debug.mockRestore();
-    }
-  });
-
   test("an admission refusal is failed at once, logged once, and copies nothing", async () => {
     process.env[PLANTED_SAMPLE_PATH] = process.env.STORAGE_SQLITE_PATH;
     process.env[SECOND_SAMPLE_SWITCH] = "false";
@@ -679,7 +616,7 @@ describe("startSampleSeeding", () => {
       expect(getSampleSeedState(PLANTED_SAMPLE_SEED_ID)).toEqual({
         phase: "failed",
         reason: "target-reserved",
-        sentence: unavailableSentence("target-reserved", undefined, "package"),
+        sentence: unavailableSentence("target-reserved"),
       });
       await seeding;
       expect(warn.mock.calls.map(([message, context]) => [message, context?.seedId, context?.reason])).toEqual([

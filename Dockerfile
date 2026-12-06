@@ -135,9 +135,8 @@ RUN node scripts/build-lock-module.mjs
 # new root file leaves every artifact family through one edit. The script refuses
 # to run against anything that is not an assembled payload, and the asserts below
 # are what turn an over-eager future entry into a failed build rather than a
-# provider failing at runtime. `seed-assets/` is not on the list and is COPYed
-# explicitly below in any case, where SEED_ASSETS_DIR names it for the server,
-# and so is `providers/`, from the bundled-providers stage, where
+# provider failing at runtime. `providers/` is not on the list and is COPYed
+# explicitly below, from the bundled-providers stage, where
 # LIBREDB_BUNDLED_PROVIDERS_DIR names it; nothing else under /app is read at
 # runtime.
 #
@@ -246,12 +245,6 @@ COPY --from=builder /usr/src/app/node_modules/better-sqlite3 ./node_modules/bett
 # tarball does not carry (keep scripts/build-standalone-payload.sh in sync).
 COPY --from=builder /usr/src/app/THIRD_PARTY_NOTICES.txt ./THIRD_PARTY_NOTICES.txt
 
-# The built-in samples' committed assets (src/lib/seed/samples.ts). Output file
-# tracing never sees them, so they are copied explicitly (keep
-# scripts/build-standalone-payload.sh in sync), and SEED_ASSETS_DIR names them
-# for the server, so finding them does not depend on the working directory.
-COPY --from=builder /usr/src/app/seed-assets ./seed-assets
-ENV SEED_ASSETS_DIR=/app/seed-assets
 # Studio's bundled providers directory, packed and locked in the bundled-providers
 # stage above; LIBREDB_BUNDLED_PROVIDERS_DIR names it for the server, and the Helm
 # chart and the OpenShift operator inherit this ENV (docs/DISTRIBUTION.md,

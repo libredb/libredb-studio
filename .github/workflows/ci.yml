@@ -1698,7 +1698,7 @@ jobs:
   # tarball channel (extract + node server.js) and the npx channel
   # (bin/studio.js --archive). The regular e2e job covers the same spec
   # against the repo build; this one catches packaging-only regressions
-  # (e.g. a payload missing seed-assets/). scripts/channel-embedded-sample-e2e.sh
+  # (e.g. a payload missing providers/). scripts/channel-embedded-sample-e2e.sh
   channel-e2e:
     name: Channel E2E (tarball + npx)
     # Main only (see the note at the top of this file).

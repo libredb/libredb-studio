@@ -10,7 +10,7 @@
  * the next-dev channel) and playwright.channel.config.ts, where
  * scripts/channel-embedded-sample-e2e.sh boots a packaged artifact (tarball,
  * npx, docker, deb, rpm, snap, homebrew) and passes CHANNEL_E2E_BASE_URL.
- * Packaging bugs (a payload missing seed-assets/) only surface in the
+ * Packaging bugs (a payload missing providers/) only surface in the
  * channel harness, which is why one `bun run test:e2e` is not enough.
  *
  * Credentials are the fixed test env from playwright.config.ts webServer.env;

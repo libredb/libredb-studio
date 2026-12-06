@@ -44,14 +44,7 @@ const { getPendingSeeds, getUnavailableSamples } = await import("@/lib/seed");
 const { getSampleSeedState, resetSampleSeedStates, seededSampleAdmissions, startSampleSeeding, unavailableSentence } =
   await import("@/lib/seed/samples");
 
-const ROOT = path.resolve(import.meta.dir, "../../..");
-const ENV_KEYS = [
-  PLANTED_SAMPLE_SWITCH,
-  PLANTED_SAMPLE_PATH,
-  SECOND_SAMPLE_PATH,
-  "SEED_ASSETS_DIR",
-  "STORAGE_SQLITE_PATH",
-];
+const ENV_KEYS = [PLANTED_SAMPLE_SWITCH, PLANTED_SAMPLE_PATH, SECOND_SAMPLE_PATH, "STORAGE_SQLITE_PATH"];
 const saved: Record<string, string | undefined> = {};
 let dir: string;
 let plantedFile: string;
@@ -82,7 +75,6 @@ beforeEach(() => {
   process.env.STORAGE_SQLITE_PATH = path.join(dir, "libredb-storage.db");
   process.env[PLANTED_SAMPLE_PATH] = plantedFile;
   process.env[SECOND_SAMPLE_PATH] = secondFile;
-  process.env.SEED_ASSETS_DIR = path.join(ROOT, "seed-assets");
   rejections.clear();
   held.clear();
   copySampleAsset.mockClear();
@@ -161,7 +153,7 @@ describe("a copy that rejects with anything but a SampleCopyError", () => {
       expect(getSampleSeedState(PLANTED_SAMPLE_SEED_ID)).toEqual({
         phase: "failed",
         reason: "asset-missing",
-        sentence: unavailableSentence("asset-missing", undefined, "package"),
+        sentence: unavailableSentence("asset-missing"),
       });
     } finally {
       warn.mockRestore();

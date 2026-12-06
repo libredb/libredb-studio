@@ -547,30 +547,6 @@ describe("published image variants", () => {
   });
 
   test.each(VARIANTS)(
-    "%s sets SEED_ASSETS_DIR to the directory its runner stage copies seed-assets into",
-    (variant) => {
-      // The server reads the built-in samples' assets from SEED_ASSETS_DIR
-      // (docs/DISTRIBUTION.md, "Built-in sample assets"), so the image names the
-      // directory it ships instead of leaving it to the working directory.
-      const runner = instructions(readRepoFile(variant).split(/^FROM .* AS runner$/m)[1] ?? "");
-      const workdir = runner
-        .filter((line) => /^WORKDIR\s/.test(line))
-        .map((line) => line.replace(/^WORKDIR\s+/, ""))
-        .at(-1);
-      const destination = runner
-        .map((line) => /^COPY .*\/usr\/src\/app\/seed-assets\s+(\S+)$/.exec(line)?.[1])
-        .find((match) => match !== undefined);
-      const settings = runner.filter((line) => line.startsWith("ENV SEED_ASSETS_DIR="));
-
-      expect(workdir).toBeDefined();
-      expect(destination).toBeDefined();
-      const expected = posix.resolve(workdir ?? "", destination ?? "");
-      expect(settings).toEqual([`ENV SEED_ASSETS_DIR=${expected}`]);
-      expect(expected).toBe("/app/seed-assets");
-    },
-  );
-
-  test.each(VARIANTS)(
     "%s packs and locks the listed provider packages in a stage built on its deps stage, outside the source tree",
     (variant) => {
       // The bundled step runs under Bun on the workspace install (scripts/bundled-providers.ts), which only the deps
@@ -613,13 +589,15 @@ describe("published image variants", () => {
           .split(/\s+/)
           .slice(1)
           .filter((word) => word.startsWith("--") && !word.startsWith("--from="));
-      const seedAssetsCopy = runner!.lines.find((line) => /^COPY .*\/usr\/src\/app\/seed-assets\s+\S+$/.test(line));
+      // The same ownership as the server payload the runner unpacks.
+      const payloadCopy = runner!.lines.find((line) => /^COPY .*\/usr\/src\/app\/\.next\/standalone\s+\S+$/.test(line));
       const providersCopies = runner!.lines.filter((line) => line.includes(`--from=${bundled!.name}`));
       expect(providersCopies).toHaveLength(1);
       const copy = providersCopies[0];
       const words = copy.split(/\s+/);
       expect(words.at(-2)).toBe(out);
-      expect(copyFlags(copy)).toEqual(copyFlags(seedAssetsCopy ?? ""));
+      expect(payloadCopy).toBeDefined();
+      expect(copyFlags(copy)).toEqual(copyFlags(payloadCopy ?? ""));
       const expected = posix.resolve(workdirOf(runner!.lines), words.at(-1) ?? "");
       expect(expected).toBe("/app/providers");
 

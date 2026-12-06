@@ -278,9 +278,6 @@ COPY --chown=nextjs:nodejs --from=builder /usr/src/app/public ./public
 COPY --chown=nextjs:nodejs --from=builder /usr/src/app/.next/standalone ./
 COPY --chown=nextjs:nodejs --from=builder /usr/src/app/.next/static ./.next/static
 COPY --chown=nextjs:nodejs --from=builder /usr/src/app/node_modules/better-sqlite3 ./node_modules/better-sqlite3
-# The built-in samples' assets, which SEED_ASSETS_DIR names for the server.
-COPY --chown=nextjs:nodejs --from=builder /usr/src/app/seed-assets ./seed-assets
-ENV SEED_ASSETS_DIR=/app/seed-assets
 # Studio's bundled providers directory, packed and locked in the bundled-providers
 # stage above; LIBREDB_BUNDLED_PROVIDERS_DIR names it for the server, and the Helm
 # chart and the OpenShift operator inherit this ENV (docs/DISTRIBUTION.md,

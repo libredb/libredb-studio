@@ -1,20 +1,16 @@
 #!/usr/bin/env node
 /**
- * The launcher of `bun dev` and `bun start` (package.json `dev` and `start`): runs the Next.js CLI with SEED_ASSETS_DIR
- * set to this checkout's own seed-assets directory, the built-in samples' assets, unless the shell or a .env file
- * Next.js loads sets it (docs/DISTRIBUTION.md, "Built-in sample assets").
- *
- * The server never takes that directory from its working directory (src/lib/seed/samples.ts), so a checkout's server
- * needs it set, as every packaged channel's launcher sets it for its payload. The default is computed from this file's
- * own location and is absolute.
+ * The launcher of `bun dev` and `bun start` (package.json `dev` and `start`): runs the Next.js CLI with the bundled
+ * providers directory it writes for the run and, under `start` on Node.js, NEXT_MANUAL_SIG_HANDLE=true, each as a
+ * paragraph below says.
  *
  * Next.js reads the process environment before any .env file and skips a key already there, so this launcher has to
- * know whether Next.js would find a non-blank SEED_ASSETS_DIR itself. To know, it calls Next.js's own loader,
+ * know whether a .env file Next.js loads sets one of the variables it reads. To know, it calls Next.js's own loader,
  * loadEnvConfig of @next/env, on its working directory, the project directory under `bun dev` and `bun start`, in the
  * mode Next.js uses for the command: development for `dev`, production for any other, and test when NODE_ENV is test.
- * The loader prints nothing here, and the Next.js CLI gets the caller's environment plus the default, never what the
- * loader loaded, so Next.js loads the same files itself and reports one it cannot read. Each of those files is thus
- * read twice, first by this launcher, so a .env that is a named pipe has to serve every read.
+ * The loader prints nothing here, and the Next.js CLI gets the caller's environment plus what this launcher sets,
+ * never what the loader loaded, so Next.js loads the same files itself and reports one it cannot read. Each of those
+ * files is thus read twice, first by this launcher, so a .env that is a named pipe has to serve every read.
  *
  * Under `start`, and only there, the Next.js CLI also gets NEXT_MANUAL_SIG_HANDLE=true when this process runs on Node.js
  * and its caller set none, so Studio's shutdown handler ends the server (docs/DISTRIBUTION.md, "Stopping the server").
@@ -81,7 +77,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { MANUAL_SIGNAL_HANDLING_VARIABLE, manualSignalHandlingEnv, seedAssetsEnv } from "../bin/lib/launcher-utils.mjs";
+import { MANUAL_SIGNAL_HANDLING_VARIABLE, manualSignalHandlingEnv } from "../bin/lib/launcher-utils.mjs";
 
 const CHECKOUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const NODE_MODULES = path.join(CHECKOUT, "node_modules");
@@ -222,7 +218,6 @@ if (step.error !== undefined || step.status !== 0) {
 
 const env = {
   ...callerEnv,
-  ...seedAssetsEnv(CHECKOUT, combinedEnv.SEED_ASSETS_DIR),
   ...(start ? manualSignalHandlingEnv(process.versions, callerManualSignalHandling) : {}),
   [BUNDLED_VARIABLE]: bundled,
 };

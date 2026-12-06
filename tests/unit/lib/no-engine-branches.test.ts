@@ -268,13 +268,6 @@ export const REGISTRIES: readonly Listed[] = [
     reason: "each engine's icon and identity colour, joined to the UI-free form data of src/lib/db/connection-form.ts",
   },
   {
-    path: "src/lib/seed/samples.ts",
-    declaration: "SAMPLES",
-    count: 2,
-    reason:
-      "the built-in sample databases, a core-owned Studio feature: one row per engine that ships a sample and has not moved into its provider package",
-  },
-  {
     path: "src/lib/sql/read-query-forms.ts",
     declaration: "READ_QUERY_FORMS",
     count: 2,

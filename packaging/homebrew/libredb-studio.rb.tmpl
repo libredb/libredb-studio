@@ -96,12 +96,7 @@ class LibredbStudio < Formula
       if [ -z "${STORAGE_SQLITE_PATH:-}" ]; then
         export STORAGE_SQLITE_PATH="#{var}/libredb-studio/libredb-storage.db"
       fi
-      # The built-in samples' assets ship in the payload (libexec/seed-assets);
-      # the server reads them from SEED_ASSETS_DIR.
-      if [ -z "${SEED_ASSETS_DIR:-}" ]; then
-        export SEED_ASSETS_DIR="#{libexec}/seed-assets"
-      fi
-      # Studio's bundled providers directory ships in the payload too
+      # Studio's bundled providers directory ships in the payload
       # (libexec/providers); a value from the environment was refused above.
       export LIBREDB_BUNDLED_PROVIDERS_DIR="#{libexec}/providers"
       # Studio's shutdown handler ends the server on SIGTERM and SIGINT

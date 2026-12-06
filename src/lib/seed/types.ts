@@ -1274,16 +1274,14 @@ export interface ManagedConnection extends DatabaseConnection, WithLiteralSeedFi
 }
 
 /**
- * Why a built-in sample (src/lib/seed/samples.ts) has no file to list: no seed assets directory is set (SEED_ASSETS_DIR
- * unset or blank) while its file is not in place, its asset is not in the seed assets directory or, for a sample a
- * provider package declares, in its package, its asset could not be read, its asset is not the pinned one, the copy
+ * Why a built-in sample (src/lib/seed/samples.ts) has no file to list: its asset is not in the provider package that
+ * declares it, its asset could not be read, its asset is not the pinned one, the copy
  * into the data directory failed, the copy met an error it does not know (a defect), its target was refused before
  * any copy because its path could not be checked or names one of the server's own storage files or another sample's
  * file, its file was in place and a later request could not find it or check its path, or the provider package of its
  * engine was refused at boot (`provider-refused`).
  */
 export type SampleUnavailableReason =
-  | "asset-directory-unset"
   | "asset-missing"
   | "asset-unreadable"
   | "digest-mismatch"

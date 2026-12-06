@@ -24,7 +24,7 @@ import * as resealAtBoot from "@/lib/storage/reseal-at-boot";
 import { closeStorageProvider } from "@/lib/storage/factory";
 import { getPendingSeeds, getUnavailableSamples } from "@/lib/seed";
 import * as samples from "@/lib/seed/samples";
-import { getSampleSeedState, resetSampleSeedStates, SAMPLES, unavailableSentence } from "@/lib/seed/samples";
+import { getSampleSeedState, resetSampleSeedStates, unavailableSentence } from "@/lib/seed/samples";
 import * as authBootstrap from "@/lib/auth-bootstrap";
 import * as shutdownHandler from "@/lib/shutdown-handler";
 import { installShutdownHandler, resetShutdownHandler } from "@/lib/shutdown-handler";
@@ -66,7 +66,6 @@ const ENV_KEYS = [
   PLANTED_SAMPLE_PATH,
   SECOND_SAMPLE_SWITCH,
   SECOND_SAMPLE_PATH,
-  "SEED_ASSETS_DIR",
   "LIBREDB_ENABLED_PROVIDERS",
   "STORAGE_SQLITE_PATH",
   "LIBREDB_PROVIDERS_DIR",
@@ -86,8 +85,6 @@ const ENV_KEYS = [
   "STORAGE_PROVIDER",
 ];
 
-const ROOT = path.resolve(import.meta.dir, "../..");
-
 /** Sets NODE_ENV, or removes it for `undefined`; the env typings declare it read-only. */
 function setNodeEnv(value: string | undefined): void {
   const env = process.env as Record<string, string | undefined>;
@@ -95,11 +92,9 @@ function setNodeEnv(value: string | undefined): void {
   else env.NODE_ENV = value;
 }
 
-/** No sample has a seed state, a row's or the planted declared one's: register() never started seeding. */
+/** The planted declared sample has no seed state: register() never started seeding. */
 function noSampleStarted(): boolean {
-  return [...[...SAMPLES.values()].map((spec) => spec.seedId), PLANTED_SAMPLE_SEED_ID].every(
-    (seedId) => getSampleSeedState(seedId) === undefined,
-  );
+  return getSampleSeedState(PLANTED_SAMPLE_SEED_ID) === undefined;
 }
 
 /** Whether a host core is installed in this process. */
@@ -128,7 +123,7 @@ describe("instrumentation register()", () => {
   /**
    * The two samples bundled packages declare, which register() is handed as it reads its bundled packages' samples
    * (tests/helpers/planted-declared-sample.ts): no provider package is admitted in this file, so the read is answered
-   * with them. The sample table holds no row since LibreDB's sample moved into its provider package (#3182).
+   * with them.
    */
   let planted: PlantedDeclaredSample;
   let second: PlantedDeclaredSample;
@@ -142,8 +137,6 @@ describe("instrumentation register()", () => {
     }
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "instrumentation-"));
     process.env.STORAGE_SQLITE_PATH = path.join(tmpDir, "libredb-storage.db");
-    // Every launcher sets it; the server never takes the seed assets directory from its working directory.
-    process.env.SEED_ASSETS_DIR = path.join(ROOT, "seed-assets");
     // Keep the boot banner out of the test output; the banner tests below opt
     // back in explicitly.
     process.env.LIBREDB_NO_BANNER = "1";
@@ -1276,9 +1269,6 @@ describe("instrumentation register()", () => {
     process.env.AUTH_BOOTSTRAP = "off";
     process.env[PLANTED_SAMPLE_PATH] = path.join(tmpDir, PLANTED_SAMPLE_FILE);
     process.env[SECOND_SAMPLE_PATH] = path.join(tmpDir, SECOND_SAMPLE_FILE);
-    const emptyAssets = path.join(tmpDir, "no-assets");
-    fs.mkdirSync(emptyAssets);
-    process.env.SEED_ASSETS_DIR = emptyAssets;
     // A declared sample's asset is read from its artifact: removed there, its copy fails.
     fs.rmSync(path.join(planted.declared.artifact, "sample", "data.db"));
     fs.rmSync(path.join(second.declared.artifact, "sample", "data.db"));
@@ -1295,7 +1285,7 @@ describe("instrumentation register()", () => {
           )
           .sort(),
       ).toEqual([`${PLANTED_SAMPLE_SEED_ID} asset-missing`, `${SECOND_SAMPLE_SEED_ID} asset-missing`]);
-      const sentence = unavailableSentence("asset-missing", undefined, "package");
+      const sentence = unavailableSentence("asset-missing");
       expect(getUnavailableSamples(["admin"])).toEqual([
         { seedId: PLANTED_SAMPLE_SEED_ID, name: PLANTED_SAMPLE_NAME, reason: "asset-missing", sentence },
         { seedId: SECOND_SAMPLE_SEED_ID, name: SECOND_SAMPLE_NAME, reason: "asset-missing", sentence },
@@ -1363,38 +1353,6 @@ describe("instrumentation register()", () => {
         warn.mockRestore();
         fs.chmodSync(locked, 0o700);
       }
-    },
-  );
-
-  // The table's sample listed unavailable as asset-directory-unset had LibreDB's row as its last subject: the table
-  // holds no row since its sample moved into its provider package (#3182).
-  test.each([
-    ["unset", undefined],
-    ["blank", "   "],
-  ])(
-    "register() with SEED_ASSETS_DIR %s continues boot and copies each package's sample from its artifact",
-    async (_label, value) => {
-      process.env.NEXT_RUNTIME = "nodejs";
-      process.env.AUTH_BOOTSTRAP = "off";
-      if (value === undefined) delete process.env.SEED_ASSETS_DIR;
-      else process.env.SEED_ASSETS_DIR = value;
-      const plantedFile = path.join(tmpDir, PLANTED_SAMPLE_FILE);
-      const secondFile = path.join(tmpDir, SECOND_SAMPLE_FILE);
-      process.env[PLANTED_SAMPLE_PATH] = plantedFile;
-      process.env[SECOND_SAMPLE_PATH] = secondFile;
-      const warn = spyOn(logger, "warn").mockImplementation(() => {});
-      try {
-        await register();
-        await waitFor(() => getPendingSeeds().length === 0);
-        expect(warn.mock.calls.filter((c) => c[0] === "Embedded sample unavailable")).toEqual([]);
-        expect(getUnavailableSamples(["admin"])).toEqual([]);
-        expect(getSampleSeedState(PLANTED_SAMPLE_SEED_ID)).toEqual({ phase: "done" });
-        expect(getSampleSeedState(SECOND_SAMPLE_SEED_ID)).toEqual({ phase: "done" });
-      } finally {
-        warn.mockRestore();
-      }
-      expect(fs.readFileSync(plantedFile).equals(planted.bytes)).toBe(true);
-      expect(fs.readFileSync(secondFile).equals(second.bytes)).toBe(true);
     },
   );
 
