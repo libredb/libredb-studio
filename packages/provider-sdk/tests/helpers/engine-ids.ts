@@ -13,8 +13,21 @@ const REPOSITORY_ROOT = path.join(import.meta.dir, "../../../..");
  * The leg reads Studio's tree from the repository root (`root`, a parameter so a test can plant one); when the SDK
  * leaves this repository it is dropped, since the ratchet's `nonEnginePackages` counter holds the same rule.
  */
+/**
+ * The entries of the declaration directory, or none when it does not exist: git keeps no empty directory, so a
+ * checkout holds none once no engine is declared there, as since LibreDB's move into its provider package (#3182).
+ */
+function declarationEntries(directory: string): string[] {
+  try {
+    return readdirSync(directory);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+}
+
 export function engineIds(root: string = REPOSITORY_ROOT): Set<string> {
-  const declarations = readdirSync(path.join(root, "src/lib/db/engine-declarations"))
+  const declarations = declarationEntries(path.join(root, "src/lib/db/engine-declarations"))
     .filter((file) => file.endsWith(".json"))
     .map((file) => file.slice(0, -".json".length));
   const packaged = readdirSync(path.join(root, "packages"))

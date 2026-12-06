@@ -77,7 +77,7 @@ function legacyGrants(root: string): ReadonlyMap<string, GrantClaims | undefined
  * The entries of `directory`, or none when it does not exist: git holds a declaration set with no entry as no
  * directory, which is the set since LibreDB's move into its provider package (#3182).
  */
-function entriesOf(directory: string): string[] {
+export function entriesOf(directory: string): string[] {
   try {
     return readdirSync(directory);
   } catch (error) {

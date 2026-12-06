@@ -95,7 +95,7 @@ import {
 import { refuseInexactJson } from "../../../scripts/read-engine-capabilities";
 import { admittedManifest, PLANTED_HOST_PATH_FIELDS, withHostPathFields } from "../../helpers/package-catalog";
 import { providerTriad } from "../../helpers/provider-layout";
-import { legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
+import { entriesOf, legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
 import { CONFIRMATION_GATE_CLAIMS, SEGMENT_CLAIMS } from "./engine-declarations/claims";
 import { AGENT_REQUIREMENT_ENGINES, type AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
 import { legacyAgentEngine } from "../../helpers/legacy-agent-engine";
@@ -1118,8 +1118,8 @@ function derivedEditorLanguages(): {
 
 describe("the committed declarations", () => {
   test("the directory holds exactly one declaration per shipped type-id", () => {
-    expect(declarationDirectoryProblems(readdirSync(DIRECTORY), SHIPPED_DATABASE_TYPES)).toEqual([]);
-    expect(readdirSync(DIRECTORY).length).toBe(SHIPPED_DATABASE_TYPES.length);
+    expect(declarationDirectoryProblems(entriesOf(DIRECTORY), SHIPPED_DATABASE_TYPES)).toEqual([]);
+    expect(entriesOf(DIRECTORY).length).toBe(SHIPPED_DATABASE_TYPES.length);
   });
 
   test("a stray file and a missing one each fail by name", () => {

@@ -18,7 +18,7 @@
  * time: a connection field is one the schema's field vocabulary names, and every reason is a sentence.
  */
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
   type ActiveSessionDetails as SdkActiveSessionDetails,
@@ -202,6 +202,7 @@ import type {
 import type { getAppVersion } from "@/lib/app-version";
 import { ADMITTED_FILE, ADMITTED_HOST_PATHS, LITERAL_SEED_FILE, TUNNEL_FAR_END, TUNNEL_ROUTE } from "@/lib/types";
 import { committedPackageEngineDeclaration } from "../../helpers/committed-package-catalog";
+import { entriesOf } from "../../helpers/shipped-engines";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
 const SCHEMA = JSON.parse(
@@ -849,7 +850,7 @@ const MONITORING_DATA_CENSUS = {
 const DECLARATIONS_DIRECTORY = path.join(ROOT, "src/lib/db/engine-declarations");
 
 function engineDeclarations(): EngineDeclaration[] {
-  return readdirSync(DECLARATIONS_DIRECTORY)
+  return entriesOf(DECLARATIONS_DIRECTORY)
     .filter((name) => name.endsWith(".json"))
     .sort()
     .map((name) => JSON.parse(readFileSync(path.join(DECLARATIONS_DIRECTORY, name), "utf8")) as EngineDeclaration);
