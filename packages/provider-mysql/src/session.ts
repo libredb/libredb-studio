@@ -1301,8 +1301,8 @@ function toHealthSlowQuery(stats: SlowQueryStats): SlowQuery {
  * themselves, and prefixing "MySQL" onto their answer asserted the wrong vendor
  * outright - a MariaDB 12.3 server read as "MySQL 12.3.2-MariaDB-ubu2404".
  *
- * The list is exactly the self-identifying strings `WIRE_COMPATIBLE_ENGINES`
- * records from a live probe: MariaDB `12.3.2-MariaDB-ubu2404`, TiDB
+ * The list is exactly the self-identifying strings this package's manifest
+ * (`compatibility`) records from a live probe: MariaDB `12.3.2-MariaDB-ubu2404`, TiDB
  * `8.0.11-TiDB-v8.5.1`, Vitess `8.0.43-Vitess`, OceanBase
  * `5.7.25-OceanBase_CE-v4.4.2.1`. StarRocks and SingleStore are deliberately
  * absent: both answer `VERSION()` with a plain MySQL number and nothing to key

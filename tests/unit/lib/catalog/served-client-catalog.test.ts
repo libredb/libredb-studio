@@ -30,7 +30,6 @@ import {
 import { canonicalJsonText } from "@/lib/db/canonical-json";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
-import { WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
 import {
   beginServerCatalogBoot,
   endServerCatalogBootUnfinished,
@@ -415,7 +414,7 @@ describe("served client catalog", () => {
     expect(bundled).toEqual({
       databaseEngines: 0,
       agentExecutionEngines: 0,
-      wireCompatibleNames: WIRE_COMPATIBLE_ENGINES.map(({ name }) => name),
+      wireCompatibleNames: [],
       showcase: loginShowcaseOf(servedEngines().values(), SHOWCASE_ORDER),
     });
     // No bundled engine is left since LibreDB's move into its provider package, the last legacy engine's; the package
@@ -458,8 +457,7 @@ describe("served client catalog", () => {
     expect(presentationOf("acmecatbare")).toBeNull();
   });
 
-  test("the login facts name the bundled relatives, then each served engine's declared relatives in catalog order", () => {
-    const bundledNames = WIRE_COMPATIBLE_ENGINES.map(({ name }) => name);
+  test("the login facts name each served engine's declared relatives in catalog order", () => {
     const relativeOf = (id: string, product: string) =>
       admittedFor(
         `acme-cat-${id}`,
@@ -479,7 +477,7 @@ describe("served client catalog", () => {
       ),
     );
     const facts = loginCatalogFacts();
-    expect(facts.wireCompatibleNames).toEqual([...bundledNames, "Acme Relative One", "Acme Relative Two"]);
+    expect(facts.wireCompatibleNames).toEqual(["Acme Relative One", "Acme Relative Two"]);
     expect(Object.isFrozen(facts.wireCompatibleNames)).toBe(true);
   });
 });

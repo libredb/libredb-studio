@@ -40,7 +40,7 @@ import {
   packageOpenContext,
 } from "@/lib/provider-host/open-context";
 import { recordedSocketEgressRefusal } from "@/lib/provider-host/socket-egress-refusals";
-import { ADMITTED_HOST_PATHS, LITERAL_SEED_FILE, TUNNEL_FAR_END } from "@/lib/types";
+import { LITERAL_SEED_FILE, TUNNEL_FAR_END } from "@/lib/types";
 import { setEgressFlag } from "../../../helpers/egress-flag";
 import {
   admittedFor,
@@ -892,11 +892,10 @@ describe("the host files a package's open is handed", () => {
     expect(none.admittedHostPaths).toEqual({});
     expect(Object.isFrozen(none.admittedHostPaths)).toBe(true);
 
-    // A caller-set member or marker is never what the context carries: core's admission alone sets it.
+    // A caller-set member is never what the context carries: core's admission alone sets it.
     const marked = contextOf(engine, {
       [certificatePath]: key,
       admittedHostPaths: { [certificatePath]: "/caller/chose.pem" },
-      [ADMITTED_HOST_PATHS]: { [certificatePath]: "/caller/marked.pem" },
     });
     expect(marked.admittedHostPaths).toEqual({ [certificatePath]: key });
 

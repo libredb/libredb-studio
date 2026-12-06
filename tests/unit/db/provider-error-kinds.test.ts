@@ -10,11 +10,10 @@
  * found before sending (`TransactionLostError` raised with `beforeSend`).
  *
  * One core kind reaches a caller through a provider: `read-allowance-exceeded`, raised by the read allowance core hands
- * a provider when the provider charges it, a legacy provider in its budget and a provider package on its call context
- * (`ctx.readAllowance`). The provider code that calls a `charge` method is recorded here, a package's by file and
- * declaration like a legacy one's, so a new charge is a reviewed change to this file. A call on a `const` bound to an
- * instance of a class the same file declares with its own `charge` method is that file's bookkeeping, not the
- * allowance, and is passed by name, never by receiver word.
+ * a provider package when it charges it on its call context (`ctx.readAllowance`). The provider code that calls a
+ * `charge` method is recorded here, a package's by file and declaration, so a new charge is a reviewed change to this
+ * file. A call on a `const` bound to an instance of a class the same file declares with its own `charge` method is
+ * that file's bookkeeping, not the allowance, and is passed by name, never by receiver word.
  *
  * The scans read the TypeScript syntax tree, so a comment naming a class is never a finding, and a finding names its
  * file and innermost named declaration, never a line. Only the files whose text names what a scan looks for are parsed.

@@ -4,8 +4,8 @@
  * the connection form's (src/lib/db/connection-form.ts, `CONNECTION_FORM_FUNCTIONS`), the connection string's
  * (src/lib/db/connection-string/index.ts, `CONNECTION_STRING_FUNCTIONS`), the SQL grammar's
  * (src/lib/db/sql-grammar/index.ts, `SQL_GRAMMAR_FUNCTIONS`), the SQL writing's (src/lib/db/sql-writing/index.ts,
- * `SQL_WRITING_FUNCTIONS`), the migration DDL's (src/lib/db/migration-ddl/index.ts, `MIGRATION_DDL_FUNCTIONS`) and the
- * SQL generator forms' (src/lib/db/query-generators/index.ts, `SQL_GENERATOR_FUNCTIONS`), looks every name up here: an
+ * `SQL_WRITING_FUNCTIONS`) and the migration DDL's (src/lib/db/migration-ddl/index.ts,
+ * `MIGRATION_DDL_FUNCTIONS`), looks every name up here: an
  * own property of the table for the engine, and an own property of that engine's slots for the name, so a name
  * `Object.prototype` holds, such as `toString`, binds nothing. A name the table holds no function for is refused by
  * name, with no default.
@@ -64,13 +64,12 @@ export function heldRowFunction<Bound>(id: string, table: FunctionTable<Bound>, 
  * The table of one slot kind whose every function is named by the slot's own `name`: each engine of `functions` mapped
  * to its function, held under `name` alone, both levels frozen.
  *
- * Studio's declarations name each SQL generator function, and each SQL writing and migration DDL function an engine
- * holds of its own, by the slot it fills (docs/providers/CONTRACT.md, clauses M-31 and S-16), so those three tables
- * build each of their slot kinds here from the engines that fill the slot; a shared SQL writing or migration DDL
- * function is named by its vocabulary name instead and bound in its table's `shared` member. The helper invents no binding: the
- * compose tests of each, tests/unit/db/sql-writing/compose.test.ts, tests/unit/db/migration-ddl/compose.test.ts and
- * tests/unit/lib/query-generators-compose.test.ts, hold each table to exactly the names the committed declarations
- * give.
+ * A declaration names each SQL writing and migration DDL function an engine holds of its own by the slot it fills
+ * (docs/providers/CONTRACT.md, clauses M-31 and S-16), so those two tables build each of their slot kinds here from the
+ * engines that fill the slot; a shared SQL writing or migration DDL function is named by its vocabulary name instead and
+ * bound in its table's `shared` member. The helper invents no binding: the compose tests of each,
+ * tests/unit/db/sql-writing/compose.test.ts and tests/unit/db/migration-ddl/compose.test.ts, hold each table to the
+ * names Studio binds.
  */
 export function slotFunctionTable<Bound>(
   name: string,

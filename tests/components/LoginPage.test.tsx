@@ -19,7 +19,6 @@ import { forgetServerCatalog, installServerCatalog, servedEngines } from "@/lib/
 import { publishedServerCatalog } from "../helpers/planted-client-catalog";
 import { nonEmptySubjects } from "../helpers/served-subjects";
 import { signatureUris } from "@/components/login/connection-signature";
-import { WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
 
 // sonner and next/navigation are mocked via preload
 // lucide-react resolves fine natively — no mock needed
@@ -448,8 +447,8 @@ describe("LoginPage showcase (issue #425)", () => {
     // The gap this closes: the page claimed its engine count while the product also connects
     // to every wire-compatible relative, and those relatives were published in README.md and
     // the docs compatibility table but nowhere a visitor to the login page could see them.
-    // The relatives are the bundled rows of WIRE_COMPATIBLE_ENGINES and each served package's
-    // declared ones, so the page is rendered over the published catalog, as a distribution serves it.
+    // The relatives are each served package's declared ones, so the page is rendered over the
+    // published catalog, as a distribution serves it.
     withPublishedCatalog(() => {
       const names = loginCatalogFacts().wireCompatibleNames;
       const { getByTestId } = renderShowcase();
@@ -470,7 +469,7 @@ describe("LoginPage showcase (issue #425)", () => {
     withPublishedCatalog(() => {
       const names = loginCatalogFacts().wireCompatibleNames;
       const { getByTestId } = renderShowcase();
-      const known = new Set([...WIRE_COMPATIBLE_ENGINES.map((engine) => engine.name), ...names]);
+      const known = new Set(names);
       for (const testId of ["wire-compatible-desktop", "wire-compatible-mobile"]) {
         const named = getByTestId(testId).querySelectorAll("[data-relative-name]");
         expect(named.length).toBe(names.length);
@@ -482,7 +481,7 @@ describe("LoginPage showcase (issue #425)", () => {
   });
 
   test("claims no parity for a relative: no tier word reaches the login page", () => {
-    // WireCompatibilityHint carries the per-engine tier because the connection dialog has
+    // WireCompatibilityHint carries each relative's notes because the connection dialog has
     // room to qualify it. This line does not, so it may not imply the relatives behave like
     // their driver's own engine: it says what was measured and nothing more.
     const { getByTestId } = renderShowcase();

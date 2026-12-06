@@ -204,12 +204,7 @@ describe("analyzeQuery", () => {
         10,
       ],
     ])("detects %s across dialects (#1930)", (_label, sql, expectedLimit, expectedOffset) => {
-      const dialects = [undefined] as const;
-      for (const info of [
-        ...dialects.map((dialect) => analyzeQuery(sql, dialect)),
-        analyzePostgres(sql),
-        analyzeUnderGrammar(sql, DB2_GRAMMAR),
-      ]) {
+      for (const info of [analyzeQuery(sql), analyzePostgres(sql), analyzeUnderGrammar(sql, DB2_GRAMMAR)]) {
         expect(info.hasLimit).toBe(true);
         expect(info.existingLimit).toBe(expectedLimit);
         expect(info.hasOffset).toBe(expectedOffset !== undefined);
@@ -251,12 +246,7 @@ describe("analyzeQuery", () => {
         "SELECT * FROM users /* OFFSET 10 ROWS FETCH NEXT 20 ROWS ONLY */",
       ],
     ])("does not count %s as the outer statement's bound (#1930)", (_label, sql) => {
-      const dialects = [undefined] as const;
-      for (const info of [
-        ...dialects.map((dialect) => analyzeQuery(sql, dialect)),
-        analyzePostgres(sql),
-        analyzeUnderGrammar(sql, DB2_GRAMMAR),
-      ]) {
+      for (const info of [analyzeQuery(sql), analyzePostgres(sql), analyzeUnderGrammar(sql, DB2_GRAMMAR)]) {
         expect(info.hasLimit).toBe(false);
         expect(info.existingLimit).toBeUndefined();
         expect(info.hasOffset).toBe(false);

@@ -402,48 +402,6 @@ export interface WithLiteralSeedFile {
   readonly [LITERAL_SEED_FILE]?: true;
 }
 
-/**
- * The file a connection of an engine granted a local file opens, as Studio's provider factory admitted it (FND-2
- * slice 3): an absolute path, or `:memory:`, resolved against the working directory and checked against Studio's own
- * storage files there.
- *
- * Set in one place, `admittedFileConnection` in `src/lib/db/provider-files.ts`, which replaces any value a caller set.
- * Its reader went with LibreDB's legacy provider, the last legacy provider that opened a file, at its move into its
- * provider package (#3182); a provider package's open is handed the same path as `admittedFile`.
- *
- * A symbol key on the footing of {@link TUNNEL_FAR_END}: `JSON.parse` never produces one, so no seed file, request body
- * or stored connection can carry it, and `JSON.stringify` drops it from every response. It sits beside the record's
- * own `database` and `connectionString`, which stay as the record holds them, so neither the connection fingerprint
- * nor the provider cache key frames it, and both still agree with the record.
- */
-export const ADMITTED_FILE: unique symbol = Symbol("libredb.admittedFile");
-
-/** Carries {@link ADMITTED_FILE} alongside a connection, deliberately not a field of `DatabaseConnection`. */
-export interface WithAdmittedFile {
-  readonly [ADMITTED_FILE]?: string;
-}
-
-/**
- * The files on Studio's own host a connection's `hostPathFields` grant names, as Studio's provider factory admitted
- * them, keyed by field name, each a field the connection's engine declares for itself with no dialog: an absolute path
- * per field the connection sets, resolved against the working directory when the provider was
- * built and checked against Studio's own storage files there, so the provider reads them and resolves nothing itself.
- * A field the connection leaves absent, `null` or empty has no entry.
- *
- * Set in one place, `admittedHostPathConnection` in `src/lib/db/provider-files.ts`, which replaces any value a caller
- * set. A provider package's open is handed the same paths as `admittedHostPaths`.
- *
- * A symbol key on the footing of {@link ADMITTED_FILE}: JSON never carries one, and it sits beside the record's own
- * fields, which stay as the record holds them, so neither the connection fingerprint nor the provider cache key frames
- * it.
- */
-export const ADMITTED_HOST_PATHS: unique symbol = Symbol("libredb.admittedHostPaths");
-
-/** Carries {@link ADMITTED_HOST_PATHS} alongside a connection, deliberately not a field of `DatabaseConnection`. */
-export interface WithAdmittedHostPaths {
-  readonly [ADMITTED_HOST_PATHS]?: Readonly<Record<string, string | undefined>>;
-}
-
 export interface DatabaseConnection {
   id: string;
   name: string;

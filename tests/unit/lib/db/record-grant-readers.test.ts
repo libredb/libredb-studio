@@ -2,8 +2,9 @@
  * The db and open readers of a grant read the grant of the connection's engine record (`servedEngineRecord` in
  * src/lib/db/server-catalog.ts), never a table of Studio's keyed by the connection's type: the masking exemption a
  * client is handed (`recordCapabilities` reads the record's grant), the provider cache key's posture segment and owner (`providerCacheKey`,
- * `providerOwner`), the file and host path admissions (`admittedFileConnection`, `namesInMemoryDatabase`,
- * `admittedHostPathConnection`) and the session capacity class (`sessionCapacity`). So a package engine's grant reaches
+ * `providerOwner`), the in-memory reading of the file admission (`namesInMemoryDatabase`) and the session capacity
+ * class (`sessionCapacity`); the file and host path admissions (`admittedFile`, `admittedHostPaths`) are handed the
+ * record by their caller. So a package engine's grant reaches
  * each of them through its register row (docs/providers/CONTRACT.md, clause M-54).
  *
  * Every catalog here is composed in memory (tests/helpers/package-catalog.ts) and installed by the case that reads it,
@@ -16,7 +17,7 @@ import { parseGrantRegister, type RegisterRow } from "@libredb/grant-register";
 import { type EngineGrants, STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { ProviderUnavailableError } from "@/lib/db/errors";
 import { providerCacheKey, providerOwner } from "@/lib/db/provider-cache-key";
-import { admittedFileConnection, admittedHostPathConnection, namesInMemoryDatabase } from "@/lib/db/provider-files";
+import { namesInMemoryDatabase } from "@/lib/db/provider-files";
 import {
   forgetServerCatalog,
   installServerCatalog,
@@ -26,13 +27,7 @@ import {
 } from "@/lib/db/server-catalog";
 import { type AdmittedForCatalog, composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { sessionCapacity } from "@/lib/db/session-capacity";
-import {
-  ADMITTED_FILE,
-  ADMITTED_HOST_PATHS,
-  type DatabaseConnection,
-  type DatabaseType,
-  type WithAdmittedHostPaths,
-} from "@/lib/types";
+import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import {
   admittedFor,
   admittedManifest,
@@ -99,9 +94,7 @@ describe("the db and open readers of a grant", () => {
     const reads: Readonly<Record<string, () => unknown>> = {
       providerCacheKey: () => providerCacheKey(gone, true, "owner"),
       providerOwner: () => providerOwner(gone, "owner"),
-      admittedFileConnection: () => admittedFileConnection(gone),
       namesInMemoryDatabase: () => namesInMemoryDatabase(gone, undefined),
-      admittedHostPathConnection: () => admittedHostPathConnection(gone),
       sessionCapacity: () => sessionCapacity(gone, undefined),
     };
     await withCatalog(catalog, async () => {
@@ -139,8 +132,6 @@ describe("the db and open readers of a grant", () => {
       expect(providerOwner(withRow, "owner")).toBeUndefined();
       expect(await keySplitsOnDeny(withRow)).toBe(false);
       expect(await keyFramesOwner(withRow)).toBe(false);
-      expect(admittedFileConnection(withRow)).toBe(withRow);
-      expect(admittedHostPathConnection(withRow)).toBe(withRow);
       expect(sessionCapacity(withRow, undefined)).toBe("one");
 
       // No row: each claim's restrictive value.

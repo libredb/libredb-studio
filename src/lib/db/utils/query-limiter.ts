@@ -379,17 +379,12 @@ function classifyKeyword(keyword: string | undefined): ParsedQueryInfo["type"] {
 }
 
 /**
- * The statement's shape, read under a dialect's grammar.
- *
- * `type` names the engine the statement is about to run on, so the readers below
- * resolve the characters the dialects disagree about - today `#`, which is a
- * comment marker in MySQL and ClickHouse and ordinary code everywhere else - the
- * way that engine does. Omitting it means "no dialect named" and keeps the
- * reading these functions had before the channel existed (#292); every caller in
- * this project has one to pass.
+ * The statement's shape, read under the no-connection grammar (`resolveSqlGrammar`). A reader holding an engine reads
+ * the shape under that engine's grammar with `analyzeUnderGrammar`, so the characters the dialects disagree about (`#`,
+ * a comment marker in some engines and ordinary code in others) are read the way that engine reads them.
  */
-export function analyzeQuery(sql: string, type?: DatabaseType): ParsedQueryInfo {
-  return analyzeUnderGrammar(sql, resolveSqlGrammar(type));
+export function analyzeQuery(sql: string): ParsedQueryInfo {
+  return analyzeUnderGrammar(sql, resolveSqlGrammar());
 }
 
 /** What `analyzeQuery` answers, read under `grammar` itself, for a reader holding an engine record's grammar. */
@@ -622,7 +617,8 @@ export function assertRowBounds(limit: unknown, offset: unknown, type?: Database
 }
 
 /**
- * Adds a LIMIT to a SELECT statement, or updates the LIMIT it already has, under the grammar of the engine `type` names.
+ * Adds a LIMIT to a SELECT statement, or updates the LIMIT it already has, under the no-connection grammar
+ * (`resolveSqlGrammar`); `applyLimitUnderGrammar` writes it under an engine record's grammar.
  *
  * `limit` and `offset` must each be a row bound (`isRowBound`): any other value throws a `QueryError`
  * (`assertRowBounds`) before anything else is done. A caller holding a request's page options checks them first, as
@@ -633,11 +629,8 @@ export function applyQueryLimit(
   limit: number,
   offset: number = 0,
   options: Partial<QueryLimitOptions> = {},
-  type?: DatabaseType,
 ): LimitedQueryResult {
-  // Resolved once and passed down, so the type it came from stops here: no reader
-  // below this line ever sees a database type id.
-  return limitUnderGrammar(sql, limit, offset, resolveSqlGrammar(type), options, type);
+  return limitUnderGrammar(sql, limit, offset, resolveSqlGrammar(), options);
 }
 
 /**
@@ -651,19 +644,18 @@ export function applyLimitUnderGrammar(
   grammar: SqlGrammar,
   options: Partial<QueryLimitOptions> = {},
 ): LimitedQueryResult {
-  return limitUnderGrammar(sql, limit, offset, grammar, options, undefined);
+  return limitUnderGrammar(sql, limit, offset, grammar, options);
 }
 
-/** The body of `applyQueryLimit` and `applyLimitUnderGrammar`; `type` is read only to name a `QueryError`. */
+/** The body of `applyQueryLimit` and `applyLimitUnderGrammar`; its `QueryError` names no engine type. */
 function limitUnderGrammar(
   sql: string,
   limit: number,
   offset: number,
   grammar: SqlGrammar,
   options: Partial<QueryLimitOptions>,
-  type: DatabaseType | undefined,
 ): LimitedQueryResult {
-  assertRowBounds(limit, offset, type);
+  assertRowBounds(limit, offset);
   const { forceLimit = false } = options;
   const info = analyzeUnderGrammar(sql, grammar);
 
@@ -725,7 +717,6 @@ function limitUnderGrammar(
   if (exhausted) {
     throw new QueryError(
       `The statement ends in more than ${MAX_TRAILING_CLAUSES} clauses that must follow the row limit`,
-      type,
     );
   }
   statement = code;
@@ -771,14 +762,10 @@ export function hasQueryLimit(sql: string): boolean {
 }
 
 /**
- * Checks whether the statement is a SELECT.
- *
- * `type` is the dialect, as on `analyzeQuery`. The multi-statement route passes
- * its resolved connection's, so the route and the provider that runs the
- * statement cannot disagree about what the statement is.
+ * Checks whether the statement is a SELECT, read under the no-connection grammar, as `analyzeQuery` reads it.
  */
-export function isSelectQuery(sql: string, type?: DatabaseType): boolean {
-  const info = analyzeQuery(sql, type);
+export function isSelectQuery(sql: string): boolean {
+  const info = analyzeQuery(sql);
   return info.type === "SELECT";
 }
 

@@ -4,19 +4,13 @@ import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { forgetStorageLocation } from "@/lib/data-dir";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import {
-  admittedFile,
-  admittedFileConnection,
-  FILE_NAME_NOT_TEXT,
-  NO_FILE_AFTER_SCHEME,
-  namesInMemoryDatabase,
-} from "@/lib/db/provider-files";
+import { admittedFile, FILE_NAME_NOT_TEXT, NO_FILE_AFTER_SCHEME, namesInMemoryDatabase } from "@/lib/db/provider-files";
 import { DatabaseConfigError, UnknownProviderError } from "@/lib/db/errors";
 import { type EngineConnection, type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { sessionCapacity } from "@/lib/db/session-capacity";
 import { unknownTypeSentence } from "@/lib/db/type-id";
-import { ADMITTED_FILE, type DatabaseConnection, type DatabaseType, type WithAdmittedFile } from "@/lib/types";
+import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import { PACKAGE_STAND_IN } from "../../helpers/fake-package-provider";
 import {
   admittedFor,
@@ -172,7 +166,7 @@ describe("sessionCapacity", () => {
 
   test("the class and the file admission read one in-memory name", async () => {
     const admitted = (record: DatabaseConnection) =>
-      (admittedFileConnection(record) as DatabaseConnection & WithAdmittedFile)[ADMITTED_FILE];
+      admittedFile(servedEngineRecord(record.type), record, { provider: record.type, filesystemDetail: "message" });
     await withCatalog(FILED, () => {
       for (const [label, record] of [...IN_MEMORY_CASES, ...FILE_CASES]) {
         expect([label, namesInMemoryDatabase(record, record.type)]).toEqual([label, admitted(record) === ":memory:"]);

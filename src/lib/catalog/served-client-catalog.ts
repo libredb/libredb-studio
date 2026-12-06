@@ -27,9 +27,7 @@
  *   module instance of the process, and a process that installs another package set answers another tag.
  * - `loginCatalogFacts` answers what the public login page draws (`LoginCatalogFacts`): the count of served engines
  *   whose location is external, the count on which Studio grants agent execution, both read from the served records,
- *   and the wire-compatible products' names: Studio's own rows of `WIRE_COMPATIBLE_ENGINES`
- *   (src/lib/db/compatibility.ts), none today, which no record holds, then each served record's declared relatives in catalog
- *   order; and the showcase, every served engine in the order distribution/showcase-order.json states
+ *   and the wire-compatible products' names, each served record's declared relatives in catalog order; and the showcase, every served engine in the order distribution/showcase-order.json states
  *   (`loginShowcaseOf` in ./login-showcase), the file imported here so the server's bundle carries it and read once
  *   when this module loads.
  * - `operatorOnlyFieldsOf` answers the fields the served record of a connection's type declares for itself with no
@@ -51,7 +49,6 @@ import type { ClientCatalog, LoginCatalogFacts } from "@/lib/catalog/client-cata
 import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
 import { loginShowcaseOf, readShowcaseOrder } from "@/lib/catalog/login-showcase";
 import { canonicalJsonText } from "@/lib/db/canonical-json";
-import { WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
 import {
   type EngineRecord,
   serverCatalogBooting,
@@ -147,9 +144,9 @@ export function servedClientCatalog(): ServedClientCatalog {
 
 /**
  * The login page's engine facts of the served records, composed once per installed catalog: the external engines and
- * the engines Studio grants agent execution on, counted, the wire-compatible products' names, Studio's own rows of
- * `WIRE_COMPATIBLE_ENGINES`, none today, and then each served record's declared relatives in catalog order, and the showcase of the
- * served records in the distribution's order (`loginShowcaseOf`).
+ * the engines Studio grants agent execution on, counted, the wire-compatible products' names, each served record's
+ * declared relatives in catalog order, and the showcase of the served records in the distribution's order
+ * (`loginShowcaseOf`).
  *
  * @throws {ClientCatalogOrderError} While boot has begun and not yet installed the server's engine catalog.
  * @throws {ClientCatalogBootUnfinishedError} After a boot that ended by an error before it installed the catalog.
@@ -160,10 +157,7 @@ export function loginCatalogFacts(): LoginCatalogFacts {
     return Object.freeze({
       databaseEngines: records.filter(({ client }) => client.location === "external").length,
       agentExecutionEngines: records.filter(({ grants }) => grants.agentExecution).length,
-      wireCompatibleNames: Object.freeze([
-        ...WIRE_COMPATIBLE_ENGINES.map(({ name }) => name),
-        ...records.flatMap(({ relatives }) => relatives.map(({ product }) => product)),
-      ]),
+      wireCompatibleNames: Object.freeze(records.flatMap(({ relatives }) => relatives.map(({ product }) => product))),
       showcase: loginShowcaseOf(records, SHOWCASE_ORDER),
     });
   });

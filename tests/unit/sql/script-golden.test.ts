@@ -241,7 +241,7 @@ const EXPECTED: Readonly<Record<string, readonly Reading[]>> = {
 };
 
 function read(text: string): Reading {
-  const grammar = resolveSqlGrammar(undefined);
+  const grammar = resolveSqlGrammar();
   return {
     statements: splitStatements(text, grammar).map(({ sql, start, end, startLine }) => ({
       sql,

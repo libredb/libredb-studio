@@ -6,7 +6,6 @@
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
 import { BUNDLED_LIST } from "../../../scripts/bundled-providers";
 import { plantedRoot, removePlantedRoot } from "../../helpers/planted-package";
 import {
@@ -68,8 +67,8 @@ describe("the published engine set", () => {
     expect(published.length).toBe(1);
     expect(published.at(-1)).toEqual({ type: "acmeplantedext", name: "Acme Planted External" });
     expect(published.map(({ type }) => type)).not.toContain("acmeplantedemb");
-    expect(publishedConnectableProductCount(root)).toBe(1 + WIRE_COMPATIBLE_ENGINES.length);
-    // An entry naming another product than its engine's display name is a relative, counted after the bundled rows.
+    expect(publishedConnectableProductCount(root)).toBe(1);
+    // An entry naming another product than its engine's display name is a relative.
     const related = plantedList(
       [{ id: "acmeplantedext", displayName: "Acme Planted External", location: "external" }],
       [
@@ -77,11 +76,8 @@ describe("the published engine set", () => {
         { engine: "acmeplantedext", product: "Acme Planted Relative" },
       ],
     );
-    expect(publishedWireCompatibleNames(related)).toEqual([
-      ...WIRE_COMPATIBLE_ENGINES.map(({ name }) => name),
-      "Acme Planted Relative",
-    ]);
-    expect(publishedConnectableProductCount(related)).toBe(1 + WIRE_COMPATIBLE_ENGINES.length + 1);
+    expect(publishedWireCompatibleNames(related)).toEqual(["Acme Planted Relative"]);
+    expect(publishedConnectableProductCount(related)).toBe(2);
     // A listed manifest with no compatibility array is named.
     const uncounted = plantedList(
       [{ id: "acmeplantedext", displayName: "Acme Planted External", location: "external" }],

@@ -25,7 +25,7 @@ interface Reading {
 }
 
 const READINGS: readonly Reading[] = [
-  { label: "no dialect", grammar: resolveSqlGrammar(undefined), type: undefined },
+  { label: "no dialect", grammar: resolveSqlGrammar(), type: undefined },
   { label: "postgres", grammar: committedPackageGrammar("provider-postgres", "postgres"), type: "postgres" },
 ];
 
@@ -111,8 +111,8 @@ describe("the row limiter leaves such a text unbounded rather than place a bound
   const READS = ["SELECT id FROM t -- note\rWHERE id = 1", "SELECT id FROM t -- note\r/*\nWHERE id = 1 -- */"];
 
   test("the statement's end may not be cut", () => {
-    for (const sql of READS) expect(readStatementEnd(sql, resolveSqlGrammar(undefined)).rewritable).toBe(false);
-    expect(readStatementEnd(UNAMBIGUOUS[0], resolveSqlGrammar(undefined)).rewritable).toBe(true);
+    for (const sql of READS) expect(readStatementEnd(sql, resolveSqlGrammar()).rewritable).toBe(false);
+    expect(readStatementEnd(UNAMBIGUOUS[0], resolveSqlGrammar()).rewritable).toBe(true);
   });
 
   for (const { label, grammar } of READINGS) {
@@ -128,8 +128,6 @@ describe("the row limiter leaves such a text unbounded rather than place a bound
   }
 
   test("a comment ended by CR LF is still bounded after it", () => {
-    expect(applyQueryLimit(UNAMBIGUOUS[0], 50, 0, {}, undefined).sql).toBe(
-      "SELECT id FROM t -- note\r\nWHERE id = 1 LIMIT 50",
-    );
+    expect(applyQueryLimit(UNAMBIGUOUS[0], 50, 0, {}).sql).toBe("SELECT id FROM t -- note\r\nWHERE id = 1 LIMIT 50");
   });
 });

@@ -289,7 +289,7 @@ interface StatementReading {
   readonly readsSqlText: boolean;
 }
 
-/** What a call that names no engine reads: the no-connection grammar (`sqlGrammarFor(undefined)`), read as SQL. */
+/** What a call that names no engine reads: the no-connection grammar (`sqlGrammarFor()`), read as SQL. */
 const NO_CONNECTION_READING: StatementReading = Object.freeze({
   grammar: NO_CONNECTION_SQL_GRAMMAR.grammar,
   readsSqlText: NO_CONNECTION_SQL_GRAMMAR.readsSqlText,

@@ -223,10 +223,7 @@ export interface LoginCatalogFacts {
   readonly databaseEngines: number;
   /** The served engines on which Studio grants agent execution. */
   readonly agentExecutionEngines: number;
-  /**
-   * The wire-compatible products' names: Studio's own rows (`WIRE_COMPATIBLE_ENGINES`), none today, in their list's
-   * order, then each served engine's declared relatives in catalog order.
-   */
+  /** The wire-compatible products' names: each served engine's declared relatives in catalog order. */
   readonly wireCompatibleNames: readonly string[];
   /**
    * Every served engine the login page's showcase draws, in the order distribution/showcase-order.json states, then

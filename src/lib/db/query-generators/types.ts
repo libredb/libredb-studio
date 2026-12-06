@@ -117,10 +117,11 @@ export interface GeneratorEngine {
 }
 
 /**
- * What one SQL engine writes apart from the shared SQL forms, composed from the forms its catalog entry states
- * (`sqlFormsOf`), so a connection's forms follow its engine and never the port its declaration names. `quote` is the
- * engine's identifier quoting, read after a declared `identifierQuoting`; the forms are optional and each replaces the
- * shared one at its place.
+ * What one SQL engine writes apart from the shared SQL forms, the answer `sqlFormsOf` reads for its catalog entry, so a
+ * connection's forms follow its engine and never the port its declaration names. No entry answers one today: an entry's
+ * forms name its package's own functions, which Studio does not run (docs/providers/CONTRACT.md, clause S-22).
+ * `quote` is the engine's identifier quoting, read after a declared `identifierQuoting`; the forms are optional and
+ * each replaces the shared one at its place.
  */
 export interface SqlEngineGenerators {
   /** A name quoted for the engine, left bare where it round-trips bare and `always` is false. */

@@ -8,10 +8,9 @@ import { DatabaseConfigError } from "@/lib/db/errors";
 import type { ProviderExecutionContext } from "@/lib/db/types";
 import {
   admittedFile,
-  admittedFileConnection,
-  admittedHostPathConnection,
   admittedHostPaths,
   FILE_NAME_NOT_TEXT,
+  type FileRefusalForm,
   NO_FILE_AFTER_SCHEME,
   NUL_IN_DATABASE_PATH,
   PATH_NOT_CHECKED,
@@ -36,14 +35,7 @@ import { holdsSecretForm, secretForms } from "@/lib/db/utils/server-text";
 import { logger } from "@/lib/logger";
 import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
 import { LOCK_FILE_NAME } from "@/lib/provider-host/providers-lock-format";
-import {
-  ADMITTED_FILE,
-  ADMITTED_HOST_PATHS,
-  type DatabaseType,
-  TUNNEL_FAR_END,
-  type WithAdmittedFile,
-  type WithAdmittedHostPaths,
-} from "@/lib/types";
+import type { DatabaseType } from "@/lib/types";
 import { fakePackageCatalog, openedOrRefused, PACKAGE_STAND_IN } from "../../../helpers/fake-package-provider";
 import {
   admittedFor,
@@ -59,9 +51,9 @@ import {
 } from "../../../helpers/package-catalog";
 
 /**
- * Core decides the file a legacy file engine's connection opens, and the root of a state directory an engine
+ * Core decides the file a local-file engine's connection opens, and the root of a state directory an engine
  * declares, before the provider is built (FND-2 slice 3, the provider plugins design section 0.1):
- * `admittedFileConnection` and `stateDirectoryRoot` in `src/lib/db/provider-files.ts`. Each test here runs against a storage location under its own scratch directory, taken
+ * `admittedFile` and `stateDirectoryRoot` in `src/lib/db/provider-files.ts`. Each test here runs against a storage location under its own scratch directory, taken
  * again in `beforeAll`, so no file of this checkout is reserved or created.
  *
  * The local-file engine is the package stand-in, LibreDB's package (tests/helpers/fake-package-provider.ts), whose
@@ -155,22 +147,37 @@ function connection(type: DatabaseType, fields: Readonly<Record<string, unknown>
   return { id: `files-${type}`, name: `files ${type}`, type, createdAt: new Date(0), ...fields } as DatabaseConnection;
 }
 
-const admitted = (value: DatabaseConnection): string | undefined => (value as WithAdmittedFile)[ADMITTED_FILE];
+/**
+ * The refusal form the cases below read: naming the connection's own type, with the filesystem's message. A provider
+ * package's open context states the package form instead (no provider named, the error code alone), held in
+ * tests/unit/lib/provider-host/open-context.test.ts.
+ */
+function connectionForm(value: DatabaseConnection): FileRefusalForm {
+  return { provider: value.type, filesystemDetail: "message" };
+}
 
-/** The refusal `admittedFileConnection` throws for `value`, settled into a value before it is asserted on. */
+/** The file `admittedFile` admits for `value` under its served record, in the connection form; undefined for none. */
+const admitted = (value: DatabaseConnection): string | undefined =>
+  admittedFile(servedEngineRecord(value.type), value, connectionForm(value)) ?? undefined;
+
+/** The files `admittedHostPaths` admits for `value` under its served record, in the connection form; undefined for none. */
+const hostPaths = (value: DatabaseConnection): Readonly<Record<string, string>> | undefined =>
+  admittedHostPaths(servedEngineRecord(value.type), value, connectionForm(value)) ?? undefined;
+
+/** The refusal `admittedFile` throws for `value`, settled into a value before it is asserted on. */
 function refusalOf(value: DatabaseConnection): unknown {
   try {
-    admittedFileConnection(value);
+    admitted(value);
     return null;
   } catch (error) {
     return error;
   }
 }
 
-/** The refusal `admittedHostPathConnection` throws for `value`, settled into a value before it is asserted on. */
+/** The refusal `admittedHostPaths` throws for `value`, settled into a value before it is asserted on. */
 function hostPathRefusal(value: DatabaseConnection): unknown {
   try {
-    admittedHostPathConnection(value);
+    hostPaths(value);
     return null;
   } catch (error) {
     return error;
@@ -183,13 +190,9 @@ describe("core decides the file a local-file connection opens (FND-2 slice 3)", 
     (type) => {
       process.chdir(scratch);
       const record = connection(type, { database: "user/app.db" });
-      const copy = admittedFileConnection(record);
-      expect(copy).not.toBe(record);
-      expect(admitted(copy)).toBe(path.join(scratch, "user", "app.db"));
-      expect(copy.database).toBe("user/app.db");
-      expect(admitted(record)).toBeUndefined();
-      const climbing = admittedFileConnection(connection(type, { database: "user/../../app.db" }));
-      expect(admitted(climbing)).toBe(path.resolve("user/../../app.db"));
+      expect(admitted(record)).toBe(path.join(scratch, "user", "app.db"));
+      expect(record.database).toBe("user/app.db");
+      expect(admitted(connection(type, { database: "user/../../app.db" }))).toBe(path.resolve("user/../../app.db"));
     },
   );
 
@@ -203,33 +206,24 @@ describe("core decides the file a local-file connection opens (FND-2 slice 3)", 
         database: path.join(scratch, `${type}.db`),
         connectionString: path.join(scratch, "other.db"),
       });
-      expect(admitted(admittedFileConnection(record))).toBe(path.join(scratch, `${type}.db`));
+      expect(admitted(record)).toBe(path.join(scratch, `${type}.db`));
     }
   });
 
   test("exactly :memory: is admitted as :memory:, and :MEMORY: and a padded :memory: are paths", async () => {
     process.chdir(scratch);
     await withCatalog(FILED, () => {
-      expect(admitted(admittedFileConnection(connection(STAND_IN, { database: ":memory:" })))).toBe(":memory:");
-      expect(admitted(admittedFileConnection(connection(STAND_IN, { database: ":MEMORY:" })))).toBe(
-        path.join(scratch, ":MEMORY:"),
-      );
+      expect(admitted(connection(STAND_IN, { database: ":memory:" }))).toBe(":memory:");
+      expect(admitted(connection(STAND_IN, { database: ":MEMORY:" }))).toBe(path.join(scratch, ":MEMORY:"));
     });
-    expect(admitted(admittedFileConnection(connection("libredb", { database: ":memory:" })))).toBe(":memory:");
-    expect(admitted(admittedFileConnection(connection("libredb", { database: " :memory: " })))).toBe(
-      path.join(scratch, " :memory: "),
-    );
+    expect(admitted(connection("libredb", { database: ":memory:" }))).toBe(":memory:");
+    expect(admitted(connection("libredb", { database: " :memory: " }))).toBe(path.join(scratch, " :memory: "));
   });
 
-  test("an absent or empty name is admitted without a file, a caller's own removed", () => {
+  test("an absent or empty name is admitted without a file", () => {
     for (const type of FILE_TYPES) {
-      const bare = connection(type);
-      expect(admittedFileConnection(bare)).toBe(bare);
-      const marked = { ...connection(type, { database: "" }), [ADMITTED_FILE]: "/caller/chose.db" };
-      const copy = admittedFileConnection(marked);
-      expect(admitted(copy)).toBeUndefined();
-      expect(ADMITTED_FILE in copy).toBe(false);
-      expect(admitted(marked)).toBe("/caller/chose.db");
+      expect(admitted(connection(type))).toBeUndefined();
+      expect(admitted(connection(type, { database: "" }))).toBeUndefined();
     }
   });
 
@@ -414,73 +408,32 @@ describe("core decides the file a local-file connection opens (FND-2 slice 3)", 
       check.mockRestore();
     }
   });
-
-  test("a caller-set ADMITTED_FILE on a local-file connection is replaced by core's, other markers survive, and the record is never written", async () => {
-    const farEnd = { host: "db.internal", port: 5432 };
-    const record = Object.freeze({
-      ...connection(STAND_IN, { database: path.join(scratch, "mine.db") }),
-      [ADMITTED_FILE]: "/caller/chose.db",
-      [TUNNEL_FAR_END]: farEnd,
-    });
-    const copy = await withCatalog(FILED, () => admittedFileConnection(record));
-    expect(admitted(copy)).toBe(path.join(scratch, "mine.db"));
-    expect((copy as { [TUNNEL_FAR_END]?: unknown })[TUNNEL_FAR_END]).toBe(farEnd);
-    expect(admitted(record)).toBe("/caller/chose.db");
-  });
 });
 
 /**
  * The host path fields an engine record's grant names (`hostPathFields`) name files on Studio's own host that the
  * provider reads, so core admits them as it admits a local-file connection's database: resolved against the working
  * directory when the provider is built, refused by name when one names Studio's own storage files, and handed to the
- * provider under `ADMITTED_HOST_PATHS` (`admittedHostPathConnection` in `src/lib/db/provider-files.ts`). The record is
- * the legacy stand-in's, crafted under `HOSTED` to name the planted fields; a census case reads every legacy engine.
+ * package's open as `admittedHostPaths` (`admittedHostPaths` in `src/lib/db/provider-files.ts`). The record is
+ * the package stand-in's, crafted under `HOSTED` to name the planted fields; a census case reads every served engine.
  */
 describe("core admits a record's host path fields like a database file", () => {
-  const hostPaths = (value: DatabaseConnection) => (value as WithAdmittedHostPaths)[ADMITTED_HOST_PATHS];
   const [CERTIFICATE, KEY] = PLANTED_HOST_PATH_FIELDS;
 
   test("an absent, null or empty host path is not admitted, and one set beside an absent one is admitted alone", async () => {
     await withCatalog(HOSTED, () => {
       for (const empty of [undefined, null, ""]) {
-        const neither = admittedHostPathConnection(connection(STAND_IN, { [CERTIFICATE]: empty, [KEY]: empty }));
+        const neither = connection(STAND_IN, { [CERTIFICATE]: empty, [KEY]: empty });
         expect([empty, hostPaths(neither)]).toEqual([empty, {}]);
-        const one = admittedHostPathConnection(
-          connection(STAND_IN, { [CERTIFICATE]: path.join(scratch, "c.pem"), [KEY]: empty }),
-        );
+        const one = connection(STAND_IN, { [CERTIFICATE]: path.join(scratch, "c.pem"), [KEY]: empty });
         expect([empty, hostPaths(one)]).toEqual([empty, { [CERTIFICATE]: path.join(scratch, "c.pem") }]);
       }
     });
   });
 
-  test("a caller-set ADMITTED_HOST_PATHS is replaced by core's, and an engine with no host path field comes back as the same object", async () => {
-    const farEnd = { host: "plc.internal", port: 4840 };
-    const record = Object.freeze({
-      ...connection(STAND_IN, { [CERTIFICATE]: path.join(scratch, "c.pem") }),
-      [ADMITTED_HOST_PATHS]: { [CERTIFICATE]: "/caller/chose.pem", [KEY]: "/caller/k.pem" },
-      [TUNNEL_FAR_END]: farEnd,
-    });
-    const copy = await withCatalog(HOSTED, () => admittedHostPathConnection(record));
-    expect(hostPaths(copy)).toEqual({ [CERTIFICATE]: path.join(scratch, "c.pem") });
-    expect((copy as { [TUNNEL_FAR_END]?: unknown })[TUNNEL_FAR_END]).toBe(farEnd);
-    expect(hostPaths(record)).toEqual({
-      [CERTIFICATE]: "/caller/chose.pem",
-      [KEY]: "/caller/k.pem",
-    });
-
-    // Outside `HOSTED` the same type is Studio's own record, whose grant names no host path field.
-    const plain = connection(STAND_IN, { [CERTIFICATE]: "/etc/c.pem" });
-    expect(admittedHostPathConnection(plain)).toBe(plain);
-    const marked = { ...plain, [ADMITTED_HOST_PATHS]: { [CERTIFICATE]: "/caller/chose.pem" } };
-    const unmarked = admittedHostPathConnection(marked);
-    expect(unmarked).not.toBe(marked);
-    expect(ADMITTED_HOST_PATHS in unmarked).toBe(false);
-    expect(hostPaths(marked)).toEqual({ [CERTIFICATE]: "/caller/chose.pem" });
-  });
-
   test("every host path field a served record's grant names is operator-only on that record, so only an operator's seed file or an embedder's own code names one", async () => {
     // Every served record of a catalog composed with one planted package engine that names host path fields, so the
-    // fields read are never none, the legacy records included.
+    // fields read are never none.
     const hosted = admittedFor("acme-host-path-grant", admittedManifest("acmehostpathgrant", withHostPathFields()));
     const catalog = composeServerCatalog(
       [hosted],
@@ -503,21 +456,21 @@ describe("core admits a record's host path fields like a database file", () => {
 });
 
 /**
- * The host path admission over a record (`admittedHostPaths`), read in the legacy form, which names the connection's
+ * The host path admission over a record (`admittedHostPaths`), read in the connection form, which names the connection's
  * type and the filesystem's message, and in the package form, which names no provider and the filesystem's error code
- * alone: one verdict either way, on the legacy stand-in crafted to name two host path fields of its own, names no core
+ * alone: one verdict either way, on the package stand-in crafted to name two host path fields of its own, names no core
  * type holds, as a package engine's are. A path through a regular
  * file is `ENOTDIR` on POSIX and absent on Windows, so that case runs off Windows only.
  */
 describe("the host path admission over a record", () => {
   const FIELDS = PLANTED_HOST_PATH_FIELDS;
-  const LEGACY_FORM = Object.freeze({ provider: STAND_IN, filesystemDetail: "message" } as const);
+  const CONNECTION_FORM = Object.freeze({ provider: STAND_IN, filesystemDetail: "message" } as const);
   const PACKAGE_FORM = Object.freeze({ provider: undefined, filesystemDetail: "code" } as const);
 
-  test("the host path admission answers one verdict in the legacy form and in the package form", () => {
+  test("the host path admission answers one verdict in the connection form and in the package form", () => {
     const engine = HOSTED.engines.get(STAND_IN) as EngineRecord;
     const unhosted = servedEngineRecord(STAND_IN);
-    const thrown = (fields: Record<string, unknown>, form: typeof LEGACY_FORM | typeof PACKAGE_FORM) => {
+    const thrown = (fields: Record<string, unknown>, form: typeof CONNECTION_FORM | typeof PACKAGE_FORM) => {
       try {
         admittedHostPaths(engine, connection(STAND_IN, fields), form);
       } catch (error) {
@@ -530,7 +483,7 @@ describe("the host path admission over a record", () => {
     // all for a record whose grant names no host path field.
     process.chdir(scratch);
     const both = { acmeCertificatePath: "pki/c.pem", acmeKeyPath: path.join(scratch, "k.pem") };
-    for (const form of [LEGACY_FORM, PACKAGE_FORM]) {
+    for (const form of [CONNECTION_FORM, PACKAGE_FORM]) {
       const admitted = admittedHostPaths(engine, connection(STAND_IN, both), form);
       expect(admitted).toEqual({
         acmeCertificatePath: path.join(scratch, "pki", "c.pem"),
@@ -549,23 +502,23 @@ describe("the host path admission over a record", () => {
         [42, `Invalid ${field}: the file it names must be text`],
         [`${path.join(scratch, "c.pem")}\0.txt`, `Invalid ${field}: NUL bytes are not allowed`],
       ] as const) {
-        const legacy = thrown({ [field]: value }, LEGACY_FORM);
+        const inConnectionForm = thrown({ [field]: value }, CONNECTION_FORM);
         const pkg = thrown({ [field]: value }, PACKAGE_FORM);
-        expect([field, legacy.message, legacy.provider]).toEqual([field, sentence, STAND_IN]);
+        expect([field, inConnectionForm.message, inConnectionForm.provider]).toEqual([field, sentence, STAND_IN]);
         expect([field, pkg.message, pkg.provider]).toEqual([field, sentence, undefined]);
       }
     }
 
-    // A path the check cannot read: the filesystem's message and its cause in the legacy form, its code alone in the
+    // A path the check cannot read: the filesystem's message and its cause in the connection form, its code alone in the
     // package form, so the package's refusal never holds the path (POSIX: ENOTDIR).
     if (process.platform !== "win32") {
       const plain = path.join(scratch, "plain-host-path");
       fs.writeFileSync(plain, "");
       const through = path.join(plain, "c.pem");
       for (const field of FIELDS) {
-        const legacy = thrown({ [field]: through }, LEGACY_FORM);
-        expect(legacy.message.startsWith(`${field}: ${PATH_NOT_CHECKED}: ENOTDIR: `)).toBe(true);
-        expect((legacy.cause as NodeJS.ErrnoException).code).toBe("ENOTDIR");
+        const inConnectionForm = thrown({ [field]: through }, CONNECTION_FORM);
+        expect(inConnectionForm.message.startsWith(`${field}: ${PATH_NOT_CHECKED}: ENOTDIR: `)).toBe(true);
+        expect((inConnectionForm.cause as NodeJS.ErrnoException).code).toBe("ENOTDIR");
         const pkg = thrown({ [field]: through }, PACKAGE_FORM);
         expect(pkg.message).toBe(`${field}: ${PATH_NOT_CHECKED}: ENOTDIR`);
         expect(pkg.cause).toBeUndefined();
@@ -663,7 +616,7 @@ describe("core refuses a connection naming the providers directory", () => {
       expect((hostRefused as DatabaseConfigError).provider).toBe(STAND_IN);
     }
 
-    const sibling = admittedFileConnection(connection(fileType as DatabaseType, { database: `${bundled}-old.db` }));
+    const sibling = connection(fileType as DatabaseType, { database: `${bundled}-old.db` });
     expect(admitted(sibling)).toBe(`${bundled}-old.db`);
   });
 
@@ -701,9 +654,7 @@ describe("core refuses a connection naming the providers directory", () => {
     }
 
     // A sibling of the providers directory is a file like any other.
-    const sibling = admittedFileConnection(
-      connection(fileTypes[0] as DatabaseType, { database: `${providers}-old.db` }),
-    );
+    const sibling = connection(fileTypes[0] as DatabaseType, { database: `${providers}-old.db` });
     expect(admitted(sibling)).toBe(`${providers}-old.db`);
   });
 
@@ -812,7 +763,7 @@ describe("core refuses a file in a declared state directory", () => {
       const data = storageLocation().dataDirectory;
       for (const file of [path.join(data, "acme-state-other", "x.db"), path.join(data, "acme-statex")]) {
         for (const type of [...FILE_TYPES, STAND_IN]) {
-          expect([type, admitted(admittedFileConnection(connection(type, { database: file })))]).toEqual([type, file]);
+          expect([type, admitted(connection(type, { database: file }))]).toEqual([type, file]);
         }
       }
     });
@@ -857,7 +808,7 @@ describe("core refuses a file in a declared state directory", () => {
 
       process.chdir(scratch);
       process.env[STATE_VARIABLE] = "relative/state";
-      const outside = admittedFileConnection(connection("libredb", { database: "relative/state/x.db" }));
+      const outside = connection("libredb", { database: "relative/state/x.db" });
       expect(admitted(outside)).toBe(path.join(scratch, "relative", "state", "x.db"));
       expectStateRefusal(
         "default",
@@ -913,12 +864,11 @@ describe("core refuses a file in a declared state directory", () => {
     const catalog = declaring(craftedCatalog({ [STAND_IN]: { hostPathFields: [field] } }));
     await withCatalog(catalog, () => {
       const inRoot = path.join(defaultRoot(), "own", "certs", "client.pem");
-      const copy = admittedHostPathConnection(connection(STAND_IN, { [field]: inRoot }));
-      expect((copy as WithAdmittedHostPaths)[ADMITTED_HOST_PATHS]).toEqual({ [field]: inRoot });
+      expect(hostPaths(connection(STAND_IN, { [field]: inRoot }))).toEqual({ [field]: inRoot });
 
       let refused: unknown = null;
       try {
-        admittedHostPathConnection(connection(STAND_IN, { [field]: storageLocation().storageFile }));
+        hostPaths(connection(STAND_IN, { [field]: storageLocation().storageFile }));
       } catch (error) {
         refused = error;
       }
@@ -1066,7 +1016,7 @@ describe("a package's declared state directory", () => {
       process.env[DECLARED.environment] = below;
       await withCatalog(catalog, () => {
         const database = path.join(scratch, "elsewhere.db");
-        const error = thrownBy(() => admittedFileConnection(connection("libredb", { database })));
+        const error = thrownBy(() => admitted(connection("libredb", { database })));
         expect(error).not.toBeInstanceOf(DatabaseConfigError);
         expect((error as NodeJS.ErrnoException).code).toBe("ENOTDIR");
         // The declaring engine's open is handed the path, and its own library fails when it makes the tree.

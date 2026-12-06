@@ -40,7 +40,7 @@ function registerSQLCompletionProvider(
   type?: DatabaseType | SqlGrammarSpec,
 ): ReturnType<typeof registerWithRow> {
   if (typeof type === "object") return registerWithRow(monaco, cache, type);
-  return registerWithRow(monaco, cache, type === undefined ? sqlGrammarFor(undefined) : servedSqlText(type));
+  return registerWithRow(monaco, cache, type === undefined ? sqlGrammarFor() : servedSqlText(type));
 }
 
 /** The SQL text the published catalog's entry of `type` composes. */
@@ -1384,7 +1384,7 @@ describe("dialect completion words", () => {
     };
   })();
 
-  function labels(line: string, sqlText: Parameters<typeof registerWithRow>[2] = sqlGrammarFor(undefined)): string[] {
+  function labels(line: string, sqlText: Parameters<typeof registerWithRow>[2] = sqlGrammarFor()): string[] {
     const monaco = createMockMonaco();
     registerWithRow(monaco, { tableItems: [], columnMap: new Map(), allColumns: new Map() }, sqlText);
     return monaco
@@ -1418,7 +1418,7 @@ describe("dialect completion words", () => {
   });
 
   test("the no-connection grammar is offered none of the stated words", () => {
-    const offered = labels("SELECT ", sqlGrammarFor(undefined));
+    const offered = labels("SELECT ", sqlGrammarFor());
     expect(offered).not.toContain("QUALIFY");
     expect(offered).not.toContain("PARSE_JSON");
     expect(offered.length).toBe(labels("SELECT ").length);

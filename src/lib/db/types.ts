@@ -2288,12 +2288,7 @@ export interface DatabaseProvider {
   /** Database type identifier */
   readonly type: DatabaseType;
 
-  /**
-   * The connection this provider was built from. A connection to an engine
-   * whose record grants `opensLocalFile` also carries `ADMITTED_FILE` (@/lib/types), the file the factory admitted, and
-   * one to an engine whose record's `hostPathFields` grant names fields carries `ADMITTED_HOST_PATHS`, the files it
-   * admitted for them.
-   */
+  /** The connection this provider was built from. */
   readonly config: DatabaseConnection;
 
   /**

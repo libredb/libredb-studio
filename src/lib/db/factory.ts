@@ -490,7 +490,7 @@ function sessionName(connectionId: string, engine: EngineRecord): string {
  * database is per-handle by definition - there is no file to share and no lock to work around, so no
  * stale handle of it is closed and no open beside it is held to read-only.
  *
- * The comparison is EXACT, matching `admittedFileConnection` in `./provider-files`
+ * The comparison is EXACT, matching `admittedFile` in `./provider-files`
  * character for character: the admission treats `:memory:` and nothing else as
  * in-memory, and resolves every other spelling - `:MEMORY:`, ` :memory:`, an engine's named
  * in-memory form such as DuckDB's `:memory:named` - as a relative file path, which is the file the provider opens. Two

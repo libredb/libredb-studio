@@ -707,7 +707,7 @@ describe("the formatters", () => {
     const typed = "select a from t";
     // The grammar under the overridden language is the compatibility one: LibreDB's legacy row, read here until its move
     // into its provider package (#3182), has no by-type reading left (backlog PP398).
-    const grammar = resolveSqlGrammar(undefined);
+    const grammar = resolveSqlGrammar();
 
     for (const language of ["exampleformat", "constructor"]) {
       expect(() => sql?.(typed, { ...grammar, formatterLanguage: language })).toThrow(

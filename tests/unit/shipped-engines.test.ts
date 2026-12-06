@@ -8,7 +8,6 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
 import { bundledProviderPackages } from "../../scripts/bundled-providers";
 import { providerPackageDirectories } from "../../scripts/workspace-packages.mjs";
 import {
@@ -51,10 +50,6 @@ describe("the shipped engines", () => {
     const external = shippedEngines().filter(({ declaration }) => declaration.location === "external");
     expect([shippedEngines().length, external.length, publishedWireCompatibleNames().length]).toEqual([43, 42, 29]);
     expect(publishedConnectableProductCount()).toBe(71);
-    // The bundled relatives are Studio's own rows; the rest are the packages' declared relatives.
-    expect(publishedWireCompatibleNames().slice(0, WIRE_COMPATIBLE_ENGINES.length)).toEqual(
-      WIRE_COMPATIBLE_ENGINES.map(({ name }) => name),
-    );
   });
 });
 
