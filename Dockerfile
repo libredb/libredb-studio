@@ -205,6 +205,16 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # V8 heap limit to prevent OOM on 512MB instances
 ENV NODE_OPTIONS="--max-old-space-size=384"
 
+# glibc's own initial mmap threshold, 128 KiB, fixed for the server (mallopt(3),
+# M_MMAP_THRESHOLD): it switches off glibc's dynamic raise of the threshold,
+# under which large blocks freed during start-up stayed resident in the brk
+# heap, so the server's idle resident memory under this image's heap limit
+# spread from 198,824 to 286,628 KiB between boots of one payload; with it,
+# 191,824 to 200,356 KiB (measured locally on Node 24). glibc reads it only when a
+# process starts. An operator's `-e GLIBC_TUNABLES=...` replaces it. The alpine
+# variants run on musl, which has no equivalent setting.
+ENV GLIBC_TUNABLES=glibc.malloc.mmap_threshold=131072
+
 # Where the agent's durable ledger lives, and half of what decides whether the
 # agent is available at all (docs/AGENT.md). The workflow SDK's own default is
 # ".workflow-data" resolved against the working directory — /app here, the

@@ -84,4 +84,14 @@ if [ -z "${NEXT_MANUAL_SIG_HANDLE+set}" ]; then
   export NEXT_MANUAL_SIG_HANDLE
 fi
 
+# glibc's own initial mmap threshold, fixed for the server (mallopt(3), M_MMAP_THRESHOLD): it
+# switches off glibc's dynamic raise, under which large blocks freed during start-up stay
+# resident, so the server's idle memory is lower and steadier. glibc reads it only when a
+# process starts. Presence, not emptiness: an operator's value, the empty one included, is
+# kept as given.
+if [ -z "${GLIBC_TUNABLES+set}" ]; then
+  GLIBC_TUNABLES=glibc.malloc.mmap_threshold=131072
+  export GLIBC_TUNABLES
+fi
+
 exec "$LIBREDB_STUDIO_HOME/node/bin/node" "$LIBREDB_STUDIO_HOME/server.js" "$@"

@@ -622,6 +622,34 @@ describe("published image variants", () => {
     },
   );
 
+  /**
+   * The variants whose runner stage runs on musl: an alpine base. The others run on glibc, which reads
+   * GLIBC_TUNABLES at process start (mallopt(3), M_MMAP_THRESHOLD); musl never reads it.
+   */
+  const runsOnMusl = (variant: string) =>
+    /alpine/.test(dockerStages(readRepoFile(variant)).find((stage) => stage.name === "runner")?.base ?? "");
+  const tunablesSettings = (text: string) => instructions(text).filter((line) => /^ENV\s+GLIBC_TUNABLES\b/.test(line));
+
+  test("the glibc runner stage fixes glibc's mmap threshold for the server", () => {
+    // glibc's own initial threshold, 128 KiB, which switches off its dynamic raise: freed large blocks are returned
+    // instead of staying resident, so the server's idle memory is lower and steadier. Only the runner stage runs
+    // the server, so no other stage sets it.
+    const glibcVariants = VARIANTS.filter((variant) => !runsOnMusl(variant));
+    expect(glibcVariants).toEqual(["Dockerfile"]);
+    for (const variant of glibcVariants) {
+      const [before, runner] = readRepoFile(variant).split(/^FROM .* AS runner$/m);
+      expect(tunablesSettings(runner ?? "")).toEqual(["ENV GLIBC_TUNABLES=glibc.malloc.mmap_threshold=131072"]);
+      expect(tunablesSettings(before ?? "")).toEqual([]);
+    }
+  });
+
+  test("the musl variants set no GLIBC_TUNABLES", () => {
+    // musl never reads the variable, so a line there would be a setting with no effect.
+    const muslVariants = VARIANTS.filter(runsOnMusl);
+    expect(muslVariants).toEqual(["Dockerfile.alpine", "Dockerfile.alpine-slim"]);
+    for (const variant of muslVariants) expect(tunablesSettings(readRepoFile(variant))).toEqual([]);
+  });
+
   test("the server's boot reaches a package this repository builds and Next.js leaves to Node's require", () => {
     // Without one the check below holds nothing: the provider loader is that package today, reached through
     // src/lib/provider-host/boot.ts (docs/TOOLCHAIN.md, "The provider loader").

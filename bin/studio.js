@@ -60,7 +60,9 @@ import {
   LauncherUsageError,
   LOOPBACK_PLAINTEXT_FLAG,
   loopbackPlaintextEnv,
+  MALLOC_TUNABLES_VARIABLE,
   MANUAL_SIGNAL_HANDLING_VARIABLE,
+  mallocTunablesEnv,
   manualSignalHandlingEnv,
   mcpUrlFor,
   parseLauncherArgs,
@@ -380,6 +382,9 @@ function startServer(payloadDir, port, host) {
   // Studio's shutdown handler ends the server on SIGTERM and SIGINT where it runs on Node.js, this launcher's
   // own runtime (docs/DISTRIBUTION.md, "Stopping the server"); presence is read from process.env, as above.
   Object.assign(env, manualSignalHandlingEnv(process.versions, process.env[MANUAL_SIGNAL_HANDLING_VARIABLE]));
+  // glibc's mmap threshold stays fixed in the server on Linux, which keeps its idle memory low and steady
+  // (mallocTunablesEnv); an operator's GLIBC_TUNABLES, read from process.env as above, is passed on as given.
+  Object.assign(env, mallocTunablesEnv(process.platform, process.env[MALLOC_TUNABLES_VARIABLE]));
   // The MCP endpoint's canonical address (#246), which every token is bound to: derived from the
   // address and port this server is about to take, unless the operator set one, such as a public
   // address behind a reverse proxy.
