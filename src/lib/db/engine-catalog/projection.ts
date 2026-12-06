@@ -44,9 +44,10 @@
  * tab type and Monaco language vocabularies are closed, so the SDK's validator refuses a value outside them.
  *
  * The SQL text answers, per engine, whether its statement text is SQL, its grammar facts, its update target words and
- * the names of its completion readers (`sqlText.readsSqlText`, `grammar`, `updateTarget` and `completion`), each as the
- * declaration states it: a clause as its source and flags, each word list a list, each function as its name, which
- * src/lib/db/sql-grammar/index.ts binds to Studio's own function when it composes each engine's grammar row. Its
+ * its completion quoting (`sqlText.readsSqlText`, `grammar`, `updateTarget` and `completion`), each as the declaration
+ * states it: a clause as its source and flags, each word list a list, and the completion quoting as data, which
+ * src/lib/db/sql-grammar/index.ts composes into each engine's grammar row. A completion reader named as text is a name
+ * admission refuses for a package's engine, and the composition refuses it naming the slot. Its
  * `sqlText.redaction` is a claim, so it is never projected: Studio grants it from the engine's register row.
  *
  * The SQL writing answers, per engine, its whole `sqlWriting` segment as the declaration states it: each type name list

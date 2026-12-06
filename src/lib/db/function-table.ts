@@ -1,9 +1,9 @@
 /**
  * The one lookup that binds a function name an engine declaration gives to the function Studio's own source holds for
  * that engine at that slot. A declaration names a function and never carries one, so each engine-keyed table that binds
- * such names, the connection form's (src/lib/db/connection-form.ts, `CONNECTION_FORM_FUNCTIONS`), the connection
- * string's (src/lib/db/connection-string/index.ts, `CONNECTION_STRING_FUNCTIONS`) and the SQL grammar's
- * (src/lib/db/sql-grammar/index.ts, `SQL_GRAMMAR_FUNCTIONS`), looks every name up here: an own property of the table
+ * such names, the connection form's (src/lib/db/connection-form.ts, `CONNECTION_FORM_FUNCTIONS`) and the connection
+ * string's (src/lib/db/connection-string/index.ts, `CONNECTION_STRING_FUNCTIONS`), looks every name up here: an own
+ * property of the table
  * for the engine, and an own property of that engine's slots for the name, so a name `Object.prototype` holds, such as
  * `toString`, binds nothing. A name the table holds no function for is refused by name, with no default. The SQL
  * writing and migration DDL functions are Studio's shared ones alone, bound by vocabulary name for every engine
