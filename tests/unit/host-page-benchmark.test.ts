@@ -1,8 +1,8 @@
 /**
  * The host page benchmark (scripts/host-page-benchmark.ts; docs/TOOLCHAIN.md, "The host page benchmark") cannot drift
  * from the path it measures: its case module imports the production facade, session target and core and declares no pump,
- * source or measure of its own, both of its paths answer the same text, and its thresholds are the owner-signed T1 to
- * T5. The benchmark itself runs only when the lead runs it, never in the default test run.
+ * source or measure of its own, each case answers its whole generated page, and its thresholds are the owner-signed T4
+ * and T5. The benchmark itself runs only when the lead runs it, never in the default test run.
  *
  * Specifiers are read with the scanner of tests/unit/lib/db/provider-imports/scan.ts, so a path in a comment or a
  * string is never one; declarations are read from the TypeScript syntax tree.
@@ -12,8 +12,18 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { setImmediate as nextTurn } from "node:timers/promises";
-import { compareAnswers, generateRows, heapAdded, hostText, todayText } from "../../scripts/host-page-benchmark/case";
-import { THRESHOLDS } from "../../scripts/host-page-benchmark";
+import {
+  assertWholePage,
+  type CaseReport,
+  generateRows,
+  heapAdded,
+  heldRows,
+  hostText,
+  type RowCount,
+  runCase,
+  type Shape,
+} from "../../scripts/host-page-benchmark/case";
+import { THRESHOLDS, verdicts } from "../../scripts/host-page-benchmark";
 import { moduleSpecifiers } from "./lib/db/provider-imports/scan";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
@@ -54,52 +64,51 @@ describe("the host page benchmark", () => {
     expect(declaredNames("function pumpPage() {}\nconst rowsSource = () => 1;")).toEqual(["pumpPage", "rowsSource"]);
   });
 
-  test("both paths answer the same text on a small page of each shape", async () => {
-    const narrow = generateRows("narrow", 200);
-    const wide = generateRows("wide", 50);
+  test("the host answers every generated row of a page past the default limit, with no next page", async () => {
+    const answer = JSON.parse(await hostText("narrow", generateRows("narrow", 10_000)));
 
-    const [narrowToday, narrowHost, wideToday, wideHost] = await Promise.all([
-      todayText("narrow", narrow),
-      hostText("narrow", narrow),
-      todayText("wide", wide),
-      hostText("wide", wide),
-    ]);
-
-    expect(narrow).toHaveLength(200);
-    expect(wide).toHaveLength(50);
-    expect(narrowHost).toBe(narrowToday);
-    expect(wideHost).toBe(wideToday);
-    expect(JSON.parse(wideHost).rows).toHaveLength(50);
+    expect(answer.rows).toHaveLength(10_000);
+    expect(answer.pagination.hasMore).toBe(false);
   });
 
-  test("the two paths are compared on every answered row, a page the host cut by bytes included", () => {
-    const rowsOf = (count: number) => Array.from({ length: count }, (_, n) => ({ n, s: `row ${n}` }));
-    const bodyOf = (rows: Record<string, unknown>[], over: Record<string, unknown> = {}) => ({
-      fields: ["n", "s"],
-      rowCount: 2_500,
-      executionTime: 12,
-      rows,
-      pagination: { limit: 500, offset: 0, hasMore: false, totalReturned: rows.length, wasLimited: false },
-      ...over,
+  test("a host answer that is not the whole page is refused by name", () => {
+    const bodyOf = (count: number, hasMore: boolean) => ({
+      rows: Array.from({ length: count }, (_, n) => ({ n })),
+      pagination: { hasMore },
     });
-    const today = bodyOf(rowsOf(2_500));
 
-    expect(() => compareAnswers(today, bodyOf(rowsOf(2_500)))).not.toThrow();
-    const late = rowsOf(2_500);
-    late[2_400] = { n: 2_400, s: "another" };
-    expect(() => compareAnswers(today, bodyOf(late))).toThrow("row 2400");
-    expect(() => compareAnswers(today, bodyOf(rowsOf(2_500), { executionTime: 13 }))).toThrow();
+    expect(() => assertWholePage(bodyOf(500, true), 10_000, 10_000)).toThrow("500 of 10000 rows");
+    expect(() => assertWholePage(bodyOf(10_000, true), 10_000, 10_000)).toThrow("no next page");
+    expect(() => assertWholePage(bodyOf(10_000, false), 10_000, 10_000)).not.toThrow();
+    expect(() => assertWholePage(bodyOf(17_000, true), 100_000, 17_762)).toThrow("17000 of 17762 rows");
+    expect(() => assertWholePage(bodyOf(17_762, false), 100_000, 17_762)).toThrow("a next page");
+    expect(() => assertWholePage(bodyOf(17_762, true), 100_000, 17_762)).not.toThrow();
+  });
 
-    const cut = rowsOf(1_700);
-    const cutPagination = { limit: 500, offset: 0, hasMore: false, totalReturned: 1_700, wasLimited: true };
-    expect(() => compareAnswers(today, bodyOf(cut, { rowCount: 1_700, pagination: cutPagination }))).not.toThrow();
-    const cutLate = rowsOf(1_700);
-    cutLate[1_699] = { n: 1_699, s: "another" };
-    expect(() => compareAnswers(today, bodyOf(cutLate, { rowCount: 1_700, pagination: cutPagination }))).toThrow(
-      "row 1699",
-    );
-    expect(() => compareAnswers(today, bodyOf(cut, { rowCount: 2_500, pagination: cutPagination }))).toThrow();
-    expect(() => compareAnswers(today, bodyOf(rowsOf(2_600)))).toThrow();
+  test("a case past 32 MiB is answered up to the rows the page budget holds, with a next page", async () => {
+    const rows = generateRows("wide", 18_000);
+    const held = heldRows("wide", rows);
+    const answer = JSON.parse(await hostText("wide", rows));
+
+    expect(held).toBeLessThan(18_000);
+    expect(answer.rows).toHaveLength(held);
+    expect(() => assertWholePage(answer, rows.length, held)).not.toThrow();
+    expect(heldRows("narrow", generateRows("narrow", 10_000))).toBe(10_000);
+  });
+
+  test("a case runs the host path alone from its shape and row count, and reports the rows' own heap", async () => {
+    const runtime = globalThis as unknown as { gc?: () => void };
+    const own = runtime.gc;
+    runtime.gc = () => {};
+    try {
+      const report = await runCase(["--shape", "narrow", "--rows", "50"]);
+
+      expect(report.rows).toBe(50);
+      expect(Number.isFinite(report.rowsHeapMiB)).toBe(true);
+      expect(report).not.toHaveProperty("path");
+    } finally {
+      runtime.gc = own;
+    }
   });
 
   test("the heap reading's forced gc ends with its answer, so it never runs inside the slice read after it", async () => {
@@ -110,7 +119,7 @@ describe("the host page benchmark", () => {
       collections += 1;
     };
     try {
-      const added = await heapAdded("host", "wide", generateRows("wide", 50));
+      const added = await heapAdded("wide", generateRows("wide", 50));
       const atAnswer = collections;
       await nextTurn();
       await nextTurn();
@@ -123,8 +132,66 @@ describe("the host page benchmark", () => {
     }
   });
 
-  test("the thresholds are the owner-signed T1 to T5", () => {
-    expect(THRESHOLDS).toEqual({ T1: 150, T2: 250, T3: 600, T4: 50, T5: 160 });
+  test("the thresholds are the owner-signed T4 and T5, the two that read the host path alone", () => {
+    expect(THRESHOLDS).toEqual({ T4: 50, T5: 160 });
     expect(Object.isFrozen(THRESHOLDS)).toBe(true);
+  });
+
+  test("the verdicts read T4 over every case and T5 at each shape's max case, a missing case failing", () => {
+    const shapes = ["narrow", "wide"] as const;
+    const counts = ["50", "500", "10000", "100000", "max"] as const;
+    const reportOf = (shape: Shape, rowsArg: RowCount, sliceMaxMs: number, heapAddedMiB: number): CaseReport => ({
+      runtime: "node v0",
+      shape,
+      rowsArg,
+      rows: 1,
+      reps: 1,
+      answerBytes: 1,
+      medianMs: 1,
+      p95Ms: 1,
+      heapAddedMiB,
+      rowsHeapMiB: 1,
+      sliceMaxMs,
+    });
+    const all = () =>
+      new Map(
+        shapes.flatMap((shape) => counts.map((rows) => [`${shape} ${rows}`, reportOf(shape, rows, 10, 20)] as const)),
+      );
+    const outcome = (reports: Map<string, CaseReport>) => verdicts(reports).map(({ id, pass }) => [id, pass]);
+
+    expect(verdicts(all()).map(({ id, reads }) => [id, reads])).toEqual([
+      ["T4", "longest execute slice ms, every case"],
+      ["T5", "narrow max heap added MiB"],
+      ["T5", "wide max heap added MiB"],
+    ]);
+    expect(outcome(all())).toEqual([
+      ["T4", true],
+      ["T5", true],
+      ["T5", true],
+    ]);
+
+    const slow = all();
+    slow.set("narrow 500", reportOf("narrow", "500", 51, 20));
+    expect(outcome(slow)).toEqual([
+      ["T4", false],
+      ["T5", true],
+      ["T5", true],
+    ]);
+
+    const heavyWide = all();
+    heavyWide.set("wide max", reportOf("wide", "max", 10, 161));
+    expect(outcome(heavyWide)).toEqual([
+      ["T4", true],
+      ["T5", true],
+      ["T5", false],
+    ]);
+
+    const missing = all();
+    missing.delete("narrow max");
+    expect(outcome(missing)).toEqual([
+      ["T4", false],
+      ["T5", false],
+      ["T5", true],
+    ]);
   });
 });

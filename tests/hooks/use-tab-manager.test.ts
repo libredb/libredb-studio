@@ -29,12 +29,7 @@ type QueryTabType = QueryTab["type"];
 import type { DetailedObject } from "@/lib/db/detailed-object";
 import type { DatabaseObject, ObjectSourceDocument } from "@/lib/db/types";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
-import type { generateRowActionQuery } from "@/lib/query-generators";
-import {
-  DIALECT_GENERATORS_REFUSED_SENTENCE,
-  GeneratorRefusedError,
-  SQL_GENERATORS_REFUSED_SENTENCE,
-} from "@/lib/db/query-generators";
+import { DIALECT_GENERATORS_REFUSED_SENTENCE, SQL_GENERATORS_REFUSED_SENTENCE } from "@/lib/db/query-generators";
 import { writtenRequest } from "@/lib/db/query-generators/request-template";
 import { offersCountQuery } from "@/lib/db/types";
 import { plantedSqlEngines } from "../helpers/generator-engine";
@@ -2115,149 +2110,126 @@ describe("useTabManager reuses an object's unedited data tab", () => {
 });
 
 /**
- * A declared row action (Describe, Logs) opens a NEW tab and runs, every time: never the path-keyed
- * focus `handleTableClick` keeps, so Logs after Describe on one pod runs, and a second Describe reads
- * again. The generator is injected, because no dialect shipped beside the hook writes a row action yet. The connection
- * is the planted editor engine's, served by its catalog, whose tabs open under its own dialect's tab type.
+ * A declared row action (Inspect, Trace) opens a NEW tab and runs, every time: never the path-keyed
+ * focus `handleTableClick` keeps, so Trace after Inspect on one widget runs, and a second Inspect reads
+ * again. A row action is written on the server by the engine's provider package (admission refuses an engine declaring
+ * row actions with no function to write them), so the connection is the planted editor engine's whose dialect row names
+ * request functions, served by its catalog, and the writer double answers at once; each case awaits every answer it
+ * asked for before asserting. A refused, late or unasked request is held by the server describe below.
  */
 describe("runRowAction", () => {
-  const planted = plantedEditorEngine();
-  const rowActionMetadata: ProviderMetadata = {
-    ...defaultMetadata,
-    capabilities: {
-      ...defaultMetadata.capabilities,
-      queryLanguage: "json",
-      queryDialect: planted.engine.client.editor.queryDialect as never,
-      rowActions: [
-        { id: "describe", label: "Describe", kinds: ["pods"] },
-        { id: "logs", label: "Logs", kinds: ["pods"] },
-      ],
-    },
+  const browser = () => {
+    throw new Error("a package's function ran in the browser");
   };
-  const webPod: DatabaseObject = { path: ["shop", "pod/web-1"], name: "pod/web-1", kind: "pods" };
-  const written: Parameters<typeof generateRowActionQuery>[] = [];
-  const writer: typeof generateRowActionQuery = (...args) => {
-    written.push(args);
-    return `${args[1]} ${args[0][args[0].length - 1]}`;
-  };
+  const planted = plantedEditorEngine({
+    model: PLANTED_ROW_ACTION_MODEL,
+    requests: { table: browser, select: browser, rowAction: browser },
+  });
+  const widget: DatabaseObject = { path: ["shelf", "widget-1"], name: "widget-1", kind: "widgets" };
+  /** Every answer a writer double gave, so a case awaits the tabs they open. */
+  const answers: Promise<string>[] = [];
+  const writeRowAction = mock<ServerRowActionWriter>((path, action) => {
+    const answer = Promise.resolve(`${action.id} ${path.at(-1)}`);
+    answers.push(answer);
+    return answer;
+  });
+  const writeRequest = mock<ServerRequestWriter>((form, path) => {
+    const answer = Promise.resolve(`${form} ${path.at(-1)}`);
+    answers.push(answer);
+    return answer;
+  });
 
-  function mountWith(
-    generateRowAction: typeof generateRowActionQuery,
-    metadata: ProviderMetadata | null = rowActionMetadata,
-  ) {
+  function mountWith(metadata: ProviderMetadata | null = { capabilities: planted.capabilities }) {
     return renderHook(
-      () =>
+      ({ connectionId }: { connectionId: string }) =>
         useTabManager({
           activeConnection: makeConnection({
+            id: connectionId,
             readOnly: true,
             type: planted.engine.id as DatabaseConnection["type"],
           }),
           metadata,
           schema: [],
-          generateRowAction,
+          writeServerRequest: writeRequest,
+          writeServerRowAction: writeRowAction,
         }),
-      { catalog: planted.catalog },
+      { catalog: planted.catalog, initialProps: { connectionId: "conn-1" } },
     );
   }
 
-  beforeEach(() => {
-    written.length = 0;
-  });
-
-  test("opens a tab named after the action and the object, and runs it with the preview bound", async () => {
-    const executeFn = mock(() => {});
-    const { result } = mountWith(writer);
-
-    act(() => result.current.runRowAction(webPod, "describe", executeFn));
-
-    const tab = result.current.tabs[1];
-    expect(tab).toMatchObject({
-      name: "Describe: pod/web-1",
-      query: "describe pod/web-1",
-      type: planted.engine.client.editor.tabType,
+  /** Runs `gesture` and awaits every answer asked so far, so each tab an answer opens is there. */
+  async function answered(gesture: () => void) {
+    await act(async () => {
+      gesture();
+      await Promise.all(answers);
     });
-    expect(result.current.activeTabId).toBe(tab.id);
-    expect(written).toEqual([
-      [["shop", "pod/web-1"], "describe", planted.engine, rowActionMetadata.capabilities, { kind: "pods" }],
-    ]);
-    await waitFor(() =>
-      expect(executeFn).toHaveBeenCalledWith("describe pod/web-1", tab.id, false, { limit: PREVIEW_PAGE_SIZE }),
-    );
+  }
+
+  const settle = () => new Promise((r) => setTimeout(r, 150));
+
+  beforeEach(() => {
+    localStorage.clear();
+    answers.length = 0;
+    writeRowAction.mockClear();
+    writeRequest.mockClear();
+    mockToastError.mockClear();
   });
 
-  test("Logs after Describe on one object opens a second tab and runs it", async () => {
+  test("Trace after Inspect on one object opens a second tab and runs it", async () => {
     const executeFn = mock(() => {});
-    const { result } = mountWith(writer);
+    const { result } = mountWith();
 
-    act(() => result.current.runRowAction(webPod, "describe", executeFn));
-    act(() => result.current.runRowAction(webPod, "logs", executeFn));
+    await answered(() => result.current.runRowAction(widget, "inspect", executeFn));
+    await answered(() => result.current.runRowAction(widget, "trace", executeFn));
 
-    expect(result.current.tabs.map((tab) => tab.name)).toEqual(["Query 1", "Describe: pod/web-1", "Logs: pod/web-1"]);
+    expect(result.current.tabs.map((tab) => tab.name)).toEqual(["Query 1", "Inspect: widget-1", "Trace: widget-1"]);
     await waitFor(() => expect(executeFn).toHaveBeenCalledTimes(2));
   });
 
   test("the same action twice opens two tabs and runs twice, so the second reads the object as it is now", async () => {
     const executeFn = mock(() => {});
-    const { result } = mountWith(writer);
+    const { result } = mountWith();
 
-    act(() => result.current.runRowAction(webPod, "describe", executeFn));
-    act(() => result.current.runRowAction(webPod, "describe", executeFn));
+    await answered(() => result.current.runRowAction(widget, "inspect", executeFn));
+    await answered(() => result.current.runRowAction(widget, "inspect", executeFn));
 
     expect(result.current.tabs).toHaveLength(3);
     expect(result.current.tabs[1].id).not.toBe(result.current.tabs[2].id);
+    expect(writeRowAction).toHaveBeenCalledTimes(2);
     await waitFor(() => expect(executeFn).toHaveBeenCalledTimes(2));
   });
 
   test("raises for an action the provider did not declare on the object's kind", () => {
-    const { result } = mountWith(writer);
+    const { result } = mountWith();
     expect(() =>
       result.current.runRowAction(
-        webPod,
+        widget,
         "exec",
         mock(() => {}),
       ),
-    ).toThrow('no row action "exec" is declared for the kind "pods"');
+    ).toThrow('no row action "exec" is declared for the kind "widgets"');
     expect(() =>
       result.current.runRowAction(
-        { ...webPod, kind: "nodes" },
-        "logs",
+        { ...widget, kind: "gadgets" },
+        "trace",
         mock(() => {}),
       ),
-    ).toThrow('no row action "logs" is declared for the kind "nodes"');
+    ).toThrow('no row action "trace" is declared for the kind "gadgets"');
     expect(result.current.tabs).toHaveLength(1);
+    expect(writeRowAction).not.toHaveBeenCalled();
   });
 
-  test("a name the generator refuses is answered by a toast and opens nothing", () => {
-    mockToastError.mockClear();
-    const sentence = `refused ${crypto.randomUUID()}`;
-    const { result } = mountWith(() => {
-      throw new GeneratorRefusedError(sentence);
-    });
-
-    act(() =>
+  test("does nothing before the provider's declaration has arrived", async () => {
+    const { result } = mountWith(null);
+    await answered(() =>
       result.current.runRowAction(
-        webPod,
-        "describe",
-        mock(() => {}),
-      ),
-    );
-
-    expect(result.current.tabs).toHaveLength(1);
-    expect(mockToastError).toHaveBeenCalledTimes(1);
-    expect(mockToastError).toHaveBeenCalledWith(sentence);
-  });
-
-  test("does nothing before the provider's declaration has arrived", () => {
-    const { result } = mountWith(writer, null);
-    act(() =>
-      result.current.runRowAction(
-        webPod,
-        "describe",
+        widget,
+        "inspect",
         mock(() => {}),
       ),
     );
     expect(result.current.tabs).toHaveLength(1);
-    expect(written).toEqual([]);
+    expect(writeRowAction).not.toHaveBeenCalled();
   });
 
   /**
@@ -2266,90 +2238,67 @@ describe("runRowAction", () => {
    * the same object focuses the tab the first one opened. The menu's items keep a new tab every time.
    */
   describe("activateRowAction", () => {
-    const settle = () => new Promise((r) => setTimeout(r, 150));
-
     test("opens and runs the action's tab, recording the activation that opened it", async () => {
       const executeFn = mock(() => {});
-      const { result } = mountWith(writer);
+      const { result } = mountWith();
 
-      act(() => result.current.activateRowAction(webPod, "logs", executeFn));
+      await answered(() => result.current.activateRowAction(widget, "trace", executeFn));
 
       const tab = result.current.tabs[1];
       expect(tab).toMatchObject({
-        name: "Logs: pod/web-1",
-        query: "logs pod/web-1",
+        name: "Trace: widget-1",
+        query: "trace widget-1",
         type: planted.engine.client.editor.tabType,
       });
       expect(tab.origin).toEqual({
-        path: ["shop", "pod/web-1"],
+        path: ["shelf", "widget-1"],
         connectionId: "conn-1",
-        query: "logs pod/web-1",
-        rowAction: "logs",
+        query: "trace widget-1",
+        rowAction: "trace",
       });
       expect(result.current.activeTabId).toBe(tab.id);
       await waitFor(() =>
-        expect(executeFn).toHaveBeenCalledWith("logs pod/web-1", tab.id, false, { limit: PREVIEW_PAGE_SIZE }),
+        expect(executeFn).toHaveBeenCalledWith("trace widget-1", tab.id, false, { limit: PREVIEW_PAGE_SIZE }),
       );
-    });
-
-    test("a second activation of the same object focuses that tab and does not run it again", async () => {
-      const executeFn = mock(() => {});
-      const { result } = mountWith(writer);
-
-      act(() => result.current.activateRowAction(webPod, "logs", executeFn));
-      const opened = result.current.activeTabId;
-      act(() => result.current.setActiveTabId("default"));
-      act(() => result.current.activateRowAction(webPod, "logs", executeFn));
-      await settle();
-
-      expect(result.current.tabs.map((tab) => tab.name)).toEqual(["Query 1", "Logs: pod/web-1"]);
-      expect(result.current.activeTabId).toBe(opened);
-      expect(executeFn).toHaveBeenCalledTimes(1);
     });
 
     test("a focused tab whose last run failed is run again, in that tab", async () => {
       const executeFn = mock(() => {});
-      const { result } = mountWith(writer);
+      const { result } = mountWith();
 
-      act(() => result.current.activateRowAction(webPod, "logs", executeFn));
+      await answered(() => result.current.activateRowAction(widget, "trace", executeFn));
       const opened = result.current.activeTabId;
       await settle();
       act(() => result.current.updateTabById(opened, { runError: "connection reset" }));
       executeFn.mockClear();
-      act(() => result.current.activateRowAction(webPod, "logs", executeFn));
+      act(() => result.current.activateRowAction(widget, "trace", executeFn));
       await settle();
 
       expect(result.current.tabs).toHaveLength(2);
+      expect(writeRowAction).toHaveBeenCalledTimes(1);
       expect(executeFn).toHaveBeenCalledTimes(1);
-      expect(executeFn).toHaveBeenCalledWith("logs pod/web-1", opened, false, { limit: PREVIEW_PAGE_SIZE });
+      expect(executeFn).toHaveBeenCalledWith("trace widget-1", opened, false, { limit: PREVIEW_PAGE_SIZE });
     });
 
     test("another object, another action, an edited tab and another connection each open their own tab", async () => {
       const executeFn = mock(() => {});
-      const { result, rerender } = renderHook(
-        ({ connectionId }: { connectionId: string }) =>
-          useTabManager({
-            activeConnection: makeConnection({ id: connectionId }),
-            metadata: rowActionMetadata,
-            schema: [],
-            generateRowAction: writer,
-          }),
-        { initialProps: { connectionId: "conn-a" } },
-      );
+      const { result, rerender } = mountWith();
 
-      act(() => result.current.activateRowAction(webPod, "logs", executeFn));
-      act(() => result.current.activateRowAction({ ...webPod, path: ["shop", "pod/web-2"] }, "logs", executeFn));
-      act(() => result.current.activateRowAction(webPod, "describe", executeFn));
+      await answered(() => result.current.activateRowAction(widget, "trace", executeFn));
+      await answered(() =>
+        result.current.activateRowAction({ ...widget, path: ["shelf", "widget-2"] }, "trace", executeFn),
+      );
+      await answered(() => result.current.activateRowAction(widget, "inspect", executeFn));
       expect(result.current.tabs).toHaveLength(4);
 
       const edited = result.current.tabs[1].id;
-      act(() => result.current.updateTabById(edited, { query: "logs pod/web-1 --tail=5" }));
-      act(() => result.current.activateRowAction(webPod, "logs", executeFn));
+      act(() => result.current.updateTabById(edited, { query: "trace widget-1 --tail=5" }));
+      await answered(() => result.current.activateRowAction(widget, "trace", executeFn));
       expect(result.current.tabs).toHaveLength(5);
       expect(result.current.activeTabId).not.toBe(edited);
 
-      rerender({ connectionId: "conn-b" });
-      act(() => result.current.activateRowAction(webPod, "logs", executeFn));
+      rerender({ connectionId: "conn-2" });
+      await answered(() => result.current.activateRowAction(widget, "trace", executeFn));
       await settle();
       expect(result.current.tabs).toHaveLength(6);
       expect(executeFn).toHaveBeenCalledTimes(5);
@@ -2357,14 +2306,14 @@ describe("runRowAction", () => {
 
     test("the menu's item still opens a new tab beside an activation's, and is never the tab an activation focuses", async () => {
       const executeFn = mock(() => {});
-      const { result } = mountWith(writer);
+      const { result } = mountWith();
 
-      act(() => result.current.runRowAction(webPod, "logs", executeFn));
+      await answered(() => result.current.runRowAction(widget, "trace", executeFn));
       expect(result.current.tabs[1].origin).toBeUndefined();
-      act(() => result.current.activateRowAction(webPod, "logs", executeFn));
+      await answered(() => result.current.activateRowAction(widget, "trace", executeFn));
       const activated = result.current.activeTabId;
-      act(() => result.current.runRowAction(webPod, "logs", executeFn));
-      act(() => result.current.activateRowAction(webPod, "logs", executeFn));
+      await answered(() => result.current.runRowAction(widget, "trace", executeFn));
+      await answered(() => result.current.activateRowAction(widget, "trace", executeFn));
       await settle();
 
       expect(result.current.tabs).toHaveLength(4);
@@ -2374,11 +2323,11 @@ describe("runRowAction", () => {
 
     test("a table click on the same path never focuses a row action's tab", async () => {
       const executeFn = mock(() => {});
-      const { result } = mountWith(writer);
+      const { result } = mountWith();
 
-      act(() => result.current.activateRowAction(webPod, "logs", executeFn));
+      await answered(() => result.current.activateRowAction(widget, "trace", executeFn));
       const activated = result.current.activeTabId;
-      act(() => result.current.handleTableClick(webPod.path, executeFn));
+      await answered(() => result.current.handleTableClick(widget.path, executeFn));
       await settle();
 
       expect(result.current.tabs).toHaveLength(3);
@@ -2386,14 +2335,14 @@ describe("runRowAction", () => {
     });
 
     test("raises for an action the provider did not declare on the object's kind", () => {
-      const { result } = mountWith(writer);
+      const { result } = mountWith();
       expect(() =>
         result.current.activateRowAction(
-          webPod,
+          widget,
           "exec",
           mock(() => {}),
         ),
-      ).toThrow('no row action "exec" is declared for the kind "pods"');
+      ).toThrow('no row action "exec" is declared for the kind "widgets"');
     });
   });
 });
@@ -2419,7 +2368,8 @@ describe("the generators follow the active connection's type, never the port its
 /**
  * The tab type every tab opens under is read from the active engine's entry in the page's catalog (C-116), never from
  * the declared capabilities: a planted package engine's tabs take its entry's tab type, and a crafted entry's tab type
- * reaches each of the five places a tab is opened.
+ * reaches each of the four places a tab is opened in the browser. A row action's tab, opened from the text the server
+ * wrote, takes its engine's entry's tab type too (describe "runRowAction").
  */
 describe("the tab type from the engine catalog", () => {
   beforeEach(() => {
@@ -2448,21 +2398,13 @@ describe("the tab type from the engine catalog", () => {
     const crafted = craftedCatalog(published, (copy) => {
       engineIn(copy, "postgres").client.editor.tabType = other.client.editor.tabType;
     });
-    const metadata: ProviderMetadata = {
-      ...defaultMetadata,
-      capabilities: {
-        ...defaultMetadata.capabilities,
-        rowActions: [{ id: "describe", label: "Describe", kinds: ["table"] }],
-      },
-    };
     const executeFn = mock(() => {});
     const opened = renderHook(
       () =>
         useTabManager({
           activeConnection: makeConnection(),
-          metadata,
+          metadata: defaultMetadata,
           schema: testSchema,
-          generateRowAction: (path, actionId) => `${actionId} ${path.join(".")}`,
         }),
       { catalog: crafted },
     );
@@ -2470,14 +2412,11 @@ describe("the tab type from the engine catalog", () => {
     act(() => opened.result.current.handleTableClick(["users"], executeFn));
     act(() => opened.result.current.handleGenerateSelect(["users"]));
     act(() => opened.result.current.handleGenerateCount(["users"]));
-    act(() =>
-      opened.result.current.runRowAction({ path: ["users"], name: "users", kind: "table" }, "describe", executeFn),
-    );
     expect(opened.result.current.tabs.map((tab): string => tab.type)).toEqual([
       "sql",
-      ...Array.from({ length: 5 }, () => other.client.editor.tabType),
+      ...Array.from({ length: 4 }, () => other.client.editor.tabType),
     ]);
-    await waitFor(() => expect(executeFn).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(executeFn).toHaveBeenCalledTimes(1));
   });
 });
 
@@ -3332,7 +3271,7 @@ describe("a package engine whose requests its package writes on the server", () 
     expect(executeFn).not.toHaveBeenCalled();
   });
 
-  test("an engine whose requests are written in the browser writes its row action there and asks no row action writer", async () => {
+  test("an engine whose requests are written in the browser raises for a declared row action, which admission refuses", async () => {
     const templated = plantedEditorEngine();
     const { writer } = pendingRowActionWriter();
     const executeFn = mock(() => {});
@@ -3346,18 +3285,17 @@ describe("a package engine whose requests its package writes on the server", () 
           activeConnection: makeConnection({ type: templated.engine.id as DatabaseConnection["type"] }),
           metadata: { capabilities },
           schema: [],
-          generateRowAction: (path, actionId, _engine, _capabilities, scope) =>
-            `${actionId} ${path.at(-1)} ${scope.kind}`,
           writeServerRowAction: writer,
         }),
       { catalog: templated.catalog },
     );
 
-    act(() => result.current.runRowAction(widget, "inspect", executeFn));
-    expect(result.current.tabs.slice(1).map((tab) => [tab.name, tab.query])).toEqual([
-      ["Inspect: widget-1", "inspect widget-1 widgets"],
-    ]);
+    const sentence = `the row action "inspect" is written only on the server, and the engine "${templated.engine.id}" names no request functions`;
+    expect(() => result.current.runRowAction(widget, "inspect", executeFn)).toThrow(sentence);
+    expect(() => result.current.activateRowAction(widget, "inspect", executeFn)).toThrow(sentence);
+    expect(result.current.tabs).toHaveLength(1);
     expect(writer).not.toHaveBeenCalled();
-    await waitFor(() => expect(executeFn).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(executeFn).not.toHaveBeenCalled();
   });
 });

@@ -1,7 +1,5 @@
 import { describe, test, expect } from "bun:test";
 import {
-  type DialectGenerators,
-  generateRowActionQuery,
   generateTableQuery,
   generateSelectQuery,
   shouldRefreshSchema,
@@ -15,7 +13,6 @@ import type { ProviderCapabilities } from "@/lib/db/types";
 import type { ColumnSchema } from "@/lib/types";
 import { GeneratorRefusedError, LANGUAGE_GENERATORS_REFUSED_SENTENCE } from "@/lib/db/query-generators";
 import { generatorEngine, plantedSqlEngines } from "../../helpers/generator-engine";
-import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
 import { plantedSqlEngine, withBacktickSqlWriting } from "../../helpers/planted-sql-engine";
 import { committedPackageEngine } from "../../helpers/committed-package-catalog";
 import { withSqlStatements } from "../../helpers/package-catalog";
@@ -900,68 +897,4 @@ describe("the dialects that address one key or collection, not a qualified name"
   });
 
   // LibreDB's bare key is its provider package's request function since its move (#3182).
-});
-
-// ============================================================================
-// Declared row actions: the dialect's own `rowAction` writes what a row menu item runs
-// ============================================================================
-
-describe("generateRowActionQuery", () => {
-  /** A dialect's generators that write a row action, passed as the registry and found there by the entry's dialect name. */
-  const asked: { path: readonly string[]; actionId: string; kind?: string }[] = [];
-  const writing: DialectGenerators = {
-    table: () => "table",
-    select: () => "select",
-    rowAction: (path, actionId, scope) => {
-      asked.push({ path, actionId, kind: scope.kind });
-      return `${actionId} ${scope.kind}/${path[path.length - 1]}`;
-    },
-  };
-  /** The planted editor engine, whose own dialect row states request templates. */
-  const templated = () => plantedEditorEngine().engine;
-  /** Capabilities naming no dialect: the entry's name alone finds the row. */
-  const jsonCaps = makeCaps({ queryLanguage: "json" });
-
-  test("hands the dialect's generator the path, the action id and the object's kind, and returns its statement", () => {
-    // The planted editor engine with its dialect row stating no request templates: no bundled engine states a dialect
-    // row since LibreDB's moved into its provider package (#3182).
-    const planted = templated();
-    const row = planted.client.editor.dialect;
-    if (row === null) throw new Error("the planted editor engine states no dialect row");
-    const engine = {
-      ...planted,
-      client: { ...planted.client, editor: { ...planted.client.editor, dialect: { ...row, generators: null } } },
-    };
-    const dialect = engine.client.editor.queryDialect as string;
-    const text = generateRowActionQuery(
-      ["shop", "web-1"],
-      "describe",
-      engine,
-      jsonCaps,
-      { kind: "pods" },
-      { [dialect]: writing },
-    );
-    expect(text).toBe("describe pods/web-1");
-    expect(asked).toEqual([{ path: ["shop", "web-1"], actionId: "describe", kind: "pods" }]);
-  });
-
-  test("raises for a dialect that writes no row action, which is every shipped one", () => {
-    // A row stating request templates writes no row action.
-    const engine = templated();
-    const dialect = engine.client.editor.queryDialect as string;
-    expect(() => generateRowActionQuery(["orders"], "describe", engine, jsonCaps, { kind: "topic" })).toThrow(
-      `the ${dialect} dialect writes no statement for the row action "describe"`,
-    );
-  });
-
-  test("raises for a declaration that names no dialect, by its query language", () => {
-    // PostgreSQL's entry, served from its provider package: no bundled engine speaks SQL since its and DuckDB's moves
-    // (#3177).
-    const plain = generatorEngine("postgres");
-    expect([plain.client.editor.queryLanguage, plain.client.editor.dialect]).toEqual(["sql", null]);
-    const dialect = templated().client.editor.queryDialect as string;
-    expect(() =>
-      generateRowActionQuery(["orders"], "describe", plain, makeCaps(), { kind: "table" }, { [dialect]: writing }),
-    ).toThrow('the sql dialect writes no statement for the row action "describe"');
-  });
 });

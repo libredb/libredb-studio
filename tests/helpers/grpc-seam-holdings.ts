@@ -7,16 +7,14 @@
  * G14 reads are two halves of one list by construction. A new gRPC provider adds its row here and edits no other
  * provider's guard.
  *
- * The transport row holds the transport's code, packages/provider-sdk/src/grpc/ (the SDK's gRPC entry), its binding
- * src/lib/db/grpc/, which no legacy gRPC engine is left to import, and the tests and helpers of both.
+ * The transport row holds the transport's code, packages/provider-sdk/src/grpc/ (the SDK's gRPC entry), and its tests
+ * and helpers.
  */
 
 /** One gRPC seam guard's share of the repository. */
 export interface GrpcSeamHolding {
   /** Files this row's own guard holds, which the transport guard's repository-wide default (G14) skips. */
   readonly held: readonly RegExp[];
-  /** The source files of this row that import the binding src/lib/db/grpc/, held exactly by tests/unit/db/grpc/seam-guard.test.ts (G5). */
-  readonly transportImporters: readonly string[];
   /** The provider directory the "no third copy" TLS check reads (G10); absent for the transport row. */
   readonly providerDirectory?: string;
 }
@@ -27,30 +25,24 @@ export const GRPC_SEAM_HOLDINGS: Readonly<Record<string, GrpcSeamHolding>> = {
       /^packages\/provider-sdk\/src\/grpc\//,
       /^packages\/provider-sdk\/tests\/grpc\//,
       /^packages\/provider-sdk\/tests\/helpers\/grpc-/,
-      /^src\/lib\/db\/grpc\//,
       /^tests\/unit\/db\/grpc\//,
       /^tests\/helpers\/grpc-/,
     ],
-    transportImporters: [],
   },
   etcd: {
     held: [/^packages\/provider-etcd\//],
-    transportImporters: [],
     providerDirectory: "packages/provider-etcd/src",
   },
   milvus: {
     held: [/^packages\/provider-milvus\//],
-    transportImporters: [],
     providerDirectory: "packages/provider-milvus/src",
   },
   oxia: {
     held: [/^packages\/provider-oxia\//],
-    transportImporters: [],
     providerDirectory: "packages/provider-oxia/src",
   },
   spark: {
     held: [/^packages\/provider-spark\//],
-    transportImporters: [],
     providerDirectory: "packages/provider-spark/src",
   },
 };

@@ -936,7 +936,7 @@ export interface ClientDeclaredField {
  *   `QUERY_LANGUAGE_TAB_TYPES`), that tab type's editor and that editor's language;
  * - `sqlGenerators`: the SQL generator forms its declaration states, each function as its name, null where it writes
  *   Studio's shared forms. Studio runs no package's generator function, so an entry stating forms is refused by name
- *   where a request needs them (`sqlFormsOf`, src/lib/db/query-generators/index.ts, docs/providers/CONTRACT.md, clauses
+ *   where a request needs them (`refuseSqlForms`, src/lib/db/query-generators/index.ts, docs/providers/CONTRACT.md, clauses
  *   C-106 and S-22);
  * - `sqlRequestFunctions`: the names of the package's own functions its SQL statement facts state for its tree click
  *   and Generate Query, each written on Studio's server (src/lib/provider-host/dialect-requests.ts), null where the

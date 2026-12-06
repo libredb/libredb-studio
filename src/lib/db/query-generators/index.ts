@@ -1,30 +1,21 @@
 import { JSON_NAMING } from "@/lib/db/query-generators/json-naming";
 import { templateGenerators } from "@/lib/db/query-generators/request-template";
 import type { ProviderCapabilities } from "@/lib/db/types";
-import type { DialectGenerators, GeneratorEngine, LanguageGenerators, SqlEngineGenerators } from "./types";
+import type { DialectGenerators, GeneratorEngine, LanguageGenerators } from "./types";
 
 /**
- * The query generators' registry: every text one engine writes for a tree click, Generate Query, Generate Count Query
- * or a row action is a dialect's request templates its row states, a dialect's or a language's row declared beside its
- * provider, or an SQL engine's own forms composed from the forms its catalog entry states, and
+ * The query generators' registry: every text one engine writes in the browser for a tree click, Generate Query or
+ * Generate Count Query is a dialect's request templates its row states, or a language's row declared here, and
  * `src/lib/query-generators.ts` reads it here, by the engine's catalog entry for a dialect (`dialectGeneratorsOf`) and
- * an SQL engine's own forms (`sqlFormsOf`), by the declaration's query language otherwise, never by a type, and names
- * no engine itself. The one exception is a package engine whose dialect row or SQL statement facts name request
- * functions: its tree click and Generate Query, and each other request they name a function for, are written by its
- * package's own functions, called on Studio's server only (src/lib/provider-host/dialect-requests.ts), and `requestWrittenOnServer`
- * and `requestFunctionNamed` tell a caller so before it asks here.
+ * for the SQL generator forms it refuses (`refuseSqlForms`), by the declaration's query language otherwise, never by a
+ * type, and names no engine itself. The one exception is a package engine whose dialect row or SQL statement facts name
+ * request functions: its tree click and Generate Query, its row actions and each other request they name a function
+ * for, are written by its package's own functions, called on Studio's server only
+ * (src/lib/provider-host/dialect-requests.ts), and `requestWrittenOnServer` and `requestFunctionNamed` tell a caller so
+ * before it asks here.
  *
  * Pure and browser-safe, like every row it collects: the tab manager, the row menus and the server routes all read it.
  */
-
-/**
- * Studio's own generator functions, by query dialect name, for a dialect whose row states no request templates and
- * names no request functions. Studio holds none: every served engine's dialect row states its request templates or
- * names its package's request functions, so `dialectGeneratorsOf` refuses a row stating neither by name. The
- * generators read it only through `dialectGeneratorsOf` and `dialectGeneratorRefusal`, by the dialect name an engine's
- * catalog entry states.
- */
-export const DIALECT_GENERATORS: Readonly<Partial<Record<string, DialectGenerators>>> = Object.freeze({});
 
 /** The query languages an engine writes its own text in, every one but SQL. */
 type EngineQueryLanguage = Exclude<ProviderCapabilities["queryLanguage"], "sql">;
@@ -64,8 +55,8 @@ export class GeneratorRefusedError extends Error {
 /**
  * Why Studio writes no SQL form for `engine`, or null: `SQL_GENERATORS_REFUSED_SENTENCE` where its entry states SQL
  * generator forms, which always name a function Studio does not run (a package's forms name its quoting at least), and
- * null where the entry states no forms (Studio's shared forms). Pure, so it is asked before `sqlFormsOf` and never by
- * catching its error. Where a package's own generator function runs is decided with the first package that fills a
+ * null where the entry states no forms (Studio's shared forms). Pure, so it is asked before `refuseSqlForms` and never
+ * by catching its error. Where a package's own generator function runs is decided with the first package that fills a
  * slot (docs/providers/CONTRACT.md, clause S-22).
  */
 export function sqlGeneratorRefusal(engine: GeneratorEngine): string | null {
@@ -73,38 +64,37 @@ export function sqlGeneratorRefusal(engine: GeneratorEngine): string | null {
 }
 
 /**
- * `engine`'s own SQL forms: undefined where its catalog entry states none, so it writes the shared forms. This is the
- * one reader of an engine's SQL forms (docs/providers/CONTRACT.md, clause M-81): a connection's forms follow its
- * engine's entry, never a type or the port its declaration names. A provider package's forms name its own functions,
- * which Studio does not run, so an entry stating forms is refused by name (clauses C-106 and S-22); the browser, the
- * server and the VS Code extension's backend all read them here.
+ * Refuses `engine` where its catalog entry states SQL generator forms, and answers nothing where it states none, so it
+ * writes the shared forms. This is the one place an engine's SQL forms are read (docs/providers/CONTRACT.md, clause
+ * M-81): a connection's forms follow its engine's entry, never a type or the port its declaration names. A provider
+ * package's forms name its own functions, which Studio does not run, so an entry stating forms is refused by name
+ * (clauses C-106 and S-22); the browser, the server and the VS Code extension's backend all ask it here, where an SQL
+ * form is about to be written.
  *
  * @throws {GeneratorRefusedError} With `sqlGeneratorRefusal`'s sentence, where it answers one.
  */
-export function sqlFormsOf(engine: GeneratorEngine): SqlEngineGenerators | undefined {
+export function refuseSqlForms(engine: GeneratorEngine): void {
   const refusal = sqlGeneratorRefusal(engine);
   if (refusal !== null) throw new GeneratorRefusedError(refusal);
-  return undefined;
 }
 
 /**
- * The sentence an engine is refused with whose dialect row states no request templates under a dialect name Studio holds
- * no generators for.
+ * The sentence an engine is refused with whose dialect row states no request templates and names no request functions:
+ * Studio holds no generators of its own for any dialect.
  */
 export const DIALECT_GENERATORS_REFUSED_SENTENCE =
   "Studio writes no statement for this engine's objects: its query dialect states no request templates, and Studio holds no generators of its own for it.";
 
 /**
  * Why Studio writes no dialect text for `engine`, or null: `DIALECT_GENERATORS_REFUSED_SENTENCE` where its catalog
- * entry's dialect row states no request templates and names no request functions and `DIALECT_GENERATORS` holds no row
- * under the dialect name the entry states, and null for an entry stating no dialect, a row stating templates, a row
- * naming request functions, which its package writes on Studio's server, and a name Studio holds generators for.
+ * entry's dialect row states no request templates and names no request functions, and null for an entry stating no
+ * dialect, a row stating templates and a row naming request functions, which its package writes on Studio's server.
  * Pure, and it composes nothing, so it is asked before `dialectGeneratorsOf` and never by catching its error.
  */
 export function dialectGeneratorRefusal(engine: GeneratorEngine): string | null {
-  const { queryDialect: name, dialect } = engine.client.editor;
+  const { dialect } = engine.client.editor;
   if (dialect === null || dialect.generators !== null || dialect.requestFunctions !== undefined) return null;
-  return name !== null && Object.hasOwn(DIALECT_GENERATORS, name) ? null : DIALECT_GENERATORS_REFUSED_SENTENCE;
+  return DIALECT_GENERATORS_REFUSED_SENTENCE;
 }
 
 /**
@@ -150,20 +140,15 @@ const COMPOSED_TEMPLATES = new WeakMap<object, DialectGenerators>();
 
 /**
  * `engine`'s dialect generators, read from its catalog entry and never from a dialect the capabilities name
- * (docs/providers/CONTRACT.md, clause M-50): undefined where the entry states no dialect; the row's request templates,
- * written by `templateGenerators` and composed once per entry, where its row states them; and otherwise `registry`'s
- * row under the dialect name the entry states, read as an own key. `registry` is `DIALECT_GENERATORS` but in a test that
- * passes its own, to reach a row action no shipped row writes.
+ * (docs/providers/CONTRACT.md, clause M-50): undefined where the entry states no dialect, and the row's request
+ * templates, written by `templateGenerators` and composed once per entry, where its row states them.
  *
- * @throws {GeneratorRefusedError} With `DIALECT_GENERATORS_REFUSED_SENTENCE`, for a row stating no templates under a
- * name `registry` holds no row for.
+ * @throws {GeneratorRefusedError} With `DIALECT_GENERATORS_REFUSED_SENTENCE`, for a row stating neither request
+ * templates nor request functions.
  * @throws {Error} Naming the dialect, for a row naming request functions: its text is written on Studio's server, so a
  * caller that reaches here without asking `requestWrittenOnServer` first is a defect, never a refusal the user reads.
  */
-export function dialectGeneratorsOf(
-  engine: GeneratorEngine,
-  registry: Readonly<Partial<Record<string, DialectGenerators>>> = DIALECT_GENERATORS,
-): DialectGenerators | undefined {
+export function dialectGeneratorsOf(engine: GeneratorEngine): DialectGenerators | undefined {
   const { queryDialect: name, dialect } = engine.client.editor;
   if (dialect === null) return undefined;
   if (dialect.requestFunctions !== undefined) {
@@ -179,9 +164,7 @@ export function dialectGeneratorsOf(
     COMPOSED_TEMPLATES.set(requests, written);
     return written;
   }
-  const held = name !== null && Object.hasOwn(registry, name) ? registry[name] : undefined;
-  if (held === undefined) throw new GeneratorRefusedError(DIALECT_GENERATORS_REFUSED_SENTENCE);
-  return held;
+  throw new GeneratorRefusedError(DIALECT_GENERATORS_REFUSED_SENTENCE);
 }
 
 /**

@@ -81,13 +81,6 @@ export const REGISTRIES: readonly Listed[] = [
       "the type of Studio's function tables, which bind each function a declaration names to Studio's own, per engine",
   },
   {
-    path: "src/lib/db/function-table.ts",
-    declaration: "slotFunctionTable",
-    count: 1,
-    reason:
-      "the builder of one slot kind of a function table, from the engines that fill the slot, each mapped to Studio's own function",
-  },
-  {
     path: "src/components/admin/tabs/OverviewTab.tsx",
     declaration: "DB_TYPES_PREVIEW",
     count: 1,

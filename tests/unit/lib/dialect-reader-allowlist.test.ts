@@ -1,9 +1,8 @@
 /**
  * Every reader of a query dialect, held to a closed list (vector-family spec 3.8).
  *
- * Each engine's catalog entry's dialect row and editor facts, and `DIALECT_GENERATORS` in
- * `src/lib/db/query-generators/index.ts`, answer what the per-dialect arms used to: a tab type, a Monaco language, a
- * formatter, three row-menu gates and the generated statements. A comparison of `queryDialect` anywhere, a read of the
+ * Each engine's catalog entry's dialect row and editor facts answer what the per-dialect arms used to: a tab type, a
+ * Monaco language, a formatter, three row-menu gates and the generated statements. A comparison of `queryDialect` anywhere, a read of the
  * JSON language that would take a dialect's text for MongoDB's, or a negated read of the language that
  * would send a new member into one branch (#1085), is the #427 class coming back, so every such line under `src/`
  * must be on the list below with the owner that keeps it.
