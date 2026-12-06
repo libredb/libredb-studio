@@ -277,11 +277,11 @@ describe("the backend child against PostgreSQL, SQL Server, MySQL and MongoDB", 
         JSON.stringify(detail.columns),
       );
 
-      // A provider that limits a statement from outside answers the bound; MongoDB's command is its own bound
-      // (docs/providers/mongodb.md section 3.4), so the case reads the description, never the type.
+      // The host cuts every engine's page at its limit, whatever the engine's statement does with the bound, so the
+      // first page of four rows is two rows with more to read on each engine.
       const page = await runQuery(child, id, fixture.selectFour, { limit: 2 });
-      const four = [{ n: 1 }, { n: 2 }, { n: 3 }, { n: 4 }];
-      assert.deepEqual(page.rows, description.capabilities.supportsExternalQueryLimiting ? four.slice(0, 2) : four);
+      assert.deepEqual(page.rows, [{ n: 1 }, { n: 2 }]);
+      assert.equal(page.pagination.hasMore, true);
 
       // MongoDB declares no cancelQuery: the case reads the description, never the type.
       const cancel = child.connection.sendRequest<CancelResult>(METHODS.cancelQuery, {
