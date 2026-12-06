@@ -27,8 +27,8 @@
  *   module instance of the process, and a process that installs another package set answers another tag.
  * - `loginCatalogFacts` answers what the public login page draws (`LoginCatalogFacts`): the count of served engines
  *   whose location is external, the count on which Studio grants agent execution, both read from the served records,
- *   and the wire-compatible products' names: the bundled rows of `WIRE_COMPATIBLE_ENGINES`
- *   (src/lib/db/compatibility.ts), which no record holds, then each served record's declared relatives in catalog
+ *   and the wire-compatible products' names: Studio's own rows of `WIRE_COMPATIBLE_ENGINES`
+ *   (src/lib/db/compatibility.ts), none today, which no record holds, then each served record's declared relatives in catalog
  *   order; and the showcase, every served engine in the order distribution/showcase-order.json states
  *   (`loginShowcaseOf` in ./login-showcase), the file imported here so the server's bundle carries it and read once
  *   when this module loads.
@@ -41,7 +41,7 @@
  * installed later is never answered from an earlier composition and nothing is composed at load. Both read the boot's
  * state first: a read while boot has begun and not installed the catalog is a defect of Studio's own composition order
  * (`ClientCatalogOrderError`), and a read after a boot that ended unfinished is that boot's failure
- * (`ClientCatalogBootUnfinishedError`), never an answer composed from the bundled set. A served process never meets
+ * (`ClientCatalogBootUnfinishedError`), never an answer composed without the catalog. A served process never meets
  * either, since `register()` installs the catalog before the server handles a request.
  */
 import { createHash } from "node:crypto";
@@ -79,7 +79,7 @@ export class ClientCatalogOrderError extends Error {
 
 /**
  * A read of the client catalog or the login page's facts after the server's engine catalog's boot ended by an error
- * before it installed the catalog: the boot's failure, never an answer composed from the bundled set.
+ * before it installed the catalog: the boot's failure, never an answer composed without the catalog.
  */
 export class ClientCatalogBootUnfinishedError extends Error {
   /** `read` names what was read and its verb, such as "The client catalog was". */
@@ -147,8 +147,8 @@ export function servedClientCatalog(): ServedClientCatalog {
 
 /**
  * The login page's engine facts of the served records, composed once per installed catalog: the external engines and
- * the engines Studio grants agent execution on, counted, the wire-compatible products' names, the bundled rows of
- * `WIRE_COMPATIBLE_ENGINES` and then each served record's declared relatives in catalog order, and the showcase of the
+ * the engines Studio grants agent execution on, counted, the wire-compatible products' names, Studio's own rows of
+ * `WIRE_COMPATIBLE_ENGINES`, none today, and then each served record's declared relatives in catalog order, and the showcase of the
  * served records in the distribution's order (`loginShowcaseOf`).
  *
  * @throws {ClientCatalogOrderError} While boot has begun and not yet installed the server's engine catalog.

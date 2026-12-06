@@ -124,7 +124,7 @@ interface CountedRecord {
  * app at it, so the embedded store is out of both halves of the sum.
  *
  * It counts the served records `engines` hands it: each one whose location is external,
- * then Studio's bundled relatives (`WIRE_COMPATIBLE_ENGINES`), then every relative a
+ * then Studio's own relatives (`WIRE_COMPATIBLE_ENGINES`), none today, then every relative a
  * served record's package declares (`EngineRecord.relatives`), so a relative counts
  * exactly once whichever side states it.
  *

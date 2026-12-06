@@ -39,8 +39,8 @@ export function quoteLiteral(value: string, dialect: DatabaseType | undefined): 
  * The literal for a date or a timestamp a generator writes as text: `YYYY-MM-DD` for a date
  * and `YYYY-MM-DD HH24:MI:SS` for a timestamp.
  *
- * An engine whose bundled row declares a `temporalLiteral` writes the value its own way; none
- * does today. Oracle's did (src/lib/db/providers/sql/oracle-sql-writing.ts at 06446c4c0, with
+ * A provider package states its own temporal literal as templates, so no engine writes the value
+ * its own way here. Oracle's did (src/lib/db/providers/sql/oracle-sql-writing.ts at 06446c4c0, with
  * the #1400 measurement), and its provider package now states it as templates beside SQL
  * Server's, which the test data generator reads from the engine's catalog entry
  * (`sqlWritingOf`), not here. Where that function answers `undefined`, or the engine declares

@@ -9,15 +9,15 @@
  * ends any other way. A slot released twice is refused by name, never ignored.
  *
  * A host core holds one budget of `LARGE_PAGE_SLOTS` slots, one (src/lib/provider-host/core/host-core.ts). One is the
- * count measured safe on the 384 MiB old space the image and the chart set: a bridged 32 MiB page at its fullest holds
- * about 150 MiB, its provider's rows included, so two at once leave too little beside Studio's idle heap. The count
- * does not follow the heap limit V8 reports, since that limit adds a young generation whose size differs by Node
- * version and machine, and Bun reports another; a count read from it would give one deployment different counts. A
- * legacy provider has answered every row before the first pull, so a slot is held for the pump and the body only, and a
- * concurrent large page waits about that long for each page ahead of it.
+ * count measured safe on the 384 MiB old space the image and the chart set, measured before the engines moved into
+ * provider packages, when a 32 MiB page at its fullest held about 150 MiB, its provider's rows included, so two at once
+ * left too little beside Studio's idle heap. The count does not follow the heap limit V8 reports, since that limit adds
+ * a young generation whose size differs by Node version and machine, and Bun reports another; a count read from it
+ * would give one deployment different counts. A slot is held while the package produces the rest of the page, through
+ * the pump and the body, and a concurrent large page waits about that long for each page ahead of it.
  *
- * The budget does not bound a legacy provider's own rows, held before the first pull, nor the caller's answer text,
- * written from the body after the release.
+ * The budget does not bound the rows a package holds before it answers a pull, nor the caller's answer text, written
+ * from the body after the release.
  *
  * `state()` answers the budget's counts as data, for a test or a debugger. Core imports only the SDK's public subpaths
  * other than `testing`, Node built-ins and its own files, and keeps no module state: each budget's queue lives in the

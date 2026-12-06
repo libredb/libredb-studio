@@ -711,7 +711,7 @@ export function useConnectionForm({
   const pasteRows = useMemo(() => servedPasteRows(engineCatalog.engines), [engineCatalog]);
   /**
    * Engine `id`'s form, composed from its entry in the page's catalog (`engineConnectionForm`): every read of an engine's
-   * form below, for a bundled engine and a provider package's engine alike.
+   * form below, for every served engine.
    */
   const formOf = useCallback((id: string) => engineConnectionForm(engineCatalog, id), [engineCatalog]);
   const D = CONNECTION_FORM_DEFAULTS;

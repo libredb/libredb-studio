@@ -59,7 +59,7 @@
  * `agent-operations`, through the plain `query()` of the host core's composed statement session,
  * `runComposedStatement`, and on a provider package's engine as a plain execute on its read-only metadata session,
  * `runComposedSessionStatement`), which stays on reviewed engines only because its composer belongs to an engine
- * overlay, a bundled one or one composed where a register row grants the SQL language, an overlay needs a statement
+ * overlay, one composed where a register row grants the SQL language, an overlay needs a statement
  * language, and the language census ties every language to the record.
  */
 

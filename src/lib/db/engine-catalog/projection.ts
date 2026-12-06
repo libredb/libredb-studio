@@ -853,11 +853,9 @@ export interface EditorBindingEntry {
 }
 
 /**
- * A declaration as the client facts projection reads it: its authored members, its `editor.explainFormat`, which the
- * declaration generator writes for a bundled engine, its `objects`, which no bundled declaration states, its
- * `facets.monitoring`, the panels the dashboard draws, and its SQL statement facts' `requestFunctions`, which no
- * bundled declaration states. An admitted `EngineDeclaration` is one, and so is a committed
- * declaration file read whole.
+ * A declaration as the client facts projection reads it: its authored members, its `editor.explainFormat`, its
+ * `objects`, its `facets.monitoring`, the panels the dashboard draws, and its SQL statement facts'
+ * `requestFunctions`. An admitted `EngineDeclaration` is one.
  */
 export type ClientDeclaration = AuthoredDeclaration & {
   readonly editor: { readonly explainFormat: Editor["explainFormat"] };

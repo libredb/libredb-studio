@@ -4,8 +4,8 @@
  * type: the tab type an engine's tabs open under, the Monaco language a tab type renders in, the accent an agent
  * answer's statement block takes in a Monaco language, and the execution UI (the rolled-back notice's commit keyword
  * and the consent card's deadline). Query history's mask is the dialect row of the same entry
- * (`historyMaskOf` in src/lib/history-mask.ts). A bundled engine and a package engine are read alike, since the server
- * composes both entries from their declarations (docs/providers/CONTRACT.md, clauses S-23, M-50 and C-116).
+ * (`historyMaskOf` in src/lib/history-mask.ts). The server composes each entry from its package's declaration
+ * (docs/providers/CONTRACT.md, clauses S-23, M-50 and C-116).
  *
  * No reader of the entry's explain format is here: a provider may answer a connection's explain format per connection
  * (MySQL and PostgreSQL measure theirs at connect), so the editor keeps reading the

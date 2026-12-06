@@ -31,16 +31,14 @@
  * answered `not-sent`. A record holding such a refusal beside a rule no row reads is the host defect below, naming
  * every refusal it holds.
  *
- * Every other refusal is a defect of Studio's own code: its bridge honours every request field, offers every facet a
- * legacy caller asks for and is sent a scope only where it offers `console.endScope`, and a legacy provider whose
- * execute, cancel, end of scope, tree, source, monitoring panel, pool statistics, health, maintenance run or
- * maintenance preview answer the host core refuses (`checkExecuteAnswer`, `checkCancelAnswer`, `checkEndScopeAnswer`,
- * `checkTreeAnswer`, `checkSourceAnswer`, `checkPanelAnswer`, `checkPoolStatsAnswer`, `checkHealthAnswer`,
- * `checkMaintenanceRunAnswer`, `checkMaintenancePreviewAnswer`) is Studio's own provider. It is a `HostDefectError`
- * naming each refusal's sentence and carrying the refusals, and the errors of the closes that failed after a refused
- * execute answer, answered 500. On a provider package's session a refusal of what the package answered (an execute
- * answer's member, a cancel, end of scope, tree, source, monitoring, health or maintenance answer, a batch, a row) is
- * the package's defect instead, as is a refinement its open answered, which the one
+ * Every other refusal is a `HostDefectError` naming each refusal's sentence and carrying the refusals, and the errors
+ * of the closes that failed after a refused execute answer, answered 500. A refusal of a call Studio made is a defect
+ * of Studio's own code, since the accessor's own calls honour every request field, offer only what the session
+ * declares and send a scope only where it offers `console.endScope`. A refusal of what the package answered (an
+ * execute answer's member, a cancel, end of scope, tree, source, monitoring, health or maintenance answer, a batch, a
+ * row, refused by `checkExecuteAnswer`, `checkCancelAnswer`, `checkEndScopeAnswer`, `checkTreeAnswer`,
+ * `checkSourceAnswer`, `checkPanelAnswer`, `checkPoolStatsAnswer`, `checkHealthAnswer`, `checkMaintenanceRunAnswer`
+ * or `checkMaintenancePreviewAnswer`) is the package's defect, as is a refinement its open answered, which the one
  * open function raises as a `HostDefectError` carrying those refusals (`openEngine` in ./open-engine.ts); every route
  * reads the package's defect from the refusals (`packageFailureAnswer` in src/lib/api/package-errors.ts).
  */
@@ -60,9 +58,9 @@ import type { RefusedRecord } from "@/lib/provider-host/core/console";
 /** The sentence a cancelled query has always been answered with. */
 const QUERY_CANCELLED_SENTENCE = "The query was cancelled.";
 
-/** The words that open the message of a refusal only a defect of Studio's own bridge can cause. */
+/** The words that open the message of a refusal no row of the accessor reads. */
 export const HOST_DEFECT_PREFIX =
-  "Studio's provider bridge made a call the provider host refused, which is a defect of Studio:";
+  "The provider host refused a call to a provider or its answer, a defect of Studio or of the provider package:";
 
 /**
  * The error of a refusal no row of the accessor reads, its message `HOST_DEFECT_PREFIX` and each refusal's sentence.

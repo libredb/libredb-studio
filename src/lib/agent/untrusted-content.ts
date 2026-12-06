@@ -56,7 +56,8 @@ export interface UntrustedContentSource {
 /** Where database content came from, and the provider that relayed it to this server. */
 export interface DatabaseContentSource extends UntrustedContentSource {
   /**
-   * The provider that relayed the content, as `providerAuthor` names it ("LibreDB provider, bundled with Studio"),
+   * The provider that relayed the content, as `engineAuthor` names it (the engine's display name, then its provider
+   * package's name and version),
    * or null where no provider relayed it to this server: a conversation's earlier steps (prose a user and a model
    * wrote) and the standalone AI routes' context (sent by the browser). Required, so no caller leaves it out unseen;
    * tests/unit/lib/agent/untrusted-content.test.ts holds that null occurs only at those two.

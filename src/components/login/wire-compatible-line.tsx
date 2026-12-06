@@ -15,7 +15,7 @@ interface WireCompatibleLineProps {
  * the front door could see them. This line closes that gap and nothing else - the count and
  * every name come from its `names` prop, which the login page's server component reads from
  * the login facts (`loginCatalogFacts` in src/lib/catalog/served-client-catalog.ts): the
- * bundled rows of `WIRE_COMPATIBLE_ENGINES`, then each served engine's relatives its
+ * Studio's own rows (`WIRE_COMPATIBLE_ENGINES`), none today, then each served engine's relatives its
  * package's manifest declares, so the next probed engine joins the page by being added to
  * the registry or to its package's manifest.
  *

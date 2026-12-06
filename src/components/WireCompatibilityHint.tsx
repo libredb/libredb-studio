@@ -7,7 +7,7 @@ import { compatibleEnginesFor, type WireCompatibleEngine } from "@/lib/db/compat
 interface WireCompatibilityHintProps {
   /** The chosen engine's id: any engine the page's catalog serves, a provider package's included. */
   type: string;
-  /** Injectable for tests; defaults to the registry's bundled rows. */
+  /** Injectable for tests; defaults to Studio's own rows (`WIRE_COMPATIBLE_ENGINES`), none today. */
   engines?: readonly WireCompatibleEngine[];
 }
 
@@ -17,13 +17,13 @@ interface WireCompatibilityHintProps {
  * button per engine and none of them says "MariaDB", so a MariaDB user has no way to
  * know that MySQL is the right button.
  *
- * It names two kinds of product. A bundled engine's relatives are Studio's rows
- * (`WIRE_COMPATIBLE_ENGINES`), each with the version it was verified on and its tier.
+ * It names two kinds of product. Studio's own rows (`WIRE_COMPATIBLE_ENGINES`), none
+ * today, each name the version it was verified on and its tier.
  * A provider package's engine's relatives are the ones its manifest declares, read
  * from the page's catalog (`ClientEngine.relatives`), each with its tested versions
  * and its notes, shown as declared and with no tier, since a package states none.
  *
- * A bundled row's caveats are ANNOUNCED here, not listed. Every verified engine
+ * One of Studio's rows has its caveats ANNOUNCED here, not listed. Every verified engine
  * diverges from its driver somewhere in the introspection surface, and printing every
  * caveat line would turn a hint into a wall; the per-engine detail lives in the docs
  * compatibility table, which is scannable and has room for it. What the dialog must

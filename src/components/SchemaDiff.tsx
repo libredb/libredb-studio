@@ -903,7 +903,7 @@ export function SchemaDiff({ schema, connection }: SchemaDiffProps) {
   }, [sourceId, targetId, currentSchema, snapshots, missingSnapshotId, liveRefusal]);
 
   // An empty type counted as no connection before; the no-connection dialect is NO_CONNECTION_MIGRATION_DDL's. Every
-  // engine, bundled or a provider package's, is read from its served entry (docs/providers/CONTRACT.md, S-19), and only
+  // engine is read from its served entry (docs/providers/CONTRACT.md, S-19), and only
   // once a diff has changes to write: a type no served engine names is refused by `servedEngine` there, as before.
   const hasChanges = diff?.hasChanges === true;
   const migrationEngine = useMemo(() => {

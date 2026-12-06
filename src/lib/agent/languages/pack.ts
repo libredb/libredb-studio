@@ -143,7 +143,7 @@ export interface AgentRecommendationCard<
   ): AgentRecommendationOutcome | undefined;
   /**
    * Called after the core verified the card's evidence; returns the outcome verbatim. `relayedBy` names the provider
-   * of the run's connection (`providerAuthor`), for a card whose answer fences a name that provider relayed, and
+   * of the run's connection (`engineAuthor`), for a card whose answer fences a name that provider relayed, and
    * `engine` is the run's engine, whose provider package checks a card its statement language declares
    * (`declared-card.ts`).
    */

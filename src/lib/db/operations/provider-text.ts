@@ -19,7 +19,7 @@
  * What it does not catch, stated in docs/AGENT_DATA_FLOW.md: a secret that is part of a field's value rather than
  * the whole of it, an echo in a different case, and database content, which is never scrubbed.
  *
- * It also says who wrote a refusal: `providerAuthor` names the provider for a fence or a notice, and
+ * It also says who wrote a refusal: `engineAuthor` names the provider for a fence or a notice, and
  * `isStudioRefusal` tells Studio's own refusals apart by class, never by text or code. And it is the only builder of
  * an error's full record (`errorRecord`), whose string fields therefore never hold a form, and which keeps the
  * error's own kind, code and outcome when its text is withheld.

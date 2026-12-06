@@ -61,14 +61,13 @@ export interface SqlGeneratorFunctions {
 }
 
 /**
- * The functions the committed declarations name, each the one Studio's source holds for that engine at that slot, all
- * six an engine's own, from the module beside its provider. Every declaration names each form by its slot's own name
- * (docs/providers/CONTRACT.md, clause M-31), so each kind is built by `slotFunctionTable`, and
- * tests/unit/lib/query-generators-compose.test.ts holds the table to exactly the names the committed declarations give.
+ * Studio's own SQL generator functions, by slot. Every declaration names each form by its slot's own name
+ * (docs/providers/CONTRACT.md, clause M-31), so each kind is built by `slotFunctionTable`. Each table is empty, since
+ * Studio holds no engine's function, and tests/unit/lib/query-generators-compose.test.ts holds that it binds none.
  *
  * Studio runs a row's name quoting in the browser and on its server, and its statement forms in the browser, so only
- * Studio's own functions are bound here, under bundled engines' ids: a name this table does not hold under the engine's
- * id, which is every name a package's forms give, is refused by `sqlGeneratorRefusal` before any row is composed. Where
+ * Studio's own functions could be bound here: a name this table does not hold under the engine's id, which is every
+ * name a package's forms give, is refused by `sqlGeneratorRefusal` before any row is composed. Where
  * a package's own generator function runs is decided with the first package that fills a slot (clause S-22).
  */
 export const SQL_GENERATOR_FUNCTIONS: SqlGeneratorFunctions = Object.freeze({
@@ -110,8 +109,8 @@ const SQL_FORM_KINDS = [
 ] as const satisfies readonly (readonly [keyof NonNullable<SqlGeneratorsEntry>, keyof SqlGeneratorFunctions])[];
 
 /**
- * The sentence an engine whose SQL generator forms name a function Studio does not run is refused with. Only a provider
- * package's forms can: Studio's table holds Studio's own functions, under bundled engines' ids alone.
+ * The sentence an engine whose SQL generator forms name a function Studio does not run is refused with. Studio's
+ * tables hold no function, so every name a package's forms give is one.
  */
 export const SQL_GENERATORS_REFUSED_SENTENCE =
   "Studio writes no statement for this engine's objects: its provider names SQL generator functions of its own, which Studio does not run.";
@@ -176,8 +175,7 @@ export function sqlFormsOf(engine: GeneratorEngine): SqlEngineGenerators | undef
 
 /**
  * The sentence an engine is refused with whose dialect row states no request templates under a dialect name Studio holds
- * no generators for. Only a provider package's own dialect can be one: every bundled row states templates or names a
- * dialect Studio's functions serve.
+ * no generators for.
  */
 export const DIALECT_GENERATORS_REFUSED_SENTENCE =
   "Studio writes no statement for this engine's objects: its query dialect states no request templates, and Studio holds no generators of its own for it.";

@@ -21,8 +21,8 @@
  *    function for (`./bound-function-slots`, clause M-68): a name none holds, and a name at such a slot, is `PROVIDER_SCHEMA_INVALID`,
  *    `value-not-allowed` at its pointer with the count of the other such names, the answer the schema gave while it
  *    listed Studio's names, never the name; the manifest admitted is deep-frozen. A query dialect is the engine's own
- *    name (clause M-50), held by nothing here: the catalog's set rules refuse one that shadows a bundled dialect or tab
- *    type when boot composes the catalog (clause C-106);
+ *    name (clause M-50), held by nothing here: the catalog's set rules refuse a dialect or tab type another package
+ *    states or Studio's held editor tables hold when boot composes the catalog (clause C-106);
  * 4. its engine ids and its name: the package name Studio itself is published under (`STUDIO_PACKAGE_NAME` in
  *    ./admission-record, `legacy-package`), an engine id that is an own key of `Object.prototype` (a table keyed by plain object would
  *    answer an inherited member for it), one a package admitted earlier in this process serves, and a package name

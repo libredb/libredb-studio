@@ -151,9 +151,8 @@ export interface ConnectionFormSpec {
    * The dialog draws the select where the engine takes the field, the same condition
    * `buildConnection` writes it on, so an entry that declares options names the field in
    * `connectionFields` too. Each list is the engine's declared `connection.dialog.options`, and a
-   * seed entry is refused a value outside it, for every select of a provider package's engine and
-   * each select a bundled engine declares for itself (`refuseUndeclaredChoices` in
-   * src/lib/seed/types.ts).
+   * seed entry is refused a value outside it, for every select of a provider package's engine
+   * (`refuseUndeclaredChoices` in src/lib/seed/types.ts).
    */
   fieldOptions?: Partial<Record<DialogField, readonly { readonly value: string; readonly label: string }[]>>;
   /**
@@ -523,8 +522,8 @@ function composedForm(
 /**
  * What a served engine's form is composed from: its id, the connection facts of its client facts (`ClientFactsEntry`
  * in ./engine-catalog/projection) and the class Studio grants each field it declares for itself, as an engine of the
- * page's engine catalog (`ClientEngine` in src/lib/catalog/client-catalog.ts) holds them for a bundled engine and a
- * provider package's engine alike. Stated here rather than imported from the catalog module, whose type graph reaches
+ * page's engine catalog (`ClientEngine` in src/lib/catalog/client-catalog.ts) holds them for every served engine.
+ * Stated here rather than imported from the catalog module, whose type graph reaches
  * the server catalog.
  */
 interface FormSource {
@@ -574,8 +573,7 @@ const SERVED_FORMS = new WeakMap<FormSource, ConnectionFormSpec>();
 
 /**
  * `engine`'s connection form, composed from its catalog entry with Studio's function table (`composeServedForm` over
- * `CONNECTION_FORM_FUNCTIONS`): the form the connection dialog draws for a bundled engine and a provider package's
- * engine alike. Composed once per engine object: a catalog is fixed for the life of its value
+ * `CONNECTION_FORM_FUNCTIONS`): the form the connection dialog draws for every served engine. Composed once per engine object: a catalog is fixed for the life of its value
  * (src/hooks/use-client-catalog.ts), so the dialog's many reads of one engine compose it once.
  *
  * @throws {Error} As `composeServedForm` throws.

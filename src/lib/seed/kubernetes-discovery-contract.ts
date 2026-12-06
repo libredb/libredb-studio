@@ -11,8 +11,7 @@
  * Every connection is built here with its access fields forced in code: managed, the admin role, its row's TLS mode
  * (required on every PostgreSQL row), no MCP opt-in, no read-only mode, no connection string. Nothing in the export can
  * change them. Each is parsed as the same entry written in a seed file read in literal mode is (`LiteralSeedEntrySchema` in
- * ./types.ts): a bundled engine's by its seed schema, and an engine a provider package serves by that package's seed
- * schema; a database whose engine no admitted package serves is refused, naming that. A connection's id is `k8s-<slug>-` and the first 32 hex characters of SHA-256 over its key,
+ * ./types.ts): an engine a provider package serves by that package's seed schema; a database whose engine no admitted package serves is refused, naming that. A connection's id is `k8s-<slug>-` and the first 32 hex characters of SHA-256 over its key,
  * `<namespace>/<name>`, or `<namespace>/<name>/<user>` for a kind that gives one row per database user. Every host is a fully
  * qualified name with a trailing dot in the cluster domain SEED_KUBERNETES_DISCOVERY_CLUSTER_DOMAIN names,
  * `cluster.local` by default, so the pod's DNS search path never applies; while that variable is not a DNS name, no

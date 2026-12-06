@@ -20,7 +20,7 @@
  * descriptor is closed, walked by index up to the first hole, so an element that is an accessor is never read and one
  * that is no object is never closed.
  *
- * Every execute answer, a provider package's and the bridge's alike, is read by `checkExecuteAnswer` right after it
+ * Every execute answer of a provider package's session is read by `checkExecuteAnswer` right after it
  * answered, before the abort check and the pump (clause C-112): a result list, a first result's columns or row count,
  * an execution time, a warning list or a warning outside the SDK's types is refused as a record, `called` true, after
  * every source is closed once and none pulled, and a close that fails rides on the record as `closeFailures`, never
@@ -37,8 +37,8 @@
  * column names as `metadataColumns`, never the package's own column objects.
  *
  * A cancel call answers whether its session stopped the run, read by `checkCancelAnswer`, and an endScope call the
- * outcome its session answered, read by `checkEndScopeAnswer` (clause C-112), for every session, a provider package's
- * and the bridge's alike: an answer that is not a plain record of its one member, a boolean `cancelled` or an
+ * outcome its session answered, read by `checkEndScopeAnswer` (clause C-112), for every provider package's session:
+ * an answer that is not a plain record of its one member, a boolean `cancelled` or an
  * `openTransaction` of `none` or `rolled-back`, is refused as a record, `called` true, never read as a run not
  * cancelled or as no open transaction. The cancel a stopped execute sends answers nothing a caller reads, so its answer
  * is not read. Core's execute never ends a scope: the caller that minted a scope sends it with its executes and ends
@@ -129,19 +129,18 @@ export interface ConsoleSession {
   /**
    * The metadata-only operations the engine's declaration states (`safeguards.metadataOnly`, clause M-62), which every
    * read-only execute answer of the session is held to; stated only by a read-only statement session of a provider
-   * package whose declaration states some, and by no bridged session.
+   * package whose declaration states some.
    */
   readonly metadataOnly?: readonly MetadataOnlyOperation[];
   /**
    * That the session's statements run on the host's own thread, so the host answers no other request while one runs;
-   * stated only by a provider package's session whose open stated it (the refinement's `runsStatements`), and by no
-   * bridged session.
+   * stated only by a provider package's session whose open stated it (the refinement's `runsStatements`).
    */
   readonly runsStatementsOnHostThread?: true;
   /**
    * The explain format the session's open stated it measured (the refinement's `explain`), one its engine declares, or
    * null where the open withdrew Explain for the session; stated only by a provider package's session whose open stated
-   * one, and by no bridged session. Absent, the engine's declared explain format stands.
+   * one. Absent, the engine's declared explain format stands.
    */
   readonly explainFormat?: string | null;
   execute(request: ExecuteRequest, ctx: CallContext): Promise<ExecuteAnswer>;

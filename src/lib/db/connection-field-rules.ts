@@ -96,8 +96,8 @@ function blankForRequired(config: Pick<FieldRuleSpec, "fieldClasses">, field: Di
 /**
  * The first refusal of the engine's `fieldRules` for `values`, a connection's fields, or `undefined` when every declared
  * check passes.
- * `config` is a bundled engine's form entry, or the field rules of a provider package's engine (`packageFieldRules`
- * in ./connection-form). The fields are checked in `connectionFields` order, so the dialog names the first box to fix. A `required` field is
+ * `config` is a served engine's form (`engineConnectionForm` in ./connection-form), or the field rules a provider
+ * package's engine's record holds (`packageFieldRules` in ./connection-form). The fields are checked in `connectionFields` order, so the dialog names the first box to fix. A `required` field is
  * refused when it is blank (`ConnectionFieldRule.required`); any other check skips a field that holds no value,
  * absent, null or empty. A field `connectionFieldShown` hides is not checked, since the dialog neither draws nor
  * writes it.

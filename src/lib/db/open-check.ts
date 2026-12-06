@@ -51,15 +51,16 @@
  *
  * `purpose` is `"connect"` for an open that may connect, a package's open always, and `"declarations"` for an open
  * only to read what an engine declares, which skips 12 to 14 and takes a tunnel that is on and was not opened, since
- * it never signs in; no caller passes it since the provider factory's legacy entry points went in M18a (#3204).
+ * it never signs in; the provider metadata route and the statement analysis route pass it
+ * (src/app/api/db/provider-meta/route.ts, src/app/api/db/statement/analyze/route.ts).
  * `assertOpenableBeforeTunnel` runs every step of `"connect"`, and takes a tunnel that is on and was not opened, since
  * its caller opens it next and the open's own check then requires it opened.
  *
  * Wording reads the record's offers: the read-only and owner-pool sentences name a provider package's engine or
  * session, the tunnel refusal reads
  * `offers.sshTunnel` and `grants.sshTunnel`, and the host file refusal follows `offers.hostFiles`. Every refusal `assertOpenable` throws is marked not-sent:
- * nothing was opened. The step functions it exports are the ones the factory's entry points also run ahead of their
- * cache key or tunnel (`withEngineOneShotTunnel` among them); there they mark nothing, as before.
+ * nothing was opened. The step functions it exports run outside this module in Test Connection's one-shot tunnel
+ * scope alone (`withEngineOneShotTunnel` in ./factory), ahead of its tunnel. They mark nothing themselves.
  *
  * The record's open refuses further after the check: a package's open context refuses a value form or a TLS mode it cannot hand on, then, where the record's grant opens a local file,
  * admits the file the connection names, refusing by name one of Studio's own storage
@@ -102,7 +103,7 @@ function sets(connection: EngineConnection, field: string): boolean {
 /**
  * Refuse an engine the enabled set leaves out (./enabled-providers), before anything is built, loaded or dialled. Set
  * membership of the record's id: `LIBREDB_ENABLED_PROVIDERS` and the in-process list the VS Code backend sets both hold
- * engine ids, bundled or from an admitted provider package; the variable may also name an engine only refused packages
+ * engine ids of admitted provider packages; the variable may also name an engine only refused packages
  * name, which has no record to reach this check, since its connection is refused as unavailable first. No set refuses
  * nothing; a variable with an entry that names no engine the catalog knows raises the reader's `DatabaseConfigError`.
  */
@@ -125,9 +126,10 @@ export function assertProviderEnabled(engine: EngineRecord): void {
  * It reads the record rather than `getCapabilities()` because it runs before a provider exists, and
  * the grant is the register row's summary of the provider's write reach.
  *
- * WHERE IT RUNS. In `assertOpenable`, and in the factory's entry points right after the type check, ahead of their
- * cache lookup and of `createSSHTunnel`: those open the tunnel before they build, so a refusal raised only inside the
- * build would dial the bastion for a connection it then refuses. Ahead of the lookup too, because a mode that is not a
+ * WHERE IT RUNS. In `assertOpenable`, in `assertOpenableBeforeTunnel` ahead of the cached session's key
+ * (`openPackageEntry` in ./factory), and in `withEngineOneShotTunnel` (./factory) ahead of `createSSHTunnel`: that scope
+ * opens the tunnel before it builds, so a refusal raised only inside the build would dial the bastion for a connection
+ * it then refuses. Ahead of the key too, because a mode that is not a
  * boolean keys as `read-write` (`providerCacheKey`), so the lookup would hand it the connection's cached read-write
  * provider without refusing it.
  */

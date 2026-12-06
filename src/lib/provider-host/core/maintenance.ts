@@ -11,7 +11,7 @@
  * are frozen in place, `freezeContext` and `freezeData`, so the caller builds both fresh for each call.
  *
  * The call is waited for with `awaitWithin` until the context's signal. An answer is read once with the SDK's check of
- * its call (clause C-112), whatever session answered it, a package's or the bridge's: `checkMaintenanceRunAnswer` and
+ * its call (clause C-112), whichever package's session answered it: `checkMaintenanceRunAnswer` and
  * `checkMaintenancePreviewAnswer`. One outside the SDK's types is refused as a record, `called` true, each refusal
  * naming its call's rule and its pointer, never a value. Past the check the answer is the session's own, by reference,
  * typed as the check answers it, read under operator trust as the tree call reads its answer. A wait the signal ends answers a stop, the signal's reason by reference, and `settled`, which resolves once the call

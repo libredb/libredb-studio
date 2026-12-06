@@ -135,7 +135,7 @@ async function packagePlan(
   const { engine } = context;
   requireEditableKind(sourceModel(target.session), address.kind, {
     displayName: engine.displayName,
-    // A package's engine has no bundled type for the refusal to name its provider by.
+    // A package's engine names no provider type for the refusal.
     type: undefined,
   });
   const answer = await packageEdit(target, caller, context.route).plan(address, text);
