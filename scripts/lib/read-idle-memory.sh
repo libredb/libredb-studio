@@ -19,10 +19,18 @@
 # 220852, 228964, then 174436 KiB from 20 s on, 2026-12-02), so the maximum
 # would measure the start-up and not the idle server.
 #
-# Needs `ss` (iproute2) to find the listening process and `ps` to read it.
+# After the last reading it reads /proc/<pid>/status of the same pid once and
+# prints the composition of that resident set: RssAnon (heap and other
+# anonymous memory), RssFile (mapped files) and RssShmem (shared memory), in
+# KiB. It is a report only: the budget compares the `ps` reading alone.
+#
+# Needs `ss` (iproute2) to find the listening process, `ps` to read it and
+# /proc/<pid>/status for its composition, so it runs on Linux only.
 # No listener, more than one listener, or a reading that is not a number is a
-# failure naming the port, never a skipped reading; a missing ss or ps fails the
-# run through the shell's own error.
+# failure naming the port, never a skipped reading; a status file that cannot
+# be read or lacks one of the three fields is a failure naming the file and the
+# pid, never a skipped line; a missing ss or ps fails the run through the
+# shell's own error.
 #
 # Usage: read-idle-memory.sh <port>
 #   BOOT_BUDGET_KIB  positive whole number of KiB; unset or empty prints the
@@ -72,6 +80,27 @@ for STEP in 1 2 3 4 5 6 7 8 9 10; do
   LAST=$RSS
 done
 echo "  last reading: $LAST KiB"
+
+STATUS_FILE="/proc/$PID/status"
+if ! STATUS=$(cat "$STATUS_FILE"); then
+  echo "FAIL: the composition of the last reading of the server on port $PORT (pid $PID) could not be read: cat $STATUS_FILE failed" >&2
+  exit 1
+fi
+COMPOSITION=""
+MISSING=""
+for FIELD in RssAnon RssFile RssShmem; do
+  VALUE=$(printf '%s\n' "$STATUS" | sed -n "s/^$FIELD:[[:space:]]*\([0-9][0-9]*\) kB\$/\1/p")
+  if [ -z "$VALUE" ]; then
+    MISSING="$MISSING $FIELD"
+  else
+    COMPOSITION="$COMPOSITION${COMPOSITION:+, }$FIELD $VALUE KiB"
+  fi
+done
+if [ -n "$MISSING" ]; then
+  echo "FAIL: $STATUS_FILE of the server on port $PORT (pid $PID) holds no kB figure for$MISSING, so the composition of the last reading cannot be printed" >&2
+  exit 1
+fi
+echo "  composition of the last reading ($STATUS_FILE): $COMPOSITION"
 
 if [ -z "$BUDGET" ]; then
   echo "the boot budget is not checked: BOOT_BUDGET_KIB is not set"

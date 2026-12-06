@@ -3,8 +3,8 @@
  * Thick mode's loader of node-oracledb's native addon, which the package's build copies beside the bundle at
  * `dist/oracledb/thick-addon.cjs` with each declared target's addon beside it (build-steps.mjs, the manifest's
  * `runtime.native`), and which the driver's `_initCLib` calls in place of its own search (`loadThickModeFromPackage`
- * in build-steps.mjs). The bundle imports it statically, so its module body runs at the bundle's load and requires
- * nothing: the addon is required only when `initOracleClient` asks for it, that is when ORACLE_CLIENT_LIB_DIR names a
+ * in build-steps.mjs). The driver chunk imports it statically, so its module body runs when the record's first open
+ * loads that chunk, never at the package's import, and requires nothing: the addon is required only when `initOracleClient` asks for it, that is when ORACLE_CLIENT_LIB_DIR names a
  * directory (src/thick-mode.ts).
  *
  * It does what the driver's own search does without the two things a bundle inside a provider package must not hold:

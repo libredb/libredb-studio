@@ -7,6 +7,10 @@
  * service are ./connection.ts; the error kinds are ./errors.ts. What stays here is the SDK's side of each call: which
  * session method answers it, and its answer in the contract's shapes.
  *
+ * THE DRIVER IS REACHED LAZILY. The open reaches the session by one literal `import("./session")`, the only way the
+ * record reaches the session and the driver, so importing the package's entry loads no driver (the boot budget rule
+ * G10; build-steps.mjs holds it on the bundle, and tests/unit/seam-guard.test.ts on the sources).
+ *
  * THE OPEN. The session's connect dials every socket through the egress service the open was handed and refuses an open
  * handed none (./connection.ts); it probes the server on one connection, as the legacy provider did. Of what it
  * measures, the open answers two facts: the placements of ANALYZE, OPTIMIZE and CHECK TABLE the server accepts, as the
@@ -66,7 +70,7 @@ import { rowsSource, SOURCE_CHARACTER_LIMIT } from "@libredb/provider-sdk/calls"
 import type { SessionState } from "@libredb/provider-sdk/errors";
 import manifest from "../libredb-provider.json" with { type: "json" };
 import { TimeBudgetRefusal, toThrown } from "./errors";
-import { type MaintenanceType, MysqlSession, type QueryResult, type QueryResultSet } from "./session";
+import type { MaintenanceType, MysqlSession, QueryResult, QueryResultSet } from "./session";
 
 /** The kinds the manifest states, the only ones the session's counts answer for (a MariaDB server has two more). */
 const DECLARED_KINDS: ReadonlySet<string> = new Set(manifest.engines[0].objects.objectKinds.map((kind) => kind.id));
@@ -128,6 +132,7 @@ export function refinementOf(session: Pick<MysqlSession, "measuredMaintenance" |
 
 async function open(ctx: OpenContext): Promise<OpenAnswer<MysqlSession>> {
   try {
+    const { MysqlSession } = await import("./session");
     const session = new MysqlSession(ctx);
     await session.connect();
     const user = ctx.connection.user;

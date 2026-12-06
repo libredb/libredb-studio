@@ -1,7 +1,13 @@
 /**
  * The package's build, build-steps.mjs: the driver bundled with Studio's patch checked on the installed text, its one
  * optional peer rewritten to a load that throws the missing-module error the driver already answers, and the notices
- * of every package the driver brings.
+ * of every package the driver brings, and the package's own build split into an entry that holds the record, the
+ * manifest and the function table and loads no driver, and one chunk the record's open imports that holds the session
+ * and `cassandra-driver` 4.10.0 exactly.
+ *
+ * The two metafile checks of the split are held on planted metafiles, shaped as esbuild's split build writes them (an
+ * entry output, a shared chunk it imports, and a chunk it imports dynamically), so a check that stops refusing what it
+ * refuses fails a test.
  *
  * The driver is bundled once, into a temporary directory, through the same plugins the package's build uses, from an
  * entry that imports cassandra-driver and nothing else. The bundle is then loaded by Node.js in a child, the runtime
@@ -27,6 +33,8 @@ import {
   PATCH_FILE,
   parsePatch,
   readPatch,
+  refuseEntryClosure,
+  requireDriverChunk,
   requirePatchedInputs,
   requirePatchedText,
   requireRewrittenInputs,
@@ -267,9 +275,134 @@ describe("the notices", () => {
   });
 });
 
+/** One input of a bundled package, as the metafile names it from the package's directory. */
+function packageInput(name: string, file = "index.js"): string {
+  return `../../node_modules/${name}/${file}`;
+}
+
+type Edge = { path: string; kind: string; external?: boolean };
+type PlantedMetafile = {
+  inputs: Record<string, unknown>;
+  outputs: Record<string, { imports: Edge[]; inputs: Record<string, unknown>; entryPoint?: string }>;
+};
+
+const ENTRY = "dist/index.mjs";
+const SHARED = "dist/chunks/chunk-SHARED.mjs";
+const DRIVER_CHUNK = "dist/chunks/session-DRIVER.mjs";
+
+/**
+ * A metafile with the build's shape: the entry holds the record's modules and imports the shared chunk statically and
+ * the driver chunk dynamically; the driver chunk holds `driverInputs`, by default the session, the driver's entry and
+ * its package.json, and the entry `entryInputs`.
+ */
+function planted(options: { entryInputs?: string[]; driverInputs?: string[] } = {}): PlantedMetafile {
+  const entryInputs = options.entryInputs ?? ["src/index.ts", "src/provider.ts"];
+  const driverInputs = options.driverInputs ?? [
+    "src/session.ts",
+    packageInput("cassandra-driver", "index.js"),
+    packageInput("cassandra-driver", "package.json"),
+  ];
+  const record = (list: string[]) => Object.fromEntries(list.map((input) => [input, { bytesInOutput: 10 }]));
+  return {
+    inputs: Object.fromEntries([...entryInputs, ...driverInputs].map((input) => [input, {}])),
+    outputs: {
+      [ENTRY]: {
+        entryPoint: "src/index.ts",
+        imports: [
+          { path: SHARED, kind: "import-statement" },
+          { path: DRIVER_CHUNK, kind: "dynamic-import" },
+          { path: "node:crypto", kind: "import-statement", external: true },
+        ],
+        inputs: record(entryInputs),
+      },
+      [SHARED]: { imports: [], inputs: {} },
+      [DRIVER_CHUNK]: {
+        imports: [
+          { path: SHARED, kind: "import-statement" },
+          { path: "node:net", kind: "import-statement", external: true },
+        ],
+        inputs: record(driverInputs),
+      },
+    },
+  };
+}
+
+/** A working directory whose `pkg` reads `node_modules/cassandra-driver/package.json` at `version`. */
+function installWith(version: string): string {
+  const working = mkdtempSync(path.join(tmpdir(), "cassandra-version-"));
+  const installed = path.join(working, "node_modules", "cassandra-driver");
+  mkdirSync(path.join(working, "pkg"), { recursive: true });
+  mkdirSync(installed, { recursive: true });
+  writeFileSync(path.join(installed, "package.json"), JSON.stringify({ name: "cassandra-driver", version }));
+  return path.join(working, "pkg");
+}
+
+/** `planted()` with its package inputs one directory up, as `installWith`'s `pkg` reads them. */
+function relocated(): PlantedMetafile {
+  const metafile = planted();
+  const move = <T>(record: Record<string, T>) =>
+    Object.fromEntries(Object.entries(record).map(([input, value]) => [input.replace("../../", "../"), value]));
+  metafile.inputs = move(metafile.inputs);
+  for (const output of Object.values(metafile.outputs)) output.inputs = move(output.inputs);
+  return metafile;
+}
+
+describe("the build's checks", () => {
+  test("the driver in the entry's static closure fails the build, naming it", () => {
+    expect(() => refuseEntryClosure(planted(), ENTRY)).not.toThrow();
+    const driver = packageInput("cassandra-driver", "index.js");
+    expect(() => refuseEntryClosure(planted({ entryInputs: ["src/index.ts", driver] }), ENTRY)).toThrow(
+      `The entry's static closure would load a package on import: ${driver} (in ${ENTRY}).`,
+    );
+    // A shared chunk the entry imports statically is part of its closure.
+    const shared = planted();
+    shared.outputs[SHARED] = { imports: [], inputs: { [packageInput("long", "index.js")]: {} } };
+    expect(() => refuseEntryClosure(shared, ENTRY)).toThrow(`${packageInput("long", "index.js")} (in ${SHARED})`);
+  });
+
+  test("a driver chunk without cassandra-driver at 4.10.0 exactly, or without the session, fails the build", () => {
+    expect(CASSANDRA_DRIVER_VERSION).toBe("4.10.0");
+    // The real package.json of cassandra-driver, read from the repository's node_modules beside the package.
+    expect(requireDriverChunk(planted(), ENTRY)).toBe(DRIVER_CHUNK);
+    const scratchInstalls: string[] = [];
+    try {
+      const matching = installWith(CASSANDRA_DRIVER_VERSION);
+      const older = installWith("4.9.0");
+      scratchInstalls.push(path.dirname(matching), path.dirname(older));
+      expect(requireDriverChunk(relocated(), ENTRY, matching)).toBe(DRIVER_CHUNK);
+      expect(() => requireDriverChunk(relocated(), ENTRY, older)).toThrow(
+        `The driver chunk ${DRIVER_CHUNK} holds cassandra-driver 4.9.0, where the package is measured against 4.10.0 exactly.`,
+      );
+    } finally {
+      for (const directory of scratchInstalls) rmSync(directory, { recursive: true, force: true });
+    }
+    // Two copies of the driver is no version at all.
+    const twice = planted();
+    twice.outputs[DRIVER_CHUNK].inputs["../../node_modules/x/node_modules/cassandra-driver/index.js"] = {};
+    expect(() => requireDriverChunk(twice, ENTRY)).toThrow(
+      `The driver chunk ${DRIVER_CHUNK} holds 2 copies of cassandra-driver, where it must hold exactly one.`,
+    );
+    // The session loads only with the driver.
+    expect(() =>
+      requireDriverChunk(planted({ driverInputs: [packageInput("cassandra-driver", "index.js")] }), ENTRY),
+    ).toThrow(
+      `The driver chunk ${DRIVER_CHUNK} would not hold src/session.ts: the session loads only with the driver.`,
+    );
+    // The driver reached by the entry's static closure is no driver chunk at all.
+    const eager = planted();
+    eager.outputs[ENTRY].imports = [{ path: DRIVER_CHUNK, kind: "import-statement" }];
+    expect(() => requireDriverChunk(eager, ENTRY)).toThrow(
+      `Exactly one chunk the entry reaches only through a dynamic import must hold cassandra-driver; it is held by ${DRIVER_CHUNK}.`,
+    );
+    expect(() => requireDriverChunk(planted({ driverInputs: [] }), ENTRY)).toThrow("it is held by no output.");
+  });
+});
+
 describe("the package's build", () => {
   let out = "";
+  /** Every output's text, joined: the checks of text hold for the entry and its chunks alike. */
   let artifact = "";
+  let meta: PlantedMetafile = { inputs: {}, outputs: {} };
   let inputs: string[] = [];
   /** The bundle's imports left to the runtime, as esbuild recorded them. */
   let external: string[] = [];
@@ -279,8 +412,11 @@ describe("the package's build", () => {
     out = path.join(scratch, "package");
     const written = path.join(scratch, "package-meta.json");
     await buildPackage({ outdir: out, metafile: written });
-    artifact = readFileSync(path.join(out, "dist", "index.mjs"), "utf8");
-    const meta = JSON.parse(readFileSync(written, "utf8")) as Metafile;
+    artifact = filesUnder(out)
+      .filter((file) => file.endsWith(".mjs"))
+      .map((file) => readFileSync(path.join(out, file), "utf8"))
+      .join("\n");
+    meta = JSON.parse(readFileSync(written, "utf8")) as PlantedMetafile;
     inputs = Object.keys(meta.inputs);
     external = Object.values(meta.outputs).flatMap((output) =>
       output.imports.filter((edge) => edge.external === true).map((edge) => edge.path),
@@ -296,10 +432,108 @@ describe("the package's build", () => {
       .sort();
   }
 
+  /** The outputs `starts` reach in the real build's metafile by edges of `kind`, `starts` among them. */
+  function reached(starts: readonly string[], kind: string): Set<string> {
+    const seen = new Set<string>();
+    const pending = [...starts];
+    while (pending.length > 0) {
+      const output = pending.pop() as string;
+      if (seen.has(output)) continue;
+      seen.add(output);
+      for (const edge of meta.outputs[output]?.imports ?? []) {
+        if (edge.kind === kind && edge.external !== true) pending.push(edge.path);
+      }
+    }
+    return seen;
+  }
+
+  /** An output path of the metafile, which is relative to the package, as a POSIX path relative to the output directory. */
+  function underOut(output: string): string {
+    return path.relative(out, path.resolve(PACKAGE, output)).split(path.sep).join("/");
+  }
+
+  /** The real build's entry output, its static closure, and the outputs only its dynamic imports reach. */
+  function closures(): { readonly entry: string; readonly statics: Set<string>; readonly lazy: string[] } {
+    const entry = Object.keys(meta.outputs).find((output) => meta.outputs[output]?.entryPoint === "src/index.ts");
+    if (entry === undefined) throw new Error("the metafile names no output for src/index.ts");
+    const statics = reached([entry], "import-statement");
+    const dynamics = [...statics].flatMap((output) =>
+      (meta.outputs[output]?.imports ?? []).filter((edge) => edge.kind === "dynamic-import").map((edge) => edge.path),
+    );
+    return {
+      entry,
+      statics,
+      lazy: [...reached(dynamics, "import-statement")].filter((output) => !statics.has(output)),
+    };
+  }
+
   test(
-    "the build writes one ES module with no createRequire, whose every import is a Node built-in",
+    "the entry's static closure holds no input from node_modules",
     () => {
-      expect(filesUnder(out)).toEqual(["THIRD_PARTY_NOTICES.txt", "dist/index.mjs"]);
+      const { statics, lazy } = closures();
+      const entryInputs = [...statics].flatMap((output) => Object.keys(meta.outputs[output]?.inputs ?? {}));
+      expect(entryInputs).toContain("src/provider.ts");
+      expect(entryInputs).toContain("src/overlay.ts");
+      expect(entryInputs.filter((input) => input.includes("node_modules/"))).toEqual([]);
+      expect(entryInputs).not.toContain("src/session.ts");
+      expect(entryInputs).not.toContain("src/driver-transport.ts");
+      const lazyInputs = lazy.flatMap((output) => Object.keys(meta.outputs[output]?.inputs ?? {}));
+      expect(lazyInputs).toContain("src/session.ts");
+      expect(lazyInputs.some((input) => input.includes("node_modules/cassandra-driver/"))).toBe(true);
+    },
+    BUILD_BOUND_MS,
+  );
+
+  test(
+    "the build writes the entry and its chunks under dist and the notices at the root",
+    () => {
+      const files = filesUnder(out);
+      const chunks = files.filter((file) => /^dist\/chunks\/[^/]+\.mjs$/.test(file));
+      expect(chunks.length).toBeGreaterThan(0);
+      expect(files.filter((file) => !chunks.includes(file))).toEqual(["THIRD_PARTY_NOTICES.txt", "dist/index.mjs"]);
+      // The entry reaches the driver's chunk by one literal relative import().
+      const entryText = readFileSync(path.join(out, "dist", "index.mjs"), "utf8");
+      expect(new Set(entryText.match(/\bimport\(\s*"\.\/chunks\/[^"]+\.mjs"\s*\)/g)).size).toBe(1);
+    },
+    BUILD_BOUND_MS,
+  );
+
+  test(
+    "importing the built entry in a fresh process loads only its static closure, and the driver chunk loads on its import",
+    () => {
+      const { entry, statics, lazy } = closures();
+      const driverChunk = requireDriverChunk(meta, entry);
+      // Bun's require.cache names every module the process has loaded, ES modules included, by its real path; the
+      // scratch directory's own name is unique to this run, so the paths are read from it, on every platform.
+      const marker = `${path.basename(scratch)}/package/`;
+      const script = `
+        const loaded = () => Object.keys(require.cache)
+          .map((key) => key.split("\\\\").join("/"))
+          .filter((key) => key.includes(${JSON.stringify(marker)}))
+          .map((key) => key.slice(key.indexOf(${JSON.stringify(marker)}) + ${marker.length}))
+          .sort();
+        await import(${JSON.stringify(pathToFileURL(path.resolve(PACKAGE, entry)).href)});
+        const entry = loaded();
+        await import(${JSON.stringify(pathToFileURL(path.resolve(PACKAGE, driverChunk)).href)});
+        console.log(JSON.stringify({ entry, driver: loaded() }));
+      `;
+      const run = Bun.spawnSync([process.execPath, "-e", script], { cwd: scratch, stdout: "pipe", stderr: "pipe" });
+      expect(run.stderr.toString()).toBe("");
+      expect(run.exitCode).toBe(0);
+      const seen = JSON.parse(run.stdout.toString().trim().split(/\r?\n/).at(-1) as string) as {
+        entry: string[];
+        driver: string[];
+      };
+      expect(seen.entry).toEqual([...statics].map(underOut).sort());
+      expect(lazy.map(underOut)).toContain(underOut(driverChunk));
+      expect(seen.driver).toContain(underOut(driverChunk));
+    },
+    BUILD_BOUND_MS,
+  );
+
+  test(
+    "the build's outputs hold no createRequire, and their every import is a Node built-in",
+    () => {
       expect(artifact).not.toContain("createRequire");
       expect(artifact).not.toContain("typeof require");
       // No module name computed at run time: every require() and import() the bundle calls names a string.

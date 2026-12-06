@@ -1482,6 +1482,15 @@ jobs:
           path: dist-payload/libredb-studio-standalone-*.tar.gz
           retention-days: 1
 
+      # What importing each bundled provider package's entry adds to a Node
+      # process, in KiB, one row a package in the providers lock's order
+      # (scripts/provider-import-memory.mjs), read from the payload extracted
+      # above. A report: it sets no memory limit and fails only when an entry
+      # cannot be imported; the boot budget stays the Engine Smoke's idle
+      # memory reading.
+      - name: Report the import memory of the bundled provider packages
+        run: node --expose-gc scripts/provider-import-memory.mjs "$RUNNER_TEMP/standalone/providers"
+
   engine-smoke:
     name: Engine Smoke (Node ${{ matrix.node-version }})
     # Main only (see the note at the top of this file).

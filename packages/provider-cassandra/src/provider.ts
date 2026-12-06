@@ -7,6 +7,10 @@
  * transport seam (./transport.ts); the connection's fields are ./connection.ts; the error kinds are ./errors.ts. What
  * stays here is the SDK's side of each call: which session method answers it, and its answer in the contract's shapes.
  *
+ * THE DRIVER IS REACHED LAZILY. The open reaches the session by one literal `import("./session")`, the only way the
+ * record reaches the session, the driver adapter and the driver, so importing the package's entry loads no driver (the
+ * boot budget rule G10; build-steps.mjs holds it on the bundle, and tests/unit/seam-guard.test.ts on the sources).
+ *
  * THE OPEN. The session connects, proves the server with its identity read and reads the server facts the panels key
  * on; under the agent read-only profile (`policy.readOnly` and `policy.sendsStatements`) it also proves the role before
  * the session is handed out (./agent-boundary.ts). A failed open closes the transport it opened.
@@ -47,7 +51,7 @@ import type {
 import { rowsSource, SOURCE_CHARACTER_LIMIT } from "@libredb/provider-sdk/calls";
 import { TimeBudgetRefusal, toThrown } from "./errors";
 import { TIME_BUDGET_PREFIX } from "./read-only-budget";
-import { CassandraSession, type QueryResult } from "./session";
+import type { CassandraSession, QueryResult } from "./session";
 import type { CassandraTransport } from "./transport";
 
 /** The transports the implementation's sessions connect through, each the driver's where a test hands none. */
@@ -165,6 +169,7 @@ async function answered<T>(run: () => Promise<T>): Promise<T> {
 
 /** Opens a session over the seams' transports, the driver's where the seams name none. */
 async function open(seams: Partial<CassandraSeams>, ctx: OpenContext): Promise<OpenAnswer<CassandraSession>> {
+  const { CassandraSession } = await import("./session");
   const session = new CassandraSession(ctx, seams.transport?.(), seams.agentTransport);
   await session.connect();
   return { handle: session };
