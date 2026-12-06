@@ -110,7 +110,7 @@ npx @libredb/studio
 
 फिर **http://localhost:3000** खोलें। पहली बार चालू होने पर Studio admin password को log में print करता है। किसी config file की ज़रूरत नहीं है।
 
-> अगर browser Studio को localhost या HTTPS के बजाय किसी और पते से खोलता है (जैसे LAN पर `http://192.168.x.x:3000`), तो `AUTH_COOKIE_SECURE=false` भी set करें। वरना health check ठीक दिखेगा, पर login चुपचाप fail होगा और आप बार-बार login page पर लौटते रहेंगे।
+> अगर browser Studio को localhost या HTTPS के बजाय किसी और पते से खोलता है (जैसे LAN पर `http://192.168.x.x:3000`), तो Studio को HTTPS पर चलाएं, या भरोसेमंद network पर `AUTH_COOKIE_SECURE=false` set करें। दोनों में से कुछ न होने पर browser session cookie को छोड़ देता है: health check ठीक दिखेगा, पर password login वजह बताने वाली error के साथ रुक जाएगा।
 
 Helm, Homebrew, Snap, winget या deb/rpm चाहिए? नीचे [इंस्टॉल करने के तरीके](#इंस्टॉल-करने-के-तरीके) देखें।
 

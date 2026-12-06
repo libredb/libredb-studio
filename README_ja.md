@@ -108,7 +108,7 @@ npx @libredb/studio
 
 **http://localhost:3000** を開くだけです。初回起動時に管理者パスワードがログに出力されるので、設定ファイルは要りません。
 
-> localhostでもHTTPSでもない経路（LAN内の `http://192.168.x.x:3000` など）でアクセスする場合は、`AUTH_COOKIE_SECURE=false` を設定してください。設定しないと、ヘルスチェックは正常なのにログインだけが黙って失敗し、ログイン画面に戻され続けます。
+> localhostでもHTTPSでもない経路（LAN内の `http://192.168.x.x:3000` など）でアクセスする場合は、StudioをHTTPSで提供するか、信頼できるネットワークであれば `AUTH_COOKIE_SECURE=false` を設定してください。どちらもないとブラウザがセッションCookieを破棄し、ヘルスチェックは正常なのに、パスワードでのログインは理由を示すエラーで止まります。
 
 Helm、Homebrew、Snap、winget、deb/rpm は[インストール方法](#インストール方法)を参照してください。
 

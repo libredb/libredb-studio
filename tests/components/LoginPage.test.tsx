@@ -128,6 +128,50 @@ describe("LoginPage", () => {
     expect(mockToastSuccess).toHaveBeenCalledWith("Welcome back, admin!");
   });
 
+  // A browser keeps a Secure cookie only on a secure context (HTTPS, or a loopback host over HTTP), so the
+  // session is checked only on a page that is not one.
+  test.each([
+    { isSecureContext: false, status: 401, checksSession: true, signsIn: false },
+    { isSecureContext: false, status: 200, checksSession: true, signsIn: true },
+    { isSecureContext: false, status: 503, checksSession: true, signsIn: false },
+    { isSecureContext: true, status: 401, checksSession: false, signsIn: true },
+  ])("handles password sign-in with isSecureContext $isSecureContext and session status $status", async (scenario) => {
+    const previous = Object.getOwnPropertyDescriptor(window, "isSecureContext");
+    Object.defineProperty(window, "isSecureContext", { configurable: true, value: scenario.isSecureContext });
+    const mockFetch = mock<(path: string, options?: RequestInit) => Promise<Response>>(async (path) =>
+      path === "/api/auth/me"
+        ? Response.json({ authenticated: scenario.status === 200 }, { status: scenario.status })
+        : Response.json({ success: true, role: "admin" }),
+    );
+    globalThis.fetch = mockFetch as never;
+
+    try {
+      const { form, emailInput, passwordInput } = renderLogin();
+      fireEvent.change(emailInput, { target: { value: "admin@example.test" } });
+      fireEvent.change(passwordInput, { target: { value: "test-password" } });
+      fireEvent.submit(form);
+
+      if (scenario.signsIn) {
+        await waitFor(() => expect(mockRouterPush).toHaveBeenCalledWith("/admin"));
+        expect(mockToastSuccess).toHaveBeenCalledWith("Welcome back, admin!");
+      } else {
+        const message =
+          scenario.status === 401 ? /Use HTTPS.*AUTH_COOKIE_SECURE=false/ : /Could not verify your session/;
+        await waitFor(() => expect(mockToastError).toHaveBeenCalledWith(expect.stringMatching(message)));
+        expect(mockRouterPush).not.toHaveBeenCalled();
+        expect(mockToastSuccess).not.toHaveBeenCalled();
+      }
+      if (scenario.checksSession) {
+        expect(mockFetch).toHaveBeenCalledWith("/api/auth/me", { cache: "no-store" });
+      } else {
+        expect(mockFetch).toHaveBeenCalledTimes(1);
+      }
+    } finally {
+      if (previous) Object.defineProperty(window, "isSecureContext", previous);
+      else delete (window as { isSecureContext?: boolean }).isSecureContext;
+    }
+  });
+
   test("redirects user to / on success", async () => {
     globalThis.fetch = mock(() =>
       Promise.resolve(new Response(JSON.stringify({ success: true, role: "user" }))),

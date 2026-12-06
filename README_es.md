@@ -109,7 +109,7 @@ npx @libredb/studio
 
 Luego abrí **http://localhost:3000**. En el primer arranque la contraseña de administrador se imprime en el log, sin ningún archivo de configuración.
 
-> Si el navegador no entra por localhost ni por HTTPS (por ejemplo `http://192.168.x.x:3000` en la red local), hay que agregar `AUTH_COOKIE_SECURE=false`. Si no, el health check pasa sin problemas pero el login falla en silencio y vuelve a la pantalla de inicio de sesión una y otra vez.
+> Si el navegador no entra por localhost ni por HTTPS (por ejemplo `http://192.168.x.x:3000` en la red local), sirve Studio por HTTPS o, en una red de confianza, agrega `AUTH_COOKIE_SECURE=false`. Sin ninguna de las dos, el navegador descarta la cookie de sesión: el health check pasa, pero el inicio de sesión con contraseña se detiene con un error que lo explica.
 
 ¿Necesitás Helm, Homebrew, Snap, winget o deb/rpm? Ver [Instalación](#instalación) más abajo.
 
