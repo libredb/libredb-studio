@@ -40,19 +40,21 @@ import {
   servedEngineRecord,
 } from "@/lib/db/server-catalog";
 import {
-  servingCommittedPackages,
   servingCommittedPackagesBeside,
+  servingCommittedPackagesWithFunctions,
   withCatalogInPlaceOf,
 } from "../../helpers/committed-package-catalog";
 
 // PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
 // package's committed manifest.
-beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+// A discovered service is connected by its provider package's discovery function, so the package serves its functions.
+const SERVED = await servingCommittedPackagesWithFunctions("provider-postgres");
+beforeAll(() => installServerCatalog(SERVED));
 afterAll(forgetServerCatalog);
 
 /** Runs `read` with `catalog` installed in place of this file's PostgreSQL catalog, which is installed again after. */
 const inPlaceOfFileCatalog = <T>(catalog: ServerCatalog, read: () => T | Promise<T>): Promise<T> =>
-  withCatalogInPlaceOf(() => servingCommittedPackages("provider-postgres"), catalog, read);
+  withCatalogInPlaceOf(() => SERVED, catalog, read);
 
 describe("resolve-connection", () => {
   beforeEach(() => {

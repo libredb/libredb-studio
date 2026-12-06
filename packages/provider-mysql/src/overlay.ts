@@ -29,6 +29,7 @@ import {
   type AgentEmailShapeTest,
   equalsClause,
 } from "@libredb/provider-sdk/agent";
+import { discoveredConnection } from "./discovery";
 import { pasteReader } from "./paste";
 import { mysqlDropForeignKey, mysqlDropIndex } from "./migration-ddl";
 
@@ -185,7 +186,8 @@ export const catalogStatistics: AgentCatalogComposer = (selector, quoteLiteral) 
 
 /**
  * The record's function table: mysql's six overlay functions, its migration's index and foreign key drops
- * (./migration-ddl) and its paste reader (`paste.ts`), under the names its manifest states.
+ * (./migration-ddl), its paste reader (`paste.ts`) and its container discovery function (`discovery.ts`), under the
+ * names its manifest states.
  */
 export const MYSQL_FUNCTIONS = {
   mysql: {
@@ -198,5 +200,6 @@ export const MYSQL_FUNCTIONS = {
     emailShapeTest,
     digitRunShapeTest,
     pasteReader,
+    discoveredConnection,
   },
 };

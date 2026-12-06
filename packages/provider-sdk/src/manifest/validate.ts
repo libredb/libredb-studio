@@ -320,6 +320,12 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "create-table-key-type-unlisted",
   "icon-stroke-unfilled",
   "sample-without-local-file",
+  "discovery-without-default-port",
+  "discovery-image-duplicate",
+  "discovery-env-match-undeclared",
+  "discovery-env-match-duplicate",
+  "discovery-label-duplicate",
+  "discovery-variant-unmatched",
 ] as const);
 
 export type SchemaRefusalRule = (typeof SCHEMA_REFUSAL_RULES)[number];
@@ -3144,6 +3150,8 @@ function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
   refusals.push(...schemaRefreshRuleRefusals(engine, at));
   refusals.push(...iconStrokeRuleRefusals(engine, at));
   refusals.push(...sampleRuleRefusals(engine, at));
+  refusals.push(...discoveryRuleRefusals(engine, at));
+  refusals.push(...discoveryRepeatRefusals([engine], () => at));
   return refusals;
 }
 
@@ -3218,6 +3226,68 @@ function sampleRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusa
   const { connection } = engine;
   if (connection.opensLocalFile && connection.fields.includes("database")) return [];
   return [schemaRefusal("sample-without-local-file", `${at}/sample`)];
+}
+
+/**
+ * The rules of an engine's container discovery the schema cannot state, at their pointers under `at`: an engine that
+ * states discovery states a default port (`discovery-without-default-port`), the port Studio connects a discovered
+ * container on; a variant's env match is one of the discovery's env keys (`discovery-env-match-undeclared`), since
+ * Studio hands the function only those; a label is stated once in the engine (`discovery-label-duplicate`), since it
+ * names the connection; and a variant lists an image or states an env match (`discovery-variant-unmatched`), or no
+ * container is ever recognised as it.
+ */
+function discoveryRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
+  const { discovery } = engine;
+  if (discovery === undefined) return [];
+  const refusals: SchemaRefusal[] = [];
+  if (engine.connection.defaults.port === undefined) {
+    refusals.push(schemaRefusal("discovery-without-default-port", `${at}/discovery`));
+  }
+  const labels = new Set<string>();
+  discovery.variants.forEach((variant, index) => {
+    const pointer = `${at}/discovery/variants/${index}`;
+    if (variant.envMatch !== null && !discovery.envKeys.includes(variant.envMatch)) {
+      refusals.push(schemaRefusal("discovery-env-match-undeclared", `${pointer}/envMatch`));
+    }
+    if (labels.has(variant.label)) refusals.push(schemaRefusal("discovery-label-duplicate", `${pointer}/label`));
+    labels.add(variant.label);
+    if (variant.images.length === 0 && variant.envMatch === null) {
+      refusals.push(schemaRefusal("discovery-variant-unmatched", pointer));
+    }
+  });
+  return refusals;
+}
+
+/**
+ * The rule of container discovery across `engines`, which one engine's rules cannot see beyond itself: an image is
+ * listed once (`discovery-image-duplicate`) and an env key is matched on by one variant (`discovery-env-match-duplicate`),
+ * so a container one package recognises is recognised as one variant of one engine. The repeat is refused at its
+ * pointer, under `atOf(index)` for the engine at `index`. Read over one engine by its own rules, and over a manifest's
+ * engines by the manifest's, an exact repeat of a refusal removed.
+ */
+function discoveryRepeatRefusals(
+  engines: readonly EngineDeclaration[],
+  atOf: (index: number) => string,
+): SchemaRefusal[] {
+  const refusals: SchemaRefusal[] = [];
+  const images = new Set<string>();
+  const matches = new Set<string>();
+  engines.forEach((engine, engineIndex) => {
+    engine.discovery?.variants.forEach((variant, index) => {
+      const pointer = `${atOf(engineIndex)}/discovery/variants/${index}`;
+      variant.images.forEach((image, position) => {
+        if (images.has(image))
+          refusals.push(schemaRefusal("discovery-image-duplicate", `${pointer}/images/${position}`));
+        images.add(image);
+      });
+      if (variant.envMatch === null) return;
+      if (matches.has(variant.envMatch)) {
+        refusals.push(schemaRefusal("discovery-env-match-duplicate", `${pointer}/envMatch`));
+      }
+      matches.add(variant.envMatch);
+    });
+  });
+  return refusals;
 }
 
 /**
@@ -3401,6 +3471,7 @@ function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVoc
     }
   });
   refusals.push(...fenceAliasRuleRefusals(manifest.engines));
+  refusals.push(...discoveryRepeatRefusals(manifest.engines, (index) => `/engines/${index}`));
   refusals.push(...urlFormSchemeRuleRefusals(manifest.engines));
   manifest.compatibility.forEach((entry, index) => {
     if (!declared.has(entry.engine)) {
@@ -4003,5 +4074,17 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The icon shape at ${at} states that it is not stroked but is not filled, with the mark's colour or a fixed colour, so it would draw nothing.`;
     case "sample-without-local-file":
       return `The sample at ${at} is stated for an engine that does not open a local file by its database field, which is where Studio lists the sample's copy.`;
+    case "discovery-without-default-port":
+      return `The container discovery at ${at} is stated for an engine whose connection states no default port, which is the port Studio connects a discovered container on.`;
+    case "discovery-image-duplicate":
+      return `The image at ${at} repeats an image an earlier variant of the manifest lists, so one container would be recognised twice.`;
+    case "discovery-env-match-undeclared":
+      return `The env match at ${at} names no key of its discovery's envKeys, so its function would never be handed the key that recognised the container.`;
+    case "discovery-env-match-duplicate":
+      return `The env match at ${at} repeats a key an earlier variant of the manifest matches on, so one container would be recognised twice.`;
+    case "discovery-label-duplicate":
+      return `The variant label at ${at} repeats the label of an earlier variant of the engine.`;
+    case "discovery-variant-unmatched":
+      return `The variant at ${at} lists no image and states no env match, so no container is ever recognised as it.`;
   }
 }

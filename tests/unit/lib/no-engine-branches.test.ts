@@ -29,7 +29,7 @@ import { describe, expect, test } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
+import { publishedEngineIds } from "../../helpers/served-subjects";
 import { type BranchFinding, findEngineBranches } from "./no-engine-branches/scan";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
@@ -46,7 +46,12 @@ const CONTRACT_DIRECTORIES = [
 const PROVIDER_LAYER = ["src/lib/db/providers/", "src/lib/agent/languages/"];
 const THIS_FILE = "tests/unit/lib/no-engine-branches.test.ts";
 const CREATE_TABLE_MODAL = "src/components/CreateTableModal.tsx";
-const TYPE_IDS: ReadonlySet<string> = new Set(EXTERNAL_DATABASE_TYPES);
+/**
+ * The engine ids the guard looks for: those the published server catalog's provider packages serve. Every engine is
+ * served by a package, so the bundled id list is empty and a guard over it would find nothing; `publishedEngineIds`
+ * refuses an empty list.
+ */
+const TYPE_IDS: ReadonlySet<string> = new Set(publishedEngineIds());
 
 /**
  * A declaration allowed to branch on a type id, by file and declaration name, with how many findings it holds and the
@@ -299,7 +304,68 @@ export const REGISTRIES: readonly Listed[] = [
 ];
 
 /** A spelling of a type id that names something else. */
-export const FALSE_POSITIVES: readonly Listed[] = [];
+export const FALSE_POSITIVES: readonly Listed[] = [
+  {
+    path: "src/lib/storage/factory.ts",
+    declaration: "getStorageProvider",
+    count: 2,
+    reason: "Studio's own storage backends (`STORAGE_PROVIDER`), not a database engine",
+  },
+  {
+    path: "src/lib/storage/provider-type.ts",
+    declaration: "getStorageProviderType",
+    count: 2,
+    reason: "Studio's own storage backends (`STORAGE_PROVIDER`), not a database engine",
+  },
+  {
+    path: "src/lib/config/auth-preflight.ts",
+    declaration: "verifyStorageSchemaAtBoot",
+    count: 1,
+    reason: "Studio's own PostgreSQL storage backend (`STORAGE_PROVIDER=postgres`), not a database engine",
+  },
+  {
+    path: "src/lib/agent/config.ts",
+    declaration: "resolveAgentAvailability",
+    count: 1,
+    reason: "the agent run ledger's backend (`WORKFLOW_POSTGRES_URL`), not a database engine",
+  },
+  {
+    path: "src/lib/governance/config.ts",
+    declaration: "governanceSource",
+    count: 2,
+    reason: "the governance source value `GOVERNANCE_SOURCE=postgres`, not a database engine",
+  },
+  {
+    path: "src/lib/distribution/channels.generated.ts",
+    declaration: "LIVE_PLATFORMS",
+    count: 1,
+    reason: "a distribution platform (`kubernetes`), not a database engine",
+  },
+  {
+    path: "src/lib/distribution/deploy-groups.ts",
+    declaration: "DEPLOY_GROUP_ORDER",
+    count: 1,
+    reason: "a distribution showcase group (`kubernetes`), not a database engine",
+  },
+  {
+    path: "src/lib/distribution/deploy-groups.ts",
+    declaration: "DEPLOY_GROUP_LABELS",
+    count: 1,
+    reason: "a distribution showcase group (`kubernetes`), not a database engine",
+  },
+  {
+    path: "src/lib/editor/monaco-languages.generated.ts",
+    declaration: "MONACO_OWN_LANGUAGES",
+    count: 1,
+    reason: "Monaco's own editor language ids, not database engines",
+  },
+  {
+    path: "src/lib/seed/vault-client.ts",
+    declaration: "authPath",
+    count: 1,
+    reason: "Vault's Kubernetes auth mount path (`DEFAULT_K8S_AUTH_PATH`), not a database engine",
+  },
+];
 
 /** Every branch of spec 2.6 not yet moved, with the PR that moves it. */
 export const DEBT: readonly Debt[] = [
@@ -361,6 +427,33 @@ function branches(): BranchFinding[] {
 
 const LISTS: Readonly<Record<string, readonly Listed[]>> = { REGISTRIES, FALSE_POSITIVES, DEBT };
 const key = ({ path, declaration }: { path: string; declaration: string }): string => `${path} ${declaration}`;
+
+describe("the guard's subject", () => {
+  test("reads the published catalog's engine ids", () => {
+    const published = publishedEngineIds();
+    expect(published.length).toBeGreaterThan(0);
+    expect([...TYPE_IDS]).toEqual([...published]);
+  });
+
+  test("finds a planted core file that compares each published engine id, and no list holds it", () => {
+    const path = "src/lib/planted-engine-branch.ts";
+    const published = publishedEngineIds();
+    const source = [
+      "export function plantedEngineBranch(type: string): number {",
+      ...published.map((id, at) => `  if (type === ${JSON.stringify(id)}) return ${at};`),
+      "  return -1;",
+      "}",
+    ].join("\n");
+    const planted = findEngineBranches(path, source, TYPE_IDS);
+    expect(planted.map((finding) => [finding.declaration, finding.shape])).toEqual(
+      published.map(() => ["plantedEngineBranch", "comparison"]),
+    );
+    const held = planted.filter((finding) =>
+      Object.values(LISTS).some((list) => list.some((e) => key(e) === key(finding))),
+    );
+    expect(held).toEqual([]);
+  });
+});
 
 describe("type-id branches outside the provider layer", () => {
   const found = branches();

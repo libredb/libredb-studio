@@ -7,12 +7,14 @@
  * tree click under `mongodbTable`, Generate Query under `mongodbSelect` and Generate Count Query under `mongodbCount`;
  * and its paste reader (`paste.ts`) under `pasteReader`, the name its `connection.connectionString.paste.reader`
  * states; and the check of mongo's recommendation card (`card.ts`) under `mongoIndexCardCheck`, the name its
- * `agent.card.check` states. The SDK refuses a table holding a name the
- * manifest states at no slot. Studio's host calls a function of the table on its server, never through the record.
+ * `agent.card.check` states; and its container discovery function (`discovery.ts`) under `discoveredConnection`, the
+ * name its `discovery.connection` states. The SDK refuses a table holding a name the manifest states at no slot.
+ * Studio's host calls a function of the table on its server, never through the record.
  */
 import { readMongoAgentRequest } from "./agent-request";
 import { mongoIndexCardCheck } from "./card";
 import { mongoConfirmation } from "./confirmation";
+import { discoveredConnection } from "./discovery";
 import { mongodbCount, mongodbSelect, mongodbTable } from "./generators";
 import { pasteReader } from "./paste";
 import { redactMongoCommand } from "./redaction";
@@ -27,5 +29,6 @@ export const MONGODB_FUNCTIONS = Object.freeze({
     pasteReader,
     mongoIndexCardCheck,
     mongodbCount,
+    discoveredConnection,
   }),
 });

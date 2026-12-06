@@ -4,24 +4,25 @@
  * answers.
  *
  * A record's `functions` is a plain record keyed by engine id, each value a plain record keyed by function name, each
- * value a function. The table serves exactly the thirty-six function slots of `FUNCTION_TABLE_SLOTS`: the thirteen of
+ * value a function. The table serves exactly the thirty-seven function slots of `FUNCTION_TABLE_SLOTS`: the thirteen of
  * an engine's agent overlay, the reader of its statement language's request form, the four request functions of its
  * editor's dialect row (the tree click's, Generate Query's, a row action's and Generate Count Query's), the two request
  * functions of its SQL statement facts (the tree click's and Generate Query's), its connection string's seed check, the
  * reader of its SQL text's command redaction, the confirmation reader of its statement language, the reader of its
  * connection import, the check of its statement language's recommendation card, the reader of its connection string's
- * paste, and the SQL writing and migration DDL functions of its own it may name besides Studio's shared ones (the SDK's
+ * paste, the SQL writing and migration DDL functions of its own it may name besides Studio's shared ones (the SDK's
  * `PACKAGE_SQL_WRITING_SLOTS` and `PACKAGE_MIGRATION_DDL_SLOTS`), each read as a name of the table only where it is no
- * shared name at its slot; every other function name a declaration states (its URL TLS reader, hints, field rule
- * checks, and its shared SQL writing and migration DDL names, among them) is decided elsewhere and is never looked up
- * in the table. `checkProviderModule` holds the table to the names both ways.
+ * shared name at its slot, and the function its container discovery names; every other function name a declaration
+ * states (its URL TLS reader, hints, field rule checks, and its shared SQL writing and migration DDL names, among them)
+ * is decided elsewhere and is never looked up in the table. `checkProviderModule` holds the table to the names both
+ * ways.
  *
  * `checkFunctionAnswer` holds an answer to its slot's form and bound, for the slots whose answer form the SDK states,
  * `FUNCTION_ANSWER_FORMS`, and answers a copy Studio reads in place of the package's value where the form is a
  * container (a statistics read's estimates, a catalog capture's tables, a row mapper's catalog rows, a seed check's
- * refusals, a connection import's entries, a card check's refusals, a paste reading). It reads every value
- * by its own property descriptors, so a getter is never called but refused, and no refusal carries a value of the
- * answer.
+ * refusals, a connection import's entries, a card check's refusals, a paste reading, a discovered connection). It reads
+ * every value by its own property descriptors, so a getter is never called but refused, and no refusal carries a value
+ * of the answer.
  */
 import type { CapturedTable } from "../agent/catalog-rows";
 import type { AgentCatalogRows } from "../agent/composed-sql";
@@ -47,8 +48,8 @@ import type { ColumnSchema, ForeignKeySchema, IndexSchema, ObjectReadRange } fro
  * facts name for its requests, the tree click's and Generate Query's, then the SQL writing functions of its own a
  * package's engine may name, its result export's typed literal and type read from a sample and its inline edit's bound
  * edit, then the migration DDL functions of its own it may name, a column's definition, an index's and a foreign key's
- * drop and a column added, dropped or changed, then the key clause of its result export's CREATE TABLE. The list grows
- * by capability, each new slot appended.
+ * drop and a column added, dropped or changed, then the key clause of its result export's CREATE TABLE, then the
+ * function its container discovery names. The list grows by capability, each new slot appended.
  */
 export const FUNCTION_TABLE_SLOTS = Object.freeze([
   "/agent/overlay/dialect/catalogRead/compose/columns",
@@ -87,6 +88,7 @@ export const FUNCTION_TABLE_SLOTS = Object.freeze([
   "/migrationDdl/dropColumn",
   "/migrationDdl/modifyColumn",
   "/sqlWriting/export/createTableKey/clause",
+  "/discovery/connection",
 ] as const);
 
 export type FunctionTableSlot = (typeof FUNCTION_TABLE_SLOTS)[number];
@@ -751,6 +753,59 @@ export const CARD_CHECK_REFUSALS_MAX = 16;
 const CARD_FIELD_PATH = /^[a-z][A-Za-z0-9]{0,31}(\.[a-z][A-Za-z0-9]{0,31}){0,2}$/;
 
 /**
+ * What Studio hands an engine's discovery function (`discovery.connection`) for one container it recognised as one of
+ * the engine's variants:
+ *
+ * - `variant`: the label of the variant it was recognised as.
+ * - `matchedBy`: `image` where its image repository is one the variant lists, `env` where the variant's env match is
+ *   present on an image CapRover built itself.
+ * - `env`: of the engine's declared `envKeys`, each the container's environment holds with a value that is not empty,
+ *   and no other key; a frozen record.
+ * - `commandPasswordVariable`: the env key the container's command line reads its password from, as Studio's exporter
+ *   read it (`--requirepass $NAME`), where that key is one of the engine's declared `envKeys`; null otherwise.
+ */
+export interface DiscoveredContainer {
+  readonly variant: string;
+  readonly matchedBy: "image" | "env";
+  readonly env: Readonly<Record<string, string>>;
+  readonly commandPasswordVariable: string | null;
+}
+
+/**
+ * What a discovery function answers for one container:
+ *
+ * - `connection`: the connection's fields by the connection field name, 1 to `DISCOVERED_FIELDS_MAX`, each a text of 1
+ *   to `DISCOVERED_VALUE_MAX_CHARACTERS` code units; never `host`, `port` or `connectionString`, since Studio connects
+ *   the discovered host on the engine's default port. Whether each is a field its engine's connection takes is Studio's
+ *   to read, since the engine is not handed here.
+ * - `missing`: the env key whose value the connection needs and the container lacks, which Studio names as the reason
+ *   it skipped the service; one of the engine's declared `envKeys`.
+ * - `not-matched`: the container is none of the engine's after all, so Studio ignores it as an unknown image.
+ */
+export type DiscoveredConnection =
+  | { readonly kind: "connection"; readonly fields: Readonly<Record<string, string>> }
+  | { readonly kind: "missing"; readonly key: string }
+  | { readonly kind: "not-matched" };
+
+/**
+ * The form of a function at a container discovery's slot (`discovery.connection`): handed the container alone, it
+ * answers its connection. It is called synchronously on Studio's server with `this` undefined.
+ */
+export type DiscoveredConnectionFunction = (container: DiscoveredContainer) => DiscoveredConnection;
+
+/** The most fields a discovered connection may fill: a user, a password, a database and a few an engine adds. */
+export const DISCOVERED_FIELDS_MAX = 8;
+
+/** The most UTF-16 code units of one value a discovered connection fills, as `String.length` counts them. */
+export const DISCOVERED_VALUE_MAX_CHARACTERS = 1_024;
+
+/** The fields a discovered connection never fills: Studio connects the discovered host on the engine's default port. */
+const DISCOVERED_RESERVED_FIELDS: readonly string[] = Object.freeze(["host", "port", "connectionString"]);
+
+/** The form of an env key a discovered connection names as missing, the manifest schema's `discoveryEnvKey`. */
+const DISCOVERED_ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+
+/**
  * The answer form of each slot whose answer the SDK states: a composed statement, a retry's match (whether a database
  * error is the one the retry answers, a boolean) and its rewrite (the statement to send instead, a composed
  * statement), a shape test's fragment, a schema name, the catalog rows a row mapper turns a catalog read's rows into, the estimates of a statistics read, the tables
@@ -759,8 +814,8 @@ const CARD_FIELD_PATH = /^[a-z][A-Za-z0-9]{0,31}(\.[a-z][A-Za-z0-9]{0,31}){0,2}$
  * Generate Query's), a text or null where the function writes no request for the
  * object it was handed, a seed check's refusals, the text the query event log keeps of a statement, a confirmation
  * reading, a connection import's entries, a card check, a paste reading, a typed literal, a type read from a sample, a
- * bound edit's right-hand side, a column definition, one migration statement, the statements of a column change, or a
- * CREATE TABLE's key clause.
+ * bound edit's right-hand side, a column definition, one migration statement, the statements of a column change, a
+ * CREATE TABLE's key clause, or a discovered connection.
  */
 export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/columns": "statement",
@@ -798,6 +853,7 @@ export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/migrationDdl/dropColumn": "ddl-statement",
   "/migrationDdl/modifyColumn": "ddl-statements",
   "/sqlWriting/export/createTableKey/clause": "ddl-fragment",
+  "/discovery/connection": "discovered-connection",
 } as const satisfies Partial<Record<FunctionTableSlot, string>>);
 
 /** A slot whose answer form the SDK states. */
@@ -826,6 +882,7 @@ interface AnswerForms {
   readonly "ddl-fragment": string;
   readonly "ddl-statement": string;
   readonly "ddl-statements": readonly string[];
+  readonly "discovered-connection": DiscoveredConnection;
 }
 
 /** The answer of a function at `Slot`, once held to its form. */
@@ -1720,6 +1777,50 @@ function cardCheckOf(answer: unknown): AgentCardCheck | FunctionAnswerRefusal {
   return Object.freeze({ accepted: false, refusals: Object.freeze(refusals) });
 }
 
+/** The answer of a discovery function that recognises nothing, one frozen value. */
+const NOT_MATCHED: DiscoveredConnection = Object.freeze({ kind: "not-matched" });
+
+/**
+ * A discovered connection, held to its form and bounds and copied into Studio's own frozen record: a plain record whose
+ * own `kind` is `not-matched` alone; `missing` beside exactly `key`, a text of the env key form; or `connection` beside
+ * exactly `fields`, a plain record of 1 to `DISCOVERED_FIELDS_MAX` own data members, each keyed by a name of the
+ * connection field name form other than `host`, `port` and `connectionString`, and holding a text of 1 to
+ * `DISCOVERED_VALUE_MAX_CHARACTERS` code units. Every member is read by its own data descriptor, so a getter is refused
+ * and never called. A value is held to form and length only: it is a credential the container's environment holds.
+ */
+function discoveredConnectionOf(answer: unknown): DiscoveredConnection | FunctionAnswerRefusal {
+  if (!isPlainRecord(answer)) return "wrong-form";
+  const kind = readOwn(answer, "kind");
+  if (kind.kind !== "data") return "wrong-form";
+  if (kind.value === "not-matched") return hasExactKeys(answer, ["kind"]) ? NOT_MATCHED : "wrong-form";
+  if (kind.value === "missing") {
+    if (!hasExactKeys(answer, ["kind", "key"])) return "wrong-form";
+    const key = readOwn(answer, "key");
+    if (key.kind !== "data" || typeof key.value !== "string" || !DISCOVERED_ENV_KEY.test(key.value)) {
+      return "wrong-form";
+    }
+    return Object.freeze({ kind: "missing", key: key.value });
+  }
+  if (kind.value !== "connection" || !hasExactKeys(answer, ["kind", "fields"])) return "wrong-form";
+  const stated = readOwn(answer, "fields");
+  if (stated.kind !== "data" || !isPlainRecord(stated.value)) return "wrong-form";
+  const keys = Reflect.ownKeys(stated.value);
+  if (keys.length === 0) return "wrong-form";
+  if (keys.length > DISCOVERED_FIELDS_MAX) return "over-bound";
+  const copy: [string, string][] = [];
+  for (const key of keys) {
+    if (typeof key !== "string" || !SEED_REFUSAL_FIELD.test(key) || DISCOVERED_RESERVED_FIELDS.includes(key)) {
+      return "wrong-form";
+    }
+    const member = readOwn(stated.value, key);
+    if (member.kind !== "data") return "wrong-form";
+    const refusal = textRefusal(member.value, DISCOVERED_VALUE_MAX_CHARACTERS, true);
+    if (refusal !== undefined) return refusal;
+    copy.push([key, member.value as string]);
+  }
+  return Object.freeze({ kind: "connection", fields: Object.freeze(Object.fromEntries(copy)) });
+}
+
 /**
  * `answer`, what the function at `slot` answered when it was called with copies of `args`, held to the slot's form and
  * bound: a composed statement, a retry's rewrite among them, a text of at least one and at most
@@ -1730,8 +1831,8 @@ function cardCheckOf(answer: unknown): AgentCardCheck | FunctionAnswerRefusal {
  * a dialect's request as `requestRefusal` reads it, null read as the function's decline; a seed check's refusals
  * as `seedRefusalsOf` reads them; the text a command redaction reader keeps of a statement, a text of at least one
  * and at most `KEPT_STATEMENT_MAX_BYTES` UTF-8 bytes; a confirmation reading as `confirmationReadingOf` reads it; a
- * connection import's entries as `connectionImportOf` reads them; a card check as `cardCheckOf` reads it; and a paste
- * reading as `pasteReadingOf` reads it.
+ * connection import's entries as `connectionImportOf` reads them; a card check as `cardCheckOf` reads it; a paste
+ * reading as `pasteReadingOf` reads it; and a discovered connection as `discoveredConnectionOf` reads it.
  * `args` are the caller's own arguments,
  * never the copies the function held: a function can write into a map it was handed, so a bound read from that map
  * would be the function's to move. A promise is refused as `thenable`, whatever the slot. Calls no function of the
@@ -1780,6 +1881,11 @@ export function checkFunctionAnswer<Slot extends AnsweredFunctionSlot>(
     const reading = pasteReadingOf(answer);
     if (typeof reading === "string") return { kind: "refused", refusal: reading };
     return { kind: "read", answer: reading as FunctionAnswer<Slot> };
+  }
+  if (form === "discovered-connection") {
+    const connection = discoveredConnectionOf(answer);
+    if (typeof connection === "string") return { kind: "refused", refusal: connection };
+    return { kind: "read", answer: connection as FunctionAnswer<Slot> };
   }
   if (form === "card-check") {
     const check = cardCheckOf(answer);

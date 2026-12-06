@@ -14,7 +14,6 @@
  * (a view, a materialized view) is named in a comment rather than altered.
  * Review the generated SQL before executing it against the target database.
  */
-import { DEFAULT_CONNECTION_TYPE } from "@/lib/db/default-connection-type";
 import { MIGRATION_DDL_NOT_STATED_REFUSAL, type MigrationDdlEngine, migrationDdlOf } from "@/lib/db/migration-ddl";
 import { NO_CONNECTION_MIGRATION_DDL } from "@/lib/db/migration-ddl/no-connection";
 import { commentName } from "@/lib/db/migration-ddl/shared";
@@ -236,7 +235,7 @@ function generateAlterTable(table: TableDiff, spec: TableDdlWritten, quote: Quot
 
 /**
  * The migration of `diff` for `engine`, the served engine of the connection, or for no connection when undefined: a
- * header naming the engine's id, or the default connection type with no connection, then the statements its migration
+ * header naming the engine's id, or naming no engine with no connection, then the statements its migration
  * DDL writes, each name quoted by `quoteOf`. An engine whose entry states no migration DDL is written as a refused one,
  * with Studio's own line, `MIGRATION_DDL_NOT_STATED_REFUSAL`. An engine whose migration Studio's server writes
  * (`migrationWrittenOnServer`) is refused by `migrationDdlOf`, naming its package's function: the schema diff asks the
@@ -268,7 +267,7 @@ export function generateMigrationWith(
   }
   const sections: string[] = [];
   sections.push(`-- Migration generated at ${new Date().toISOString()}`);
-  sections.push(`-- Dialect: ${engine === undefined ? DEFAULT_CONNECTION_TYPE : engine.id}`);
+  sections.push(`-- Dialect: ${engine === undefined ? "none (no connection open)" : engine.id}`);
   sections.push(
     `-- Changes: ${diff.summary.added} added, ${diff.summary.removed} removed, ${diff.summary.modified} modified`,
   );

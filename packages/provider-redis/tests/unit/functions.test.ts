@@ -25,6 +25,7 @@ describe("the function table", () => {
     const { names, unread } = readFunctionSlots(engine);
     expect(unread).toEqual([]);
     expect([...names].sort((a, b) => a.slot.localeCompare(b.slot))).toEqual([
+      { slot: "/discovery/connection", name: "discoveredConnection" },
       { slot: "/editor/dialect/requestFunctions/select", name: "redisSelectQuery" },
       { slot: "/editor/dialect/requestFunctions/table", name: "redisTableQuery" },
       { slot: "/sqlText/redaction/reader", name: "redactionReader" },

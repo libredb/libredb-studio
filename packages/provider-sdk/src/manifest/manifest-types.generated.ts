@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "0dd510af46911402c6680018a758622f705f49cbfda265dab234fec7374f315c";
+export const MANIFEST_SCHEMA_SHA256 = "d8120242c36083add445b2e2e3dd9399b3ad866af94161352a7b13b325a90d0c";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -165,7 +165,7 @@ export type ExecuteRequestField = "params" | "offset" | "readOnly" | "plan";
 /** An engine's type-id: a lower-case letter, then up to 31 lower-case letters or digits. */
 export type EngineId = string;
 
-/** One engine the package serves. Every fact is required, written as null, false or an empty list where the engine has none, so no fact is left out by omission; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, the presentation, presentation, the cautions, cautions, the sample, sample, and the SQL statement facts, sqlStatements, among them, is left out where the engine has none. */
+/** One engine the package serves. Every fact is required, written as null, false or an empty list where the engine has none, so no fact is left out by omission; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, the presentation, presentation, the cautions, cautions, the sample, sample, the container discovery, discovery, and the SQL statement facts, sqlStatements, among them, is left out where the engine has none. */
 export interface EngineDeclaration {
   readonly id: EngineId;
   readonly displayName: string;
@@ -189,6 +189,7 @@ export interface EngineDeclaration {
   /** The cautions Test Connection may show beside a successful open of the engine (docs/providers/CONTRACT.md, clause M-93), each a sentence in the package's own words that its open names by id: one to 16, absent where the engine has none. */
   readonly cautions?: readonly Caution[];
   readonly sample?: EngineSample;
+  readonly discovery?: EngineDiscovery;
 }
 
 /** The built-in sample database the engine's package ships, which Studio copies into its data directory at boot and lists as a connection; Studio reads it only from a package its own distribution bundles. name, the connection's listed name: up to 64 UTF-16 code units with no control character (U+0000 to U+001F, U+007F to U+009F), no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C). fileName, the copy's file name in the data directory: one path segment of letters, digits, dots, underscores and hyphens, opening and closing with a letter or a digit. asset, the package-relative POSIX path of the sample's file inside the package's artifact, with no dot segment. sha256, the file's SHA-256 digest in lower-case hex. bytes, the file's size, from 1 byte to 16 MiB. The seed id, the variable that switches the sample and the variable that overrides its path follow from the engine id, the roles from Studio's grant, and the listing order from the distribution, so the member states none of them. */
@@ -199,6 +200,26 @@ export interface EngineSample {
   readonly sha256: string;
   readonly bytes: number;
 }
+
+/** How Studio's container discovery recognises a service as the engine and connects it, read from every package Studio serves. variants: the forms the engine is recognised in, in the order Studio tries them, each with the label a discovered connection is named by, as <app> (<label>). envKeys: the environment keys Studio hands the function, and the only ones: of a container recognised as one of the variants, Studio hands each of these keys that holds a value, and nothing else of its environment; Studio's CapRover exporter forwards only the keys on its own allow-list, so a key it does not forward is never present. connection: the name of the function the package's function table exports, which Studio calls on its server with the container's variant, how it was recognised, those keys, and the env key the container's command line reads its password from, where it names one, and which answers the connection's fields, the key it is missing, or that the container is none of its engine's; Studio connects it on the discovered host and the engine's default port, connection.defaults.port, which an engine that states discovery states. */
+export interface EngineDiscovery {
+  readonly variants: readonly DiscoveryVariant[];
+  readonly envKeys: readonly DiscoveryEnvKey[];
+  readonly connection: FunctionName;
+}
+
+/** One form a discovered container is recognised as the engine in. label: the name a discovered connection carries in parentheses, up to 64 UTF-16 code units with no control character, line or paragraph separator, bidi embedding, override or isolate, or direction mark, unique within the engine. images: the image repositories recognised as the variant, each as discovery parses an image, without its registry host, tag, digest or library/ namespace; an image is listed once in a manifest. envMatch: the env key whose presence, an empty value included, recognises an image CapRover built itself (its repository's last segment starting img-captain-) as the variant, one of the discovery's envKeys and matched by one variant of a manifest at most; null where only an image recognises it. A variant lists an image or states an env match. */
+export interface DiscoveryVariant {
+  readonly label: string;
+  readonly images: readonly DiscoveryImage[];
+  readonly envMatch: DiscoveryEnvKey | null;
+}
+
+/** An image repository as discovery parses a container's image: lower-case path components of letters and digits, joined by a dot, an underscore, two underscores or hyphens, separated by slashes, with no tag, no digest, no registry host (a first component of several that holds a dot or is localhost) and no leading library/ namespace, which discovery strips. */
+export type DiscoveryImage = string;
+
+/** An environment variable name a container's environment is read by: a letter or an underscore, then up to 127 letters, digits or underscores, in any case. */
+export type DiscoveryEnvKey = string;
 
 /** One caution an engine declares (docs/providers/CONTRACT.md, clause M-93): id, the name its open answers it by, unique within the engine; sentence, the caution in the package's own words, with a slot {name} for each value it declares and no other brace; sentenceOne, the sentence Studio shows instead where the caution's one value is a count of exactly one, holding that value's slot, stated only for a caution whose values are exactly one count; values, the named values an open answers with the caution, each with a slot in sentence. */
 export interface Caution {

@@ -138,6 +138,7 @@ describe("the built bundle", () => {
           bun: runtime === "node" ? "undefined" : "string",
           engines: ["mongodb"],
           functions: [
+            "discoveredConnection",
             "mongoAgentRequest",
             "mongoConfirmation",
             "mongoIndexCardCheck",

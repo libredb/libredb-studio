@@ -1208,9 +1208,11 @@ describe("generateMigrationSQL: a provider package's engine", () => {
       "columnDefStandard",
     );
     const golden = noConnectionGolden();
-    expect(golden).toContain("-- Dialect: postgres\n");
-    expect(frozenMigration(FULL_DIFF, engine)).toBe(golden.replace("-- Dialect: postgres\n", `-- Dialect: ${id}\n`));
-    // No connection is unchanged: the same text under the default connection type.
+    expect(golden).toContain("-- Dialect: none (no connection open)\n");
+    expect(frozenMigration(FULL_DIFF, engine)).toBe(
+      golden.replace("-- Dialect: none (no connection open)\n", `-- Dialect: ${id}\n`),
+    );
+    // No connection is unchanged: the same text under a header that names no engine.
     expect(frozenMigration(FULL_DIFF, undefined)).toBe(golden);
   });
 

@@ -3,8 +3,10 @@
  * connections (docs/superpowers/specs/2026-10-04-caprover-auto-connect-design.md, section 9).
  *
  * Off unless SEED_DISCOVERY_PATH is set. The export file is untrusted input: every service is
- * fingerprinted, mapped and validated alone, and managed, roles, mcp and the TLS mode are forced in
- * discovery-fingerprint.ts, never read from the file. How the file is read, cached and judged fresh,
+ * recognised by the container discovery the served provider packages declare, mapped by the matched
+ * package's discovery function and validated alone, and managed, roles, mcp and the TLS mode are forced in
+ * discovery-fingerprint.ts, never read from the file or the package's answer. A service two engines both
+ * claim is skipped with the detection's reason. How the file is read, cached and judged fresh,
  * stale or failed, and what is logged, is the code every platform discovery source shares
  * (discovery-source.ts); the connections are withdrawn once the file is older than
  * SEED_DISCOVERY_MAX_AGE_MS.
@@ -124,11 +126,18 @@ async function buildCandidates(
   const skipped: Skipped[] = [];
   const candidates: Candidate[] = [];
   for (const service of data.services) {
-    const match = detectEngine(service);
-    // Any other image is ignored without being counted as skipped.
-    if (match === null) continue;
+    const detected = detectEngine(service);
+    // An image no served engine recognises is ignored without being counted as skipped.
+    if (detected === null) continue;
+    if (!detected.ok) {
+      skipped.push({ appName: service.appName, reason: detected.reason });
+      continue;
+    }
+    const match = detected.match;
     const mapped = mapToSeedConnection(service, match);
     if (!mapped.ok) {
+      // A container the engine's function answers is none of its engine's is ignored, as an unknown image is.
+      if ("notMatched" in mapped) continue;
       skipped.push({ appName: service.appName, reason: mapped.reason });
       continue;
     }

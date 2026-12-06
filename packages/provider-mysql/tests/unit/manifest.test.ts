@@ -50,13 +50,15 @@ describe("the manifest", () => {
     // and the column restatement, Studio's default generators with the statement facts that quote with a backtick and
     // bound with LIMIT, the host paging and the read query forms that serve run_read_query, and the schema refresh
     // pattern, the implicit commit lists and the writing forms the legacy provider answered in code, the explain grammar
-    // it measured at connect, which a session now states among the formats the manifest declares; and the object model,
-    // the grants and the presentation it stated in code and in the register. The connection string joins the fields: the legacy provider
-    // read it off the whole connection, and the host hands a package only the fields its declaration names.
+    // it measured at connect, which a session now states among the formats the manifest declares; the object model, the
+    // grants and the presentation it stated in code and in the register; and the container discovery Studio's CapRover
+    // discovery held in its own tables. The connection string joins the fields: the legacy provider read it off the
+    // whole connection, and the host hands a package only the fields its declaration names.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/connection/connectionString/paste/claims (added)",
       "/connection/connectionString/urlTls",
       "/connection/fields",
+      "/discovery (added)",
       "/editor/explainFormatAlternatives (added)",
       "/editor/implicitCommit (added)",
       "/editor/schemaRefresh (added)",

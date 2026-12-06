@@ -29,6 +29,7 @@ describe("the function table", () => {
     expect(unread).toEqual([]);
     expect([...names].sort((a, b) => a.slot.localeCompare(b.slot))).toEqual([
       { slot: "/connection/connectionString/paste/reader", name: "pasteReader" },
+      { slot: "/discovery/connection", name: "discoveredConnection" },
       { slot: "/editor/dialect/requestFunctions/count", name: "mongodbCount" },
       { slot: "/editor/dialect/requestFunctions/select", name: "mongodbSelect" },
       { slot: "/editor/dialect/requestFunctions/table", name: "mongodbTable" },

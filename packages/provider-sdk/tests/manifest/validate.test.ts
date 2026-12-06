@@ -11235,6 +11235,244 @@ describe("an engine's sample", () => {
   });
 });
 
+describe("an engine's container discovery", () => {
+  const at = "/engines/0/discovery";
+
+  /** A discovery of two variants: one recognised by its images, one by an env key on an image CapRover built. */
+  function discovery(): Json {
+    return {
+      variants: [
+        { label: "ExampleDB", images: ["exampledb", "example/exampledb-server"], envMatch: "EXAMPLE_PASSWORD" },
+        { label: "ExampleDB Lite", images: ["example/lite"], envMatch: null },
+      ],
+      envKeys: ["EXAMPLE_USER", "EXAMPLE_PASSWORD"],
+      connection: "discoveredConnection",
+    };
+  }
+
+  /** The minimal fixture whose engine states `change`d discovery. */
+  function discovering(change: (d: Json) => void = () => {}, edit: (m: Json) => void = () => {}): Json {
+    return manifest((m) => {
+      const stated = discovery();
+      change(stated);
+      m.engines[0].discovery = stated;
+      edit(m);
+    });
+  }
+
+  /** The fixture with a second engine, `otherdb`, its compatibility entry and `stated` discovery. */
+  function withOther(m: Json, stated: Json): void {
+    m.engines.push({ ...structuredClone(m.engines[0]), id: "otherdb", discovery: stated });
+    m.compatibility.push({ ...structuredClone(m.compatibility[0]), engine: "otherdb" });
+  }
+
+  test("a discovery states its variants, the env keys Studio hands its function and the function's name, each member required", () => {
+    // No discovery: the member is optional, and an engine with none has no such key.
+    const plain = validator.validate(manifest());
+    expect(plain.admitted).toBe(true);
+    expect(plain.admitted && Object.hasOwn(plain.manifest.engines[0] ?? {}, "discovery")).toBe(false);
+
+    // Stated: admitted by the whole manifest's validator and by the one engine's.
+    const stated = discovering();
+    expect(refusalsFor(stated)).toEqual([]);
+    expect(validator.validateEngine(stated.engines[0]).admitted).toBe(true);
+
+    for (const member of ["variants", "envKeys", "connection"]) {
+      expect(refusalsFor(discovering((d) => delete d[member]))).toEqual([refusal("missing-key", at, member)]);
+    }
+    for (const member of ["label", "images", "envMatch"]) {
+      expect(refusalsFor(discovering((d) => delete d.variants[0][member]))).toEqual([
+        refusal("missing-key", `${at}/variants/0`, member),
+      ]);
+    }
+    expect(refusalsFor(discovering((d) => (d.port = 5432)))).toEqual([refusal("unknown-key", at, "port")]);
+    expect(refusalsFor(discovering((d) => (d.variants[0].port = 5432)))).toEqual([
+      refusal("unknown-key", `${at}/variants/0`, "port"),
+    ]);
+
+    // One to 16 variants, one to 16 env keys, no key twice, 0 to 32 images.
+    expect(refusalsFor(discovering((d) => (d.variants = [])))).toEqual([refusal("too-few", `${at}/variants`)]);
+    expect(
+      refusalsFor(
+        discovering(
+          (d) =>
+            (d.variants = Array.from({ length: 17 }, (_, index) => ({
+              label: `V${index}`,
+              images: [`example/v${index}`],
+              envMatch: null,
+            }))),
+        ),
+      ),
+    ).toEqual([refusal("too-many", `${at}/variants`)]);
+    expect(refusalsFor(discovering((d) => (d.envKeys = [])))).toEqual([refusal("too-few", `${at}/envKeys`)]);
+    expect(
+      refusalsFor(discovering((d) => d.envKeys.push(...Array.from({ length: 15 }, (_, index) => `EXAMPLE_${index}`)))),
+    ).toEqual([refusal("too-many", `${at}/envKeys`)]);
+    expect(refusalsFor(discovering((d) => d.envKeys.push("EXAMPLE_USER")))).toEqual([
+      refusal("duplicate", `${at}/envKeys/2`),
+    ]);
+    expect(
+      refusalsFor(discovering((d) => (d.variants[1].images = Array.from({ length: 33 }, (_, i) => `example/i${i}`)))),
+    ).toEqual([refusal("too-many", `${at}/variants/1/images`)]);
+
+    // The function's name is a function name; a label is one line of 1 to 64 code units.
+    expect(refusalsFor(discovering((d) => (d.connection = "Discovered")))).toEqual([
+      refusal("pattern-mismatch", `${at}/connection`),
+    ]);
+    expect(refusalsFor(discovering((d) => (d.variants[0].label = "")))).toEqual([
+      refusal("out-of-range", `${at}/variants/0/label`),
+    ]);
+    expect(refusalsFor(discovering((d) => (d.variants[0].label = "x".repeat(65))))).toEqual([
+      refusal("out-of-range", `${at}/variants/0/label`),
+    ]);
+    for (const label of ["Example\u202eDB", "Example\u2028DB", "Example\nDB"]) {
+      expect(refusalsFor(discovering((d) => (d.variants[0].label = label)))).toEqual([
+        refusal("pattern-mismatch", `${at}/variants/0/label`),
+      ]);
+    }
+
+    // An env key is an environment variable name, in any case, as CapRover templates write them.
+    for (const key of ["DFLY_requirepass", "_KEY", "K".repeat(128)]) {
+      expect(refusalsFor(discovering((d) => d.envKeys.push(key)))).toEqual([]);
+    }
+    for (const key of ["1KEY", "EXAMPLE-PASSWORD", "", "K".repeat(129), "KEY\u202e"]) {
+      expect(refusalsFor(discovering((d) => d.envKeys.push(key)))).toEqual([
+        refusal("pattern-mismatch", `${at}/envKeys/2`),
+      ]);
+    }
+    expect(refusalsFor(discovering((d) => (d.variants[0].envMatch = "example-password")))).toEqual([
+      refusal("no-variant", `${at}/variants/0/envMatch`),
+    ]);
+  });
+
+  test("an image is a repository path as discovery parses it: no tag, digest or registry host, and no library namespace", () => {
+    const image = (value: string) => discovering((d) => (d.variants[1].images = [value]));
+    for (const value of ["redis", "my.image", "eqalpha/keydb", "a/b/c", "timescale/timescaledb-ha", "a__b/c_d.e"]) {
+      expect({ value, refusals: refusalsFor(image(value)) }).toEqual({ value, refusals: [] });
+    }
+    for (const value of [
+      "postgres:16",
+      "postgres@sha256:abc",
+      "docker.io/postgres",
+      "ghcr.io/acme/db",
+      "localhost/db",
+      "registry:5000/db",
+      "library/postgres",
+      "Postgres",
+      "a//b",
+      "/a",
+      "a/",
+      "-a",
+      "",
+    ]) {
+      expect({ value, refusals: refusalsFor(image(value)) }).toEqual({
+        value,
+        refusals: [refusal("pattern-mismatch", `${at}/variants/1/images/0`)],
+      });
+    }
+    expect(refusalsFor(image(`a/${"b".repeat(254)}`))).toEqual([refusal("out-of-range", `${at}/variants/1/images/0`)]);
+  });
+
+  test("a discovery is stated only beside a default port, and every variant is recognised by an image or a declared env key", () => {
+    const portless = discovering(
+      () => {},
+      (m) => delete m.engines[0].connection.defaults.port,
+    );
+    expect(refusalsFor(portless)).toEqual([refusal("discovery-without-default-port", at)]);
+    expect(validator.validateEngine(portless.engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("discovery-without-default-port", "/discovery")],
+    });
+
+    expect(refusalsFor(discovering((d) => (d.variants[0].envMatch = "EXAMPLE_TOKEN")))).toEqual([
+      refusal("discovery-env-match-undeclared", `${at}/variants/0/envMatch`),
+    ]);
+    expect(refusalsFor(discovering((d) => (d.variants[1].images = [])))).toEqual([
+      refusal("discovery-variant-unmatched", `${at}/variants/1`),
+    ]);
+    // A variant with no image is recognised by its env key alone, on an image CapRover built.
+    expect(refusalsFor(discovering((d) => (d.variants[0].images = [])))).toEqual([]);
+    expect(refusalsFor(discovering((d) => (d.variants[1].label = "ExampleDB")))).toEqual([
+      refusal("discovery-label-duplicate", `${at}/variants/1/label`),
+    ]);
+    expect(validator.validateEngine(discovering((d) => (d.variants[1].label = "ExampleDB")).engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("discovery-label-duplicate", "/discovery/variants/1/label")],
+    });
+  });
+
+  test("an image or an env match is stated once in a manifest, across its engines, and the repeat is refused", () => {
+    // Within one engine: an image twice in one variant, or in two, and one env match on two variants.
+    expect(refusalsFor(discovering((d) => d.variants[0].images.push("exampledb")))).toEqual([
+      refusal("discovery-image-duplicate", `${at}/variants/0/images/2`),
+    ]);
+    const twice = discovering((d) => d.variants[1].images.push("example/exampledb-server"));
+    expect(refusalsFor(twice)).toEqual([refusal("discovery-image-duplicate", `${at}/variants/1/images/1`)]);
+    expect(validator.validateEngine(twice.engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("discovery-image-duplicate", "/discovery/variants/1/images/1")],
+    });
+    expect(refusalsFor(discovering((d) => (d.variants[1].envMatch = "EXAMPLE_PASSWORD")))).toEqual([
+      refusal("discovery-env-match-duplicate", `${at}/variants/1/envMatch`),
+    ]);
+
+    // Across engines: the later engine's repeat is refused, and a distinct one is admitted.
+    const other = (change: (d: Json) => void) =>
+      manifest((m) => {
+        m.engines[0].discovery = discovery();
+        const stated = discovery();
+        stated.variants = [{ label: "Other", images: ["otherdb"], envMatch: "OTHER_PASSWORD" }];
+        stated.envKeys = ["OTHER_PASSWORD", "EXAMPLE_PASSWORD"];
+        change(stated);
+        withOther(m, stated);
+      });
+    expect(refusalsFor(other(() => {}))).toEqual([]);
+    expect(refusalsFor(other((d) => d.variants[0].images.push("example/lite")))).toEqual([
+      refusal("discovery-image-duplicate", "/engines/1/discovery/variants/0/images/1"),
+    ]);
+    // Another engine may read a key the first matches on; it may not match on it.
+    expect(refusalsFor(other((d) => (d.variants[0].envMatch = "EXAMPLE_PASSWORD")))).toEqual([
+      refusal("discovery-env-match-duplicate", "/engines/1/discovery/variants/0/envMatch"),
+    ]);
+  });
+
+  test("each discovery refusal has its sentence, which carries no value", () => {
+    const marker = `M${randomUUID().replaceAll("-", "")}`;
+    const refused = refusalsFor(
+      discovering((d) => {
+        d.envKeys.push(marker);
+        d.variants[0].envMatch = `${marker}_X`;
+        d.variants[0].images.push("exampledb");
+      }),
+    );
+    expect(refused).toEqual([
+      refusal("discovery-env-match-undeclared", `${at}/variants/0/envMatch`),
+      refusal("discovery-image-duplicate", `${at}/variants/0/images/2`),
+    ]);
+    for (const item of refused) {
+      expect(JSON.stringify(item)).not.toContain(marker);
+      expect(refusalSentence(item)).not.toContain(marker);
+    }
+    expect(
+      [
+        "discovery-without-default-port",
+        "discovery-image-duplicate",
+        "discovery-env-match-undeclared",
+        "discovery-env-match-duplicate",
+        "discovery-label-duplicate",
+        "discovery-variant-unmatched",
+      ].map((rule) => refusalSentence(refusal(rule as SchemaRefusalRule, "/engines/0/discovery"))),
+    ).toEqual([
+      "The container discovery at /engines/0/discovery is stated for an engine whose connection states no default port, which is the port Studio connects a discovered container on.",
+      "The image at /engines/0/discovery repeats an image an earlier variant of the manifest lists, so one container would be recognised twice.",
+      "The env match at /engines/0/discovery names no key of its discovery's envKeys, so its function would never be handed the key that recognised the container.",
+      "The env match at /engines/0/discovery repeats a key an earlier variant of the manifest matches on, so one container would be recognised twice.",
+      "The variant label at /engines/0/discovery repeats the label of an earlier variant of the engine.",
+      "The variant at /engines/0/discovery lists no image and states no env match, so no container is ever recognised as it.",
+    ]);
+  });
+});
+
 describe("declared composite literals and column statements", () => {
   const EXPORT = `${SQL_WRITING}/export`;
   const COMPOSITES = `${EXPORT}/compositeLiterals`;

@@ -2616,7 +2616,7 @@ describe("SchemaDiff", () => {
     // With no connection the panel hands the generator no engine, and the generator writes Studio's
     // no-connection migration DDL. What the user sees is unchanged: the generator is mocked in
     // this file, so the real one runs in a fresh process on the diff the panel passed.
-    test("defaults to postgres dialect when connection is null", () => {
+    test("names no engine in the migration header when connection is null", () => {
       renderDiff({ connection: null });
       changeTarget("snap-1");
       expect(mockGenerateMigrationSQL).toHaveBeenCalled();
@@ -2633,7 +2633,7 @@ describe("SchemaDiff", () => {
       });
       expect(child.stderr.toString()).toBe("");
       expect(child.exitCode).toBe(0);
-      expect(child.stdout.toString()).toContain("-- Dialect: postgres");
+      expect(child.stdout.toString()).toContain("-- Dialect: none (no connection open)\n");
     });
 
     test("schema-diff-migration-copy button renders and copies migration SQL", () => {
