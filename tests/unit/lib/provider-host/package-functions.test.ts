@@ -32,6 +32,11 @@
  * handed the card's values alone, a refusal by a declared code at a leaf path answers that refusal, and every failure
  * answers the card's generic refusal, logged once by engine, slot and kind.
  *
+ * `readPackageDiscoveredConnection` runs a container discovery's function through the same entry: the function is
+ * handed the container with only its engine's declared env keys, and its answer is passed through as Studio's frozen
+ * copy, and every failure, a field its engine's connection does not take or a missing key it does not declare among
+ * them, answers failed, logged once by engine, slot and kind.
+ *
  * Engines are planted (`acme<case>` ids), built from the SDK's minimal manifest with an SQL overlay naming eight of the
  * ten overlay functions, and the capture builder where a case states one, or with a text language read by its
  * package's reader (tests/helpers/declared-agent-language.ts, `acmetextData`) and granted under its digest, served
@@ -50,6 +55,7 @@ import {
   callCaptureBuilder,
   callPackageFunction,
   checkPackageSeed,
+  readPackageDiscoveredConnection,
   PackageFunctionError,
   readPackageConfirmation,
   readPackageConnectionImport,
@@ -1368,5 +1374,156 @@ describe("readPackageCardCheck", () => {
     const cardless = { ...engine, statementLanguageData: { ...data, agent } } as EngineRecord;
     expect(() => readPackageCardCheck(cardless, CARD_VALUES)).toThrow("states no recommendation card");
     expect(counted.calls).toEqual([]);
+  });
+});
+
+const DISCOVERED_CONNECTION = "/discovery/connection";
+
+/** The line a discovery function's failure is logged under. */
+const DISCOVERY_FAILURE_LINE =
+  "[discovery] A provider package's discovery function failed, so Studio skipped the service.";
+
+/** A planted package engine whose discovery reads `ACME_USER` and `ACME_PASSWORD` with `discovered`. */
+function discoveryEngine(discovered: ProviderFunction): EngineRecord {
+  counter += 1;
+  const id = `acmediscovery${counter}`;
+  const manifest = admittedManifest(id, (engine) => {
+    engine.discovery = {
+      variants: [{ label: "Acme", images: [`acme-${counter}/db`], envMatch: "ACME_PASSWORD" }],
+      envKeys: ["ACME_USER", "ACME_PASSWORD"],
+      connection: "acmeDiscovered",
+    };
+  });
+  const catalog = composeServerCatalog(
+    [admittedFor(`acme-${id}`, manifest, { functions: { [id]: { acmeDiscovered: discovered } } })],
+    [],
+    STUDIO_GRANT_REGISTER,
+  );
+  return catalog.engines.get(id) as EngineRecord;
+}
+
+describe("readPackageDiscoveredConnection", () => {
+  test("a discovery function is handed the container with only its engine's declared keys, and its answer is passed through", () => {
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const password = randomUUID();
+      const counted = counting(((container: { env: Record<string, string> }) => ({
+        kind: "connection",
+        fields: { user: container.env.ACME_USER ?? "acme", password },
+      })) as ProviderFunction);
+      const engine = discoveryEngine(counted.reader as ProviderFunction);
+      const other = randomUUID();
+      const answer = readPackageDiscoveredConnection(engine, {
+        variant: "Acme",
+        matchedBy: "env",
+        env: { ACME_USER: "", ACME_PASSWORD: password, OTHER_PASSWORD: other, REDIS_PASSWORD: other },
+        commandPasswordVariable: "OTHER_PASSWORD",
+      });
+      expect(answer).toEqual({ kind: "connection", fields: { user: "acme", password } });
+      expect(Object.isFrozen(answer)).toBe(true);
+      // An empty value is handed as no value, a key the engine does not declare is never handed, and neither is a
+      // command line's variable the engine does not declare.
+      expect(counted.calls).toEqual([
+        {
+          self: undefined,
+          args: [
+            { variant: "Acme", matchedBy: "env", env: { ACME_PASSWORD: password }, commandPasswordVariable: null },
+          ],
+        },
+      ]);
+      const [handed] = (counted.calls[0] as unknown as { args: [{ env: object }] }).args;
+      expect([Object.isFrozen(handed), Object.isFrozen(handed.env)]).toEqual([true, true]);
+      expect(JSON.stringify(counted.calls)).not.toContain(other);
+
+      // A declared command line variable is handed by name.
+      readPackageDiscoveredConnection(engine, {
+        variant: "Acme",
+        matchedBy: "image",
+        env: { ACME_USER: "admin" },
+        commandPasswordVariable: "ACME_PASSWORD",
+      });
+      expect(counted.calls[1]).toEqual({
+        self: undefined,
+        args: [
+          {
+            variant: "Acme",
+            matchedBy: "image",
+            env: { ACME_USER: "admin" },
+            commandPasswordVariable: "ACME_PASSWORD",
+          },
+        ],
+      });
+
+      // A missing declared key and a container that is none of the engine's are passed through.
+      const container = { variant: "Acme", matchedBy: "image", env: {}, commandPasswordVariable: null } as const;
+      const missing = discoveryEngine((() => ({ kind: "missing", key: "ACME_PASSWORD" })) as ProviderFunction);
+      expect(readPackageDiscoveredConnection(missing, container)).toEqual({ kind: "missing", key: "ACME_PASSWORD" });
+      const unmatched = discoveryEngine((() => ({ kind: "not-matched" })) as ProviderFunction);
+      expect(readPackageDiscoveredConnection(unmatched, container)).toEqual({ kind: "not-matched" });
+      expect(logged).not.toHaveBeenCalled();
+
+      // An engine no package serves is a host defect, and no function is called.
+      const legacy = { ...engine, source: { ...engine.source, package: null } } as EngineRecord;
+      expect(() => readPackageDiscoveredConnection(legacy, container)).toThrow(TypeError);
+      expect(counted.calls).toHaveLength(2);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("a discovery function's failure is logged once by engine, slot and kind, and nothing it wrote or was handed", async () => {
+    const marker = `marker-${randomUUID()}`;
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    const container = {
+      variant: "Acme",
+      matchedBy: "image",
+      env: { ACME_PASSWORD: marker },
+      commandPasswordVariable: null,
+    } as const;
+    try {
+      const cases: [string, ProviderFunction, string][] = [
+        ["an Error", throwing(new Error(marker)), "threw"],
+        ["a text thrown", throwing(marker), "threw"],
+        ["a promise", () => Promise.reject(new Error(marker)), "thenable"],
+        ["a text", () => marker, "wrong-form"],
+        ["a proxy", () => new Proxy({ kind: "not-matched" }, {}), "wrong-form"],
+        ["the host", () => ({ kind: "connection", fields: { host: marker } }), "wrong-form"],
+        ["an empty value", () => ({ kind: "connection", fields: { password: "" } }), "empty"],
+        [
+          "a field the engine's connection does not take",
+          () => ({ kind: "connection", fields: { password: marker, authSource: "admin" } }),
+          "undeclared-field",
+        ],
+        [
+          "the consent to send a password without TLS",
+          () => ({ kind: "connection", fields: { allowInsecureAuth: "true" } }),
+          "undeclared-field",
+        ],
+        ["a missing key it does not declare", () => ({ kind: "missing", key: "OTHER_PASSWORD" }), "undeclared-key"],
+      ];
+      for (const [name, discovered, kind] of cases) {
+        logged.mockClear();
+        const engine = discoveryEngine(discovered);
+        const answer = readPackageDiscoveredConnection(engine, container);
+        expect({ name, answer }).toEqual({ name, answer: { kind: "failed" } });
+        expect({ name, calls: logged.mock.calls.length }).toEqual({ name, calls: 1 });
+        expect({ name, line: logged.mock.calls[0]?.[0], named: logged.mock.calls[0]?.[1] }).toEqual({
+          name,
+          line: DISCOVERY_FAILURE_LINE,
+          named: { engine: engine.id, slot: DISCOVERED_CONNECTION, kind },
+        });
+        expect(JSON.stringify([logged.mock.calls, answer])).not.toContain(marker);
+      }
+      // A settled rejection that went unhandled is reported once the microtasks that follow it have run.
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(unhandled).toEqual([]);
+    } finally {
+      logged.mockRestore();
+      process.off("unhandledRejection", onUnhandled);
+    }
   });
 });

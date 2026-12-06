@@ -1,108 +1,83 @@
 /**
  * Which discovered CapRover services are databases, and the seed connection each one becomes.
  *
- * Pure functions over one parsed export entry (discovery-export.ts). Detection reads the image
- * repository first; the env fallback applies only to an image CapRover built itself (img-captain-*),
- * because many client apps carry the same keys, and the loader lists such a match only after a TCP
- * probe answers.
+ * Studio names no engine here. Each provider package states, in its manifest's container discovery (`discovery` on an
+ * engine), the image repositories and the env keys that recognise its engine's variants, and names the function of its
+ * own that builds the connection's fields from the container's environment. Detection reads those declarations from
+ * every engine Studio serves (`servedEngines`), in catalog order and each engine's variants in manifest order, and the
+ * mapping calls the matched engine's function through the provider host (`readPackageDiscoveredConnection`), which hands
+ * it only the env keys the engine declares.
  *
- * Every connection is built here with its access fields forced in code: managed, the admin role, no
- * MCP opt-in, no read-only mode, no connection string, TLS off. Nothing in the file can change them.
- * Each is parsed as the same entry written in a seed file read in literal mode is (`LiteralSeedEntrySchema`
- * in ./types.ts): a bundled engine's by its seed schema, and an engine a provider package serves by that
- * package's seed schema, which refuses a mapped member the package does not state. A service whose engine
- * no admitted package serves is refused, naming that. The literal marker is not set here: the seed schema
- * would strip it, so it is added after filterByRoles (src/lib/seed/index.ts).
+ * Detection reads the image repository first; the env match applies only to an image CapRover built itself
+ * (img-captain-*), because many client apps carry the same keys, and the loader lists such a match only after a TCP
+ * probe answers. A container two engines both claim, by image or by env, is skipped with a reason naming them, never
+ * given to one of them: a second package cannot take another engine's services silently.
  *
- * A refusal names a field or an env key, never a value: the values are database passwords.
+ * Every connection is built here with its access fields forced in code: managed, the admin role, no MCP opt-in, no
+ * read-only mode, no connection string, TLS off, the discovered host and the engine's default port
+ * (`connection.defaults.port`, which a manifest stating discovery states). Nothing in the file or the package's answer
+ * can change them. Each is parsed as the same entry written in a seed file read in literal mode is
+ * (`LiteralSeedEntrySchema` in ./types.ts): by the serving package's seed schema, which refuses a mapped member the
+ * package does not state. A service whose engine no admitted package serves is refused, naming that. The literal
+ * marker is not set here: the seed schema would strip it, so it is added after filterByRoles (src/lib/seed/index.ts).
+ *
+ * A refusal names a field, an env key or an engine id, never a value: the values are database passwords.
  */
+import type { EngineDiscovery } from "@libredb/provider-sdk/manifest";
+import { type EngineRecord, servedEngines } from "@/lib/db/server-catalog";
+import { readPackageDiscoveredConnection } from "@/lib/provider-host/package-functions";
 import type { DiscoveredService } from "./discovery-export";
-import { isSeedConnection, LiteralSeedEntrySchema, type SeedConnection, type SeedFileConnection } from "./types";
+import { isSeedConnection, LiteralSeedEntrySchema, type SeedFileConnection } from "./types";
 
 export const DISCOVERY_ID_PREFIX = "caprover-";
 export const DISCOVERY_GROUP = "CapRover";
 /** A CapRover service name or network alias: lowercase letters, digits and inner hyphens, at most 253. */
 export const HOST_PATTERN = /^[a-z0-9]([a-z0-9-]{0,251}[a-z0-9])?$/;
 
-const ENV_KEYS = [
-  "POSTGRES_USER",
-  "POSTGRES_PASSWORD",
-  "POSTGRES_DB",
-  "MYSQL_ROOT_PASSWORD",
-  "MONGO_INITDB_ROOT_USERNAME",
-  "MONGO_INITDB_ROOT_PASSWORD",
-  "REDIS_PASSWORD",
-  "VALKEY_EXTRA_FLAGS",
-  "KEYDB_PASSWORD",
-  "DFLY_requirepass",
-] as const;
-type FingerprintEnvKey = (typeof ENV_KEYS)[number];
-
-/**
- * Every env key detectEngine and mapToSeedConnection read. Each must be in the exporter's
- * ENV_ALLOW_LIST (docker/discover.mjs), or the key never reaches the file and the engine is
- * silently never detected; a unit test holds the two lists together.
- */
-export const FINGERPRINT_ENV_KEYS: readonly string[] = Object.freeze([...ENV_KEYS]);
-
+/** A service recognised as one variant of a served engine: the engine's id, the variant's label and how. */
 export interface EngineMatch {
-  type: "postgres" | "mysql" | "mongodb" | "redis";
+  engine: string;
   label: string;
   via: "image" | "env";
-  variant: "postgres" | "mysql" | "mongodb" | "redis" | "valkey" | "keydb" | "dragonfly";
 }
 
-type Engine = Omit<EngineMatch, "via">;
-
-const POSTGRES: Engine = { type: "postgres", label: "PostgreSQL", variant: "postgres" };
-const PERCONA: Engine = { type: "mysql", label: "Percona", variant: "mysql" };
-
-/** A Map, not an object literal, so a repository named "constructor" finds nothing. */
-const IMAGE_ENGINES: ReadonlyMap<string, Engine> = new Map([
-  ["postgres", POSTGRES],
-  ["postgis/postgis", POSTGRES],
-  ["timescale/timescaledb", POSTGRES],
-  ["timescale/timescaledb-ha", POSTGRES],
-  ["pgvector/pgvector", POSTGRES],
-  ["mysql", { type: "mysql", label: "MySQL", variant: "mysql" }],
-  ["mariadb", { type: "mysql", label: "MariaDB", variant: "mysql" }],
-  ["percona", PERCONA],
-  ["percona/percona-server", PERCONA],
-  ["mongo", { type: "mongodb", label: "MongoDB", variant: "mongodb" }],
-  ["redis", { type: "redis", label: "Redis", variant: "redis" }],
-  ["valkey/valkey", { type: "redis", label: "Valkey", variant: "valkey" }],
-  ["eqalpha/keydb", { type: "redis", label: "KeyDB", variant: "keydb" }],
-  ["dragonflydb/dragonfly", { type: "redis", label: "Dragonfly", variant: "dragonfly" }],
-]);
+/**
+ * What detection made of a service: a match, a skip with its reason where several engines claim it, or null where no
+ * served engine recognises it, which the loader ignores without counting it as skipped.
+ */
+export type Detection = { ok: true; match: EngineMatch } | { ok: false; reason: string } | null;
 
 /** The repository prefix of an image CapRover built from a template's dockerfileLines. */
 const BUILT_IMAGE_PREFIX = "img-captain-";
 
-/** Spec section 9.3, in its order: the first key present wins. */
-const ENV_FALLBACKS: readonly { key: FingerprintEnvKey; engine: Engine }[] = [
-  { key: "MYSQL_ROOT_PASSWORD", engine: { type: "mysql", label: "MySQL-compatible", variant: "mysql" } },
-  { key: "KEYDB_PASSWORD", engine: { type: "redis", label: "KeyDB", variant: "keydb" } },
-  { key: "POSTGRES_PASSWORD", engine: POSTGRES },
-  { key: "MONGO_INITDB_ROOT_PASSWORD", engine: { type: "mongodb", label: "MongoDB", variant: "mongodb" } },
-];
-
-function isFingerprintEnvKey(key: string): key is FingerprintEnvKey {
-  return FINGERPRINT_ENV_KEYS.includes(key);
+/** One variant a served engine's discovery declares. */
+interface ServedVariant {
+  readonly engine: string;
+  readonly label: string;
+  readonly images: readonly string[];
+  readonly envMatch: string | null;
 }
 
-function hasEnv(service: DiscoveredService, key: FingerprintEnvKey): boolean {
-  return service.env[key] !== undefined;
+/** The container discovery engine `record`'s package states, or undefined where it states none or no package serves it. */
+function discoveryOf(record: EngineRecord): EngineDiscovery | undefined {
+  return record.source.package?.manifest.engines.find((candidate) => candidate.id === record.id)?.discovery;
 }
 
-/** The value of an env key, with an empty value counted as absent. */
-function envValue(service: DiscoveredService, key: FingerprintEnvKey): string | undefined {
-  const value = service.env[key];
-  return value === undefined || value === "" ? undefined : value;
+/** Every variant the served engines' discoveries declare, in catalog order, each engine's in manifest order. */
+function servedVariants(): ServedVariant[] {
+  return [...servedEngines().values()].flatMap((record) =>
+    (discoveryOf(record)?.variants ?? []).map((variant) => ({
+      engine: record.id,
+      label: variant.label,
+      images: variant.images,
+      envMatch: variant.envMatch,
+    })),
+  );
 }
 
 /**
  * The image's repository without registry, tag, digest or the library/ namespace:
- * "docker.io/library/postgres:16@sha256:..." becomes "postgres".
+ * "docker.io/library/nginx:1.27@sha256:..." becomes "nginx".
  */
 export function parseImageRepository(image: string): string {
   const at = image.indexOf("@");
@@ -116,103 +91,105 @@ export function parseImageRepository(image: string): string {
   return parts.join("/");
 }
 
-export function detectEngine(service: DiscoveredService): EngineMatch | null {
+/** The first variant of each engine among `variants`, in their order. */
+function firstOfEachEngine(variants: readonly ServedVariant[]): ServedVariant[] {
+  const engines = new Set<string>();
+  return variants.filter((variant) => {
+    if (engines.has(variant.engine)) return false;
+    engines.add(variant.engine);
+    return true;
+  });
+}
+
+/**
+ * The served engine variant `service` is: the variant that lists its image repository, else, on an image CapRover
+ * built, the first variant in order whose env match key the service's environment holds (an empty value counts as
+ * held, so the mapping names the missing value). A service two engines both claim is skipped with a reason naming
+ * them.
+ */
+export function detectEngine(service: DiscoveredService): Detection {
+  const variants = servedVariants();
   const repository = parseImageRepository(service.image);
-  const byImage = IMAGE_ENGINES.get(repository);
-  if (byImage !== undefined) return { ...byImage, via: "image" };
+  const byImage = firstOfEachEngine(variants.filter((variant) => variant.images.includes(repository)));
+  if (byImage.length > 1) {
+    const engines = byImage.map((variant) => variant.engine).join(", ");
+    return { ok: false, reason: `the image ${repository} is declared by more than one engine: ${engines}` };
+  }
+  if (byImage.length === 1)
+    return { ok: true, match: { engine: byImage[0].engine, label: byImage[0].label, via: "image" } };
 
   const lastSegment = repository.slice(repository.lastIndexOf("/") + 1);
   if (!lastSegment.startsWith(BUILT_IMAGE_PREFIX)) return null;
-  for (const fallback of ENV_FALLBACKS) {
-    if (hasEnv(service, fallback.key)) return { ...fallback.engine, via: "env" };
+  const byEnv = firstOfEachEngine(
+    variants.filter((variant) => variant.envMatch !== null && Object.hasOwn(service.env, variant.envMatch)),
+  );
+  if (byEnv.length > 1) {
+    const engines = byEnv.map((variant) => `${variant.engine} (${variant.envMatch})`).join(", ");
+    return { ok: false, reason: `the environment matches more than one engine: ${engines}` };
   }
-  // The official redis image ignores REDIS_PASSWORD; only a --requirepass $NAME command makes it real.
-  if (hasEnv(service, "REDIS_PASSWORD") && service.requirepassEnv !== null) {
-    return { type: "redis", label: "Redis", variant: "redis", via: "env" };
-  }
+  if (byEnv.length === 1) return { ok: true, match: { engine: byEnv[0].engine, label: byEnv[0].label, via: "env" } };
   return null;
 }
 
 /**
- * The password in Valkey's VALKEY_EXTRA_FLAGS: the token after --requirepass, up to the next blank, as
- * written. The official image expands the variable unquoted (`exec "$@" $VALKEY_EXTRA_FLAGS`), so the shell
- * splits it on blanks and removes no quotes: a quote is part of the password valkey-server enforces
- * (measured on valkey/valkey:8.0.1-alpine), and a value with a blank in it cannot be set at all.
+ * What the mapping made of a matched service: a connection, a skip with its reason, or, where the engine's function
+ * answered that the container is none of its engine's, nothing, which the loader ignores as it ignores an unknown
+ * image.
  */
-export function valkeyPasswordOf(flags: string): string | undefined {
-  const match = /(?:^|\s)--requirepass\s+(\S+)/.exec(flags);
-  return match === null ? undefined : match[1];
+export type MappingResult =
+  | { ok: true; connection: SeedFileConnection }
+  | { ok: false; reason: string }
+  | { ok: false; notMatched: true };
+
+/** The refusal of a service whose engine no admitted provider package serves. */
+function unserved(engine: string): MappingResult {
+  return { ok: false, reason: `no admitted provider package serves the ${engine} engine` };
 }
 
-function redisPasswordOf(service: DiscoveredService, variant: EngineMatch["variant"]): string | undefined {
-  switch (variant) {
-    case "valkey": {
-      const flags = envValue(service, "VALKEY_EXTRA_FLAGS");
-      return flags === undefined ? undefined : valkeyPasswordOf(flags);
-    }
-    case "keydb":
-      return envValue(service, "KEYDB_PASSWORD");
-    case "dragonfly":
-      return envValue(service, "DFLY_requirepass");
-    default: {
-      // Redis: the env var the command names, never a value parsed out of the command itself.
-      const name = service.requirepassEnv;
-      return name !== null && isFingerprintEnvKey(name) ? envValue(service, name) : undefined;
-    }
-  }
-}
-
-type Credentials =
-  | { ok: true; fields: Pick<SeedConnection, "port" | "user" | "password" | "database" | "authSource"> }
-  | { ok: false; reason: string };
-
-function missing(key: FingerprintEnvKey): Credentials {
-  return { ok: false, reason: `${key} is missing or empty` };
-}
-
-/** Spec section 9.4. */
-function credentialsOf(service: DiscoveredService, match: EngineMatch): Credentials {
-  switch (match.type) {
-    case "postgres": {
-      const password = envValue(service, "POSTGRES_PASSWORD");
-      if (password === undefined) return missing("POSTGRES_PASSWORD");
-      const user = envValue(service, "POSTGRES_USER") ?? "postgres";
-      return { ok: true, fields: { port: 5432, user, password, database: envValue(service, "POSTGRES_DB") ?? user } };
-    }
-    case "mysql": {
-      const password = envValue(service, "MYSQL_ROOT_PASSWORD");
-      if (password === undefined) return missing("MYSQL_ROOT_PASSWORD");
-      return { ok: true, fields: { port: 3306, user: "root", password, database: "mysql" } };
-    }
-    case "mongodb": {
-      const user = envValue(service, "MONGO_INITDB_ROOT_USERNAME");
-      if (user === undefined) return missing("MONGO_INITDB_ROOT_USERNAME");
-      const password = envValue(service, "MONGO_INITDB_ROOT_PASSWORD");
-      if (password === undefined) return missing("MONGO_INITDB_ROOT_PASSWORD");
-      return { ok: true, fields: { port: 27017, user, password, authSource: "admin" } };
-    }
-    case "redis": {
-      const password = redisPasswordOf(service, match.variant);
-      return { ok: true, fields: { port: 6379, database: "0", ...(password === undefined ? {} : { password }) } };
-    }
-  }
-}
-
-export type MappingResult = { ok: true; connection: SeedFileConnection } | { ok: false; reason: string };
-
+/**
+ * The seed connection of `service`, matched as `match`: the host is checked first, then the engine's discovery
+ * function builds the connection's fields from the env keys it declares, and the entry, with the forced members, the
+ * discovered host and the engine's default port, is parsed by the serving package's seed schema.
+ *
+ * @throws {TypeError} A host defect: the serving engine states discovery but no default port, which admission refuses.
+ */
 export function mapToSeedConnection(service: DiscoveredService, match: EngineMatch): MappingResult {
   if (!HOST_PATTERN.test(service.host)) {
     return { ok: false, reason: "the host is not a CapRover service name (lowercase letters, digits and hyphens)" };
   }
-  const credentials = credentialsOf(service, match);
-  if (!credentials.ok) return credentials;
+  // The catalog may have changed since detection, and the two are exported to be called apart.
+  const record = servedEngines().get(match.engine);
+  if (record === undefined || discoveryOf(record) === undefined) return unserved(match.engine);
+  const port = record.source.package?.manifest.engines.find((candidate) => candidate.id === record.id)?.connection
+    .defaults?.port;
+  if (port === undefined) {
+    throw new TypeError(`mapToSeedConnection: the ${record.id} engine states discovery but no default port`);
+  }
+
+  const answer = readPackageDiscoveredConnection(record, {
+    variant: match.label,
+    matchedBy: match.via,
+    env: service.env,
+    commandPasswordVariable: service.requirepassEnv,
+  });
+  switch (answer.kind) {
+    case "failed":
+      return { ok: false, reason: `the ${record.id} provider package's discovery function failed` };
+    case "missing":
+      return { ok: false, reason: `${answer.key} is missing or empty` };
+    case "not-matched":
+      return { ok: false, notMatched: true };
+    case "connection":
+      break;
+  }
 
   const result = LiteralSeedEntrySchema.safeParse({
+    ...answer.fields,
     id: `${DISCOVERY_ID_PREFIX}${service.appName}`,
     name: `${service.appName} (${match.label})`,
-    type: match.type,
+    type: record.id,
     host: service.host,
-    ...credentials.fields,
+    port,
     group: DISCOVERY_GROUP,
     ssl: { mode: "disable" },
     managed: true,
@@ -222,8 +199,6 @@ export function mapToSeedConnection(service: DiscoveredService, match: EngineMat
     const fields = result.error.issues.map((issue) => `${issue.path.join(".")} (${issue.code})`).join(", ");
     return { ok: false, reason: `the connection is not valid: ${fields}` };
   }
-  if (!isSeedConnection(result.data)) {
-    return { ok: false, reason: `no admitted provider package serves the ${match.type} engine` };
-  }
+  if (!isSeedConnection(result.data)) return unserved(record.id);
   return { ok: true, connection: result.data };
 }

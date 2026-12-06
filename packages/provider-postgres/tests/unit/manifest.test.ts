@@ -55,15 +55,17 @@ describe("the manifest", () => {
     // than reaching the whole server (gap postgres/serverLevelCatalogs); the host paging and the read query forms that
     // serve run_read_query, the schema refresh pattern, the implicit commit lists and the writing forms the legacy
     // provider answered in code, and the explain grammars it measured at connect, which a session now states among the
-    // formats the manifest declares; and the object model, the grants and the presentation it stated in code and in the
-    // register. The connection string joins the fields: the legacy provider read it off the whole connection, and the
-    // host hands a package only the fields its declaration names.
+    // formats the manifest declares; the object model, the grants and the presentation it stated in code and in the
+    // register; and the container discovery Studio's CapRover discovery held in its own tables. The connection string
+    // joins the fields: the legacy provider read it off the whole connection, and the host hands a package only the
+    // fields its declaration names.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/connection/connectionString/paste/claims (added)",
       "/connection/connectionString/paste/formats",
       "/connection/connectionString/urlTls",
       "/connection/fields",
       "/connection/serverLevelWithoutDatabase",
+      "/discovery (added)",
       "/editor/explainFormatAlternatives (added)",
       "/editor/implicitCommit (added)",
       "/editor/schemaRefresh (added)",

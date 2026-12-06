@@ -35,6 +35,7 @@ import {
   text,
   truthy,
 } from "@libredb/provider-sdk/agent";
+import { discoveredConnection } from "./discovery";
 import { pasteReader } from "./paste";
 import { postgresLiteral } from "./sql-writing";
 
@@ -567,8 +568,8 @@ export const captureBuild: AgentCaptureBuilder = (rows, kindOf) => {
 };
 
 /**
- * The record's function table: postgres's ten overlay functions, its export's typed literal (./sql-writing) and its
- * paste reader (`paste.ts`), under the names its manifest states.
+ * The record's function table: postgres's ten overlay functions, its export's typed literal (./sql-writing), its paste
+ * reader (`paste.ts`) and its container discovery function (`discovery.ts`), under the names its manifest states.
  */
 export const POSTGRES_FUNCTIONS = {
   postgres: {
@@ -584,5 +585,6 @@ export const POSTGRES_FUNCTIONS = {
     digitRunShapeTest,
     statisticsBuild,
     pasteReader,
+    discoveredConnection,
   },
 };

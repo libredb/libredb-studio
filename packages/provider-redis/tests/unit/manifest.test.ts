@@ -54,14 +54,16 @@ describe("the manifest", () => {
     // Each difference is a fact the legacy provider stated in code or in the register: the paste's URL form, which
     // Studio's own paste reader for Redis read, its editor tokenizer, which the legacy Monarch grammar drew, the
     // schema refresh pattern of its capabilities, its grants, its object model, its presentation, rediscli, which
-    // Studio's own language leg stated (language.test.ts holds it to that leg), and the request functions of its dialect,
-    // Studio's own generator row for Redis (generators.test.ts). The Monaco language is the statement language's name:
+    // Studio's own language leg stated (language.test.ts holds it to that leg), the request functions of its dialect,
+    // Studio's own generator row for Redis (generators.test.ts), and the container discovery Studio's CapRover discovery
+    // held in its own tables (discovery.test.ts). The Monaco language is the statement language's name:
     // the installed editor registers a language of its own called `redis`, and a tokenizer stated as data is drawn only
     // under an id the editor does not take, so Studio's admission refuses `redis` beside tokenizerData.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/connection/connectionString/paste/formats",
       "/connection/connectionString/paste/reader",
       "/connection/connectionString/paste/urlForm (added)",
+      "/discovery (added)",
       "/editor/dialect/requestFunctions (added)",
       "/editor/language/monacoId",
       "/editor/language/tokenizerData (added)",

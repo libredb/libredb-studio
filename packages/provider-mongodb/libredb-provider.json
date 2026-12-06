@@ -1517,6 +1517,22 @@
           ]
         },
         "color": "hue-emerald"
+      },
+      "discovery": {
+        "variants": [
+          {
+            "label": "MongoDB",
+            "images": [
+              "mongo"
+            ],
+            "envMatch": "MONGO_INITDB_ROOT_PASSWORD"
+          }
+        ],
+        "envKeys": [
+          "MONGO_INITDB_ROOT_USERNAME",
+          "MONGO_INITDB_ROOT_PASSWORD"
+        ],
+        "connection": "discoveredConnection"
       }
     }
   ],

@@ -21,7 +21,7 @@ import {
 } from "@/lib/seed";
 import { UnknownProviderError } from "@/lib/db/errors";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
-import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+import { servingCommittedPackagesWithFunctions } from "../../helpers/committed-package-catalog";
 import { unknownTypeSentence } from "@/lib/db/type-id";
 import { resetDiscoveryCache } from "@/lib/seed/discovery-loader";
 import type { KubernetesDiscoveredDatabase } from "@/lib/seed/kubernetes-discovery-export";
@@ -54,6 +54,10 @@ import {
   SECOND_SAMPLE_SWITCH,
 } from "../../helpers/planted-declared-sample";
 import { seedSamples } from "../../helpers/sample-seeding";
+
+// A discovered CapRover service is connected by its provider package's discovery function, so the packages serve
+// their functions.
+const SERVED = await servingCommittedPackagesWithFunctions("provider-mongodb", "provider-postgres");
 
 // The ids come from the golden fixture, which the implementation generated: no id is typed by hand here.
 const [ORDERS, ANALYTICS, BILLING] = GOLDEN_CASES.filter((c) => goldenRow(c).slug === "cnpg").map(
@@ -103,7 +107,7 @@ describe("seed/index with the Kubernetes discovery source", () => {
   beforeEach(() => {
     // The MongoDB Community and CloudNativePG rows' engines are served by their provider packages, as a deployment
     // bundles them.
-    installServerCatalog(servingCommittedPackages("provider-mongodb", "provider-postgres"));
+    installServerCatalog(SERVED);
     scratch = mkdtempSync(path.join(tmpdir(), "seed-index-kubernetes-"));
     resetCache();
     resetDiscoveryCache();

@@ -65,7 +65,7 @@ function outcome(compose: () => string): string | { reasonCode: string; message:
 }
 
 describe("PostgreSQL's agent overlay", () => {
-  test("the function table serves the ten overlay functions and the typed literal the manifest names and the paste reader under postgres alone, the retry's two among them", () => {
+  test("the function table serves the ten overlay functions and the typed literal the manifest names, the paste reader and the discovery function under postgres alone, the retry's two among them", () => {
     expect(Object.keys(POSTGRES_FUNCTIONS)).toEqual(["postgres"]);
     expect(Object.keys(POSTGRES_FUNCTIONS.postgres).sort()).toEqual([
       "captureBuild",
@@ -74,6 +74,7 @@ describe("PostgreSQL's agent overlay", () => {
       "catalogRelations",
       "catalogStatistics",
       "digitRunShapeTest",
+      "discoveredConnection",
       "emailShapeTest",
       "pasteReader",
       "postgresLiteral",

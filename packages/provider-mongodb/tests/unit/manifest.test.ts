@@ -58,9 +58,11 @@ describe("the manifest", () => {
     // - the schema refresh pattern of the legacy capabilities, its grants, its object model and its presentation;
     // - `insertDocuments`, Studio's own writer of Generate Test Data's insertMany command, which no package states;
     // - the statement language data, the mongo language Studio's module leg spoke, stated with the package's readers
-    //   (tests/unit/language.test.ts holds it to the legacy leg).
+    //   (tests/unit/language.test.ts holds it to the legacy leg);
+    // - the container discovery Studio's CapRover discovery held in its own tables (tests/unit/discovery.test.ts).
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/connection/connectionString/paste/claims (added)",
+      "/discovery (added)",
       "/editor/dialect",
       "/editor/language/completionData (added)",
       "/editor/language/tokenizerData (added)",

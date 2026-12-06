@@ -32,11 +32,13 @@ import {
 } from "../../helpers/planted-declared-sample";
 import { seedSamples } from "../../helpers/sample-seeding";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
-import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+import { servingCommittedPackagesWithFunctions } from "../../helpers/committed-package-catalog";
 
 // PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
 // package's committed manifest.
-beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+// A discovered service is connected by its provider package's discovery function, so the package serves its functions.
+const SERVED = await servingCommittedPackagesWithFunctions("provider-postgres");
+beforeAll(() => installServerCatalog(SERVED));
 afterAll(forgetServerCatalog);
 
 const FIXTURES = path.resolve(__dirname, "../../fixtures/seed-connections");

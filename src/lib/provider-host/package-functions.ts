@@ -111,6 +111,16 @@
  * an engine whose grant names its language. Agent mode's recommend_change calls it for a declared card, after the call's
  * evidence is verified against the run (src/lib/agent/languages/declared-card.ts).
  *
+ * A container discovery's function is called through `readPackageDiscoveredConnection`, never `callPackageFunction`:
+ * its failure ends no call but skips the service it was handed. It is handed one container recognised as one of its
+ * engine's variants, with only the env keys its discovery declares, and answers the connection's fields, a missing key
+ * or that the container is none of its engine's; any failure, a throw of any value, an answer the check refuses, a
+ * field its engine's connection does not take or a missing key it does not declare, answers failed, logged once by
+ * engine, slot and kind, nothing the package wrote or was handed among them. No register grant gates it: it is the
+ * package's provider code, admitted under the operator's lock as its `open` is, which is handed the same credential
+ * when the connection opens. It runs on Studio's server only, for CapRover service discovery
+ * (src/lib/seed/discovery-fingerprint.ts).
+ *
  * A slot the engine states no name at, an engine no package serves, or a function admission did not copy is a host
  * defect, thrown as a `TypeError` before anything is called. A synchronous function that never returns blocks the
  * process, as any in-process package code can (clause C-37): Studio runs no worker and sets no timeout around a call.
@@ -138,6 +148,8 @@ import {
   type DialectRequestColumn,
   type DialectRequestScope,
   type DialectRowActionScope,
+  type DiscoveredConnection,
+  type DiscoveredContainer,
   type FunctionAnswer,
   type FunctionAnswerRefusal,
   type PasteReading,
@@ -216,6 +228,7 @@ export interface PackageFunctionArguments {
   readonly "/migrationDdl/dropColumn": readonly [column: MigrationColumn, quotedName: string, table: string];
   readonly "/migrationDdl/modifyColumn": PackageFunctionArguments["/migrationDdl/dropColumn"];
   readonly "/sqlWriting/export/createTableKey/clause": readonly [quotedColumns: readonly string[]];
+  readonly "/discovery/connection": readonly [container: DiscoveredContainer];
 }
 
 /** The slot of a statement language's request reader, read through `readPackageRequest` alone. */
@@ -239,10 +252,13 @@ const CARD_CHECK_SLOT = "/statementLanguageData/agent/card/check";
 /** The slot of a connection string's paste reader, read through `readPackagePaste` alone. */
 const PASTE_SLOT = "/connection/connectionString/paste/reader";
 
+/** The slot of a container discovery's function, read through `readPackageDiscoveredConnection` alone. */
+const DISCOVERY_SLOT = "/discovery/connection";
+
 /**
  * A slot `callPackageFunction` binds: every bound slot but the request reader's, the seed check's, the command
- * redaction reader's, the confirmation reader's, the connection import reader's, the card check's and the paste
- * reader's.
+ * redaction reader's, the confirmation reader's, the connection import reader's, the card check's, the paste reader's
+ * and the container discovery's.
  */
 export type ComposingFunctionSlot = Exclude<
   AnsweredFunctionSlot,
@@ -253,6 +269,7 @@ export type ComposingFunctionSlot = Exclude<
   | typeof IMPORT_SLOT
   | typeof CARD_CHECK_SLOT
   | typeof PASTE_SLOT
+  | typeof DISCOVERY_SLOT
 >;
 
 /** How a package's function failed: it threw, or its answer was refused. */
@@ -287,6 +304,12 @@ export type PackageImportFailure = PackageFunctionFailure | "undeclared-field";
  * a code its card does not declare or at a path that is no leaf its card states.
  */
 export type PackageCardCheckFailure = PackageFunctionFailure | "undeclared-refusal" | "undeclared-field";
+
+/**
+ * How a container discovery's function failed: as a function fails, or, read by Studio past the answer's form, a field
+ * its engine's connection does not take, or a missing key its engine's discovery does not declare.
+ */
+export type PackageDiscoveryFailure = PackageFunctionFailure | "undeclared-field" | "undeclared-key";
 
 /** The line an agent overlay function's failure is logged under. */
 const AGENT_FAILURE_LINE = "[agent] A provider package's function failed, so Studio composed nothing from it.";
@@ -326,6 +349,10 @@ const PASTE_FAILURE_LINE =
 const CARD_CHECK_FAILURE_LINE =
   "[agent] A provider package's recommendation card check failed, so Studio refused the card with its language's generic refusal.";
 
+/** The line a container discovery function's failure is logged under. */
+const DISCOVERY_FAILURE_LINE =
+  "[discovery] A provider package's discovery function failed, so Studio skipped the service.";
+
 /** What each bound slot is for, in Studio's words. */
 const SLOT_WORDS: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/columns": "its catalog read of columns",
@@ -363,6 +390,7 @@ const SLOT_WORDS: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze
   "/migrationDdl/dropColumn": "its migration's dropped column",
   "/migrationDdl/modifyColumn": "its migration's changed column",
   "/sqlWriting/export/createTableKey/clause": "its result export's CREATE TABLE key clause",
+  "/discovery/connection": "its container discovery's connection",
 });
 
 /** How a function failed, in Studio's words. */
@@ -382,7 +410,8 @@ const FAILURE_WORDS: Readonly<Record<PackageFunctionFailure, string>> = Object.f
  * with the refusal Studio answered in its place, the seed check under the seed load's, the command redaction reader
  * under the query event log's, the confirmation reader under the confirmation gate's, the connection import's reader
  * under the connection import's, the recommendation card check under the agent's with the refusal Studio answered
- * in its place, and the paste reader under the connection paste's.
+ * in its place, the paste reader under the connection paste's, and the container discovery's function under
+ * discovery's.
  */
 const FAILURE_LINES: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/columns": AGENT_FAILURE_LINE,
@@ -420,6 +449,7 @@ const FAILURE_LINES: Readonly<Record<AnsweredFunctionSlot, string>> = Object.fre
   "/migrationDdl/dropColumn": SQL_WRITING_FAILURE_LINE,
   "/migrationDdl/modifyColumn": SQL_WRITING_FAILURE_LINE,
   "/sqlWriting/export/createTableKey/clause": SQL_WRITING_FAILURE_LINE,
+  "/discovery/connection": DISCOVERY_FAILURE_LINE,
 });
 
 /** A composed SQL refusal a package's function raised, in Studio's words. */
@@ -486,7 +516,8 @@ function logFailure(
     | PackageSeedFailure
     | PackageConfirmationFailure
     | PackageImportFailure
-    | PackageCardCheckFailure,
+    | PackageCardCheckFailure
+    | PackageDiscoveryFailure,
 ): void {
   const named = { engine, slot, kind };
   logger.error(FAILURE_LINES[slot], named);
@@ -938,6 +969,76 @@ export function readPackagePaste(engine: EngineRecord, text: string): PackagePas
     kind = invoked.kind === "threw" ? "threw" : invoked.refusal;
   }
   logFailure(engine.id, PASTE_SLOT, kind);
+  return { kind: "failed" };
+}
+
+/** What a container discovery's function came to: its answer, as Studio's frozen copy, or its failure. */
+export type PackageDiscoveredConnection = DiscoveredConnection | { readonly kind: "failed" };
+
+/**
+ * Reads the connection of one discovered container with the function the package serving `engine` exports for its
+ * container discovery (`discovery.connection`), through the same entry as `callPackageFunction`: the function is
+ * called synchronously in Studio's process, with `this` undefined and one frozen container as its one argument, and its
+ * answer is held to the slot's form and bounds. Of `container`, what discovery read of the service, the function is
+ * handed the variant and how it was recognised, the env keys the engine's discovery declares (`discovery.envKeys`)
+ * that hold a value that is not empty, and the command line's password variable only where it is one of those keys:
+ * a package is never handed a key it did not declare. A connection whose fields its engine's connection takes
+ * (`connection.fields`, never the consent to send a password without TLS), a missing key the engine declares, and a
+ * container that is none of the engine's are answered; every failure, a throw of any value, an answer the check
+ * refuses, a field of any other name or a missing key the engine does not declare, answers failed, logged once by
+ * engine, slot and kind and nothing the function wrote or was handed. The thrown value is never read.
+ *
+ * No worker runs it and no timeout bounds it: a function that never returns blocks the process, as any in-process
+ * package code can.
+ *
+ * @throws {TypeError} A host defect, as `callPackageFunction`'s: `engine` is served by no package, it states no
+ * discovery, or admission copied no function by that name.
+ */
+export function readPackageDiscoveredConnection(
+  engine: EngineRecord,
+  container: DiscoveredContainer,
+): PackageDiscoveredConnection {
+  const served = engine.source.package;
+  if (served === null) {
+    throw new TypeError(`readPackageDiscoveredConnection: the engine ${engine.id} is served by no provider package`);
+  }
+  const declared = served.record.manifest.engines.find((candidate) => candidate.id === engine.id)?.discovery;
+  if (declared === undefined) {
+    throw new TypeError(`readPackageDiscoveredConnection: the engine ${engine.id} states no container discovery`);
+  }
+  const keys: readonly string[] = declared.envKeys;
+  const env = Object.freeze(
+    Object.fromEntries(
+      keys.flatMap((key) => {
+        const value = Object.hasOwn(container.env, key) ? container.env[key] : undefined;
+        return value === undefined || value === "" ? [] : [[key, value]];
+      }),
+    ),
+  );
+  const variable = container.commandPasswordVariable;
+  const handed: DiscoveredContainer = Object.freeze({
+    variant: container.variant,
+    matchedBy: container.matchedBy,
+    env,
+    commandPasswordVariable: variable !== null && keys.includes(variable) ? variable : null,
+  });
+  const invoked = invokePackageFunction(engine, DISCOVERY_SLOT, [handed]);
+  let kind: PackageDiscoveryFailure;
+  if (invoked.kind === "read") {
+    const answer = invoked.answer;
+    if (answer.kind === "not-matched") return answer;
+    if (answer.kind === "missing") {
+      if (keys.includes(answer.key)) return answer;
+      kind = "undeclared-key";
+    } else {
+      const taken: readonly string[] = engine.connection.fields;
+      if (Object.keys(answer.fields).every((field) => taken.includes(field) && field !== CONSENT_FIELD)) return answer;
+      kind = "undeclared-field";
+    }
+  } else {
+    kind = invoked.kind === "threw" ? "threw" : invoked.refusal;
+  }
+  logFailure(engine.id, DISCOVERY_SLOT, kind);
   return { kind: "failed" };
 }
 

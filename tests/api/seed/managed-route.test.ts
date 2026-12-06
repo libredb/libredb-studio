@@ -50,6 +50,7 @@ import { PACKAGE_STAND_IN } from "../../helpers/fake-package-provider";
 import {
   servingCommittedPackages,
   servingCommittedPackagesBeside,
+  servingCommittedPackagesWithFunctions,
   withCatalogInPlaceOf,
 } from "../../helpers/committed-package-catalog";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
@@ -73,7 +74,9 @@ const UNCHECKABLE_PATH_REASON = process.platform === "win32" ? "copy-failed" : "
 
 // PostgreSQL is served from its provider package (#3177), so its seeds are read against the catalog serving it, and a case
 // that installs a catalog of its own installs this one again after.
-const fileCatalog = () => servingCommittedPackages("provider-postgres");
+// A discovered service is connected by its provider package's discovery function, so the package serves its functions.
+const FILE_CATALOG = await servingCommittedPackagesWithFunctions("provider-postgres");
+const fileCatalog = () => FILE_CATALOG;
 beforeAll(() => installServerCatalog(fileCatalog()));
 afterAll(forgetServerCatalog);
 

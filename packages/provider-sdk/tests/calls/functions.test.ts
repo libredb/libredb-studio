@@ -34,6 +34,11 @@ import {
   CONNECTION_PASTE_TEXT_MAX_BYTES,
   CONNECTION_PASTE_VALUE_MAX_CHARACTERS,
   type ColumnSchema,
+  DISCOVERED_FIELDS_MAX,
+  DISCOVERED_VALUE_MAX_CHARACTERS,
+  type DiscoveredConnection,
+  type DiscoveredConnectionFunction,
+  type DiscoveredContainer,
   DIALECT_REQUEST_MAX_BYTES,
   type DialectRequestFunction,
   type DialectRequestScope,
@@ -89,6 +94,7 @@ const ADD_COLUMN = "/migrationDdl/addColumn";
 const DROP_COLUMN = "/migrationDdl/dropColumn";
 const MODIFY_COLUMN = "/migrationDdl/modifyColumn";
 const CREATE_TABLE_KEY_CLAUSE = "/sqlWriting/export/createTableKey/clause";
+const DISCOVERED_CONNECTION = "/discovery/connection";
 
 /** Rows of two kinds, three rows in all, as Studio hands a capture builder. */
 function captureRows(): Map<string, readonly Record<string, unknown>[]> {
@@ -110,9 +116,9 @@ function verdict(slot: AnsweredFunctionSlot, answer: unknown, handed: readonly u
 }
 
 describe("readFunctionSlots", () => {
-  test("reads the names an engine states at the table's thirty-six slots in their order, once at each slot", () => {
-    expect(FUNCTION_TABLE_SLOTS).toHaveLength(36);
-    expect(FUNCTION_TABLE_SLOTS.slice(-23)).toEqual([
+  test("reads the names an engine states at the table's thirty-seven slots in their order, once at each slot", () => {
+    expect(FUNCTION_TABLE_SLOTS).toHaveLength(37);
+    expect(FUNCTION_TABLE_SLOTS.slice(-24)).toEqual([
       READER,
       TREE_CLICK,
       GENERATE_QUERY,
@@ -136,6 +142,7 @@ describe("readFunctionSlots", () => {
       DROP_COLUMN,
       MODIFY_COLUMN,
       CREATE_TABLE_KEY_CLAUSE,
+      DISCOVERED_CONNECTION,
     ]);
     const engine = {
       agent: {
@@ -200,6 +207,7 @@ describe("readFunctionSlots", () => {
         modifyColumn: "acmeModifyColumn",
         dropTable: "dropTableStandard",
       },
+      discovery: { variants: [], envKeys: ["ACME_PASSWORD"], connection: "acmeDiscovered" },
     };
 
     expect(readFunctionSlots(engine)).toEqual({
@@ -234,6 +242,7 @@ describe("readFunctionSlots", () => {
         { slot: DROP_COLUMN, name: "acmeDropColumn" },
         { slot: MODIFY_COLUMN, name: "acmeModifyColumn" },
         { slot: CREATE_TABLE_KEY_CLAUSE, name: "acmeKeyClause" },
+        { slot: DISCOVERED_CONNECTION, name: "acmeDiscovered" },
       ],
       unread: [],
     });
@@ -1346,7 +1355,7 @@ describe("checkFunctionAnswer", () => {
       expect({ name, verdict: verdict(BUILD, answer, [rows]) }).toEqual({ name, verdict: refusal });
     }
     expect(calls).toBe(0);
-    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(35);
+    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(36);
   });
 
   test("a capture builder's answer is held to its form: tables by name, each with columns, indexes and foreign keys, within the bounds", () => {
@@ -1803,5 +1812,96 @@ describe("dialectRowActionArguments", () => {
     const write: DialectRowActionFunction = (objectPath, id, { kind, readOnly }) =>
       `${id} ${objectPath.at(-1)} ${kind} ${readOnly}`;
     expect(write(...handed)).toBe("inspect widget-1 widgets true");
+  });
+});
+
+describe("a discovered connection answer", () => {
+  const connection = (fields: Record<string, unknown>): Record<string, unknown> => ({ kind: "connection", fields });
+  const container: DiscoveredContainer = Object.freeze({
+    variant: "Acme",
+    matchedBy: "image",
+    env: Object.freeze({ ACME_PASSWORD: randomUUID() }),
+    commandPasswordVariable: null,
+  });
+  const discovered = (answer: unknown) => verdict(DISCOVERED_CONNECTION, answer, [container]);
+
+  test("a discovery function answers the connection fields, a missing key, or that the container is none of its engine's, each read as Studio's frozen copy", () => {
+    expect(FUNCTION_ANSWER_FORMS[DISCOVERED_CONNECTION]).toBe("discovered-connection");
+    expect([DISCOVERED_FIELDS_MAX, DISCOVERED_VALUE_MAX_CHARACTERS]).toEqual([8, 1_024]);
+    const marker = randomUUID();
+    const answers: DiscoveredConnection[] = [
+      { kind: "connection", fields: { user: "acme", password: marker, database: "acme" } },
+      { kind: "connection", fields: { database: "0" } },
+      { kind: "missing", key: "ACME_PASSWORD" },
+      { kind: "missing", key: "DFLY_requirepass" },
+      { kind: "not-matched" },
+    ];
+    for (const answer of answers) {
+      const checked = checkFunctionAnswer(DISCOVERED_CONNECTION, answer, [container]);
+      expect(checked).toEqual({ kind: "read", answer });
+      if (checked.kind !== "read") throw new Error("the discovered connection was refused");
+      expect(checked.answer).not.toBe(answer);
+      expect(Object.isFrozen(checked.answer)).toBe(true);
+      if (checked.answer.kind === "connection") {
+        expect(checked.answer.fields).not.toBe((answer as { fields: unknown }).fields);
+        expect(Object.isFrozen(checked.answer.fields)).toBe(true);
+      }
+    }
+    expect(discovered(Promise.resolve({ kind: "not-matched" }))).toBe("thenable");
+    // The form a package types its function with reads the container as handed.
+    const read: DiscoveredConnectionFunction = ({ env, matchedBy }) =>
+      env.ACME_PASSWORD === undefined
+        ? { kind: "missing", key: "ACME_PASSWORD" }
+        : { kind: "connection", fields: { password: env.ACME_PASSWORD, user: matchedBy } };
+    expect(discovered(read(container))).toBe("read");
+  });
+
+  test("a reserved or unnamed field, a value past its bound, a getter or an extra member is refused, and no refusal carries a value", () => {
+    let getterCalls = 0;
+    const withGetter = Object.defineProperty({ fields: { user: "acme" } }, "kind", {
+      enumerable: true,
+      get() {
+        getterCalls += 1;
+        return "connection";
+      },
+    });
+    const getterField = Object.defineProperty({}, "password", {
+      enumerable: true,
+      get() {
+        getterCalls += 1;
+        return "x";
+      },
+    });
+    const marker = randomUUID();
+    for (const [name, answer] of [
+      ["null", null],
+      ["a text", "not-matched"],
+      ["no kind", { fields: { user: "acme" } }],
+      ["an unknown kind", { kind: "skipped" }],
+      ["not-matched with an extra member", { kind: "not-matched", reason: marker }],
+      ["missing with an extra member", { kind: "missing", key: "ACME_PASSWORD", value: marker }],
+      ["a missing key off the env key form", { kind: "missing", key: "acme-password" }],
+      ["a missing key that is no text", { kind: "missing", key: 5 }],
+      ["a connection with an extra member", { ...connection({ user: "acme" }), label: "x" }],
+      ["fields that are a list", connection(["user"] as never)],
+      ["no field", connection({})],
+      ["the host, which discovery fills", connection({ host: marker })],
+      ["the port, which the manifest states", connection({ port: "5432" })],
+      ["a connection string", connection({ connectionString: marker })],
+      ["a field name off the name form", connection({ "read-roots": marker })],
+      ["a value that is no text", connection({ user: 5432 })],
+      ["a field behind a getter", { kind: "connection", fields: getterField }],
+      ["a getter kind", withGetter],
+    ] as const) {
+      expect({ name, verdict: discovered(answer) }).toEqual({ name, verdict: "wrong-form" });
+    }
+    expect(getterCalls).toBe(0);
+    expect(discovered(connection({ password: "" }))).toBe("empty");
+    const many = Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`field${index}`, "x"]));
+    expect(discovered(connection(many))).toBe("over-bound");
+    expect(discovered(connection({ password: "x".repeat(1_025) }))).toBe("over-bound");
+    expect(discovered(connection({ password: "x".repeat(1_024) }))).toBe("read");
+    const refused = checkFunctionAnswer(DISCOVERED_CONNECTION, connection({ host: marker }), [container]);
+    expect(JSON.stringify(refused)).not.toContain(marker);
   });
 });

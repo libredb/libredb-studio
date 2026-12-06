@@ -388,7 +388,7 @@
       "pattern": "^[a-z][a-z0-9]{0,31}$"
     },
     "engineDeclaration": {
-      "description": "One engine the package serves. Every fact is required, written as null, false or an empty list where the engine has none, so no fact is left out by omission; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, the presentation, presentation, the cautions, cautions, the sample, sample, and the SQL statement facts, sqlStatements, among them, is left out where the engine has none.",
+      "description": "One engine the package serves. Every fact is required, written as null, false or an empty list where the engine has none, so no fact is left out by omission; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, the presentation, presentation, the cautions, cautions, the sample, sample, the container discovery, discovery, and the SQL statement facts, sqlStatements, among them, is left out where the engine has none.",
       "type": "object",
       "properties": {
         "id": {
@@ -461,6 +461,9 @@
         },
         "sample": {
           "$ref": "#/$defs/engineSample"
+        },
+        "discovery": {
+          "$ref": "#/$defs/engineDiscovery"
         }
       },
       "required": [
@@ -513,6 +516,76 @@
       },
       "required": ["name", "fileName", "asset", "sha256", "bytes"],
       "additionalProperties": false
+    },
+    "engineDiscovery": {
+      "description": "How Studio's container discovery recognises a service as the engine and connects it, read from every package Studio serves. variants: the forms the engine is recognised in, in the order Studio tries them, each with the label a discovered connection is named by, as <app> (<label>). envKeys: the environment keys Studio hands the function, and the only ones: of a container recognised as one of the variants, Studio hands each of these keys that holds a value, and nothing else of its environment; Studio's CapRover exporter forwards only the keys on its own allow-list, so a key it does not forward is never present. connection: the name of the function the package's function table exports, which Studio calls on its server with the container's variant, how it was recognised, those keys, and the env key the container's command line reads its password from, where it names one, and which answers the connection's fields, the key it is missing, or that the container is none of its engine's; Studio connects it on the discovered host and the engine's default port, connection.defaults.port, which an engine that states discovery states.",
+      "type": "object",
+      "properties": {
+        "variants": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/discoveryVariant"
+          }
+        },
+        "envKeys": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/discoveryEnvKey"
+          }
+        },
+        "connection": {
+          "$ref": "#/$defs/functionName"
+        }
+      },
+      "required": ["variants", "envKeys", "connection"],
+      "additionalProperties": false
+    },
+    "discoveryVariant": {
+      "description": "One form a discovered container is recognised as the engine in. label: the name a discovered connection carries in parentheses, up to 64 UTF-16 code units with no control character, line or paragraph separator, bidi embedding, override or isolate, or direction mark, unique within the engine. images: the image repositories recognised as the variant, each as discovery parses an image, without its registry host, tag, digest or library/ namespace; an image is listed once in a manifest. envMatch: the env key whose presence, an empty value included, recognises an image CapRover built itself (its repository's last segment starting img-captain-) as the variant, one of the discovery's envKeys and matched by one variant of a manifest at most; null where only an image recognises it. A variant lists an image or states an env match.",
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069]*$"
+        },
+        "images": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/$defs/discoveryImage"
+          }
+        },
+        "envMatch": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/discoveryEnvKey"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["label", "images", "envMatch"],
+      "additionalProperties": false
+    },
+    "discoveryImage": {
+      "description": "An image repository as discovery parses a container's image: lower-case path components of letters and digits, joined by a dot, an underscore, two underscores or hyphens, separated by slashes, with no tag, no digest, no registry host (a first component of several that holds a dot or is localhost) and no leading library/ namespace, which discovery strips.",
+      "type": "string",
+      "maxLength": 255,
+      "pattern": "^(?:[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*|(?!(?:localhost|library)/)[a-z0-9]+(?:(?:__?|-+)[a-z0-9]+)*(?:/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)+)$"
+    },
+    "discoveryEnvKey": {
+      "description": "An environment variable name a container's environment is read by: a letter or an underscore, then up to 127 letters, digits or underscores, in any case.",
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
     },
     "caution": {
       "description": "One caution an engine declares (docs/providers/CONTRACT.md, clause M-93): id, the name its open answers it by, unique within the engine; sentence, the caution in the package's own words, with a slot {name} for each value it declares and no other brace; sentenceOne, the sentence Studio shows instead where the caution's one value is a count of exactly one, holding that value's slot, stated only for a caution whose values are exactly one count; values, the named values an open answers with the caution, each with a slot in sentence.",

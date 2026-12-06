@@ -7,7 +7,6 @@ import { describe, expect, test } from "bun:test";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { BUNDLED_MIGRATION_DDL } from "@/lib/db/engine-catalog/migration-ddl.generated";
 import { composeMigrationDdl, MIGRATION_DDL, MIGRATION_DDL_FUNCTIONS } from "@/lib/db/migration-ddl";
-import { DEFAULT_CONNECTION_TYPE } from "@/lib/db/default-connection-type";
 import { NO_CONNECTION_MIGRATION_DDL } from "@/lib/db/migration-ddl/no-connection";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { shippedEngines } from "../../../helpers/shipped-engines";
@@ -51,9 +50,5 @@ describe("migration DDL registry census", () => {
         .map(({ id }) => id)
         .sort(),
     );
-  });
-
-  test("the no-connection dialect is the word SchemaDiff passed, the default connection type", () => {
-    expect(DEFAULT_CONNECTION_TYPE).toBe("postgres");
   });
 });

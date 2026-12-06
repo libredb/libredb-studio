@@ -1010,6 +1010,27 @@
           ]
         },
         "color": "hue-blue"
+      },
+      "discovery": {
+        "variants": [
+          {
+            "label": "PostgreSQL",
+            "images": [
+              "postgres",
+              "postgis/postgis",
+              "timescale/timescaledb",
+              "timescale/timescaledb-ha",
+              "pgvector/pgvector"
+            ],
+            "envMatch": "POSTGRES_PASSWORD"
+          }
+        ],
+        "envKeys": [
+          "POSTGRES_USER",
+          "POSTGRES_PASSWORD",
+          "POSTGRES_DB"
+        ],
+        "connection": "discoveredConnection"
       }
     }
   ],
