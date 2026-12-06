@@ -44,9 +44,11 @@ function outcome(compose: () => string): string | { reasonCode: string; message:
 }
 
 describe("DuckDB's agent overlay", () => {
-  test("the function table serves the four catalog composers under duckdb alone, by the names the manifest states", () => {
+  test("the function table serves the four catalog composers and the typed literal under duckdb alone, by the names the manifest states", () => {
     expect(Object.keys(DUCKDB_FUNCTIONS)).toEqual(["duckdb"]);
-    expect(Object.keys(DUCKDB_FUNCTIONS.duckdb).sort()).toEqual(Object.values(dialect.catalogRead.compose).sort());
+    expect(Object.keys(DUCKDB_FUNCTIONS.duckdb).sort()).toEqual(
+      [...Object.values(dialect.catalogRead.compose), "duckdbLiteral"].sort(),
+    );
     expect(DUCKDB_FUNCTIONS.duckdb.catalogColumns).toBe(catalogColumns);
     expect(DUCKDB_FUNCTIONS.duckdb.catalogRelations).toBe(catalogRelations);
     expect(DUCKDB_FUNCTIONS.duckdb.catalogIndexes).toBe(catalogIndexes);

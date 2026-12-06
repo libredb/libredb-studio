@@ -38,6 +38,8 @@ import {
 import { writtenRequest } from "@/lib/db/query-generators/request-template";
 import { offersCountQuery } from "@/lib/db/types";
 import { plantedSqlEngines } from "../helpers/generator-engine";
+import { withSqlStatements } from "../helpers/package-catalog";
+import { plantedSqlEngine } from "../helpers/planted-sql-engine";
 
 // Helper to create a minimal connection
 function makeConnection(overrides: Partial<DatabaseConnection> = {}): DatabaseConnection {
@@ -2673,6 +2675,95 @@ describe("a package engine whose requests its package writes on the server", () 
     await waitFor(() => expect(executeFn).toHaveBeenCalledTimes(1));
     await settle();
     expect(executeFn).toHaveBeenCalledTimes(1);
+  });
+
+  test("Generate Count Query on an engine whose package writes its count opens the text the server wrote, not run", async () => {
+    const browserRan = () => {
+      throw new Error("a package's function ran in the browser");
+    };
+    const planted = plantedEditorEngine({ requests: { table: browserRan, select: browserRan, count: browserRan } });
+    const { writer, pending } = pendingWriter();
+    const text = `count ${crypto.randomUUID()}`;
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+    expect(offersCountQuery(planted.capabilities, planted.engine.client.editor.dialect)).toBe(true);
+
+    act(() => result.current.handleGenerateCount(["u1", "coil"]));
+    expect(writer.mock.calls).toEqual([["count", ["u1", "coil"], [], NO_KEY]]);
+    await act(async () => {
+      pending[0]?.resolve(text);
+      await pending[0]?.promise;
+    });
+    const tab = result.current.tabs[1];
+    expect([tab?.name, tab?.query]).toEqual(["Count: coil", text]);
+    expect(result.current.activeTabId).toBe(tab?.id);
+    expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  test("an SQL engine whose package writes its requests asks the server for the click and Generate Query and writes the count itself", async () => {
+    const planted = plantedSqlEngine({
+      edit: withSqlStatements({
+        identifierQuoting: null,
+        terminator: "semicolon",
+        previewTimeWindow: null,
+        writtenIn: null,
+        selectRowBound: "limit",
+        constantPredicate: true,
+        multiRowInsert: true,
+        countExpression: "COUNT(*)",
+        requestFunctions: { table: "acmeTreeClick", select: "acmeGenerateQuery" },
+      }),
+      functions: {
+        acmeTreeClick: () => {
+          throw new Error("a package's function ran in the browser");
+        },
+        acmeGenerateQuery: () => {
+          throw new Error("a package's function ran in the browser");
+        },
+      },
+    });
+    const { writer, pending } = pendingWriter();
+    const executeFn = mock(() => {});
+    const text = `SELECT ${crypto.randomUUID().replaceAll("-", "")}`;
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+
+    act(() => result.current.handleTableClick(["s", "orders"], executeFn));
+    expect(writer.mock.calls).toEqual([["table", ["s", "orders"], [], NO_KEY]]);
+    await act(async () => {
+      pending[0]?.resolve(text);
+      await pending[0]?.promise;
+    });
+    expect(result.current.tabs[1]?.query).toBe(text);
+    act(() => result.current.handleGenerateSelect(["s", "orders"]));
+    expect(writer.mock.calls[1]).toEqual(["select", ["s", "orders"], [], NO_KEY]);
+    await act(async () => {
+      pending[1]?.resolve(`${text} 2`);
+      await pending[1]?.promise;
+    });
+    act(() => result.current.handleGenerateCount(["s", "orders"]));
+    expect(writer).toHaveBeenCalledTimes(2);
+    expect(result.current.tabs.slice(2).map((tab) => tab.query)).toEqual([
+      `${text} 2`,
+      "SELECT COUNT(*) AS row_count\nFROM s.orders;",
+    ]);
+    expect(mockToastError).not.toHaveBeenCalled();
   });
 
   test("a click after a refused request asks the server again", async () => {

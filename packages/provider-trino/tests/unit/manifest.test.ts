@@ -125,6 +125,8 @@ describe("the manifest", () => {
       // carried several rows.
       constantPredicate: true,
       multiRowInsert: true,
+      countExpression: "COUNT(*)",
+      requestFunctions: null,
     });
     // The legacy `prepareQuery` wrote a page as OFFSET m LIMIT n, the only order Trino's grammar reads.
     expect(engine?.sqlText?.paging).toEqual({ clause: "offset-limit", unpagedEndings: [] });
@@ -192,8 +194,9 @@ describe("the manifest", () => {
   test("the composite literal forms write ARRAY, MAP and ROW as the legacy writer did", () => {
     // The legacy writer, `trinoValue` in src/lib/db/providers/sql/trino/typed-literals.ts at 543ead32f: `ARRAY[...]`,
     // `MAP(ARRAY[keys], ARRAY[values])` from an object keyed by each key (`MAP()` when empty), and `ROW(...)` by
-    // position, each element by its declared type.
-    expect(engine?.sqlWriting?.export.typedLiteral).toBeNull();
+    // position, each element by its declared type; its scalar forms are the package's own typed literal
+    // (src/sql-writing.ts), which Studio asks first for a cell and for each element.
+    expect(engine?.sqlWriting?.export.typedLiteral).toBe("trinoLiteral");
     const composite = engine?.sqlWriting?.export.compositeLiterals;
     expect(composite).toEqual({
       array: { declared: "call", name: "array", open: "ARRAY[", close: "]" },

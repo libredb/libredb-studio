@@ -16,6 +16,7 @@ import { snowflakeEndpoint, type SnowflakeEndpoint } from "./account";
 import { checkSnowflakeAccount, SNOWFLAKE_FIELD_SENTENCES, SNOWFLAKE_SIGN_IN_DEFAULT } from "./account-host";
 import { SnowflakeError } from "./errors";
 import { pasteReader } from "./paste";
+import { snowflakeDeclareFromSample, snowflakeLiteral } from "./sql-writing";
 
 /** The sign-in methods a connection may name. */
 const SIGN_IN_METHODS: ReadonlySet<string> = new Set(["keypair", "pat"]);
@@ -107,10 +108,16 @@ export function snowflakeSeedCheck(entry: SeedCheckEntry): readonly SeedRefusal[
 
 /**
  * The package's function table: by engine id, then by the name the manifest states at a function slot. Snowflake's one
- * engine exports its seed check, named at `/connection/connectionString/seedCheck`, and its paste reader (./paste),
- * named at `/connection/connectionString/paste/reader`. Studio's host calls each on its server, never through the
- * record.
+ * engine exports its seed check, named at `/connection/connectionString/seedCheck`, its paste reader (./paste), named
+ * at `/connection/connectionString/paste/reader`, and its export's typed literal and VECTOR declaration
+ * (./sql-writing), named at `/sqlWriting/export/typedLiteral` and `/sqlWriting/export/declareFromSample`. Studio's host
+ * calls each on its server, never through the record.
  */
 export const SNOWFLAKE_FUNCTIONS = Object.freeze({
-  snowflake: Object.freeze({ seedCheck: snowflakeSeedCheck, pasteReader }),
+  snowflake: Object.freeze({
+    seedCheck: snowflakeSeedCheck,
+    pasteReader,
+    snowflakeLiteral,
+    snowflakeDeclareFromSample,
+  }),
 });

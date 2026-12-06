@@ -181,7 +181,7 @@ import {
   type TargetEntry,
 } from "@/lib/api/session-target";
 import { packageCautions, packageCheckCautions, studioCautionOnce } from "@/lib/api/test-connection";
-import { recordCapabilities, sessionRunControls } from "@/lib/db/client-capabilities";
+import { recordCapabilities, sessionRunControls, withSessionRunControls } from "@/lib/db/client-capabilities";
 import { errorCode, errorKind } from "@/lib/db/error-record";
 import {
   buildPhase,
@@ -924,7 +924,10 @@ function providerOver(
       // While a session is held, its own run controls answer, as POST /api/db/provider-meta answers them after an open.
       return current === null
         ? capabilities
-        : { ...capabilities, ...sessionRunControls(entryConsoleTarget(current, connection).session) };
+        : withSessionRunControls(
+            capabilities,
+            sessionRunControls(entryConsoleTarget(current, connection).session, engine),
+          );
     },
     getLabels: () => {
       const labels = engine.presentation?.labels;

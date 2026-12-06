@@ -9,10 +9,15 @@
  * non-finite literals and type vocabulary, and each expected text is the text that engine's own writer gives for the
  * same cell, measured before the members existed. Every cell goes through `buildResultExport` on the planted engine's
  * served entry, so the member is proved to travel admission, the server catalog, the catalog JSON and `sqlWritingOf`.
+ * An engine whose package also names a typed literal of its own beside the forms is written by Studio's server
+ * (`writeEngineSql`), the typed literal asked first for a cell and for each element, then the forms, then the generic
+ * writer.
  */
 import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import { buildResultExport } from "@/lib/export/result-export";
+import { writeEngineSql } from "@/lib/provider-host/server-sql-writing";
 import type { EditableEngine } from "../../../helpers/package-catalog";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 
@@ -228,5 +233,57 @@ describe("a package engine's declared composite literals", () => {
       ["Float64", "Infinity", "inf"],
       ["Nullable(String)", "NaN", "'NaN'"],
     ]);
+  });
+
+  test("a typed literal a package names beside the forms is asked first for a cell and for each element, then the forms, then the generic writer", () => {
+    const own = `acme${randomUUID().replaceAll("-", "")}`;
+    const seen: (string | null)[] = [];
+    // A Trino-like keyword literal for a double and a timestamp, and a refusal of a text in an array column; null for
+    // every other cell, which the forms or the generic writer then write.
+    const typed = (value: unknown, declared: string | null): string | { unwritable: string } | null => {
+      seen.push(declared);
+      const type = declared?.trim().toLowerCase();
+      if (type === "double" && (value === "NaN" || value === "Infinity")) return `DOUBLE '${value}'`;
+      if (type?.startsWith("timestamp") && typeof value === "string") return `TIMESTAMP '${value}'`;
+      if (type?.startsWith("array(") && typeof value === "string") return { unwritable: "an array that is not a list" };
+      return null;
+    };
+    const planted = plantedSqlEngine({
+      functions: { [own]: typed },
+      edit: (engine) => stating(engine, {}, { compositeLiterals: KEYWORD_FORMS, typedLiteral: own }),
+    });
+    const written = (declared: string, cell: unknown): string => {
+      const answer = writeEngineSql(planted.record, {
+        form: "export",
+        format: "sql-insert",
+        fields: ["a"],
+        rows: [{ a: cell }],
+        firstRow: 0,
+        tabName: "t",
+        columnTypes: { a: declared },
+      });
+      if (!("text" in answer)) throw new Error("Studio's server answered an export with no text.");
+      return answer.text;
+    };
+    for (const [declared, cell, value] of [
+      ["double", "NaN", "DOUBLE 'NaN'"],
+      ["array(double)", ["NaN", 1.5], "ARRAY[DOUBLE 'NaN', 1.5]"],
+      ["row(integer, timestamp(3))", [1, "2024-01-01 00:00:00.000"], "ROW(1, TIMESTAMP '2024-01-01 00:00:00.000')"],
+      ["map(varchar, double)", { k: "Infinity" }, "MAP(ARRAY['k'], ARRAY[DOUBLE 'Infinity'])"],
+      ["array(integer)", [1, 2], "ARRAY[1, 2]"],
+      ["varchar", "x", "'x'"],
+    ] as const) {
+      expect([declared, written(declared, cell)]).toEqual([declared, `INSERT INTO t ("a") VALUES (${value});`]);
+    }
+    expect(written("array(integer)", "x")).toBe(
+      `-- Row 1 skipped: column "a" holds an array that is not a list, which ${planted.record.id} has no literal for.`,
+    );
+    // The cell first, then each element under its own declared type, a container element included.
+    seen.length = 0;
+    written("array(array(double))", [["NaN"]]);
+    expect(seen).toEqual(["array(array(double))", "array(double)", "double"]);
+    expect(written("array(array(integer))", ["x"])).toBe(
+      `-- Row 1 skipped: column "a" holds an array that is not a list, which ${planted.record.id} has no literal for.`,
+    );
   });
 });

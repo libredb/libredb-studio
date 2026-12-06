@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import {
   CONFIRMATION_FIELD_MESSAGE,
+  PLAN_BY_REQUEST_REFUSAL,
   CONFIRMATION_REQUIRED_MESSAGE,
   CONFIRMATION_TYPED_MESSAGE,
   gateRun,
@@ -337,12 +338,32 @@ describe("the run confirmation gate (FND-5)", () => {
   test("an explain request is not classified", async () => {
     process.env.LIBREDB_RUN_CONFIRMATION = "required";
     for (const confirmation of [undefined, "ask"]) {
-      expect(await gateRun(request({ explain: true, confirmation }), clock)).toEqual({
+      expect(await gateRun(request({ explain: "built", confirmation }), clock)).toEqual({
         kind: "run",
         unconfirmed: false,
       });
     }
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  test("a plan asked by request is classified, and a statement the gate would confirm or refuse is refused with no token, in every mode", async () => {
+    for (const mode of ["advisory", "required"]) {
+      process.env.LIBREDB_RUN_CONFIRMATION = mode;
+      for (const confirmation of [undefined, "ask"]) {
+        expect(await gateRun(request({ explain: "by-request", sql: "SELECT 1", confirmation }), clock)).toEqual({
+          kind: "run",
+          unconfirmed: false,
+        });
+        for (const connection of [orders, { ...orders, environment: "production" as const }]) {
+          expect(
+            await gateRun(request({ explain: "by-request", sql: "DELETE FROM t", connection, confirmation }), clock),
+          ).toEqual({ kind: "answer", status: 400, body: { error: PLAN_BY_REQUEST_REFUSAL } });
+        }
+      }
+    }
+    expect(PLAN_BY_REQUEST_REFUSAL).toBe(
+      "This engine plans a statement Studio sends it, so Studio asks it for a plan only of a statement its run gate runs without asking for a confirmation, and this statement is not one: nothing was sent.",
+    );
   });
 
   test.each([
@@ -368,7 +389,7 @@ describe("the run confirmation gate (FND-5)", () => {
   });
 
   test("a malformed field is refused on an explain request too", async () => {
-    expect(await gateRun(request({ explain: true, confirmation: 1 }), clock)).toMatchObject({ status: 400 });
+    expect(await gateRun(request({ explain: "built", confirmation: 1 }), clock)).toMatchObject({ status: 400 });
   });
 
   test("an unreadable mode setting is refused by name, never read as advisory", async () => {

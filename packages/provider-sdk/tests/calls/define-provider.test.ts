@@ -851,9 +851,9 @@ describe("checkProviderModule", () => {
       });
 
     for (const honours of [
-      counted(["params", "offset", "readOnly", "params"]),
-      counted([1, 2, 3, 4, 5]),
-      ["params", "offset", "readOnly", "rows"],
+      counted(["params", "offset", "readOnly", "plan", "params"]),
+      counted([1, 2, 3, 4, 5, 6]),
+      ["params", "offset", "readOnly", "plan", "rows"],
     ]) {
       expect(checkProviderModule(record((r) => (r.manifest.calls.console.execute.honours = honours)))).toEqual([
         refusal("manifest-unreadable", "/manifest/calls/console/execute/honours"),

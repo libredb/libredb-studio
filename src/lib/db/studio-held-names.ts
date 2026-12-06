@@ -6,7 +6,8 @@
  * - Monaco languages, the keys of `HELD_EDITOR_LANGUAGES`, the server-safe table of the editor languages the bundled
  *   declarations state and Studio holds of its own (src/lib/db/held-editor-languages.ts); the
  *   browser's `EDITOR_LANGUAGES` refuses at load every one it holds neither code nor console data for, and a package's
- *   Monaco id stated with its console or tokenizer as data is held by that data instead (`unheldNamePointers`);
+ *   Monaco id stated with its console or tokenizer as data is held by that data instead (`unheldNamePointers`), but
+ *   for a tokenizer stated with a completion table beside one of these languages, which is read for completion only;
  * - the installed editor's own Monaco languages, `MONACO_OWN_LANGUAGES`, generated from the installed monaco-editor
  *   (`bun run editor:languages`), which a language stated as data may not take, since Monaco's own would draw it;
  * - formatter languages, sql-formatter's own `supportedDialects`, the languages the editor's Format can format, in

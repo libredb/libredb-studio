@@ -430,6 +430,8 @@ function proceduralEngine() {
         selectRowBound: "limit",
         constantPredicate: true,
         multiRowInsert: true,
+        countExpression: "COUNT(*)",
+        requestFunctions: null,
       };
     },
   });
@@ -1080,6 +1082,8 @@ describe("analyzeStatement of a package engine's reading", () => {
         selectRowBound: "limit",
         constantPredicate: true,
         multiRowInsert: true,
+        countExpression: "COUNT(*)",
+        requestFunctions: null,
       };
     });
     expect(unterminated.selected).toBe("SELECT 1");

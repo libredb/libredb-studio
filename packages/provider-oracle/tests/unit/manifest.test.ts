@@ -48,11 +48,12 @@ describe("the manifest", () => {
 
   test("the engine entry equals Oracle's legacy declaration but the rows this package states as data", () => {
     // Each difference is a row the move states as data in place of a function Studio held under the engine's id: the
-    // paste as a URL form, no temporal literal, no bound edit and no column writers, the bare drops and two migration
-    // declines over the standard column definition, Studio's default generators, the statement facts that quote every
-    // name and bound Generate Query with FETCH FIRST, and the schema refresh pattern and the writing forms the legacy
-    // provider answered in code; and the object model, the grants and the presentation it stated in code and in the
-    // register. The connection string joins the fields: the legacy provider read it off the whole connection, and the
+    // paste as a URL form, the completion quoting as data (an answer change: the legacy declaration stated none), the
+    // temporal literal as data, the package's own bound edit and typed literal in place of the column
+    // writers, the bare drops and three migration functions of its own, Studio's default generators, the statement
+    // facts that quote every name and bound Generate Query with FETCH FIRST, and the schema refresh pattern and the
+    // writing forms the legacy provider answered in code; and the object model, the grants and the presentation it
+    // stated in code and in the register. The connection string joins the fields: the legacy provider read it off the whole connection, and the
     // host hands a package only the fields its declaration names.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/connection/connectionString/paste/reader",
@@ -67,17 +68,37 @@ describe("the manifest", () => {
       "/migrationDdl/dropIndex",
       "/migrationDdl/dropTable",
       "/migrationDdl/modifyColumn",
-      "/migrationDdl/reasons",
       "/objects (added)",
       "/presentation (added)",
       "/sqlGenerators",
       "/sqlStatements (added)",
+      "/sqlText/completion/formatSegment",
+      "/sqlText/completion/readQuotedQualifier",
       "/sqlText/readQueryForms (added)",
       "/sqlWriting/export/columnWriters",
+      "/sqlWriting/export/typedLiteral",
       "/sqlWriting/forms (added)",
       "/sqlWriting/inlineEdit/boundEdit",
       "/sqlWriting/temporalLiteral",
     ]);
+  });
+
+  test("completions quote a name that is not upper case or that Oracle reserves, and read a quoted qualifier back", () => {
+    // Oracle folds a bare name to upper case and reads a nonquoted identifier as a letter then letters, digits, _, $ and
+    // #; the words are the Oracle SQL Reserved Words of the Oracle Database SQL Language Reference, COLUMN_VALUE and
+    // NESTED_TABLE_ID among them.
+    const completion = engine?.sqlText?.completion;
+    expect(completion?.readQuotedQualifier).toEqual({ quote: '"' });
+    const formatSegment = completion?.formatSegment;
+    if (formatSegment === null || typeof formatSegment !== "object") throw new Error("no completion quoting stated");
+    expect(formatSegment.quote).toBe('"');
+    expect(formatSegment.bareName).toBe("^[A-Z][A-Z0-9_$#]*$");
+    expect(formatSegment.quotedWords).toHaveLength(110);
+    for (const word of ["SELECT", "USER", "ORDER", "ROWNUM", "SYSDATE", "VARCHAR2"]) {
+      expect(formatSegment.quotedWords).toContain(word);
+    }
+    for (const word of formatSegment.quotedWords)
+      expect([word, /^[A-Z][A-Z0-9_$#]*$/.test(word)]).toEqual([word, true]);
   });
 
   test("the editor states Oracle's implicit commit statements", () => {
@@ -136,14 +157,22 @@ describe("the manifest", () => {
       selectRowBound: "fetch-first",
       constantPredicate: true,
       multiRowInsert: true,
+      countExpression: "COUNT(*)",
+      requestFunctions: null,
     });
     expect(engine?.sqlGenerators).toBeNull();
   });
 
-  test("the writing binds no engine function: no temporal literal, no bound edit and no column writers", () => {
-    expect(engine?.sqlWriting?.temporalLiteral).toBeNull();
-    expect(engine?.sqlWriting?.inlineEdit.boundEdit).toBeNull();
+  test("the writing states its temporal literal as data, names no column writers, and its bound edit and typed literal are the package's own", () => {
+    // ORACLE_TEMPORAL_LITERAL at 06446c4c0, the legacy function the declaration named here, as the templates Studio
+    // fills with a date or timestamp text of its ISO shape.
+    expect(engine?.sqlWriting?.temporalLiteral).toEqual({
+      date: "TO_DATE('{text}', 'YYYY-MM-DD')",
+      timestamp: "TO_TIMESTAMP('{text}', 'YYYY-MM-DD HH24:MI:SS')",
+    });
+    expect(engine?.sqlWriting?.inlineEdit.boundEdit).toBe("oracleBoundEdit");
     expect(engine?.sqlWriting?.export.columnWriters).toBeNull();
+    expect(engine?.sqlWriting?.export.typedLiteral).toBe("oracleLiteral");
     // The rest of the writing facts are the declaration's own, every one a shared function.
     expect(engine?.sqlWriting?.escapeLiteral).toBe("literalStandard");
     expect(engine?.sqlWriting?.unescapeLiteral).toBe("unquoteStandard");
@@ -152,20 +181,17 @@ describe("the manifest", () => {
     expect(engine?.sqlWriting?.export.binaryLiteral).toBe("binaryHexToRaw");
   });
 
-  test("the migration writes the bare drops and declines adding and changing a column, each reason listed once", () => {
+  test("the migration writes the bare drops, and the column definition, an added column and a changed column with the package's own functions", () => {
     const ddl = engine?.migrationDdl;
     if (ddl?.tableDdl !== "written") throw new Error("The manifest writes no table DDL.");
-    const reasons = [
-      "Oracle adds a column with ALTER TABLE <table> ADD (<definition>); write it by hand.",
-      "Oracle changes a column with ALTER TABLE <table> MODIFY (...); write it by hand.",
-    ];
     expect(ddl.dropIndex).toBe("dropIndexBare");
     expect(ddl.dropForeignKey).toBe("dropForeignKeyBare");
     expect(ddl.dropTable).toBe("dropTableBare");
-    expect(ddl.columnDef).toBe("columnDefStandard");
-    expect(ddl.addColumn).toEqual({ decline: `-- Oracle: Cannot add this column here. ${reasons[0]}` });
-    expect(ddl.modifyColumn).toEqual({ decline: `-- Oracle: Cannot generate this column change. ${reasons[1]}` });
-    expect(ddl.reasons).toEqual(reasons);
+    // The legacy writers' statements, ported into src/migration-ddl.ts, which Studio's server calls.
+    expect(ddl.columnDef).toBe("oracleColumnDef");
+    expect(ddl.addColumn).toBe("oracleAddColumn");
+    expect(ddl.modifyColumn).toBe("oracleModifyColumn");
+    expect(ddl.reasons).toEqual([]);
     // The slots the shared functions write as Oracle takes them stay the declaration's.
     expect(ddl.transactionWrapper).toBeNull();
     expect(ddl.createIndex).toBe("createIndexStandard");

@@ -15,6 +15,7 @@
  * `literalStandard`), which writes a `'...'` literal with its quote doubled.
  */
 import { type AgentCatalogComposer, type AgentCatalogSelector, equalsClause } from "@libredb/provider-sdk/agent";
+import { duckdbLiteral } from "./sql-writing";
 
 /**
  * DuckDB's catalog is read through its own `duckdb_*` table functions rather than
@@ -140,9 +141,13 @@ export const catalogStatistics: AgentCatalogComposer = (selector, quoteLiteral) 
   narrowing(selector, quoteLiteral) +
   " ORDER BY schema_name, table_name";
 
-/** The record's function table: duckdb's four overlay functions, under the names its manifest states. */
+/**
+ * The record's function table: duckdb's four overlay functions and its export's typed literal (./sql-writing), under
+ * the names its manifest states.
+ */
 export const DUCKDB_FUNCTIONS = {
   duckdb: {
+    duckdbLiteral,
     catalogColumns,
     catalogRelations,
     catalogIndexes,

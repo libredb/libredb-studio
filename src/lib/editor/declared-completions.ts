@@ -7,7 +7,8 @@
  * which reads the cursor's position through the language's own tokenizer or the SDK's shell word reader, and writes
  * its answer as Monaco's suggestions: each item's label, insert text, detail and filter text as the interpreter writes
  * them, its kind as `ITEM_KINDS` maps it, and the range from the answer's start to the cursor. The table arrives
- * compiled through its editor language row (`src/lib/db/editor-language/`), and nothing here names a language.
+ * compiled through its editor language row, or through its engine's row where the engine states it beside one of
+ * Studio's languages (`src/lib/db/editor-language/`), and nothing here names a language.
  */
 import type * as Monaco from "monaco-editor";
 import {

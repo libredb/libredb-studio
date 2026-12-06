@@ -19,6 +19,7 @@ import {
   composeSqlWriting,
   SQL_WRITING,
   SQL_WRITING_FUNCTIONS,
+  SqlWrittenOnServerError,
   sqlWritingFor,
 } from "@/lib/db/sql-writing";
 import type { SqlWritingFunctions } from "@/lib/db/sql-writing";
@@ -62,7 +63,8 @@ const SLOT_NAMES: Readonly<Record<OwnKind, (entry: SqlWritingEntry) => string | 
   unescapeLiterals: (entry) => entry.unescapeLiteral,
   quoteIdentifiers: (entry) => entry.quoteIdentifier,
   placeholders: (entry) => entry.placeholder,
-  temporalLiterals: (entry) => entry.temporalLiteral,
+  // Templates stated as data name no function.
+  temporalLiterals: (entry) => (typeof entry.temporalLiteral === "string" ? entry.temporalLiteral : null),
   insertDocuments: (entry) => entry.insertDocuments,
   boundEdits: (entry) => entry.inlineEdit.boundEdit,
   binaryLiterals: (entry) => entry.export.binaryLiteral,
@@ -275,6 +277,34 @@ describe("Studio's SQL writing, composed from the declarations", () => {
     expect(Object.hasOwn(bare.export, "typedLiteral")).toBe(false);
   });
 
+  test("a temporal literal stated as data writes a text of its kind's ISO shape through its template, and answers none for any other", () => {
+    const entry: SqlWritingEntry = {
+      ...LIBREDB_WRITING,
+      temporalLiteral: { date: "D('{text}')", timestamp: null },
+    };
+    for (const row of [
+      composeSharedSqlWriting("acme", entry),
+      composeSqlWriting("libredb", entry, SQL_WRITING_FUNCTIONS),
+    ]) {
+      const temporal = row.temporalLiteral;
+      expect(temporal).not.toBeNull();
+      expect(temporal?.("2026-09-01", "date")).toBe("D('2026-09-01')");
+      // Text of another shape, and a kind the data states no template for, are left to the caller's quoting.
+      for (const text of ["2026-9-01", "27-JAN-26", "2026-09-01'", "2026-09-01 10:30:00"]) {
+        expect(temporal?.(text, "date")).toBeUndefined();
+      }
+      expect(temporal?.("2026-09-01 10:30:00", "timestamp")).toBeUndefined();
+    }
+    const timestamped = composeSharedSqlWriting("acme", {
+      ...entry,
+      temporalLiteral: { date: null, timestamp: "T('{text}')" },
+    }).temporalLiteral;
+    expect(timestamped?.("2026-09-01 10:30:00", "timestamp")).toBe("T('2026-09-01 10:30:00')");
+    for (const text of ["2026-09-01T10:30:00", "2026-09-01 10:30:00.5", "2026-09-01 10:30"]) {
+      expect(timestamped?.(text, "timestamp")).toBeUndefined();
+    }
+  });
+
   test("each type pattern is compiled once, when its row is composed", () => {
     expect(SUBJECTS.length).toBeGreaterThan(0);
     for (const [id, entry, row] of SUBJECTS) {
@@ -337,10 +367,10 @@ describe("Studio's SQL writing, composed from the declarations", () => {
     expect(() =>
       composeSqlWriting(
         "libredb",
-        { ...libredb, export: { ...libredb.export, typedLiteral: "typedLiteral" } },
+        { ...libredb, export: { ...libredb.export, columnWriters: "columnWriters" } },
         SQL_WRITING_FUNCTIONS,
       ),
-    ).toThrow('libredb names the function "typedLiteral", which Studio holds no function for.');
+    ).toThrow('libredb names the function "columnWriters", which Studio holds no function for.');
     expect(() =>
       composeSqlWriting("libredb", { ...libredb, escapeLiteral: "binaryLiteral" }, SQL_WRITING_FUNCTIONS),
     ).toThrow('libredb names the function "binaryLiteral", which Studio holds no function for.');
@@ -356,11 +386,7 @@ describe("Studio's SQL writing, composed from the declarations", () => {
       composeSqlWriting("libredb", { ...libredb, quoteIdentifier: "toString" }, SQL_WRITING_FUNCTIONS),
     ).toThrow('libredb names the function "toString", which Studio holds no function for.');
     expect(() =>
-      composeSqlWriting(
-        "libredb",
-        { ...libredb, export: { ...libredb.export, createTableKey: { note: "", clause: "typedLiteral" } } },
-        SQL_WRITING_FUNCTIONS,
-      ),
+      composeSqlWriting("libredb", { ...libredb, insertDocuments: "typedLiteral" }, SQL_WRITING_FUNCTIONS),
     ).toThrow('libredb names the function "typedLiteral", which Studio holds no function for.');
   });
 
@@ -434,13 +460,52 @@ describe("Studio's SQL writing, composed from the declarations", () => {
       ["quoteIdentifiers", `acme${randomUUID().slice(0, 8)}`],
       ["quoteIdentifiers", "toString"],
       ["placeholders", "constructor"],
-      ["typedLiterals", "typedLiteral"],
-      ["boundEdits", "boundEdit"],
-      ["createTableKeyClauses", "createTableKeyClause"],
       ["insertDocuments", "insertDocuments"],
     ];
     for (const [kind, name] of cases) {
       expect(() => composeSharedSqlWriting(PACKAGE_ENGINE, naming(entry, kind, name))).toThrow(refused(kind, name));
+    }
+  });
+
+  test("a package's own function at a slot it may name one at binds Studio's refusal, since Studio's server writes that SQL", () => {
+    // The base is LibreDB's package declaration, which names only shared functions: no committed declaration is left
+    // since LibreDB, the last, moved into its provider package (#3182).
+    const entry = LIBREDB_WRITING;
+    expect(
+      (Object.keys(SLOT_NAMES) as OwnKind[]).every((kind) => {
+        const name = SLOT_NAMES[kind](entry);
+        return name === null || isShared(kind, name);
+      }),
+    ).toBe(true);
+    const own = `acme${randomUUID().replaceAll("-", "")}`;
+    const cases: [OwnKind, string, (row: SqlWritingSpec) => () => unknown][] = [
+      ["typedLiterals", "sqlWriting.export.typedLiteral", (row) => () => row.export.typedLiteral?.(1, "INT", String)],
+      [
+        "declareFromSamples",
+        "sqlWriting.export.declareFromSample",
+        (row) => () => row.export.declareFromSample?.("INT", 1),
+      ],
+      ["boundEdits", "sqlWriting.inlineEdit.boundEdit", (row) => () => row.inlineEdit.boundEdit?.("a", "INT", String)],
+      [
+        "createTableKeyClauses",
+        "sqlWriting.export.createTableKey.clause",
+        (row) => () => row.export.createTableKey?.clause(['"a"']),
+      ],
+    ];
+    for (const [kind, path, call] of cases) {
+      for (const name of [own, KIND_SLOTS[kind].slot]) {
+        const named = naming(entry, kind, name);
+        // Both compositions, a package's and one over Studio's table that holds no function of the engine's own.
+        for (const row of [
+          composeSharedSqlWriting(PACKAGE_ENGINE, named),
+          composeSqlWriting(PACKAGE_ENGINE, named, SQL_WRITING_FUNCTIONS),
+        ]) {
+          expect(call(row)).toThrow(SqlWrittenOnServerError);
+          expect(call(row)).toThrow(
+            `${PACKAGE_ENGINE} names its provider package's own function at ${path}, which Studio calls on its server only, so this SQL is written there.`,
+          );
+        }
+      }
     }
   });
 

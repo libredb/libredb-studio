@@ -50,7 +50,13 @@ import {
   SEED_REFUSAL_SENTENCE_MAX_CHARACTERS,
   SEED_REFUSALS_MAX,
   SHAPE_TEST_MAX_BYTES,
+  SQL_DDL_TEXT_MAX_BYTES,
+  SQL_DDL_STATEMENTS_MAX,
+  SQL_DECLARED_TYPE_MAX_CHARACTERS,
+  SQL_LITERAL_MAX_BYTES,
+  SQL_UNWRITABLE_MAX_CHARACTERS,
 } from "@libredb/provider-sdk/calls";
+import { PACKAGE_MIGRATION_DDL_SLOTS, PACKAGE_SQL_WRITING_SLOTS } from "@libredb/provider-sdk/sql";
 
 const COLUMNS = "/agent/overlay/dialect/catalogRead/compose/columns";
 const SCHEMA = "/agent/overlay/dialect/catalogRead/declaredSchema";
@@ -66,10 +72,23 @@ const CONFIRMATION_READER = "/statementLanguageData/confirmation/function";
 const CONNECTION_IMPORTER = "/connection/import/importer";
 const ROW_ACTION = "/editor/dialect/requestFunctions/rowAction";
 const CARD_CHECK = "/statementLanguageData/agent/card/check";
+const COUNT_REQUEST = "/editor/dialect/requestFunctions/count";
+const SQL_TREE_CLICK = "/sqlStatements/requestFunctions/table";
+const SQL_GENERATE_QUERY = "/sqlStatements/requestFunctions/select";
 const MAP_ROWS = "/agent/overlay/dialect/catalogRead/mapRows";
 const RETRY_MATCHES = "/agent/overlay/dialect/catalogRead/retry/matches";
 const RETRY_REWRITE = "/agent/overlay/dialect/catalogRead/retry/rewrite";
 const PASTE_READER = "/connection/connectionString/paste/reader";
+const TYPED_LITERAL = "/sqlWriting/export/typedLiteral";
+const DECLARE_FROM_SAMPLE = "/sqlWriting/export/declareFromSample";
+const BOUND_EDIT = "/sqlWriting/inlineEdit/boundEdit";
+const COLUMN_DEF = "/migrationDdl/columnDef";
+const DROP_INDEX = "/migrationDdl/dropIndex";
+const DROP_FOREIGN_KEY = "/migrationDdl/dropForeignKey";
+const ADD_COLUMN = "/migrationDdl/addColumn";
+const DROP_COLUMN = "/migrationDdl/dropColumn";
+const MODIFY_COLUMN = "/migrationDdl/modifyColumn";
+const CREATE_TABLE_KEY_CLAUSE = "/sqlWriting/export/createTableKey/clause";
 
 /** Rows of two kinds, three rows in all, as Studio hands a capture builder. */
 function captureRows(): Map<string, readonly Record<string, unknown>[]> {
@@ -91,9 +110,9 @@ function verdict(slot: AnsweredFunctionSlot, answer: unknown, handed: readonly u
 }
 
 describe("readFunctionSlots", () => {
-  test("reads the names an engine states at the table's twenty-three slots in their order, once at each slot", () => {
-    expect(FUNCTION_TABLE_SLOTS).toHaveLength(23);
-    expect(FUNCTION_TABLE_SLOTS.slice(-10)).toEqual([
+  test("reads the names an engine states at the table's thirty-six slots in their order, once at each slot", () => {
+    expect(FUNCTION_TABLE_SLOTS).toHaveLength(36);
+    expect(FUNCTION_TABLE_SLOTS.slice(-23)).toEqual([
       READER,
       TREE_CLICK,
       GENERATE_QUERY,
@@ -104,6 +123,19 @@ describe("readFunctionSlots", () => {
       ROW_ACTION,
       CARD_CHECK,
       PASTE_READER,
+      COUNT_REQUEST,
+      SQL_TREE_CLICK,
+      SQL_GENERATE_QUERY,
+      TYPED_LITERAL,
+      DECLARE_FROM_SAMPLE,
+      BOUND_EDIT,
+      COLUMN_DEF,
+      DROP_INDEX,
+      DROP_FOREIGN_KEY,
+      ADD_COLUMN,
+      DROP_COLUMN,
+      MODIFY_COLUMN,
+      CREATE_TABLE_KEY_CLAUSE,
     ]);
     const engine = {
       agent: {
@@ -129,7 +161,12 @@ describe("readFunctionSlots", () => {
       editor: {
         dialect: {
           name: "acme",
-          requestFunctions: { table: "treeClick", select: "generateQuery", rowAction: "rowActionRequest" },
+          requestFunctions: {
+            table: "treeClick",
+            select: "generateQuery",
+            rowAction: "rowActionRequest",
+            count: "countRequest",
+          },
         },
       },
       connection: {
@@ -142,6 +179,27 @@ describe("readFunctionSlots", () => {
         import: { label: "Import a profile", importer: "importProfile" },
       },
       sqlText: { readsSqlText: true, redaction: { kind: "command", reader: "redactionReader" } },
+      sqlStatements: { requestFunctions: { table: "sqlTreeClick", select: "sqlGenerateQuery" } },
+      sqlWriting: {
+        escapeLiteral: "literalStandard",
+        inlineEdit: { boundEdit: "acmeBoundEdit" },
+        export: {
+          binaryLiteral: "binaryStandardHex",
+          declareFromSample: "acmeDeclare",
+          typedLiteral: "acmeLiteral",
+          createTableKey: { note: "-- One key.\n", clause: "acmeKeyClause" },
+        },
+      },
+      migrationDdl: {
+        tableDdl: "written",
+        columnDef: "acmeColumnDef",
+        dropIndex: "acmeDropIndex",
+        dropForeignKey: "acmeDropForeignKey",
+        addColumn: "acmeAddColumn",
+        dropColumn: "acmeDropColumn",
+        modifyColumn: "acmeModifyColumn",
+        dropTable: "dropTableStandard",
+      },
     };
 
     expect(readFunctionSlots(engine)).toEqual({
@@ -163,6 +221,19 @@ describe("readFunctionSlots", () => {
         { slot: ROW_ACTION, name: "rowActionRequest" },
         { slot: CARD_CHECK, name: "checkCard" },
         { slot: PASTE_READER, name: "readPaste" },
+        { slot: COUNT_REQUEST, name: "countRequest" },
+        { slot: SQL_TREE_CLICK, name: "sqlTreeClick" },
+        { slot: SQL_GENERATE_QUERY, name: "sqlGenerateQuery" },
+        { slot: TYPED_LITERAL, name: "acmeLiteral" },
+        { slot: DECLARE_FROM_SAMPLE, name: "acmeDeclare" },
+        { slot: BOUND_EDIT, name: "acmeBoundEdit" },
+        { slot: COLUMN_DEF, name: "acmeColumnDef" },
+        { slot: DROP_INDEX, name: "acmeDropIndex" },
+        { slot: DROP_FOREIGN_KEY, name: "acmeDropForeignKey" },
+        { slot: ADD_COLUMN, name: "acmeAddColumn" },
+        { slot: DROP_COLUMN, name: "acmeDropColumn" },
+        { slot: MODIFY_COLUMN, name: "acmeModifyColumn" },
+        { slot: CREATE_TABLE_KEY_CLAUSE, name: "acmeKeyClause" },
       ],
       unread: [],
     });
@@ -218,6 +289,65 @@ describe("readFunctionSlots", () => {
       ],
     });
     expect(calls).toBe(0);
+  });
+
+  test("a name at a slot that also admits shared names is a table name only where no shared name matches, and a table name equal to a shared name is refused", () => {
+    const own = `acme${randomUUID().replaceAll("-", "")}`;
+    // A shared name at its own slot, a declined change, a column statement's data and a restatement name no function.
+    const shared = {
+      sqlWriting: {
+        inlineEdit: { boundEdit: null },
+        export: { declareFromSample: null, typedLiteral: null, createTableKey: null },
+      },
+      migrationDdl: {
+        tableDdl: "written",
+        columnDef: { ownClauseDefaultKinds: [] },
+        dropIndex: "dropIndexBare",
+        dropForeignKey: "dropForeignKeyStandard",
+        addColumn: { decline: "-- Acme: Cannot add a column." },
+        dropColumn: "dropColumnStandard",
+        modifyColumn: { restate: { words: "MODIFY" } },
+      },
+    };
+    expect(readFunctionSlots(shared)).toEqual({ names: [], unread: [] });
+    // A name that is no shared name at its slot is the package's own, read at its slot.
+    const named = {
+      migrationDdl: {
+        tableDdl: "written",
+        columnDef: "columnDefStandard",
+        dropIndex: own,
+        modifyColumn: "dropTableBare",
+      },
+    };
+    expect(readFunctionSlots(named)).toEqual({
+      names: [
+        { slot: DROP_INDEX, name: own },
+        { slot: MODIFY_COLUMN, name: "dropTableBare" },
+      ],
+      unread: [],
+    });
+    // A refused migration states none of the column slots, and a value of another type is reported unread.
+    expect(readFunctionSlots({ migrationDdl: { tableDdl: "refused" } })).toEqual({ names: [], unread: [] });
+    expect(readFunctionSlots({ migrationDdl: { tableDdl: "written", addColumn: 7 } })).toEqual({
+      names: [],
+      unread: [{ kind: "unreadable", pointer: ADD_COLUMN }],
+    });
+    // The table name equal to another slot's shared name, `dropTableBare` at modifyColumn above, is the manifest
+    // validator's to refuse (`function-name-shared`), since the reader answers what the engine states.
+    expect(PACKAGE_SQL_WRITING_SLOTS).toEqual([
+      "typedLiteral",
+      "declareFromSample",
+      "boundEdit",
+      "createTableKeyClause",
+    ]);
+    expect(PACKAGE_MIGRATION_DDL_SLOTS).toEqual([
+      "columnDef",
+      "dropIndex",
+      "dropForeignKey",
+      "addColumn",
+      "dropColumn",
+      "modifyColumn",
+    ]);
   });
 });
 
@@ -387,7 +517,14 @@ describe("checkFunctionAnswer", () => {
 
   test("a request answer is a text of 1 to 2,097,152 bytes with no control character but a line feed, or null", () => {
     expect(DIALECT_REQUEST_MAX_BYTES).toBe(2_097_152);
-    for (const slot of [TREE_CLICK, GENERATE_QUERY, ROW_ACTION] as const) {
+    for (const slot of [
+      TREE_CLICK,
+      GENERATE_QUERY,
+      ROW_ACTION,
+      COUNT_REQUEST,
+      SQL_TREE_CLICK,
+      SQL_GENERATE_QUERY,
+    ] as const) {
       expect(FUNCTION_ANSWER_FORMS[slot]).toBe("request");
       const within = {
         one: verdict(slot, "x"),
@@ -426,7 +563,14 @@ describe("checkFunctionAnswer", () => {
   });
 
   test("a request answer holding a format character (category Cf) or a line or paragraph separator is refused", () => {
-    for (const slot of [TREE_CLICK, GENERATE_QUERY, ROW_ACTION] as const) {
+    for (const slot of [
+      TREE_CLICK,
+      GENERATE_QUERY,
+      ROW_ACTION,
+      COUNT_REQUEST,
+      SQL_TREE_CLICK,
+      SQL_GENERATE_QUERY,
+    ] as const) {
       const cases: [string, string][] = [
         ["soft hyphen", "\u00ad"],
         ["zero width space", "\u200b"],
@@ -447,6 +591,99 @@ describe("checkFunctionAnswer", () => {
       expect(verdict(slot, "walk\ncoil")).toBe("read");
       expect(verdict(slot, "walk caf\u00e9")).toBe("read");
     }
+  });
+
+  test("a typed literal answers a literal, null for the generic writer, or a one-line sentence of what it cannot write", () => {
+    const marker = randomUUID();
+    expect(checkFunctionAnswer(TYPED_LITERAL, `'${marker}'`, [])).toEqual({ kind: "read", answer: `'${marker}'` });
+    // A literal is data: a line break, a tab or a format character inside a quoted literal is the cell's own.
+    expect(verdict(TYPED_LITERAL, "'a\tb\r\nc\u200bd'")).toBe("read");
+    expect(checkFunctionAnswer(TYPED_LITERAL, null, [])).toEqual({ kind: "read", answer: null });
+    const unwritable = checkFunctionAnswer(TYPED_LITERAL, { unwritable: `a value ${marker}` }, []);
+    expect(unwritable).toEqual({ kind: "read", answer: { unwritable: `a value ${marker}` } });
+    expect(unwritable.kind === "read" && Object.isFrozen(unwritable.answer)).toBe(true);
+    expect(verdict(TYPED_LITERAL, "")).toBe("empty");
+    expect(verdict(TYPED_LITERAL, "x".repeat(SQL_LITERAL_MAX_BYTES))).toBe("read");
+    expect(verdict(TYPED_LITERAL, "x".repeat(SQL_LITERAL_MAX_BYTES + 1))).toBe("over-bound");
+    expect(verdict(TYPED_LITERAL, undefined)).toBe("wrong-form");
+    expect(verdict(TYPED_LITERAL, 7)).toBe("wrong-form");
+    expect(verdict(TYPED_LITERAL, { unwritable: "a", extra: 1 })).toBe("wrong-form");
+    expect(verdict(TYPED_LITERAL, { unwritable: "" })).toBe("empty");
+    expect(verdict(TYPED_LITERAL, { unwritable: "x".repeat(SQL_UNWRITABLE_MAX_CHARACTERS + 1) })).toBe("over-bound");
+    expect(verdict(TYPED_LITERAL, { unwritable: "a\nb" })).toBe("control-character");
+    expect(verdict(TYPED_LITERAL, { unwritable: "a\u202eb" })).toBe("format-character");
+    let calls = 0;
+    const getter = {};
+    Object.defineProperty(getter, "unwritable", {
+      enumerable: true,
+      get() {
+        calls += 1;
+        return "a";
+      },
+    });
+    expect(verdict(TYPED_LITERAL, getter)).toBe("wrong-form");
+    expect(calls).toBe(0);
+  });
+
+  test("a type read from a sample answers one line of a declared type, or null to leave the declared type", () => {
+    expect(checkFunctionAnswer(DECLARE_FROM_SAMPLE, "VARIANT", [])).toEqual({ kind: "read", answer: "VARIANT" });
+    expect(checkFunctionAnswer(DECLARE_FROM_SAMPLE, null, [])).toEqual({ kind: "read", answer: null });
+    expect(verdict(DECLARE_FROM_SAMPLE, "x".repeat(SQL_DECLARED_TYPE_MAX_CHARACTERS))).toBe("read");
+    expect(verdict(DECLARE_FROM_SAMPLE, "x".repeat(SQL_DECLARED_TYPE_MAX_CHARACTERS + 1))).toBe("over-bound");
+    expect(verdict(DECLARE_FROM_SAMPLE, "")).toBe("empty");
+    expect(verdict(DECLARE_FROM_SAMPLE, "INT\n);")).toBe("control-character");
+    expect(verdict(DECLARE_FROM_SAMPLE, "INT\u2028")).toBe("format-character");
+    expect(verdict(DECLARE_FROM_SAMPLE, undefined)).toBe("wrong-form");
+  });
+
+  test("a bound edit, a column definition, a create table key clause and a migration statement answer a text of the request form, and a column change a list of one or more", () => {
+    expect(FUNCTION_ANSWER_FORMS[CREATE_TABLE_KEY_CLAUSE]).toBe("ddl-fragment");
+    for (const slot of [
+      BOUND_EDIT,
+      COLUMN_DEF,
+      CREATE_TABLE_KEY_CLAUSE,
+      DROP_INDEX,
+      DROP_FOREIGN_KEY,
+      ADD_COLUMN,
+      DROP_COLUMN,
+    ] as const) {
+      expect({ slot, read: verdict(slot, "ALTER TABLE t\nDROP x;") }).toEqual({ slot, read: "read" });
+      expect({ slot, long: verdict(slot, "x".repeat(SQL_DDL_TEXT_MAX_BYTES)) }).toEqual({ slot, long: "read" });
+      expect({ slot, over: verdict(slot, "x".repeat(SQL_DDL_TEXT_MAX_BYTES + 1)) }).toEqual({
+        slot,
+        over: "over-bound",
+      });
+      expect({ slot, cr: verdict(slot, "a\rb") }).toEqual({ slot, cr: "control-character" });
+      expect({ slot, cf: verdict(slot, "a\u2066b") }).toEqual({ slot, cf: "format-character" });
+      expect({ slot, empty: verdict(slot, "") }).toEqual({ slot, empty: "empty" });
+    }
+    // Only a bound edit may answer null, which binds the text unchanged.
+    expect(checkFunctionAnswer(BOUND_EDIT, null, [])).toEqual({ kind: "read", answer: null });
+    expect(verdict(COLUMN_DEF, null)).toBe("wrong-form");
+    expect(verdict(CREATE_TABLE_KEY_CLAUSE, null)).toBe("wrong-form");
+    expect(verdict(DROP_INDEX, null)).toBe("wrong-form");
+    const change = checkFunctionAnswer(MODIFY_COLUMN, ["ALTER TABLE t MODIFY a INT;", "UPDATE t SET a = 0;"], []);
+    expect(change).toEqual({ kind: "read", answer: ["ALTER TABLE t MODIFY a INT;", "UPDATE t SET a = 0;"] });
+    expect(change.kind === "read" && Object.isFrozen(change.answer)).toBe(true);
+    expect(verdict(MODIFY_COLUMN, [])).toBe("wrong-form");
+    expect(verdict(MODIFY_COLUMN, "ALTER TABLE t MODIFY a INT;")).toBe("wrong-form");
+    expect(
+      verdict(
+        MODIFY_COLUMN,
+        Array.from({ length: SQL_DDL_STATEMENTS_MAX }, () => "x"),
+      ),
+    ).toBe("read");
+    expect(
+      verdict(
+        MODIFY_COLUMN,
+        Array.from({ length: SQL_DDL_STATEMENTS_MAX + 1 }, () => "x"),
+      ),
+    ).toBe("over-bound");
+    expect(verdict(MODIFY_COLUMN, ["a", ""])).toBe("empty");
+    expect(verdict(MODIFY_COLUMN, ["a", "b\u0000"])).toBe("control-character");
+    const holed: unknown[] = ["a"];
+    holed[2] = "b";
+    expect(verdict(MODIFY_COLUMN, holed)).toBe("wrong-form");
   });
 
   test("a seed check's answer is a bounded list of a field and a one-line sentence", () => {
@@ -1109,7 +1346,7 @@ describe("checkFunctionAnswer", () => {
       expect({ name, verdict: verdict(BUILD, answer, [rows]) }).toEqual({ name, verdict: refusal });
     }
     expect(calls).toBe(0);
-    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(22);
+    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(35);
   });
 
   test("a capture builder's answer is held to its form: tables by name, each with columns, indexes and foreign keys, within the bounds", () => {

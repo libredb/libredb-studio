@@ -37,11 +37,13 @@ import { logger } from "@/lib/logger";
 import type { ComposedPackage } from "@/lib/provider-host/composed-admission";
 import {
   NAMES_KEY_SENTENCE,
+  REQUEST_FORM_UNNAMED_SENTENCE,
   PACKAGE_REQUEST_DECLINED_SENTENCE,
   REQUEST_READ_RANGES_SENTENCE,
   UNDECLARED_ROW_ACTION_SENTENCE,
 } from "@/lib/provider-host/dialect-requests";
 import { libraryAdmission } from "@/lib/provider-host/library-admission";
+import { SQL_WRITTEN_IN_BROWSER_SENTENCE } from "@/lib/provider-host/server-sql-writing";
 import { PackageFunctionError } from "@/lib/provider-host/package-functions";
 import type { DatabaseConnection } from "@/lib/types";
 import { type EditableEngine, packageRow } from "../../../helpers/package-catalog";
@@ -317,6 +319,63 @@ function writesRequests(engine: EditableEngine): void {
   };
 }
 
+/** Names the package's own typed literal and bound edit, written on Studio's server. */
+function writesSql(engine: EditableEngine): void {
+  const writing = engine.sqlWriting as Record<string, Record<string, unknown>>;
+  (writing as Record<string, unknown>).placeholder = "placeholderQuestion";
+  writing.export.typedLiteral = "acmeTyped";
+  writing.inlineEdit.boundEdit = "acmeBound";
+}
+
+describe("the library's SQL writing", () => {
+  test("writeEngineSql writes a package engine's export and bound edits as Studio's server does, admitting its packages first", async () => {
+    forgetServerCatalog();
+    const pkg: SessionPackage = { name: "@acme/provider-writing", engine: "acmewriting", edit: writesSql };
+    const composed = composedSessionPackage(scratch, pkg);
+    const list = composedList([composed.row]);
+    const library = libraryAdmission(list.read);
+    const marker = randomUUID();
+    setHooks(pkg.engine, {
+      acmeTyped: (value) => (typeof value === "string" ? `ACME '${value}'` : null),
+      acmeBound: (text, _declared, bind) => `ACME(${(bind as (value: string) => string)(text as string)})`,
+    });
+
+    expect([list.reads(), composed.loads()]).toEqual([0, 0]);
+    expect(
+      await library.writeEngineSql(connection(pkg.engine), {
+        form: "export",
+        format: "sql-insert",
+        fields: ["id", "tag"],
+        rows: [{ id: 7, tag: marker }],
+        firstRow: 0,
+        tabName: "acme_rows",
+      }),
+    ).toEqual({ text: `INSERT INTO acme_rows ("id", "tag") VALUES (7, ACME '${marker}');` });
+    expect([list.reads(), composed.loads()]).toEqual([1, 1]);
+    expect(
+      await library.writeEngineSql(connection(pkg.engine), {
+        form: "bound-edit",
+        edits: [{ text: marker, declaredType: null }],
+      }),
+    ).toEqual({ values: ["ACME(?)"], binds: [marker] });
+
+    // A malformed input is refused by name before anything is called, and a form the package names no function for
+    // in Studio's sentence.
+    expect(
+      await rejection(() =>
+        library.writeEngineSql(connection(pkg.engine), { form: "bound-edit", edits: [{ text: 1 }] } as never),
+      ),
+    ).toBeInstanceOf(TypeError);
+    const browserWritten = await rejection(() =>
+      library.writeEngineSql(connection(pkg.engine), {
+        form: "migration",
+        diff: { tables: [], summary: { added: 0, removed: 0, modified: 0 }, hasChanges: false },
+      }),
+    );
+    expect((browserWritten as Error).message).toBe(SQL_WRITTEN_IN_BROWSER_SENTENCE);
+  });
+});
+
 describe("the library's object requests", () => {
   test("the library writes the request a package's function wrote for an object, admitting its packages first", async () => {
     forgetServerCatalog();
@@ -546,7 +605,7 @@ describe("the library's object requests", () => {
 
     // A malformed input is refused by the member it holds wrong, before anything is admitted or called.
     const malformed: [unknown, string][] = [
-      [{ form: "count", path: ["a"], columns: [] }, '"form"'],
+      [{ form: "total", path: ["a"], columns: [] }, '"form"'],
       [{ form: "table", path: [], columns: [] }, '"path"'],
       [{ form: "table", path: ["a", 1], columns: [] }, '"path"'],
       [{ form: "table", columns: [] }, '"path"'],
@@ -567,6 +626,13 @@ describe("the library's object requests", () => {
 
     // A bundled engine's request was refused in the route's sentence, admitting nothing; no engine is bundled since
     // LibreDB's move (backlog PP398).
+
+    // A count of an engine whose package names no count function is refused in the route's sentence, calling nothing.
+    const uncounted = await rejection(() =>
+      library.writeObjectRequest(connection(pkg.engine), { form: "count", path: ["main", "t"], columns: [] }),
+    );
+    expect((uncounted as Error).message).toBe(REQUEST_FORM_UNNAMED_SENTENCE);
+    expect([list.reads(), composed.loads(), calls]).toEqual([1, 1, 0]);
 
     // A type that names no engine admits first, then is refused by name and not-sent, as the factory refuses it.
     const unknown = await rejection(() =>
@@ -689,10 +755,10 @@ describe("the library's object requests", () => {
       expect((error as Error).message).toContain(member);
     }
     const form = await rejection(() =>
-      library.writeObjectRequest(connection(engine), { ...asked, form: "count" } as unknown as ObjectRequestInput),
+      library.writeObjectRequest(connection(engine), { ...asked, form: "total" } as unknown as ObjectRequestInput),
     );
     expect((form as Error).message).toBe(
-      'The object request input\'s "form" must be "table", "select" or "rowAction".',
+      'The object request input\'s "form" must be "table", "select", "count" or "rowAction".',
     );
     expect(calls).toBe(0);
 
@@ -760,6 +826,7 @@ describe("the providers entry's reach", () => {
         "isProviderPackageOpenFailure",
         "LibraryAdmissionSummary",
         "withOneShotTunnel",
+        "writeEngineSql",
         "writeObjectRequest",
         "removeProvider",
         "clearProviderCache",

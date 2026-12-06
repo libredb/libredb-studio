@@ -10,6 +10,7 @@
  * dialect name of Studio's is written here.
  */
 import { randomUUID } from "node:crypto";
+import type { ProviderFunction } from "@libredb/provider-sdk/calls";
 import { parseGrantRegister, type RegisterRow } from "@libredb/grant-register";
 import type { ClientCatalog, ClientEngine } from "@/lib/catalog/client-catalog";
 import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
@@ -64,6 +65,8 @@ export function withBacktickSqlWriting(engine: EditableEngine): void {
     selectRowBound: "limit",
     constantPredicate: true,
     multiRowInsert: true,
+    countExpression: "COUNT(*)",
+    requestFunctions: null,
   };
 }
 
@@ -75,6 +78,8 @@ export interface PlantedSqlEngineOptions {
   readonly reviewed?: boolean;
   readonly edit?: (engine: EditableEngine) => void;
   readonly editManifest?: (manifest: EditableManifest) => void;
+  /** The planted engine's function table, by the names its manifest states; absent, it exports none. */
+  readonly functions?: Readonly<Record<string, ProviderFunction>>;
 }
 
 /** The planted engine: the server's catalog and record of it, the browser's catalog and entry, and its capabilities. */
@@ -91,12 +96,14 @@ export function plantedSqlEngine({
   reviewed = true,
   edit,
   editManifest,
+  functions,
 }: PlantedSqlEngineOptions = {}): PlantedSqlEngine {
   const id = plantedEngineId();
   const manifest = admittedManifest(id, edit, [], editManifest);
   const pkg = admittedFor(`acme-sql-${randomUUID()}`, manifest, {
     version: `1.0.0-m${randomUUID().replaceAll("-", "")}`,
     digest: generatedDigest(),
+    ...(functions === undefined ? {} : { functions: { [id]: functions } }),
   });
   const sqlText = manifest.engines[0]?.sqlText;
   const rows: RegisterRow[] = [];

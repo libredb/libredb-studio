@@ -47,11 +47,13 @@ export interface SqlGrammarFunctions {
  * source holds for that engine at that slot: a legacy record's command redaction reader, bound per event by
  * ./statement-redaction.ts, of which no legacy engine holds one now (a package engine's reader is bound through its
  * package's function table), and a legacy engine's completion quoting, of which no legacy engine names one now
- * (PostgreSQL's left with it for its provider package, which names none). The completion readers run in the browser,
+ * (PostgreSQL's left with it for its provider package, which states it as data). The completion readers run in the browser,
  * so only Studio's own functions are bound here: a name this table does not hold is refused when the grammar is
  * composed, and
  * a package's engine names none, since the SDK's manifest validator, which admission runs, refuses a completion reader
- * it names (packages/provider-sdk/src/manifest/validate.ts; docs/providers/CONTRACT.md, clauses S-9 and S-10).
+ * it names (packages/provider-sdk/src/manifest/validate.ts; docs/providers/CONTRACT.md, clauses S-9 and S-10): it
+ * states its completion quoting as data instead, which `segmentFormatterOf` and `quotedQualifierReaderOf` write with
+ * no function of this table.
  * tests/unit/db/sql-grammar/compose.test.ts holds the table to exactly the names the committed declarations and the
  * legacy records' grants give.
  */
@@ -70,10 +72,59 @@ export const SQL_GRAMMAR_FUNCTIONS: SqlGrammarFunctions = Object.freeze({
  */
 export { grammarFromFacts };
 
+type CompletionEntry = SqlTextEntry["completion"];
+
+/** `name` wrapped in `quote`, each `quote` in it doubled: the delimited name a completion quoting stated as data writes. */
+function delimited(name: string, quote: string): string {
+  return `${quote}${name.replaceAll(quote, quote + quote)}${quote}`;
+}
+
+/**
+ * The segment formatter `declared` states: bound through `functions` by its name; for an engine's completion quoting
+ * stated as data (`completionQuoting`), a formatter that writes a segment bare exactly where the bare name pattern,
+ * compiled once here with no flag, matches it whole and the quoted words do not list it, and otherwise delimited in the
+ * quote; null where it states none.
+ */
+function segmentFormatterOf(
+  id: string,
+  declared: CompletionEntry["formatSegment"],
+  functions: SqlGrammarFunctions,
+): SegmentFormatter | null {
+  if (declared === null) return null;
+  if (typeof declared === "string") return boundFunction(id, functions.segmentFormatters, declared);
+  const bare = new RegExp(declared.bareName);
+  const quoted: ReadonlySet<string> = new Set(declared.quotedWords);
+  const { quote } = declared;
+  return (segment) => (bare.test(segment) && !quoted.has(segment) ? segment : delimited(segment, quote));
+}
+
+/** `text` as a RegExp source that matches it literally. */
+function literalSource(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * The quoted qualifier reader `declared` states: bound through `functions` by its name; for a reading stated as data
+ * (`quotedQualifierReading`), a reader of the qualifier the text up to a dot ends in when it is written inside the
+ * quote, a doubled quote in it read as one, and none otherwise; null where it states none.
+ */
+function quotedQualifierReaderOf(
+  id: string,
+  declared: CompletionEntry["readQuotedQualifier"],
+  functions: SqlGrammarFunctions,
+): QuotedQualifierReader | null {
+  if (declared === null) return null;
+  if (typeof declared === "string") return boundFunction(id, functions.quotedQualifierReaders, declared);
+  const quote = literalSource(declared.quote);
+  const qualifier = new RegExp(`${quote}((?:[^${quote}]|${quote}${quote})+)${quote}\\.$`);
+  const doubled = declared.quote + declared.quote;
+  return (textToDot) => textToDot.match(qualifier)?.[1]?.replaceAll(doubled, declared.quote);
+}
+
 /**
  * Engine `id`'s grammar row, composed from `entry`, its projected SQL text, and `functions`: the grammar by
  * `grammarFromFacts`; `readsSqlText` as declared; the update target's flag and its two word lists as sets in the
- * declared order; and each completion reader bound through `functions` or null. The row holds no redaction. The row and
+ * declared order; and each completion reader bound through `functions`, written from its data, or null. The row holds no redaction. The row and
  * every record in it are frozen, a trailing limit clause apart, whose `lastIndex` is the engine's to write.
  *
  * @throws {Error} Naming the engine and the name, for a function name `functions` holds none for at its slot, a name it
@@ -90,14 +141,8 @@ export function composeSqlGrammar(id: string, entry: SqlTextEntry, functions: Sq
       extraSetOperators: Object.freeze(new Set(updateTarget.extraSetOperators)),
     }),
     completion: Object.freeze({
-      formatSegment:
-        completion.formatSegment === null
-          ? null
-          : boundFunction(id, functions.segmentFormatters, completion.formatSegment),
-      readQuotedQualifier:
-        completion.readQuotedQualifier === null
-          ? null
-          : boundFunction(id, functions.quotedQualifierReaders, completion.readQuotedQualifier),
+      formatSegment: segmentFormatterOf(id, completion.formatSegment, functions),
+      readQuotedQualifier: quotedQualifierReaderOf(id, completion.readQuotedQualifier, functions),
     }),
   });
 }

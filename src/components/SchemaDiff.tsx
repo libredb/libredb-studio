@@ -33,6 +33,8 @@ import { logger } from "@/lib/logger";
 import { useAllConnections } from "@/hooks/use-all-connections";
 import { diffSchemas } from "@/lib/schema-diff/diff-engine";
 import { generateMigrationSQL } from "@/lib/schema-diff/migration-generator";
+import { migrationWrittenOnServer } from "@/lib/db/migration-ddl";
+import { httpSqlWriter } from "@/hooks/server-request";
 import type { SchemaDiff as SchemaDiffType, TableDiff } from "@/lib/schema-diff/types";
 import { SnapshotTimeline } from "@/components/SnapshotTimeline";
 import { UnavailableTypeMarker } from "@/components/connection-type-label";
@@ -173,6 +175,12 @@ async function sessionScopedContainers(
 interface DiffScope {
   readonly container: string | null;
 }
+
+/** The migration view's line while Studio's server writes the migration of an engine whose package writes it. */
+const SERVER_MIGRATION_PENDING = "-- Studio's server is writing this migration.";
+
+/** The migration view's line where Studio's server answered a migration with no text. */
+const SERVER_MIGRATION_UNREADABLE = "-- Studio's server answered this migration with no text.";
 
 /** The picker's values: a database name can be anything, so it is prefixed and the whole connection is not a prefix of one. */
 const WHOLE_CONNECTION = "whole";
@@ -894,15 +902,48 @@ export function SchemaDiff({ schema, connection }: SchemaDiffProps) {
     return diffSchemas(sourceSchema, targetSchema);
   }, [sourceId, targetId, currentSchema, snapshots, missingSnapshotId, liveRefusal]);
 
+  // An empty type counted as no connection before; the no-connection dialect is NO_CONNECTION_MIGRATION_DDL's. Every
+  // engine, bundled or a provider package's, is read from its served entry (docs/providers/CONTRACT.md, S-19), and only
+  // once a diff has changes to write: a type no served engine names is refused by `servedEngine` there, as before.
+  const hasChanges = diff?.hasChanges === true;
+  const migrationEngine = useMemo(() => {
+    const type = connection?.type || undefined;
+    return !hasChanges || type === undefined ? undefined : servedEngine(engineCatalog, type);
+  }, [hasChanges, connection, engineCatalog]);
+  // An engine whose provider package names its own migration function has its migration written by Studio's server
+  // (`migrationWrittenOnServer`): the panel posts the diff to POST /api/db/sql-writing (`httpSqlWriter`) and shows the
+  // text it answered for that diff, or its refusal as one comment line, and writes nothing of it in the browser.
+  const serverWritesMigration = migrationWrittenOnServer(migrationEngine);
+  const [serverMigration, setServerMigration] = useState<{ diff: SchemaDiffType; text: string } | null>(null);
+  useEffect(() => {
+    if (!serverWritesMigration || connection === null || !diff || !diff.hasChanges) return;
+    let current = true;
+    httpSqlWriter(connection)
+      .write({ form: "migration", diff })
+      .then(
+        (answer) => {
+          if (current) setServerMigration({ diff, text: "text" in answer ? answer.text : SERVER_MIGRATION_UNREADABLE });
+        },
+        (error: unknown) => {
+          const sentence = error instanceof Error ? error.message : String(error);
+          if (current) setServerMigration({ diff, text: `-- ${sentence.replace(/[\r\n\u2028\u2029]+/g, " ")}` });
+        },
+      );
+    return () => {
+      current = false;
+    };
+  }, [serverWritesMigration, connection, diff]);
+
   // Generate migration SQL
   const migrationSQL = useMemo(() => {
     if (!diff || !diff.hasChanges) return "";
-    // An empty type counted as no connection before; the no-connection dialect is NO_CONNECTION_MIGRATION_DDL's.
-    const type = connection?.type || undefined;
-    // Every engine, bundled or a provider package's, is written from its served entry (docs/providers/CONTRACT.md,
-    // S-19); a type no served engine names is refused by `servedEngine`.
-    return generateMigrationSQL(diff, type === undefined ? undefined : servedEngine(engineCatalog, type));
-  }, [diff, connection, engineCatalog]);
+    if (serverWritesMigration) {
+      return serverMigration !== null && serverMigration.diff === diff
+        ? serverMigration.text
+        : SERVER_MIGRATION_PENDING;
+    }
+    return generateMigrationSQL(diff, migrationEngine);
+  }, [diff, migrationEngine, serverWritesMigration, serverMigration]);
 
   // Get all connections for cross-connection comparison
   const { connections: allConnections } = useAllConnections();

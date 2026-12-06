@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readProviderDeclarations } from "@/lib/db";
 import { createErrorResponse } from "@/lib/api/errors";
-import { recordCapabilities, recordResumesBilledCompute } from "@/lib/db/client-capabilities";
+import { recordCapabilities, recordResumesBilledCompute, withSessionRunControls } from "@/lib/db/client-capabilities";
 import { assertOpenable } from "@/lib/db/open-check";
 import { connectionTextScrub, type ProviderTextScrub } from "@/lib/db/operations/provider-text";
 import { declaredSessionModel, legacyConnection, legacyProviderType, servedPackage } from "@/lib/db/server-catalog";
@@ -31,8 +31,9 @@ export const dynamic = "force-dynamic";
  * connection's own fields and host, so the browser sends it no background check. That body is read without opening a session, after
  * core's open check refuses by name, not-sent, a connection it could never open.
  * Where the editor cache already holds the connection's editor session under the caller's own key, the body answers
- * that session's run controls over the declared ones (`cachedSessionRunControls`), its cancel offer and its blocking
- * claim, and states `runControls: "session"`; otherwise the declared calls answer and it states `runControls:
+ * that session's run controls over the declared ones (`cachedSessionRunControls`, laid over them by
+ * `withSessionRunControls`), its cancel offer, its blocking claim and the plan its open stated, and states
+ * `runControls: "session"`; otherwise the declared calls answer and it states `runControls:
  * "declared"`, so the browser knows whether to ask again once a run opened the session. A legacy engine's body states
  * no `runControls`. The browser reads a package's engine,
  * its client facts and the grants it reads, from `GET /api/engines` (src/app/api/engines/route.ts), not from this body.
@@ -73,14 +74,14 @@ export async function POST(req: NextRequest) {
       const objectModel = declaredSessionModel(engine);
       const labels = engine.presentation?.labels;
       const controls = await cachedSessionRunControls(named, execution);
+      const declared = {
+        ...recordCapabilities(engine, objectModel, servedPackage(engine).session),
+        ...(recordResumesBilledCompute(engine, named) ? { resumesBilledCompute: true as const } : {}),
+      };
       return NextResponse.json({
         engine: { id: engine.id, displayName: engine.displayName },
         objectModel,
-        capabilities: {
-          ...recordCapabilities(engine, objectModel, servedPackage(engine).session),
-          ...(recordResumesBilledCompute(engine, named) ? { resumesBilledCompute: true } : {}),
-          ...controls,
-        },
+        capabilities: controls === null ? declared : withSessionRunControls(declared, controls),
         runControls: controls === null ? "declared" : "session",
         ...(labels === undefined ? {} : { labels }),
       });

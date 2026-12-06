@@ -161,6 +161,8 @@ describe("the manifest", () => {
       // carried several rows.
       constantPredicate: true,
       multiRowInsert: true,
+      countExpression: "COUNT(*)",
+      requestFunctions: null,
     });
     // The legacy `prepareQuery` left a statement that ends in an OFFSET with no LIMIT as written, since Druid refuses
     // `OFFSET n LIMIT m`, its OFFSET with or without ROWS; a statement with its own LIMIT is one the limiter leaves

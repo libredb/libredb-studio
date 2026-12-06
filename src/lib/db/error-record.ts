@@ -38,6 +38,7 @@ import {
   type ErrorKind,
   EXECUTE_OUTCOMES,
   type ExecuteOutcome,
+  isFixStatement,
   PROVIDER_ERROR_KEY,
   PROVIDER_ERROR_KINDS,
   PROVIDER_NOT_SENT_KINDS,
@@ -261,10 +262,11 @@ export type PackageErrorKind =
       readonly engineCode?: string;
       readonly sqlState?: string;
       readonly reasonCode?: ProviderProfileDenyCode;
+      readonly fixStatement?: string;
     }
   | { readonly kind: "internal" };
 
-const PACKAGE_RECORD_KEYS = ["kind", "outcome", "engineCode", "sqlState", "reasonCode"] as const;
+const PACKAGE_RECORD_KEYS = ["kind", "outcome", "engineCode", "sqlState", "reasonCode", "fixStatement"] as const;
 
 const PACKAGE_RECORD_MEMBERS: ReadonlySet<PropertyKey> = new Set(PACKAGE_RECORD_KEYS);
 
@@ -280,10 +282,11 @@ function ownData(object: object, key: PropertyKey): { readonly value: unknown } 
  * The kind a provider package's thrown value raises as data (docs/providers/CONTRACT.md, clause E-9): the record the
  * SDK's `providerError` put under `PROVIDER_ERROR_KEY`, read from own data properties only, so no getter of the package
  * runs. The value must be an `Error`, the brand an own data property, and the record a plain object whose own keys,
- * symbols included, are among `kind`, `outcome`, `engineCode`, `sqlState` and `reasonCode`, each an own data property:
- * `kind` one of `PROVIDER_ERROR_KINDS`, `outcome` absent or `not-sent` on a kind of `PROVIDER_NOT_SENT_KINDS`, the
- * engine code and the SQLSTATE matching their patterns, and `reasonCode` absent or one of `PROVIDER_PROFILE_DENY_CODES`
- * on kind `execution-profile`, so a deny code the SDK would refuse is never passed through. Anything else is
+ * symbols included, are among `kind`, `outcome`, `engineCode`, `sqlState`, `reasonCode` and `fixStatement`, each an
+ * own data property: `kind` one of `PROVIDER_ERROR_KINDS`, `outcome` absent or `not-sent` on a kind of
+ * `PROVIDER_NOT_SENT_KINDS`, the engine code and the SQLSTATE matching their patterns, `reasonCode` absent or one of
+ * `PROVIDER_PROFILE_DENY_CODES` on kind `execution-profile`, so a deny code the SDK would refuse is never passed
+ * through, and `fixStatement` absent or one the SDK's `isFixStatement` admits on kind `authentication`. Anything else is
  * `internal`, the reading of any value a package throws that is no such record. The record need not be frozen, since it
  * is read once here; a value whose reading throws, such as a revoked proxy, throws here as it does in `errorKind`.
  */
@@ -299,7 +302,7 @@ export function packageErrorKind(error: unknown): PackageErrorKind {
     Object.hasOwn(record, key) ? ownData(record, key) : { value: undefined },
   );
   if (members.some((member) => member === undefined)) return INTERNAL;
-  const [kind, outcome, engineCode, sqlState, reasonCode] = members.map((member) => member?.value);
+  const [kind, outcome, engineCode, sqlState, reasonCode, fixStatement] = members.map((member) => member?.value);
   if (!isOneOf(PROVIDER_ERROR_KINDS, kind)) return INTERNAL;
   if (outcome !== undefined && !(outcome === "not-sent" && isOneOf(PROVIDER_NOT_SENT_KINDS, kind))) return INTERNAL;
   if (engineCode !== undefined && !(typeof engineCode === "string" && ENGINE_CODE_PATTERN.test(engineCode))) {
@@ -309,11 +312,13 @@ export function packageErrorKind(error: unknown): PackageErrorKind {
   if (reasonCode !== undefined && !(kind === "execution-profile" && isOneOf(PROVIDER_PROFILE_DENY_CODES, reasonCode))) {
     return INTERNAL;
   }
+  if (fixStatement !== undefined && !(kind === "authentication" && isFixStatement(fixStatement))) return INTERNAL;
   return {
     kind,
     ...(outcome === undefined ? {} : { outcome: "not-sent" as const }),
     ...(engineCode === undefined ? {} : { engineCode: engineCode as string }),
     ...(sqlState === undefined ? {} : { sqlState: sqlState as string }),
     ...(reasonCode === undefined ? {} : { reasonCode: reasonCode as ProviderProfileDenyCode }),
+    ...(fixStatement === undefined ? {} : { fixStatement }),
   };
 }

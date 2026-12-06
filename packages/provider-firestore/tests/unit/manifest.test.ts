@@ -51,11 +51,10 @@ describe("the manifest", () => {
     // its presentation, its statement language (language.test holds it to the legacy agent leg), the dialect's
     // request functions (functions.test holds them to the legacy generator row), the editor's grammar and completion
     // (grammar.test and completions.test hold them to the legacy editor tests), and the editor write path's proof,
-    // which names the package's own request table. Two are offers the package does not serve: the Explain button,
-    // whose strategy is Studio's code reading the legacy parser, and Generate Count Query, which a package engine
-    // serves only through the generators Firestore lacks.
+    // which names the package's own request table. One is the Explain button's format: Studio's engine-neutral
+    // plan-rows, the statement sent with the execute request field plan and planned by the package, where the legacy
+    // strategy was Studio's code reading the legacy parser.
     expect(differences(legacyDeclaration, engine)).toEqual([
-      "/editor/dialect/offersCountQuery",
       "/editor/dialect/requestFunctions (added)",
       "/editor/explainFormat",
       "/editor/language/completionData (added)",
@@ -68,9 +67,9 @@ describe("the manifest", () => {
     ]);
     expect(legacyDeclaration.statementLanguageData).toBeNull();
     expect(legacyDeclaration.editor.explainFormat).toBe("firestore-explain");
-    expect(engine?.editor.explainFormat).toBeNull();
+    expect(engine?.editor.explainFormat).toBe("plan-rows");
     expect(legacyDeclaration.editor.dialect.offersCountQuery).toBe(true);
-    expect(engine?.editor.dialect?.offersCountQuery).toBe(false);
+    expect(engine?.editor.dialect?.offersCountQuery).toBe(true);
     expect(engine?.editor.dialect?.generators).toBeNull();
     expect(engine?.cautions).toBeUndefined();
   });
@@ -248,10 +247,10 @@ describe("the manifest", () => {
     ]);
   });
 
-  test("the calls offer the console with readOnly and cancel, the tree, Source, the Keys panel, the monitoring panel and the Test Connection check, and nothing else", () => {
+  test("the calls offer the console with readOnly, plan and cancel, the tree, Source, the Keys panel, the monitoring panel and the Test Connection check, and nothing else", () => {
     expect(manifest.calls).toEqual({
       console: {
-        execute: { honours: ["readOnly"] },
+        execute: { honours: ["readOnly", "plan"] },
         cancel: "offered",
         endScope: "not-offered",
         transaction: "not-offered",

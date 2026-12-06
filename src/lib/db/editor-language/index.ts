@@ -28,7 +28,9 @@ import type { EditorCompletionContext, EditorLanguageCode, EditorLanguageContrib
  * dialects, which no registration depends on, and after them the consoles stated as data. A served package engine's
  * console or tokenizer stated as data, with the completion table stated beside a tokenizer, has no row here either:
  * the editor composes it from the page's catalog (`declaredConsoleLanguages`, `declaredTokenizerLanguages`), registers
- * it after these and completes it from that row (`registerEditorCompletions`).
+ * it after these and completes it from that row (`registerEditorCompletions`). A tokenizer and completion table an
+ * engine states beside one of these languages register nothing: they complete that engine's editors alone
+ * (`declaredEngineCompletions`).
  */
 const EDITOR_LANGUAGE_CODE = Object.freeze({
   sql: SQL_EDITOR_LANGUAGE,
@@ -233,16 +235,17 @@ export function declaredConsoleLanguages(catalog: ClientCatalog): Readonly<Recor
 /**
  * The tokenizers the served engines of `catalog` state as data, as rows `registerEditorLanguages` registers, keyed by
  * Monaco id in catalog order: each served engine whose entry states `editor.language.tokenizerData`, under its tab
- * editor's Monaco id. A row holds its accent and a `register` that registers the tokenizer, compiled once here, through
- * `registerTokenizerLanguage`; where the entry states `editor.language.completionData` beside it, a `completions` that
- * registers the table, compiled once here, through `registerDeclaredCompletions` over the editor's schema objects, and
- * no completion source where it states none. It has no formatter, so the tab has no Format button, and no console. No
- * bundled declaration states a tokenizer as data: `composeEditorLanguages` refuses one at load as a language Studio
- * holds no code for.
+ * editor's Monaco id, where `EDITOR_LANGUAGES` holds no row for that id. A row holds its accent and a `register` that
+ * registers the tokenizer, compiled once here, through `registerTokenizerLanguage`; where the entry states
+ * `editor.language.completionData` beside it, a `completions` that registers the table, compiled once here, through
+ * `registerDeclaredCompletions` over the editor's schema objects, and no completion source where it states none. It has
+ * no formatter, so the tab has no Format button, and no console. A tokenizer stated under an id `EDITOR_LANGUAGES`
+ * holds is no row here: Studio's language keeps drawing the tabs, and the tokenizer completes that engine's editors
+ * alone (`declaredEngineCompletions`). No bundled declaration states a tokenizer as data: `composeEditorLanguages`
+ * refuses one at load as a language Studio holds no code for.
  *
  * @throws {Error} Naming the id and both engines, where two served engines state one tokenizer id with different
- * facts; naming the id and the engine, where an engine states a tokenizer under an id `EDITOR_LANGUAGES` holds. The
- * server's catalog refuses both before it serves them (its `editor-language` set rule), so each is a host defect.
+ * facts, which the server's catalog refuses before it serves them (its `editor-language` set rule), so a host defect.
  * @throws {TokenizerDataError} Where a stated tokenizer is one the SDK's validator refuses, which admission refuses
  * before it is served, so a host defect too.
  * @throws {CompletionDataError} Where a stated completion table is one the SDK's validator refuses beside its
@@ -258,12 +261,7 @@ export function declaredTokenizerLanguages(
   for (const { id, client } of catalog.engines) {
     const { language, tabEditor } = client.editor;
     const data = language.tokenizerData;
-    if (data === undefined) continue;
-    if (Object.hasOwn(EDITOR_LANGUAGES, tabEditor.monacoId)) {
-      throw new Error(
-        `The tokenizer ${JSON.stringify(tabEditor.monacoId)} stated by ${id} is under a Monaco id Studio's editor registry holds.`,
-      );
-    }
+    if (data === undefined || Object.hasOwn(EDITOR_LANGUAGES, tabEditor.monacoId)) continue;
     const earlier = stated.get(tabEditor.monacoId);
     if (earlier === undefined) stated.set(tabEditor.monacoId, { engine: id, language, data });
     else if (JSON.stringify(earlier.language) !== JSON.stringify(language)) {
@@ -308,9 +306,57 @@ function declaredTokenizerContribution(
 }
 
 /**
+ * The completion sources the served engines of `catalog` state beside one of Studio's editor languages, keyed by engine
+ * id in catalog order: each served engine whose entry states `editor.language.tokenizerData` under a tab editor Monaco
+ * id `EDITOR_LANGUAGES` holds. Such a tokenizer is read for completion only: a row holds the language's Monaco id, its
+ * accent and a `completions` that registers the completion table stated beside the tokenizer, compiled once here,
+ * through `registerDeclaredCompletions` over the editor's schema objects. It registers nothing, so Studio's language
+ * keeps drawing the tabs, and has no formatter, so Studio's language keeps formatting them. `registerEditorCompletions`
+ * answers an editor of that engine in that language from this row, and every other editor from Studio's.
+ *
+ * @throws {Error} Naming the id and the engine, where an engine states such a tokenizer with no completion table beside
+ * it, which admission refuses before it is served (`unheldNamePointers` in src/lib/provider-host/held-names.ts), so a
+ * host defect.
+ * @throws {TokenizerDataError} Where a stated tokenizer is one the SDK's validator refuses, which admission refuses
+ * before it is served, so a host defect too.
+ * @throws {CompletionDataError} Where a stated completion table is one the SDK's validator refuses beside its
+ * tokenizer, which admission refuses before it is served, so a host defect too.
+ */
+export function declaredEngineCompletions(
+  catalog: ClientCatalog,
+): Readonly<Record<string, EditorLanguageContribution>> {
+  const rows: [string, Readonly<EditorLanguageContribution>][] = [];
+  for (const { id, client } of catalog.engines) {
+    const { language, tabEditor } = client.editor;
+    const data = language.tokenizerData;
+    if (data === undefined || !Object.hasOwn(EDITOR_LANGUAGES, tabEditor.monacoId)) continue;
+    const completion = language.completionData;
+    if (completion === undefined) {
+      throw new Error(
+        `The tokenizer ${JSON.stringify(tabEditor.monacoId)} stated by ${id} beside Studio's editor language states no completion table.`,
+      );
+    }
+    const compiled = compileCompletions(completion, data);
+    const { monacoId } = tabEditor;
+    rows.push([
+      id,
+      Object.freeze<EditorLanguageContribution>({
+        monacoId,
+        accent: language.accent,
+        completions: (monaco, context) =>
+          registerDeclaredCompletions(monaco, monacoId, compiled, context.schemaObjects),
+      }),
+    ]);
+  }
+  return Object.freeze(Object.fromEntries(rows));
+}
+
+/**
  * Register the completion source of an editor in `language`, or answer undefined where the language has none or the
- * context gives it nothing to complete. A language `EDITOR_LANGUAGES` holds answers from its row; any other answers
- * from the row `declared` holds under its id, the tokenizers and completion tables the page's catalog states as data
+ * context gives it nothing to complete. A language `EDITOR_LANGUAGES` holds answers from the row `engines` holds under
+ * the context's `databaseType` where that row is in `language`, the completion table that engine states beside Studio's
+ * language (`declaredEngineCompletions`), and from Studio's row otherwise; any other language answers from the row
+ * `declared` holds under its id, the tokenizers and completion tables the page's catalog states as data
  * (`declaredTokenizerLanguages`). The caller disposes the answer when the language or the context changes.
  */
 export function registerEditorCompletions(
@@ -318,9 +364,14 @@ export function registerEditorCompletions(
   language: EditorLanguage,
   context: EditorCompletionContext,
   declared: Readonly<Record<string, EditorLanguageContribution>> = {},
+  engines: Readonly<Record<string, EditorLanguageContribution>> = {},
 ): Monaco.IDisposable | undefined {
   const held = contributionOf(language);
-  if (held !== undefined) return held.completions?.(monaco, context);
+  if (held !== undefined) {
+    const engine = context.databaseType;
+    const own = engine !== undefined && Object.hasOwn(engines, engine) ? engines[engine] : undefined;
+    return (own?.monacoId === language ? own : held).completions?.(monaco, context);
+  }
   return Object.hasOwn(declared, language) ? declared[language].completions?.(monaco, context) : undefined;
 }
 

@@ -15,8 +15,8 @@
  *    data `handle`, throws a `TypeError` naming the package's defect, and the call fails alone (clause C-31). An answer
  *    with a handle whose `serverVersion` or `engineUser` is present and no text throws the same way, once its handle is
  *    closed.
- * 5. The refinement it answered is read against the manifest's calls (`checkRefinement`) and the engine's maintenance
- *    (`sessionMaintenance`): a refusal closes the handle under a cleanup context and answers `called` true with the
+ * 5. The refinement it answered is read against the manifest's calls (`checkRefinement`), the engine's maintenance
+ *    (`sessionMaintenance`) and the engine's explain formats (`sessionExplainFormat`): a refusal closes the handle under a cleanup context and answers `called` true with the
  *    refusals (clause C-10), before its cautions are read, so a refused refinement is the first refusal, as `serve`
  *    answers it.
  * 6. The cautions it answered, where it answered any, are read by own data property, an own `undefined` read as
@@ -36,7 +36,10 @@
  *    statement session states the metadata-only operations the declaration states, by reference, which the host core
  *    holds every read-only execute answer to (clause M-62); any other session, and one whose declaration states none,
  *    states none. A session whose refinement states that its statements run on the host's own thread
- *    (`runsStatements`) states `runsStatementsOnHostThread`, and no other session does.
+ *    (`runsStatements`) states `runsStatementsOnHostThread`, and no other session does. A session whose refinement states
+ *    an explain format (`explain`) states it as `explainFormat`, read against the formats its engine declares
+ *    (`sessionExplainFormat`, refused at step 5 as `refinement-widens` for one it does not), null where it withdraws
+ *    Explain, and no other session states one.
  *
  * `teardownContractSession` tears a session down under the teardown's deadlines (clause C-45): its close under a cleanup
  * context with the package's environment, waited for at most the close deadline, with no rollback step, since a contract
@@ -81,6 +84,7 @@ import {
   type Refinement,
   runsStatementsOnHostThread,
   sessionCalls,
+  sessionExplainFormat,
   type SocketEgress,
   sessionMaintenance,
 } from "@libredb/provider-sdk/calls";
@@ -144,6 +148,11 @@ export interface DeclaredSession {
    * it grants none, so a reading the row did not review under its data's digest is never called.
    */
   readonly readings?: readonly AgentCuratedReading[];
+  /**
+   * The explain formats the engine declares (`editor.explainFormat`, then each of `editor.explainFormatAlternatives`),
+   * which a session's stated explain format is read against; absent where it declares none, so no format is admitted.
+   */
+  readonly explainFormats?: readonly string[];
 }
 
 /** An open that answered a session, with what the package reported beside its handle. */
@@ -221,21 +230,30 @@ function refinementOf(answer: object): { readonly refine: unknown } | { readonly
 
 /**
  * The refinement `answer` holds, read against `declared`: its refusals, by `checkRefinement` and then by
- * `sessionMaintenance`, or the refinement and the session's maintenance it narrows.
+ * `sessionMaintenance` and `sessionExplainFormat`, or the refinement, the session's maintenance it narrows and the
+ * explain format it states, undefined where it states none.
  */
 function narrowed(
   declared: DeclaredSession,
   answer: object,
 ):
   | { readonly refusals: readonly CallRefusal[] }
-  | { readonly refine: Refinement | undefined; readonly maintenance: EngineMaintenance } {
+  | {
+      readonly refine: Refinement | undefined;
+      readonly maintenance: EngineMaintenance;
+      readonly explainFormat: string | null | undefined;
+    } {
   const read = refinementOf(answer);
   if ("refusals" in read) return read;
   const refusals = checkRefinement(declared.calls, read.refine);
   if (refusals.length > 0) return { refusals };
   const refine = read.refine as Refinement | undefined;
   try {
-    return { refine, maintenance: sessionMaintenance(declared.maintenance, refine) };
+    return {
+      refine,
+      maintenance: sessionMaintenance(declared.maintenance, refine),
+      explainFormat: sessionExplainFormat(declared.explainFormats ?? [], refine),
+    };
   } catch (error) {
     if (!(error instanceof CallRefusalError)) throw error;
     return { refusals: error.refusals };
@@ -249,7 +267,8 @@ function narrowed(
  * `objects.source`, `objects.keyScan` or `objects.edit`, and `metadataOnly`, the declaration's, where it states some
  * and the session is a read-only statement session, and `withholdsInventory` where `readOnly`, the open's policy, is
  * true, `calls` offers `objects.tree` and the model states an agent walk scope of `none`, and
- * `runsStatementsOnHostThread` where `onHostThread`, the claim its open stated, is true. Its Test Connection check is
+ * `runsStatementsOnHostThread` where `onHostThread`, the claim its open stated, is true, and `explainFormat` where
+ * `explainFormat`, the format its open stated, is not undefined. Its Test Connection check is
  * bound where `calls` offer it, which no refinement withdraws, and so is its agent reading (`agentReading`), with
  * `readings`, the ones its engine is granted, an empty list where it is granted none.
  */
@@ -264,6 +283,7 @@ function bindSession(
   readOnlyStatements: boolean,
   readOnly: boolean,
   onHostThread: boolean,
+  explainFormat: string | null | undefined,
   readings: readonly AgentCuratedReading[],
 ): ContractSession {
   const { console: consoleImpl, objects, maintenance: maintenanceImpl, monitoring, testConnection, agent } = impl;
@@ -273,6 +293,7 @@ function bindSession(
     readOnlyStatements,
     ...(readOnlyStatements && metadataOnly !== undefined && { metadataOnly }),
     ...(onHostThread && { runsStatementsOnHostThread: true as const }),
+    ...(explainFormat !== undefined && { explainFormat }),
     maintenance,
     panels,
     readings,
@@ -422,6 +443,7 @@ export async function openContractSession(
     ctx.policy.readOnly && ctx.policy.sendsStatements,
     ctx.policy.readOnly,
     runsStatementsOnHostThread(narrowing.refine),
+    narrowing.explainFormat,
     declared.readings ?? NO_READINGS,
   );
   return {

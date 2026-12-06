@@ -534,8 +534,9 @@ export function TestDataGenerator({
         )
           return val;
         // A date or a timestamp in the engine's own literal where its row states one
-        // (#1400: Oracle refuses the quoted ISO text, and its provider package states no
-        // literal yet); every other engine writes the text as its literal.
+        // (#1400: Oracle reads quoted ISO text through NLS_DATE_FORMAT and refuses it, and
+        // SQL Server reads a datetime's through the session's date order, so each package
+        // states templates); every other engine writes the text as its literal.
         if (col.faker.generator === "date") return writing.temporalLiteral?.(val, "date") ?? writing.escapeLiteral(val);
         if (col.faker.generator === "datetime")
           return writing.temporalLiteral?.(val, "timestamp") ?? writing.escapeLiteral(val);

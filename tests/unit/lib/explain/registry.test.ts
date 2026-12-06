@@ -28,6 +28,7 @@ const EVERY_FORMAT: Record<ExplainFormat, true> = {
   "bigquery-dryrun": true,
   "snowflake-json": true,
   "spark-text": true,
+  "plan-rows": true,
 };
 
 /**
@@ -91,17 +92,22 @@ const NOT_A_READ = [
 ];
 
 /**
- * A strategy builds a statement for a text that leads with SELECT or WITH, or states `providerMarker`: its statement is
- * the caller's text behind a marker only the engine's own bundled provider reads, and no provider package's engine is
- * offered a plan in that format.
+ * A strategy builds a statement for a text that leads with SELECT or WITH, or states `planByRequest`: its statement is
+ * the caller's text as written, sent with the execute request field `plan` to a session whose execute plans it without
+ * running it.
  */
-describe("a strategy builds a plan only for a read, or states its provider's marker", () => {
+describe("a strategy builds a plan only for a read, or plans the caller's statement by request", () => {
   test.each([...EXPLAIN_FORMATS])(
-    "every strategy builds a statement only for a text that leads with SELECT or WITH, or states that its statement is a marker its own provider reads (%s)",
+    "every strategy builds a statement only for a text that leads with SELECT or WITH, or states that it plans the caller's statement by request (%s)",
     (format) => {
       const strategy = getExplainStrategy(format);
       if (strategy === null) throw new Error(`no strategy is registered for ${format}`);
-      if (strategy.providerMarker === true) return;
+      if (strategy.planByRequest === true) {
+        for (const mode of ["estimate", "analyze"] as const) {
+          for (const text of NOT_A_READ) expect(strategy.buildSql(text, mode, HANDED_GRAMMAR)).toBe(text);
+        }
+        return;
+      }
       for (const rule of ["nesting", "flat"] as const) {
         const grammar = withBlockComment(DEFAULT_SQL_GRAMMAR, rule);
         for (const mode of ["estimate", "analyze"] as const) {

@@ -5,7 +5,9 @@
  * and the functions themselves, one under each name the vocabulary lists, with `binaryText`; and the vocabulary of
  * Studio's shared migration DDL functions, `SHARED_MIGRATION_DDL_FUNCTIONS`, with the fills of a declined change,
  * `MIGRATION_DECLINE_FILLS`, and their slot and name types (clause S-19), and the fills of a dropped default a column
- * restatement does not remove, `MIGRATION_REMOVAL_FILLS`.
+ * restatement does not remove, `MIGRATION_REMOVAL_FILLS`; and the slots of each at which a package's engine may name a
+ * function of its own, `PACKAGE_SQL_WRITING_SLOTS` and `PACKAGE_MIGRATION_DDL_SLOTS`, with the parts a migration
+ * function is handed, `MigrationColumn` and `MigrationIndex`.
  * The declared column types collector, `declaredColumnTypes`, with its answer type `DeclaredColumnTypes`.
  * Studio's SQL span reader, `readSqlSpan` with the readings over it (`hasUnterminatedSpan`,
  * `hasLoneCarriageReturnInLineComment`, `hasCodeCharacter`, `spanGrammarOf`), and its word readers, `readSqlWord`,
@@ -37,10 +39,14 @@ export { type LeadingKeyword, readLeadingKeyword } from "./leading-keyword";
 export {
   MIGRATION_DECLINE_FILLS,
   MIGRATION_REMOVAL_FILLS,
+  type MigrationColumn,
   type MigrationDdlSlot,
   type MigrationDeclineFill,
   type MigrationDeclineSlot,
+  type MigrationIndex,
   type MigrationRemovalFill,
+  PACKAGE_MIGRATION_DDL_SLOTS,
+  type PackageMigrationDdlSlot,
   SHARED_MIGRATION_DDL_FUNCTIONS,
   type SharedMigrationDdlFunction,
 } from "./migration-ddl";
@@ -69,6 +75,8 @@ export {
   literalDoubleAndBackslash,
   literalStandard,
   literalUnicode,
+  PACKAGE_SQL_WRITING_SLOTS,
+  type PackageSqlWritingSlot,
   placeholderAtP,
   placeholderColon,
   placeholderDollar,

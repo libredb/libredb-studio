@@ -32,6 +32,8 @@ import {
   text,
 } from "@libredb/provider-sdk/agent";
 import { pasteReader } from "./paste";
+import { mssqlAddColumn, mssqlDropIndex, mssqlModifyColumn } from "./migration-ddl";
+import { mssqlBoundEdit, mssqlLiteral } from "./sql-writing";
 
 /** `LIKE` for the email shape (B26, `PROFILE_SHAPES`). */
 export const emailShapeTest: AgentEmailShapeTest = (quoted, likePattern) => `${quoted} LIKE '${likePattern}'`;
@@ -239,11 +241,17 @@ export const statisticsBuild: AgentStatisticsBuilder = (rows) => {
 };
 
 /**
- * The record's function table: mssql's seven overlay functions and its paste reader (`paste.ts`), under the names its
- * manifest states.
+ * The record's function table: mssql's seven overlay functions, its export's typed literal and inline edit's bound edit
+ * (./sql-writing), its migration's added column, index drop and column change (./migration-ddl), and its paste reader
+ * (`paste.ts`), under the names its manifest states.
  */
 export const MSSQL_FUNCTIONS = {
   mssql: {
+    mssqlLiteral,
+    mssqlBoundEdit,
+    mssqlAddColumn,
+    mssqlDropIndex,
+    mssqlModifyColumn,
     catalogColumns,
     catalogRelations,
     catalogIndexes,

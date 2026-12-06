@@ -14,7 +14,7 @@ import { QueryEditor, QueryEditorRef } from "@/components/QueryEditor";
 import { StudioTabBar, QueryToolbar, BottomPanel } from "@/components/studio/index";
 import { StudioModals } from "@/components/studio/StudioModals";
 import { DEFAULT_MASKING_CONFIG, type MaskingConfig } from "@/lib/data-masking";
-import type { DatabaseObject, ObjectRequestInput } from "@/lib/db/types";
+import type { DatabaseObject, ObjectRequestInput, SqlWritingInput } from "@/lib/db/types";
 import type { DatabaseType } from "@/lib/types";
 import { activationRowActionForKind, findKind, kindHasSource, relationKindIds } from "@/lib/db/object-kinds";
 import { objectPathLabel } from "@/lib/db/object-path";
@@ -40,7 +40,18 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { ChunkBoundary, ViewLoading } from "@/components/LazyView";
 import { lazyRetry } from "@/lib/lazy";
 import { editorLanguageOfTabType, tabTypeOf } from "@/lib/catalog/editor-facts";
-import { buildResultExport, type ResultExportFormat, type ResultExportSource } from "@/lib/export/result-export";
+import {
+  buildResultExport,
+  type ResultExportFile,
+  type ResultExportFormat,
+  type ResultExportSource,
+} from "@/lib/export/result-export";
+import {
+  buildResultFileWith,
+  SQL_WRITING_BODY_MAX_BYTES,
+  sqlExportWrittenOnServer,
+  withResultFile,
+} from "@/lib/export/sql-export-chunks";
 import { writeToClipboard } from "@/components/copy-button";
 import { downloadText } from "@/lib/export/download";
 
@@ -520,9 +531,9 @@ function StudioWorkspaceView({
       query: tabMgr.currentTab.resultQuery,
       // Was missing from this callback's dependencies, so a SQL export written
       // after the host switched connections quoted its literals for whichever
-      // engine happened to be active on the first render. The library's catalog
-      // serves only bundled engines, each stating its SQL writing, so no SQL form
-      // is refused here.
+      // engine happened to be active on the first render. A SQL form of an engine
+      // whose package writes its SQL is asked of the host's server, or refused
+      // where the host declares no SQL writer (`buildResultFile` below).
       engine: activeEngine ?? undefined,
       // The host's own declared column types (`use-query-adapter` carries them),
       // which the DDL form prefers over a type guessed from a value.
@@ -530,20 +541,44 @@ function StudioWorkspaceView({
     };
   }, [tabMgr.currentTab, activeEngine]);
 
+  /**
+   * The file `format` writes of the tab's rows, or null where there is none. A SQL form of an engine whose provider
+   * package writes its typed cells or column types (`sqlExportWrittenOnServer`) is asked of the host's server through
+   * its `writeEngineSql` (the adapter's `sqlWriter`), in row chunks of at most `SQL_WRITING_BODY_MAX_BYTES` of JSON
+   * each, and answered as a promise; where the host declares no SQL writer, or its server refuses, the toast carries
+   * the sentence and nothing is written. Every other file is written in the browser at once, as before.
+   */
+  const { sqlWriter } = conn;
   const buildResultFile = useCallback(
-    (format: ResultExportFormat, csvDelimiter?: CsvDelimiter) => {
+    (
+      format: ResultExportFormat,
+      csvDelimiter?: CsvDelimiter,
+    ): ResultExportFile | null | Promise<ResultExportFile | null> => {
       const source = buildExportSource();
       if (source === null) return null;
-      return buildResultExport(format, { ...source, csvDelimiter });
+      if (!sqlExportWrittenOnServer(format, source)) return buildResultExport(format, { ...source, csvDelimiter });
+      const connection = conn.activeConnection;
+      const writer =
+        sqlWriter === undefined || connection === null
+          ? undefined
+          : { write: (input: SqlWritingInput) => sqlWriter(connection, input), inputBytes: SQL_WRITING_BODY_MAX_BYTES };
+      return buildResultFileWith(format, { ...source, csvDelimiter }, writer).catch((error: unknown) => {
+        toast({
+          title: "SQL export refused",
+          description: error instanceof Error ? error.message : String(error),
+          variant: "destructive",
+        });
+        return null;
+      });
     },
-    [buildExportSource],
+    [buildExportSource, sqlWriter, conn.activeConnection, toast],
   );
 
   const exportResults = useCallback(
     (format: ResultExportFormat, _hydrated?: unknown, csvDelimiter?: CsvDelimiter) => {
-      const file = buildResultFile(format, csvDelimiter);
-      if (file === null) return;
-      downloadText(file.content, file.mimeType, `query_result_export.${file.extension}`);
+      withResultFile(buildResultFile(format, csvDelimiter), (file) =>
+        downloadText(file.content, file.mimeType, `query_result_export.${file.extension}`),
+      );
     },
     [buildResultFile],
   );
@@ -562,16 +597,16 @@ function StudioWorkspaceView({
    */
   const copyResults = useCallback(
     (format: ResultExportFormat, _hydrated?: unknown, csvDelimiter?: CsvDelimiter) => {
-      const file = buildResultFile(format, csvDelimiter);
-      if (file === null) return;
-      void writeToClipboard(file.content).then((copied) => {
-        if (copied) toast({ title: `Copied ${file.extension.toUpperCase()} to clipboard` });
-        else
-          toast({
-            title: "Could not copy to clipboard",
-            description: "Select the text and copy it yourself, or export the result as a file.",
-            variant: "destructive",
-          });
+      withResultFile(buildResultFile(format, csvDelimiter), (file) => {
+        void writeToClipboard(file.content).then((copied) => {
+          if (copied) toast({ title: `Copied ${file.extension.toUpperCase()} to clipboard` });
+          else
+            toast({
+              title: "Could not copy to clipboard",
+              description: "Select the text and copy it yourself, or export the result as a file.",
+              variant: "destructive",
+            });
+        });
       });
     },
     [buildResultFile, toast],

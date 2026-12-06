@@ -245,7 +245,12 @@ describe("the manifest schema", () => {
 
     expect(optional("sqlWriting")).toEqual(["forms"]);
     expect(optional("exportFacts")).toEqual(["compositeLiterals"]);
-    expect(optional("editor")).toEqual(["implicitCommit", "schemaRefresh", "withholdsColumnProfile"]);
+    expect(optional("editor")).toEqual([
+      "explainFormatAlternatives",
+      "implicitCommit",
+      "schemaRefresh",
+      "withholdsColumnProfile",
+    ]);
     expect(optional("editorLanguageFacts")).toEqual(["completionData", "consoleData", "tokenizerData"]);
     expect(optional("editorCompletion")).toEqual(["commandLine", "positions"]);
     expect(optional("editorCompletionWordList")).toEqual(["detail"]);
@@ -267,10 +272,11 @@ describe("the manifest schema", () => {
     expect(optional("iconPath")).toEqual(["fill", "stroke"]);
     expect(optional("iconPolyline")).toEqual(["fill", "stroke"]);
     expect(optional("connection")).toEqual(["billedCompute", "hostEndpoint"]);
+    // An engine that shortens a long name without an error states its identifier byte bound; every other leaves it out.
+    expect(optional("createTableForm")).toEqual(["maxIdentifierBytes"]);
     // Inside each new member every fact is required.
     for (const name of [
       "writingForms",
-      "createTableForm",
       "autoIncrementKey",
       "schemaRefreshPattern",
       "compositeLiterals",

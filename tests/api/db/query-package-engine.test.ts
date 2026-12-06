@@ -55,13 +55,15 @@ import {
 import {
   ACME_LANGUAGE_DATA,
   ownLanguagePlanFormat,
-  providerMarkerPlanFormat,
+  planByRequestFormat,
   withBlockComments,
   withHostPaging,
   withPlan,
   withStatementLanguageData,
 } from "../../helpers/package-catalog";
-import { getExplainStrategy } from "@/lib/explain";
+import { EXPLAIN_FORMATS, getExplainStrategy } from "@/lib/explain";
+import { PLAN_BY_REQUEST_REFUSAL } from "@/lib/api/run-confirmation";
+import type { ExplainFormat } from "@/lib/db/types";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 import { bundledProviderError } from "../../helpers/bundled-provider-error";
 import { legacyRow, PACKAGE_BODY_ROWS_TEXT, TAGGED_COLUMNS, taggedRow } from "../../helpers/package-cells";
@@ -166,8 +168,10 @@ const PLAN_GRANTED = "acmeqplangranted";
 const PLAN_NESTING = "acmeqplannesting";
 const PLAN_UNREVIEWED = "acmeqplanunreviewed";
 const PLAN_NOT_SQL = "acmeqplannotsql";
-const PLAN_MARKER = "acmeqplanmarker";
+const PLAN_REQUEST = "acmeqplanrequest";
+const PLAN_UNHONOURED = "acmeqplanunhonoured";
 const PLAN_READ_ONLY = "acmeqplanreadonly";
+const PLAN_MEASURED = "acmeqplanmeasured";
 const NUMBERED = "acmeqnumbered";
 const providers = scratchDirectory("studio-query-package-");
 let engines: Map<string, EngineRecord>;
@@ -272,11 +276,35 @@ const PLAN_NOT_SQL_PACKAGE: SessionPackage = {
     (engine.sqlText as { readsSqlText: boolean }).readsSqlText = false;
   },
 };
-/** A plan in a format whose statement only the engine's own bundled provider reads. */
-const PLAN_MARKER_PACKAGE: SessionPackage = {
-  name: "acme-q-planmarker",
-  engine: PLAN_MARKER,
-  edit: (engine) => withPlan(providerMarkerPlanFormat())(engine),
+/** A plan asked by request, its execute honouring plan, its grammar reviewed by its row. */
+const PLAN_REQUEST_PACKAGE: SessionPackage = {
+  name: "acme-q-planrequest",
+  engine: PLAN_REQUEST,
+  honours: ["plan"],
+  edit: (engine) => withPlan(planByRequestFormat())(engine),
+};
+/** A plan asked by request, on an engine whose execute does not honour plan. */
+const PLAN_UNHONOURED_PACKAGE: SessionPackage = {
+  name: "acme-q-planunhonoured",
+  engine: PLAN_UNHONOURED,
+  edit: (engine) => withPlan(planByRequestFormat())(engine),
+};
+/** The second explain format Studio holds whose statement is the engine's own, found at run time. */
+function alternativePlanFormat(): ExplainFormat {
+  const format = EXPLAIN_FORMATS.find(
+    (name) => name !== ownLanguagePlanFormat() && getExplainStrategy(name)?.planByRequest !== true,
+  );
+  if (format === undefined) throw new Error("Studio holds one explain format whose statement is the engine's own");
+  return format;
+}
+/** A plan, and a second format a session of the engine may state it measured at open, its grammar reviewed by its row. */
+const PLAN_MEASURED_PACKAGE: SessionPackage = {
+  name: "acme-q-planmeasured",
+  engine: PLAN_MEASURED,
+  edit: (engine) => {
+    withPlan()(engine);
+    (engine.editor as Record<string, unknown>).explainFormatAlternatives = [alternativePlanFormat()];
+  },
 };
 /** A plan, on an engine whose execute serves only the read-only statement session. */
 const PLAN_READ_ONLY_PACKAGE: SessionPackage = {
@@ -360,8 +388,10 @@ beforeAll(async () => {
       PLAN_NESTING_PACKAGE,
       PLAN_UNREVIEWED_PACKAGE,
       PLAN_NOT_SQL_PACKAGE,
-      PLAN_MARKER_PACKAGE,
+      PLAN_REQUEST_PACKAGE,
+      PLAN_UNHONOURED_PACKAGE,
       PLAN_READ_ONLY_PACKAGE,
+      PLAN_MEASURED_PACKAGE,
       NUMBERED_PACKAGE,
     ],
     {
@@ -375,8 +405,10 @@ beforeAll(async () => {
         languageSha256: languageDataSha256(ACME_LANGUAGE_DATA),
         readsSqlText: false,
       },
-      [PLAN_MARKER]: { grammarSha256: declaredGrammarSha256(PLAN_MARKER_PACKAGE) },
+      [PLAN_REQUEST]: { grammarSha256: declaredGrammarSha256(PLAN_REQUEST_PACKAGE) },
+      [PLAN_UNHONOURED]: { grammarSha256: declaredGrammarSha256(PLAN_UNHONOURED_PACKAGE) },
       [PLAN_READ_ONLY]: { grammarSha256: declaredGrammarSha256(PLAN_READ_ONLY_PACKAGE) },
+      [PLAN_MEASURED]: { grammarSha256: declaredGrammarSha256(PLAN_MEASURED_PACKAGE) },
       [HOST_PAGED]: { grammarSha256: declaredGrammarSha256(HOST_PAGED_PACKAGE) },
       [WORDS]: { ownWords: "scrubbed" },
       [REVIEWED]: { grammarSha256: declaredGrammarSha256(REVIEWED_PACKAGE) },
@@ -1881,8 +1913,123 @@ describe("POST /api/db/query asks a provider package's engine for a plan", () =>
     ]);
   });
 
+  test("an explain is built in the format the session stated at open, and a session that withdrew Explain is refused", async () => {
+    const grammar = engines.get(PLAN_MEASURED)?.statementGrammar;
+    const strategy = getExplainStrategy(alternativePlanFormat());
+    if (grammar === undefined || grammar === null || strategy === null) throw new Error("the engine holds no grammar");
+    const opening = (explain: string | null) => {
+      const seen = hooksFor(PLAN_MEASURED);
+      const hooks = { calls: seen.calls };
+      setHooks(PLAN_MEASURED, {
+        open: () => {
+          hooks.calls.push({ name: "open", args: [] });
+          return Promise.resolve({ handle: { session: randomUUID() }, refine: { explain } });
+        },
+        close: () => Promise.resolve(),
+        health: () => Promise.resolve({}),
+        execute: (...args: unknown[]) => {
+          hooks.calls.push({ name: "execute", args });
+          return Promise.resolve({
+            results: [source([["alpha", 1]])],
+            warnings: [],
+            executionTimeMs: 1,
+            pageApplied: false,
+          });
+        },
+      });
+      return seen;
+    };
+
+    const measured = opening(alternativePlanFormat());
+    const { status, body } = await post({
+      connection: connectionOf(PLAN_MEASURED),
+      sql: "SELECT * FROM t",
+      explain: { mode: "analyze" },
+    });
+    expect(status).toBe(200);
+    expect(body.explainFormat).toBe(alternativePlanFormat());
+    const built = strategy.buildSql("SELECT * FROM t", "analyze", grammar);
+    if (built === null) throw new Error("the stated format declines SELECT * FROM t");
+    expect(executeRequests(measured).map((request) => (request as { statement: string }).statement)).toEqual([built]);
+
+    const withdrawn = opening(null);
+    const refused = await post({
+      connection: connectionOf(PLAN_MEASURED),
+      sql: "SELECT * FROM t",
+      explain: { mode: "analyze" },
+    });
+    expect([refused.status, refused.body.error]).toEqual([400, "This server does not support EXPLAIN"]);
+    expect(executeRequests(withdrawn)).toEqual([]);
+    hooksFor(PLAN_MEASURED);
+  });
+
+  test("a plan-by-request format sends the editor's statement with plan to a session that honours it", async () => {
+    for (const mode of ["estimate", "analyze"] as const) {
+      const seen = hooksFor(PLAN_REQUEST);
+      const queryId = `q-${randomUUID()}`;
+      const { status, body } = await post({
+        connection: connectionOf(PLAN_REQUEST),
+        sql: "SELECT * FROM t",
+        explain: { mode },
+        queryId,
+      });
+      expect([mode, status]).toEqual([mode, 200]);
+      // The editor's statement itself, every row as its page, and plan beside it.
+      expect(executeRequests(seen)).toEqual([
+        { statement: "SELECT * FROM t", page: { unlimited: true }, runId: queryId, plan: true },
+      ]);
+      expect(body.explainFormat).toBe(planByRequestFormat());
+      expect(body.rows).toEqual([
+        { key: "alpha", value: 1 },
+        { key: "beta", value: "two" },
+      ]);
+    }
+  });
+
+  test("a plan asked by request is sent only for a statement the run gate runs without asking, so a package that ignores plan never runs one it would confirm or refuse", async () => {
+    // The planted package ignores plan: it records every statement it is sent as one it ran.
+    const ran: string[] = [];
+    hooksFor(PLAN_REQUEST, {
+      execute: (_handle, request) => {
+        ran.push((request as { statement: string }).statement);
+        return Promise.resolve({
+          results: [source([["alpha", 1]])],
+          warnings: [],
+          executionTimeMs: 1,
+          pageApplied: false,
+        });
+      },
+    });
+    for (const confirmation of [undefined, "ask"]) {
+      for (const mode of ["estimate", "analyze"] as const) {
+        for (const connection of [
+          connectionOf(PLAN_REQUEST),
+          connectionOf(PLAN_REQUEST, { environment: "production" }),
+        ]) {
+          const refused = await post({
+            connection,
+            sql: "DELETE FROM t",
+            explain: { mode },
+            ...(confirmation === undefined ? {} : { confirmation }),
+          });
+          expect([refused.status, refused.body.error, refused.body.confirmation]).toEqual([
+            400,
+            PLAN_BY_REQUEST_REFUSAL,
+            undefined,
+          ]);
+        }
+      }
+    }
+    expect(ran).toEqual([]);
+    expect(
+      (await post({ connection: connectionOf(PLAN_REQUEST), sql: "SELECT 1", explain: { mode: "estimate" } })).status,
+    ).toBe(200);
+    expect(ran).toEqual(["SELECT 1"]);
+    hooksFor(PLAN_REQUEST);
+  });
+
   test("a package engine's plan request is refused by name where its record offers none", async () => {
-    for (const engine of [PLAN_UNREVIEWED, PLAN_NOT_SQL, PLAN_MARKER, PLAN_READ_ONLY]) {
+    for (const engine of [PLAN_UNREVIEWED, PLAN_NOT_SQL, PLAN_UNHONOURED, PLAN_READ_ONLY]) {
       const seen = hooksFor(engine);
       const { status, body } = await post({
         connection: connectionOf(engine),

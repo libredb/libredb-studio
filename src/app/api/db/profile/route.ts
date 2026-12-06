@@ -24,6 +24,10 @@ import { openWithinBudget, queryTimeoutError } from "@/lib/api/editor-query";
 import { type PackageAnswers, packageAnswers } from "@/lib/api/package-errors";
 import { openProfileReads, type ProfileReads } from "@/lib/api/profile-reads";
 import { packageConnectBudget } from "@/lib/provider-host/open-context";
+import { writePackageRequest } from "@/lib/provider-host/dialect-requests";
+import { PackageFunctionError } from "@/lib/provider-host/package-functions";
+import { GeneratorRefusedError, requestFunctionNamed } from "@/lib/db/query-generators";
+import type { EngineRecord } from "@/lib/db/server-catalog";
 import { objectSegment, quoteIdentifier, quoteObjectPath } from "@/lib/query-generators";
 import type { ColumnProfile } from "@/lib/export/data-profile";
 import { renderValue } from "@/lib/export/csv";
@@ -42,6 +46,12 @@ import { type RecordedUnit, runRecorded } from "@/lib/query-events/recorded-run"
  * the target's sample read asking a page of five, each under a deadline of its own and the request's signal. The route
  * calls no provider statement member. A read past its deadline or a request that leaves answers a `TimeoutError` or a
  * `QueryCancelledError`, so it ends the profile as `ENDS_PROFILE` ends it.
+ *
+ * An engine whose dialect row names its package's request functions, a count among them, is profiled over documents
+ * (`profileDocuments`): the route composes no statement, and sends exactly the request the package's Generate Query
+ * function writes for the object and the one its count function writes, each written on this server with no columns
+ * and the scope of an object the tree drew, then reads each field of the documents the first answers at its dotted path
+ * and takes the total from the second.
  *
  * The connection resolves for any engine the server serves (`resolveServedConnection`). An engine whose record offers
  * no column profile is refused by name before the open, outcome not-sent, 400 `FACET_NOT_OFFERED`
@@ -186,6 +196,73 @@ async function profileSqlColumn(
   return { ...columnFigures(name, row), warnings: warnings.length > 0 ? warnings : undefined };
 }
 
+/**
+ * A document's field at the dotted `path`, `address.geo.lat` read by walking the nested document: a document read
+ * whole stays nested, so a dotted column is never a key of the row, and reading it as one would profile every nested
+ * field as 100 % null. A path that crosses a scalar, an array or a missing field is absent, as the field is in that
+ * document.
+ */
+function valueAtPath(row: Record<string, unknown>, path: string): unknown {
+  let value: unknown = row;
+  for (const segment of path.split(".")) {
+    if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
+    value = (value as Record<string, unknown>)[segment];
+  }
+  return value;
+}
+
+/**
+ * One field's figures over `documents`, the documents a profile read, with `totalRows` the collection's total. Absent
+ * and null are both empty (#1456): a document engine declares no nullability, so counting only the absent ones would
+ * make an explicit null a value, and a distinct one. The samples keep the nulls, shown as `NULL` like the SQL profile
+ * shows them, and are spelled as the SQL profile spells a value: a subdocument or an array as its JSON.
+ */
+function documentColumnProfile(
+  name: string,
+  documents: readonly Record<string, unknown>[],
+  totalRows: number,
+): ColumnProfile {
+  const present = documents.map((row) => valueAtPath(row, name)).filter((value) => value !== undefined);
+  const values = present.filter((value) => value !== null);
+  const nullCount = documents.length - values.length;
+  return {
+    name,
+    type: values.length > 0 ? typeof values[0] : "unknown",
+    totalRows,
+    nullCount,
+    nullPercent: documents.length > 0 ? Math.round((nullCount / documents.length) * 100) : 0,
+    distinctCount: new Set(values.map((value) => JSON.stringify(value))).size,
+    sampleValues: present.slice(0, 5).map((value) => (value === null ? "NULL" : renderValue(value))),
+  };
+}
+
+/** A package's request function's refusal, answered as the object request route answers it. */
+class PackageRequestRefusal extends Error {
+  constructor(
+    message: string,
+    readonly status: 422 | 502,
+  ) {
+    super(message);
+    this.name = "PackageRequestRefusal";
+  }
+}
+
+/**
+ * The request the package serving `engine` writes for the object at `path` in `form`, with no columns and the scope of
+ * an object the tree drew on a connection whose read-only mode is `readOnly`: a decline is refused at 422 with Studio's
+ * fixed sentence, and a throw or a refused answer at 502 with `PackageFunctionError`'s sentence, logged once where it was
+ * raised, as `POST /api/db/objects/request` answers them.
+ */
+function packageRequest(engine: EngineRecord, form: "select" | "count", path: readonly string[], readOnly: boolean) {
+  try {
+    return writePackageRequest(engine, form, path, [], { namesKey: false, readOnly });
+  } catch (error) {
+    if (error instanceof GeneratorRefusedError) throw new PackageRequestRefusal(error.message, 422);
+    if (error instanceof PackageFunctionError) throw new PackageRequestRefusal(error.message, 502);
+    throw error;
+  }
+}
+
 /** The figures a profile reports from one result row, whatever case its aliases came back in. */
 function columnFigures(name: string, row: Record<string, unknown>): ColumnProfile {
   const total = Number(field(row, "total_count") ?? 0);
@@ -290,7 +367,7 @@ export async function POST(req: NextRequest) {
       const capabilities = target.capabilities();
 
       // A language this route writes no statement in is refused BEFORE anything is sent
-      // (#1085): the route writes SQL alone. The gate is the one both row
+      // (#1085): the route writes SQL, or sends the requests a package's dialect writes. The gate is the one both row
       // menus ask, over the dialect row of the engine's record as the menus read it from its catalog
       // entry, so no menu offers what this refuses. The message names the target's own
       // declared language and never the request's table or columns.
@@ -305,7 +382,7 @@ export async function POST(req: NextRequest) {
         }
         const dialect = capabilities.queryDialect === undefined ? "" : ` in the ${capabilities.queryDialect} dialect`;
         throw new DatabaseConfigError(
-          "Column profiling runs as SQL, and this connection speaks " +
+          "Column profiling runs as SQL, or over the requests a provider package writes for its dialect, and this connection speaks " +
             `"${capabilities.queryLanguage}"${dialect}, so nothing was sent.`,
           providerType,
         );
@@ -325,6 +402,19 @@ export async function POST(req: NextRequest) {
         scrub: connectionScrub,
         answer: (error) => answering.answer("execute", error),
       });
+
+      if (requestFunctionNamed(engine, "count")) {
+        return await profileDocuments({
+          reads,
+          engine,
+          path,
+          readOnly: connection.readOnly === true,
+          columns: colList,
+          tableName,
+          recorded: (statement, run) => runRecorded(profileUnit(statement), run),
+          providerType,
+        });
+      }
 
       // SQL profiling
       // Quote the ADDRESS once for the target dialect, per segment and never by splitting a
@@ -385,6 +475,53 @@ export async function POST(req: NextRequest) {
       });
     }
   } catch (error) {
+    if (error instanceof PackageRequestRefusal)
+      return NextResponse.json({ error: error.message }, { status: error.status });
     return createErrorResponse(error, { route: ROUTE, scrub, logged: answers?.logged(error) === true });
   }
+}
+
+/** What `profileDocuments` reads of its request. */
+interface DocumentProfileRequest {
+  readonly reads: ProfileReads;
+  readonly engine: EngineRecord;
+  readonly path: readonly string[];
+  readonly readOnly: boolean;
+  readonly columns: readonly string[];
+  readonly tableName: string;
+  /** Runs `run` recorded as one profile event whose statement is `statement`. */
+  readonly recorded: (statement: string, run: () => Promise<NextResponse>) => Promise<NextResponse>;
+  readonly providerType: ReturnType<typeof legacyProviderType>;
+}
+
+/**
+ * The profile of an object of an engine whose dialect row names its package's request functions, a count among them:
+ * the documents the package's Generate Query request reads, each field of `columns` profiled over them
+ * (`documentColumnProfile`), and the total its count request answers, read as the first value of that answer's first
+ * row. Both requests are written before anything is sent, and each is sent exactly as written; the run is recorded with
+ * the Generate Query request as its statement. A field is read at its dotted path, so a nested field is profiled.
+ *
+ * @throws {PackageRequestRefusal} Where either function declined or failed, before anything is sent.
+ * @throws {DatabaseConfigError} Where the count request's answer holds no finite number in its first row's first value.
+ */
+async function profileDocuments(request: DocumentProfileRequest): Promise<NextResponse> {
+  const { reads, engine, path, readOnly, columns, tableName } = request;
+  const select = packageRequest(engine, "select", path, readOnly);
+  const count = packageRequest(engine, "count", path, readOnly);
+  return await request.recorded(select, async () => {
+    const documents = (await reads.composed(select)).rows;
+    const counted = (await reads.composed(count)).rows[0];
+    const totalRows = counted === undefined ? Number.NaN : Number(Object.values(counted)[0]);
+    if (!Number.isFinite(totalRows)) {
+      throw new DatabaseConfigError(
+        "This engine's count request answered no number, so the profile has no total.",
+        request.providerType,
+      );
+    }
+    return NextResponse.json({
+      tableName,
+      totalRows,
+      columns: columns.map((name) => documentColumnProfile(name, documents, totalRows)),
+    });
+  });
 }

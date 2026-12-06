@@ -17,7 +17,9 @@
  * - `query-dialect`, `tab-type` and `editor-language`: a query dialect row, a tab type's editor language or an editor
  *   language's accent, console, console data, tokenizer data or completion data stated otherwise than Studio's bundled
  *   catalog states it, an editor language Studio holds of its own (`HELD_EDITOR_LANGUAGES`) included; a key the
- *   bundled catalog does not state refuses every admitted claimant of it unless they all state it alike;
+ *   bundled catalog does not state refuses every admitted claimant of it unless they all state it alike. A tokenizer
+ *   and completion table an engine states together beside a held editor language are its own, read for its editors'
+ *   completion alone, so the projection leaves them out of that language's facts (`HELD_LANGUAGE_IDS`);
  * - `statement-language`: a statement language an admitted engine is granted as its own data's name (its register row
  *   reviewing that data) that a legacy engine of Studio's bundled catalog is granted or states as data, the module
  *   languages agent mode holds among them, or that another admitted engine is granted; a name no row grants is not
@@ -96,6 +98,7 @@
  * object is read by a client's value.
  */
 import type { GrantRegister, RegisterRow } from "@libredb/grant-register";
+import { declaredExplainFormats } from "@libredb/provider-sdk/calls";
 import type { AgentCuratedReading, Calls, EngineDeclaration, ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { CATALOG_CONFLICT_RULES, type CatalogConflictRule } from "@/lib/provider-host/provider-refusals";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
@@ -219,49 +222,69 @@ const PACKAGE_OFFERS_BY_FACET: ReadonlyMap<string, EngineOffers> = new Map(
 
 /**
  * Why Studio offers a package engine that declares an explain format no plan, as the composition's log line names it:
- * no register row reviewed the grammar it declares, Studio reads its text as not SQL, or the format's strategy states
- * that its statement is read only by the engine's own bundled provider (`ExplainStrategy.providerMarker`).
+ * no register row reviewed the grammar it declares, Studio reads its text as not SQL, its format is planned by request
+ * (`ExplainStrategy.planByRequest`) and its console execute does not honour the request field `plan`, or the formats
+ * it declares mix a plan Studio builds and a plan asked by request.
  */
 const PLAN_WITHHELD_REASONS = Object.freeze({
   unreviewed: "no register row reviewed the grammar it declares",
   notSql: "Studio reads its text as not SQL",
-  providerMarker: "the format's statement is read only by a provider bundled with Studio",
+  planNotHonoured: "its format is planned by request and its console execute does not honour plan",
+  mixedFormats: "its explain formats mix a plan Studio builds and a plan asked by request",
 } as const);
 
 /**
  * Whether Studio offers a plan of a package engine's statement (docs/providers/CONTRACT.md, clause M-48), and where an
- * engine that declares a format is withheld one for a reason an operator can read, that reason: offered exactly where
- * `explainFormat`, the engine's declared format, is stated, its strategy builds a statement of the engine's own language
- * (no `providerMarker`), `grants` say a register row reviewed the grammar it declares and that Studio reads its text as
- * SQL, and `editorStatements`, its execute serving the editor's session (clause C-118). An engine that declares no
- * format, or whose execute serves only the read-only statement session, is withheld one with no reason to log: the
- * first states none, and the second's editor statements are refused by name before any open.
+ * engine that declares a format is withheld one for a reason an operator can read, that reason. `formats` are the
+ * explain formats the engine declares (`declaredExplainFormats`: its explain format, then the other formats a session may
+ * state it measured), each planned the same way, by Studio or by request, or the plan is withheld; an engine that
+ * declares none, or whose execute serves only the read-only statement session (`editorStatements` false, clause C-118),
+ * is withheld one with no reason to log: the first states none, and the second's editor statements are refused by name
+ * before any open.
  *
- * The statement the route sends is the format's strategy's, built under the engine's statement grammar and counted as
- * one statement under it (`POST /api/db/query`), so the grammar a register row reviewed is the one every plan of the
- * engine is read under.
+ * A format Studio builds (no `planByRequest`) is offered where `grants` say a register row reviewed the grammar the
+ * engine declares and that Studio reads its text as SQL: the statement the route sends is the format's strategy's,
+ * built under the engine's statement grammar and counted as one statement under it (`POST /api/db/query`), so the
+ * grammar a register row reviewed is the one every plan of the engine is read under.
+ *
+ * A format planned by request (`planByRequest`) is offered where `honoursPlan`, its console execute honouring the
+ * request field `plan`, and where a register row reviewed the grammar or the statement language data the run gate reads
+ * the statement under (`grants.reviewedGrammar` or `grants.reviewedLanguage`), whatever Studio reads of its text: the
+ * route sends the editor's statement unchanged with `plan`, and only one the run gate admits without asking
+ * (`gateRun`'s plan rule in src/lib/api/run-confirmation.ts), which no statement is under a reading no row reviewed.
  *
  * @throws {Error} A host defect, naming the engine, for a declared format Studio holds no explain strategy for, which
  * admission refuses.
  */
 function packagePlanOffer(
   id: string,
-  explainFormat: string | null,
+  formats: readonly string[],
   grants: EngineGrants,
   editorStatements: boolean,
+  honoursPlan: boolean,
 ): { readonly offered: boolean; readonly withheld: string | null } {
-  if (explainFormat === null || !editorStatements) return { offered: false, withheld: null };
-  const held = EXPLAIN_FORMATS.find((candidate) => candidate === explainFormat);
-  if (held === undefined) {
-    throw new Error(
-      `composeServerCatalog: the engine ${id} declares an explain format Studio holds no explain strategy for, which admission refuses`,
-    );
+  if (formats.length === 0 || !editorStatements) return { offered: false, withheld: null };
+  const byRequest = formats.map((format) => {
+    const strategy = getExplainStrategy(EXPLAIN_FORMATS.find((candidate) => candidate === format));
+    if (strategy === null) {
+      throw new Error(
+        `composeServerCatalog: the engine ${id} declares an explain format Studio holds no explain strategy for, which admission refuses`,
+      );
+    }
+    return strategy.planByRequest === true;
+  });
+  if (byRequest.some((planned) => planned !== byRequest[0])) {
+    return { offered: false, withheld: PLAN_WITHHELD_REASONS.mixedFormats };
+  }
+  if (byRequest[0] === true) {
+    if (!honoursPlan) return { offered: false, withheld: PLAN_WITHHELD_REASONS.planNotHonoured };
+    if (!grants.reviewedGrammar && !grants.reviewedLanguage) {
+      return { offered: false, withheld: PLAN_WITHHELD_REASONS.unreviewed };
+    }
+    return { offered: true, withheld: null };
   }
   if (!grants.reviewedGrammar) return { offered: false, withheld: PLAN_WITHHELD_REASONS.unreviewed };
   if (!grants.readsSqlText) return { offered: false, withheld: PLAN_WITHHELD_REASONS.notSql };
-  if (getExplainStrategy(held)?.providerMarker === true) {
-    return { offered: false, withheld: PLAN_WITHHELD_REASONS.providerMarker };
-  }
   return { offered: true, withheld: null };
 }
 
@@ -273,16 +296,22 @@ function packagePlanOffer(
  * Studio's own forms: a stated forms object always names a quote function of the package's, which Studio does not run
  * for a package (`sqlFormsOf` in ./query-generators refuses it), and `withholds`, its declaration's
  * `editor.withholdsColumnProfile`, is absent, so an engine whose profile's full-column scans cost what a click should
- * not keeps the profile off its tables. The conditions are declared data, read with no function table; an engine that
- * misses one of them has stated the reason itself, so nothing is logged.
+ * not keeps the profile off its tables. An engine whose `dialect` row offers the profile and names its package's
+ * request functions with a count among them is offered it too, under the same execute and withholding: the route then
+ * reads the documents its Generate Query request reads and the total its count request answers, both written by the
+ * package's functions on Studio's server, and composes no statement of its own. The conditions are declared data, read
+ * with no function table; an engine that misses one of them has stated the reason itself, so nothing is logged.
  */
 function packageProfileOffer(
   queryLanguage: string,
   editorStatements: boolean,
   generatorForms: EngineDeclaration["sqlGenerators"],
   withholds: EngineDeclaration["editor"]["withholdsColumnProfile"],
+  dialect: EngineDeclaration["editor"]["dialect"],
 ): boolean {
-  return queryLanguage === "sql" && editorStatements && generatorForms === null && withholds === undefined;
+  if (!editorStatements || withholds !== undefined) return false;
+  if (queryLanguage === "sql") return generatorForms === null;
+  return dialect !== null && dialect.offersColumnProfiling && dialect.requestFunctions?.count !== undefined;
 }
 
 /**
@@ -512,6 +541,13 @@ function overlappingClaimants(claims: readonly Claim[]): ReadonlySet<AdmittedFor
   return found;
 }
 
+/**
+ * The editor languages Studio holds, the keys of `HELD_EDITOR_LANGUAGES`: a tokenizer and completion table an engine
+ * states together beside one of them are its own, read for its editors' completion alone, so the projections leave
+ * them out of the language's shared facts and compose them into that engine's client facts alone.
+ */
+const HELD_LANGUAGE_IDS: readonly string[] = Object.freeze(Object.keys(HELD_EDITOR_LANGUAGES));
+
 /** Whether `packages` holds a package other than `pkg`. */
 function another(packages: ReadonlySet<AdmittedForCatalog> | undefined, pkg: AdmittedForCatalog): boolean {
   return packages !== undefined && [...packages].some((other) => other !== pkg);
@@ -529,7 +565,7 @@ function editorFactClaimants(
 ): AdmittedForCatalog[] {
   const stated = new Map<string, { pkg: AdmittedForCatalog; text: string }[]>();
   for (const { pkg, engine } of claims) {
-    for (const [key, value] of Object.entries(read(projectQueryEditorFacts([engine])))) {
+    for (const [key, value] of Object.entries(read(projectQueryEditorFacts([engine], HELD_LANGUAGE_IDS)))) {
       stated.set(key, [...(stated.get(key) ?? []), { pkg, text: JSON.stringify(value) }]);
     }
   }
@@ -886,7 +922,7 @@ export function composeServerCatalog(
   const catalog = projectCatalog(declarations);
   const tables = projectConnectionTables(declarations);
   const forms = projectConnectionForms(declarations);
-  const clientFacts = projectClientFacts(declarations);
+  const clientFacts = projectClientFacts(declarations, HELD_LANGUAGE_IDS);
   const engines = new Map<string, EngineRecord>(LEGACY_ENGINES);
   for (const claim of claims) {
     const { pkg, engine } = claim;
@@ -916,7 +952,13 @@ export function composeServerCatalog(
       });
     }
     // Read once: whether Studio offers the engine a plan, and why a declared format is withheld one.
-    const plan = packagePlanOffer(id, engine.editor.explainFormat, grants, executeServesEditor(pkg.manifest.calls));
+    const plan = packagePlanOffer(
+      id,
+      declaredExplainFormats(engine.editor),
+      grants,
+      executeServesEditor(pkg.manifest.calls),
+      pkg.manifest.calls.console.execute.honours.includes("plan"),
+    );
     if (plan.withheld !== null) {
       logger.warn(PLAN_NOT_OFFERED, {
         route: COMPOSE_ROUTE,
@@ -956,6 +998,8 @@ export function composeServerCatalog(
           ...(engine.safeguards.metadataOnly === null ? {} : { metadataOnly: engine.safeguards.metadataOnly }),
           ...(engine.cautions === undefined ? {} : { cautions: engine.cautions }),
           ...grantedReadings(engine, grants),
+          // The explain formats a session's open may state it measured, which the host core reads its refinement against.
+          ...(engine.editor.explainFormat === null ? {} : { explainFormats: declaredExplainFormats(engine.editor) }),
         }),
       }),
     });
@@ -1056,6 +1100,7 @@ export function composeServerCatalog(
             executeServesEditor(pkg.manifest.calls),
             engine.sqlGenerators,
             engine.editor.withholdsColumnProfile,
+            engine.editor.dialect,
           ),
           hostFilesGranted(engine.connection.hostPathFields, grants.hostPathFields, row),
           database.offered,

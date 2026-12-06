@@ -1,9 +1,11 @@
 /**
  * One console run on the server (spec 5.4, 5.7): the statement parsed and compiled before any request, the one request
  * sent with the statement phase (a listing page by page up to its cap), and the answer shaped into a ConsoleRunResult
- * carrying every warning. The text runs as written: Studio offers no Explain button for a package engine whose grants
- * say Studio reads its text as not SQL, so no marker is read here, and a statement's own `.explain()` still plans it
- * (plan D4).
+ * carrying every warning. The text runs as written (`executeStatement`), and a statement's own `.explain()` still plans
+ * it (plan D4). A statement Studio's Explain button sends with the execute request field `plan` is planned, never run
+ * (`planStatement`): compiled as the legacy Explain button's marker compiled it, plan-only with `analyze: false`, a
+ * statement kind that has no plan or one that calls `.explain()` itself refused before any request; its answer is the
+ * one plan row the explain shape reads.
  */
 import { LIMITS, SENTENCES } from "../constants";
 import type { ErrorContext } from "../errors";
@@ -68,10 +70,20 @@ async function readPages(request: Listing, deps: ExecuteDeps, context: ErrorCont
 }
 
 /** One console statement, run: the text as the editor sent it. */
-export async function executeStatement(text: string, deps: ExecuteDeps): Promise<ConsoleRunResult> {
+export function executeStatement(text: string, deps: ExecuteDeps): Promise<ConsoleRunResult> {
+  return runStatement(text, deps, false);
+}
+
+/** One console statement, planned and never run: the text as the editor sent it with the execute request field plan. */
+export function planStatement(text: string, deps: ExecuteDeps): Promise<ConsoleRunResult> {
+  return runStatement(text, deps, true);
+}
+
+/** One console statement, run, or planned only where `explainButton`, as the Explain button's statement compiles. */
+async function runStatement(text: string, deps: ExecuteDeps, explainButton: boolean): Promise<ConsoleRunResult> {
   const started = deps.now();
   const { target } = deps.client;
-  const { request, shape, warnings } = compileStatement(parseStatement(text), text, { target, explainButton: false });
+  const { request, shape, warnings } = compileStatement(parseStatement(text), text, { target, explainButton });
   // The emulator ignores Query Explain (spec 4.3): refused before any request, with the emulator sentence of
   // constants.ts.
   if (shape.kind === "explain" && deps.client.mode === "emulator") {

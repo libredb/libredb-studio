@@ -143,6 +143,7 @@ import type {
   PolicyClaims,
   Safeguards,
   SqlGenerators,
+  SqlRequestFunctions,
   SqlText,
   SqlWriting,
   StatementLanguageData,
@@ -426,7 +427,12 @@ export interface QueryDialectEntry {
   readonly offersSqlExport: boolean;
   readonly historyMask: HistoryMask;
   readonly generators: DialectRequests;
-  readonly requestFunctions?: { readonly table: string; readonly select: string; readonly rowAction?: string };
+  readonly requestFunctions?: {
+    readonly table: string;
+    readonly select: string;
+    readonly rowAction?: string;
+    readonly count?: string;
+  };
 }
 
 /**
@@ -440,7 +446,9 @@ export interface DialectEditorEntry {
 /**
  * One Monaco language's facts: the accent an agent answer's statement block takes, whether it is a console, the
  * console's dialect and routes where its declaration states them as data, and the language's tokenizer and its
- * completion table where its declaration states them as data, each member absent otherwise.
+ * completion table where its declaration states them as data, each member absent otherwise. An engine's client facts
+ * carry in this entry, for it alone, the tokenizer and completion table it states beside one of Studio's languages
+ * (`besideCompletionOf`), which the shared entry of that language leaves out.
  */
 export interface EditorLanguageEntry {
   readonly accent: EditorAccent;
@@ -448,6 +456,12 @@ export interface EditorLanguageEntry {
   readonly consoleData?: ConsoleData;
   readonly tokenizerData?: EditorTokenizer;
   readonly completionData?: EditorCompletion;
+}
+
+/** A tokenizer and the completion table stated beside it, under a language Studio holds (`besideCompletionOf`). */
+export interface BesideCompletion {
+  readonly tokenizerData: EditorTokenizer;
+  readonly completionData: EditorCompletion;
 }
 
 /**
@@ -724,8 +738,8 @@ function valuesOf<Value>(stated: ReadonlyMap<string, { readonly value: Value }>)
 
 /**
  * The dialect row `dialect` states, frozen, member by member in one order, its flag list, request templates and request
- * function names copied; the request functions left out where the row names none, and the row action function where
- * it names none, as the manifest leaves them out.
+ * function names copied; the request functions left out where the row names none, and the row action function and the
+ * count function each where it names none, as the manifest leaves them out.
  */
 function dialectEntryOf(dialect: NonNullable<Editor["dialect"]>): QueryDialectEntry {
   return frozenCopy<QueryDialectEntry>({
@@ -745,21 +759,42 @@ function dialectEntryOf(dialect: NonNullable<Editor["dialect"]>): QueryDialectEn
             ...(dialect.requestFunctions.rowAction === undefined
               ? {}
               : { rowAction: dialect.requestFunctions.rowAction }),
+            ...(dialect.requestFunctions.count === undefined ? {} : { count: dialect.requestFunctions.count }),
           },
         }),
   });
 }
 
 /**
+ * The tokenizer and completion table `language` states beside one of `besideLanguages`, or null where its Monaco id is
+ * none of them or it states no completion table beside its tokenizer. Stated together under a language Studio holds,
+ * they are the engine's own, read for its editors' completion alone (`declaredEngineCompletions` in
+ * src/lib/db/editor-language), so they are no fact of the language every engine speaking it shares.
+ */
+function besideCompletionOf(
+  language: AuthoredDeclaration["editor"]["language"],
+  besideLanguages: readonly string[],
+): BesideCompletion | null {
+  if (!besideLanguages.includes(language.monacoId)) return null;
+  const { tokenizerData, completionData } = language;
+  return tokenizerData === undefined || completionData === undefined ? null : { tokenizerData, completionData };
+}
+
+/**
  * The query editor facts of `declarations`, each read from `editor.dialect` and `editor.language`, members every
- * declaration authors.
+ * declaration authors. A tokenizer and completion table a declaration states together under one of
+ * `besideLanguages`, the editor languages Studio holds, are left out of that language's entry: they are the engine's
+ * own (`besideCompletionOf`), composed into its client facts alone (`clientFactsOf`).
  *
  * @throws {Error} When two declarations state the same `id`, naming it; and, declarations taken in ascending id order,
  * when a later one states a dialect with another row, a tab type in another language or a language with another accent,
  * console, console data or tokenizer data than an earlier one, naming the dialect, tab type or language and both engines; and when a declaration
  * with no dialect states a query language Studio holds no tab type for, naming the engine and the language.
  */
-export function projectQueryEditorFacts(declarations: readonly AuthoredDeclaration[]): QueryEditorFacts {
+export function projectQueryEditorFacts(
+  declarations: readonly AuthoredDeclaration[],
+  besideLanguages: readonly string[] = [],
+): QueryEditorFacts {
   const dialects: Statements<QueryDialectEntry> = new Map();
   const editors: Statements<DialectEditorEntry> = new Map();
   const languages: Statements<EditorLanguageEntry> = new Map();
@@ -771,12 +806,13 @@ export function projectQueryEditorFacts(declarations: readonly AuthoredDeclarati
     const tabType = dialect === null ? languageTabType(id, language.queryLanguage) : dialect.name;
     const tabEditor = Object.freeze({ monacoId: language.monacoId });
     stateOnce(editors, { key: tabType, value: tabEditor, id }, "tab type", "in different editor languages");
+    const shared = besideCompletionOf(language, besideLanguages) === null;
     const facts = frozenCopy<EditorLanguageEntry>({
       accent: language.accent,
       console: language.console,
       ...(language.consoleData === undefined ? {} : { consoleData: language.consoleData }),
-      ...(language.tokenizerData === undefined ? {} : { tokenizerData: language.tokenizerData }),
-      ...(language.completionData === undefined ? {} : { completionData: language.completionData }),
+      ...(language.tokenizerData === undefined || !shared ? {} : { tokenizerData: language.tokenizerData }),
+      ...(language.completionData === undefined || !shared ? {} : { completionData: language.completionData }),
     });
     stateOnce(
       languages,
@@ -896,14 +932,16 @@ export interface EditorBindingEntry {
 
 /**
  * A declaration as the client facts projection reads it: its authored members, its `editor.explainFormat`, which the
- * declaration generator writes for a bundled engine, its `objects`, which no bundled declaration states, and its
- * `facets.monitoring`, the panels the dashboard draws. An admitted `EngineDeclaration` is one, and so is a committed
+ * declaration generator writes for a bundled engine, its `objects`, which no bundled declaration states, its
+ * `facets.monitoring`, the panels the dashboard draws, and its SQL statement facts' `requestFunctions`, which no
+ * bundled declaration states. An admitted `EngineDeclaration` is one, and so is a committed
  * declaration file read whole.
  */
 export type ClientDeclaration = AuthoredDeclaration & {
   readonly editor: { readonly explainFormat: Editor["explainFormat"] };
   readonly objects?: ObjectModel;
   readonly facets: { readonly monitoring: MonitoringPanels };
+  readonly sqlStatements?: { readonly requestFunctions: SqlRequestFunctions };
 };
 
 /**
@@ -930,7 +968,14 @@ export interface ClientFactsSource {
   readonly binding: EditorBindingEntry;
   /** The keyed records its query dialect, its tab type's editor and its editor language are read from. */
   readonly queryEditor: QueryEditorFacts;
+  /**
+   * The tokenizer and completion table it states beside one of Studio's editor languages, composed into its editor
+   * language's entry for its own editors' completion; null where it states none there.
+   */
+  readonly besideCompletion: BesideCompletion | null;
   readonly sqlGenerators: SqlGeneratorsEntry;
+  /** The functions its SQL statement facts name for its requests, null where it names none or states no facts. */
+  readonly sqlRequestFunctions: SqlRequestFunctions;
   readonly sqlWriting: SqlWritingEntry | null;
   readonly migrationDdl: MigrationDdlEntry | null;
   readonly statementLanguageData: StatementLanguageEntry;
@@ -973,14 +1018,20 @@ export interface ClientDeclaredField {
  *   Studio's shared forms. The browser binds each name in Studio's SQL generator function table under the engine's id
  *   (`sqlFormsOf`, src/lib/db/query-generators/index.ts), which holds no package's functions, so a package naming one
  *   is refused by name where a request needs its forms (docs/providers/CONTRACT.md, clauses C-106 and S-22);
+ * - `sqlRequestFunctions`: the names of the package's own functions its SQL statement facts state for its tree click
+ *   and Generate Query, each written on Studio's server (src/lib/provider-host/dialect-requests.ts), null where the
+ *   engine names none;
  * - `sqlWriting`: the SQL writing its declaration states, each function as its name, null where it states none. The
  *   browser binds each name in Studio's SQL writing function table under the engine's id (`sqlWritingOf`,
  *   src/lib/db/sql-writing/index.ts), and a package names only Studio's shared functions, which admission holds it to
- *   (docs/providers/CONTRACT.md, clause S-16);
+ *   (docs/providers/CONTRACT.md, clause S-16), but at its typed literal, type read from a sample, bound edit and
+ *   CREATE TABLE key clause, where it may name a function of its own, which Studio calls on its server (src/lib/provider-host/server-sql-writing.ts);
  * - `migrationDdl`: the migration DDL its declaration states, each function as its name, each declined change as
  *   its line and each column statement as its data, null where it states none. The schema diff composes its row once
  *   per entry (`migrationDdlOf`, src/lib/db/migration-ddl/index.ts), and a package names only Studio's shared
- *   functions, which the manifest validator holds it to (docs/providers/CONTRACT.md, clause S-19);
+ *   functions, which the manifest validator holds it to (docs/providers/CONTRACT.md, clause S-19), but at the column and
+ *   drop slots where it may name a function of its own, whose migration Studio's server writes
+ *   (src/lib/provider-host/server-sql-writing.ts);
  * - `languageConfirmation`: its statement language data's name and confirmation part, or null where it states none,
  *   never its agent part;
  * - `monitoring`: the seven monitoring panels, each offered or not, the panels its session reads (a legacy engine's
@@ -1014,6 +1065,7 @@ export interface ClientFactsEntry {
     readonly language: EditorLanguageEntry;
   };
   readonly sqlGenerators: SqlGeneratorsEntry;
+  readonly sqlRequestFunctions: SqlRequestFunctions;
   readonly sqlWriting: SqlWritingEntry | null;
   readonly migrationDdl: MigrationDdlEntry | null;
   readonly languageConfirmation: LanguageConfirmationEntry | null;
@@ -1060,12 +1112,13 @@ export function clientFactsOf(source: ClientFactsSource): ClientFactsEntry {
     id,
     "the tab type {key} is not one its query editor facts hold an editor for.",
   );
-  const language = ownEntry(
+  const shared = ownEntry(
     queryEditor.editorLanguages,
     tabEditor.monacoId,
     id,
     "the editor language {key} is not one its query editor facts hold.",
   );
+  const language = source.besideCompletion === null ? shared : Object.freeze({ ...shared, ...source.besideCompletion });
   return Object.freeze({
     displayName: source.form.displayName,
     location: source.catalog.location,
@@ -1098,6 +1151,7 @@ export function clientFactsOf(source: ClientFactsSource): ClientFactsEntry {
       language,
     }),
     sqlGenerators: source.sqlGenerators,
+    sqlRequestFunctions: source.sqlRequestFunctions === null ? null : Object.freeze({ ...source.sqlRequestFunctions }),
     sqlWriting: source.sqlWriting,
     migrationDdl: source.migrationDdl,
     languageConfirmation:
@@ -1111,21 +1165,26 @@ export function clientFactsOf(source: ClientFactsSource): ClientFactsEntry {
 
 /**
  * The client facts of `declarations`, each entry composed by `clientFactsOf` from the set's projections above and the
- * declaration's own query language, dialect name, explain format and object model, a frozen copy of each.
+ * declaration's own query language, dialect name, explain format and object model, a frozen copy of each, and the
+ * tokenizer and completion table it states beside one of `besideLanguages`, the editor languages Studio holds
+ * (`besideCompletionOf`), which its editor language's entry carries for it alone.
  *
  * @throws {Error} When two declarations state the same `id`, naming it, and every refusal of the projections it reads.
  */
-export function projectClientFacts(declarations: readonly ClientDeclaration[]): ClientFacts {
+export function projectClientFacts(
+  declarations: readonly ClientDeclaration[],
+  besideLanguages: readonly string[] = [],
+): ClientFacts {
   const ordered = inIdOrder(declarations);
   const catalog = projectCatalog(ordered);
   const tables = projectConnectionTables(ordered);
   const forms = projectConnectionForms(ordered);
   const strings = projectConnectionStrings(ordered);
   const editorFacts = projectEditorFacts(ordered);
-  const queryEditor = projectQueryEditorFacts(ordered);
+  const queryEditor = projectQueryEditorFacts(ordered, besideLanguages);
   const languageData = projectStatementLanguageData(ordered);
   const sqlGenerators = projectSqlGenerators(ordered);
-  return recordOf(ordered, ({ id, connection, editor, sqlWriting, migrationDdl, objects, facets }) =>
+  return recordOf(ordered, ({ id, connection, editor, sqlStatements, sqlWriting, migrationDdl, objects, facets }) =>
     clientFactsOf({
       id,
       catalog: catalog[id],
@@ -1146,7 +1205,9 @@ export function projectClientFacts(declarations: readonly ClientDeclaration[]): 
         explainFormat: editor.explainFormat,
       },
       queryEditor,
+      besideCompletion: besideCompletionOf(editor.language, besideLanguages),
       sqlGenerators: sqlGenerators[id],
+      sqlRequestFunctions: sqlStatements?.requestFunctions ?? null,
       sqlWriting: sqlWriting === null ? null : frozenCopy<SqlWritingEntry>(sqlWriting),
       migrationDdl: migrationDdl === null ? null : frozenCopy<MigrationDdlEntry>(migrationDdl),
       statementLanguageData: languageData[id],

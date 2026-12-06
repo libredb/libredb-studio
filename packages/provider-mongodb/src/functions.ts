@@ -4,15 +4,16 @@
  * `sqlText.redaction.reader` and its granted redaction state, and mongo's two readers under the names its statement
  * language data states: the confirmation reader (`confirmation.ts`) under `mongoConfirmation`, and the agent request
  * reader (`agent-request.ts`) under `mongoAgentRequest`; and the dialect's request functions (`generators.ts`), the
- * tree click under `mongodbTable` and Generate Query under `mongodbSelect`; and its paste reader (`paste.ts`) under
- * `pasteReader`, the name its `connection.connectionString.paste.reader` states; and the check of mongo's
- * recommendation card (`card.ts`) under `mongoIndexCardCheck`, the name its `agent.card.check` states. The SDK refuses a table holding a name the
+ * tree click under `mongodbTable`, Generate Query under `mongodbSelect` and Generate Count Query under `mongodbCount`;
+ * and its paste reader (`paste.ts`) under `pasteReader`, the name its `connection.connectionString.paste.reader`
+ * states; and the check of mongo's recommendation card (`card.ts`) under `mongoIndexCardCheck`, the name its
+ * `agent.card.check` states. The SDK refuses a table holding a name the
  * manifest states at no slot. Studio's host calls a function of the table on its server, never through the record.
  */
 import { readMongoAgentRequest } from "./agent-request";
 import { mongoIndexCardCheck } from "./card";
 import { mongoConfirmation } from "./confirmation";
-import { mongodbSelect, mongodbTable } from "./generators";
+import { mongodbCount, mongodbSelect, mongodbTable } from "./generators";
 import { pasteReader } from "./paste";
 import { redactMongoCommand } from "./redaction";
 
@@ -25,5 +26,6 @@ export const MONGODB_FUNCTIONS = Object.freeze({
     mongodbSelect,
     pasteReader,
     mongoIndexCardCheck,
+    mongodbCount,
   }),
 });

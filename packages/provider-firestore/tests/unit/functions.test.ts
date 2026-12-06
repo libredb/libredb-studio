@@ -1,11 +1,9 @@
 /**
- * The tree click and Generate Query for a Firestore collection: the dialect row's two request functions, which the
- * manifest names at `editor.dialect.requestFunctions` and the function table serves.
+ * The tree click, Generate Query and Generate Count Query for a Firestore collection: the dialect row's three request
+ * functions, which the manifest names at `editor.dialect.requestFunctions` and the function table serves.
  *
  * The titles of Studio's tests/unit/lib/firestore-query-generators.test.ts at the parent of the move (e2f35740b) are
- * ported here over the package's functions, called as Studio's host calls them (`dialectRequestArguments`), but the
- * count's: Generate Count Query is not served (D5), since a package engine is offered it only through the generators
- * Firestore lacks, and a typed `db.collection("x").count()` still runs. tests/fixtures/legacy-generators.json is
+ * ported here over the package's functions, called as Studio's host calls them (`dialectRequestArguments`). tests/fixtures/legacy-generators.json is
  * Studio's own `generateTableQuery`, `generateSelectQuery` and `generateCountQuery` for the bundled firestore engine
  * over the generator corpus's paths, column sets and scopes plus the collection ids listed in it, written by the lane's
  * generator from Studio's tree at that commit, never typed; the legacy row read neither the columns nor the scope, so
@@ -26,7 +24,7 @@ import {
 } from "@libredb/provider-sdk/calls";
 import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
-import { firestoreSelectQuery, firestoreTableQuery } from "../../src/console/generators";
+import { firestoreCountQuery, firestoreSelectQuery, firestoreTableQuery } from "../../src/console/generators";
 import { parseStatement } from "../../src/console/parser";
 import record from "../../src/index";
 import legacyGenerators from "../fixtures/legacy-generators.json" with { type: "json" };
@@ -36,6 +34,7 @@ if (engine === undefined) throw new Error("The manifest declares no engine.");
 
 const TABLE: DialectRequestFunction = firestoreTableQuery;
 const SELECT: DialectRequestFunction = firestoreSelectQuery;
+const COUNT: DialectRequestFunction = firestoreCountQuery;
 
 /** The tree click's text for `path`, as Studio's host calls the function. */
 const click = (path: readonly string[], columns: readonly ColumnSchema[] = [], scope?: DialectRequestScope) =>
@@ -44,6 +43,10 @@ const click = (path: readonly string[], columns: readonly ColumnSchema[] = [], s
 /** Generate Query's text for `path`, as Studio's host calls the function. */
 const generate = (path: readonly string[], columns: readonly ColumnSchema[] = [], scope?: DialectRequestScope) =>
   SELECT(...dialectRequestArguments(path, columns, scope));
+
+/** Generate Count Query's text for `path`, as Studio's host calls the function. */
+const count = (path: readonly string[], columns: readonly ColumnSchema[] = [], scope?: DialectRequestScope) =>
+  COUNT(...dialectRequestArguments(path, columns, scope));
 
 /** A function's answer for `path`, or the sentence it throws, as the fixture records a legacy refusal. */
 function attempt(write: () => string | null): string | null {
@@ -75,23 +78,26 @@ const COLUMN_SETS: readonly (readonly ColumnSchema[])[] = [
 const FORMAT = /[\p{Cf}]/u;
 
 describe("the dialect row's request functions", () => {
-  test("the manifest names the two functions at the request slots, and the table serves them", () => {
+  test("the manifest names the three functions at the request slots, and the table serves them", () => {
     expect(engine.editor.dialect?.requestFunctions).toEqual({
       table: "firestoreTableQuery",
       select: "firestoreSelectQuery",
+      count: "firestoreCountQuery",
     });
     expect(readFunctionSlots(engine).names).toEqual(
       expect.arrayContaining([
         { slot: "/editor/dialect/requestFunctions/table", name: "firestoreTableQuery" },
         { slot: "/editor/dialect/requestFunctions/select", name: "firestoreSelectQuery" },
+        { slot: "/editor/dialect/requestFunctions/count", name: "firestoreCountQuery" },
       ]),
     );
     expect(record.functions?.firestore?.firestoreTableQuery).toBe(firestoreTableQuery);
     expect(record.functions?.firestore?.firestoreSelectQuery).toBe(firestoreSelectQuery);
+    expect(record.functions?.firestore?.firestoreCountQuery).toBe(firestoreCountQuery);
   });
 
-  test("Generate Count Query is not offered, and no generator row is stated", () => {
-    expect(engine.editor.dialect?.offersCountQuery).toBe(false);
+  test("Generate Count Query is offered through the count function, and no generator row is stated", () => {
+    expect(engine.editor.dialect?.offersCountQuery).toBe(true);
     expect(engine.editor.dialect?.generators).toBeNull();
   });
 });
@@ -125,11 +131,12 @@ describe("the legacy row's answers", () => {
         SCOPES.flatMap((scope) => {
           const table = attempt(() => click(legacy.path, columns, scope));
           const select = attempt(() => generate(legacy.path, columns, scope));
+          const counted = attempt(() => count(legacy.path, columns, scope));
           const formatted = FORMAT.test(legacy.table);
           const same = formatted
-            ? table !== legacy.table && !FORMAT.test(table ?? "") && select === table
-            : table === legacy.table && select === legacy.select;
-          return same ? [] : [{ path: legacy.path, table, select }];
+            ? table !== legacy.table && !FORMAT.test(table ?? "") && select === table && !FORMAT.test(counted ?? "")
+            : table === legacy.table && select === legacy.select && counted === legacy.count;
+          return same ? [] : [{ path: legacy.path, table, select, counted }];
         }),
       ),
     );
@@ -153,6 +160,7 @@ describe("the legacy row's answers", () => {
         [
           ["/editor/dialect/requestFunctions/table", click(legacy.path)],
           ["/editor/dialect/requestFunctions/select", generate(legacy.path)],
+          ["/editor/dialect/requestFunctions/count", count(legacy.path)],
         ] as const
       ).flatMap(([slot, answer]) => {
         const held = checkFunctionAnswer(slot, answer, dialectRequestArguments(legacy.path, []));

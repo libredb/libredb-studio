@@ -146,6 +146,7 @@ import {
   type SeedRefusal,
 } from "@libredb/provider-sdk/calls";
 import type { AgentRequestRefusal } from "@libredb/provider-sdk/manifest";
+import type { MigrationColumn, MigrationIndex } from "@libredb/provider-sdk/sql";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { logger } from "@/lib/logger";
 import { BOUND_FUNCTION_SLOTS } from "./bound-function-slots";
@@ -194,6 +195,27 @@ export interface PackageFunctionArguments {
   ];
   readonly "/statementLanguageData/agent/card/check": readonly [values: AgentCardValues];
   readonly "/connection/connectionString/paste/reader": readonly [text: string];
+  readonly "/editor/dialect/requestFunctions/count": PackageFunctionArguments["/editor/dialect/requestFunctions/table"];
+  readonly "/sqlStatements/requestFunctions/table": PackageFunctionArguments["/editor/dialect/requestFunctions/table"];
+  readonly "/sqlStatements/requestFunctions/select": PackageFunctionArguments["/editor/dialect/requestFunctions/table"];
+  readonly "/sqlWriting/export/typedLiteral": readonly [
+    value: unknown,
+    declared: string | null,
+    scalar: (value: unknown) => string,
+  ];
+  readonly "/sqlWriting/export/declareFromSample": readonly [declared: string, sample: unknown];
+  readonly "/sqlWriting/inlineEdit/boundEdit": readonly [
+    text: string,
+    declared: string | null,
+    bind: (value: string) => string,
+  ];
+  readonly "/migrationDdl/columnDef": readonly [column: MigrationColumn, quotedName: string];
+  readonly "/migrationDdl/dropIndex": readonly [index: MigrationIndex, table: string];
+  readonly "/migrationDdl/dropForeignKey": readonly [constraint: string, table: string];
+  readonly "/migrationDdl/addColumn": readonly [definition: string, table: string];
+  readonly "/migrationDdl/dropColumn": readonly [column: MigrationColumn, quotedName: string, table: string];
+  readonly "/migrationDdl/modifyColumn": PackageFunctionArguments["/migrationDdl/dropColumn"];
+  readonly "/sqlWriting/export/createTableKey/clause": readonly [quotedColumns: readonly string[]];
 }
 
 /** The slot of a statement language's request reader, read through `readPackageRequest` alone. */
@@ -277,6 +299,10 @@ const READER_FAILURE_LINE =
 const EDITOR_FAILURE_LINE =
   "[editor] A provider package's request function failed, so Studio wrote no request from it.";
 
+/** The line an SQL writing or migration DDL function's failure is logged under. */
+const SQL_WRITING_FAILURE_LINE =
+  "[sql-writing] A provider package's SQL writing function failed, so Studio wrote no SQL from it.";
+
 /** The line a seed check's failure is logged under. */
 const SEED_FAILURE_LINE = "[seed] A provider package's seed check failed, so Studio did not load the connection.";
 
@@ -324,6 +350,19 @@ const SLOT_WORDS: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze
   "/editor/dialect/requestFunctions/rowAction": "its row action request",
   "/statementLanguageData/agent/card/check": "its recommendation card check",
   "/connection/connectionString/paste/reader": "its paste reader",
+  "/editor/dialect/requestFunctions/count": "its Generate Count Query request",
+  "/sqlStatements/requestFunctions/table": "its SQL tree click request",
+  "/sqlStatements/requestFunctions/select": "its SQL Generate Query request",
+  "/sqlWriting/export/typedLiteral": "its result export's typed literal",
+  "/sqlWriting/export/declareFromSample": "its result export's type read from a sample",
+  "/sqlWriting/inlineEdit/boundEdit": "its inline edit's bound edit",
+  "/migrationDdl/columnDef": "its migration's column definition",
+  "/migrationDdl/dropIndex": "its migration's index drop",
+  "/migrationDdl/dropForeignKey": "its migration's foreign key drop",
+  "/migrationDdl/addColumn": "its migration's added column",
+  "/migrationDdl/dropColumn": "its migration's dropped column",
+  "/migrationDdl/modifyColumn": "its migration's changed column",
+  "/sqlWriting/export/createTableKey/clause": "its result export's CREATE TABLE key clause",
 });
 
 /** How a function failed, in Studio's words. */
@@ -339,7 +378,7 @@ const FAILURE_WORDS: Readonly<Record<PackageFunctionFailure, string>> = Object.f
 
 /**
  * The line a failure is logged under, by slot: an editor's request functions are not the agent's, so they are logged
- * under their own prefix, every slot of the agent overlay under the agent's, the request reader under the agent's
+ * under their own prefix, as are the SQL writing and migration DDL functions of a package's own, every slot of the agent overlay under the agent's, the request reader under the agent's
  * with the refusal Studio answered in its place, the seed check under the seed load's, the command redaction reader
  * under the query event log's, the confirmation reader under the confirmation gate's, the connection import's reader
  * under the connection import's, the recommendation card check under the agent's with the refusal Studio answered
@@ -368,6 +407,19 @@ const FAILURE_LINES: Readonly<Record<AnsweredFunctionSlot, string>> = Object.fre
   "/editor/dialect/requestFunctions/rowAction": EDITOR_FAILURE_LINE,
   "/statementLanguageData/agent/card/check": CARD_CHECK_FAILURE_LINE,
   "/connection/connectionString/paste/reader": PASTE_FAILURE_LINE,
+  "/editor/dialect/requestFunctions/count": EDITOR_FAILURE_LINE,
+  "/sqlStatements/requestFunctions/table": EDITOR_FAILURE_LINE,
+  "/sqlStatements/requestFunctions/select": EDITOR_FAILURE_LINE,
+  "/sqlWriting/export/typedLiteral": SQL_WRITING_FAILURE_LINE,
+  "/sqlWriting/export/declareFromSample": SQL_WRITING_FAILURE_LINE,
+  "/sqlWriting/inlineEdit/boundEdit": SQL_WRITING_FAILURE_LINE,
+  "/migrationDdl/columnDef": SQL_WRITING_FAILURE_LINE,
+  "/migrationDdl/dropIndex": SQL_WRITING_FAILURE_LINE,
+  "/migrationDdl/dropForeignKey": SQL_WRITING_FAILURE_LINE,
+  "/migrationDdl/addColumn": SQL_WRITING_FAILURE_LINE,
+  "/migrationDdl/dropColumn": SQL_WRITING_FAILURE_LINE,
+  "/migrationDdl/modifyColumn": SQL_WRITING_FAILURE_LINE,
+  "/sqlWriting/export/createTableKey/clause": SQL_WRITING_FAILURE_LINE,
 });
 
 /** A composed SQL refusal a package's function raised, in Studio's words. */

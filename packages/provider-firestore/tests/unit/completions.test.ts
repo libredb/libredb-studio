@@ -9,11 +9,11 @@
  * chain the methods its state takes next, read past strings with escapes, comments and line breaks, replacing only the
  * part of a method name typed so far. A method is offered as the `property` kind, the vocabulary holding no method kind.
  *
- * What the data cannot state, within the SDK's twelve tokenizer states (grammar.test names them), each a gap row of the
- * `completionOffers` surface for S8: the listed collection ids inside the first string argument of `collection`,
+ * What the data cannot state, within the SDK's twelve tokenizer states (grammar.test names them), recorded with the
+ * answers below as the answer change of the firestore/completionOffers parity row: the listed collection ids inside the first string argument of `collection`,
  * `collectionGroup` or `doc`, and the ten operators inside `where`'s second string argument, since a string inside a
  * call is read in the one nested state, which no position reads; so the quotes are no trigger characters either.
- * And three answers differ, parity rows too: the chain's end (after `get()`, `explain()`, `listCollections()`,
+ * And three answers differ, in the same answer change: the chain's end (after `get()`, `explain()`, `listCollections()`,
  * `listDocuments()` or `getAll()`) and a method the chain does not take share one state with a vector or aggregation
  * query, so `explain` and `get` are offered there; and where no chain has started (after a line comment, or after a
  * chain that does not start at `db`), `db` is offered.
@@ -167,7 +167,7 @@ describe("firestoreCompletionContext", () => {
   });
 });
 
-describe("offers the data cannot state (completionOffers gap rows)", () => {
+describe("offers the data cannot state (the completionOffers answer change)", () => {
   test.each([['db.collection("'], ["db.collection('us"], ["db.collectionGroup(`"], ['db.doc("us']])(
     "no collection id is offered inside the first string argument at %j",
     (before) => {

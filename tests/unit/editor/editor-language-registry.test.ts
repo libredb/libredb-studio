@@ -13,6 +13,7 @@ import { ConsoleRefusal, parseConsole } from "@/lib/db/console/parser";
 import {
   composeEditorLanguages,
   declaredConsoleLanguages,
+  declaredEngineCompletions,
   declaredTokenizerLanguages,
   EDITOR_LANGUAGES,
   type EditorLanguage,
@@ -24,6 +25,7 @@ import type {
   EditorCompletionContext,
   EditorLanguageCode,
   EditorLanguageContribution,
+  EditorSchemaObject,
 } from "@/lib/db/editor-language/types";
 import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
 import type { ProviderCapabilities } from "@/lib/db/types";
@@ -39,7 +41,15 @@ import {
 import { censusOf } from "../../helpers/engine-census";
 import { legacyEngineIds } from "../../helpers/shipped-engines";
 import { craftedCatalog, engineIn, plantedEditorEngine, type Writable } from "../../helpers/planted-editor-engine";
-import { PLANTED_COMPLETION_MODEL, statementCompletion, statementTokenizer } from "../../helpers/planted-completions";
+import {
+  completionRecordingMonaco,
+  PLANTED_COMPLETION_MODEL,
+  plantedCompletionObjects,
+  plantedTextModel,
+  type RecordedProvider,
+  statementCompletion,
+  statementTokenizer,
+} from "../../helpers/planted-completions";
 
 /** True only where the two types are the same type, checked by the compiler in `bun run typecheck`. */
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
@@ -554,7 +564,82 @@ describe("a tokenizer stated as data", () => {
     expect(Object.keys(declaredTokenizerLanguages(twice(() => {})))).toEqual([monacoId]);
   });
 
-  test("a served engine's tokenizer under a Monaco id Studio's registry holds is refused by name", () => {
+  test("a tokenizer stated beside one of Studio's editor languages completes that engine's editors and draws nothing", () => {
+    const heldId = "json" as const;
+    const { catalog } = plantedEditorEngine({
+      tokenizer: { monacoId: heldId, accent: HELD_EDITOR_LANGUAGES.json.accent, tokenizerData: statementTokenizer() },
+      completion: statementCompletion(),
+      model: PLANTED_COMPLETION_MODEL,
+    });
+
+    // Nothing is registered under the held id: Monaco's own language keeps drawing the tabs.
+    expect(declaredTokenizerLanguages(catalog)).toEqual({});
+    const engines = declaredEngineCompletions(catalog);
+    expect(Object.keys(engines)).toEqual(["acmeeditorjson"]);
+    expect(engines.acmeeditorjson).toEqual({
+      monacoId: heldId,
+      accent: HELD_EDITOR_LANGUAGES.json.accent,
+      completions: expect.any(Function),
+    });
+    expect(Object.isFrozen(engines)).toBe(true);
+    expect(Object.isFrozen(engines.acmeeditorjson)).toBe(true);
+
+    // The engine's own editors complete from its table, offering its shelves where a source goes.
+    const { monaco, providers } = completionRecordingMonaco();
+    const objects = plantedCompletionObjects();
+    const own = registerEditorCompletions(
+      monaco,
+      heldId,
+      {
+        ...EMPTY_CONTEXT,
+        schemaObjects: objects as readonly EditorSchemaObject[],
+        databaseType: "acmeeditorjson" as never,
+      },
+      {},
+      engines,
+    );
+    expect(own).toBeDefined();
+    expect(providers.map(({ monacoId }) => monacoId)).toEqual([heldId]);
+    const [recorded] = providers as [RecordedProvider];
+    const text = "PICK x FROM ";
+    const answer = recorded.provider.provideCompletionItems(
+      plantedTextModel(text),
+      { lineNumber: 1, column: text.length + 1 } as Monaco.Position,
+      {} as Monaco.languages.CompletionContext,
+      {} as Monaco.CancellationToken,
+    ) as Monaco.languages.CompletionList;
+    expect(answer.suggestions.length).toBeGreaterThan(0);
+    own?.dispose();
+
+    // Another engine's editor in the same language answers from Studio's row, which completes nothing in JSON.
+    const other = completionRecordingMonaco();
+    expect(
+      registerEditorCompletions(
+        other.monaco,
+        heldId,
+        { ...EMPTY_CONTEXT, databaseType: "acmeothereditor" as never },
+        {},
+        engines,
+      ),
+    ).toBeUndefined();
+    expect(other.providers).toEqual([]);
+    // A row whose language is not the tab's answers nothing either.
+    expect(
+      registerEditorCompletions(
+        other.monaco,
+        "sql",
+        { ...EMPTY_CONTEXT, databaseType: "acmeeditorjson" as never },
+        {},
+        engines,
+      ),
+    ).toBeUndefined();
+    expect(other.providers).toEqual([]);
+
+    // Format stays the held language's.
+    expect(formatterForLanguage(heldId, declaredConsoleLanguages(catalog))).toBe(EDITOR_LANGUAGES.json.format);
+  });
+
+  test("a served engine's tokenizer stated alone beside one of Studio's editor languages is refused by name", () => {
     const { catalog } = plantedEditorEngine({ tokenizer: { monacoId, accent, tokenizerData: data } });
     const [held] = Object.keys(EDITOR_LANGUAGES);
     if (held === undefined) throw new Error("Studio's registry holds no language");
@@ -562,8 +647,9 @@ describe("a tokenizer stated as data", () => {
       engineIn(copy, "acmeeditorjson").client.editor.tabEditor.monacoId = held;
     });
 
-    expect(() => declaredTokenizerLanguages(underHeld)).toThrow(
-      `The tokenizer ${JSON.stringify(held)} stated by acmeeditorjson is under a Monaco id Studio's editor registry holds.`,
+    expect(declaredTokenizerLanguages(underHeld)).toEqual({});
+    expect(() => declaredEngineCompletions(underHeld)).toThrow(
+      `The tokenizer ${JSON.stringify(held)} stated by acmeeditorjson beside Studio's editor language states no completion table.`,
     );
   });
 });

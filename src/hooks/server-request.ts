@@ -1,6 +1,8 @@
 import { buildConnectionPayload } from "@/hooks/use-connection-payload";
 import type { ServerRequestWriter, ServerRowActionWriter } from "@/hooks/use-tab-manager";
 import { appFetch } from "@/lib/config/base-path";
+import type { SqlWritingAnswer, SqlWritingInput } from "@/lib/db/types";
+import { SQL_WRITING_BODY_MAX_BYTES, type ServerSqlWriter } from "@/lib/export/sql-export-chunks";
 import type { DatabaseConnection } from "@/lib/types";
 
 /**
@@ -60,4 +62,42 @@ export function httpServerRowActionWriter(connection: DatabaseConnection): Serve
       action: action.id,
       kind: action.kind,
     });
+}
+
+/**
+ * Posts `body` to `POST /api/db/sql-writing` and answers what the route wrote: a text, or values and binds, each held to
+ * its form. Rejects with the route's sentence where it refused, with the status where it answered no sentence, and where
+ * its body is of neither form.
+ */
+async function writtenSql(body: Record<string, unknown>): Promise<SqlWritingAnswer> {
+  const response = await appFetch("/api/db/sql-writing", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const answer = (await response.json()) as Record<string, unknown>;
+  if (!response.ok) {
+    throw new Error(
+      typeof answer.error === "string" ? answer.error : `The SQL writing request failed with HTTP ${response.status}`,
+    );
+  }
+  if (typeof answer.text === "string") return { text: answer.text };
+  const texts = (value: unknown): value is string[] =>
+    Array.isArray(value) && value.every((item) => typeof item === "string");
+  if (texts(answer.values) && texts(answer.binds)) return { values: answer.values, binds: answer.binds };
+  throw new Error("The SQL writing request answered neither a text nor values and binds.");
+}
+
+/**
+ * The standalone shell's writer of the SQL Studio's server writes with a provider package engine's own functions, for
+ * `connection`: posts the connection's payload (`buildConnectionPayload`) and the input to `POST /api/db/sql-writing`,
+ * and answers what the route wrote (`writtenSql`). Its byte budget for one input is the route's body bound less the
+ * payload's share, so an export's row chunks (src/lib/export/sql-export-chunks.ts) fit the body the route reads.
+ */
+export function httpSqlWriter(connection: DatabaseConnection): ServerSqlWriter {
+  const payload = buildConnectionPayload(connection);
+  return {
+    write: (input: SqlWritingInput) => writtenSql({ ...payload, ...input }),
+    inputBytes: SQL_WRITING_BODY_MAX_BYTES - new TextEncoder().encode(JSON.stringify(payload)).length,
+  };
 }

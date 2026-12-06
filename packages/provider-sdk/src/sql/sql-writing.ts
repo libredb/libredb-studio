@@ -10,8 +10,9 @@
 /**
  * The vocabulary of Studio's shared SQL writing functions (docs/providers/CONTRACT.md, clause S-16): for each function
  * slot of an engine declaration's `sqlWriting`, the names of the functions Studio holds for every engine alike, which
- * a declaration names at that slot and Studio binds with no engine. A package's engine names only these; admission
- * refuses any other name by its slot.
+ * a declaration names at that slot and Studio binds with no engine. A package's engine names only these, but at the
+ * slots of `PACKAGE_SQL_WRITING_SLOTS`, where it may also name a function of its own; admission refuses any other name
+ * by its slot.
  *
  * Each slot is keyed by the slot's own name, a slot under `inlineEdit` or `export` by its member's name and
  * `export.createTableKey.clause` as `createTableKeyClause`. A slot Studio holds no shared function for lists none, so
@@ -80,6 +81,26 @@ export const SHARED_SQL_WRITING_FUNCTIONS = Object.freeze({
 
 /** A function slot of `sqlWriting`, by the key `SHARED_SQL_WRITING_FUNCTIONS` states it under. */
 export type SqlWritingSlot = keyof typeof SHARED_SQL_WRITING_FUNCTIONS;
+
+/**
+ * The SQL writing slots at which a package's engine may name a function of its own besides a shared one: the typed
+ * literal and the type read from a sample of the result export's SQL forms, the bound edit of the inline edit, and the
+ * key clause of the result export's CREATE TABLE (`export.createTableKey.clause`).
+ * Studio calls such a function on its server only, through the package's function table (its slots under
+ * `/sqlWriting` in the SDK's `FUNCTION_TABLE_SLOTS`), since the browser never runs package code: the result export's
+ * SQL forms and the inline edit's bound values of such an engine are written by Studio's server. A name at one of these
+ * slots that is a shared name at it binds the shared function; any other name is the package's own, which its function
+ * table exports, and may not equal a shared name of another slot. Frozen.
+ */
+export const PACKAGE_SQL_WRITING_SLOTS = Object.freeze([
+  "typedLiteral",
+  "declareFromSample",
+  "boundEdit",
+  "createTableKeyClause",
+] as const);
+
+/** A slot of `sqlWriting` at which a package's engine may name a function of its own. */
+export type PackageSqlWritingSlot = (typeof PACKAGE_SQL_WRITING_SLOTS)[number];
 
 /** The names of Studio's shared SQL writing functions at slot `S`; `never` for a slot that lists none. */
 export type SharedSqlWritingFunction<S extends SqlWritingSlot> = (typeof SHARED_SQL_WRITING_FUNCTIONS)[S][number];

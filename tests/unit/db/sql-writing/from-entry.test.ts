@@ -15,7 +15,7 @@ import { randomUUID } from "node:crypto";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import type { SqlWritingEntry } from "@/lib/db/engine-catalog/projection";
-import { SQL_WRITING, sqlWritingOf } from "@/lib/db/sql-writing";
+import { SQL_WRITING, SqlWrittenOnServerError, sqlWritingOf } from "@/lib/db/sql-writing";
 import { NO_CONNECTION_SQL_WRITING } from "@/lib/db/sql-writing/no-connection";
 import type { SqlWritingSpec } from "@/lib/db/sql-writing/types";
 import { bundledGeneratorCatalog, generatorEngine, plantedEngineId } from "../../../helpers/generator-engine";
@@ -129,15 +129,21 @@ describe("an engine's SQL writing from its catalog entry", () => {
     const engine = servedOf(client.engines, id);
     const writing = statedWriting(engine);
     // An engine's own function name, the slot's own name, which Studio binds only under the legacy engines that hold
-    // one there: none under a planted engine's id.
-    const ownName = "typedLiteral";
+    // one there: none under a planted engine's id. At a slot a package may name its own function at it composes, the
+    // function Studio's refusal, since Studio's server writes that SQL.
+    const ownName = "columnWriters";
     const ownNamed = withSqlWriting(engine, {
       ...structuredClone(writing),
-      export: { ...structuredClone(writing.export), typedLiteral: ownName },
+      export: { ...structuredClone(writing.export), columnWriters: ownName },
     });
     expect(() => sqlWritingOf(ownNamed)).toThrow(
       `${id} names the function ${JSON.stringify(ownName)}, which Studio holds no function for.`,
     );
+    const packageNamed = withSqlWriting(engine, {
+      ...structuredClone(writing),
+      export: { ...structuredClone(writing.export), typedLiteral: "typedLiteral" },
+    });
+    expect(() => sqlWritingOf(packageNamed)?.export.typedLiteral?.(1, "INT", String)).toThrow(SqlWrittenOnServerError);
     const unknownName = `acme${randomUUID().replaceAll("-", "")}`;
     const unknown = withSqlWriting(engine, { ...structuredClone(writing), escapeLiteral: unknownName });
     expect(() => sqlWritingOf(unknown)).toThrow(

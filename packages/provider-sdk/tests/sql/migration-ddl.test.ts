@@ -102,7 +102,7 @@ describe("the vocabulary of Studio's shared migration DDL functions", () => {
     expect(MIGRATION_DECLINE_FILLS).toEqual({
       createTablePrimaryKey: [],
       createTableForeignKey: [],
-      createTableRefusal: [],
+      createTableRefusal: ["table"],
       createIndex: [],
       dropIndex: [],
       addForeignKey: ["column"],

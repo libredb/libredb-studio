@@ -36,6 +36,7 @@ import type {
   AgentCuratedReading,
   AgentReadingField,
   Calls,
+  EngineDeclaration,
   ExecuteRequestField,
   ExecuteSession,
   FacetOffer,
@@ -82,7 +83,7 @@ import {
  * that does not honour `params`; a non-zero offset to one that does not honour `offset`; a `scope` key to one that does
  * not offer `console.endScope`, and one on a statement sent inside a transaction, which runs on the transaction's own
  * session and never in a scope; a `transaction` key to one that does not offer `console.transaction`; a `readOnly` key
- * to one that does not honour `readOnly`. A refusal names
+ * to one that does not honour `readOnly`; a `plan` key to one that does not honour `plan`. A refusal names
  * the field and a pointer into the request, never a value of it.
  */
 export function checkExecuteRequest(calls: Calls, request: ExecuteRequest): readonly CallRefusal[] {
@@ -106,6 +107,9 @@ export function checkExecuteRequest(calls: Calls, request: ExecuteRequest): read
   }
   if (Object.hasOwn(request, "readOnly") && !honours.includes("readOnly")) {
     refusals.push({ rule: "request-field-not-honoured", pointer: "/readOnly", name: "readOnly" });
+  }
+  if (Object.hasOwn(request, "plan") && !honours.includes("plan")) {
+    refusals.push({ rule: "request-field-not-honoured", pointer: "/plan", name: "plan" });
   }
   return refusals;
 }
@@ -871,7 +875,21 @@ const REFINEMENT_KEYS = Object.freeze([
   "calls",
   "maintenance",
   "runsStatements",
+  "explain",
 ] as const) satisfies readonly (keyof Refinement)[];
+
+/**
+ * The form of an explain format, as the manifest's schema writes one (`$defs/explainFormat`): a lower-case letter, then
+ * lower-case letters, digits and single hyphens, at most 32 characters.
+ */
+const EXPLAIN_FORMAT_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+const EXPLAIN_FORMAT_MAX_LENGTH = 32;
+
+/** Whether `value` is a refinement's `explain`: an explain format's text, or null. */
+function isExplainMember(value: unknown): value is string | null {
+  if (value === null) return true;
+  return typeof value === "string" && value.length <= EXPLAIN_FORMAT_MAX_LENGTH && EXPLAIN_FORMAT_PATTERN.test(value);
+}
 
 /** The one value of a refinement's `runsStatements`. */
 const HOST_THREAD = "on-host-thread" satisfies Refinement["runsStatements"];
@@ -882,7 +900,9 @@ const HOST_THREAD = "on-host-thread" satisfies Refinement["runsStatements"];
  * type, an accessor or a repeated field (`refinement-unreadable`), and a value that offers or honours more than
  * `declared` (`refinement-widens`). Its `maintenance` is read for its shape alone, since whether each operation is the
  * engine's is `sessionMaintenance`'s to read, and its `runsStatements` is admitted only as its one value, any other
- * value refused as `refinement-unreadable` at the member. `undefined` is no refinement. Every pointer is rooted at the refinement,
+ * value refused as `refinement-unreadable` at the member. Its `explain` is read for its form alone, an explain format's
+ * text or null, since whether the format is one the engine declares is `sessionExplainFormat`'s to read; any other value
+ * is refused as `refinement-unreadable` at the member. `undefined` is no refinement. Every pointer is rooted at the refinement,
  * and no refusal carries a value of it; a getter is never called.
  */
 export function checkRefinement(declared: Calls, refine: unknown): readonly CallRefusal[] {
@@ -895,6 +915,10 @@ export function checkRefinement(declared: Calls, refine: unknown): readonly Call
     }
     if (key === "runsStatements") {
       if (value !== HOST_THREAD) refusals.push({ rule: "refinement-unreadable", pointer: at });
+      return;
+    }
+    if (key === "explain") {
+      if (!isExplainMember(value)) refusals.push({ rule: "refinement-unreadable", pointer: at });
       return;
     }
     readClosed(value, CALLS_KEYS, at, refusals, (segment, segmentValue, segmentAt) =>
@@ -911,6 +935,43 @@ export function checkRefinement(declared: Calls, refine: unknown): readonly Call
  */
 export function runsStatementsOnHostThread(refine: Refinement | undefined): boolean {
   return valueOf(readOwn(refine, "runsStatements")) === HOST_THREAD;
+}
+
+/**
+ * The explain format `refine`'s session states, against `declared`, the explain formats the session's engine declares
+ * (its `editor.explainFormat` and then its `editor.explainFormatAlternatives`, an empty list where it declares none):
+ * the format, where it is one of them; null, where the session withdraws Explain; and undefined, where `refine` states
+ * none or is no refinement, so the declared format stands. It is read by own descriptor, as `checkRefinement` reads it,
+ * so a getter is never called.
+ *
+ * @throws {CallRefusalError} With `refinement-unreadable` at `/explain` for an accessor or a value that is no format
+ * text or null, as `checkRefinement` reads it, and `refinement-widens` at `/explain` for a format `declared` does not
+ * list; neither names the value.
+ */
+/**
+ * The explain formats `editor`, an engine declaration's editor facts, declares, in the order a session's refinement is
+ * read against them (`sessionExplainFormat`): its `explainFormat`, then each of its `explainFormatAlternatives`; an
+ * empty list where its explain format is null. Frozen.
+ */
+export function declaredExplainFormats(
+  editor: Pick<EngineDeclaration["editor"], "explainFormat" | "explainFormatAlternatives">,
+): readonly string[] {
+  if (editor.explainFormat === null) return Object.freeze([]);
+  return Object.freeze([editor.explainFormat, ...(editor.explainFormatAlternatives ?? [])]);
+}
+
+export function sessionExplainFormat(
+  declared: readonly string[],
+  refine: Refinement | undefined,
+): string | null | undefined {
+  if (refine === undefined) return undefined;
+  const read = readOwn(refine, "explain");
+  if (read.kind === "absent") return undefined;
+  if (read.kind === "accessor" || !isExplainMember(read.value)) {
+    throw new CallRefusalError([{ rule: "refinement-unreadable", pointer: "/explain" }]);
+  }
+  if (read.value === null || declared.includes(read.value)) return read.value;
+  throw new CallRefusalError([{ rule: "refinement-widens", pointer: "/explain" }]);
 }
 
 /**

@@ -4,14 +4,17 @@
  * answers.
  *
  * A record's `functions` is a plain record keyed by engine id, each value a plain record keyed by function name, each
- * value a function. The table serves exactly the twenty-three function slots of `FUNCTION_TABLE_SLOTS`: the thirteen
- * of an engine's agent overlay, the reader of its statement language's request form, the three request functions of
- * its editor's dialect row (the tree click's, Generate Query's and a row action's), its connection string's seed check,
- * the reader of its SQL text's command redaction, the confirmation reader of its statement language, the reader of its
- * connection import, the check of its statement language's recommendation card and the reader of its connection
- * string's paste; every other function name a declaration states (its URL TLS reader, hints, field rule checks, SQL
- * writing and migration DDL, among them) is decided elsewhere and is never looked up in the table. `checkProviderModule` holds the table to the names
- * both ways.
+ * value a function. The table serves exactly the thirty-six function slots of `FUNCTION_TABLE_SLOTS`: the thirteen of
+ * an engine's agent overlay, the reader of its statement language's request form, the four request functions of its
+ * editor's dialect row (the tree click's, Generate Query's, a row action's and Generate Count Query's), the two request
+ * functions of its SQL statement facts (the tree click's and Generate Query's), its connection string's seed check, the
+ * reader of its SQL text's command redaction, the confirmation reader of its statement language, the reader of its
+ * connection import, the check of its statement language's recommendation card, the reader of its connection string's
+ * paste, and the SQL writing and migration DDL functions of its own it may name besides Studio's shared ones (the SDK's
+ * `PACKAGE_SQL_WRITING_SLOTS` and `PACKAGE_MIGRATION_DDL_SLOTS`), each read as a name of the table only where it is no
+ * shared name at its slot; every other function name a declaration states (its URL TLS reader, hints, field rule
+ * checks, and its shared SQL writing and migration DDL names, among them) is decided elsewhere and is never looked up
+ * in the table. `checkProviderModule` holds the table to the names both ways.
  *
  * `checkFunctionAnswer` holds an answer to its slot's form and bound, for the slots whose answer form the SDK states,
  * `FUNCTION_ANSWER_FORMS`, and answers a copy Studio reads in place of the package's value where the form is a
@@ -26,6 +29,8 @@ import { MAX_CATALOG_SELECTOR_LENGTH } from "../agent/composed-sql";
 import type { AgentColumnEstimate, AgentTableEstimate } from "../agent/types";
 import { ANSWER_LIST_MAX } from "./answers";
 import type { TlsMode } from "../manifest/manifest-types.generated";
+import { PACKAGE_MIGRATION_DDL_SLOTS, SHARED_MIGRATION_DDL_FUNCTIONS } from "../sql/migration-ddl";
+import { PACKAGE_SQL_WRITING_SLOTS, SHARED_SQL_WRITING_FUNCTIONS } from "../sql/sql-writing";
 import { fieldsOf, isPlainRecord, readOwn } from "./records";
 import type { ColumnSchema, ForeignKeySchema, IndexSchema, ObjectReadRange } from "./types";
 
@@ -37,8 +42,13 @@ import type { ColumnSchema, ForeignKeySchema, IndexSchema, ObjectReadRange } fro
  * names for its requests, the tree click's and Generate Query's, the seed check its connection string offer names, the
  * reader its SQL text's command redaction names, the confirmation reader its statement language names, the reader its
  * connection import names, then the function a dialect row names for a row action's request, then the check its
- * statement language's recommendation card names, then the reader its connection string's paste names. The list grows by
- * capability, each new slot appended.
+ * statement language's recommendation card names, then the reader its connection string's paste names, then the
+ * function a dialect row names for Generate Count Query's request, then the two functions an SQL engine's statement
+ * facts name for its requests, the tree click's and Generate Query's, then the SQL writing functions of its own a
+ * package's engine may name, its result export's typed literal and type read from a sample and its inline edit's bound
+ * edit, then the migration DDL functions of its own it may name, a column's definition, an index's and a foreign key's
+ * drop and a column added, dropped or changed, then the key clause of its result export's CREATE TABLE. The list grows
+ * by capability, each new slot appended.
  */
 export const FUNCTION_TABLE_SLOTS = Object.freeze([
   "/agent/overlay/dialect/catalogRead/compose/columns",
@@ -64,6 +74,19 @@ export const FUNCTION_TABLE_SLOTS = Object.freeze([
   "/editor/dialect/requestFunctions/rowAction",
   "/statementLanguageData/agent/card/check",
   "/connection/connectionString/paste/reader",
+  "/editor/dialect/requestFunctions/count",
+  "/sqlStatements/requestFunctions/table",
+  "/sqlStatements/requestFunctions/select",
+  "/sqlWriting/export/typedLiteral",
+  "/sqlWriting/export/declareFromSample",
+  "/sqlWriting/inlineEdit/boundEdit",
+  "/migrationDdl/columnDef",
+  "/migrationDdl/dropIndex",
+  "/migrationDdl/dropForeignKey",
+  "/migrationDdl/addColumn",
+  "/migrationDdl/dropColumn",
+  "/migrationDdl/modifyColumn",
+  "/sqlWriting/export/createTableKey/clause",
 ] as const);
 
 export type FunctionTableSlot = (typeof FUNCTION_TABLE_SLOTS)[number];
@@ -89,11 +112,44 @@ export interface UnreadSlot {
   readonly pointer: string;
 }
 
+/** The pointer of each SQL writing slot a package's engine may name a function of its own at. */
+const PACKAGE_SQL_WRITING_POINTERS = Object.freeze({
+  typedLiteral: "/sqlWriting/export/typedLiteral",
+  declareFromSample: "/sqlWriting/export/declareFromSample",
+  boundEdit: "/sqlWriting/inlineEdit/boundEdit",
+  createTableKeyClause: "/sqlWriting/export/createTableKey/clause",
+} as const satisfies Record<(typeof PACKAGE_SQL_WRITING_SLOTS)[number], FunctionTableSlot>);
+
+/**
+ * The shared names at each slot of the table that also admits a shared name, by its pointer: the SQL writing and
+ * migration DDL slots a package's engine may name a function of its own at. A frozen record of the SDK's own frozen
+ * lists.
+ */
+const SHARED_NAMES_AT: Readonly<Partial<Record<FunctionTableSlot, readonly string[]>>> = Object.freeze({
+  ...Object.fromEntries(
+    PACKAGE_SQL_WRITING_SLOTS.map((slot) => [PACKAGE_SQL_WRITING_POINTERS[slot], SHARED_SQL_WRITING_FUNCTIONS[slot]]),
+  ),
+  ...Object.fromEntries(
+    PACKAGE_MIGRATION_DDL_SLOTS.map((slot) => [`/migrationDdl/${slot}`, SHARED_MIGRATION_DDL_FUNCTIONS[slot]]),
+  ),
+});
+
+/**
+ * Whether the value read at `slot` states no name of the table: at a slot that also admits a shared name, a text that
+ * is a shared name at that slot, or a record, a declined change, a column statement's data or a restatement.
+ */
+function statesNoTableName(slot: FunctionTableSlot, value: unknown): boolean {
+  const shared = SHARED_NAMES_AT[slot];
+  if (shared === undefined) return false;
+  return typeof value === "string" ? shared.includes(value) : fieldsOf(value) !== undefined;
+}
+
 /**
  * The names `engine` states at the table's slots, in `FUNCTION_TABLE_SLOTS` order, a name stated at two slots once at
  * each, and where the read stopped short of one. A member that is absent or null on the way to a slot, a dialect of
- * null among them, states no name there. Each member is read as an own data property; an accessor or a value of another
- * type is reported once, at its pointer, and nothing under it is read.
+ * null among them, states no name there, and at a slot that also admits a shared name neither does a shared name at
+ * that slot nor a record stated there (`statesNoTableName`). Each member is read as an own data property; an accessor
+ * or a value of another type is reported once, at its pointer, and nothing under it is read.
  */
 export function readFunctionSlots(engine: unknown): {
   readonly names: readonly StatedFunctionName[];
@@ -116,6 +172,7 @@ export function readFunctionSlots(engine: unknown): {
       }
       if (read.kind === "absent" || read.value === null) break;
       if (index === tokens.length - 1) {
+        if (statesNoTableName(slot, read.value)) break;
         if (typeof read.value === "string") names.push({ slot, name: read.value });
         else report("unreadable", pointer);
       } else if (fieldsOf(read.value) === undefined) {
@@ -191,6 +248,81 @@ export type RequestReading =
 export const DIALECT_REQUEST_MAX_BYTES = 2_097_152;
 
 /**
+ * The most UTF-8 bytes a package's typed literal may answer for one cell: four times the 4 MiB body bound of the route
+ * that hands Studio's server the rows of a result export (src/app/api/db/sql-writing/route.ts), so a cell of the
+ * largest row that route reads is written whole whatever its literal doubles or escapes, as a binary literal's hex
+ * doubles its bytes.
+ */
+export const SQL_LITERAL_MAX_BYTES = 16_777_216;
+
+/**
+ * The most UTF-16 code units the sentence of a cell a typed literal cannot write may hold, as `String.length` counts
+ * them: the bound a seed refusal's sentence has, since Studio writes it into the comment that stands where the row's
+ * INSERT would be.
+ */
+export const SQL_UNWRITABLE_MAX_CHARACTERS = 2_000;
+
+/**
+ * The most UTF-16 code units a type read from a sample may hold: a declared type of an engine's catalog is a short
+ * name and its arguments, and the bound keeps a CREATE TABLE line written from one within a screen's reading.
+ */
+export const SQL_DECLARED_TYPE_MAX_CHARACTERS = 4_096;
+
+/**
+ * The most UTF-8 bytes a bound edit's right-hand side, a column definition or one migration statement may answer: the
+ * bound of the text a command redaction reader keeps of a statement, far above any statement a migration writes for one
+ * change.
+ */
+export const SQL_DDL_TEXT_MAX_BYTES = 65_536;
+
+/** The most statements a column change may answer for one column. */
+export const SQL_DDL_STATEMENTS_MAX = 64;
+
+/**
+ * What a package's typed literal answers for one cell: the cell's literal; null, where the generic writer writes the
+ * cell; or the sentence of what the cell holds that the engine has no literal for, which Studio writes into the comment
+ * that stands where the row's INSERT would be (`{ unwritable }`), so the row is skipped and named instead.
+ */
+export type TypedLiteralAnswer = string | null | { readonly unwritable: string };
+
+/**
+ * The form of a package's typed literal (`sqlWriting.export.typedLiteral`): handed a cell, its column's declared type
+ * or null where the result declared none, and Studio's generic writer for a scalar inside a composite value, it
+ * answers the cell's literal (`TypedLiteralAnswer`). Called on Studio's server only, once per cell that is not null.
+ */
+export type TypedLiteralFunction = (
+  value: unknown,
+  declared: string | null,
+  scalar: (value: unknown) => string,
+) => TypedLiteralAnswer;
+
+/**
+ * The form of a package's type read from a sample (`sqlWriting.export.declareFromSample`): handed a column's declared
+ * type and its first value that is not null (undefined where no row holds one), it answers the column's type in the
+ * CREATE TABLE, or null to leave the declared type to Studio's completion. Called on Studio's server only.
+ */
+export type DeclareFromSampleFunction = (declared: string, sample: unknown) => string | null;
+
+/**
+ * The form of a package's bound edit (`sqlWriting.inlineEdit.boundEdit`): handed the text an edit writes, its column's
+ * declared type or null where the result declared none, and Studio's binder, which binds a value and answers the
+ * placeholder or literal that stands for it, it answers the SET right-hand side, or null to bind the text unchanged.
+ * Called on Studio's server only.
+ */
+export type BoundEditFunction = (
+  text: string,
+  declared: string | null,
+  bind: (value: string) => string,
+) => string | null;
+
+/**
+ * The form of a package's CREATE TABLE key clause (`sqlWriting.export.createTableKey.clause`): handed the result export's
+ * column names, each quoted as the engine quotes a name, in their order, it answers the key's definition, which Studio
+ * writes as the CREATE TABLE's last line under the note `createTableKey.note` states. Called on Studio's server only.
+ */
+export type CreateTableKeyClauseFunction = (quotedColumns: readonly string[]) => string;
+
+/**
  * What a dialect's request function reads of one of the object's columns: its name and the type its column reader
  * answered (`ColumnSchema.name` and `ColumnSchema.type`), and nothing else, since a request is written from those two
  * alone.
@@ -219,7 +351,9 @@ export interface DialectRequestScope {
 }
 
 /**
- * The form of a function at either request slot of a dialect row (`editor.dialect.requestFunctions`): handed the
+ * The form of a function at a request slot of a dialect row (`editor.dialect.requestFunctions`), the tree click's,
+ * Generate Query's or Generate Count Query's, or of an SQL engine's statement facts (`sqlStatements.requestFunctions`),
+ * the tree click's or Generate Query's: handed the
  * object's path, its columns as the caller holds them (an empty list where it holds none) and the request's scope
  * (`DialectRequestScope`), it answers the request's text, or null where it writes no request for the object. A package
  * types its function table's request functions with it; a function that reads no scope is written with two parameters
@@ -621,9 +755,12 @@ const CARD_FIELD_PATH = /^[a-z][A-Za-z0-9]{0,31}(\.[a-z][A-Za-z0-9]{0,31}){0,2}$
  * error is the one the retry answers, a boolean) and its rewrite (the statement to send instead, a composed
  * statement), a shape test's fragment, a schema name, the catalog rows a row mapper turns a catalog read's rows into, the estimates of a statistics read, the tables
  * of a catalog capture, a request reading, a dialect's request
- * (a tree click's, Generate Query's or a row action's), a text or null where the function writes no request for the
+ * (a tree click's, Generate Query's, a row action's or Generate Count Query's) or an SQL engine's (a tree click's or
+ * Generate Query's), a text or null where the function writes no request for the
  * object it was handed, a seed check's refusals, the text the query event log keeps of a statement, a confirmation
- * reading, a connection import's entries, a card check, or a paste reading.
+ * reading, a connection import's entries, a card check, a paste reading, a typed literal, a type read from a sample, a
+ * bound edit's right-hand side, a column definition, one migration statement, the statements of a column change, or a
+ * CREATE TABLE's key clause.
  */
 export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/columns": "statement",
@@ -648,6 +785,19 @@ export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/editor/dialect/requestFunctions/rowAction": "request",
   "/statementLanguageData/agent/card/check": "card-check",
   "/connection/connectionString/paste/reader": "paste-reading",
+  "/editor/dialect/requestFunctions/count": "request",
+  "/sqlStatements/requestFunctions/table": "request",
+  "/sqlStatements/requestFunctions/select": "request",
+  "/sqlWriting/export/typedLiteral": "typed-literal",
+  "/sqlWriting/export/declareFromSample": "declared-type",
+  "/sqlWriting/inlineEdit/boundEdit": "bound-edit",
+  "/migrationDdl/columnDef": "ddl-fragment",
+  "/migrationDdl/dropIndex": "ddl-statement",
+  "/migrationDdl/dropForeignKey": "ddl-statement",
+  "/migrationDdl/addColumn": "ddl-statement",
+  "/migrationDdl/dropColumn": "ddl-statement",
+  "/migrationDdl/modifyColumn": "ddl-statements",
+  "/sqlWriting/export/createTableKey/clause": "ddl-fragment",
 } as const satisfies Partial<Record<FunctionTableSlot, string>>);
 
 /** A slot whose answer form the SDK states. */
@@ -670,6 +820,12 @@ interface AnswerForms {
   readonly "connection-import": ConnectionImportAnswer;
   readonly "card-check": AgentCardCheck;
   readonly "paste-reading": PasteReading;
+  readonly "typed-literal": TypedLiteralAnswer;
+  readonly "declared-type": string | null;
+  readonly "bound-edit": string | null;
+  readonly "ddl-fragment": string;
+  readonly "ddl-statement": string;
+  readonly "ddl-statements": readonly string[];
 }
 
 /** The answer of a function at `Slot`, once held to its form. */
@@ -734,6 +890,74 @@ function requestRefusal(answer: unknown): FunctionAnswerRefusal | undefined {
   if (refusal !== undefined) return refusal;
   if (REQUEST_CONTROL_CHARACTER.test(answer as string)) return "control-character";
   return REQUEST_FORMAT_CHARACTER.test(answer as string) ? "format-character" : undefined;
+}
+
+/**
+ * A text of the request form held to `max` UTF-8 bytes in place of the request's bound: a text of at least one byte
+ * holding no control character but a line feed, no format character and no line or paragraph separator. A bound edit,
+ * a column definition and a migration statement are written into a statement a reader sees before it runs, as a
+ * request is.
+ */
+function sqlTextRefusal(answer: unknown, max: number): FunctionAnswerRefusal | undefined {
+  const refusal = textRefusal(answer, max);
+  if (refusal !== undefined) return refusal;
+  if (REQUEST_CONTROL_CHARACTER.test(answer as string)) return "control-character";
+  return REQUEST_FORMAT_CHARACTER.test(answer as string) ? "format-character" : undefined;
+}
+
+/**
+ * A typed literal's answer held to its form (`TypedLiteralAnswer`): null; a literal of 1 to `SQL_LITERAL_MAX_BYTES`
+ * UTF-8 bytes, any character allowed, since a literal quotes the cell's own data; or a plain record of exactly an own
+ * data `unwritable`, a sentence of 1 to `SQL_UNWRITABLE_MAX_CHARACTERS` code units holding no control character, no
+ * format character and no line or paragraph separator, answered as Studio's own frozen record. Read as `{ value }`,
+ * since a literal is a text as a refusal is.
+ */
+function typedLiteralOf(answer: unknown): CaptureRead<TypedLiteralAnswer> {
+  if (answer === null) return { value: null };
+  if (typeof answer === "string") return textRefusal(answer, SQL_LITERAL_MAX_BYTES) ?? { value: answer };
+  if (!isPlainRecord(answer) || !hasExactKeys(answer, ["unwritable"])) return "wrong-form";
+  const stated = readOwn(answer, "unwritable");
+  if (stated.kind !== "data") return "wrong-form";
+  const refusal = textRefusal(stated.value, SQL_UNWRITABLE_MAX_CHARACTERS, true);
+  if (refusal !== undefined) return refusal;
+  const sentence = stated.value as string;
+  if (SENTENCE_CONTROL_CHARACTER.test(sentence)) return "control-character";
+  if (REQUEST_FORMAT_CHARACTER.test(sentence)) return "format-character";
+  return { value: Object.freeze({ unwritable: sentence }) };
+}
+
+/**
+ * A type read from a sample held to its form: null, or one line of 1 to `SQL_DECLARED_TYPE_MAX_CHARACTERS` code units
+ * holding no control character, no format character and no line or paragraph separator, since it is written into a
+ * line of a CREATE TABLE.
+ */
+function declaredTypeRefusal(answer: unknown): FunctionAnswerRefusal | undefined {
+  if (answer === null) return undefined;
+  const refusal = textRefusal(answer, SQL_DECLARED_TYPE_MAX_CHARACTERS, true);
+  if (refusal !== undefined) return refusal;
+  if (SENTENCE_CONTROL_CHARACTER.test(answer as string)) return "control-character";
+  return REQUEST_FORMAT_CHARACTER.test(answer as string) ? "format-character" : undefined;
+}
+
+/**
+ * A column change's statements held to their form: a plain list of 1 to `SQL_DDL_STATEMENTS_MAX` statements, its
+ * length read before any item, each an own data item and a text `sqlTextRefusal` reads under `SQL_DDL_TEXT_MAX_BYTES`,
+ * answered as Studio's own frozen copy.
+ */
+function ddlStatementsOf(answer: unknown): readonly string[] | FunctionAnswerRefusal {
+  if (!isPlainList(answer)) return "wrong-form";
+  const list: unknown[] = answer;
+  if (list.length === 0) return "wrong-form";
+  if (list.length > SQL_DDL_STATEMENTS_MAX) return "over-bound";
+  const copy: string[] = [];
+  for (let index = 0; index < list.length; index += 1) {
+    const item = readOwn(list, String(index));
+    if (item.kind !== "data") return "wrong-form";
+    const refusal = sqlTextRefusal(item.value, SQL_DDL_TEXT_MAX_BYTES);
+    if (refusal !== undefined) return refusal;
+    copy.push(item.value as string);
+  }
+  return Object.freeze(copy);
 }
 
 /**
@@ -1572,6 +1796,16 @@ export function checkFunctionAnswer<Slot extends AnsweredFunctionSlot>(
     if (typeof refusals === "string") return { kind: "refused", refusal: refusals };
     return { kind: "read", answer: refusals as FunctionAnswer<Slot> };
   }
+  if (form === "typed-literal") {
+    const literal = typedLiteralOf(answer);
+    if (typeof literal === "string") return { kind: "refused", refusal: literal };
+    return { kind: "read", answer: literal.value as FunctionAnswer<Slot> };
+  }
+  if (form === "ddl-statements") {
+    const statements = ddlStatementsOf(answer);
+    if (typeof statements === "string") return { kind: "refused", refusal: statements };
+    return { kind: "read", answer: statements as FunctionAnswer<Slot> };
+  }
   const refusal =
     form === "statement"
       ? textRefusal(answer, COMPOSED_STATEMENT_MAX_BYTES)
@@ -1581,7 +1815,15 @@ export function checkFunctionAnswer<Slot extends AnsweredFunctionSlot>(
           ? requestRefusal(answer)
           : form === "kept-statement"
             ? textRefusal(answer, KEPT_STATEMENT_MAX_BYTES)
-            : textRefusal(answer, MAX_CATALOG_SELECTOR_LENGTH, true);
+            : form === "declared-type"
+              ? declaredTypeRefusal(answer)
+              : form === "bound-edit"
+                ? answer === null
+                  ? undefined
+                  : sqlTextRefusal(answer, SQL_DDL_TEXT_MAX_BYTES)
+                : form === "ddl-fragment" || form === "ddl-statement"
+                  ? sqlTextRefusal(answer, SQL_DDL_TEXT_MAX_BYTES)
+                  : textRefusal(answer, MAX_CATALOG_SELECTOR_LENGTH, true);
   // The text reader that refused nothing read a string, the form of every text slot, or a request's null.
   return refusal === undefined
     ? { kind: "read", answer: answer as FunctionAnswer<Slot> }

@@ -2,7 +2,10 @@
  * The requests a provider package engine's own functions write for its query dialect: where an engine's dialect row
  * names request functions (`editor.dialect.requestFunctions` in its manifest) in place of request templates, a tree
  * click runs, and Generate Query writes into a tab, the text the function the row names answers for the object's path
- * and columns.
+ * and columns, and so does Generate Count Query where the row offers it and names its count function. Where an SQL
+ * engine's statement facts name request functions (`sqlStatements.requestFunctions`), its tree click and its Generate
+ * Query are written the same way by the functions they name, handed the same arguments and held to the same form; its
+ * count stays Studio's.
  *
  * The function is called on Studio's server only, through Studio's one entry into the package's function table
  * (`callPackageFunction`, ./package-functions), synchronously, with a frozen copy of the object's path and of its
@@ -36,23 +39,47 @@ import {
   type ObjectReadRange,
 } from "@libredb/provider-sdk/calls";
 import { rowActionsForKind } from "@/lib/db/object-kinds";
-import { GeneratorRefusedError } from "@/lib/db/query-generators";
+import { GeneratorRefusedError, type ServerRequestForm } from "@/lib/db/query-generators";
 import { objectSegment } from "@/lib/db/query-generators/shared";
 import { declaredSessionModel, type EngineRecord } from "@/lib/db/server-catalog";
 import type { ColumnSchema } from "@/lib/types";
 import { callPackageFunction } from "./package-functions";
 
-/** The request a dialect writes: a tree click's (`table`) or Generate Query's (`select`). */
-export type DialectRequestForm = "table" | "select";
+/** The request a dialect writes: a tree click's (`table`), Generate Query's (`select`) or Generate Count Query's (`count`). */
+export type DialectRequestForm = ServerRequestForm;
 
-/** The two request forms, in the order a dialect row states them. */
-export const DIALECT_REQUEST_FORMS: readonly DialectRequestForm[] = Object.freeze(["table", "select"]);
+/** The three request forms, in the order the function table states their slots. */
+export const DIALECT_REQUEST_FORMS: readonly DialectRequestForm[] = Object.freeze(["table", "select", "count"]);
 
 /** The function table slot of each request form. */
 const REQUEST_SLOTS = Object.freeze({
   table: "/editor/dialect/requestFunctions/table",
   select: "/editor/dialect/requestFunctions/select",
+  count: "/editor/dialect/requestFunctions/count",
 } as const satisfies Record<DialectRequestForm, string>);
+
+/** The function table slot of each request form an SQL engine's statement facts may name a function for. */
+const SQL_REQUEST_SLOTS = Object.freeze({
+  table: "/sqlStatements/requestFunctions/table",
+  select: "/sqlStatements/requestFunctions/select",
+} as const);
+
+/**
+ * The slot of the function that writes `engine`'s request of `form`: its dialect row's where the row names request
+ * functions, else its SQL statement facts'.
+ *
+ * @throws {TypeError} A host defect: a count asked of an engine whose SQL statement facts write its requests, whose
+ * count Studio writes, which every caller refuses first (`requestFunctionNamed`).
+ */
+function requestSlot(engine: EngineRecord, form: DialectRequestForm) {
+  if (engine.client.editor.dialect?.requestFunctions !== undefined) return REQUEST_SLOTS[form];
+  if (form === "count") {
+    throw new TypeError(
+      `writePackageRequest: the engine ${engine.id} names no count function in its SQL statement facts`,
+    );
+  }
+  return SQL_REQUEST_SLOTS[form];
+}
 
 /** The function table slot of a row action's request. */
 const ROW_ACTION_SLOT = "/editor/dialect/requestFunctions/rowAction";
@@ -65,11 +92,20 @@ export const PACKAGE_REQUEST_DECLINED_SENTENCE =
   "Studio writes no request for this object: its provider package writes none for it.";
 
 /**
- * The sentence a request for an engine whose dialect row names no request functions is refused with, before any call:
- * Studio writes that engine's requests in the browser. The route and the library's writer both refuse with it.
+ * The sentence a request for an engine whose dialect row and SQL statement facts name no request functions is refused
+ * with, before any call: Studio writes that engine's requests in the browser. The route and the library's writer both
+ * refuse with it.
  */
 export const NOT_WRITTEN_ON_SERVER_SENTENCE =
-  "Studio writes this engine's requests in the browser: its query dialect names no request functions.";
+  "Studio writes this engine's requests in the browser: its provider names no request functions.";
+
+/**
+ * The sentence a request of a form is refused with where the engine's requests are written on Studio's server but its
+ * package names no function for that form (`requestFunctionNamed`), before any call: a count asked of a row that offers
+ * none. The route and the library's writer both refuse with it.
+ */
+export const REQUEST_FORM_UNNAMED_SENTENCE =
+  "Studio writes no such request for this engine: its provider package names no function that writes it.";
 
 /**
  * The sentence a row action is refused with where the engine's object model declares no action of that id for the
@@ -152,7 +188,7 @@ function isRequestReadRange(piece: unknown): boolean {
 
 /**
  * The request the package serving `engine` writes for the object at `path`, in `form`: the text the function its
- * dialect row names for that form answered, called with a frozen copy of `path` and of `columns`' names and types
+ * dialect row, or else its SQL statement facts, names for that form answered (`requestSlot`), called with a frozen copy of `path` and of `columns`' names and types
  * alone, the columns the caller holds for the object (an empty list where it holds none), and a frozen copy of
  * `scope`: whether the path names one key the key browser opened, the object's readable pieces where the caller holds
  * some, and the read-only mode of the connection the caller serves, which each caller reads from that connection and
@@ -163,7 +199,7 @@ function isRequestReadRange(piece: unknown): boolean {
  * @throws {PackageFunctionError} Where the function threw or its answer was refused, logged once by
  * `callPackageFunction`, its text quoting nothing the function wrote.
  * @throws {TypeError} A host defect, as `callPackageFunction`'s: `engine` is served by no package, or its row names no
- * function for `form`.
+ * function for `form`, which every caller asks first (`requestFunctionNamed`).
  */
 export function writePackageRequest(
   engine: EngineRecord,
@@ -173,7 +209,7 @@ export function writePackageRequest(
   scope: DialectRequestScope,
 ): string {
   objectSegment(path);
-  const request = callPackageFunction(engine, REQUEST_SLOTS[form], dialectRequestArguments(path, columns, scope));
+  const request = callPackageFunction(engine, requestSlot(engine, form), dialectRequestArguments(path, columns, scope));
   if (request === null) throw new GeneratorRefusedError(PACKAGE_REQUEST_DECLINED_SENTENCE);
   return request;
 }

@@ -145,6 +145,8 @@ describe("the manifest", () => {
       // carried several rows.
       constantPredicate: true,
       multiRowInsert: true,
+      countExpression: "COUNT(*)",
+      requestFunctions: null,
     });
     expect(engine?.sqlWriting?.forms).toEqual({
       createTable: null,
@@ -177,13 +179,13 @@ describe("the manifest", () => {
     expect(engine?.connection.connectBudgetMs).toBe(2 * (defaultStatementTimeoutMs + clientGraceMs) + 10_000);
   });
 
-  test("the calls offer console execute with no optional field, the tree and the panels, and no cancel, source, maintenance, key scan or edit", () => {
-    // Execute honours no optional field: the legacy provider refused bound parameters, Studio pages by the SQL it
+  test("the calls offer console execute honouring plan alone, the tree and the panels, and no cancel, source, maintenance, key scan or edit", () => {
+    // Execute honours plan alone, its dry run: the legacy provider refused bound parameters, Studio pages by the SQL it
     // writes, and BigQuery states no statement language, so no read-only statement session is opened for it. A cancel
     // is not offered as a call; an abort of the call's signal still cancels the job.
     expect(manifest.calls).toEqual({
       console: {
-        execute: { honours: [] },
+        execute: { honours: ["plan"] },
         cancel: "not-offered",
         endScope: "not-offered",
         transaction: "not-offered",

@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { COMPILE_SENTENCES, COMPILE_WARNINGS } from "../../src/console/compile";
-import { type ExecuteDeps, executeStatement } from "../../src/console/execute";
+import { type ExecuteDeps, executeStatement, planStatement } from "../../src/console/execute";
 import { PARSER_SENTENCES } from "../../src/console/parser";
 import { LIMITS, SENTENCES } from "../../src/constants";
 import { mapTransportFailure } from "../../src/errors";
@@ -175,6 +175,37 @@ describe("explain", () => {
     );
     expect(fromGoogle.message).toBe(RESULT_SENTENCES.noPlan);
     expect(google.sent).toHaveLength(1);
+  });
+});
+
+describe("a plan", () => {
+  test("a statement sent with plan is planned, not run, and answers its plan rows", async () => {
+    const plan = {
+      planSummary: { indexesUsed: [{ properties: "(age ASC, __name__ ASC)", query_scope: "Collection" }] },
+    };
+    const google = fakeClient([[{ readTime: TIME }, { explainMetrics: plan, readTime: TIME }]]);
+    const planned = await planStatement('db.collection("users").where("age", ">", 21)', deps(google.client));
+
+    // One request, planned only: the explain options say analyze false, so no document is read or returned.
+    expect(google.sent).toHaveLength(1);
+    expect(google.sent[0].request).toMatchObject({ kind: "runQuery", body: { explainOptions: { analyze: false } } });
+    expect(planned.rows).toEqual([{ indexesUsed: plan.planSummary.indexesUsed, executionStats: null }]);
+    expect(planned.fields).toEqual(["indexesUsed", "executionStats"]);
+
+    // A statement with no plan is refused before any request, in the legacy strategy's words.
+    for (const text of ['db.doc("users/alice")', "db.listCollections()", 'db.collection("users").explain()']) {
+      const none = fakeClient([]);
+      // oxlint-disable-next-line no-await-in-loop -- each statement gets its own client, checked in turn.
+      const error = await refusalAsync(() => planStatement(text, deps(none.client)));
+      expect(error.kind).toBe("query");
+      expect(none.sent).toHaveLength(0);
+    }
+
+    // The emulator answers no plan, so a plan is refused there before any request.
+    const emulator = fakeClient([], "emulator");
+    const refused = await refusalAsync(() => planStatement('db.collection("users")', deps(emulator.client)));
+    expect(refused.message).toBe(SENTENCES.emulatorExplain);
+    expect(emulator.sent).toHaveLength(0);
   });
 });
 

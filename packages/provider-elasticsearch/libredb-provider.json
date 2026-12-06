@@ -369,7 +369,9 @@
         "writtenIn": "Elasticsearch SQL, the product's own SQL endpoint - NOT the JSON query DSL, NOT an aggregation body, and NOT ES|QL",
         "selectRowBound": "limit",
         "constantPredicate": true,
-        "multiRowInsert": true
+        "multiRowInsert": true,
+        "countExpression": "COUNT(*)",
+        "requestFunctions": null
       },
       "policy": {
         "writeReach": "open",
@@ -941,7 +943,9 @@
         "writtenIn": "OpenSearch SQL, the SQL plugin's own dialect - NOT the JSON query DSL, NOT an aggregation body, and NOT PPL",
         "selectRowBound": "limit",
         "constantPredicate": true,
-        "multiRowInsert": true
+        "multiRowInsert": true,
+        "countExpression": "COUNT(*)",
+        "requestFunctions": null
       },
       "policy": {
         "writeReach": "open",

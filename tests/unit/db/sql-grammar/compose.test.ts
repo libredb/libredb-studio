@@ -236,6 +236,8 @@ describe("Studio's SQL grammar, composed from the declarations", () => {
   });
 
   test("Studio's grammar function table holds exactly the functions the committed declarations and the legacy records' granted redactions name, each at its own slot", () => {
+    // Completion quoting stated as data names no function.
+    const nameOrNull = (stated: unknown): string | null => (typeof stated === "string" ? stated : null);
     const named = (read: (id: BundledEngineId) => string | null) =>
       Object.fromEntries(
         IDS.flatMap((id) => {
@@ -258,10 +260,10 @@ describe("Studio's SQL grammar, composed from the declarations", () => {
       }),
     );
     expect(tableNames(SQL_GRAMMAR_FUNCTIONS.segmentFormatters)).toEqual(
-      named((id) => legacyRows(BUNDLED_SQL_TEXT)[id].completion.formatSegment),
+      named((id) => nameOrNull(legacyRows(BUNDLED_SQL_TEXT)[id].completion.formatSegment)),
     );
     expect(tableNames(SQL_GRAMMAR_FUNCTIONS.quotedQualifierReaders)).toEqual(
-      named((id) => legacyRows(BUNDLED_SQL_TEXT)[id].completion.readQuotedQualifier),
+      named((id) => nameOrNull(legacyRows(BUNDLED_SQL_TEXT)[id].completion.readQuotedQualifier)),
     );
     // PostgreSQL's completion quoting was the table's last binding: it left with PostgreSQL for its provider package
     // (#3177), which names none, so the table binds no function now and every slot is empty.

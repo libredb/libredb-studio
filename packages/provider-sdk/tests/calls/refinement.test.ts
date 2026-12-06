@@ -18,6 +18,7 @@ import {
   type Refinement,
   runsStatementsOnHostThread,
   sessionCalls,
+  sessionExplainFormat,
   sessionMaintenance,
 } from "@libredb/provider-sdk/calls";
 import type { Calls, MaintenanceOperation, MaintenanceSpec } from "@libredb/provider-sdk/manifest";
@@ -876,5 +877,73 @@ describe("runsStatementsOnHostThread", () => {
     expect(reads).toBe(0);
     expect(JSON.stringify(refusals)).not.toContain(planted);
     for (const item of refusals) expect(callRefusalSentence(item)).not.toContain(planted);
+  });
+});
+
+describe("sessionExplainFormat", () => {
+  /** The explain formats an engine declares: its explain format, then its other formats. */
+  const FORMATS = Object.freeze(["acme-json", "acme-text"]);
+
+  test("a session states an explain format its engine declares, or withdraws Explain", () => {
+    for (const format of FORMATS) {
+      const refine: Refinement = { explain: format };
+      expect(checkRefinement(DECLARED, refine)).toEqual([]);
+      expect(sessionExplainFormat(FORMATS, refine)).toBe(format);
+      const { explain: _format, ...narrowing } = refine;
+      expect(sessionCalls(DECLARED, refine)).toEqual(sessionCalls(DECLARED, narrowing));
+    }
+    expect(checkRefinement(DECLARED, { explain: null })).toEqual([]);
+    expect(sessionExplainFormat(FORMATS, { explain: null })).toBeNull();
+    expect(sessionExplainFormat([], { explain: null })).toBeNull();
+    for (const refine of [undefined, {}, { runsStatements: "on-host-thread" } as const]) {
+      expect(sessionExplainFormat(FORMATS, refine)).toBeUndefined();
+    }
+  });
+
+  test("a format the engine does not declare is refused as refinement-widens at the member, naming no value", () => {
+    const planted = `acme-${randomUUID().replaceAll("-", "")}`.slice(0, 32);
+    for (const [declared, refine] of [
+      [FORMATS, { explain: planted }],
+      [[], { explain: "acme-json" }],
+    ] as const) {
+      expect(checkRefinement(DECLARED, refine)).toEqual([]);
+      const error = thrownBy(() => sessionExplainFormat(declared, refine));
+      expect(error).toBeInstanceOf(CallRefusalError);
+      expect((error as CallRefusalError).refusals).toEqual([refused("refinement-widens", "/explain")]);
+      expect(JSON.stringify((error as CallRefusalError).refusals)).not.toContain(planted);
+    }
+  });
+
+  test("an explain member that is no format text or null is refused as refinement-unreadable, and a getter is never called", () => {
+    let reads = 0;
+    const accessor = Object.defineProperty({}, "explain", {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return "acme-json";
+      },
+    });
+    const planted = `Planted ${randomUUID()}`;
+    for (const value of [
+      true,
+      1,
+      "",
+      "Acme-Json",
+      "acme--json",
+      "a".repeat(33),
+      ["acme-json"],
+      {},
+      undefined,
+      planted,
+    ]) {
+      const answer = checkRefinement(DECLARED, { explain: value });
+      expect(answer).toEqual([refused("refinement-unreadable", "/explain")]);
+      expect(JSON.stringify(answer)).not.toContain(planted);
+    }
+    expect(checkRefinement(DECLARED, accessor)).toEqual([refused("refinement-unreadable", "/explain")]);
+    expect(
+      (thrownBy(() => sessionExplainFormat(FORMATS, accessor as Refinement)) as CallRefusalError).refusals,
+    ).toEqual([refused("refinement-unreadable", "/explain")]);
+    expect(reads).toBe(0);
   });
 });

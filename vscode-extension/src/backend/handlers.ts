@@ -29,7 +29,12 @@ import type { testConnection } from "@/lib/api/test-connection";
 import { parsePaste } from "@/lib/connection-string-parser";
 import { readServedPaste } from "@/lib/api/connection-paste";
 import { scopeToCatalog } from "@/lib/db/catalog-scope";
-import { clientCapabilities, recordCapabilities, sessionRunControls } from "@/lib/db/client-capabilities";
+import {
+  clientCapabilities,
+  recordCapabilities,
+  sessionRunControls,
+  withSessionRunControls,
+} from "@/lib/db/client-capabilities";
 import { servedPasteRows } from "@/lib/db/connection-string";
 import {
   errorRecord,
@@ -176,8 +181,9 @@ export function openAnswerSpanGrammar(engine: EngineRecord): SqlSpanGrammar | nu
  * cache.
  *
  * Where `editorEntry`, the connection's editor session the caller just opened, is handed, a package engine's
- * capabilities carry that session's own run controls (`sessionRunControls`), its cancel offer and its blocking claim,
- * as provider-meta answers them once the session is open. connection/open hands it; runTarget and selectStatement do
+ * capabilities carry that session's own run controls (`sessionRunControls`), its cancel offer, its blocking claim and
+ * the plan its open stated, laid over the record's (`withSessionRunControls`), as provider-meta answers them once the
+ * session is open. connection/open hands it; runTarget and selectStatement do
  * not, since they read only the statement terminator, the editor language and the preview projection.
  */
 async function declarationsOf(
@@ -187,10 +193,14 @@ async function declarationsOf(
   editorEntry?: CachedSession,
 ): Promise<{ capabilities: ProviderCapabilities & { supportsQueryCancel: boolean }; labels: ProviderLabels | null }> {
   if (!engine.offers.connectionDeclarations) {
-    const capabilities = {
-      ...recordCapabilities(engine, declaredSessionModel(engine), servedPackage(engine).session),
-      ...(editorEntry === undefined ? {} : sessionRunControls(entryConsoleTarget(editorEntry, connection).session)),
-    };
+    const declared = recordCapabilities(engine, declaredSessionModel(engine), servedPackage(engine).session);
+    const capabilities =
+      editorEntry === undefined
+        ? declared
+        : withSessionRunControls(
+            declared,
+            sessionRunControls(entryConsoleTarget(editorEntry, connection).session, engine),
+          );
     return {
       capabilities: { ...capabilities, supportsQueryCancel: capabilities.supportsQueryCancel === true },
       labels: engine.presentation?.labels ?? null,
@@ -782,11 +792,12 @@ export function createHandlers(
 
     // What the web's tree click writes (handleTableClick), with the columns read only where the engine declares a
     // projection for a kind that has them (part 3, "Backend additions" 1), through the host core's tree call under the
-    // request's cancellation. A package engine whose dialect row names request functions is written by its package's
-    // function in this process (writePackageRequest), as the web's server writes it, from the object's path, an empty
-    // list of columns, the object's readable pieces as sent and the open connection's read-only mode: the backend holds
-    // no columns for the object, and the read above that would describe them runs only under a previewProjection, which
-    // no provider manifest states. The function's decline is answered as POST /api/db/objects/request answers it: 422
+    // request's cancellation. A package engine whose dialect row or SQL statement facts name request functions is
+    // written by its package's function in this process (writePackageRequest), as the web's server writes it, from the
+    // object's path, an empty list of columns, the object's readable pieces as sent and the open connection's read-only
+    // mode: the backend holds no columns for the object, and the read above that would describe them runs only under a
+    // previewProjection, which no provider manifest states, so a function that projects columns writes its no-columns
+    // form here. The function's decline is answered as POST /api/db/objects/request answers it: 422
     // with Studio's fixed sentence.
     async selectStatement(params, token) {
       const connectionId = connectionIdOf(params);

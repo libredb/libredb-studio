@@ -48,7 +48,8 @@ describe("the manifest", () => {
 
   test("the engine entry equals Db2's legacy declaration but the rows this package states as data", () => {
     // Each difference is a row the move states as data in place of a function Studio held under the engine's id: the
-    // paste's claims for the package's own paste reader, with no URL TLS reader, the three migration declines, the statement facts
+    // paste's claims for the package's own paste reader, with no URL TLS reader, the shared bare drop forms in place of
+    // Db2's own drop functions and the column decline, the statement facts
     // that quote with a double quote and bound with LIMIT under Studio's default generators, and the schema refresh
     // pattern, the implicit commits and the writing forms the legacy provider answered in code; and the object model,
     // the grants and the presentation it stated in code and in the register. The connection string joins the fields:
@@ -63,7 +64,6 @@ describe("the manifest", () => {
       "/migrationDdl/dropForeignKey",
       "/migrationDdl/dropIndex",
       "/migrationDdl/modifyColumn",
-      "/migrationDdl/reasons",
       "/objects (added)",
       "/presentation (added)",
       "/sqlStatements (added)",
@@ -86,7 +86,7 @@ describe("the manifest", () => {
     expect(engine?.connection.readsTrustMaterial).toBe(true);
   });
 
-  test("Generate Query quotes with a double quote and bounds its rows with LIMIT, under Studio's default generators", () => {
+  test("the statement facts quote with a double quote and bound Generate Query with LIMIT, and name the package's request functions", () => {
     expect(engine?.sqlStatements).toEqual({
       identifierQuoting: "double",
       terminator: "semicolon",
@@ -95,6 +95,8 @@ describe("the manifest", () => {
       selectRowBound: "limit",
       constantPredicate: true,
       multiRowInsert: true,
+      countExpression: "COUNT(*)",
+      requestFunctions: { table: "db2Table", select: "db2Select" },
     });
     expect(engine?.sqlGenerators).toBeNull();
   });
@@ -114,18 +116,18 @@ describe("the manifest", () => {
     });
   });
 
-  test("the migration declines dropping an index or a foreign key and altering a column, each reason listed once", () => {
+  test("the migration drops an index and a foreign key with the bare forms and declines altering a column", () => {
     const ddl = engine?.migrationDdl;
     if (ddl?.tableDdl !== "written") throw new Error("The manifest writes no table DDL.");
     const reasons = [
-      "Db2 drops a foreign key with a bare ALTER TABLE ... DROP CONSTRAINT <name>, with no IF EXISTS; write the change by hand.",
-      "Db2 drops an index with a bare DROP INDEX <index>, with no IF EXISTS; write the index change by hand.",
       "Db2 changes a column with ALTER COLUMN ... SET DATA TYPE and may leave the table REORG-pending; write the change by hand.",
     ];
-    expect(ddl.dropForeignKey).toEqual({ decline: `-- Db2 LUW: Cannot drop this foreign key. ${reasons[0]}` });
-    expect(ddl.dropIndex).toEqual({ decline: `-- Db2 LUW: Cannot drop this index. ${reasons[1]}` });
+    // Db2 has no IF EXISTS on either drop, so the shared bare forms write the legacy DROP INDEX <index>; and
+    // ALTER TABLE <table> DROP CONSTRAINT <name>;.
+    expect(ddl.dropForeignKey).toBe("dropForeignKeyBare");
+    expect(ddl.dropIndex).toBe("dropIndexBare");
     // The legacy text, the column's name filled by Studio as it filled it.
-    expect(ddl.modifyColumn).toEqual({ decline: `-- Db2 LUW: Cannot alter column "{name}". ${reasons[2]}` });
+    expect(ddl.modifyColumn).toEqual({ decline: `-- Db2 LUW: Cannot alter column "{name}". ${reasons[0]}` });
     expect(ddl.reasons).toEqual(reasons);
     expect(ddl.addColumn).toBe("addColumnStandard");
     expect(ddl.dropTable).toBe("dropTableStandard");

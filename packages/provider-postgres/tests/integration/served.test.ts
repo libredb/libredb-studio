@@ -54,11 +54,12 @@ function routineRow(definition = DEFINITION) {
 }
 
 describe("the open", () => {
-  test("an editor's open answers the engine user and the maintenance placements the probe measured, and withdraws nothing", async () => {
+  test("an editor's open answers the engine user, the explain grammar and the maintenance placements the probes measured, and withdraws nothing", async () => {
     const { answer } = await opened(EDITOR);
 
     expect(answer.engineUser).toBe("studio");
     expect(answer.refine).toEqual({
+      explain: "postgres-json",
       maintenance: [
         { operation: "vacuum", perEntity: true, global: true },
         { operation: "analyze", perEntity: true, global: true },

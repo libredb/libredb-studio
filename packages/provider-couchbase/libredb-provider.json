@@ -442,7 +442,12 @@
         "writtenIn": null,
         "selectRowBound": "limit",
         "constantPredicate": true,
-        "multiRowInsert": true
+        "multiRowInsert": true,
+        "countExpression": "COUNT(*)",
+        "requestFunctions": {
+          "table": "couchbaseTable",
+          "select": "couchbaseSelect"
+        }
       },
       "policy": {
         "writeReach": "open",

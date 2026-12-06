@@ -131,18 +131,20 @@ const NOT_OFFERED = Object.freeze({
  *   SQL text (`servesSqlText` in src/lib/catalog/client-catalog-of.ts), since the editor names the formatter's
  *   language from that text, and absent otherwise, so the tab's language decides: a reviewed SQL engine formats with
  *   its grammar's formatter language, and a JSON engine with the JSON formatter.
- * - `createTable`, `supportsInlineRowEdit` and `supportsTestDataGeneration`: the forms the record's SQL writing states
- *   (`client.sqlWriting.forms`, docs/providers/CONTRACT.md, clause S-26), the Create Table form in Studio's form and
- *   the two offers as booleans (`writingFormMembers`); absent where the record states no forms or no SQL writing, which
- *   their readers read as no Create action, no inline edit and no test data. A legacy record states none: provider-meta
- *   answers a legacy engine its provider's own.
- * - `identifierQuoting`, `statementTerminator`, `previewTimeWindow`, `selectRowBound`, `supportsConstantPredicate` and
- *   `supportsMultiRowInsert`: the SQL statement facts the record states (`EngineRecord.sqlStatements`,
- *   `sqlStatementMembers`), the quoting where it states one, `"none"` where its terminator is none, the window by
- *   reference where it states one, the row bound where it states `"top"` or `"fetch-first"`, and `false` where its
- *   grammar takes no constant predicate or no multi-row INSERT; each absent otherwise, which the generators, the
- *   import, the test data generator and the run target read as Studio's default quoting, a statement ending with
- *   `;`, an unwindowed preview, a `LIMIT` row bound, a `WHERE 1=1` and an INSERT carrying several rows. A
+ * - `createTable`, `maxIdentifierBytes`, `supportsInlineRowEdit` and `supportsTestDataGeneration`: the forms the
+ *   record's SQL writing states (`client.sqlWriting.forms`, docs/providers/CONTRACT.md, clause S-26), the Create Table
+ *   form in Studio's form, the identifier byte bound that form states, and the two offers as booleans
+ *   (`writingFormMembers`); absent where the record states no forms or no SQL writing, which their readers read as no
+ *   Create action, no identifier limit, no inline edit and no test data, and the bound absent too where the form
+ *   leaves it out. A legacy record states none: provider-meta answers a legacy engine its provider's own.
+ * - `identifierQuoting`, `statementTerminator`, `previewTimeWindow`, `selectRowBound`, `supportsConstantPredicate`,
+ *   `supportsMultiRowInsert` and `countExpression`: the SQL statement facts the record states
+ *   (`EngineRecord.sqlStatements`, `sqlStatementMembers`), the quoting where it states one, `"none"` where its
+ *   terminator is none, the window by reference where it states one, the row bound where it states `"top"` or
+ *   `"fetch-first"`, `false` where its grammar takes no constant predicate or no multi-row INSERT, and the count where
+ *   it states one other than `COUNT(*)`; each absent otherwise, which the generators, the import, the test data
+ *   generator and the run target read as Studio's default quoting, a statement ending with `;`, an unwindowed
+ *   preview, a `LIMIT` row bound, a `WHERE 1=1`, an INSERT carrying several rows and a `COUNT(*)` count. A
  *   legacy record states none: provider-meta answers a legacy engine its provider's own. The written-in words are no
  *   capability: the agent reads them as a label (`agentEngineDeclarations` in src/lib/agent/engine-view.ts).
  * - `schemaRefreshPattern`: the record's declared pattern (`EngineRecord.schemaRefreshPattern`, clause M-96), or
@@ -260,21 +262,47 @@ function offersNextPage(engine: EngineRecord, calls: DeclaredSession["calls"]): 
   return engine.source.package !== null && calls.console.execute.honours.includes("offset");
 }
 
+/** What an opened session's run controls answer: its cancel offer, its blocking claim and the plan its open stated. */
+export type SessionRunControls = Pick<ProviderCapabilities, "supportsQueryCancel" | "blocksServerWhileRunning"> &
+  Partial<Pick<ProviderCapabilities, "supportsExplain" | "explainFormat">>;
+
 /**
- * The run controls of `session`, an opened session: `supportsQueryCancel` true exactly where its calls offer
- * `console.cancel`, and `blocksServerWhileRunning` true where its open stated that its statements run on the host's
- * own thread (`runsStatementsOnHostThread`), left out otherwise, which reads as no blocking claim. These are the two
- * members the editor's Cancel control reads (`cancelControlMode` in src/components/studio/QueryToolbar.tsx); its
- * callers spread them over `recordCapabilities`, which answers the declared calls before any open. It reads no record
- * and branches on no engine, and its answer equals its own JSON round trip.
+ * The run controls of `session`, an opened session of `engine`: `supportsQueryCancel` true exactly where its calls
+ * offer `console.cancel`, `blocksServerWhileRunning` true where its open stated that its statements run on the host's
+ * own thread (`runsStatementsOnHostThread`), left out otherwise, which reads as no blocking claim, and, where its open
+ * stated an explain format or withdrew Explain (`explainFormat`), the plan `sessionExplainSupport` answers for it, left
+ * out otherwise, so the record's declared plan stands. The first two are the members the editor's Cancel control reads
+ * (`cancelControlMode` in src/components/studio/QueryToolbar.tsx), the last two the members its Explain reads; its
+ * callers lay them over `recordCapabilities`, which answers the declared calls before any open, with
+ * `withSessionRunControls`. It branches on no engine, and its answer equals its own JSON round trip.
+ *
+ * @throws {Error} `sessionExplainSupport`'s host defect.
  */
 export function sessionRunControls(
-  session: Pick<ConsoleSession, "calls" | "runsStatementsOnHostThread">,
-): Pick<ProviderCapabilities, "supportsQueryCancel" | "blocksServerWhileRunning"> {
+  session: Pick<ConsoleSession, "calls" | "runsStatementsOnHostThread" | "explainFormat">,
+  engine: EngineRecord,
+): SessionRunControls {
   return Object.freeze({
     supportsQueryCancel: session.calls.console.cancel === "offered",
     ...(session.runsStatementsOnHostThread === true && { blocksServerWhileRunning: true }),
+    ...(session.explainFormat === undefined ? {} : sessionExplainSupport(engine, session)),
   });
+}
+
+/**
+ * `capabilities`, the record's (`recordCapabilities`), with `controls`, an opened session's (`sessionRunControls`), laid
+ * over them: each member `controls` states replaces the record's, and the record's explain format is left out where
+ * `controls` withdraw Explain (`supportsExplain` false), so no format of a plan the session does not offer is answered.
+ * Frozen; its answer equals its own JSON round trip where `capabilities` does.
+ */
+export function withSessionRunControls(
+  capabilities: ProviderCapabilities,
+  controls: SessionRunControls,
+): ProviderCapabilities {
+  const laid = { ...capabilities, ...controls };
+  if (controls.supportsExplain !== false) return Object.freeze(laid);
+  const { explainFormat: _withdrawn, ...offered } = laid;
+  return Object.freeze(offered);
 }
 
 /**
@@ -306,9 +334,18 @@ function sqlStatementMembers(
   | "selectRowBound"
   | "supportsConstantPredicate"
   | "supportsMultiRowInsert"
+  | "countExpression"
 > {
   if (facts === null) return {};
-  const { identifierQuoting, terminator, previewTimeWindow, selectRowBound, constantPredicate, multiRowInsert } = facts;
+  const {
+    identifierQuoting,
+    terminator,
+    previewTimeWindow,
+    selectRowBound,
+    constantPredicate,
+    multiRowInsert,
+    countExpression,
+  } = facts;
   return {
     ...(identifierQuoting === null ? {} : { identifierQuoting }),
     ...(terminator === "none" ? { statementTerminator: "none" as const } : {}),
@@ -316,14 +353,15 @@ function sqlStatementMembers(
     ...(selectRowBound === "limit" ? {} : { selectRowBound }),
     ...(constantPredicate ? {} : { supportsConstantPredicate: false }),
     ...(multiRowInsert ? {} : { supportsMultiRowInsert: false }),
+    ...(countExpression === "COUNT(*)" ? {} : { countExpression }),
   };
 }
 
 /**
  * The members `forms`, the forms an engine's SQL writing states, answers: the Create Table form in Studio's form
  * (`CreateTableSpec`), its auto-increment key left out where the form states none and `sequence` written only where
- * true, and the inline row edit and test data offers as booleans; none where the engine states no forms, or no SQL
- * writing; see `recordCapabilities`.
+ * true, the form's identifier byte bound as `maxIdentifierBytes` where it states one, and the inline row edit and test
+ * data offers as booleans; none where the engine states no forms, or no SQL writing; see `recordCapabilities`.
  *
  * @throws {Error} A host defect, naming the engine, when a stated Create Table form lists no column type, which
  * admission refuses.
@@ -331,10 +369,16 @@ function sqlStatementMembers(
 function writingFormMembers(
   engine: EngineRecord,
   forms: WritingForms | undefined,
-): Pick<ProviderCapabilities, "createTable" | "supportsInlineRowEdit" | "supportsTestDataGeneration"> {
+): Pick<
+  ProviderCapabilities,
+  "createTable" | "maxIdentifierBytes" | "supportsInlineRowEdit" | "supportsTestDataGeneration"
+> {
   if (forms === undefined) return {};
   return {
     ...(forms.createTable === null ? {} : { createTable: createTableSpec(engine, forms.createTable) }),
+    ...(forms.createTable?.maxIdentifierBytes === undefined
+      ? {}
+      : { maxIdentifierBytes: forms.createTable.maxIdentifierBytes }),
     supportsInlineRowEdit: forms.inlineRowEdit === "offered",
     supportsTestDataGeneration: forms.testData === "offered",
   };
@@ -373,9 +417,9 @@ function createTableSpec(
 /**
  * The plan `engine`'s record supports: `supportsExplain` true, with the explain format its editor facts state, exactly
  * where the record offers a plan (`offers.explain`) and states a format; `supportsExplain` false and no format
- * otherwise. `recordCapabilities` answers it to provider-meta, and a provider package's console target answers it to
- * the query route (`entryConsoleTarget` in src/lib/api/session-target.ts), so the format the route builds a plan in is
- * the one provider-meta named.
+ * otherwise. `recordCapabilities` answers it to provider-meta before any open, and `sessionExplainSupport` answers it
+ * for a session whose open stated no format of its own, to the query route and to provider-meta once the session is
+ * open, so the format the route builds a plan in is the one provider-meta named for the same session.
  *
  * @throws {Error} A host defect, naming the engine and the format, when Studio holds no explain strategy for the format
  * its record states, which admission refuses.
@@ -386,6 +430,27 @@ export function recordExplainSupport(
   const explainFormat = heldExplainFormat(engine, engine.client.editor.explainFormat);
   const supportsExplain = engine.offers.explain && explainFormat !== undefined;
   return supportsExplain ? { supportsExplain, explainFormat } : { supportsExplain };
+}
+
+/**
+ * The plan an opened session of `engine` supports: where its open stated an explain format (`explainFormat`, one the
+ * engine declares, as the host core admitted it), `supportsExplain` true with that format exactly where the record
+ * offers a plan (`offers.explain`), and false otherwise; where its open withdrew Explain (null), `supportsExplain`
+ * false; and where it stated neither, the record's (`recordExplainSupport`). A format is never answered without
+ * `supportsExplain` true. A provider package's console target answers it to the query route
+ * (`entryConsoleTarget` in src/lib/api/session-target.ts), so the route builds the session's plan in the format it
+ * stated, and `sessionRunControls` answers it to provider-meta once the session is open.
+ *
+ * @throws {Error} A host defect, naming the engine and the format, when Studio holds no explain strategy for the
+ * format, which admission refuses for every format an engine declares.
+ */
+export function sessionExplainSupport(
+  engine: EngineRecord,
+  session: Pick<ConsoleSession, "explainFormat">,
+): Pick<ProviderCapabilities, "supportsExplain" | "explainFormat"> {
+  if (session.explainFormat === undefined) return recordExplainSupport(engine);
+  if (session.explainFormat === null || !engine.offers.explain) return { supportsExplain: false };
+  return { supportsExplain: true, explainFormat: heldExplainFormat(engine, session.explainFormat) };
 }
 
 /** The model members of `model` in the capability form; see `recordCapabilities`. */

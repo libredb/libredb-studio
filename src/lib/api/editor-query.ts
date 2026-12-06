@@ -143,6 +143,14 @@ export interface EditorQueryRun {
    * Set by code only, never from a request field.
    */
   composed?: true;
+  /**
+   * `true` where `statement` is the caller's own, sent with the execute request field `plan` for its plan, which the
+   * session's execute plans without running it: on a provider package's session it is sent as written, as a composed
+   * statement is (`composedStatement` in ./session-target), with `plan` beside it. A session whose execute does not
+   * honour `plan`, a legacy provider's bridge among them, is refused it by the host core before anything is sent. Set by
+   * code only, never from a request field.
+   */
+  plan?: true;
   /** The page bounds, already passed by `checkEditorQuery`. */
   options: QueryPrepareOptions;
   /** Bound params, bound to `statement` as written. */
@@ -702,6 +710,7 @@ export async function runEditorQuery(target: ConsoleTarget, run: EditorQueryRun)
     ...(run.params === undefined ? {} : { params: [...run.params] }),
     ...(run.queryId === undefined ? {} : { runId: run.queryId }),
     ...(scope === undefined ? {} : { scope }),
+    ...(run.plan === true && { plan: true as const }),
   };
   target.started();
   let record: ExecuteRecord | undefined;

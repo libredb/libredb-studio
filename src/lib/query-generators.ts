@@ -44,9 +44,10 @@ export type { DialectGenerators, GeneratorEngine, GeneratorScope } from "@/lib/d
  * The four that write a dialect's text (`generateTableQuery`, `generateSelectQuery`, `generateCountQuery`,
  * `generateRowActionQuery`) take the dialect from the engine's entry too, and with `undefined` no dialect row is read.
  * An engine whose dialect row names request functions is written by its provider package on Studio's server
- * (src/lib/provider-host/dialect-requests.ts), its row actions among them, never here: a caller asks
- * `requestWrittenOnServer` first, and these raise a plain `Error` for such an engine, a caller's defect, from
- * `dialectGeneratorsOf`.
+ * (src/lib/provider-host/dialect-requests.ts), its row actions and, where its row offers one, its count among them,
+ * never here, and so are the tree click and Generate Query of an engine whose SQL statement facts name request
+ * functions: a caller asks `requestWrittenOnServer` or `requestFunctionNamed` first, and these
+ * raise a plain `Error` for such an engine, a caller's defect, from `dialectGeneratorsOf` or `refuseServerWrittenSql`.
  * `requestAddress` reads only a language row, so it takes no engine.
  * The declared `defaultPort` is never read. Nothing here names an engine;
  * `tests/unit/lib/query-generators-isolation.test.ts` holds that.
@@ -106,6 +107,18 @@ export function generatorRefusalFor(
   if (engine.client.editor.dialect !== null) return dialectGeneratorRefusal(engine);
   if (languageWriters(capabilities) !== undefined) return null;
   return languageGeneratorRefusal(capabilities) ?? sqlGeneratorRefusal(engine);
+}
+
+/**
+ * Raises a plain `Error`, a caller's defect, where `engine`'s SQL statement facts name its package's request functions:
+ * its tree click and Generate Query are written on Studio's server (src/lib/provider-host/dialect-requests.ts), so a
+ * caller asks `requestWrittenOnServer` first and never reaches an SQL form for them. Called before any form is written.
+ */
+function refuseServerWrittenSql(engine: GeneratorEngine | undefined): void {
+  if (engine === undefined || engine.client.sqlRequestFunctions === null) return;
+  throw new Error(
+    `The SQL engine ${engine.id} has this request written by its provider package on Studio's server: ask requestWrittenOnServer first.`,
+  );
 }
 
 /**
@@ -185,7 +198,8 @@ const PORTABLE_BARE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
  * A reserved word passes the bare test and reaches the engine bare, where it is refused with
  * the engine's own error, as it would be from the editor. There is no per-engine reserved-word
  * list to consult: the one reserved-word list Studio held was PostgreSQL's completion quoting, which left core with
- * that engine's move into its provider package (src/lib/db/providers/sql/postgres-sql-grammar.ts at 704cd08d5).
+ * that engine's move into its provider package (src/lib/db/providers/sql/postgres-sql-grammar.ts at 704cd08d5); the
+ * completion quoting a package states as data (`sqlText.completion`) is read by the editor's completions alone.
  */
 export function quoteTypedName(
   name: string,
@@ -416,6 +430,7 @@ export function generateTableQuery(
 ): string {
   // Refuses an empty address before any row spells it.
   objectSegment(path);
+  refuseServerWrittenSql(engine);
   // The engine's query dialect, from its catalog entry, BEFORE its language's row below.
   const dialect = engine === undefined ? undefined : dialectGeneratorsOf(engine);
   if (dialect !== undefined) return dialect.table(path, columns, scope);
@@ -555,6 +570,7 @@ export function generateSelectQuery(
 ): string {
   // Refuses an empty address before any row spells it.
   objectSegment(path);
+  refuseServerWrittenSql(engine);
   // The engine's query dialect, from its catalog entry, BEFORE its language's row below.
   const dialect = engine === undefined ? undefined : dialectGeneratorsOf(engine);
   if (dialect !== undefined) return dialect.select(path, columns, scope);
@@ -654,9 +670,9 @@ export function generateCountQuery(
   const languageCount = languageWriters(capabilities)?.count;
   if (languageCount !== undefined) return languageCount(path, capabilities);
   refuseUnwrittenLanguage(capabilities);
-  // An SQL engine whose count is not `COUNT(*)`, from the forms its entry states.
+  // An SQL engine whose count is not `COUNT(*)`, from the forms its entry states, or else from its statement facts.
   const forms = formsOf(engine);
-  const countExpression = forms()?.countExpression ?? "COUNT(*)";
+  const countExpression = forms()?.countExpression ?? capabilities.countExpression ?? "COUNT(*)";
   return `SELECT ${countExpression} AS row_count\nFROM ${quotePath(path, forms, capabilities, false)}${terminator(capabilities)}`;
 }
 

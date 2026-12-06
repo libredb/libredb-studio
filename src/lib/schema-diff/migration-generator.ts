@@ -18,7 +18,13 @@ import { DEFAULT_CONNECTION_TYPE } from "@/lib/db/default-connection-type";
 import { MIGRATION_DDL_NOT_STATED_REFUSAL, type MigrationDdlEngine, migrationDdlOf } from "@/lib/db/migration-ddl";
 import { NO_CONNECTION_MIGRATION_DDL } from "@/lib/db/migration-ddl/no-connection";
 import { commentName } from "@/lib/db/migration-ddl/shared";
-import type { ForeignKeyDdl, IndexDdl, InsideOrAfter, TableDdlWritten } from "@/lib/db/migration-ddl/types";
+import type {
+  ForeignKeyDdl,
+  IndexDdl,
+  InsideOrAfter,
+  MigrationDdlSpec,
+  TableDdlWritten,
+} from "@/lib/db/migration-ddl/types";
 import { type SqlWritingEngine, sqlWritingOf } from "@/lib/db/sql-writing";
 import type { SchemaDiff, TableDiff, ForeignKeyDiff, IndexDiff } from "./types";
 
@@ -232,14 +238,34 @@ function generateAlterTable(table: TableDiff, spec: TableDdlWritten, quote: Quot
  * The migration of `diff` for `engine`, the served engine of the connection, or for no connection when undefined: a
  * header naming the engine's id, or the default connection type with no connection, then the statements its migration
  * DDL writes, each name quoted by `quoteOf`. An engine whose entry states no migration DDL is written as a refused one,
- * with Studio's own line, `MIGRATION_DDL_NOT_STATED_REFUSAL`.
+ * with Studio's own line, `MIGRATION_DDL_NOT_STATED_REFUSAL`. An engine whose migration Studio's server writes
+ * (`migrationWrittenOnServer`) is refused by `migrationDdlOf`, naming its package's function: the schema diff asks the
+ * server for that migration instead.
  */
 export function generateMigrationSQL(diff: SchemaDiff, engine: MigrationEngine | undefined): string {
   if (!diff.hasChanges) {
     return "-- No schema changes detected.";
   }
+  return generateMigrationWith(
+    diff,
+    engine,
+    engine === undefined ? NO_CONNECTION_MIGRATION_DDL : migrationDdlOf(engine),
+  );
+}
 
-  const spec = engine === undefined ? NO_CONNECTION_MIGRATION_DDL : migrationDdlOf(engine);
+/**
+ * The migration of `diff` for `engine` as `generateMigrationSQL` writes it, with `spec` as the engine's migration DDL
+ * row in place of the one its catalog entry composes: Studio's server hands the row it composes with a provider
+ * package's own functions bound (src/lib/provider-host/server-sql-writing.ts).
+ */
+export function generateMigrationWith(
+  diff: SchemaDiff,
+  engine: MigrationEngine | undefined,
+  spec: MigrationDdlSpec | null,
+): string {
+  if (!diff.hasChanges) {
+    return "-- No schema changes detected.";
+  }
   const sections: string[] = [];
   sections.push(`-- Migration generated at ${new Date().toISOString()}`);
   sections.push(`-- Dialect: ${engine === undefined ? DEFAULT_CONNECTION_TYPE : engine.id}`);

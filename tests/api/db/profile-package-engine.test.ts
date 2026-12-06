@@ -31,11 +31,15 @@ import { type EditableEngine, withHostPaging } from "../../helpers/package-catal
 import {
   admitSessionPackages,
   declaredGrammarSha256,
+  hooksKey,
+  type SessionHooks,
   type SessionPackage,
   setHooks,
 } from "../../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 import { bundledProviderError } from "../../helpers/bundled-provider-error";
+import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
+import { PACKAGE_REQUEST_DECLINED_SENTENCE } from "@/lib/provider-host/dialect-requests";
 
 const realAuth = await import("@/lib/auth");
 mock.module("@/lib/auth", () => ({
@@ -90,6 +94,41 @@ const SESSION = "acmepfsession";
 const HOST = "acmepfhost";
 /** The SDK's minimal manifest's engine, whose SQL generator forms name functions of its own. */
 const MINIMAL = "acmepfminimal";
+/** A JSON engine whose dialect row names its package's request functions, a count among them, and offers Profile. */
+const DOCS = "acmepfdocs";
+
+/** The names the documents engine's dialect row states for its request functions. */
+const DOC_REQUESTS = Object.freeze({
+  table: "treeClickRequest",
+  select: "generateQueryRequest",
+  count: "countRequest",
+});
+
+/**
+ * An engine edit giving the engine Studio's held JSON editor language and a dialect row of its own that offers Profile
+ * and Generate Count Query and names request functions, so its package's entry exports the three, each calling the hook
+ * of its own name; it states no SQL text, SQL writing, migration DDL or SQL generator forms.
+ */
+const writesDocumentRequests = (engine: EditableEngine) => {
+  const held = HELD_EDITOR_LANGUAGES.json;
+  engine.editor = {
+    ...engine.editor,
+    dialect: {
+      name: "acmepfdocs",
+      offersColumnProfiling: true,
+      offersCodeGeneration: false,
+      offersCountQuery: true,
+      offersSqlExport: false,
+      historyMask: null,
+      generators: null,
+      requestFunctions: { ...DOC_REQUESTS },
+    },
+    language: { queryLanguage: "json", monacoId: "json", accent: held.accent, console: held.console },
+  };
+  for (const member of ["sqlText", "sqlWriting", "migrationDdl", "sqlGenerators"]) {
+    (engine as Record<string, unknown>)[member] = null;
+  }
+};
 
 /** An engine edit stating no SQL generator forms of its own, so Studio writes its names with its own. */
 const noGeneratorForms = (engine: EditableEngine) => {
@@ -115,6 +154,7 @@ beforeAll(async () => {
       { name: "acme-pf-session", engine: SESSION, edit: noGeneratorForms },
       HOST_PACKAGE,
       { name: "acme-pf-minimal", engine: MINIMAL },
+      { name: "acme-pf-docs", engine: DOCS, edit: writesDocumentRequests },
     ],
     { [HOST]: { grammarSha256: declaredGrammarSha256(HOST_PACKAGE), ownWords: "scrubbed" } },
   );
@@ -583,5 +623,114 @@ describe("POST /api/db/profile on an engine a provider package serves", () => {
       { statement: combined('"order"'), page: { unlimited: true } },
       { statement: `SELECT "order" FROM ${QUOTED_PATH}`, page: { limit: 6, offset: 0 } },
     ]);
+  });
+
+  test("a collection of an engine whose package writes its requests is profiled over the documents its select request reads", async () => {
+    const select = `read ${randomUUID()}`;
+    const count = `count ${randomUUID()}`;
+    const handed: unknown[][] = [];
+    const documentColumns = [{ name: "_id" }, { name: "name" }, { name: "address" }, { name: "tags" }];
+    const documents: unknown[][] = [
+      [1, "ada", { city: "Oslo", geo: { lat: 59 } }, ["a"]],
+      [2, null, { city: "Oslo" }, ["a"]],
+      [3, "bob", "unknown", null],
+      [4, "ada", { city: null }, ["b", "c"]],
+    ];
+    const seen = hooksFor(DOCS, (_handle, request) => {
+      const { statement } = request as { statement: string };
+      if (statement === select) return answerOf(documentColumns, documents);
+      if (statement === count) return answerOf([{ name: "n" }], [[BigInt(1234)]]);
+      return Promise.reject(new Error(`an unexpected statement: ${statement}`));
+    });
+    setHooks(DOCS, {
+      ...((globalThis as Record<symbol, unknown>)[hooksKey(DOCS)] as SessionHooks),
+      [DOC_REQUESTS.table]: () => {
+        throw new Error("a profile never writes the tree click");
+      },
+      [DOC_REQUESTS.select]: (...args: unknown[]) => {
+        handed.push(["select", ...args]);
+        return select;
+      },
+      [DOC_REQUESTS.count]: (...args: unknown[]) => {
+        handed.push(["count", ...args]);
+        return count;
+      },
+    });
+    recordedEvents.length = 0;
+    const columns = ["name", "address.city", "address.geo.lat", "tags"];
+    const { status, body } = await post({ connection: connectionOf(DOCS), tablePath: ["shop", "people"], columns });
+    expect(status).toBe(200);
+
+    // The package wrote both requests from the path alone: no columns, the scope of an object the tree drew.
+    const scope = { namesKey: false, readOnly: false };
+    expect(handed).toEqual([
+      ["select", ["shop", "people"], [], scope],
+      ["count", ["shop", "people"], [], scope],
+    ]);
+    // Each was sent exactly as written, every row as its page, and nothing else.
+    expect(requests(seen.calls)).toEqual([
+      { statement: select, page: { unlimited: true } },
+      { statement: count, page: { unlimited: true } },
+    ]);
+    // Each field's figures over the documents read, a dotted field read by path, the total from the count.
+    expect(body).toEqual({
+      tableName: "people",
+      totalRows: 1234,
+      columns: [
+        {
+          name: "name",
+          type: "string",
+          totalRows: 1234,
+          nullCount: 1,
+          nullPercent: 25,
+          distinctCount: 2,
+          sampleValues: ["ada", "NULL", "bob", "ada"],
+        },
+        {
+          name: "address.city",
+          type: "string",
+          totalRows: 1234,
+          nullCount: 2,
+          nullPercent: 50,
+          distinctCount: 1,
+          sampleValues: ["Oslo", "Oslo", "NULL"],
+        },
+        {
+          name: "address.geo.lat",
+          type: "number",
+          totalRows: 1234,
+          nullCount: 3,
+          nullPercent: 75,
+          distinctCount: 1,
+          sampleValues: ["59"],
+        },
+        {
+          name: "tags",
+          type: "object",
+          totalRows: 1234,
+          nullCount: 1,
+          nullPercent: 25,
+          distinctCount: 2,
+          sampleValues: ['["a"]', '["a"]', "NULL", '["b","c"]'],
+        },
+      ],
+    });
+    // The run is recorded with the select request as its statement.
+    expect(
+      recordedEvents.map(({ source: kind, statement, statementType }) => [kind, statement, statementType]),
+    ).toEqual([["profile", select, "SELECT"]]);
+
+    // A select function that declines the collection answers 422 in Studio's sentence, and nothing is sent.
+    const declined = hooksFor(DOCS);
+    setHooks(DOCS, {
+      ...((globalThis as Record<symbol, unknown>)[hooksKey(DOCS)] as SessionHooks),
+      [DOC_REQUESTS.select]: () => null,
+      [DOC_REQUESTS.count]: () => count,
+    });
+    expect(await post({ connection: connectionOf(DOCS), tablePath: ["shop", "people"], columns })).toEqual({
+      status: 422,
+      body: { error: PACKAGE_REQUEST_DECLINED_SENTENCE },
+    });
+    expect(requests(declined.calls)).toEqual([]);
   });
 });

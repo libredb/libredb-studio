@@ -16,6 +16,7 @@
  * each as null, and it states no grounding of its own, so a plan run on Couchbase is told the SQL family's grounding.
  */
 import { type AgentCatalogComposer, AgentComposedSqlError, assertSelector } from "@libredb/provider-sdk/agent";
+import { couchbaseSelect, couchbaseTable } from "./requests";
 
 /**
  * A name as SQL++ quotes one: in backticks, a backtick inside doubled (the manifest's `sqlText.grammar`). A
@@ -64,12 +65,17 @@ export const catalogIndexes: AgentCatalogComposer = refusing("index list a user 
 /** The statistics inventory, refused: the engine keeps no row count the agent user can vouch for. */
 export const catalogStatistics: AgentCatalogComposer = refusing("row count it can vouch for");
 
-/** The record's function table: the four names the manifest's overlay states, for the one engine it declares. */
+/**
+ * The record's function table, for the one engine it declares: the four names the manifest's overlay states, and the
+ * two request functions its SQL statement facts name (`requests.ts`).
+ */
 export const COUCHBASE_FUNCTIONS = {
   couchbase: {
     catalogColumns,
     catalogRelations,
     catalogIndexes,
     catalogStatistics,
+    couchbaseTable,
+    couchbaseSelect,
   },
 };

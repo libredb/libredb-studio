@@ -49,7 +49,7 @@ function outcome(compose: () => string): string | { reasonCode: string; message:
 }
 
 describe("MySQL's agent overlay", () => {
-  test("the function table serves the six overlay functions and the paste reader under mysql alone", () => {
+  test("the function table serves the six overlay functions, the two migration functions and the paste reader under mysql alone", () => {
     expect(Object.keys(MYSQL_FUNCTIONS)).toEqual(["mysql"]);
     expect(Object.keys(MYSQL_FUNCTIONS.mysql).sort()).toEqual([
       "catalogColumns",
@@ -58,6 +58,8 @@ describe("MySQL's agent overlay", () => {
       "catalogStatistics",
       "digitRunShapeTest",
       "emailShapeTest",
+      "mysqlDropForeignKey",
+      "mysqlDropIndex",
       "pasteReader",
     ]);
     expect(MYSQL_FUNCTIONS.mysql.pasteReader).toBe(pasteReader);

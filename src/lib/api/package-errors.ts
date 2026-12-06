@@ -227,13 +227,15 @@ function packageErrorSentence(call: string, code: ErrorRecordCode): string {
  * every other kind. `execution-profile` takes `reasonCode`, the deny code the record states (one of the SDK's
  * `PROVIDER_PROFILE_DENY_CODES`, each one of Studio's own codes, so the agent run's reason and repair sentence follow it
  * as they follow a legacy provider's), and `PROFILE_UNSUPPORTED_BY_PROVIDER`, the code Studio answers for a package
- * that cannot serve a statement profile, where it states none. The provider is left undefined, as on every answer of a
- * package's failure.
+ * that cannot serve a statement profile, where it states none. `authentication` takes `fixStatement`, the statement
+ * `raisedKindAnswer` carries, as an `AuthenticationError`'s own. The provider is left undefined, as on every answer of
+ * a package's failure.
  */
 function kindErrorBuilder(
   kind: ProviderErrorKind,
   notSent: boolean,
   reasonCode: ProviderProfileDenyCode | undefined,
+  fixStatement: string | undefined,
 ): (message: string) => DatabaseError | ExecutionProfileError {
   switch (kind) {
     case "database":
@@ -246,7 +248,8 @@ function kindErrorBuilder(
       return (message) =>
         new TransactionLostError(message, undefined, undefined, undefined, notSent ? { beforeSend: true } : {});
     case "authentication":
-      return (message) => new AuthenticationError(message);
+      return (message) =>
+        new AuthenticationError(message, undefined, fixStatement === undefined ? {} : { fixStatement });
     case "permission":
       return (message) => new PermissionDeniedError(message);
     case "pool-exhausted":
@@ -281,9 +284,11 @@ function kindErrorBuilder(
  * that kind's class (`kindErrorBuilder`), so nothing of the raised value but what is read here reaches a client, its
  * `name` and any other member included. Where `granted`, the engine's register row grants its words: its message is
  * the error's own through core's scrub, and the record's SQLSTATE and engine code are carried, each dropped where it
- * holds a form of the connection's credential (`recordedProviderCode`). Where not, its message is Studio's sentence
- * naming the class's own code, and no code the package chose is carried. An open's answer is marked not-sent, as the
- * host marks every failure of a connect (clause E-5).
+ * holds a form of the connection's credential (`recordedProviderCode`), and so is the fix statement an authentication
+ * refusal states, which Test Connection draws to copy, left out where it holds a form of the credential
+ * (`scrubProviderText`). Where not, its message is Studio's sentence naming the class's own code, and no code or
+ * statement the package chose is carried. An open's answer is marked not-sent, as the host marks every failure of a
+ * connect (clause E-5).
  */
 function raisedKindAnswer(
   call: PackageCall,
@@ -292,7 +297,13 @@ function raisedKindAnswer(
   granted: boolean,
   scrub: ProviderTextScrub,
 ): DatabaseError | ExecutionProfileError {
-  const build = kindErrorBuilder(raised.kind, raised.outcome === "not-sent", raised.reasonCode);
+  const fixStatement =
+    granted &&
+    raised.fixStatement !== undefined &&
+    scrubProviderText(scrub, raised.fixStatement) === raised.fixStatement
+      ? raised.fixStatement
+      : undefined;
+  const build = kindErrorBuilder(raised.kind, raised.outcome === "not-sent", raised.reasonCode, fixStatement);
   const answer = build(
     granted ? scrubProviderText(scrub, error.message) : packageErrorSentence(call, errorCode(build(""))),
   );

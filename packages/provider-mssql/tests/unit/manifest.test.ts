@@ -46,8 +46,9 @@ describe("the manifest", () => {
   test("the engine entry equals SQL Server's legacy declaration but the rows this package states as data", () => {
     // Each difference is a row the move states as data in place of a function Studio held under the engine's id: the
     // paste's claims for the package's own paste reader and its formats naming sqlserver:// too, with no URL TLS
-    // reader, no bound edit and no typed literal, three migration
-    // declines, Studio's default generators, the statement facts that bound Generate Query at the head, and the schema
+    // reader, the package's own bound edit and typed literal, a timestamp's temporal literal as data where the legacy
+    // declaration stated none (an answer change), three migration functions of its own, Studio's default generators,
+    // the statement facts that bound Generate Query at the head, and the schema
     // refresh pattern and the writing forms the legacy provider answered in code; and the object model, the grants and
     // the presentation it stated in code and in the register.
     expect(differences(legacyDeclaration, engine)).toEqual([
@@ -59,7 +60,6 @@ describe("the manifest", () => {
       "/migrationDdl/addColumn",
       "/migrationDdl/dropIndex",
       "/migrationDdl/modifyColumn",
-      "/migrationDdl/reasons",
       "/objects (added)",
       "/presentation (added)",
       "/sqlGenerators",
@@ -68,6 +68,7 @@ describe("the manifest", () => {
       "/sqlWriting/export/typedLiteral",
       "/sqlWriting/forms (added)",
       "/sqlWriting/inlineEdit/boundEdit",
+      "/sqlWriting/temporalLiteral",
     ]);
   });
 
@@ -94,31 +95,36 @@ describe("the manifest", () => {
       // carried several rows.
       constantPredicate: true,
       multiRowInsert: true,
+      countExpression: "COUNT_BIG(*)",
+      requestFunctions: null,
     });
     expect(engine?.sqlGenerators).toBeNull();
   });
 
-  test("the inline edit binds no engine function and the export writes no typed literal", () => {
-    expect(engine?.sqlWriting?.inlineEdit.boundEdit).toBeNull();
-    expect(engine?.sqlWriting?.export.typedLiteral).toBeNull();
+  test("the inline edit's bound edit and the export's typed literal are the package's own", () => {
+    expect(engine?.sqlWriting?.inlineEdit.boundEdit).toBe("mssqlBoundEdit");
+    // A timestamp text read through CONVERT style 120, yyyy-mm-dd hh:mi:ss under every SET LANGUAGE and SET DATEFORMAT,
+    // where quoted text read into a datetime or smalldatetime follows the session's date order; a date column reads
+    // quoted yyyy-mm-dd the same way under every setting, so a date states no template.
+    expect(engine?.sqlWriting?.temporalLiteral).toEqual({
+      date: null,
+      timestamp: "CONVERT(DATETIME2, '{text}', 120)",
+    });
+    expect(engine?.sqlWriting?.export.typedLiteral).toBe("mssqlLiteral");
     // The rest of the writing facts are the declaration's own.
     expect(engine?.sqlWriting?.escapeLiteral).toBe("literalUnicode");
     expect(engine?.sqlWriting?.quoteIdentifier).toBe("identifierBracket");
     expect(engine?.sqlWriting?.placeholder).toBe("placeholderAtP");
   });
 
-  test("the migration declines adding a column, dropping an index and altering a column, each reason listed once", () => {
+  test("the migration adds a column, drops an index and alters a column with the package's own functions, and declines nothing", () => {
     const ddl = engine?.migrationDdl;
     if (ddl?.tableDdl !== "written") throw new Error("The manifest writes no table DDL.");
-    const reasons = [
-      "SQL Server writes ALTER TABLE ... ADD <column> with no COLUMN keyword; write the column change by hand.",
-      "SQL Server names the table in DROP INDEX <index> ON <table>; write the index change by hand.",
-      "SQL Server restates a column under ALTER COLUMN with no DEFAULT clause; write the ALTER TABLE ... ALTER COLUMN by hand.",
-    ];
-    expect(ddl.addColumn).toEqual({ decline: `-- SQL Server: Cannot add this column. ${reasons[0]}` });
-    expect(ddl.dropIndex).toEqual({ decline: `-- SQL Server: Cannot drop this index. ${reasons[1]}` });
-    expect(ddl.modifyColumn).toEqual({ decline: `-- SQL Server: Cannot alter column "{name}". ${reasons[2]}` });
-    expect(ddl.reasons).toEqual(reasons);
+    // The legacy writers' statements, ported into src/migration-ddl.ts, which Studio's server calls.
+    expect(ddl.addColumn).toBe("mssqlAddColumn");
+    expect(ddl.dropIndex).toBe("mssqlDropIndex");
+    expect(ddl.modifyColumn).toBe("mssqlModifyColumn");
+    expect(ddl.reasons).toEqual([]);
     // The slots the shared functions write as SQL Server takes them stay the declaration's.
     expect(ddl.transactionWrapper).toEqual({ begin: "BEGIN TRANSACTION;", commit: "COMMIT;" });
     expect(ddl.createIndex).toBe("createIndexStandard");

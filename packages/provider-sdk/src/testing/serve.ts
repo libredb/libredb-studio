@@ -35,8 +35,8 @@
  * engine states (`checkTreeRequest`, clause M-89), every source request to it (`checkSourceRequest`, clause C-115),
  * every key scan request to the key scan shape it states (`checkKeyScanRequest`, clause C-117) and every object edit
  * request to the model (`checkEditRequest`),
- * reads `open`'s refinement with `sessionCalls` and `sessionMaintenance`, the latter against the maintenance of the
- * engine the open context names, which it refuses before any frame when the module's manifest does not declare it,
+ * reads `open`'s refinement with `sessionCalls`, `sessionMaintenance` and `sessionExplainFormat`, the latter two against
+ * the maintenance and the explain formats of the engine the open context names, which it refuses before any frame when the module's manifest does not declare it,
  * then reads the cautions `open` answers against the ones that engine declares (`checkOpenCautions`, clause C-120), in
  * the host core's order, throwing a refused list as a `CallRefusalError`, where Studio keeps the session and shows that a
  * check did not finish,
@@ -115,7 +115,9 @@ import {
   checkSourceRequest,
   checkTestConnectionFacet,
   checkTreeRequest,
+  declaredExplainFormats,
   sessionCalls,
+  sessionExplainFormat,
   sessionMaintenance,
 } from "../calls/session";
 import type {
@@ -410,6 +412,7 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
   const objectModels = engineObjectModels(manifest);
   const cautions = engineCautions(manifest);
   const readings = engineReadings(manifest);
+  const explainFormats = new Map(manifest.engines.map((engine) => [engine.id, declaredExplainFormats(engine.editor)]));
   const impl = module.impl;
   const consoleImpl = impl.console;
   const objectsImpl = impl.objects;
@@ -738,6 +741,7 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
       const refine = decoded.refine as OpenAnswer<unknown>["refine"];
       const calls = sessionCalls(declared, refine);
       const maintenance = sessionMaintenance(engine, refine);
+      sessionExplainFormat(explainFormats.get(ctx.engine) ?? [], refine);
       // After the refinement, as the host core reads them, so an answer refused for both answers the same first refusal.
       if (Object.hasOwn(decoded, "cautions")) {
         const check = checkOpenCautions(cautions.get(ctx.engine), decoded.cautions);

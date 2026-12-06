@@ -722,11 +722,14 @@
       "openedBy": "#3078",
       "foundIn": null,
       "legacy": "influxqlTableQuery and influxqlSelectQuery in src/lib/db/providers/timeseries/influxdb/influxql-generators.ts@0e59cecd0 wrote a measurement name holding a format character, a line or paragraph separator or a C1 control (measured: U+00AD, U+200B, U+202E, U+2028, U+2029, U+0085, U+0090), or a database name holding U+2028, into the editor as the quoter spelled it.",
-      "now": "The package's request functions write the same text, and Studio's request check refuses it (format-character, control-character), so a tree click or Generate Query on such a measurement writes no request into the editor: the editor.",
+      "now": "The package's request functions write a measurement name holding a format character, a line or paragraph separator or a C1 control as an anchored RE2 regular expression of visible characters, each character outside [A-Za-z0-9_] as \\x{HEX} (influxqlMeasurement in packages/provider-influxdb/src/influxql-quote.ts), which Studio's request check reads; a database name holding one answers no request, since InfluxQL names a database by no pattern. Measured live on InfluxDB 1.11.8 and 2.7.12: each such pattern, bare or database-qualified, answers exactly its one measurement's rows, and the same pattern unanchored or with an unescaped dot matches others as well; 1.11.8 refuses such a database or retention policy name at creation, and on 2.7.12 only a bucket's virtual DBRP mapping can carry one, which no visible form names, so the database refusal is the measured remainder: the editor.",
       "closingItem": "m13-27 (#3136)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3136",
+      "heldBy": {
+        "file": "packages/provider-influxdb/tests/unit/influxql-generators.test.ts",
+        "test": "a measurement the editor cannot show is written as an anchored regular expression of visible characters"
+      }
     },
     {
       "id": "influxdb/completionOffers",
@@ -736,11 +739,14 @@
       "openedBy": "#3078",
       "foundIn": null,
       "legacy": "The InfluxQL completion provider in src/lib/db/providers/timeseries/influxdb/influxql-editor-completions.ts@0e59cecd0 offered a measurement or a tag or field key whose name holds a lone surrogate, spelled by the legacy quoter (src/lib/db/providers/timeseries/influxdb/influxql-quote.ts@0e59cecd0), and offered at a column position only the keys of the statement's first FROM source.",
-      "now": "InfluxQL's completions are stated as data and offered by Studio: every measurement's tag and field keys are offered at a column position, a superset of the first FROM source's (25,326 cursors of the frozen capture), and the bare source filter (84 cursors) and the typed segment's filterText are offered as well, while a measurement or key whose name holds a lone surrogate is not offered, since the SDK's delimited quote has no spelling for one: the editor. No server is measured to answer such a name: both servers' JSON encoders write valid UTF-8 by their documentation, and #3078 stage 4's live leg writes such names on each server and measures it.",
+      "now": "InfluxQL's completions are stated as data and offered by Studio: every measurement's tag and field keys are offered at a column position, a superset of the first FROM source's (25,326 cursors of the frozen capture), and the bare source filter (84 cursors) and the typed segment's filterText are offered as well, while a measurement or key whose name holds a lone surrogate is not offered, since the SDK's delimited quote has no spelling for one: the editor. Measured live on InfluxDB 1.11.8 and 2.7.12: a point written with a lone surrogate's bytes in its measurement name is accepted, and SHOW MEASUREMENTS answers each invalid byte as U+FFFD, so no such name reaches Studio. Recorded as the answer change of the same id.",
       "closingItem": "m13-10 stage 4 (#3078)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-influxdb/tests/unit/completions.test.ts",
+        "test": "every class is named, explained and counted"
+      }
     },
     {
       "id": "influxdb/groundingLoneSurrogate",
@@ -752,9 +758,12 @@
       "legacy": "qualifiedName in src/lib/agent/context-snapshot.ts@0e59cecd0 grounded an agent or plan run on an InfluxQL measurement whose name holds a lone surrogate with the address the InfluxQL generators' quotePath wrote.",
       "now": "InfluxDB's object model names its measurements name list as its address name list, which has no spelling of a lone surrogate, so qualifiedName refuses the grounding of such a measurement with Studio's named error where legacy wrote an address: agent mode. No server is measured to answer such a name: both servers' JSON encoders write valid UTF-8 by their documentation, and #3078 stage 4's live leg writes such names on each server and measures it.",
       "closingItem": "m13-10 stage 4 (#3078)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "tests/unit/lib/agent/context-snapshot.test.ts",
+        "test": "an object the stated address spelling cannot write is refused by name, never written dotted"
+      }
     },
     {
       "id": "mongodb/agentQueryOptimization",
@@ -815,11 +824,14 @@
       "openedBy": "#3142",
       "foundIn": null,
       "legacy": "The MongoDB tab's completion offered the fields of the collection at hand with a \"Field (type)\" detail (registerMongoDBCompletionProvider in src/lib/db/providers/document/mongodb/editor-completions.ts@99045ca7a).",
-      "now": "The manifest states no completion data for the mongo language, so a MongoDB tab offers no field names: the editor.",
+      "now": "The manifest states a tokenizer and completion table beside Studio's json language, read for completion only, so a MongoDB tab offers every collection's fields inside a key string with a \"Field (type)\" detail (\"Field\" for a type the table names no detail for) and the collections after \"collection\": \", each written as its JSON string: the editor.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-mongodb/tests/unit/completions.test.ts",
+        "test": "a field is offered inside a key string with its type, and a collection after collection"
+      }
     },
     {
       "id": "mongodb/columnProfile",
@@ -829,11 +841,14 @@
       "openedBy": "#3142",
       "foundIn": null,
       "legacy": "Profile on a MongoDB collection sampled its documents and answered each field's counts and shapes (the JSON branch and valueAtPath of src/app/api/db/profile/route.ts@99045ca7a).",
-      "now": "Profile is offered for SQL dialects alone, so a MongoDB collection is not offered Profile: the tree's menus.",
+      "now": "The package's dialect row offers Profile and names its count function, so Profile is offered on a collection and reads the documents the package's Generate Query request reads and the total its count request answers, both written on Studio's server, each field's counts, nulls, distinct count and samples, a dotted field read by path: the tree's menus.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "tests/api/db/profile-package-engine.test.ts",
+        "test": "a collection of an engine whose package writes its requests is profiled over the documents its select request reads"
+      }
     },
     {
       "id": "mongodb/testDataGeneration",
@@ -843,11 +858,14 @@
       "openedBy": "#3142",
       "foundIn": null,
       "legacy": "Generate Test Data on a MongoDB collection wrote an insertDocuments command (src/components/TestDataGenerator.tsx@99045ca7a over the insertDocuments row of src/lib/db/engine-declarations/mongodb.json@99045ca7a).",
-      "now": "No core row states insertDocuments for a package engine, so a MongoDB collection is not offered Generate Test Data: the tree's menus.",
+      "now": "Recorded as the answer change mongodb/testDataGeneration (lead decision S-1): MongoDB's manifest states insertDocuments null and no writing forms, so a MongoDB collection is not offered Generate Test Data: the tree's menus.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-mongodb/tests/unit/manifest.test.ts",
+        "test": "the manifest's engine equals the legacy declaration but the members the move states as data"
+      }
     },
     {
       "id": "mongodb/countQuery",
@@ -857,11 +875,14 @@
       "openedBy": "#3142",
       "foundIn": null,
       "legacy": "Generate Count Query on a MongoDB collection wrote a count command with an empty filter (the count writer of src/lib/db/providers/document/mongodb/generators.ts@99045ca7a).",
-      "now": "The package's request functions write the table and select requests alone, so Generate Count Query is not offered on a MongoDB collection: the tree's menus.",
+      "now": "The package's dialect row offers Generate Count Query and names its count function, mongodbCount, which Studio calls on its server (POST /api/db/objects/request, form count) and which writes the legacy row's count command with an empty filter, addressed by the database and the collection as the tree click is: the tree's menus.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-mongodb/tests/unit/generators.test.ts",
+        "test": "Generate Count Query writes a count command with an empty filter"
+      }
     },
     {
       "id": "mongodb/agentInventoryCheck",
@@ -919,11 +940,14 @@
       "openedBy": "#3145",
       "foundIn": null,
       "legacy": "MSSQL_TYPED_LITERAL in src/lib/db/providers/sql/mssql-sql-writing.ts@99045ca7a wrote a bit cell as 1 or 0 and a datetime or smalldatetime cell's own text in the ISO form with a T (N'2026-09-01T10:30:00.123'), which every DATEFORMAT reads the same.",
-      "now": "The INSERT export writes true or false and the text as the cell holds it (N'2026-09-01 10:30:00.123'), which SQL Server refuses for bit and reads under a dmy language as another date: the SQL INSERT export. A package cannot name a typed literal writer of its own (export.typedLiteral null).",
+      "now": "SQL Server's manifest names its package's own typed literal, mssqlLiteral (packages/provider-mssql/src/sql-writing.ts, ported from MSSQL_TYPED_LITERAL), which Studio's server calls for the SQL forms of the export (POST /api/db/sql-writing): a bit cell as 1 or 0 and a datetime or smalldatetime cell's own text with a T (N'2026-09-01T10:30:00.123'), as the legacy golden records them: the SQL INSERT export.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-mssql/tests/unit/typed-literals.test.ts",
+        "test": "the SQL INSERT export writes SQL Server's typed cells as its legacy writer did"
+      }
     },
     {
       "id": "mssql/migrationDdl",
@@ -933,11 +957,14 @@
       "openedBy": "#3145",
       "foundIn": null,
       "legacy": "MSSQL_ADD_COLUMN, MSSQL_DROP_INDEX and MSSQL_MODIFY_COLUMN in src/lib/db/providers/sql/mssql-migration-ddl.ts@99045ca7a wrote ALTER TABLE [t] ADD [c] ...;, DROP INDEX IF EXISTS [ix] ON [t]; and ALTER TABLE [t] ALTER COLUMN [c] ... with ADD DEFAULT ... FOR [c].",
-      "now": "Each of the three is declined in one comment line, -- SQL Server: Cannot ..., with the reason the manifest states: the schema diff's migration view.",
+      "now": "SQL Server's manifest names its package's own migration functions at addColumn, dropIndex and modifyColumn (packages/provider-mssql/src/migration-ddl.ts, ported from the legacy writers), which Studio's server calls (POST /api/db/sql-writing, form migration): ALTER TABLE [t] ADD [c] ...;, DROP INDEX IF EXISTS [ix] ON [t]; and ALTER TABLE [t] ALTER COLUMN [c] ... with ADD DEFAULT ... FOR [c], the migration equal to the legacy golden's: the schema diff's migration view.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-mssql/tests/unit/migration-ddl.test.ts",
+        "test": "adds a column with no COLUMN keyword, drops an index ON its table and alters a column with ADD DEFAULT ... FOR"
+      }
     },
     {
       "id": "mssql/countBig",
@@ -947,11 +974,14 @@
       "openedBy": "#3145",
       "foundIn": null,
       "legacy": "The SQL generator row of src/lib/db/engine-declarations/mssql.json@99045ca7a (countExpression COUNT_BIG(*), composed by src/lib/db/query-generators/index.ts@99045ca7a) wrote SELECT COUNT_BIG(*) AS row_count.",
-      "now": "Generate Count writes SELECT COUNT(*) AS row_count, which overflows past 2,147,483,647 rows where COUNT_BIG did not: Generate Count. A package states no SQL generator forms (sqlGenerators null).",
+      "now": "SQL Server's manifest states countExpression COUNT_BIG(*) among its SQL statement facts, composed as the countExpression capability, so Generate Count writes SELECT COUNT_BIG(*) AS row_count as the legacy row did; every other SQL engine states COUNT(*), the none value: Generate Count.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "tests/unit/lib/query-generators.test.ts",
+        "test": "Generate Count Query writes the count expression the engine's statement facts state, COUNT_BIG(*) for SQL Server"
+      }
     },
     {
       "id": "mssql/mcpReadQuery",
@@ -1063,11 +1093,14 @@
       "openedBy": "#3149",
       "foundIn": null,
       "legacy": "The Explain button planned a Firestore statement, plan-only, and answered its plan rows through the firestore-explain strategy (src/lib/explain/firestore-explain.ts@e2f35740b over the console's run in src/lib/db/providers/document/firestore/console/execute.ts@e2f35740b).",
-      "now": "The package states no explain format, since Studio withholds every plan of a package engine whose grants say Studio reads its text as not SQL, so the Explain button is not offered on a Firestore tab; a statement's own .explain() still runs and answers its plan: the editor.",
+      "now": "The manifest states plan-rows, Studio's engine-neutral format planned by request, and its execute honours the request field plan: the Explain button sends the editor's statement unchanged with plan, and the package plans it, plan-only, a statement with no plan or one calling explain() itself refused before any request in the legacy strategy's words, answering its one plan row, which Studio draws as the rows it answered (src/lib/explain/plan-rows.ts) where the legacy strategy drew the indexes used and the execution statistics by name; the route sends a plan request only for a statement its run gate runs without asking: the editor's Explain.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-firestore/tests/unit/console-execute.test.ts",
+        "test": "a statement sent with plan is planned, not run, and answers its plan rows"
+      }
     },
     {
       "id": "firestore/countQuery",
@@ -1077,11 +1110,14 @@
       "openedBy": "#3149",
       "foundIn": null,
       "legacy": "Generate Count Query wrote db.collection(\"<id>\").count() into the editor for a collection (the firestore row of src/lib/db/query-generators/index.ts@e2f35740b over src/lib/db/providers/document/firestore/console/generators.ts@e2f35740b).",
-      "now": "The package's dialect states offersCountQuery false, since a dialect row's request functions are offered only where the count is not and the only other route, a row action, runs its statement, so the row menu offers no Generate Count Query on a collection; a typed count still runs: the tree's row menu.",
+      "now": "The package's dialect row offers Generate Count Query and names its count function, firestoreCountQuery, which Studio calls on its server (POST /api/db/objects/request, form count) and which writes db.collection(\"<id>\").count() for the collection id the tree lists, as the legacy row did: the tree's row menu.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-firestore/tests/unit/console-generators.test.ts",
+        "test": "Generate Count Query writes db.collection(id).count() for a collection"
+      }
     },
     {
       "id": "firestore/serverIdentity",
@@ -1125,11 +1161,14 @@
       "openedBy": "#3149",
       "foundIn": null,
       "legacy": "The Firestore completion provider (src/lib/db/providers/document/firestore/editor-completions.ts@e2f35740b) offered the connection's collection ids inside collection(), collectionGroup() and doc(), and where()'s ten operators, each after its quote trigger, and offered methods as methods.",
-      "now": "The completions are stated as data and offered by Studio: collection ids and where()'s operators are not offered, since a string inside a call is one nested state of the grammar and twelve states hold no position per path argument, so the quote triggers are gone; methods are offered as properties; explain and get are also offered after get(), explain(), listCollections(), listDocuments(), getAll() and an unknown method, and db where no chain started: the editor.",
+      "now": "The completions are stated as data and offered by Studio: collection ids and where()'s operators are not offered, since a string inside a call is one nested state of the grammar and twelve states hold no position per path argument, so the quote triggers are gone; methods are offered as properties; explain and get are also offered after get(), explain(), listCollections(), listDocuments(), getAll() and an unknown method, and db where no chain started: the editor. Recorded as the answer change of the same id.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-firestore/tests/unit/completions.test.ts",
+        "test": "no operator is offered inside where's second string argument"
+      }
     },
     {
       "id": "firestore/confirmationOnServer",
@@ -1156,11 +1195,14 @@
       "openedBy": "#3144",
       "foundIn": null,
       "legacy": "BigQueryProvider.query in src/lib/db/providers/sql/bigquery/index.ts@99045ca7a ran a statement Studio marked with BIGQUERY_DRY_RUN_MARKER (src/lib/explain/bigquery-dryrun.ts@99045ca7a) as a dry-run job, executing nothing, and answered one row of the bytes it would process; its getCapabilities answered supportsExplain true and explainFormat bigquery-dryrun, so the editor's Explain showed the estimate and the live dry-run badge (useDryRunEstimate in src/components/Studio.tsx@99045ca7a) showed it before a run.",
-      "now": "recordCapabilities in src/lib/db/client-capabilities.ts answers supportsExplain false and no explainFormat (measured), since packagePlanOffer in src/lib/db/server-catalog-compose.ts withholds the plan of a package engine whose grammar no register row reviewed, logged as A provider package's engine states editor.explainFormat, and Studio offers it no plan with the reason no register row reviewed the grammar it declares; and a bigquery-dryrun plan is a provider marker no package is sent, so the package reads no marker: the editor offers no Explain and shows no dry-run byte estimate for BigQuery.",
+      "now": "The manifest states bigquery-dryrun, a format planned by request, and its execute honours the request field plan: the query route sends the editor's statement unchanged with plan, and the package sends it as a dry-run job, executing nothing, answering one row of the bytes it would process, so the editor's Explain shows the estimate and the live dry-run badge shows it before a run (useDryRunEstimate in src/components/Studio.tsx). The route sends a plan request only for a statement its run gate runs without asking (PLAN_BY_REQUEST_REFUSAL in src/lib/api/run-confirmation.ts), so the Explain and the badge of a statement the gate asks about, a DML or DDL statement, are refused with that sentence where the legacy dry run priced it: the editor's Explain and the dry-run badge.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-bigquery/tests/unit/provider.test.ts",
+        "test": "a statement sent with plan runs as a dry-run job and answers the bytes it would process"
+      }
     },
     {
       "id": "bigquery/serverIdentity",
@@ -1187,11 +1229,14 @@
       "openedBy": "#3143",
       "foundIn": null,
       "legacy": "COUCHBASE_GENERATOR_TABLE and COUCHBASE_GENERATOR_SELECT in src/lib/db/providers/document/couchbase/generators.ts@99045ca7a, bound by Studio's SQL generator function table: a tree click wrote SELECT META(d).id AS __id, d.* FROM <collection> AS d; and Generate Query projected META(d).id AS __id and each other field through the alias d, under WHERE 1=1 LIMIT 100;, so the grid showed the document key as __id and each field as its own column.",
-      "now": "Couchbase's manifest states sqlGenerators null and sqlStatements backtick-always with a semicolon terminator, so the tree click and Generate Query write Studio's shared forms with backtick-quoted names: the tree click writes SELECT * FROM <collection>;, whose rows nest each document under the collection's name and carry no document key, and Generate Query lists __id among the fields, which no document holds, so it reads MISSING: the editor.",
+      "now": "Couchbase's SQL statement facts name its own request functions, couchbaseTable and couchbaseSelect, which Studio calls on its server (POST /api/db/objects/request) and which write the legacy forms: the tree click SELECT META(d).id AS __id, d.* FROM <collection> AS d; and Generate Query projecting META(d).id AS __id and each other field through the alias d under WHERE 1=1 LIMIT 100;, so the grid shows the document key as __id and each field as its own column: the editor.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-couchbase/tests/unit/requests.test.ts",
+        "test": "a tree click and Generate Query read the document key as __id and each field through the alias d"
+      }
     },
     {
       "id": "couchbase/agentPlanningRules",
@@ -1252,11 +1297,14 @@
       "openedBy": "#3158",
       "foundIn": null,
       "legacy": "snowflakeAccountRefusal, snowflakeHostHint and snowflakeHostIdentity in src/lib/db/providers/sql/snowflake/account-host.ts@fd6431523, bound by the snowflake rows of CONNECTION_FORM_FUNCTIONS in src/lib/db/connection-form.ts@fd6431523: the dialog refused an Account it could not read as an account identifier or account URL in the account rule's own sentence before anything was sent, drew the host Studio connects to under the Account field, and keyed the saved connection by that host.",
-      "now": "Snowflake's manifest states the Account rule's required sentence with check null and hostHint and hostIdentity null, since Studio binds those names only for its own engines (catalogBinding in src/lib/db/connection-form.ts): the dialog sends an unreadable Account, which the package's open refuses in the same sentence (checkSnowflakeAccount in packages/provider-snowflake/src/account-host.ts) on Test Connection or the first use, and draws no host hint under the field: the connection dialog.",
+      "now": "Recorded as the answer change snowflake/dialogFunctions (lead decision S-1): Snowflake's manifest states the Account rule's required sentence with check null and hostHint and hostIdentity null; the package's open refuses an unreadable Account in the same sentence (checkSnowflakeAccount in packages/provider-snowflake/src/account-host.ts) on Test Connection or the first use: the connection dialog.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-snowflake/tests/unit/manifest.test.ts",
+        "test": "the dialog functions are Studio's own, so none is stated, and the export's SQL writing functions are the package's"
+      }
     },
     {
       "id": "snowflake/pasteFormats",
@@ -1300,11 +1348,14 @@
       "openedBy": "#3158",
       "foundIn": null,
       "legacy": "snowflakeLiteral in src/lib/db/providers/sql/snowflake/typed-literals.ts@fd6431523 and SNOWFLAKE_DECLARE_FROM_SAMPLE in src/lib/db/providers/sql/snowflake/sql-writing.ts@fd6431523, bound by the snowflake rows of src/lib/db/sql-writing/index.ts@fd6431523: an export wrote a VARIANT or OBJECT cell as PARSE_JSON('...'), an ARRAY, MAP or VECTOR cell as PARSE_JSON('...')::<type>, a DATE, TIME or TIMESTAMP_* cell through TO_DATE, TO_TIME or TO_TIMESTAMP_* with its mask, skipped a cell it could not write with a sentence, and declared a sampled VECTOR column as VECTOR(FLOAT, n) or VECTOR(INT, n) (tests/unit/db/sql-writing/golden/snowflake.txt@fd6431523).",
-      "now": "Snowflake's manifest states typedLiteral and declareFromSample null, since Studio's shared writers list none for Snowflake's forms, so Studio's generic writer writes each such cell (measured over the export golden's inputs through the served entry): a Variant cell {\"k\":[1,null]} writes SELECT '{\"k\":[1,null]}', an array(double) cell writes SELECT '[\"NaN\",1.5]', a Date cell writes its text quoted, and a sampled VECTOR column is declared VECTOR with no element type or dimension, which Snowflake refuses: exports and INSERT scripts.",
+      "now": "Snowflake's manifest names its package's own typed literal and sample declaration, snowflakeLiteral and snowflakeDeclareFromSample (packages/provider-snowflake/src/sql-writing.ts, ported from the legacy writers), which Studio's server calls for the SQL forms of the export (POST /api/db/sql-writing): a VARIANT or OBJECT cell as PARSE_JSON('...'), an ARRAY, MAP or VECTOR cell as PARSE_JSON('...')::<type>, a temporal cell through its TO_* function and mask, a cell it cannot write skipped with a sentence, and a sampled VECTOR column declared VECTOR(FLOAT, n) or VECTOR(INT, n), as the legacy golden records them: exports and INSERT scripts.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-snowflake/tests/unit/typed-literals.test.ts",
+        "test": "the SQL INSERT export writes Snowflake's typed cells as its legacy writer did"
+      }
     },
     {
       "id": "snowflake/fixStatement",
@@ -1314,11 +1365,14 @@
       "openedBy": "#3158",
       "foundIn": null,
       "legacy": "The refused key pair's SnowflakeError in src/lib/db/providers/sql/snowflake/errors.ts@fd6431523 became an AuthenticationError carrying fixStatement, the ALTER USER <name> ADD KEY PAIR statement with the connection's public key, which the AuthenticationError arm of src/lib/api/error-body.ts@fd6431523 answered and Test Connection drew to copy.",
-      "now": "The package's error keeps the statement only on its cause (toThrown in packages/provider-snowflake/src/errors.ts), and the host answers a package's authentication refusal as a fresh AuthenticationError of its message alone, so the body carries no fixStatement (measured through packageFailureAnswer and databaseErrorBody: AUTH_ERROR, 401, no fixStatement): Test Connection shows the refusal's sentence, whose clause promising the statement was dropped with it, and no statement: the connection dialog.",
+      "now": "The package raises a refused key pair as the SDK's providerError of kind authentication stating fixStatement, the ALTER USER <name> ADD KEY PAIR statement with the connection's public key; packageFailureAnswer carries it into the AuthenticationError it answers where the register row grants the package's words, through core's scrub, so Test Connection's 401 AUTH_ERROR body carries fixStatement and the dialog draws it to copy, and the refusal's sentence keeps its clause promising the statement: the connection dialog.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "tests/unit/lib/api/package-errors.test.ts",
+        "test": "a package's authentication refusal keeps its fix statement, which Test Connection's body answers"
+      }
     },
     {
       "id": "databend/pasteDsnParameters",
@@ -1345,11 +1399,14 @@
       "openedBy": "#3156",
       "foundIn": null,
       "legacy": "databendLiteral in src/lib/db/providers/sql/databend/typed-literals.ts@fd6431523, bound by the typedLiterals table of src/lib/db/sql-writing/index.ts@fd6431523, wrote a Binary cell as unhex('..'), a Variant cell through parse_json('..'), a Boolean cell given as 1 or 0 as true or false and a number bare, and refused a cell of any other declared type, so its row was left out.",
-      "now": "The INSERT export writes a Binary cell as quoted hex text, which Databend reads as the text's bytes, a Variant cell as quoted JSON text, a Boolean cell as the generic writer writes 1 or 0, and a cell of an unproven type by the generic writer instead of leaving its row out: the SQL INSERT export. A package cannot name a typed literal writer of its own (export.typedLiteral null).",
+      "now": "Databend's manifest names its package's own typed literal, databendLiteral (packages/provider-databend/src/sql-writing.ts, ported from the legacy writer), which Studio's server calls for the SQL forms of the export (POST /api/db/sql-writing): a Binary cell as unhex('..'), a Variant through parse_json('..'), a Boolean given as 1 or 0 as true or false, a number bare, and a cell of an unproven type leaves its row out, as the legacy golden records them: the SQL INSERT export.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-databend/tests/unit/typed-literals.test.ts",
+        "test": "the SQL INSERT export writes Databend's typed cells as its legacy writer did"
+      }
     },
     {
       "id": "spark/pasteReader",
@@ -1376,11 +1433,14 @@
       "openedBy": "#3157",
       "foundIn": null,
       "legacy": "sparkLiteral in src/lib/db/providers/sql/spark/typed-literals.ts@fd6431523, bound by the typedLiterals table of src/lib/db/sql-writing/index.ts@fd6431523, wrote a date, timestamp, timestamp_ntz or time cell as its type keyword before the quoted text (DATE, TIMESTAMP_LTZ, TIMESTAMP_NTZ, TIME), a bigint or decimal cell of digit text unquoted, an ANSI interval as its literal, a variant as PARSE_JSON of its text and an array, map or struct through FROM_JSON in FAILFAST mode, and skipped by name a cell it could not write back (a calendar interval, a geospatial value, a nested binary, variant, char or varchar, a map whose keys are not strings, a temporal cell not in the form Studio reads from Spark), so each row went back into its column or was named as skipped.",
-      "now": "Spark's manifest states sqlWriting.export.typedLiteral null and compositeLiterals null, since the SDK's vocabulary has no typed scalar literal member, so the SQL INSERT export writes such a cell as the generic writer writes it, a plain quoted text or a bare word, which Spark reads by its own store assignment rules, refusing a quoted text into a bigint or decimal column, and names none of them as skipped: the SQL INSERT export of a Spark result.",
+      "now": "Spark's manifest names its package's own typed literal, sparkLiteral (packages/provider-spark/src/sql-writing.ts, ported from the legacy writer), which Studio's server calls for the SQL forms of the export (POST /api/db/sql-writing): a temporal cell with its type keyword, digit text into a bigint or decimal bare, an ANSI interval as its literal, a variant through PARSE_JSON and an array, map or struct through FROM_JSON in FAILFAST mode, and a cell it cannot write back skipped by name, as the legacy golden records them: the SQL INSERT export of a Spark result.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-spark/tests/unit/typed-literals.test.ts",
+        "test": "the SQL INSERT export writes Apache Spark's typed cells as its legacy writer did"
+      }
     },
     {
       "id": "trino/exportTypedLiterals",
@@ -1390,11 +1450,14 @@
       "openedBy": "#3154",
       "foundIn": null,
       "legacy": "trinoValue in src/lib/db/providers/sql/trino/typed-literals.ts@543ead32f, bound as trinoLiteral by the typedLiterals table of src/lib/db/sql-writing/index.ts@543ead32f, wrote a decimal, real, date, timestamp, time, json, uuid or ipaddress cell as its type keyword before the quoted text (DATE '2024-01-01'), a double or real NaN or Infinity as a typed word (DOUBLE 'NaN'), and a varbinary cell, which Trino's wire answers as base64, as X'<hex>', so each row went back into its column.",
-      "now": "Trino's manifest states sqlWriting.export.typedLiteral null, since the SDK's vocabulary has no typed scalar literal member, so the SQL INSERT export writes such a cell as the generic writer writes it, a plain quoted text or a bare word, which Trino does not coerce into a typed column on INSERT; its array, map and row containers are still written as ARRAY, MAP and ROW (compositeLiterals): the SQL INSERT export of a Trino result.",
+      "now": "Trino's manifest names its package's own typed literal, trinoLiteral (packages/provider-trino/src/sql-writing.ts, ported from trinoValue), beside its composite literal forms; Studio's server asks it first for a cell and for each element (POST /api/db/sql-writing), so a decimal, real, date, timestamp, time, json, uuid or ipaddress cell is written with its type keyword, a double or real NaN or infinity as a typed word, a varbinary's base64 as X'<hex>', inside an array, map or row too, and a container cell of the wrong kind skips its row, as the legacy writer did: the SQL INSERT export.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-trino/tests/unit/typed-literals.test.ts",
+        "test": "the SQL INSERT export writes Trino's typed cells as its legacy writer did"
+      }
     },
     {
       "id": "neo4j/completionOffers",
@@ -1404,11 +1467,14 @@
       "openedBy": "#3147",
       "foundIn": null,
       "legacy": "The Cypher completion provider in src/lib/db/providers/graph/neo4j/editor-completions.ts@99045ca7a offered, after the first word of a SHOW form, the rest of each allowed form the words typed begin, and read the innermost open bracket, so it offered the keywords at a colon inside a map's braces and the labels at a bar inside a parenthesis that a closed list or pattern bracket comes before.",
-      "now": "Cypher's completions are stated as data and offered by Studio: after a SHOW form's first word the keywords are offered, not the rest of the form (37 cursors of the ported corpus), a colon inside a map's braces offers the labels (7 cursors) and such a bar offers the keywords (8 cursors), since the tokenizer's main states follow the last bracket opened within its twelve states and stack of two: the editor.",
+      "now": "Cypher's completions are stated as data and offered by Studio: after a SHOW form's first word the keywords are offered, not the rest of the form (37 cursors of the ported corpus), a colon inside a map's braces offers the labels (7 cursors) and such a bar offers the keywords (8 cursors), since the tokenizer's main states follow the last bracket opened within its twelve states and stack of two: the editor. Recorded in the answer change of the same id.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-neo4j/tests/unit/completions.test.ts",
+        "test": "every class is named, explained and counted, and the corpus holds a cursor of each"
+      }
     },
     {
       "id": "oracle/thickMode",
@@ -1435,11 +1501,14 @@
       "openedBy": "#3174",
       "foundIn": null,
       "legacy": "ORACLE_BOUND_EDIT in src/lib/db/providers/sql/oracle-sql-writing.ts@06446c4c0 wrapped an inline edit of a DATE, TIMESTAMP or TIMESTAMP WITH [LOCAL] TIME ZONE cell around its bind, TO_DATE(:1, 'YYYY-MM-DD HH24:MI:SS'), TO_TIMESTAMP(:1, ...) or FROM_TZ(TO_TIMESTAMP(:1, ...), 'UTC'), so the session's NLS formats read nothing.",
-      "now": "The edit binds the text bare, which Oracle reads through the session's NLS_DATE_FORMAT or NLS_TIMESTAMP_FORMAT and refuses with ORA-01861 or ORA-01843 (measured 2026-10-18 on Oracle 23.26.3, the legacy writer's docblock): inline row editing. A package cannot name a bound edit function of its own (inlineEdit.boundEdit null).",
+      "now": "Oracle's manifest names its package's own bound edit, oracleBoundEdit (packages/provider-oracle/src/sql-writing.ts, ported from ORACLE_BOUND_EDIT), which Studio's server calls for an inline edit's bound values (POST /api/db/sql-writing, form bound-edit): a DATE, TIMESTAMP or zoned TIMESTAMP edit binds through TO_DATE(:1, ...), TO_TIMESTAMP(:1, ...) or FROM_TZ(TO_TIMESTAMP(:1, ...), 'UTC'), so the session's NLS formats read nothing: inline row editing.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-oracle/tests/unit/sql-writing.test.ts",
+        "test": "an inline edit of a DATE, TIMESTAMP or zoned TIMESTAMP cell binds through TO_DATE, TO_TIMESTAMP or FROM_TZ"
+      }
     },
     {
       "id": "oracle/exportTypedLiterals",
@@ -1449,11 +1518,14 @@
       "openedBy": "#3174",
       "foundIn": null,
       "legacy": "ORACLE_COLUMN_WRITERS in src/lib/db/providers/sql/oracle-sql-writing.ts@06446c4c0, the export's column writers, wrote a DATE cell through TO_DATE, a TIMESTAMP cell through TO_TIMESTAMP and a TIMESTAMP WITH TIME ZONE cell through FROM_TZ(TO_TIMESTAMP(...), 'UTC'), each with the mask its text's form takes, BC dates included.",
-      "now": "The INSERT export writes each such cell as quoted text, which Oracle reads through the session's NLS formats and refuses with ORA-01861 (measured for all four date types on Oracle 23.26.3, #1400): the SQL INSERT export. A package cannot name a column writer of its own (export.columnWriters null).",
+      "now": "Oracle's manifest names its package's own typed literal, oracleLiteral (packages/provider-oracle/src/sql-writing.ts), the legacy column writers read per cell from the declared type it is handed, which Studio's server calls for the SQL forms of the export (POST /api/db/sql-writing): a DATE cell through TO_DATE, a TIMESTAMP cell through TO_TIMESTAMP and a zoned TIMESTAMP cell through FROM_TZ(TO_TIMESTAMP(...), 'UTC'), each with the mask its text's form takes, BC dates included, as the legacy golden records them: the SQL INSERT export.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-oracle/tests/unit/typed-literals.test.ts",
+        "test": "the SQL INSERT export writes Oracle's typed cells as its legacy writer did"
+      }
     },
     {
       "id": "oracle/testDataTemporalLiterals",
@@ -1463,11 +1535,14 @@
       "openedBy": "#3174",
       "foundIn": null,
       "legacy": "ORACLE_TEMPORAL_LITERAL in src/lib/db/providers/sql/oracle-sql-writing.ts@06446c4c0 wrote Generate Test Data's date as TO_DATE('2026-09-01', 'YYYY-MM-DD') and its timestamp as TO_TIMESTAMP('2026-09-01 10:30:00', 'YYYY-MM-DD HH24:MI:SS').",
-      "now": "Generate Test Data writes each as quoted ISO text, which Oracle reads through the session's NLS_DATE_FORMAT and refuses with ORA-01861: the Generate Test Data dialog. A package cannot name a temporal literal writer of its own (temporalLiteral null).",
+      "now": "Oracle's manifest states its temporal literal as templates (sqlWriting.temporalLiteral, temporalLiteralForms), TO_DATE('{text}', 'YYYY-MM-DD') and TO_TIMESTAMP('{text}', 'YYYY-MM-DD HH24:MI:SS'), which Studio fills with a generated text of its kind's ISO shape (temporalLiteralOf in src/lib/db/sql-writing/index.ts), so Generate Test Data writes TO_DATE('2026-09-01', 'YYYY-MM-DD') and TO_TIMESTAMP('2026-09-01 10:30:00', 'YYYY-MM-DD HH24:MI:SS') as the legacy writer did and the session's NLS formats read nothing: the Generate Test Data dialog.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "tests/components/TestDataGenerator.test.tsx",
+        "test": "Oracle's Generate Test Data writes a date through TO_DATE and a timestamp through TO_TIMESTAMP"
+      }
     },
     {
       "id": "oracle/migrationDdl",
@@ -1477,11 +1552,14 @@
       "openedBy": "#3174",
       "foundIn": null,
       "legacy": "ORACLE_ADD_COLUMN, ORACLE_MODIFY_COLUMN and ORACLE_COLUMN_DEF in src/lib/db/providers/sql/oracle-migration-ddl.ts@06446c4c0 wrote ALTER TABLE <table> ADD (<definition>);, ALTER TABLE <table> MODIFY (<column> <type> [DEFAULT ...] [NOT NULL]); with the nullability only when it changes (#1240), and a column definition with DEFAULT before NOT NULL and a VARCHAR2(255) fallback type.",
-      "now": "Adding and changing a column are each declined in one comment line, -- Oracle: Cannot add this column here. ... and -- Oracle: Cannot generate this column change. ..., with the reason the manifest states, and a new table's column definition is the shared one, NOT NULL before DEFAULT with a TEXT fallback, which Oracle's column grammar refuses: the schema diff's migration view. Dropping an index, a foreign key or a table is unchanged, through the shared vocabulary's bare forms.",
+      "now": "Oracle's manifest names its package's own migration functions at columnDef, addColumn and modifyColumn (packages/provider-oracle/src/migration-ddl.ts, ported from the legacy writers), which Studio's server calls (POST /api/db/sql-writing, form migration): a column definition with DEFAULT before NOT NULL and a VARCHAR2(255) fallback, ALTER TABLE <table> ADD (<definition>); and ALTER TABLE <table> MODIFY (...); with the nullability only when it changes, the migration equal to the legacy golden's; dropping an index, a foreign key or a table is unchanged, through the shared bare forms: the schema diff's migration view.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-oracle/tests/unit/migration-ddl.test.ts",
+        "test": "adds and modifies a column in parentheses and writes DEFAULT before NOT NULL"
+      }
     },
     {
       "id": "oracle/mcpReadQuery",
@@ -1525,11 +1603,14 @@
       "openedBy": "#3168",
       "foundIn": null,
       "legacy": "MYSQL_DROP_INDEX and MYSQL_DROP_FOREIGN_KEY in src/lib/db/providers/sql/mysql-migration-ddl.ts@a3e79b594 wrote DROP INDEX <index> ON <table>; and ALTER TABLE <table> DROP FOREIGN KEY <constraint>;.",
-      "now": "Each of the two is declined in one comment line, -- MySQL: Cannot drop this index. ... and -- MySQL: Cannot drop this foreign key. ..., with the reason the manifest states: the schema diff's migration view. The shared migration vocabulary writes DROP INDEX IF EXISTS and DROP CONSTRAINT IF EXISTS, which MySQL 8 refuses, and a package names no DDL function of its own.",
+      "now": "MySQL's manifest names its package's own migration functions at dropIndex and dropForeignKey, mysqlDropIndex and mysqlDropForeignKey (packages/provider-mysql/src/migration-ddl.ts, ported from the legacy writers), which Studio's server calls (POST /api/db/sql-writing, form migration): DROP INDEX <index> ON <table>; and ALTER TABLE <table> DROP FOREIGN KEY <constraint>;, the migration equal to the legacy golden's: the schema diff's migration view.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-mysql/tests/unit/migration-ddl.test.ts",
+        "test": "drops an index with ON its table and a foreign key with DROP FOREIGN KEY"
+      }
     },
     {
       "id": "mysql/explainPlan",
@@ -1539,11 +1620,14 @@
       "openedBy": "#3168",
       "foundIn": null,
       "legacy": "probeExplainFormat in src/lib/db/providers/sql/mysql.ts@a3e79b594 measured the EXPLAIN grammar at connect: mysql-json where EXPLAIN FORMAT=JSON answered, mysql-text where only a plain EXPLAIN did (TiDB, Apache Doris, StarRocks and SingleStore), and no Explain at all where neither did.",
-      "now": "The manifest states mysql-json once for every server: on TiDB, Apache Doris, StarRocks and SingleStore the Explain panel shows the server's refusal of EXPLAIN FORMAT=JSON where the text plan was shown, and a server refusing both grammars offers Explain: the editor's Explain. The SDK has no per-session explain format.",
+      "now": "The manifest states mysql-json and mysql-text beside it (editor.explainFormatAlternatives), and the open answers the grammar the connect probe measured as its refinement's explain (probeExplainFormat in packages/provider-mysql/src/session.ts): mysql-text where EXPLAIN FORMAT=JSON is refused and a plain EXPLAIN answers, and Explain withdrawn where neither answers; the query route builds the plan in the format the session stated and provider-meta answers it once the session is open: the editor's Explain.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-mysql/tests/unit/explain-probe.test.ts",
+        "test": "a server refusing EXPLAIN FORMAT=JSON states mysql-text, and one refusing both withdraws Explain"
+      }
     },
     {
       "id": "mysql/mariadbObjectKinds",
@@ -1553,11 +1637,14 @@
       "openedBy": "#3168",
       "foundIn": null,
       "legacy": "objectKindsFor and MARIADB_EXTRA_OBJECT_KINDS in src/lib/db/providers/sql/mysql.ts@a3e79b594 answered eight object kinds on a MariaDB server, MySQL's six with Packages and Sequences.",
-      "now": "The manifest states MySQL's six kinds for every server, so a MariaDB connection's tree has no Packages and Sequences folders: the schema tree. A manifest states one object model, and the SDK has no per-session object model.",
+      "now": "The manifest states MySQL's six kinds for every server, so a MariaDB connection's tree has no Packages and Sequences folders: the schema tree. A manifest states one object model, and the SDK has no per-session object model. Recorded as the answer change of the same id.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-mysql/tests/unit/session.test.ts",
+        "test": "the object model is the legacy provider's one level and six kinds"
+      }
     },
     {
       "id": "cassandra/mcpReadQuery",
@@ -1601,11 +1688,14 @@
       "openedBy": "#3167",
       "foundIn": null,
       "legacy": "cassandraLiteral and cqlFrozenNested in src/lib/db/providers/sql/cassandra/typed-literals.ts@a3e79b594 wrote each cell in CQL's own literal for its declared type (a uuid and a bigint bare, a list<int> as [1, 2], a set<text> as {'a', 'b'}, a map<text, int> as {'k': 1}, a tuple as (1, 'x'), a duration as 1h30m, a double NaN as NaN) and froze a nested collection in the CREATE TABLE's declared types.",
-      "now": "The INSERT export writes these cells through the generic writer, as quoted text or JSON ('123e4567-...', '9007199254740993', '[1,2]', '[\"a\",\"b\"]', '{\"k\":1}', '[1,\"x\"]', '1h30m') and NaN as NULL, and freezes no nested collection, so CQL refuses the INSERT for such a column (measured by the switch's probe on uuid, bigint, list, set, map, tuple, duration and double columns): the SQL INSERT export. A package cannot name a typed literal writer or a declared-type rewrite of its own (export.typedLiteral and export.rewriteDeclared null), and CQL's collection literals fit no compositeLiterals form.",
+      "now": "Cassandra's manifest names its package's own typed literal, cassandraLiteral, and states the legacy freeze as its declaration from a sample, cassandraFrozenDeclaration, which reads no sample (packages/provider-cassandra/src/sql-writing.ts); Studio's server calls both for the SQL forms of the export (POST /api/db/sql-writing): each cell in CQL's own literal for its declared type (a uuid and a bigint bare, [1, 2], {'a', 'b'}, {'k': 1}, (1, 'x'), 1h30m, NaN) and a nested collection frozen in the CREATE TABLE, as the legacy golden records them: the SQL INSERT export.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-cassandra/tests/unit/typed-literals.test.ts",
+        "test": "the SQL INSERT export writes Apache Cassandra's typed cells as its legacy writer did"
+      }
     },
     {
       "id": "cassandra/exportCreateTableKey",
@@ -1615,11 +1705,14 @@
       "openedBy": "#3167",
       "foundIn": null,
       "legacy": "CASSANDRA_CREATE_TABLE_KEY_CLAUSE in src/lib/db/providers/sql/cassandra/sql-writing.ts@a3e79b594 with the note of the createTableKey row of src/lib/db/engine-declarations/cassandra.json@a3e79b594 made the export's CREATE TABLE end with PRIMARY KEY (<first column>) under a three-line comment saying the first column was chosen as a placeholder key, since CQL requires exactly one PRIMARY KEY per table.",
-      "now": "The export's CREATE TABLE carries no PRIMARY KEY clause and no note, which CQL refuses: the SQL INSERT export with its CREATE TABLE. A package cannot name a create-table key clause (export.createTableKey null).",
+      "now": "Cassandra's manifest states export.createTableKey with the legacy note and its package's own clause, cassandraCreateTableKeyClause (packages/provider-cassandra/src/sql-writing.ts, ported from CASSANDRA_CREATE_TABLE_KEY_CLAUSE), which Studio's server calls for the export (POST /api/db/sql-writing, form export), so the CREATE TABLE ends with PRIMARY KEY (<first column>) under the three-line note saying the first column was chosen as a placeholder, as the legacy writer did: the SQL INSERT export with its CREATE TABLE.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "tests/unit/lib/export/result-export.test.ts",
+        "test": "Apache Cassandra's CREATE TABLE export keys its first column as a placeholder, under the note saying so"
+      }
     },
     {
       "id": "cassandra/migrationDdl",
@@ -1629,7 +1722,7 @@
       "openedBy": "#3167",
       "foundIn": null,
       "legacy": "CASSANDRA_ADD_COLUMN, CASSANDRA_DROP_COLUMN and CASSANDRA_CREATE_TABLE_REFUSAL in src/lib/db/providers/sql/cassandra/migration-ddl.ts@a3e79b594 wrote ALTER TABLE \"t\" ADD \"c\" <type>; and ALTER TABLE \"t\" DROP \"c\";, CQL's forms with no COLUMN keyword, and refused a new table in one comment line naming it, -- Apache Cassandra: Cannot generate CREATE TABLE for \"t\". ...",
-      "now": "Adding and dropping a column are each declined in one comment line, -- Apache Cassandra: Cannot add this column. and -- Apache Cassandra: Cannot drop column \"c\"., with the reason the manifest states, and the CREATE TABLE refusal line no longer names the table; modify column, the foreign key lines and the index statements are unchanged: the schema diff's migration view. A package names only the shared migration DDL functions, whose add and drop column forms write the COLUMN keyword CQL refuses.",
+      "now": "Cassandra's manifest names its package's own migration functions at columnDef and addColumn, cassandraColumnDef and cassandraAddColumn (packages/provider-cassandra/src/migration-ddl.ts, ported from the legacy writers), which Studio's server calls (POST /api/db/sql-writing, form migration): a column's name and type alone and ALTER TABLE \"t\" ADD \"c\" <type>;, and the CREATE TABLE refusal line names the table again, -- Apache Cassandra: Cannot generate CREATE TABLE for \"t\". ...; dropping a column is still declined in one comment line, -- Apache Cassandra: Cannot drop column \"c\"., with the reason the manifest states, since restoring ALTER TABLE \"t\" DROP \"c\"; leaves that decline form stated by one engine (contract.singleConsumerMembers would rise), which waits on the lead's decision; modify column, the foreign key lines and the index statements are unchanged: the schema diff's migration view.",
       "closingItem": "m18a-parity-sweep (#3146)",
       "state": "open",
       "closedBy": null,
@@ -1643,11 +1736,14 @@
       "openedBy": "#3181",
       "foundIn": null,
       "legacy": "duckdbLiteral in src/lib/db/sql-writing/index.ts@1689df5c3, a row of SQL_WRITING_FUNCTIONS.typedLiterals, wrote an INTERVAL cell from its three parts as INTERVAL '1 months 2 days 3000000 microseconds' (src/lib/db/providers/sql/duckdb/typed-literals.ts@1689df5c3).",
-      "now": "The INSERT export writes an INTERVAL cell through the generic writer as its JSON text, '{\"months\":1,\"days\":2,\"micros\":3000000}', which DuckDB refuses on replay (measured by the move's probe): the SQL INSERT export. A package names no typed literal writer of its own (export.typedLiteral null), and its composite literals carry no interval form; a LIST, MAP and STRUCT cell is written as before.",
+      "now": "DuckDB's manifest names its package's own typed literal, duckdbLiteral (packages/provider-duckdb/src/sql-writing.ts), beside its composite literal forms; Studio's server asks it first for a cell and for each element (POST /api/db/sql-writing), so an INTERVAL cell is written INTERVAL '1 months 2 days 3000000 microseconds' and one of another shape skips its row, as the legacy writer did; a LIST, MAP and STRUCT cell is written by the forms as before: the SQL INSERT export.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-duckdb/tests/unit/typed-literals.test.ts",
+        "test": "the SQL INSERT export writes DuckDB's typed cells as its legacy writer did"
+      }
     },
     {
       "id": "duckdb/singleWriterFile",
@@ -1676,9 +1772,12 @@
       "legacy": "The published library left @duckdb/node-api and @duckdb/node-bindings external (tsup.config.ts@1689df5c3), so a host's own install of the driver served DuckDB on every platform the driver ships.",
       "now": "The library ships the provider package with the native targets of the machine that built it, the release runner's linux-x64 glibc and musl pairs (scripts/bundled-providers.ts, nativeFiles all), so DuckDB opens through the library on linux-x64 alone: the published library @libredb/studio.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "tests/unit/packaging-duckdb-native.test.ts",
+        "test": "neither build names the driver as an external: nothing of Studio imports it"
+      }
     },
     {
       "id": "db2/pasteReader",
@@ -1705,11 +1804,14 @@
       "openedBy": "#3176",
       "foundIn": null,
       "legacy": "DB2_PREVIEW_PROJECTION in src/lib/db/providers/sql/db2/values.ts@704cd08d5 made a table's preview name every column but the CLOB, DBCLOB and BLOB ones, under a comment naming each column left out and saying why, and read every column under a note where the column list was not loaded.",
-      "now": "The preview is SELECT * with no note, so it reads the LOB columns too: the statement a click on a Db2 table writes. A package states no preview projection; the grid still refuses an inline edit of those columns (inlineEditRefusedColumns).",
+      "now": "Db2's SQL statement facts name its own request functions, db2Table and db2Select, which Studio calls on its server and which writes the legacy projection: every column but the CLOB, DBCLOB and BLOB ones, under a comment naming each column left out and why, and every column under a note where the column list was not loaded; Generate Query is the package's port of Studio's shared SELECT for Db2's statement facts: the statement a click on a Db2 table writes.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-db2/tests/unit/requests.test.ts",
+        "test": "a table's preview leaves out the CLOB, DBCLOB and BLOB columns under a note naming each"
+      }
     },
     {
       "id": "db2/mcpReadQuery",
@@ -1736,11 +1838,14 @@
       "openedBy": "#3176",
       "foundIn": null,
       "legacy": "DB2_DROP_INDEX and DB2_DROP_FOREIGN_KEY in src/lib/db/providers/sql/db2/migration-ddl.ts@704cd08d5 wrote DROP INDEX <index>; and ALTER TABLE <table> DROP CONSTRAINT <name>;, the bare forms Db2 runs, since it has no IF EXISTS on either.",
-      "now": "Dropping an index and dropping a foreign key are each declined in one comment line, -- Db2 LUW: Cannot drop this index. ... and -- Db2 LUW: Cannot drop this foreign key. ..., with the reason the manifest states; the column decline, the other DDL lines and DROP TABLE are unchanged: the schema diff's migration view. A package names only the shared migration DDL functions, whose drop forms write IF EXISTS, which Db2 refuses.",
+      "now": "Db2's manifest names the shared bare drop forms, dropIndexBare and dropForeignKeyBare, which write DROP INDEX <index>; and ALTER TABLE <table> DROP CONSTRAINT <name>; as the legacy writer did; the column decline, the other DDL lines and DROP TABLE are unchanged: the schema diff's migration view.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "tests/unit/schema-diff/migration-generator.test.ts",
+        "test": "Db2's migration drops an index and a foreign key with the bare statements Db2 runs"
+      }
     },
     {
       "id": "postgres/serverLevelCatalogs",
@@ -1764,11 +1869,14 @@
       "openedBy": "#3177",
       "foundIn": null,
       "legacy": "probeExplainFormat in src/lib/db/providers/sql/postgres.ts@704cd08d5 measured the EXPLAIN grammar at connect: postgres-json where EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) answered, postgres-text-analyze where only EXPLAIN ANALYZE did, postgres-text where only a plain EXPLAIN did, and no Explain at all where none did, so a PostgreSQL-wire relative that refuses the JSON form (CockroachDB, Materialize and RisingWave measured) showed its text plan.",
-      "now": "The manifest states postgres-json once for every server: on a relative that refuses EXPLAIN (FORMAT JSON) the Explain panel shows the server's refusal where the text plan was shown, and a server refusing every grammar offers Explain: the editor's Explain. The SDK has no per-session explain format.",
+      "now": "The manifest states postgres-json with postgres-text-analyze and postgres-text beside it (editor.explainFormatAlternatives), and the open answers the grammar the connect probe measured as its refinement's explain (probeExplainFormat in packages/provider-postgres/src/session.ts, ported from the legacy provider, skipped under the read-only profile as legacy skipped it): the first form the server answers, and Explain withdrawn where none answers; the query route builds the plan in the format the session stated and provider-meta answers it once the session is open: the editor's Explain.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-postgres/tests/unit/explain-probe.test.ts",
+        "test": "a relative refusing the JSON plan states the text plan it answers, and one refusing every form withdraws Explain"
+      }
     },
     {
       "id": "postgres/pasteReader",
@@ -1795,11 +1903,14 @@
       "openedBy": "#3177",
       "foundIn": null,
       "legacy": "POSTGRES_FORMAT_SEGMENT and POSTGRES_READ_QUOTED_QUALIFIER in src/lib/db/providers/sql/postgres-sql-grammar.ts@704cd08d5, bound by SQL_GRAMMAR_FUNCTIONS in src/lib/db/sql-grammar/index.ts@704cd08d5, quoted an offered name by PostgreSQL's quote_ident rule (bare only when lower case and no keyword but an unreserved one) and read a qualifier written in double quotes, doubled quotes undone, before the dot.",
-      "now": "The completions offer a name as the catalog spells it, unquoted where it holds upper case or is a reserved keyword, and a qualifier in double quotes before the dot offers nothing of that schema or table: the editor. A package cannot name a completion function of its own (sqlText.completion formatSegment and readQuotedQualifier null).",
+      "now": "PostgreSQL's manifest states its completion quoting as data (sqlText.completion: formatSegment a completionQuoting of the double quote, the bare name pattern ^[a-z_][a-z0-9_]*$ and the legacy QUOTED_KEYWORDS as its quoted words, readQuotedQualifier the double quote), which segmentFormatterOf and quotedQualifierReaderOf in src/lib/db/sql-grammar/index.ts write in the browser, so an offered name is quoted by quote_ident's rule and a qualifier written in double quotes, doubled quotes undone, offers that schema's or table's names, as the legacy functions did: the editor.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "tests/unit/sql-completions.test.ts",
+        "test": "PostgreSQL's completions quote a name by quote_ident's rule and read a quoted qualifier back"
+      }
     },
     {
       "id": "postgres/exportTypedLiterals",
@@ -1809,11 +1920,14 @@
       "openedBy": "#3177",
       "foundIn": null,
       "legacy": "postgresLiteral in src/lib/db/providers/sql/postgres-typed-literals.ts@704cd08d5, the postgres row of SQL_WRITING_FUNCTIONS.typedLiterals in src/lib/db/sql-writing/index.ts@704cd08d5, wrote an array cell in PostgreSQL's array text ('{\"1\",\"2\",\"3\"}' for integer[]), an interval as its units ('1 days 2 hours'), a point as (1,2) and a circle as <(1,2),3>.",
-      "now": "The SQL INSERT export writes each such cell as its JSON text, '[1,2,3]', '{\"days\":1,\"hours\":2}', '{\"x\":1,\"y\":2}' and '{\"x\":1,\"y\":2,\"radius\":3}' (measured on this branch), which PostgreSQL refuses for those column types: the SQL INSERT export. A package cannot name a typed literal writer of its own (export.typedLiteral null).",
+      "now": "PostgreSQL's manifest names its package's own typed literal, postgresLiteral (packages/provider-postgres/src/sql-writing.ts, ported from the legacy writer), which Studio's server calls for the SQL forms of the export (POST /api/db/sql-writing): an array cell in PostgreSQL's array text, an interval as its units, a point as (1,2) and a circle as <(1,2),3>, as the legacy golden records them: the SQL INSERT export.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-postgres/tests/unit/typed-literals.test.ts",
+        "test": "the SQL INSERT export writes PostgreSQL's typed cells as its legacy writer did"
+      }
     },
     {
       "id": "postgres/createTableIdentifierBytes",
@@ -1823,11 +1937,14 @@
       "openedBy": "#3177",
       "foundIn": null,
       "legacy": "getCapabilities in src/lib/db/providers/sql/postgres.ts@704cd08d5 declared maxIdentifierBytes 63, NAMEDATALEN-1, so the Create Table form refused a table or column name longer than 63 bytes in its own sentence (Table name must be at most 63 bytes) before writing the statement.",
-      "now": "recordCapabilities in src/lib/db/client-capabilities.ts composes no identifier byte bound for a package record, so the form writes such a name and PostgreSQL truncates it to 63 bytes with only a NOTICE: the Create Table form. The manifest has no identifier byte member.",
+      "now": "PostgreSQL's manifest states maxIdentifierBytes 63, NAMEDATALEN-1, in its Create Table form, which recordCapabilities in src/lib/db/client-capabilities.ts composes as the maxIdentifierBytes capability, so the form refuses a table or column name longer than 63 bytes in its own sentence (Table name must be at most 63 bytes) before writing the statement, as the legacy provider did: the Create Table form.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "tests/components/CreateTableModal.test.tsx",
+        "test": "PostgreSQL's served Create Table form refuses a name past the 63 bytes PostgreSQL would truncate it to"
+      }
     },
     {
       "id": "postgres/agentCatalogRetry",
@@ -6295,15 +6412,6 @@
       "why": "A package cannot name a generator function of its own; it states its statement facts as data."
     },
     {
-      "id": "mssql/inlineEditDatetime",
-      "engine": "mssql",
-      "surface": "inlineEditDatetime",
-      "openedBy": "#3145",
-      "legacy": "MSSQL_BOUND_EDIT in src/lib/db/providers/sql/mssql-sql-writing.ts@99045ca7a bound an inline edit of a datetime or smalldatetime cell in its T form, so the session's DATEFORMAT read nothing.",
-      "now": "The edit binds the text as typed, which a session under a dmy language reads as another date: inline row editing.",
-      "why": "A package cannot name a bound edit function (inlineEdit.boundEdit null); the exportTypedLiterals gap closes the same form for the export, and this row with it in the parity sweep."
-    },
-    {
       "id": "mssql/mcpTooLargeTexts",
       "engine": "mssql",
       "surface": "mcpTooLargeTexts",
@@ -6633,8 +6741,8 @@
       "surface": "enginesCatalog",
       "openedBy": "#3149",
       "legacy": "Firestore's row of GET /api/engines from src/lib/db/engine-declarations/firestore.json@e2f35740b: explainFormat firestore-explain, the dialect firestore offering its count and no request functions, no object model, no tokenizer or completion data, no presentation and no language confirmation row, a legacy record's.",
-      "now": "The row carries the object model (collection and document, the Keys panel rooted at a collection), the tokenizer and completion data, the dialect firestore with its request functions (firestoreTableQuery, firestoreSelectQuery) and offersCountQuery false, explainFormat null, the language confirmation row (fsquery, the package's confirmation function, maxTextBytes 65,536, deciding alone), the agent rail and the presentation, a package record's: GET /api/engines' readers and the browser's served catalog.",
-      "why": "The package states each as manifest data; the lost Explain and count are firestore/explainPlan and firestore/countQuery."
+      "now": "The row carries the object model (collection and document, the Keys panel rooted at a collection), the tokenizer and completion data, the dialect firestore with its request functions (firestoreTableQuery, firestoreSelectQuery) and offersCountQuery true with its count function, explainFormat plan-rows, the language confirmation row (fsquery, the package's confirmation function, maxTextBytes 65,536, deciding alone), the agent rail and the presentation, a package record's: GET /api/engines' readers and the browser's served catalog.",
+      "why": "The package states each as manifest data; the Explain and the count the move first lost are firestore/explainPlan and firestore/countQuery, both closed by #3146."
     },
     {
       "id": "firestore/engineListOrder",
@@ -6696,7 +6804,7 @@
       "surface": "providerMetaCapabilities",
       "openedBy": "#3144",
       "legacy": "BigQueryProvider.getCapabilities in src/lib/db/providers/sql/bigquery/index.ts@99045ca7a: supportsExplain true with explainFormat bigquery-dryrun, supportsExternalQueryLimiting true, supportsResultPagination true, containerPathShapes exact and agentCredential service-account-key, no supportsSqlFormat, answered by POST /api/db/provider-meta as its capabilities alone.",
-      "now": "From recordCapabilities in src/lib/db/client-capabilities.ts (measured): supportsExplain false and no explainFormat (gap bigquery/explainPlan), supportsExternalQueryLimiting false, no supportsResultPagination, so the grid offers no Load More, supportsSqlFormat false, so the editor draws no Format for BigQuery's SQL tab, containerPathShapes and agentCredential left out; POST /api/db/provider-meta also answers engine (id and displayName), the declared objectModel and runControls.",
+      "now": "From recordCapabilities in src/lib/db/client-capabilities.ts (measured): supportsExplain true and explainFormat bigquery-dryrun, a format planned by request (bigquery/explainPlan, closed), supportsExternalQueryLimiting false, no supportsResultPagination, so the grid offers no Load More, supportsSqlFormat false, so the editor draws no Format for BigQuery's SQL tab, containerPathShapes and agentCredential left out; POST /api/db/provider-meta also answers engine (id and displayName), the declared objectModel and runControls.",
       "why": "A package engine's capabilities are its record's: Studio writes no page into, and serves no SQL text of, a grammar no register row reviewed, the container facts are the body's objectModel and the agent credential form is the record's grant."
     },
     {
@@ -7974,8 +8082,8 @@
       "surface": "completionOffers",
       "openedBy": "#3147",
       "legacy": "The Cypher completion provider (src/lib/db/providers/graph/neo4j/editor-completions.ts@99045ca7a) drew a procedure as a function, wrote a label or relationship type name bare where it reads back as itself, sorted the property names, filtered a SHOW form on the words still to come, offered nothing after a comment, offered the properties only after a name, replaced the word before a line break and a typed backtick name or parameter as legacy read them, and joined only plain words into a procedure name.",
-      "now": "The completions are stated as data and offered by Studio: a procedure is drawn as a value (140 cursors), every label and relationship type is written in backticks (61 cursors), and a name holding a backslash-u escape is offered, which the read policy refuses at run time, a SHOW form has no filter text (105 cursors), properties are offered in the schema's order (49 cursors), a backtick name or parameter just typed is replaced as the word being typed (27 cursors), nothing is replaced across a line break (1 cursor), the keywords are offered in a line comment and after a closed block comment when asked for (66 cursors), the properties after a dot that follows a number or a bracket (5 cursors), and a procedure with a backticked part is replaced whole (3 cursors): the editor.",
-      "why": "The completion is stated as SDK data, whose closed kind list holds no function, whose name lists write one quote form, and whose positions are read from the tokenizer's states."
+      "now": "The completions are stated as data and offered by Studio: a procedure is drawn as a value (140 cursors), every label and relationship type is written in backticks (61 cursors), and a name holding a backslash-u escape is offered, which the read policy refuses at run time, a SHOW form has no filter text (105 cursors), properties are offered in the schema's order (49 cursors), a backtick name or parameter just typed is replaced as the word being typed (27 cursors), nothing is replaced across a line break (1 cursor), the keywords are offered in a line comment and after a closed block comment when asked for (66 cursors), the properties after a dot that follows a number or a bracket (5 cursors), and a procedure with a backticked part is replaced whole (3 cursors), and after a SHOW form's first word the keywords are offered, not the rest of the form (37 cursors), a colon inside a map's braces offers the labels (7 cursors) and a bar inside a parenthesis that a closed list or pattern bracket comes before offers the keywords (8 cursors): the editor.",
+      "why": "The completion is stated as SDK data, whose closed kind list holds no function, whose name lists write one quote form, and whose positions are read from the tokenizer's states. The SHOW form tails and the innermost-bracket positions would need the SDK tokenizer beyond its twelve states and stack of two, a redesign of every language stated as data, for completion items only."
     },
     {
       "id": "neo4j/treeClickNoRequest",
@@ -8712,7 +8820,7 @@
       "surface": "providerMetaCapabilities",
       "openedBy": "#3177",
       "legacy": "PostgresProvider.getCapabilities in src/lib/db/providers/sql/postgres.ts@704cd08d5: defaultPort 5432, supportsConnectionString true and supportsExternalQueryLimiting true, supportsExplain and explainFormat as measured at connect (supportsExplain false on a provider not yet connected), maxIdentifierBytes 63 and containerPathShapes exact, answered by POST /api/db/provider-meta and the library's getCapabilities() with no supportsQueryCancel member.",
-      "now": "defaultPort null, supportsConnectionString false and supportsExternalQueryLimiting false from recordCapabilities in src/lib/db/client-capabilities.ts, supportsExplain true and explainFormat postgres-json from the manifest, supportsQueryCancel true from the package's calls, the seven object kinds and the implicit commit statements from the manifest, no maxIdentifierBytes (the gap postgres/createTableIdentifierBytes) and containerPathShapes absent, which reads exact (measured on this branch).",
+      "now": "defaultPort null, supportsConnectionString false and supportsExternalQueryLimiting false from recordCapabilities in src/lib/db/client-capabilities.ts, supportsExplain true and explainFormat postgres-json from the manifest, or, once the editor's session is open, the plan grammar its open measured (postgres/explainPlan), supportsQueryCancel true from the package's calls, the seven object kinds and the implicit commit statements from the manifest, no maxIdentifierBytes (the gap postgres/createTableIdentifierBytes) and containerPathShapes absent, which reads exact (measured on this branch).",
       "why": "The connection dialog fills the port from the catalog, not from provider-meta, and no Studio code reads supportsConnectionString or supportsExternalQueryLimiting, the rule the SQLite, ClickHouse, SQL Server and MySQL rows state."
     },
     {
@@ -8948,6 +9056,195 @@
       "legacy": "A stored query optimization run had its verdict judged by agent-query-optimization-mongo.1 (src/lib/agent/languages/mongo/verifiers.ts@99045ca7a).",
       "now": "A stored query optimization run judged by agent-query-optimization-mongo.1 is read with its verdict withheld and Studio's sentence that the rule is no longer stated; a new run is judged by the declared agent-query-optimization-mongo.2: the runs list.",
       "why": "Re-judging a stored run by the legacy rule would put the MongoDB rule back in core; the declared rule takes a new verifier id because it reads the declared reading's evidence, which a stored run does not hold (lead decision Q4 of the m18a-02 plan, owner-confirmed 2026-12-06)."
+    },
+    {
+      "id": "mongodb/profileSample",
+      "engine": "mongodb",
+      "surface": "profileSample",
+      "openedBy": "#3146",
+      "legacy": "Profile on a MongoDB collection read a random sample of up to 1,000 documents ($sample, projected to the profiled fields) beside a count with an empty filter (the JSON branch of src/app/api/db/profile/route.ts@99045ca7a).",
+      "now": "Profile reads the documents the package's Generate Query request reads, the collection's first 100 in natural order with no projection, beside the count its count request writes: the profile's figures but the total are over those documents.",
+      "why": "Studio composes no request of an engine whose package writes its requests, so the profile reads the documents those requests read; the total, the fields and each figure are still answered, over a smaller and ordered sample."
+    },
+    {
+      "id": "influxdb/completionOffers",
+      "engine": "influxdb",
+      "surface": "completionOffers",
+      "openedBy": "#3146",
+      "legacy": "The InfluxQL completion provider in src/lib/db/providers/timeseries/influxdb/influxql-editor-completions.ts@0e59cecd0 offered at a column position only the keys of the statement's first FROM source, and offered a name holding a lone surrogate as the legacy quoter spelled it.",
+      "now": "Every measurement's tag and field keys are offered at a column position, a superset of the first FROM source's, with the bare source filter and the typed segment's filterText; a name holding a lone surrogate is not offered: the editor.",
+      "why": "The completions are stated as SDK data, whose column offer reads the schema's keys and whose delimited quote has no spelling of a lone surrogate; no such name reaches Studio, since InfluxDB 1.11.8 and 2.7.12 answer each invalid byte of a name as U+FFFD (measured live)."
+    },
+    {
+      "id": "firestore/completionOffers",
+      "engine": "firestore",
+      "surface": "completionOffers",
+      "openedBy": "#3146",
+      "legacy": "The Firestore completion provider (src/lib/db/providers/document/firestore/editor-completions.ts@e2f35740b) offered the connection's collection ids inside collection(), collectionGroup() and doc(), and where()'s ten operators, each after its quote trigger, and offered methods as methods.",
+      "now": "No collection id and no where() operator is offered, and the quote triggers are gone; methods are offered as properties, and explain and get after a terminal call or an unknown method: the editor.",
+      "why": "The completions are stated as SDK data, whose tokenizer holds at most twelve states and a stack of two by design, so a string inside a call is one nested state with no position per path argument; restoring them needs that tokenizer redesigned for every language stated as data."
+    },
+    {
+      "id": "mysql/mariadbObjectKinds",
+      "engine": "mysql",
+      "surface": "mariadbObjectKinds",
+      "openedBy": "#3146",
+      "legacy": "objectKindsFor and MARIADB_EXTRA_OBJECT_KINDS in src/lib/db/providers/sql/mysql.ts@a3e79b594 answered eight object kinds on a MariaDB server, MySQL's six with Packages and Sequences.",
+      "now": "A MariaDB connection's tree shows MySQL's six kinds, with no Packages and Sequences folders: the schema tree.",
+      "why": "A manifest states one object model and the SDK has no per-session object model; one would need an open's refinement of object kinds, the session's model in provider-meta and the tree redrawn after open, for two folders on one flavour."
+    },
+    {
+      "id": "bigquery/explainAskedStatement",
+      "engine": "bigquery",
+      "surface": "explainAskedStatement",
+      "openedBy": "#3146",
+      "legacy": "The Explain button and the live dry-run estimate sent any statement with BIGQUERY_DRY_RUN_MARKER (src/lib/explain/bigquery-dryrun.ts@99045ca7a, read by src/hooks/use-dry-run-estimate.ts@99045ca7a), so a DML or DDL statement was priced as a dry run too.",
+      "now": "A statement the run gate would ask a confirmation for or refuse, a DML or DDL statement among them, is not planned: the query route answers 400 with PLAN_BY_REQUEST_REFUSAL (src/lib/api/run-confirmation.ts), nothing sent, so Explain and the live estimate show that refusal: the editor.",
+      "why": "A plan is now asked of the package by request, and the package is trusted to honour plan as it is trusted to honour readOnly; Studio sends such a request only for a statement its run gate runs without asking, so a package that ignored plan could not run a statement unconfirmed."
+    },
+    {
+      "id": "firestore/explainPlanRendering",
+      "engine": "firestore",
+      "surface": "explainPlanRendering",
+      "openedBy": "#3146",
+      "legacy": "The firestore-explain strategy (src/lib/explain/firestore-explain.ts@e2f35740b) drew Firestore's explain row by name: an Index node per index used with its properties and scope, and an Execution statistics node with the counts it reads.",
+      "now": "The plan row is drawn by Studio's engine-neutral plan-rows tree (src/lib/explain/plan-rows.ts): each list as a node naming its length with one numbered node per item, each record as a node whose detail holds its scalar members and one node per nested member: the Explain panel.",
+      "why": "The plan's format is the package's, read by no strategy named after an engine, so Studio draws whatever rows a plan answers through one neutral tree."
+    },
+    {
+      "id": "postgres/librarySqlExport",
+      "engine": "postgres",
+      "surface": "librarySqlExport",
+      "openedBy": "#3146",
+      "legacy": "The embedded workspace wrote PostgreSQL's SQL INSERT export and its CREATE TABLE in the browser with the engine's legacy writer (postgresLiteral in src/lib/db/providers/sql/postgres-typed-literals.ts@704cd08d5), whatever its host declared.",
+      "now": "The embedded workspace asks its host's writeEngineSql for PostgreSQL's SQL INSERT and CREATE TABLE export, which writes it as Studio's server does; a host that declares no writeEngineSql is refused both forms with SQL_WRITER_UNAVAILABLE_SENTENCE (src/lib/export/sql-export-chunks.ts), nothing written, while every other format is written in the browser as before: hosts of the published library.",
+      "why": "PostgreSQL's package writes its typed cells with its own functions, which only a server runs; the browser never runs package code and writes no generic SQL in their place."
+    },
+    {
+      "id": "duckdb/librarySqlExport",
+      "engine": "duckdb",
+      "surface": "librarySqlExport",
+      "openedBy": "#3146",
+      "legacy": "The embedded workspace wrote DuckDB's SQL INSERT export and its CREATE TABLE in the browser with the engine's legacy writer (duckdbLiteral in src/lib/db/providers/sql/duckdb/typed-literals.ts@1689df5c3), whatever its host declared.",
+      "now": "The embedded workspace asks its host's writeEngineSql for DuckDB's SQL INSERT and CREATE TABLE export, which writes it as Studio's server does; a host that declares no writeEngineSql is refused both forms with SQL_WRITER_UNAVAILABLE_SENTENCE (src/lib/export/sql-export-chunks.ts), nothing written, while every other format is written in the browser as before: hosts of the published library.",
+      "why": "DuckDB's package writes its typed cells with its own functions, which only a server runs; the browser never runs package code and writes no generic SQL in their place."
+    },
+    {
+      "id": "trino/librarySqlExport",
+      "engine": "trino",
+      "surface": "librarySqlExport",
+      "openedBy": "#3146",
+      "legacy": "The embedded workspace wrote Trino's SQL INSERT export and its CREATE TABLE in the browser with the engine's legacy writer (trinoValue in src/lib/db/providers/sql/trino/typed-literals.ts@543ead32f), whatever its host declared.",
+      "now": "The embedded workspace asks its host's writeEngineSql for Trino's SQL INSERT and CREATE TABLE export, which writes it as Studio's server does; a host that declares no writeEngineSql is refused both forms with SQL_WRITER_UNAVAILABLE_SENTENCE (src/lib/export/sql-export-chunks.ts), nothing written, while every other format is written in the browser as before: hosts of the published library.",
+      "why": "Trino's package writes its typed cells with its own functions, which only a server runs; the browser never runs package code and writes no generic SQL in their place."
+    },
+    {
+      "id": "spark/librarySqlExport",
+      "engine": "spark",
+      "surface": "librarySqlExport",
+      "openedBy": "#3146",
+      "legacy": "The embedded workspace wrote Apache Spark's SQL INSERT export and its CREATE TABLE in the browser with the engine's legacy writer (sparkLiteral in src/lib/db/providers/sql/spark/typed-literals.ts@fd6431523), whatever its host declared.",
+      "now": "The embedded workspace asks its host's writeEngineSql for Apache Spark's SQL INSERT and CREATE TABLE export, which writes it as Studio's server does; a host that declares no writeEngineSql is refused both forms with SQL_WRITER_UNAVAILABLE_SENTENCE (src/lib/export/sql-export-chunks.ts), nothing written, while every other format is written in the browser as before: hosts of the published library.",
+      "why": "Apache Spark's package writes its typed cells with its own functions, which only a server runs; the browser never runs package code and writes no generic SQL in their place."
+    },
+    {
+      "id": "databend/librarySqlExport",
+      "engine": "databend",
+      "surface": "librarySqlExport",
+      "openedBy": "#3146",
+      "legacy": "The embedded workspace wrote Databend's SQL INSERT export and its CREATE TABLE in the browser with the engine's legacy writer (databendLiteral in src/lib/db/providers/sql/databend/typed-literals.ts@fd6431523), whatever its host declared.",
+      "now": "The embedded workspace asks its host's writeEngineSql for Databend's SQL INSERT and CREATE TABLE export, which writes it as Studio's server does; a host that declares no writeEngineSql is refused both forms with SQL_WRITER_UNAVAILABLE_SENTENCE (src/lib/export/sql-export-chunks.ts), nothing written, while every other format is written in the browser as before: hosts of the published library.",
+      "why": "Databend's package writes its typed cells with its own functions, which only a server runs; the browser never runs package code and writes no generic SQL in their place."
+    },
+    {
+      "id": "mssql/librarySqlExport",
+      "engine": "mssql",
+      "surface": "librarySqlExport",
+      "openedBy": "#3146",
+      "legacy": "The embedded workspace wrote SQL Server's SQL INSERT export and its CREATE TABLE in the browser with the engine's legacy writer (MSSQL_TYPED_LITERAL in src/lib/db/providers/sql/mssql-sql-writing.ts@99045ca7a), whatever its host declared.",
+      "now": "The embedded workspace asks its host's writeEngineSql for SQL Server's SQL INSERT and CREATE TABLE export, which writes it as Studio's server does; a host that declares no writeEngineSql is refused both forms with SQL_WRITER_UNAVAILABLE_SENTENCE (src/lib/export/sql-export-chunks.ts), nothing written, while every other format is written in the browser as before: hosts of the published library.",
+      "why": "SQL Server's package writes its typed cells with its own functions, which only a server runs; the browser never runs package code and writes no generic SQL in their place."
+    },
+    {
+      "id": "oracle/librarySqlExport",
+      "engine": "oracle",
+      "surface": "librarySqlExport",
+      "openedBy": "#3146",
+      "legacy": "The embedded workspace wrote Oracle's SQL INSERT export and its CREATE TABLE in the browser with the engine's legacy writer (ORACLE_COLUMN_WRITERS in src/lib/db/providers/sql/oracle-sql-writing.ts@06446c4c0), whatever its host declared.",
+      "now": "The embedded workspace asks its host's writeEngineSql for Oracle's SQL INSERT and CREATE TABLE export, which writes it as Studio's server does; a host that declares no writeEngineSql is refused both forms with SQL_WRITER_UNAVAILABLE_SENTENCE (src/lib/export/sql-export-chunks.ts), nothing written, while every other format is written in the browser as before: hosts of the published library.",
+      "why": "Oracle's package writes its typed cells with its own functions, which only a server runs; the browser never runs package code and writes no generic SQL in their place."
+    },
+    {
+      "id": "snowflake/librarySqlExport",
+      "engine": "snowflake",
+      "surface": "librarySqlExport",
+      "openedBy": "#3146",
+      "legacy": "The embedded workspace wrote Snowflake's SQL INSERT export and its CREATE TABLE in the browser with the engine's legacy writer (snowflakeLiteral in src/lib/db/providers/sql/snowflake/typed-literals.ts@fd6431523), whatever its host declared.",
+      "now": "The embedded workspace asks its host's writeEngineSql for Snowflake's SQL INSERT and CREATE TABLE export, which writes it as Studio's server does; a host that declares no writeEngineSql is refused both forms with SQL_WRITER_UNAVAILABLE_SENTENCE (src/lib/export/sql-export-chunks.ts), nothing written, while every other format is written in the browser as before: hosts of the published library.",
+      "why": "Snowflake's package writes its typed cells with its own functions, which only a server runs; the browser never runs package code and writes no generic SQL in their place."
+    },
+    {
+      "id": "cassandra/librarySqlExport",
+      "engine": "cassandra",
+      "surface": "librarySqlExport",
+      "openedBy": "#3146",
+      "legacy": "The embedded workspace wrote Apache Cassandra's SQL INSERT export and its CREATE TABLE in the browser with the engine's legacy writer (cassandraLiteral in src/lib/db/providers/sql/cassandra/typed-literals.ts@a3e79b594), whatever its host declared.",
+      "now": "The embedded workspace asks its host's writeEngineSql for Apache Cassandra's SQL INSERT and CREATE TABLE export, which writes it as Studio's server does; a host that declares no writeEngineSql is refused both forms with SQL_WRITER_UNAVAILABLE_SENTENCE (src/lib/export/sql-export-chunks.ts), nothing written, while every other format is written in the browser as before: hosts of the published library.",
+      "why": "Apache Cassandra's package writes its typed cells with its own functions, which only a server runs; the browser never runs package code and writes no generic SQL in their place."
+    },
+    {
+      "id": "mssql/testDataTemporalLiterals",
+      "engine": "mssql",
+      "surface": "testDataTemporalLiterals",
+      "openedBy": "#3146",
+      "legacy": "Generate Test Data wrote a SQL Server timestamp as quoted text, '2026-09-01 10:30:00', since the temporalLiteral of src/lib/db/engine-declarations/mssql.json@99045ca7a was null (src/components/TestDataGenerator.tsx@99045ca7a).",
+      "now": "SQL Server's manifest states a timestamp's temporal literal as the template CONVERT(DATETIME2, '{text}', 120), so Generate Test Data writes CONVERT(DATETIME2, '2026-09-01 10:30:00', 120); a date stays quoted text: the Generate Test Data dialog.",
+      "why": "Quoted yyyy-mm-dd hh:mi:ss text read into a datetime or smalldatetime column follows the session's SET LANGUAGE and SET DATEFORMAT date order, so under a ydm language a day of 12 or less lands in another month and any other day is refused; style 120 reads the text the same way under every setting. Stated by SQL Server's package beside Oracle's templates, the two engines Studio serves whose quoted temporal text a session setting reads."
+    },
+    {
+      "id": "oracle/completionOffers",
+      "engine": "oracle",
+      "surface": "completionOffers",
+      "openedBy": "#3146",
+      "legacy": "The completions of Oracle offered a catalog name as the catalog spells it and read no quoted qualifier: the completion of src/lib/db/engine-declarations/oracle.json@06446c4c0 named no formatSegment and no readQuotedQualifier.",
+      "now": "Oracle's manifest states its completion quoting as data: a name is offered bare only where it is upper case, a letter then letters, digits, _, $ and #, and no Oracle SQL reserved word, and otherwise in double quotes; a qualifier written in double quotes before a dot offers that table's columns: the editor.",
+      "why": "Oracle folds a bare name to upper case, so a catalog name created quoted in lower or mixed case, offered bare, resolved to another object or to none, and a reserved word offered bare was refused; quoting such a name keeps the object the catalog names. Stated beside PostgreSQL's quoting from Oracle's documented nonquoted identifier rule and reserved word list; not measured on a live server."
+    },
+    {
+      "id": "mongodb/testDataGeneration",
+      "engine": "mongodb",
+      "surface": "testDataGeneration",
+      "openedBy": "#3146",
+      "legacy": "Generate Test Data on a MongoDB collection wrote an insertDocuments command (src/components/TestDataGenerator.tsx@99045ca7a over the insertDocuments row of src/lib/db/engine-declarations/mongodb.json@99045ca7a).",
+      "now": "MongoDB's manifest states insertDocuments null and no writing forms, so a MongoDB collection is not offered Generate Test Data, and nothing else changes: the tree's menus.",
+      "why": "The document insert was Studio's own writer, which only package code could restate now, and the test data dialog is published, synchronous and handed no connection, so it cannot ask Studio's server for a package's request; the dialog is withheld rather than offered broken, and nothing a person runs is refused or rewritten (lead decision S-1 of the parity sweep)."
+    },
+    {
+      "id": "snowflake/dialogFunctions",
+      "engine": "snowflake",
+      "surface": "dialogFunctions",
+      "openedBy": "#3146",
+      "legacy": "snowflakeAccountRefusal, snowflakeHostHint and snowflakeHostIdentity in src/lib/db/providers/sql/snowflake/account-host.ts@fd6431523, bound by the snowflake rows of CONNECTION_FORM_FUNCTIONS in src/lib/db/connection-form.ts@fd6431523, refused an unreadable Account in the dialog before anything was sent, drew the host Studio connects to under the Account field, and keyed the saved connection by that host.",
+      "now": "The dialog sends an unreadable Account, which the package's open refuses in the account rule's own sentence on Test Connection or the first use, before any socket; no host hint is drawn under the field, and a saved connection is keyed as every other engine's is: the connection dialog.",
+      "why": "Restoring needs a field check, a host hint and a host identity a package names (three members only Snowflake would state) and a call from the dialog to Studio's server, since the browser runs no package code; the refusal already reaches the person in the same sentence before any connection is made, and the hint is a convenience (lead decision S-1 of the parity sweep)."
+    },
+    {
+      "id": "influxdb/groundingLoneSurrogate",
+      "engine": "influxdb",
+      "surface": "groundingLoneSurrogate",
+      "openedBy": "#3146",
+      "legacy": "qualifiedName in src/lib/agent/context-snapshot.ts@0e59cecd0 grounded an agent or plan run on an InfluxQL measurement whose name holds a lone surrogate with the address the InfluxQL generators' quotePath wrote.",
+      "now": "An agent or plan run on a measurement whose name holds a lone surrogate is refused with Studio's named error, since InfluxDB's address name list has no spelling of one; InfluxDB 1.11.8 and 2.7.12 answer such a name's bytes (ED A0 80) as three U+FFFD, so no lone surrogate reaches Studio from either server (measured live on 2026-12-06): agent mode.",
+      "why": "Restoring the legacy address would write one InfluxQL does not read, and the live measurement shows that no server sends such a name (lead decisions P-4 and P-9 of the parity sweep)."
+    },
+    {
+      "id": "duckdb/libraryPlatforms",
+      "engine": "duckdb",
+      "surface": "libraryPlatforms",
+      "openedBy": "#3146",
+      "legacy": "The published library left @duckdb/node-api and @duckdb/node-bindings external (tsup.config.ts@1689df5c3), so a host's own install of the driver served DuckDB on every platform the driver ships.",
+      "now": "The library ships the provider package with the native targets of the machine that built it, the release runner's linux-x64 glibc and musl pairs (scripts/bundled-providers.ts, nativeFiles all), so DuckDB opens through the library on linux-x64 alone: the published library @libredb/studio.",
+      "why": "Each DuckDB native target is about 68 MB, so carrying every target would add over 300 MB to the npm tarball, and resolving a declared native file from the host application's own install would change what native admission trusts; the release design of M18b revisits it (lead decision P-4 of the parity sweep)."
     }
   ]
 }

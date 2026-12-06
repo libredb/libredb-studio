@@ -1,15 +1,10 @@
 import { describe, test, expect } from "bun:test";
-import { sqlWritingFor, sqlWritingOf } from "@/lib/db/sql-writing";
-import type { ScalarLiteral } from "@/lib/db/sql-writing/types";
-import { typedLiteral as typedLiteralOf, UnwritableValue } from "@/lib/export/typed-literals";
-import type { DatabaseType } from "@/lib/types";
+import { SqlWrittenOnServerError, sqlWritingOf } from "@/lib/db/sql-writing";
+import { typedLiteral as typedLiteralOf } from "@/lib/export/typed-literals";
 import { committedPackageEngine } from "../../../helpers/committed-package-catalog";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 
-// Each case names a bundled engine, or none, whose export row the function reads; the one case that needs an engine
-// stating composite literals reads a planted SQL package engine's served entry instead.
-const typedLiteral = (value: unknown, declared: unknown, dialect: DatabaseType | undefined, scalar: ScalarLiteral) =>
-  typedLiteralOf(value, declared, sqlWritingFor(dialect).export, scalar);
+// Each case reads the export row of a planted SQL package engine's served entry, or of a provider package's.
 
 // The generic writer stands in for `result-export.ts`'s own, so every fallback is visible
 // as `<...>` and cannot be mistaken for a typed literal.
@@ -37,44 +32,23 @@ describe("typedLiteral: when nothing is typed", () => {
   });
 });
 
-// PostgreSQL's typed writer, its interval, point and array forms, left with its move into its provider package
-// (#3177), whose INSERT export writes no typed literal (gap postgres/exportTypedLiterals).
-
 /**
- * DuckDB's export row as its provider package's catalog entry serves it (packages/provider-duckdb): its composite
- * literals stated as data. An INTERVAL cell, which DuckDB's legacy typed literal writer wrote from its three parts, has
- * no composite form, so the export's generic writer writes it now: the parity ledger's open gap
- * duckdb/exportTypedLiterals.
+ * DuckDB's export row as the browser composes it from its provider package's catalog entry (packages/provider-duckdb):
+ * its package names a typed literal of its own beside its composite literal forms, which only Studio's server calls,
+ * so the browser's row refuses every cell rather than writing one, and the SQL forms of a DuckDB export are written by
+ * Studio's server (tests/api/db/sql-writing.test.ts holds that path, packages/provider-duckdb/tests/unit holds the
+ * package's writer).
  */
 describe("typedLiteral: duckdb", () => {
-  const duckdb = (() => {
+  test("the browser's row refuses a cell, since Studio's server writes DuckDB's SQL export", () => {
     const exported = sqlWritingOf(committedPackageEngine("provider-duckdb", "duckdb").engine)?.export;
     if (exported === undefined) throw new Error("DuckDB's package states no SQL writing");
-    return exported;
-  })();
-  const duckdbLiteral = (value: unknown, declared: unknown) => typedLiteralOf(value, declared, duckdb, scalar);
-
-  test("types only a composite cell with a declaration", () => {
-    expect(duckdbLiteral([1], undefined)).toBeUndefined();
-    expect(duckdbLiteral("1", "INTEGER[]")).toBeUndefined();
-    expect(duckdbLiteral({ type: "Buffer", data: [1] }, "BLOB")).toBeUndefined();
-    expect(duckdbLiteral({ a: 1 }, "JSON")).toBeUndefined();
-    expect(duckdbLiteral({ months: 0, days: 0, micros: 5 }, "INTERVAL")).toBeUndefined();
-  });
-
-  test("writes a number-shaped element bare", () => {
-    expect(duckdbLiteral(["1", 2.5, "x"], "DECIMAL(9,2)[]")).toBe("[1, 2.5, <x>]");
-  });
-
-  test("reads an unquoted STRUCT field, and refuses a composite of the wrong shape", () => {
-    // A field name is a string the export's own writer writes (the `<...>` here), as
-    // tests/unit/lib/export/result-export.test.ts shows it quoted.
-    expect(duckdbLiteral({ a: 1 }, "STRUCT(a INTEGER)")).toBe("{<a>: 1}");
-    expect(duckdbLiteral({ 'a"b': 1 }, 'STRUCT("a""b" INTEGER)')).toBe(`{<a"b>: 1}`);
-    expect(() => duckdbLiteral({ b: 1 }, "STRUCT(a INTEGER)")).toThrow(UnwritableValue);
-    expect(() => duckdbLiteral({ a: 1 }, "STRUCT(INTEGER)")).toThrow(UnwritableValue);
-    expect(() => duckdbLiteral({ a: 1 }, "INTEGER[]")).toThrow(UnwritableValue);
-    expect(() => duckdbLiteral({ k: 1 }, "MAP(VARCHAR, INTEGER)")).toThrow(UnwritableValue);
-    expect(() => duckdbLiteral([1], "MAP(VARCHAR, INTEGER)")).toThrow(UnwritableValue);
+    for (const [value, declared] of [
+      [["1"], "INTEGER[]"],
+      [{ months: 0, days: 0, micros: 5 }, "INTERVAL"],
+      ["x", "VARCHAR"],
+    ] as const) {
+      expect(() => typedLiteralOf(value, declared, exported, scalar)).toThrow(SqlWrittenOnServerError);
+    }
   });
 });

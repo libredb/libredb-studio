@@ -5,7 +5,7 @@
  * engine states a dialect, which no case's answer reads.
  */
 import { describe, expect, test } from "bun:test";
-import type { ConsoleData, EditorTokenizer } from "@libredb/provider-sdk/manifest";
+import type { ConsoleData, EditorCompletion, EditorTokenizer } from "@libredb/provider-sdk/manifest";
 import { type HeldNames, type NamingEngine, unheldNamePointers } from "@/lib/provider-host/held-names";
 
 const HELD: HeldNames = Object.freeze({
@@ -125,6 +125,26 @@ describe("unheldNamePointers", () => {
     expect(unheldNamePointers(none, HELD)).toEqual([]);
   });
 
+  test("each other explain format an engine declares is held as its explain format is, each unheld one its own pointer", () => {
+    const stated = (alternatives: readonly string[]): NamingEngine => {
+      const base = engine();
+      return { ...base, editor: { ...base.editor, explainFormatAlternatives: alternatives } };
+    };
+
+    expect(
+      unheldNamePointers(stated(["example-plan-text"]), {
+        ...HELD,
+        explainFormats: ["example-plan", "example-plan-text"],
+      }),
+    ).toEqual([]);
+    expect(
+      unheldNamePointers(stated(["other-plan", "example-plan-text", "constructor"]), {
+        ...HELD,
+        explainFormats: ["example-plan", "example-plan-text"],
+      }),
+    ).toEqual(["/editor/explainFormatAlternatives/0", "/editor/explainFormatAlternatives/2"]);
+  });
+
   test("an engine whose sqlText is null states no formatter language", () => {
     const unheld = engine((draft) => {
       draft.explainFormat = "unheld-plan";
@@ -185,6 +205,30 @@ describe("unheldNamePointers", () => {
     const inherited = engine((draft) => (draft.monacoId = "constructor"));
     expect(unheldNamePointers(withLanguageData(inherited, { tokenizerData: TOKENIZER }), HELD)).toEqual([]);
   });
+
+  test("a tokenizer stated with a completion table beside one of Studio's editor languages is held for completion, and one stated alone there is not", () => {
+    const beside = { tokenizerData: TOKENIZER, completionData: COMPLETION };
+    // Under a language Studio holds, the installed editor's own included: the tokenizer reads the cursor's position
+    // for the table alone, so the language stays Studio's and the editor's own.
+    for (const monacoId of ["example-shipped", "example-editor"]) {
+      const held = engine((draft) => (draft.monacoId = monacoId));
+      expect(unheldNamePointers(withLanguageData(held, beside), HELD)).toEqual([]);
+      expect(unheldNamePointers(withLanguageData(held, { tokenizerData: TOKENIZER }), HELD)).toEqual([
+        "/editor/language/monacoId",
+      ]);
+    }
+    // Under an id of the installed editor's that Studio does not hold, the editor's own language would draw the tabs.
+    const ownUnheld = engine((draft) => (draft.monacoId = "example-shipped"));
+    expect(
+      unheldNamePointers(withLanguageData(ownUnheld, beside), {
+        ...HELD,
+        monacoLanguages: Object.freeze(["example-editor"]),
+      }),
+    ).toEqual(["/editor/language/monacoId"]);
+    // Under an id of the engine's own, the tokenizer draws the language, the table beside it or not.
+    const own = engine((draft) => (draft.monacoId = "unheld-tokenizer"));
+    expect(unheldNamePointers(withLanguageData(own, beside), HELD)).toEqual([]);
+  });
 });
 
 /** A console stated as data: one route, of the dialect's least bounds. */
@@ -213,10 +257,22 @@ const TOKENIZER: EditorTokenizer = {
   autoClosingPairs: [],
 };
 
+/** A completion table stated as data beside `TOKENIZER`: one word list, offered from its one state. */
+const COMPLETION: EditorCompletion = {
+  triggerCharacters: [],
+  wordLists: [{ name: "digits", kind: "value", words: ["0"] }],
+  nameLists: [],
+  positions: [{ states: ["root"], typed: { tokens: ["number"], run: false }, offers: [{ words: "digits" }] }],
+};
+
 /** `stated` with `data` added to its language. */
 function withLanguageData(
   stated: NamingEngine,
-  data: { readonly consoleData?: ConsoleData; readonly tokenizerData?: EditorTokenizer },
+  data: {
+    readonly consoleData?: ConsoleData;
+    readonly tokenizerData?: EditorTokenizer;
+    readonly completionData?: EditorCompletion;
+  },
 ): NamingEngine {
   return { ...stated, editor: { ...stated.editor, language: { ...stated.editor.language, ...data } } };
 }

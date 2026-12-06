@@ -16,7 +16,7 @@ import { readMongoAgentRequest } from "../../src/agent-request";
 import { mongoIndexCardCheck } from "../../src/card";
 import { mongoConfirmation } from "../../src/confirmation";
 import { MONGODB_FUNCTIONS } from "../../src/functions";
-import { mongodbSelect, mongodbTable } from "../../src/generators";
+import { mongodbCount, mongodbSelect, mongodbTable } from "../../src/generators";
 import { pasteReader } from "../../src/paste";
 import { redactMongoCommand } from "../../src/redaction";
 
@@ -29,6 +29,7 @@ describe("the function table", () => {
     expect(unread).toEqual([]);
     expect([...names].sort((a, b) => a.slot.localeCompare(b.slot))).toEqual([
       { slot: "/connection/connectionString/paste/reader", name: "pasteReader" },
+      { slot: "/editor/dialect/requestFunctions/count", name: "mongodbCount" },
       { slot: "/editor/dialect/requestFunctions/select", name: "mongodbSelect" },
       { slot: "/editor/dialect/requestFunctions/table", name: "mongodbTable" },
       { slot: "/sqlText/redaction/reader", name: "redactionReader" },
@@ -42,6 +43,7 @@ describe("the function table", () => {
     expect(MONGODB_FUNCTIONS.mongodb.redactionReader).toBe(redactMongoCommand);
     expect(MONGODB_FUNCTIONS.mongodb.mongodbTable).toBe(mongodbTable);
     expect(MONGODB_FUNCTIONS.mongodb.mongodbSelect).toBe(mongodbSelect);
+    expect(MONGODB_FUNCTIONS.mongodb.mongodbCount).toBe(mongodbCount);
     expect(MONGODB_FUNCTIONS.mongodb.mongoConfirmation).toBe(mongoConfirmation);
     expect(MONGODB_FUNCTIONS.mongodb.mongoAgentRequest).toBe(readMongoAgentRequest);
     expect(MONGODB_FUNCTIONS.mongodb.pasteReader).toBe(pasteReader);

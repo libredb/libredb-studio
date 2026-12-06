@@ -441,6 +441,28 @@ export function buildResultExport(format: ResultExportFormat, source: ResultExpo
   }
 
   if (writing === null) throw new SqlExportRefusedError();
+  return buildSqlExport(format, source, writing);
+}
+
+/** A SQL form of the result export: the INSERT statements or the CREATE TABLE. */
+export type SqlExportFormat = Extract<ResultExportFormat, "sql-insert" | "sql-ddl">;
+
+/**
+ * The file of the SQL form `format` writes of `source` under `writing`, an engine's SQL writing row: the INSERT
+ * statements, one line per row, or the CREATE TABLE. `firstRow` is the index, among every row the person exports, of
+ * `source.rows[0]`, which a skipped row's comment numbers from, so an export written in row chunks
+ * (src/lib/export/sql-export-chunks.ts) names each row as one written whole does; 0 where `source` holds every row.
+ * `buildResultExport` calls it with the row its engine's catalog entry composes, and Studio's server with the row it
+ * composes with a provider package's own functions bound (src/lib/provider-host/server-sql-writing.ts).
+ */
+export function buildSqlExport(
+  format: SqlExportFormat,
+  source: ResultExportSource,
+  writing: SqlWritingSpec,
+  firstRow = 0,
+): ResultExportFile {
+  const { rows, engine } = source;
+  const columns = resolveColumns(rows, source.fields);
   const exportSpec = writing.export;
   const vocabulary = exportSpec.typeVocabulary;
   const sql = (content: string): ResultExportFile => ({ content, mimeType: "text/sql", extension: "sql" });
@@ -476,7 +498,7 @@ export function buildResultExport(format: ResultExportFormat, source: ResultExpo
           );
         } catch (error) {
           if (!(error instanceof UnwritableValue)) throw error;
-          return skippedRow(rowIndex, column, error.message, engine?.id);
+          return skippedRow(firstRow + rowIndex, column, error.message, engine?.id);
         }
       }
       if (exportSpec.insertForm === "select") {

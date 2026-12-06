@@ -79,6 +79,8 @@ export type {
   ObjectRequestForm,
   ObjectRequestColumn,
   ObjectRequestInput,
+  SqlWritingAnswer,
+  SqlWritingInput,
   ObjectPartEdit,
   ObjectEditStrategy,
   ObjectEditSegment,

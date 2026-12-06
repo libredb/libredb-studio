@@ -1,5 +1,6 @@
 /**
- * The names an engine declaration states that only Studio's own tables give meaning to: its explain format, its query
+ * The names an engine declaration states that only Studio's own tables give meaning to: its explain format and each of
+ * the other explain formats a session may state, its query
  * language, its Monaco language, unless it states that language's console or tokenizer as data, and, where it states SQL
  * text, its formatter language (docs/providers/CONTRACT.md, M-48, S-4 and S-23). The SDK's schema admits each by its form alone,
  * so the schema names no engine; Studio holds the membership rule here, on its own side. A query dialect is no held
@@ -37,7 +38,11 @@ type Editor = EngineDeclaration["editor"];
 export interface NamingEngine {
   readonly editor: {
     readonly explainFormat: Editor["explainFormat"];
-    readonly language: Pick<Editor["language"], "queryLanguage" | "monacoId" | "consoleData" | "tokenizerData">;
+    readonly explainFormatAlternatives?: Editor["explainFormatAlternatives"];
+    readonly language: Pick<
+      Editor["language"],
+      "queryLanguage" | "monacoId" | "consoleData" | "tokenizerData" | "completionData"
+    >;
   };
   readonly sqlText: {
     readonly grammar: Pick<NonNullable<EngineDeclaration["sqlText"]>["grammar"], "formatterLanguage">;
@@ -46,24 +51,31 @@ export interface NamingEngine {
 
 /**
  * The JSON Pointer, relative to the engine, of every name `engine` states that `held` does not hold, in the manifest's
- * member order: the explain format only where it is not null, then the query language, the Monaco language and the
+ * member order: the explain format only where it is not null, then each of its other explain formats, then the query
+ * language, the Monaco language and the
  * formatter language, which an engine whose `sqlText` is null does not state. A Monaco language whose console or
  * tokenizer the engine states as data (`editor.language.consoleData` or `tokenizerData`) is held by that data: the
  * editor draws it, and a console it completes and parses, from the data alone, so it names no code of Studio's. Such an
  * id is unheld where the installed editor registers it itself (`editorOwnLanguages`), since the browser's registration
- * of the data then finds the id taken and Monaco's own language would draw the tabs instead.
+ * of the data then finds the id taken and Monaco's own language would draw the tabs instead. The one exception is a
+ * tokenizer stated with a completion table beside it under a language Studio holds (`monacoLanguages`): Studio's
+ * language keeps drawing and formatting the tabs, and the tokenizer only reads the cursor's position for the table,
+ * which completes that engine's editors alone (`declaredEngineCompletions` in src/lib/db/editor-language). A tokenizer
+ * stated alone under a held language would neither draw nor complete anything, so it leaves the language unheld.
  */
 export function unheldNamePointers(engine: NamingEngine, held: HeldNames): readonly string[] {
   const { explainFormat, language } = engine.editor;
-  const statedAsData = language.consoleData !== undefined || language.tokenizerData !== undefined;
   const stated: [string | null, (name: string) => boolean, string][] = [
     [explainFormat, (name) => held.explainFormats.includes(name), "/editor/explainFormat"],
+    ...(engine.editor.explainFormatAlternatives ?? []).map(
+      (format, index): [string | null, (name: string) => boolean, string] => [
+        format,
+        (name) => held.explainFormats.includes(name),
+        `/editor/explainFormatAlternatives/${index}`,
+      ],
+    ),
     [language.queryLanguage, (name) => held.queryLanguages.includes(name), "/editor/language/queryLanguage"],
-    [
-      language.monacoId,
-      (name) => (statedAsData ? !held.editorOwnLanguages.includes(name) : held.monacoLanguages.includes(name)),
-      "/editor/language/monacoId",
-    ],
+    [language.monacoId, (name) => monacoLanguageHeld(language, name, held), "/editor/language/monacoId"],
     [
       engine.sqlText === null ? null : engine.sqlText.grammar.formatterLanguage,
       (name) => held.formatterLanguages.includes(name),
@@ -71,4 +83,20 @@ export function unheldNamePointers(engine: NamingEngine, held: HeldNames): reado
     ],
   ];
   return stated.filter(([name, isHeld]) => name !== null && !isHeld(name)).map(([, , pointer]) => pointer);
+}
+
+/**
+ * Whether `held` holds the Monaco language `name` that `language` states: by the console stated as data where the
+ * installed editor does not register `name` itself; by the tokenizer stated as data, under a language Studio holds only
+ * with a completion table beside it and otherwise where the installed editor does not register `name` itself; and,
+ * with no data, where Studio holds `name`.
+ */
+function monacoLanguageHeld(language: NamingEngine["editor"]["language"], name: string, held: HeldNames): boolean {
+  if (language.consoleData !== undefined) return !held.editorOwnLanguages.includes(name);
+  if (language.tokenizerData !== undefined) {
+    return held.monacoLanguages.includes(name)
+      ? language.completionData !== undefined
+      : !held.editorOwnLanguages.includes(name);
+  }
+  return held.monacoLanguages.includes(name);
 }

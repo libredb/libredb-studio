@@ -177,9 +177,9 @@ describe("the manifest", () => {
     expect(engine.connection.defaults).toEqual({ port: legacyCapabilities.capabilities.defaultPort });
   });
 
-  test("the SQL INSERT export names no typed literal writer, the legacy engine's own being no shared function", () => {
+  test("the SQL INSERT export names the package's own typed literal writer, the legacy engine's own being no shared function", () => {
     expect(legacyDeclaration.sqlWriting.export.typedLiteral).toBe("typedLiteral");
-    expect(engine.sqlWriting?.export?.typedLiteral).toBeNull();
+    expect(engine.sqlWriting?.export?.typedLiteral).toBe("databendLiteral");
     expect(engine.sqlWriting?.export?.binaryLiteral).toBe("binaryUnhex");
   });
 
@@ -289,6 +289,8 @@ describe("the manifest", () => {
       // carried several rows.
       constantPredicate: true,
       multiRowInsert: true,
+      countExpression: "COUNT(*)",
+      requestFunctions: null,
     });
     expect(capabilities.supportsResultPagination).toBe(true);
     expect(engine.sqlText?.paging).toEqual({ clause: "limit-offset", unpagedEndings: [] });

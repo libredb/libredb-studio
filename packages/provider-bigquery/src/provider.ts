@@ -14,9 +14,11 @@
  * (`managed`, `literalSeedFile`) and its environment snapshot, the datasets listed for the job location (unless the
  * connection names one), and `SELECT 1` sent there, each request bounded by the statement timeout plus the client
  * grace (`CLIENT_GRACE_MS`) and by the open's signal. The session keeps the statement timeout as every later job's
- * timeout. An execute takes no optional field (the manifest honours none, so Studio's host refuses bound parameters,
- * an offset and a scope before the package is called) and reads no dry-run marker: Studio withholds the dry run from
- * every package engine, so a statement is always a job that runs.
+ * timeout. An execute takes one optional field, `plan` (the manifest honours it alone, so Studio's host refuses bound
+ * parameters, an offset and a scope before the package is called): a statement sent with it is sent as a dry-run job,
+ * which validates it and reports the bytes it would process without running or billing anything, and is answered as
+ * the legacy provider answered its dry run, one row of `bytes_processed` and `bytes_processed_human`, the explain
+ * format `bigquery-dryrun` the manifest declares. Any other statement is a job that runs.
  *
  * EVERY SOCKET GOES THROUGH THE CALL'S EGRESS SERVICE: the transport the open builds resolves each host it dials
  * through the lookup the open's `ctx.socketEgress` answers, and an open with no service is refused by name before any
@@ -254,23 +256,44 @@ function executeAnswer(result: BigQueryQueryResult): ExecuteAnswer {
   };
 }
 
-/** Runs one statement as one job, in the session's location and default dataset, under its statement timeout. */
+/**
+ * A dry run's answer as console execute answers it, the legacy provider's dry-run result: one row of the bytes the job
+ * would process, as a number and in words, a job that reports none read as zero.
+ */
+function dryRunAnswer(result: BigQueryQueryResult): ExecuteAnswer {
+  const bytes = result.totalBytesProcessed ?? 0;
+  return {
+    results: [
+      rowsSource([{ name: "bytes_processed" }, { name: "bytes_processed_human" }], [[bytes, formatBytes(bytes)]], 1),
+    ],
+    warnings: [],
+    executionTimeMs: Math.round(result.executionTimeMs),
+    pageApplied: false,
+  };
+}
+
+/**
+ * Runs one statement as one job, in the session's location and default dataset, under its statement timeout; a
+ * statement sent with `plan` as a dry-run job, which runs nothing and so drops no catalog.
+ */
 async function execute(session: BigQuerySession, request: ExecuteRequest, ctx: CallContext): Promise<ExecuteAnswer> {
   const sql = request.statement;
+  const dryRun = request.plan === true;
   try {
     const result = await session.transport.query(sql, {
       jobTimeoutMs: session.jobTimeoutMs,
       maxRows: STATEMENT_MAX_ROWS,
+      ...(dryRun ? { dryRun } : {}),
       ...(session.defaultDataset ? { defaultDataset: session.defaultDataset } : {}),
       ...(session.location ? { location: session.location } : {}),
       signal: within(ctx, session.jobTimeoutMs),
     });
-    return executeAnswer(result);
+    return dryRun ? dryRunAnswer(result) : executeAnswer(result);
   } catch (error) {
     throw toThrown(mapBigQueryError(error));
   } finally {
     const keyword = readLeadingKeyword(sql, BIGQUERY_GRAMMAR)?.keyword;
-    if (keyword !== undefined && SCHEMA_MODIFYING_KEYWORDS.has(keyword)) session.catalog.invalidate();
+    if (!dryRun && keyword !== undefined && SCHEMA_MODIFYING_KEYWORDS.has(keyword)) session.catalog.invalidate();
   }
 }
 

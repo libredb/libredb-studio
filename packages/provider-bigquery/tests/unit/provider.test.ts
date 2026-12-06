@@ -6,14 +6,14 @@
  * transport opener (`bigqueryProviderImpl(openTransport, credentialIo)`) and the credential chain's IO, so no module is
  * mocked, and the real credential policy resolves every password. A refusal is the package's own class, carried as the
  * cause of the provider error the record throws. Dropped with the legacy class: the capabilities (the manifest states
- * them, tests/unit/manifest.test.ts), the dry run (the package reads no dry-run marker: Studio withholds the dry run
- * from every package engine), and the calls on a provider that never connected (the host holds the sessions). The
+ * them, tests/unit/manifest.test.ts) and the calls on a provider that never connected (the host holds the sessions);
+ * the dry run is a statement sent with the execute request field plan, where the legacy read a marker. The
  * bound parameters are refused by Studio's host, so that title runs over the served record. Every token is generated
  * at run time.
  */
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type { SocketEgress } from "@libredb/provider-sdk/calls";
+import { type CallContext, encodedRowBytes, type SocketEgress } from "@libredb/provider-sdk/calls";
 import type { BigQueryCredentials } from "../../src/credential-policy";
 import { AuthenticationError, DatabaseConfigError, QueryError, TimeoutError } from "../../src/errors";
 import type { GoogleCredentialIo } from "../../src/google-credentials";
@@ -391,6 +391,37 @@ describe("query", () => {
       throw new BigQueryApiError(400, "invalidQuery", "Syntax error");
     };
     await expect(provider.query("SELEC")).rejects.toBeInstanceOf(QueryError);
+  });
+
+  test("a statement sent with plan runs as a dry-run job and answers the bytes it would process", async () => {
+    const provider = await connected();
+    fake.onQuery = async () => result({ totalBytesProcessed: 1073741824, totalBytesBilled: 0 });
+    const ctx: CallContext = {
+      deadline: Date.now() + 30_000,
+      signal: new AbortController().signal,
+      env: { get: () => undefined },
+    };
+    const statement = "UPDATE t SET a = 1 WHERE true";
+    const answer = await impl.console.execute(
+      sessionOf(provider),
+      { statement, page: { unlimited: true }, plan: true },
+      ctx,
+    );
+
+    // The statement as written, as one dry-run job: nothing runs, nothing is billed.
+    expect(fake.calls.at(-1)?.sql).toBe(statement);
+    expect(fake.calls.at(-1)?.options.dryRun).toBe(true);
+    const [source] = answer.results;
+    if (source === undefined) throw new Error("a dry run answered no result");
+    expect(source.columns).toEqual([{ name: "bytes_processed" }, { name: "bytes_processed_human" }]);
+    const batch = await source.next({ maxRows: 10, maxBytes: 1024 * 1024, measure: encodedRowBytes });
+    await source.close();
+    expect(batch.rows).toEqual([[1073741824, "1 GB"]]);
+    expect(answer.warnings).toEqual([]);
+
+    // A statement sent without plan runs as before.
+    await provider.query("SELECT 1");
+    expect(fake.calls.at(-1)?.options.dryRun).toBeUndefined();
   });
 
   test("a statement's job runs under the statement timeout the open was handed", async () => {

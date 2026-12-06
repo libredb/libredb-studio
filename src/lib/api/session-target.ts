@@ -80,7 +80,7 @@ import {
   unwrittenOffsetRefusal,
 } from "@/lib/db/host-paging";
 import { type StudioMaintenance, studioMaintenance } from "@/lib/db/engine-facets/maintenance";
-import { recordCapabilities, recordExplainSupport } from "@/lib/db/client-capabilities";
+import { recordCapabilities, sessionExplainSupport } from "@/lib/db/client-capabilities";
 import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
 import { probePastPage } from "@/lib/api/page-probe";
 import type { ProviderTextScrub } from "@/lib/db/operations/provider-text";
@@ -214,7 +214,7 @@ export interface MaintenanceOpening {
  * What a statement's run form reads of the request: the statement, its page options, whether Studio composed it, core's
  * scrub of its connection, and the route a provider package's warnings are logged under.
  */
-export type StatementRun = Pick<EditorQueryRun, "statement" | "options" | "composed" | "scrub" | "route">;
+export type StatementRun = Pick<EditorQueryRun, "statement" | "options" | "composed" | "plan" | "scrub" | "route">;
 
 /**
  * How one statement runs on a console target: the session its execute is sent to, the statement it is sent, the page it
@@ -302,7 +302,8 @@ export interface ConsoleTarget extends SessionTarget<ConsoleSession> {
   scriptUnit(run: EditorScriptUnitRun): EditorScriptUnitForm;
   /**
    * The plan the target's session supports, read when asked: whether it explains a statement, and in which format. A
-   * legacy provider's is its capabilities'; a provider package's is composed from its engine's record.
+   * legacy provider's is its capabilities'; a provider package's is the format its session's open stated, or its engine's
+   * record's where it stated none.
    */
   explainSupport(): Pick<ProviderCapabilities, "supportsExplain" | "explainFormat">;
   /**
@@ -526,8 +527,8 @@ export function providerConsoleTarget(provider: DatabaseProvider): ConsoleTarget
 }
 
 /**
- * How a statement runs on a provider package's session: a statement Studio composed (`StatementRun.composed`) as
- * composed (`composedStatement`), before the record's paging is read; otherwise by its engine's record: on an engine
+ * How a statement runs on a provider package's session: a statement Studio composed (`StatementRun.composed`), and one
+ * sent for its plan (`StatementRun.plan`), as written (`composedStatement`), before the record's paging is read; otherwise by its engine's record: on an engine
  * whose record states that Studio writes its pages (`EngineRecord.paging`), the statement Studio writes
  * (`hostPagedStatement`); on any other, the session is sent the caller's page and applies it or not
  * (`sessionPagedStatement`).
@@ -536,7 +537,7 @@ export function providerConsoleTarget(provider: DatabaseProvider): ConsoleTarget
  *   statement Studio composed among them.
  */
 function packageStatement(entry: TargetEntry, session: ConsoleSession, run: StatementRun): StatementForm {
-  if (run.composed === true) return composedStatement(entry, session, run);
+  if (run.composed === true || run.plan === true) return composedStatement(entry, session, run);
   const { paging } = entry.engine;
   return paging === null ? sessionPagedStatement(entry, session, run) : hostPagedStatement(entry, session, run, paging);
 }
@@ -775,8 +776,9 @@ function packageScriptUnit(
  * call on the entry, its statements, the
  * units of a script inside a transaction and the units of the editor's script on the session itself
  * (`packageStatement`, `packageScriptUnit`), the editor's units' warnings by how the entry's engine record grants the
- * package its own words (`packageWarningsByGrant`), the plan its engine's record supports
- * (`recordExplainSupport` in src/lib/db/client-capabilities.ts), the one provider-meta answers, and the capabilities its
+ * package its own words (`packageWarningsByGrant`), the plan the session supports (`sessionExplainSupport` in
+ * src/lib/db/client-capabilities.ts): the format its open stated, or its engine's record's where it stated none, the
+ * one provider-meta answers, and the capabilities its
  * record composes (`recordCapabilities`), provider-meta's answer before any open, calling nothing on the session. The data profile's
  * composed read is the composed statement form (`composedStatement`), sent exactly as composed and never paged, and its
  * sample the statement form of an unmarked run asked a page of its rows (`packageStatement`): the bound Studio wrote
@@ -801,7 +803,7 @@ export function entryConsoleTarget(entry: TargetEntry, connection: EngineConnect
       ),
       cancelSent: () => false,
     }),
-    explainSupport: () => recordExplainSupport(entry.engine),
+    explainSupport: () => sessionExplainSupport(entry.engine, session),
     capabilities: () =>
       recordCapabilities(entry.engine, declaredSessionModel(entry.engine), servedPackage(entry.engine).session),
     composedRead: (run) => packageReadForm(composedStatement(entry, session, { ...run, options: {}, composed: true })),

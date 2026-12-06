@@ -526,8 +526,9 @@ function sqlTextSlotPaths(d: BundledDeclaration): string[] {
   const { redaction, completion } = d.sqlText;
   return [
     ...(redaction.kind === "command" ? ["redaction.read"] : []),
-    ...(completion.formatSegment === null ? [] : ["completion.formatSegment"]),
-    ...(completion.readQuotedQualifier === null ? [] : ["completion.readQuotedQualifier"]),
+    // Completion quoting stated as data names no function.
+    ...(typeof completion.formatSegment === "string" ? ["completion.formatSegment"] : []),
+    ...(typeof completion.readQuotedQualifier === "string" ? ["completion.readQuotedQualifier"] : []),
   ];
 }
 
@@ -536,8 +537,8 @@ function sqlTextNames(d: BundledDeclaration): string[] {
   const { redaction, completion } = d.sqlText;
   return [
     ...(redaction.kind === "command" ? [redaction.reader] : []),
-    ...(completion.formatSegment === null ? [] : [completion.formatSegment]),
-    ...(completion.readQuotedQualifier === null ? [] : [completion.readQuotedQualifier]),
+    ...(typeof completion.formatSegment === "string" ? [completion.formatSegment] : []),
+    ...(typeof completion.readQuotedQualifier === "string" ? [completion.readQuotedQualifier] : []),
   ];
 }
 
@@ -3429,8 +3430,9 @@ describe("the census", () => {
       differing((type, d) => {
         const row = legacyRows(SQL_GRAMMAR)[type];
         const { redaction, completion } = d.sqlText;
-        const same = (name: string | null, held: unknown) =>
-          name === null || (typeof held === "function" && resolveNamed(type, name) === held);
+        // Completion quoting stated as data names no function, and is held by tests/unit/db/sql-grammar/from-entry.test.ts.
+        const same = (name: unknown, held: unknown) =>
+          typeof name !== "string" || (typeof held === "function" && resolveNamed(type, name) === held);
         return (
           (redaction.kind !== "command" || same(redaction.reader, commandReader(statementRedaction(type)))) &&
           same(completion.formatSegment, row.completion.formatSegment) &&
@@ -3698,18 +3700,19 @@ describe("the census", () => {
   /**
    * The slots no shipped engine's declaration names and no row fills: the SQL generator table and select forms and the
    * export's declaration from a sample, which Studio binds only to its own engines' functions, and which no shipped
-   * declaration states since the last engine stating each moved into a package that states none (the parity ledger's
-   * open treeClickRequest and exportTypedLiterals gaps); the export's declared type rewrite and CREATE TABLE key, the
-   * migration DDL's CREATE TABLE refusal and the agent overlay's grounding override, which only Apache Cassandra's
-   * declaration named before its move into a package that states none of them (the parity ledger's
-   * cassandra/exportTypedLiterals, cassandra/exportCreateTableKey and cassandra/migrationDdl gaps; its grounding
-   * override's rules are stated as the overlay's planning data instead); and the SQL generator quote, which MySQL's and Oracle's declarations named, and
-   * the SQL generator select list, the temporal literal, the bound edit and the export's column writers, which Oracle's
-   * declaration alone named until Oracle moved into its provider
-   * package, whose manifest states none of them; and the placeholder, the typed literal, the CREATE TABLE key clauses and
+   * declaration states since the last engine stating each moved into a package (one whose package names a declaration
+   * from a sample of its own has it called by Studio's server, never bound from a declaration); the export's declared
+   * type rewrite and CREATE TABLE key, the migration DDL's CREATE TABLE refusal and the agent overlay's grounding
+   * override, which only Apache Cassandra's declaration named before its move into a package that names none of those
+   * slots' functions (the parity ledger's cassandra/exportCreateTableKey gap, its freeze now its package's own
+   * declaration from a sample; its grounding override's rules are stated as the overlay's planning data instead); and
+   * the SQL generator quote, which MySQL's and Oracle's declarations named, and the SQL generator select list, the
+   * temporal literal, the bound edit and the export's column writers, which Oracle's declaration alone named until
+   * Oracle moved into its provider package, whose manifest names its own bound edit and typed literal instead; and the
+   * placeholder, the typed literal, the CREATE TABLE key clauses and
    * every written migration DDL statement, which PostgreSQL's and DuckDB's legacy rows filled until both moved into their
-   * provider packages (#3177), whose manifests name the shared functions instead (backlog PP398). The census holds the
-   * list to exactly those slots, so it fails once a declaration names one again.
+   * provider packages (#3177), whose manifests name the shared functions, or for the typed literal their own, instead
+   * (backlog PP398). The census holds the list to exactly those slots, so it fails once a declaration names one again.
    */
   const UNNAMED_SLOTS: readonly DeclaredSlotName[] = [
     "placeholder",

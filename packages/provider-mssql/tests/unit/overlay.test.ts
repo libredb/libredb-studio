@@ -50,7 +50,7 @@ function outcome(compose: () => string): string | { reasonCode: string; message:
 }
 
 describe("SQL Server's agent overlay", () => {
-  test("the function table serves the seven overlay functions and the paste reader under mssql alone", () => {
+  test("the function table serves the seven overlay functions, the two SQL writing functions, the three migration functions and the paste reader under mssql alone", () => {
     expect(Object.keys(MSSQL_FUNCTIONS)).toEqual(["mssql"]);
     expect(Object.keys(MSSQL_FUNCTIONS.mssql).sort()).toEqual([
       "catalogColumns",
@@ -59,6 +59,11 @@ describe("SQL Server's agent overlay", () => {
       "catalogStatistics",
       "digitRunShapeTest",
       "emailShapeTest",
+      "mssqlAddColumn",
+      "mssqlBoundEdit",
+      "mssqlDropIndex",
+      "mssqlLiteral",
+      "mssqlModifyColumn",
       "pasteReader",
       "statisticsBuild",
     ]);

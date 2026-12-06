@@ -9,8 +9,10 @@
  *
  * Registration is idempotent by id: where Monaco already holds the id the call returns, so a second editor mount adds
  * no second provider. Admission refuses a tokenizer under an id the installed editor registers itself
- * (`HeldNames.editorOwnLanguages`), so the return is reached only by a second mount, or where an embedding page
- * registered the id itself before Studio's editor mounted, whose own language then draws the tabs.
+ * (`HeldNames.editorOwnLanguages`), but for one stated with a completion table beside a language Studio holds, which is
+ * read for completion only and never registered here (`declaredEngineCompletions` in src/lib/db/editor-language), so
+ * the return is reached only by a second mount, or where an embedding page registered the id itself before Studio's
+ * editor mounted, whose own language then draws the tabs.
  */
 import type * as Monaco from "monaco-editor";
 import {

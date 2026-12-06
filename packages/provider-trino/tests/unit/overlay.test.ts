@@ -25,12 +25,18 @@ import {
 const [engine] = manifestJson.engines;
 
 describe("Trino's agent overlay", () => {
-  test("the function table serves exactly the names the manifest's overlay states, for trino alone", () => {
+  test("the function table serves exactly the names the manifest's overlay and typed literal state, for trino alone", () => {
     expect(engine.sqlWriting.escapeLiteral).toBe("literalStandard");
     const stated = readFunctionSlots(engine);
     expect(stated.unread).toEqual([]);
     const names = [...new Set(stated.names.map((slot) => slot.name))].sort();
-    expect(names).toEqual(["catalogColumns", "catalogIndexes", "catalogRelations", "catalogStatistics"]);
+    expect(names).toEqual([
+      "catalogColumns",
+      "catalogIndexes",
+      "catalogRelations",
+      "catalogStatistics",
+      "trinoLiteral",
+    ]);
     expect(Object.keys(TRINO_FUNCTIONS)).toEqual(["trino"]);
     expect(Object.keys(TRINO_FUNCTIONS.trino).sort()).toEqual(names);
   });

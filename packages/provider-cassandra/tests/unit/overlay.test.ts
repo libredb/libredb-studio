@@ -31,11 +31,21 @@ const columns = (selector: Omit<AgentCatalogSelector, "kind">): string =>
   catalogColumns({ ...selector, kind: "columns" }, literalStandard);
 
 describe("Apache Cassandra's agent overlay", () => {
-  test("the function table serves exactly the names the manifest's overlay states, for cassandra alone", () => {
+  test("the function table serves exactly the names the manifest's overlay, export and migration state, for cassandra alone", () => {
     const stated = readFunctionSlots(engine);
     expect(stated.unread).toEqual([]);
     const names = [...new Set(stated.names.map((slot) => slot.name))].sort();
-    expect(names).toEqual(["catalogColumns", "catalogIndexes", "catalogRelations", "catalogStatistics"]);
+    expect(names).toEqual([
+      "cassandraAddColumn",
+      "cassandraColumnDef",
+      "cassandraCreateTableKeyClause",
+      "cassandraFrozenDeclaration",
+      "cassandraLiteral",
+      "catalogColumns",
+      "catalogIndexes",
+      "catalogRelations",
+      "catalogStatistics",
+    ]);
     expect(Object.keys(CASSANDRA_FUNCTIONS)).toEqual(["cassandra"]);
     expect(Object.keys(CASSANDRA_FUNCTIONS.cassandra).sort()).toEqual(names);
     expect(engine.sqlWriting.escapeLiteral).toBe("literalStandard");

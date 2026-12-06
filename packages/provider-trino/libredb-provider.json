@@ -375,7 +375,7 @@
           "insertForm": "values",
           "rewriteDeclared": null,
           "declareFromSample": null,
-          "typedLiteral": null,
+          "typedLiteral": "trinoLiteral",
           "compositeLiterals": {
             "array": {
               "declared": "call",
@@ -473,7 +473,9 @@
         "writtenIn": null,
         "selectRowBound": "limit",
         "constantPredicate": true,
-        "multiRowInsert": true
+        "multiRowInsert": true,
+        "countExpression": "COUNT(*)",
+        "requestFunctions": null
       },
       "policy": {
         "writeReach": "open",

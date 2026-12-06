@@ -172,6 +172,8 @@ describe("the manifest", () => {
       // carried several rows.
       constantPredicate: true,
       multiRowInsert: true,
+      countExpression: "COUNT(*)",
+      requestFunctions: null,
     });
     expect(engine("opensearch").sqlStatements).toEqual({
       identifierQuoting: "backtick",
@@ -185,6 +187,8 @@ describe("the manifest", () => {
       // carried several rows.
       constantPredicate: true,
       multiRowInsert: true,
+      countExpression: "COUNT(*)",
+      requestFunctions: null,
     });
     for (const id of ["elasticsearch", "opensearch"]) {
       expect(engine(id).sqlGenerators).toBeNull();

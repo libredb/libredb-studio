@@ -134,7 +134,7 @@ function readRequest(collection: string, marker: string): string {
 }
 
 /** A tree click's or Generate Query's input, as a host is handed it. */
-type ColumnRequestInput = Extract<ObjectRequestInput, { form: "table" | "select" }>;
+type ColumnRequestInput = Extract<ObjectRequestInput, { form: "table" | "select" | "count" }>;
 
 /** A relation kind and a routine kind with source, declared by the host as its connection's capabilities. */
 const capabilities = {

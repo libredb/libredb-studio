@@ -22,6 +22,7 @@ import {
   NAMES_KEY_SENTENCE,
   NOT_WRITTEN_ON_SERVER_SENTENCE,
   PACKAGE_REQUEST_DECLINED_SENTENCE,
+  REQUEST_FORM_UNNAMED_SENTENCE,
   REQUEST_COLUMNS_SENTENCE,
   REQUEST_READ_RANGES_SENTENCE,
   UNDECLARED_ROW_ACTION_SENTENCE,
@@ -36,6 +37,8 @@ import {
   plantedEditorEngine,
 } from "../helpers/planted-editor-engine";
 import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
+import { withSqlStatements } from "../helpers/package-catalog";
+import { plantedSqlEngine } from "../helpers/planted-sql-engine";
 
 const realAuth = await import("@/lib/auth");
 mock.module("@/lib/auth", () => ({
@@ -113,13 +116,13 @@ describe("the object request route", () => {
     expect(await post(browserWritten, { connection: planted, form: "table", path: ["u1", "a"], columns: [] })).toEqual({
       status: 400,
       body: {
-        error: "Studio writes this engine's requests in the browser: its query dialect names no request functions.",
+        error: "Studio writes this engine's requests in the browser: its provider names no request functions.",
       },
     });
-    // A form outside the two and a path that names no object are refused by the route's readers.
-    expect(await post(counting, { connection: planted, form: "count", path: ["u1", "a"], columns: [] })).toEqual({
+    // A form outside the four and a path that names no object are refused by the route's readers.
+    expect(await post(counting, { connection: planted, form: "total", path: ["u1", "a"], columns: [] })).toEqual({
       status: 400,
-      body: { error: '"form" must be "table", "select" or "rowAction"' },
+      body: { error: '"form" must be "table", "select", "count" or "rowAction"' },
     });
     expect(await post(counting, { connection: planted, form: "table", path: [], columns: [] })).toEqual({
       status: 400,
@@ -156,6 +159,86 @@ describe("the object request route", () => {
     } finally {
       logged.mockRestore();
     }
+  });
+
+  test("a count request is written by the package's count function on the server", async () => {
+    const marker = randomUUID();
+    const handed: unknown[] = [];
+    const unused = () => {
+      throw new Error("a count never calls the tree click's or Generate Query's function");
+    };
+    const counting = plantedEditorEngine({
+      requests: {
+        table: unused,
+        select: unused,
+        count: (path: readonly string[], columns: readonly unknown[], scope: unknown) => {
+          handed.push([path, columns, scope]);
+          return `count ${path[path.length - 1]}`;
+        },
+      },
+    }).server;
+    const connection = connectionOf(PLANTED_EDITOR_ENGINE_ID);
+    const columns = [{ name: "a", type: "string" }];
+    expect(await post(counting, { connection, form: "count", path: ["u1", marker], columns })).toEqual({
+      status: 200,
+      body: { text: `count ${marker}` },
+    });
+    expect(handed).toEqual([[["u1", marker], columns, { namesKey: false, readOnly: false }]]);
+
+    // A row that names no count function is refused before any call, in a sentence quoting nothing.
+    let calls = 0;
+    const silent = catalogWriting(() => {
+      calls += 1;
+      return "walk";
+    });
+    expect(await post(silent, { connection, form: "count", path: ["u1", marker], columns: [] })).toEqual({
+      status: 400,
+      body: { error: REQUEST_FORM_UNNAMED_SENTENCE },
+    });
+    expect(calls).toBe(0);
+    expect(REQUEST_FORM_UNNAMED_SENTENCE).not.toContain(marker);
+  });
+
+  test("an SQL engine's tree click and Generate Query are written by the functions its statement facts name, and its count is refused", async () => {
+    const marker = randomUUID();
+    const handed: unknown[] = [];
+    const planted = plantedSqlEngine({
+      edit: withSqlStatements({
+        identifierQuoting: null,
+        terminator: "semicolon",
+        previewTimeWindow: null,
+        writtenIn: null,
+        selectRowBound: "limit",
+        constantPredicate: true,
+        multiRowInsert: true,
+        countExpression: "COUNT(*)",
+        requestFunctions: { table: "acmeTreeClick", select: "acmeGenerateQuery" },
+      }),
+      functions: {
+        acmeTreeClick: (path: readonly string[], columns: readonly unknown[]) => {
+          handed.push([path, columns]);
+          return `SELECT 1 FROM ${path.join(".")};`;
+        },
+        acmeGenerateQuery: (path: readonly string[]) => `SELECT 2 FROM ${path.join(".")};`,
+      },
+    });
+    const connection = connectionOf(planted.record.id);
+    const columns = [{ name: "id", type: "INTEGER" }];
+    expect(await post(planted.server, { connection, form: "table", path: ["s", marker], columns })).toEqual({
+      status: 200,
+      body: { text: `SELECT 1 FROM s.${marker};` },
+    });
+    expect(handed).toEqual([[["s", marker], columns]]);
+    expect(await post(planted.server, { connection, form: "select", path: ["s", marker], columns })).toEqual({
+      status: 200,
+      body: { text: `SELECT 2 FROM s.${marker};` },
+    });
+    // Its count is Studio's own, written from its count expression, so the route writes none.
+    expect(await post(planted.server, { connection, form: "count", path: ["s", marker], columns })).toEqual({
+      status: 400,
+      body: { error: REQUEST_FORM_UNNAMED_SENTENCE },
+    });
+    expect(handed).toHaveLength(1);
   });
 
   test("the request route hands a package's request function the columns its body carries, and refuses a column of another form", async () => {

@@ -76,7 +76,8 @@ describe("the manifest", () => {
 
   test("the SQL generator forms are not stated, and every name Studio writes is quoted in backticks", () => {
     // The legacy generator functions quoted every name in backticks, a backtick doubled; the package states that
-    // quoting as data, and the tree click and Generate Query are Studio's shared forms.
+    // quoting as data, and its tree click and Generate Query are its own request functions (requests.test holds them
+    // to the legacy forms).
     expect(legacyDeclaration.sqlGenerators.quote).toBe("generatorQuote");
     expect(engine?.sqlGenerators).toBeNull();
     expect(engine?.sqlStatements).toEqual({
@@ -90,6 +91,8 @@ describe("the manifest", () => {
       // carried several rows.
       constantPredicate: true,
       multiRowInsert: true,
+      countExpression: "COUNT(*)",
+      requestFunctions: { table: "couchbaseTable", select: "couchbaseSelect" },
     });
   });
 

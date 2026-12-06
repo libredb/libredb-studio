@@ -800,8 +800,8 @@
           },
           "insertForm": "select",
           "rewriteDeclared": null,
-          "declareFromSample": null,
-          "typedLiteral": null,
+          "declareFromSample": "snowflakeDeclareFromSample",
+          "typedLiteral": "snowflakeLiteral",
           "columnWriters": null,
           "createTableKey": null
         },
@@ -845,7 +845,9 @@
         "writtenIn": null,
         "selectRowBound": "limit",
         "constantPredicate": true,
-        "multiRowInsert": true
+        "multiRowInsert": true,
+        "countExpression": "COUNT(*)",
+        "requestFunctions": null
       },
       "policy": {
         "writeReach": "open",

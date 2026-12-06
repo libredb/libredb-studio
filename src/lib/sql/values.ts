@@ -44,12 +44,13 @@ export function quoteLiteral(value: string, dialect: DatabaseType | undefined): 
  * The literal for a date or a timestamp a generator writes as text: `YYYY-MM-DD` for a date
  * and `YYYY-MM-DD HH24:MI:SS` for a timestamp.
  *
- * An engine whose module declares a `temporalLiteral` writes the value its own way; none
- * does today: Oracle's did (src/lib/db/providers/sql/oracle-sql-writing.ts at 06446c4c0, with
- * the #1400 measurement), and its provider package states none. Where that function answers
- * `undefined`, or the engine declares none, the text is quoted as it is: that is the
- * measured status quo, not a claim that the text is right everywhere, and a dialect found to
- * refuse the text gets its own function in its module.
+ * An engine whose bundled row declares a `temporalLiteral` writes the value its own way; none
+ * does today. Oracle's did (src/lib/db/providers/sql/oracle-sql-writing.ts at 06446c4c0, with
+ * the #1400 measurement), and its provider package now states it as templates beside SQL
+ * Server's, which the test data generator reads from the engine's catalog entry
+ * (`sqlWritingOf`), not here. Where that function answers `undefined`, or the engine declares
+ * none, the text is quoted as it is: that is the measured status quo, not a claim that the
+ * text is right everywhere, and an engine found to refuse the text states its own literal.
  */
 export function temporalLiteral(text: string, kind: "date" | "timestamp", dialect: DatabaseType | undefined): string {
   return sqlWritingFor(dialect).temporalLiteral?.(text, kind) ?? quoteLiteral(text, dialect);

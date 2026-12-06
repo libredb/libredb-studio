@@ -98,11 +98,11 @@ describe("the manifest", () => {
     ]);
   });
 
-  test("the export writes a list, a MAP and a STRUCT cell by its composite form, and no typed literal function", () => {
+  test("the export writes a list, a MAP and a STRUCT cell by its composite form, and an INTERVAL by the package's typed literal", () => {
     // duckdbLiteral of src/lib/db/providers/sql/duckdb/typed-literals.ts at 1689df5c3, its three containers as data;
-    // its INTERVAL arm has no composite form.
+    // its INTERVAL arm has no composite form, so the package's own typed literal writes it (src/sql-writing.ts).
     const exported = engine?.sqlWriting?.export;
-    expect(exported?.typedLiteral).toBeNull();
+    expect(exported?.typedLiteral).toBe("duckdbLiteral");
     expect(exported?.compositeLiterals).toEqual({
       array: { declared: "suffix", open: "[", close: "]" },
       map: { spelled: "pairs", name: "MAP", cell: "entries", separator: ": ", open: "MAP {", close: "}" },

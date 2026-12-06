@@ -45,13 +45,18 @@ const EXCLUDED = (column: string) =>
   `${column} NOT IN (SELECT u.USERNAME FROM SYS.ALL_USERS u WHERE u.ORACLE_MAINTAINED = 'Y')`;
 
 describe("Oracle's agent overlay", () => {
-  test("the function table serves the four catalog composers under oracle alone", () => {
+  test("the function table serves the four catalog composers, the two SQL writing functions and the three migration functions under oracle alone", () => {
     expect(Object.keys(ORACLE_FUNCTIONS)).toEqual(["oracle"]);
     expect(Object.keys(ORACLE_FUNCTIONS.oracle).sort()).toEqual([
       "catalogColumns",
       "catalogIndexes",
       "catalogRelations",
       "catalogStatistics",
+      "oracleAddColumn",
+      "oracleBoundEdit",
+      "oracleColumnDef",
+      "oracleLiteral",
+      "oracleModifyColumn",
     ]);
     expect(ORACLE_FUNCTIONS.oracle.catalogColumns).toBe(catalogColumns);
     expect(ORACLE_FUNCTIONS.oracle.catalogStatistics).toBe(catalogStatistics);

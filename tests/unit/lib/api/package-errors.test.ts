@@ -640,6 +640,36 @@ describe("a provider package's raised kind", () => {
     expect(isPackageFailure(CODE_ONLY, thrown)).toBe(true);
   });
 
+  test("a package's authentication refusal keeps its fix statement, which Test Connection's body answers", async () => {
+    const words = `the server refused this key ${randomUUID()}`;
+    const fixStatement = `ALTER USER <name> ADD KEY PAIR k PUBLIC_KEY = '${randomUUID()}'`;
+    const thrown = providerError("authentication", { message: words, fixStatement });
+
+    // A granted engine: the statement rides on the AuthenticationError, and the 401 body Test Connection draws.
+    const granted = answered(GRANTED, "open", thrown);
+    expect(granted.answer).toBeInstanceOf(AuthenticationError);
+    expect((granted.answer as AuthenticationError).fixStatement).toBe(fixStatement);
+    const response = createErrorResponse(granted.answer, { route: ROUTE, scrub, logged: true });
+    const body = await parseResponseJSON<Record<string, unknown>>(response as Response);
+    expect([response.status, body.code, body.error, body.fixStatement]).toEqual([
+      401,
+      "AUTH_ERROR",
+      words,
+      fixStatement,
+    ]);
+    // An execute's refusal keeps it too.
+    const execute = answered(GRANTED, "execute", thrown).answer as AuthenticationError;
+    expect(execute.fixStatement).toBe(fixStatement);
+
+    // No row grants the package's words: the statement is the package's text, so it is not answered.
+    const codeOnly = answered(CODE_ONLY, "open", thrown).answer as AuthenticationError;
+    expect(Object.hasOwn(codeOnly, "fixStatement")).toBe(false);
+    // A statement holding the connection's password is withheld through core's scrub, and only the statement.
+    const holding = providerError("authentication", { message: words, fixStatement: `${fixStatement} -- ${secret}` });
+    const withheld = answered(GRANTED, "open", holding).answer as AuthenticationError;
+    expect([withheld.message, Object.hasOwn(withheld, "fixStatement")]).toEqual([words, false]);
+  });
+
   test("a package's error of each provider kind answers that kind's class and code on open and execute, by grant", () => {
     const engineCode = `E${randomUUID().slice(0, 8)}`;
     // A SQLSTATE and an engine code that are a form of the connection's password, dropped on a granted engine.

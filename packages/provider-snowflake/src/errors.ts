@@ -128,7 +128,7 @@ export const SNOWFLAKE_ERROR_SENTENCES = Object.freeze({
         : `; an administrator can see the exact cause with SELECT SYSTEM$GET_LOGIN_FAILURE_DETAILS('${values.uuid}')`;
     return (
       `Snowflake refused the key pair (JWT token is invalid${id}) for ${values.account}.${values.user}: no user has this login name, or the key whose fingerprint is ${values.fingerprint} is not registered on it. ` +
-      `Check User; an administrator registers the key with ALTER USER <name> ADD KEY PAIR, where <name> is the user's NAME from SHOW USERS. ` +
+      `Check User; an administrator registers the key with ALTER USER <name> ADD KEY PAIR, where <name> is the user's NAME from SHOW USERS, and Test connection shows the full statement to copy. ` +
       `If the key is registered, check the account and this computer's clock${cause}.`
     );
   },
@@ -443,14 +443,18 @@ const CATEGORY_KINDS: Readonly<Record<SnowflakeErrorCategory, ProviderErrorKind>
  * `SnowflakeTransportFailure` as one of kind `connection`, each with its message and carrying the package's error as
  * its `cause` (installed as the `Error` constructor's `cause` option installs it: writable, configurable and not
  * enumerable, since `providerError`'s details hold no cause); anything else as itself. A refused key pair's fix
- * statement stays on the cause: the SDK's provider error carries no statement to copy.
+ * statement leaves as the record's `fixStatement`, which Studio's Test Connection draws to copy.
  */
 export function toThrown(error: unknown): unknown {
   let kind: ProviderErrorKind;
   if (error instanceof SnowflakeError) kind = CATEGORY_KINDS[error.category];
   else if (error instanceof SnowflakeTransportFailure) kind = "connection";
   else return error;
-  const thrown = providerError(kind, { message: error.message });
+  const fixStatement = error instanceof SnowflakeError ? error.fixStatement : undefined;
+  const thrown = providerError(kind, {
+    message: error.message,
+    ...(fixStatement === undefined ? {} : { fixStatement }),
+  });
   Object.defineProperty(thrown, "cause", { value: error, writable: true, enumerable: false, configurable: true });
   return thrown;
 }

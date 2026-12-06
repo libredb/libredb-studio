@@ -6,8 +6,8 @@
  * The oracle is Studio's legacy completion provider itself, moved with its Monaco registration removed
  * (tests/helpers/legacy-completions.ts, src/lib/db/providers/graph/neo4j/editor-completions.ts at 99045ca7a). The SDK's
  * `checkDeclaredCompletions` compares the table's answer with the legacy answer at every cursor offset of the corpus,
- * item by item; every cursor it finds a difference at is of a class below, counted: each an answer change of the
- * neo4j/completionOffers parity row, or a legacy offer the data cannot state yet, which closes at the parity sweep.
+ * item by item; every cursor it finds a difference at is of a class below, counted: each an answer change recorded in
+ * the neo4j/completionOffers parity row, the legacy offers the data cannot state among them.
  *
  * The titles of Studio's legacy completion test (tests/unit/editor/cypher-completions.test.ts at 99045ca7a) are kept:
  * the titles of the legacy context and schema readers hold the oracle, and the titles of its registered provider are
@@ -386,7 +386,7 @@ function lastSignificant(before: string) {
 /** A class of the cursors the table answers otherwise than the legacy provider, and why. */
 interface CursorClass {
   readonly id: string;
-  readonly row: "answer change" | "gap";
+  readonly row: "answer change";
   readonly why: string;
   readonly owns: (finding: CompletionFinding, before: string) => boolean;
   readonly cursors: number;
@@ -429,7 +429,7 @@ const CLASSES: readonly CursorClass[] = [
   },
   {
     id: "show-form-tail",
-    row: "gap",
+    row: "answer change",
     why: "After a form's first word, the legacy provider offered the rest of each allowed form the words typed begin; the data leaves the SHOW form after its first word and offers the keywords, since a state for each word of a form would pass the tokenizer's twelve states.",
     owns: (finding, before) => {
       const context = legacyContext(before);

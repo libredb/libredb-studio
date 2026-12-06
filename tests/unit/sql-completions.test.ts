@@ -19,6 +19,7 @@ import {
 } from "@/lib/editor/sql-completions";
 import { generatorEngine } from "../helpers/generator-engine";
 import { committedPackageEngine } from "../helpers/committed-package-catalog";
+import { publishedClientCatalog } from "../helpers/planted-client-catalog";
 
 /**
  * DuckDB's row as its provider package's catalog entry composes it (packages/provider-duckdb): the dialect beside
@@ -584,10 +585,86 @@ describe("Empty schema cache", () => {
   });
 });
 
-// PostgreSQL's completion quoting (quote_ident's rule, its quoted-name lookups) left with its legacy grammar module when it
-// moved into its provider package (#3177); the package states no completion offers yet, a recorded gap
-// (postgres/completionOffers), so those cases left core with it.
-describe("Table completion quoting", () => {
+// PostgreSQL's completion quoting (quote_ident's rule, its quoted-name lookups) is stated as data in its provider
+// package's manifest (sqlText.completion), which these cases read through the published catalog's entry; they are the
+// legacy cases of tests/unit/sql-completions.test.ts at 704cd08d5, restored.
+describe("PostgreSQL table completion quoting", () => {
+  test.each([
+    [
+      "SELECT * FROM ",
+      "My_Schema_With_Caps.My_Table_With_Caps",
+      'SELECT * FROM "My_Schema_With_Caps"."My_Table_With_Caps"',
+    ],
+    [
+      "SELECT * FROM My_Schema_With_Caps.My_T",
+      "My_Schema_With_Caps.My_Table_With_Caps",
+      'SELECT * FROM "My_Schema_With_Caps"."My_Table_With_Caps"',
+    ],
+    [
+      "SELECT * FROM My_Schema_With_Caps.",
+      "My_Schema_With_Caps.My_Table_With_Caps",
+      'SELECT * FROM "My_Schema_With_Caps"."My_Table_With_Caps"',
+    ],
+    ["SELECT * FROM public.My_T", "My_Table_With_Caps", 'SELECT * FROM public."My_Table_With_Caps"'],
+    ["SELECT * FROM ", 'Odd"Schema.Order Details', 'SELECT * FROM "Odd""Schema"."Order Details"'],
+    ["SELECT * FROM ", "select", 'SELECT * FROM "select"'],
+    ["SELECT * FROM sample.dem", "sample.demo", "SELECT * FROM sample.demo"],
+  ])("quotes the applied PostgreSQL edit for %s / %s", (line, label, expected) => {
+    const monaco = createMockMonaco();
+    registerSQLCompletionProvider(
+      monaco,
+      createSchemaCache({
+        tableItems: [{ label, labelLower: label.toLowerCase(), rowCount: 1, columnNames: "id" }],
+      }),
+      "postgres",
+    );
+    const result = monaco
+      ._getProvider()!
+      .provideCompletionItems(createMockModel(line), createPosition(1, line.length + 1));
+    const suggestion = result.suggestions.find((item) => item.label === label)!;
+    expect(suggestion).toBeDefined();
+    const range = suggestion.range as Monaco.IRange;
+    expect(line.slice(0, range.startColumn - 1) + suggestion.insertText + line.slice(range.endColumn - 1)).toBe(
+      expected,
+    );
+  });
+
+  test("PostgreSQL's completions quote a name by quote_ident's rule and read a quoted qualifier back", () => {
+    const monaco = createMockMonaco();
+    const cache = createSchemaCache({
+      tableItems: ["users", "UserAuthority", "user", "abort", "name$1"].map((label) => ({
+        label,
+        labelLower: label.toLowerCase(),
+        rowCount: 1,
+        columnNames: "id",
+      })),
+    });
+    cache.columnMap.set('odd"name', [
+      { label: "marker", labelLower: "marker", type: "text", isPrimary: false, tableName: 'Odd"Name' },
+    ]);
+    registerSQLCompletionProvider(monaco, cache, "postgres");
+    const provider = monaco._getProvider()!;
+    const line = "SELECT * FROM ";
+    const inserted = provider
+      .provideCompletionItems(createMockModel(line), createPosition(1, line.length + 1))
+      .suggestions.filter((item) => item.kind === 5)
+      .map((item) => [item.label, item.insertText]);
+    // Bare only where lower case and no keyword but an unreserved one (abort), as quote_ident writes it.
+    expect(inserted).toEqual([
+      ["users", "users"],
+      ["UserAuthority", '"UserAuthority"'],
+      ["user", '"user"'],
+      ["abort", "abort"],
+      ["name$1", '"name$1"'],
+    ]);
+    const quoted = 'SELECT "Odd""Name".';
+    expect(
+      provider
+        .provideCompletionItems(createMockModel(quoted), createPosition(1, quoted.length + 1))
+        .suggestions.map((item) => item.label),
+    ).toEqual(["marker"]);
+  });
+
   test("leaves other dialects unchanged", () => {
     const monaco = createMockMonaco();
     registerSQLCompletionProvider(monaco, createSchemaCache(), DUCKDB_ROW);
@@ -600,6 +677,45 @@ describe("Table completion quoting", () => {
 });
 
 describe("PostgreSQL selective identifier quoting", () => {
+  test.each([
+    ["user_authority", "user_authority"],
+    ["authschema.users", "authschema.users"],
+    ["public.orders", "public.orders"],
+    ["authschema.UserAuthority", 'authschema."UserAuthority"'],
+    ["AuthSchema.users", '"AuthSchema".users'],
+    ["USER_AUTHORITY", '"USER_AUTHORITY"'],
+    ["UserAuthority", '"UserAuthority"'],
+    ["abort", "abort"],
+    ["name$1", '"name$1"'],
+    ["_items_2", "_items_2"],
+    ["user", '"user"'],
+    ["authorization", '"authorization"'],
+    ["between", '"between"'],
+    ["select", '"select"'],
+    ["current_user", '"current_user"'],
+    ["1st_table", '"1st_table"'],
+    ["order details", '"order details"'],
+    ['odd"name', '"odd""name"'],
+    ["café", '"café"'],
+  ])("formats %s following PostgreSQL quote_ident", (label, expected) => {
+    const monaco = createMockMonaco();
+    registerSQLCompletionProvider(
+      monaco,
+      createSchemaCache({
+        tableItems: [{ label, labelLower: label.toLowerCase(), rowCount: 1, columnNames: "id" }],
+      }),
+      "postgres",
+    );
+    const line = "SELECT * FROM ";
+    const result = monaco
+      ._getProvider()!
+      .provideCompletionItems(createMockModel(line), createPosition(1, line.length + 1));
+    const suggestion = result.suggestions.find((item) => item.label === label)!;
+    expect(suggestion.label).toBe(label);
+    const range = suggestion.range as Monaco.IRange;
+    expect(line.slice(0, range.startColumn - 1) + suggestion.insertText).toBe("SELECT * FROM " + expected);
+  });
+
   test("an uppercase typed prefix still matches an ordinary lowercase catalog name", () => {
     const monaco = createMockMonaco();
     registerSQLCompletionProvider(
@@ -628,10 +744,67 @@ describe("PostgreSQL selective identifier quoting", () => {
   });
 });
 
+describe("Quoted PostgreSQL table column lookup", () => {
+  test.each(['SELECT "users".', 'SELECT "public"."users".'])("retains column suggestions after %s", (line) => {
+    const monaco = createMockMonaco();
+    registerSQLCompletionProvider(monaco, createSchemaCache(), "postgres");
+    const result = monaco
+      ._getProvider()!
+      .provideCompletionItems(createMockModel(line), createPosition(1, line.length + 1));
+    expect(result.suggestions.map((item) => item.label)).toEqual(["id", "name", "email"]);
+  });
+});
+
+// Oracle folds a bare name to upper case, so its completions quote a name that is not upper case or that Oracle reserves,
+// as its package's manifest states (sqlText.completion), and read a quoted qualifier back.
+describe("Oracle selective identifier quoting", () => {
+  test("Oracle's completions quote a name that is not upper case or is reserved, and read a quoted qualifier back", () => {
+    const monaco = createMockMonaco();
+    const cache = createSchemaCache({
+      tableItems: ["CUSTOMERS", "ORDER_LINES$1", "Customers", "orders", "ORDER", "1ST"].map((label) => ({
+        label,
+        labelLower: label.toLowerCase(),
+        rowCount: 1,
+        columnNames: "id",
+      })),
+    });
+    registerSQLCompletionProvider(monaco, cache, "oracle");
+    const provider = monaco._getProvider()!;
+    const line = "SELECT * FROM ";
+    const inserted = provider
+      .provideCompletionItems(createMockModel(line), createPosition(1, line.length + 1))
+      .suggestions.filter((item) => item.kind === 5)
+      .map((item) => [item.label, item.insertText]);
+    expect(inserted).toEqual([
+      ["CUSTOMERS", "CUSTOMERS"],
+      ["ORDER_LINES$1", "ORDER_LINES$1"],
+      ["Customers", '"Customers"'],
+      ["orders", '"orders"'],
+      ["ORDER", '"ORDER"'],
+      ["1ST", '"1ST"'],
+    ]);
+    const quoted = 'SELECT "users".';
+    expect(
+      provider
+        .provideCompletionItems(createMockModel(quoted), createPosition(1, quoted.length + 1))
+        .suggestions.map((item) => item.label),
+    ).toEqual(["id", "name", "email"]);
+  });
+});
+
 describe("Completion dialect compatibility", () => {
-  // Include the legacy caller without a dialect as well as every non-Postgres
-  // registration. This is provider behavior coverage, not live-engine coverage.
-  const otherDialects = [...SHIPPED_DATABASE_TYPES, undefined];
+  // Include the legacy caller without a dialect as well as every registration of an engine of the published catalog
+  // that states SQL text and no completion quoting. This is provider behavior coverage, not live-engine coverage.
+  const otherDialects = [
+    ...publishedClientCatalog()
+      .engines.filter((engine) => {
+        const row = sqlTextOf(engine);
+        return row !== null && row.completion.formatSegment == null;
+      })
+      .map((engine) => engine.id as DatabaseType),
+    undefined,
+  ];
+  if (otherDialects.length < 2) throw new Error("the published catalog serves no engine stating no completion quoting");
 
   test.each(otherDialects)("%s preserves table insertion and qualified replacement", (dialect) => {
     const monaco = createMockMonaco();
@@ -730,6 +903,12 @@ describe("Completion addresses outside the default container (#1397)", () => {
     expect(applied(line, regions)).toBe("SELECT * FROM sales.regions");
     const orders = complete("SELECT * FROM ord", "postgres").find((item) => item.label === "orders")!;
     expect(orders.insertText).toBe("orders");
+  });
+
+  test("each segment of a qualified insert is quoted the PostgreSQL way", () => {
+    const line = "SELECT * FROM Cus";
+    const customers = complete(line, "postgres").find((item) => item.label === "Customers")!;
+    expect(applied(line, customers)).toBe('SELECT * FROM libredb_objects.app."Customers"');
   });
 
   test("a schema qualifier and a dot offer that schema's tables, by their own name", () => {

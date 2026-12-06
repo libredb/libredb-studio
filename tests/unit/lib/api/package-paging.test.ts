@@ -341,7 +341,7 @@ describe("a statement Studio composed on a package engine", () => {
   test("a composed statement and the explain strategy's statement are sent as built", async () => {
     expect(UNPAGED.paging).toBeNull();
     // A format whose statement is one of the engine's own language, found at run time.
-    const format = EXPLAIN_FORMATS.find((name) => getExplainStrategy(name)?.providerMarker !== true);
+    const format = EXPLAIN_FORMATS.find((name) => getExplainStrategy(name)?.planByRequest !== true);
     const strategy = getExplainStrategy(format);
     if (strategy === null || HOST_PAGED.statementGrammar === null)
       throw new Error("no plan format or grammar to build with");

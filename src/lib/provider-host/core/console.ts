@@ -138,6 +138,12 @@ export interface ConsoleSession {
    * bridged session.
    */
   readonly runsStatementsOnHostThread?: true;
+  /**
+   * The explain format the session's open stated it measured (the refinement's `explain`), one its engine declares, or
+   * null where the open withdrew Explain for the session; stated only by a provider package's session whose open stated
+   * one, and by no bridged session. Absent, the engine's declared explain format stands.
+   */
+  readonly explainFormat?: string | null;
   execute(request: ExecuteRequest, ctx: CallContext): Promise<ExecuteAnswer>;
   cancel?(request: CancelRequest, ctx: CallContext): Promise<CancelAnswer>;
   endScope?(request: EndScopeRequest, ctx: CallContext): Promise<EndScopeAnswer>;
