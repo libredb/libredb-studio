@@ -10,6 +10,8 @@
  * A licence outside `LICENSE_ALLOWLIST`, a package that states none, or one with no file and no vendored text fails the
  * build, naming it. The package's own code and the bundled `@libredb/provider-sdk` are LibreDB's, which the header
  * says.
+ * The SDK's published form, read from `node_modules/@libredb/provider-sdk/` outside the repository, is that same
+ * code, so no entry names it (`isSdkInput`).
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -41,6 +43,18 @@ function packageDirectory(input, workingDir) {
   if (at === -1) return undefined;
   const scoped = segments[at + 1].startsWith("@");
   return path.resolve(workingDir, ...segments.slice(0, at + (scoped ? 3 : 2)));
+}
+
+/**
+ * Whether `input` is a file of the SDK's published form, `node_modules/@libredb/provider-sdk/...`: the package the
+ * input's last `node_modules` segment names is `@libredb/provider-sdk`. The SDK is LibreDB's code in either of its
+ * forms, which the header names; its workspace form, `../provider-sdk/...`, is under no `node_modules`, and a package
+ * installed in the SDK's own `node_modules` is that package, never the SDK.
+ */
+export function isSdkInput(input) {
+  const segments = input.split("/");
+  const at = segments.lastIndexOf("node_modules");
+  return at !== -1 && segments[at + 1] === "@libredb" && segments[at + 2] === "provider-sdk";
 }
 
 /** An id on `LICENSE_ALLOWLIST`, or an OR expression of plain ids with one on it. */
@@ -109,6 +123,7 @@ export function renderNotices(metafile, workingDir, owner) {
     "followed by the text of the package's licence and notice files.\n";
   const directories = new Set();
   for (const input of Object.keys(metafile.inputs)) {
+    if (isSdkInput(input)) continue;
     const directory = packageDirectory(input, workingDir);
     if (directory !== undefined) directories.add(directory);
   }

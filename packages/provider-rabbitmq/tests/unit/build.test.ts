@@ -14,6 +14,7 @@ import { builtinModules } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildPackage, refuseDependencies, requireReadOnlyModules, USAGE } from "../../build-steps.mjs";
+import { isSdkInput } from "../../notices.mjs";
 
 const PACKAGE = path.resolve(import.meta.dir, "../..");
 const BUILTINS = new Set(builtinModules);
@@ -89,9 +90,7 @@ describe("the build", () => {
   test(
     "a dependency in the metafile fails the build, naming it",
     () => {
-      expect(
-        inputs.filter((input) => input.includes("node_modules/") && !input.includes("@libredb/provider-sdk")),
-      ).toEqual([]);
+      expect(inputs.filter((input) => input.includes("node_modules/") && !isSdkInput(input))).toEqual([]);
       expect(() =>
         refuseDependencies({
           inputs: { "src/index.ts": {}, "../../node_modules/left-pad/index.js": {} },

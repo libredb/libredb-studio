@@ -17,6 +17,7 @@ import path from "node:path";
 import { compileFunction } from "node:vm";
 import { build } from "esbuild";
 import { buildPackage, DRIVER_SPECIFIER, FALLBACK_REFUSAL, FALLBACK_TRIPLES, USAGE } from "../../build-steps.mjs";
+import { isSdkInput } from "../../notices.mjs";
 import manifest from "../../libredb-provider.json" with { type: "json" };
 
 const PACKAGE = path.resolve(import.meta.dir, "../..");
@@ -132,7 +133,7 @@ describe("the build", () => {
       const statics = imported.filter((edge) => edge.kind === "import-statement").map((edge) => edge.path);
       expect(statics.filter((name) => !BUILTINS.has(name.replace(/^node:/, "")))).toEqual([]);
       // The driver is copied, never bundled.
-      expect(inputs.filter((input) => /(^|\/)node_modules\//.test(input))).toEqual([]);
+      expect(inputs.filter((input) => /(^|\/)node_modules\//.test(input) && !isSdkInput(input))).toEqual([]);
     },
     BUILD_BOUND_MS,
   );

@@ -72,9 +72,9 @@ function packageDirectoryOf(input) {
 }
 
 /**
- * Whether the packages from under `node_modules` the bundle carries are exactly the driver, the workspace's SDK aside,
- * in one copy at `DRIVER_VERSION`, read from the package.json of the directory its inputs name under `workingDir`
- * (the directory the metafile's input paths are relative to).
+ * Whether the packages from under `node_modules` the bundle carries are exactly the driver, the SDK, in either form,
+ * aside, in one copy at `DRIVER_VERSION`, read from the package.json of the directory its inputs name under
+ * `workingDir` (the directory the metafile's input paths are relative to).
  *
  * @throws {Error} Naming each package outside the driver, the driver when the bundle no longer carries it, the copies
  *   when it carries more than one, and the version when it is another.

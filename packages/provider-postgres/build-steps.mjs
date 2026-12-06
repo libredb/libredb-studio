@@ -174,8 +174,8 @@ function packageDirectoryOf(input) {
 }
 
 /**
- * Whether the packages from under `node_modules` the bundle carries are exactly `DRIVER_PACKAGES`, the workspace's SDK
- * aside.
+ * Whether the packages from under `node_modules` the bundle carries are exactly `DRIVER_PACKAGES`, the SDK, in
+ * either form, aside.
  *
  * @throws {Error} Naming each package outside the set and each package of the set the bundle no longer carries.
  */

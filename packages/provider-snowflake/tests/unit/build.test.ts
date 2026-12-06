@@ -18,7 +18,7 @@ import { builtinModules } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildPackage, refuseDependencies, USAGE } from "../../build-steps.mjs";
-import { renderNotices } from "../../notices.mjs";
+import { isSdkInput, renderNotices } from "../../notices.mjs";
 
 const PACKAGE = path.resolve(import.meta.dir, "../..");
 const BUILTINS = new Set(builtinModules);
@@ -81,12 +81,23 @@ describe("the build", () => {
   test(
     "the bundle carries nothing from under node_modules, no jose, and dials with the SDK's text and byte transports",
     () => {
-      expect(
-        inputs.filter((input) => input.includes("node_modules/") && !input.includes("@libredb/provider-sdk")),
-      ).toEqual([]);
+      expect(inputs.filter((input) => input.includes("node_modules/") && !isSdkInput(input))).toEqual([]);
       expect(inputs.some((input) => input.includes("jose"))).toBe(false);
-      expect(inputs.some((input) => input.endsWith("provider-sdk/src/net/text-transport.ts"))).toBe(true);
-      expect(inputs.some((input) => input.endsWith("provider-sdk/src/net/byte-transport.ts"))).toBe(true);
+      // The SDK's module from the workspace, or its published entry in a build outside the repository.
+      expect(
+        inputs.some(
+          (input) =>
+            input.endsWith("provider-sdk/src/net/text-transport.ts") ||
+            input.endsWith("node_modules/@libredb/provider-sdk/dist/net/index.js"),
+        ),
+      ).toBe(true);
+      expect(
+        inputs.some(
+          (input) =>
+            input.endsWith("provider-sdk/src/net/byte-transport.ts") ||
+            input.endsWith("node_modules/@libredb/provider-sdk/dist/net/index.js"),
+        ),
+      ).toBe(true);
     },
     BUILD_BOUND_MS,
   );

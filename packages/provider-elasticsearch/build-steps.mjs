@@ -22,7 +22,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { build } from "esbuild";
-import { renderNotices } from "./notices.mjs";
+import { isSdkInput, renderNotices } from "./notices.mjs";
 
 export const USAGE = "Usage: node build.mjs --outdir <absolute directory> [--metafile <absolute file>]";
 
@@ -49,15 +49,13 @@ export function parseBuildArgs(argv) {
 }
 
 /**
- * The inputs of `metafile` that come from under `node_modules`, other than the workspace's SDK, which a bundle of this
- * package carries none of.
+ * The inputs of `metafile` that come from under `node_modules`, other than the SDK's published form (`isSdkInput`),
+ * which a bundle of this package carries none of.
  *
  * @throws {Error} Naming each such input, when there is one.
  */
 export function refuseDependencies(metafile) {
-  const carried = Object.keys(metafile.inputs).filter(
-    (input) => input.includes("node_modules/") && !input.includes("node_modules/@libredb/provider-sdk/"),
-  );
+  const carried = Object.keys(metafile.inputs).filter((input) => input.includes("node_modules/") && !isSdkInput(input));
   if (carried.length > 0) {
     throw new Error(
       `The bundle would carry a dependency, which this package has none of: ${carried.join(", ")}. A dependency is a reviewed change to build-steps.mjs and notices.mjs.`,
