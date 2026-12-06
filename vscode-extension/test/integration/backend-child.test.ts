@@ -278,10 +278,12 @@ describe("the backend child against PostgreSQL, SQL Server, MySQL and MongoDB", 
       );
 
       // The host cuts every engine's page at its limit, whatever the engine's statement does with the bound, so the
-      // first page of four rows is two rows with more to read on each engine.
+      // first page of four rows is two rows. Only an engine that can apply an offset answers that more rows remain;
+      // MongoDB cannot, so it answers none rather than offer a page that re-reads the first: the case reads the
+      // description, never the type.
       const page = await runQuery(child, id, fixture.selectFour, { limit: 2 });
       assert.deepEqual(page.rows, [{ n: 1 }, { n: 2 }]);
-      assert.equal(page.pagination.hasMore, true);
+      assert.equal(page.pagination.hasMore, description.capabilities.supportsResultPagination === true);
 
       // MongoDB declares no cancelQuery: the case reads the description, never the type.
       const cancel = child.connection.sendRequest<CancelResult>(METHODS.cancelQuery, {
