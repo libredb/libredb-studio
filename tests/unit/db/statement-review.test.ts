@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { ExecutionProfileError, UnknownProviderError } from "@/lib/db/errors";
 import {
@@ -7,11 +7,14 @@ import {
   executionContextFor,
   getExecutionProfileCacheStats,
 } from "@/lib/db/factory";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { assertStatementsReviewed } from "@/lib/db/statement-review";
 import { unknownTypeSentence } from "@/lib/db/type-id";
 import type { DatabaseType } from "@/lib/types";
 import { CENSUS_CONNECTION } from "../../helpers/census-connection";
 import { legacyRegisterEngines } from "../../helpers/legacy-register";
+import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
+import { nonEmptySubjects } from "../../helpers/served-subjects";
 
 /** The engines whose legacy row of the grant register grants agent execution, in catalog order. */
 const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");
@@ -19,9 +22,19 @@ const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");
 /**
  * The one core assertion every agent and MCP statement gate reads: an engine whose record does not grant agent
  * execution (Studio's review record, each engine's row of the grant register) is refused by name, whatever its provider
- * implements. The refused set is computed from the shipped types minus the record, never written here, so an engine
- * added to either side is measured without an edit to this file.
+ * implements. Both sets are read from the published catalog's records, never written here, so an engine added to either
+ * side is measured without an edit to this file.
  */
+const PUBLISHED = publishedServerCatalog();
+const PUBLISHED_RECORDS = [...PUBLISHED.engines.values()];
+const REVIEWED = nonEmptySubjects(
+  "the published engines granted agent execution",
+  PUBLISHED_RECORDS.filter(({ grants }) => grants.agentExecution).map(({ id }) => id),
+);
+const UNREVIEWED = nonEmptySubjects(
+  "the published engines not granted agent execution",
+  PUBLISHED_RECORDS.filter(({ grants }) => !grants.agentExecution).map(({ id }) => id),
+);
 
 /** Settles a call and answers what it threw, or `null`, so the refusal is asserted after it settles. */
 function thrownBy(call: () => void): unknown {
@@ -33,17 +46,17 @@ function thrownBy(call: () => void): unknown {
   }
 }
 
-const unreviewed: readonly DatabaseType[] = SHIPPED_DATABASE_TYPES.filter((type) => !AGENT_EXECUTION.includes(type));
-
 describe("the review record of agent and MCP statements", () => {
+  beforeAll(() => installServerCatalog(PUBLISHED));
+  afterAll(forgetServerCatalog);
+
   test("admits every engine on the review record", () => {
-    for (const type of AGENT_EXECUTION) expect(thrownBy(() => assertStatementsReviewed(type))).toBeNull();
+    for (const type of REVIEWED)
+      expect({ type, thrown: thrownBy(() => assertStatementsReviewed(type)) }).toEqual({ type, thrown: null });
   });
 
-  test("refuses by name, with a deny code of its own, every shipped type the record does not list", () => {
-    // Every shipped legacy type is on the record since Snowflake's move, so this walk reads none; the refusal itself is
-    // held on a crafted record by the hand-over route's and the agent tools' tests (backlog PP392).
-    for (const type of unreviewed) {
+  test("refuses by name, with a deny code of its own, every published engine the record does not list", () => {
+    for (const type of UNREVIEWED) {
       const error = thrownBy(() => assertStatementsReviewed(type));
       expect(error).toBeInstanceOf(ExecutionProfileError);
       expect((error as ExecutionProfileError).reasonCode).toBe("PROFILE_ENGINE_NOT_REVIEWED");

@@ -160,7 +160,7 @@ describe("engine-icons", () => {
     assert.deepEqual(index.acmeiconsdrawn, { label: "Acme Icons Drawn" });
     assert.equal(Object.hasOwn(index, "acmeiconsbare"), false);
     assert.equal(existsSync(join(out, "acmeiconsbare.light.svg")), false);
-    assert.equal(Object.keys(index).length, SHIPPED_DATABASE_TYPES.length + 1);
+    assert.equal(Object.keys(index).length, 1);
 
     const light = readFileSync(join(out, "acmeiconsdrawn.light.svg"), "utf8");
     assert.equal(

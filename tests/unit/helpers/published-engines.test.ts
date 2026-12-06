@@ -1,12 +1,12 @@
 /**
- * The published engine set of tests/helpers/published-engines.ts: the bundled declarations' external engines plus the
- * listed packages' engines, their relatives and the connectable product count, read over planted roots. Moved from
+ * The published engine set of tests/helpers/published-engines.ts: the listed packages' external engines, their
+ * relatives and the connectable product count, read over planted roots. Moved from
  * the catalog copy engine count gate, which left with the documents parked until M18b (owner, 2026-12-04); the
  * helpers still serve the tests that read their counts.
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { EXTERNAL_DATABASE_TYPES, SHIPPED_DATABASE_TYPES, WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
+import { WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
 import { BUNDLED_LIST } from "../../../scripts/bundled-providers";
 import { plantedRoot, removePlantedRoot } from "../../helpers/planted-package";
 import {
@@ -44,17 +44,15 @@ describe("the published engine set", () => {
     return root;
   }
 
-  test("the external engine count is the bundled declarations' plus the listed packages' engines", () => {
-    // The repository's list bundles its provider packages: the published set is the bundled declarations' external
-    // engines, then each listed package's external engines, in the list's order.
+  test("the external engine count is the listed packages' external engines", () => {
+    // The repository's list bundles its provider packages: the published set is each listed package's external engines,
+    // in the list's order.
     const listed = publishedPackageEngineDeclarations()
       .filter((engine) => engine.location === "external")
       .map(({ id }) => id);
     expect(listed.length).toBeGreaterThan(0);
-    expect(publishedExternalEngines().map(({ type }) => type)).toEqual([...EXTERNAL_DATABASE_TYPES, ...listed]);
-    expect(publishedConnectableProductCount()).toBe(
-      EXTERNAL_DATABASE_TYPES.length + listed.length + publishedWireCompatibleNames().length,
-    );
+    expect(publishedExternalEngines().map(({ type }) => type)).toEqual(listed);
+    expect(publishedConnectableProductCount()).toBe(listed.length + publishedWireCompatibleNames().length);
 
     const root = plantedList(
       [
@@ -67,12 +65,10 @@ describe("the published engine set", () => {
       ],
     );
     const published = publishedExternalEngines(root);
-    expect(published.length).toBe(EXTERNAL_DATABASE_TYPES.length + 1);
+    expect(published.length).toBe(1);
     expect(published.at(-1)).toEqual({ type: "acmeplantedext", name: "Acme Planted External" });
     expect(published.map(({ type }) => type)).not.toContain("acmeplantedemb");
-    expect(publishedConnectableProductCount(root)).toBe(
-      EXTERNAL_DATABASE_TYPES.length + 1 + WIRE_COMPATIBLE_ENGINES.length,
-    );
+    expect(publishedConnectableProductCount(root)).toBe(1 + WIRE_COMPATIBLE_ENGINES.length);
     // An entry naming another product than its engine's display name is a relative, counted after the bundled rows.
     const related = plantedList(
       [{ id: "acmeplantedext", displayName: "Acme Planted External", location: "external" }],
@@ -85,9 +81,7 @@ describe("the published engine set", () => {
       ...WIRE_COMPATIBLE_ENGINES.map(({ name }) => name),
       "Acme Planted Relative",
     ]);
-    expect(publishedConnectableProductCount(related)).toBe(
-      EXTERNAL_DATABASE_TYPES.length + 1 + WIRE_COMPATIBLE_ENGINES.length + 1,
-    );
+    expect(publishedConnectableProductCount(related)).toBe(1 + WIRE_COMPATIBLE_ENGINES.length + 1);
     // A listed manifest with no compatibility array is named.
     const uncounted = plantedList(
       [{ id: "acmeplantedext", displayName: "Acme Planted External", location: "external" }],
@@ -97,9 +91,6 @@ describe("the published engine set", () => {
       `${join(uncounted, "packages", "provider-planted", "libredb-provider.json")} states no compatibility array`,
     );
 
-    // A listed package serving an engine id Studio's bundled catalog serves was a fault of the list, named: no engine is
-    // bundled since LibreDB, the last, moved into its provider package (#3182), so no id is left to take (backlog PP398).
-    expect(SHIPPED_DATABASE_TYPES).toEqual([]);
     // A manifest that cannot be read is named.
     const unreadable = plantedList([{ id: "acmeplantedext", location: "external" }]);
     expect(() => publishedExternalEngines(unreadable)).toThrow(

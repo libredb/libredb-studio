@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { ENGINE_FACETS, engineFacetsFor } from "@/lib/db/engine-facets";
 import { MONITORING_PANELS, type MonitoringPanel } from "@/lib/db/engine-facets/types";
 import type { MonitoringData } from "@/lib/db/types";
@@ -57,8 +56,7 @@ describe("engine facets registry census", () => {
 });
 
 describe("the engine facets of a served engine", () => {
-  test("an engine's facets are read by bundled id, and a package engine's from its record", () => {
-    for (const id of SHIPPED_DATABASE_TYPES) expect(engineFacetsFor(id)).toBe(ENGINE_FACETS[id]);
+  test("a package engine's facets are read from its record", () => {
     // A package engine whose manifest offers the tables panel beside the overview, an edit the test applies.
     const { server } = plantedClientCatalog([PLANTED], [], {
       [PLANTED]: (engine) => {

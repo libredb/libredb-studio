@@ -6,8 +6,8 @@ import { type PublishedEngine, publishedExternalEngines } from "../helpers/publi
 
 /**
  * The chart's description and keywords, derived from the published external engines (tests/helpers/published-engines.ts:
- * the bundled declarations' and the bundled packages') rather than copied into a provider's own test, so a new provider
- * edits this list's source and never another provider's test file.
+ * the bundled packages') rather than copied into a provider's own test, so a new provider edits this list's source and
+ * never another provider's test file.
  */
 const ROOT = path.resolve(import.meta.dir, "../..");
 const chart = parseYaml(readFileSync(path.join(ROOT, "charts/libredb-studio/Chart.yaml"), "utf8")) as {

@@ -1,8 +1,7 @@
-// A served engine catalog holding one admitted provider package's engine beside the legacy records, built in memory
-// for the tests of engines/list and the channel's enabled set: the SDK's minimal manifest, read by path and never
-// copied, with its engine id, display name and form changed, admitted by the host's validator, frozen as admission
-// freezes it, and composed by the server catalog's composer as boot composes one. No file is written and no package is
-// imported.
+// A served engine catalog holding one admitted provider package's engine, built in memory for the tests of engines/list
+// and the channel's enabled set: the SDK's minimal manifest, read by path and never copied, with its engine id, display
+// name and form changed, admitted by the host's validator, frozen as admission freezes it, and composed by the server
+// catalog's composer as boot composes one. No file is written and no package is imported.
 // The repository's own helper (tests/helpers/package-catalog.ts) reads import.meta.dir, which only Bun defines, so the
 // unit leg, which runs under Node, has this one.
 import { createHash, randomUUID } from "node:crypto";
@@ -312,6 +311,27 @@ export function committedPackageCatalogWith(
     };
   });
   return composeServerCatalog(admitted, [], register);
+}
+
+/**
+ * The published catalog: {@link committedPackageCatalog} over every package distribution/bundled-providers.json lists,
+ * in the list's order, the packages every channel bundles. Every engine is served by a provider package, so this is
+ * the served engine set a case reads in place of a bundled list.
+ *
+ * @throws {Error} Naming the list, where it holds no packages array of package directories, or naming the package, for
+ *   a manifest the validator refuses.
+ */
+export function publishedPackageCatalog(): ServerCatalog {
+  const listFile = join(REPOSITORY_ROOT, "distribution", "bundled-providers.json");
+  const { packages } = JSON.parse(readFileSync(listFile, "utf8")) as { packages?: unknown };
+  if (
+    !Array.isArray(packages) ||
+    packages.length === 0 ||
+    !packages.every((entry) => typeof entry === "string" && entry.startsWith("packages/"))
+  ) {
+    throw new Error(`${listFile} holds no packages array of package directories`);
+  }
+  return committedPackageCatalog(...packages.map((entry: string) => entry.slice("packages/".length)));
 }
 
 /**

@@ -17,8 +17,9 @@ import { parsePaste } from "@/lib/connection-string-parser";
 import { servedPasteRows } from "@/lib/db/connection-string";
 import { forgetServerCatalog, installServerCatalog, servedEngines } from "@/lib/db/server-catalog";
 import { publishedServerCatalog } from "../helpers/planted-client-catalog";
+import { nonEmptySubjects } from "../helpers/served-subjects";
 import { signatureUris } from "@/components/login/connection-signature";
-import { EXTERNAL_DATABASE_TYPES, WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
+import { WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
 
 // sonner and next/navigation are mocked via preload
 // lucide-react resolves fine natively — no mock needed
@@ -511,9 +512,16 @@ describe("LoginPage showcase (issue #425)", () => {
   });
 
   test("derives the engine and channel counts instead of typing them", () => {
-    const { container } = renderShowcase();
-    expect(container.textContent).toContain(`${EXTERNAL_DATABASE_TYPES.length} database engines`);
-    expect(container.textContent).toContain(`${LIVE_CHANNELS.length} install channels`);
+    // The engines are the published catalog's external records, counted from the records themselves.
+    withPublishedCatalog(() => {
+      const external = nonEmptySubjects(
+        "the published catalog's external engines",
+        [...servedEngines().values()].filter(({ client }) => client.location === "external"),
+      );
+      const { container } = renderShowcase();
+      expect(container.textContent).toContain(`${external.length} database engines`);
+      expect(container.textContent).toContain(`${LIVE_CHANNELS.length} install channels`);
+    });
   });
 
   test("counts external engines in the claim, never the embedded provider", async () => {

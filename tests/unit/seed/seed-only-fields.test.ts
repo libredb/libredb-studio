@@ -11,7 +11,7 @@ import type { DatabaseConnection } from "@/lib/types";
 import { seedBase } from "../db/connection-string/fixtures";
 import { admittedFor, admittedManifest, packageRow, withOperatorOnlyFields } from "../../helpers/package-catalog";
 import { servingCommittedPackagesBeside } from "../../helpers/committed-package-catalog";
-import { publishedEngineIds } from "../../helpers/published-engines";
+import { publishedEngineIds } from "../../helpers/served-subjects";
 
 /**
  * The fields only one engine's provider reads are set only where that engine's record says. These cases hold today's

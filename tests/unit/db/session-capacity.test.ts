@@ -3,7 +3,6 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { forgetStorageLocation } from "@/lib/data-dir";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import {
   admittedFile,
@@ -13,7 +12,7 @@ import {
   namesInMemoryDatabase,
 } from "@/lib/db/provider-files";
 import { DatabaseConfigError, UnknownProviderError } from "@/lib/db/errors";
-import { type EngineConnection, servedEngineRecord } from "@/lib/db/server-catalog";
+import { type EngineConnection, type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { sessionCapacity } from "@/lib/db/session-capacity";
 import { unknownTypeSentence } from "@/lib/db/type-id";
@@ -28,10 +27,10 @@ import {
   packageRow,
   withCatalog,
 } from "../../helpers/package-catalog";
-import { legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
+import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
+import { nonEmptySubjects } from "../../helpers/served-subjects";
 
 const opensLocalFile = legacyRegisterTable("opensLocalFile");
-const servesOneSession = legacyRegisterTable("servesOneSession");
 
 /**
  * The host's session capacity class (docs/providers/CONTRACT.md, clause C-66): whether a connection's object tree reads
@@ -78,6 +77,24 @@ function connection(type: DatabaseType, overrides: Partial<DatabaseConnection> =
   } as DatabaseConnection;
 }
 
+/** A connection of the published engine `record`: a file where its record opens a local file, a host otherwise. */
+function publishedConnection(record: EngineRecord, overrides: Partial<DatabaseConnection> = {}): DatabaseConnection {
+  return {
+    id: `capacity-${record.id}`,
+    name: `Capacity ${record.id}`,
+    type: record.id,
+    ...(record.grants.opensLocalFile
+      ? { database: "orders.db" }
+      : { host: "db.example.com", port: 1, database: "orders" }),
+    createdAt: new Date(0),
+    ...overrides,
+  } as DatabaseConnection;
+}
+
+/** The published server catalog and its records, in its order. */
+const PUBLISHED = publishedServerCatalog();
+const PUBLISHED_RECORDS = [...PUBLISHED.engines.values()];
+
 /** The package stand-in, read under `FILED` as an engine granted a local file. */
 const STAND_IN = PACKAGE_STAND_IN.type;
 
@@ -102,14 +119,19 @@ const FILE_CASES: readonly [string, DatabaseConnection][] = [
 ];
 
 describe("sessionCapacity", () => {
-  test("the one-session engines are those whose declaration or manifest grant states servesOneSession, over every shipped engine", () => {
-    const stating = shippedEngines().filter(({ grants }) => grants.servesOneSession !== null);
-    // Vacuity over the union: a record and a class that both answered nothing, or everything, would agree below.
-    expect(stating.length).toBeGreaterThan(0);
-    expect(stating.length).toBeLessThan(shippedEngines().length);
-    const one = legacyEngineIds().filter((type) => sessionCapacity(connection(type), type) === "one");
-    expect<readonly string[]>(one).toEqual(stating.filter(({ layout }) => layout === "legacy").map(({ id }) => id));
-    expect(one).toEqual(SHIPPED_DATABASE_TYPES.filter((type) => servesOneSession[type] !== null));
+  test("the one-session engines are those whose record's grant states servesOneSession, over every published engine", async () => {
+    const stating = nonEmptySubjects(
+      "the published engines stating servesOneSession",
+      PUBLISHED_RECORDS.filter(({ grants }) => grants.servesOneSession !== null).map(({ id }) => id),
+    );
+    // Vacuity: a record and a class that both answered everything would agree below.
+    expect(stating.length).toBeLessThan(PUBLISHED_RECORDS.length);
+    const one = await withCatalog(PUBLISHED, () =>
+      PUBLISHED_RECORDS.filter((record) => sessionCapacity(publishedConnection(record), undefined) === "one").map(
+        ({ id }) => id,
+      ),
+    );
+    expect(one).toEqual([...stating]);
   });
 
   test("an in-memory database serves one session on every engine that opens a local file", async () => {
@@ -121,10 +143,17 @@ describe("sessionCapacity", () => {
       expect(servedEngineRecord(STAND_IN).grants.servesOneSession).toBeNull();
       expect(sessionCapacity(connection(STAND_IN, { database: "orders.db" }), STAND_IN)).toBe("several");
     });
-    // Every engine that opens a local file answers one for an in-memory name, whatever its record says.
-    for (const type of SHIPPED_DATABASE_TYPES.filter((each) => opensLocalFile[each])) {
-      expect([type, sessionCapacity(connection(type, { database: ":memory:" }), type)]).toEqual([type, "one"]);
-    }
+    // Every published engine that opens a local file answers one for an in-memory name, whatever its record says.
+    const filed = nonEmptySubjects(
+      "the published engines that open a local file",
+      PUBLISHED_RECORDS.filter(({ grants }) => grants.opensLocalFile),
+    );
+    await withCatalog(PUBLISHED, () => {
+      for (const record of filed) {
+        const answer = sessionCapacity(publishedConnection(record, { database: ":memory:" }), undefined);
+        expect([record.id, answer]).toEqual([record.id, "one"]);
+      }
+    });
   });
 
   test("a name the file admission reads as a file is a file, whatever it spells", async () => {

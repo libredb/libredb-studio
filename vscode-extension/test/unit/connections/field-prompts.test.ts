@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CONNECTION_FIELDS, type ConnectionField } from "@/lib/db/connection-fields";
+import type { ConnectionField } from "@/lib/db/connection-fields";
 import { CONNECTION_FIELDS as SECRET_CLASS } from "@/lib/storage/secret-fields";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
-import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { engineForm } from "../../../src/backend/engine-catalog";
 import {
@@ -22,8 +20,8 @@ import {
   type Editable,
   PACKAGE_ENGINE,
   plantedPackageCatalog,
+  publishedPackageCatalog,
 } from "../../fakes/package-catalog";
-import { legacyRows } from "../../fakes/legacy-rows";
 
 const FIELDS = Object.keys(FIELD_PROMPTS) as ConnectionField[];
 
@@ -40,10 +38,13 @@ const ROOT = join(__dirname, "..", "..", "..", "..");
 
 describe("FIELD_PROMPTS", () => {
   it("has a prompt for every field any engine declares, but each an engine declares for itself, which its form asks", () => {
-    for (const [type, fields] of Object.entries(legacyRows(CONNECTION_FIELDS))) {
-      const own = new Set(legacyRows(BUNDLED_DECLARED_FIELDS)[type as BundledEngineId].map(({ name }) => name));
-      for (const field of fields) {
-        assert.equal(Object.hasOwn(FIELD_PROMPTS, field), !own.has(field), `${type} declares ${field}`);
+    // Over the published catalog, every engine of which is served by a provider package.
+    const published = [...publishedPackageCatalog().engines.values()];
+    assert.ok(published.length > 0);
+    for (const { id, client } of published) {
+      const own = new Set(client.connection.declaredFields.map(({ name }) => name));
+      for (const field of client.connection.fields) {
+        assert.equal(Object.hasOwn(FIELD_PROMPTS, field), !own.has(field), `${id} declares ${field}`);
       }
     }
     // RabbitMQ's AMQP port, Modbus's register map, NETCONF's host key pin and Oxia's data servers among the fields an

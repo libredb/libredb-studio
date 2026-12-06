@@ -27,7 +27,6 @@ import {
   withSessionRunControls,
 } from "@/lib/db/client-capabilities";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { declaredSessionModel, type EngineRecord, servedEngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
@@ -58,6 +57,7 @@ import {
   plantedRecord,
 } from "../../helpers/package-engine-capabilities";
 import { composedCapabilities, plantedEngineId } from "../../helpers/generator-engine";
+import { publishedEngineIds } from "../../helpers/served-subjects";
 import {
   admittedFor,
   type EditableEngine,
@@ -442,11 +442,7 @@ describe("record capabilities", () => {
   });
 
   test("a member a provider refines per connection is named, never an engine", () => {
-    const engineIds = new Set([
-      ...LEGACY_ENGINES.keys(),
-      ...SHIPPED_DATABASE_TYPES,
-      ...Object.values(PLANTED_CAPABILITY_ENGINES),
-    ]);
+    const engineIds = new Set([...publishedEngineIds(), ...Object.values(PLANTED_CAPABILITY_ENGINES)]);
     const classified = new Set<string>(CLASSIFIED.map(([member]) => member));
     // Every member any provider answers is classified, and no key is an engine.
     const answered = new Set(Object.values(CENSUS).flatMap((caps) => Object.keys(caps)));

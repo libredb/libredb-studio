@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import { BODY_CONNECTION_FIELDS, type BodyConnectionField } from "@/lib/db/connection-fields";
-import { publishedEngineIds } from "../../helpers/published-engines";
+import { publishedEngineIds } from "../../helpers/served-subjects";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 const MODAL = "src/components/ConnectionModal.tsx";

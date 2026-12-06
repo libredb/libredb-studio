@@ -20,12 +20,9 @@
 // withdraws `console.cancel` and states that its statements run on the host's own thread. A package that says how
 // (`requests`) states a query dialect of its own, speaking json in the editor of the bundled engine that speaks json with
 // no dialect, whose row names two request functions its entry exports: each writes `walk <object> <column count>`, or
-// the scope it was handed as JSON, or declines. A package that says so (`speaksLenderLanguage`) speaks, with no dialect
-// and its SQL text kept, the editor language of the first bundled engine that states no dialect and renders its tab type
-// in a Monaco language other than SQL, read from the bundled records by what its entry states, so its tabs open under
-// that engine's tab type. A package that says so (`speaksJson`) states a query dialect named after its engine, speaking
-// json as a `requests` package does, with no request functions and its SQL text kept, as a shipped engine that speaks
-// json keeps its own.
+// the scope it was handed as JSON, or declines. A package that says so (`speaksJson`) states a query dialect named
+// after its engine, speaking json as a `requests` package does, with no request functions and its SQL text kept, as a
+// shipped engine that speaks json keeps its own.
 // A hooked package (`hooked`) offers `console.cancel`, `console.endScope` and the object tree, and its entry answers
 // nothing by itself: its `open`, `close`, `health`, execute, cancel, endScope and tree each call the hook of the same
 // name (`execute`, `cancel`, `endScope`, `tree` for the calls of a segment) on
@@ -40,7 +37,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { artifactDigest, MANIFEST_FILE_NAME, walkArtifact } from "@/lib/provider-host/provider-artifact";
 import { LOCK_FILE_NAME, type LockEntry, serializeProvidersLock } from "@/lib/provider-host/providers-lock-format";
 
@@ -77,12 +73,6 @@ export interface PlantedPackage {
    * (`scope`), or declining every object (`decline`).
    */
   readonly requests?: "walk" | "scope" | "decline";
-  /**
-   * Whether the engine speaks the editor language of the first bundled engine that states no query dialect and renders
-   * its tab type in a Monaco language other than SQL (`lenderLanguage`), with no dialect of its own; absent, it speaks
-   * the minimal manifest's SQL.
-   */
-  readonly speaksLenderLanguage?: boolean;
   /**
    * Whether the engine states a query dialect named after its id, speaking Monaco's json as a `requests` engine does,
    * with no request functions and the minimal manifest's SQL text kept; absent, it speaks the minimal manifest's SQL.
@@ -268,13 +258,6 @@ function manifestOf(pkg: PlantedPackage): Record<string, unknown> {
     (engine as Record<string, unknown>).presentation = structuredClone(pkg.presentation);
   if (pkg.requests !== undefined) withRequestDialect(engine as Record<string, unknown>, pkg.engine);
   if (pkg.speaksJson === true) withJsonDialect(engine as Record<string, unknown>, pkg.engine, undefined);
-  if (pkg.speaksLenderLanguage === true) {
-    (engine as Record<string, unknown>).editor = {
-      ...(engine.editor as Record<string, unknown>),
-      dialect: null,
-      language: lenderLanguage(),
-    };
-  }
   const declared = pkg.declaredFields ?? [];
   const connection = engine.connection as Record<string, unknown> & { dialog: Record<string, unknown[]> };
   connection.fields = [...(connection.fields as string[]), ...declared.map(({ name }) => name)];
@@ -352,27 +335,6 @@ function withJsonDialect(
       accent: HELD_EDITOR_LANGUAGES.json.accent,
       console: HELD_EDITOR_LANGUAGES.json.console,
     },
-  };
-}
-
-/**
- * The editor language of the first bundled engine, in catalog order, that states no query dialect and renders its tab
- * type in a Monaco language other than SQL, read from the bundled records by what its entry states, never by its id: its
- * query language, Monaco id, accent and console, as a manifest's `editor.language` states them.
- *
- * @throws {Error} By name, once no bundled engine renders such a tab type: the tests that read it are rewritten then.
- */
-function lenderLanguage(): Record<string, unknown> {
-  const lender = [...LEGACY_ENGINES.values()].find(
-    ({ client }) => client.editor.queryDialect === null && client.editor.tabEditor.monacoId !== "sql",
-  );
-  if (lender === undefined) throw new Error("no bundled engine renders a non-SQL tab type with no dialect");
-  const { editor } = lender.client;
-  return {
-    queryLanguage: editor.queryLanguage,
-    monacoId: editor.tabEditor.monacoId,
-    accent: editor.language.accent,
-    console: editor.language.console,
   };
 }
 

@@ -12,12 +12,12 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { DIALECT_GENERATORS, LANGUAGE_GENERATORS, sqlFormsOf } from "@/lib/db/query-generators";
 import { type DialectSpec, QUERY_DIALECTS } from "@/lib/db/query-dialects";
 
 import { bundledGeneratorCatalog } from "../../helpers/generator-engine";
 import { shippedEngines } from "../../helpers/shipped-engines";
+import { publishedEngineIds } from "../../helpers/served-subjects";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 const DISPATCHER = "src/lib/query-generators.ts";
@@ -36,7 +36,7 @@ function importsOf(file: string, { valuesOnly = false }: { valuesOnly?: boolean 
 
 /** The words an engine's own text would carry: its type id, its dialect, its language, or a product name. */
 const ENGINE_WORDS: readonly string[] = [
-  ...SHIPPED_DATABASE_TYPES,
+  ...publishedEngineIds(),
   ...Object.keys(QUERY_DIALECTS),
   ...Object.keys(LANGUAGE_GENERATORS),
   "couchbase",
@@ -145,16 +145,15 @@ describe("the generator registry", () => {
   });
 
   test("holds a row for each query language an engine writes its own text in, and no other", () => {
-    // Read from the shipped declarations: the query language of every legacy engine, whose generators are Studio's own,
-    // and of every engine stating a dialect that Studio writes in the browser, whose row's quoting is read through its
-    // language's row, less SQL, whose forms are the SQL engines' own rows. A dialect whose row names request functions
+    // Read from the shipped declarations: the query language of every engine stating a dialect that Studio writes in
+    // the browser, whose row's quoting is read through its language's row, less SQL, whose forms are the SQL engines'
+    // own rows. A dialect whose row names request functions
     // has its text written by its package on Studio's server, so its language needs no row of Studio's.
     const languages = new Set(
       shippedEngines()
         .filter(
-          ({ layout, declaration }) =>
-            layout === "legacy" ||
-            (declaration.editor.dialect != null && declaration.editor.dialect.requestFunctions === undefined),
+          ({ declaration }) =>
+            declaration.editor.dialect != null && declaration.editor.dialect.requestFunctions === undefined,
         )
         .map(({ declaration }) => declaration.editor.language.queryLanguage)
         .filter((language) => language !== "sql"),

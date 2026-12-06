@@ -33,6 +33,7 @@ import {
   PACKAGE_ENGINE,
   PACKAGE_FORM,
   plantedPackageCatalog,
+  publishedPackageCatalog,
 } from "../../fakes/package-catalog";
 import { legacyRows } from "../../fakes/legacy-rows";
 
@@ -124,14 +125,24 @@ function bundledForm(type: BundledEngineId): EngineForm {
 
 describe("engines/list's projection", () => {
   it("engines/list lists the backend's served engines from their records", () => {
-    const { engines } = engineCatalog(LEGACY_ENGINES, null);
+    // Over the published catalog, every engine of which is served by a provider package.
+    const published = publishedPackageCatalog().engines;
+    const { engines } = engineCatalog(published, null);
+    const external = inPickerOrder(published.values())
+      .filter((record) => record.client.location === "external")
+      .map((record): string => record.id);
+    assert.ok(external.length > 0);
     assert.deepEqual(
       engines.map((form) => form.type),
-      inPickerOrder(LEGACY_ENGINES.values())
-        .filter((record) => record.client.location === "external")
-        .map((record) => record.id),
+      external,
     );
-    assert.equal(engines.length, EXTERNAL_DATABASE_TYPES.length);
+    for (const form of engines) {
+      assert.deepEqual(form, engineForm(published.get(form.type) as EngineRecord), form.type);
+      assert.deepEqual(JSON.parse(JSON.stringify(form)), form, form.type);
+    }
+  });
+
+  it("each bundled engine's form is its bundled connection row", () => {
     for (const type of EXTERNAL_DATABASE_TYPES) {
       const form = engineForm(legacy(type));
       assert.deepEqual(form, bundledForm(type), type);
@@ -178,7 +189,8 @@ describe("engines/list's projection", () => {
   it("a package engine of the served catalog is listed with its declared form", () => {
     const { engines: served } = plantedPackageCatalog();
     const { engines } = engineCatalog(served, null);
-    // Listed in its display name's place among the bundled engines, as the web picker lists it (M-91).
+    // Listed in its display name's place among the served engines, as the web picker lists it (M-91): the planted
+    // catalog serves it alone.
     const types = engines.map((form) => form.type);
     assert.deepEqual(
       types,
@@ -186,10 +198,7 @@ describe("engines/list's projection", () => {
         .filter((record) => record.client.location === "external")
         .map((record): string => record.id),
     );
-    assert.deepEqual(
-      types.filter((type) => type !== PACKAGE_ENGINE),
-      engineCatalog(LEGACY_ENGINES, null).engines.map((form) => form.type),
-    );
+    assert.deepEqual(types, [PACKAGE_ENGINE]);
     assert.deepEqual(engines[types.indexOf(PACKAGE_ENGINE)], {
       type: PACKAGE_ENGINE,
       label: PACKAGE_FORM.displayName,
@@ -361,13 +370,17 @@ describe("engines/list's projection", () => {
   });
 
   it("offers every external engine, in the picker's order, when no list is set (criterion 2)", () => {
-    const types = engineCatalog(LEGACY_ENGINES, null).engines.map((e) => e.type);
+    const published = publishedPackageCatalog().engines;
+    const types = engineCatalog(published, null).engines.map((e) => e.type);
+    assert.ok(types.length > 0);
     assert.deepEqual(
       types,
-      inPickerOrder(LEGACY_ENGINES.values())
+      inPickerOrder(published.values())
         .filter((record) => record.client.location === "external")
         .map((record): string => record.id),
     );
+    // LibreDB, the embedded store, is served and not offered.
+    assert.ok(published.has("libredb"));
     assert.equal(types.includes("libredb"), false);
   });
 

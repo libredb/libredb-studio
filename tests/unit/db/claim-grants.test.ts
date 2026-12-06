@@ -22,7 +22,6 @@ import {
 } from "@libredb/grant-register";
 import type { StatementRedaction } from "@libredb/provider-sdk/manifest";
 import type { McpClaims, PolicyClaims } from "@libredb/provider-sdk/manifest";
-import { engineServerDialect } from "@/lib/agent/languages/engines/server";
 import {
   AGENT_READING_NAMES,
   type ConnectionFieldRequest,
@@ -46,24 +45,15 @@ import {
 import * as claimGrants from "@/lib/db/claim-grants";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { BODY_CONNECTION_FIELDS } from "@/lib/db/connection-fields";
-import { BUNDLED_CLAIM_REQUESTS } from "@/lib/db/engine-catalog/claims.generated";
 import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
 import { BUNDLED_SQL_TEXT } from "@/lib/db/engine-catalog/sql-text.generated";
 import { CURATED_OPERATION_KINDS, type CuratedOperationKind } from "@/lib/db/operations/descriptors";
-import { forgetServerCatalog, installServerCatalog, serverEngine } from "@/lib/db/server-catalog";
+import { type EngineRecord, forgetServerCatalog, installServerCatalog, serverEngine } from "@/lib/db/server-catalog";
 import { composeServerCatalog, declaredSqlTextRequest } from "@/lib/db/server-catalog-compose";
 import { projectClaimRequests } from "@/lib/db/engine-catalog/projection";
 import { typeIdRow } from "@/lib/db/type-id";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import type { AgentClaims, ClaimRequestEntry, ConnectionClaims, FacetClaims } from "@/lib/db/engine-catalog/projection";
-import type { DatabaseType } from "@/lib/types";
 import { CLAIM_GRANTS, CORE_GRANT_RECORDS } from "../../helpers/core-grant-records";
-import {
-  legacyAgentCredentialTable,
-  legacyRegisterTable,
-  legacyStatementLanguageTable,
-} from "../../helpers/legacy-register";
 import {
   admittedFor,
   admittedManifest,
@@ -72,9 +62,9 @@ import {
   withLoosestClaims,
 } from "../../helpers/package-catalog";
 import { type Input, moduleOf, valueInputs } from "../../helpers/value-inputs";
-import { legacyEngineIds, shippedEngineIds, shippedEngines } from "../../helpers/shipped-engines";
-import { censusOf } from "../../helpers/engine-census";
+import { legacyEngineIds, shippedEngineIds } from "../../helpers/shipped-engines";
 import { publishedPackagesAdmitted } from "../../helpers/planted-client-catalog";
+import { nonEmptySubjects } from "../../helpers/served-subjects";
 import { PLANTED_MASKING_EXEMPTION } from "../../helpers/package-engine-capabilities";
 import {
   claim,
@@ -82,7 +72,7 @@ import {
   type InventoryEntry,
   REVIEW_RECORD_PHRASE,
 } from "./engine-declarations/inventory";
-import { type LegacyRowOf, legacyRows, legacyRowsAs } from "../../helpers/legacy-rows";
+import { type LegacyRowOf, legacyRows } from "../../helpers/legacy-rows";
 
 /** An id no shipped engine uses, for a request no register row covers. */
 const UNRECORDED = "acmefoo";
@@ -206,9 +196,37 @@ function rowWith(engine: string, changes: Partial<RegisterGrants> = {}): Registe
   return { legacy: LEGACY_KEY, engine, grants: { ...base, ...changes } };
 }
 
-/** Member `member` of each shipped engine's grants, keyed by engine, as every legacy record holds them. */
-function legacyGrantTable<M extends keyof EngineGrants>(member: M): Readonly<Record<string, EngineGrants[M]>> {
-  return Object.fromEntries(SHIPPED_DATABASE_TYPES.map((type) => [type, legacyEngineGrants(type)[member]]));
+/**
+ * Each published engine's record and its package's register row grants, in the catalog's order, composed as boot
+ * admits the distribution's list: bundled, so a package stating a state directory is one the distribution ships.
+ */
+const PUBLISHED: readonly { readonly record: EngineRecord; readonly row: RegisterGrants }[] = (() => {
+  const { admitted, rows } = publishedPackagesAdmitted({ bundled: true });
+  const catalog = composeServerCatalog(admitted, [], STUDIO_GRANT_REGISTER.withPackageRows(rows));
+  return nonEmptySubjects(
+    "the published engines",
+    [...catalog.engines.values()].map((record) => {
+      const row = rows.find(({ engine }) => engine === record.id);
+      if (row === undefined) throw new Error(`the published packages hold no row of ${record.id}`);
+      return { record, row: row.grants };
+    }),
+  );
+})();
+
+/** Each published engine's grants, in the catalog's order. */
+const PUBLISHED_GRANTS: readonly EngineGrants[] = PUBLISHED.map(({ record }) => record.grants);
+
+/**
+ * `<engine>.<member>` for each published engine whose granted `member` is not its register row's `rowMember`, the
+ * member of the same name by default.
+ */
+function differingFromRow(
+  member: keyof EngineGrants,
+  rowMember: keyof RegisterGrants = member as keyof RegisterGrants,
+) {
+  return PUBLISHED.filter(
+    ({ record, row }) => JSON.stringify(record.grants[member]) !== JSON.stringify(row[rowMember]),
+  ).map(({ record }) => `${record.id}.${member}`);
 }
 
 /**
@@ -238,29 +256,28 @@ function grantOf(
 }
 
 describe("Studio's grant of each policy and MCP claim", () => {
-  test("for every shipped engine, each granted policy and MCP claim is its record's row, and no engine is refused at open", () => {
-    const differing = (granted: Readonly<Record<string, unknown>>, record: Readonly<Record<string, unknown>>) =>
-      SHIPPED_DATABASE_TYPES.filter((type) => JSON.stringify(granted[type]) !== JSON.stringify(record[type]));
-    const tables = [
-      [legacyGrantTable("writeReach"), legacyRegisterTable("writeReach")],
-      [legacyGrantTable("readsFileAccessPosture"), legacyRegisterTable("readsFileAccessPosture")],
-      [legacyGrantTable("deniedFileAccessRefusal"), legacyRegisterTable("deniedFileAccessRefusal")],
-      [legacyGrantTable("singleWriterFile"), legacyRegisterTable("singleWriterFile")],
-      [legacyGrantTable("readRootsRequired"), legacyRegisterTable("readRootsRequired")],
-      [legacyGrantTable("agentCredentialForm"), legacyRegisterTable("agentCredentialForm")],
-      [legacyGrantTable("maskingExemptColumns"), legacyRegisterTable("maskingExemptColumns")],
-      [legacyGrantTable("exposable"), legacyRegisterTable("exposable")],
-      [legacyGrantTable("statementRead"), legacyRegisterTable("statementRead")],
-      [legacyGrantTable("metadataReadChangesState"), legacyRegisterTable("metadataReadChangesState")],
-      [legacyGrantTable("agentCredentialRequired"), legacyRegisterTable("agentCredentialRequired")],
+  test("for every published engine, each granted policy and MCP claim is its register row's, and no engine is refused at open", () => {
+    const members = [
+      "writeReach",
+      "readsFileAccessPosture",
+      "deniedFileAccessRefusal",
+      "singleWriterFile",
+      "readRootsRequired",
+      "agentCredentialForm",
+      "maskingExemptColumns",
+      "exposable",
+      "statementRead",
+      "metadataReadChangesState",
+      "agentCredentialRequired",
     ] as const;
 
-    expect(tables.flatMap(([granted, record]) => differing(granted, record))).toEqual([]);
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).ungrantedRefusals !== null)).toEqual([]);
-    // No floor on the shipped records: no legacy engine is left since LibreDB's move, the last (backlog PP398).
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).maskingExemptColumns !== null)).toEqual(
-      legacyEngineIds().filter((id) => censusOf(id).maskingExemptReach !== null),
-    );
+    expect(members.flatMap((member) => differingFromRow(member))).toEqual([]);
+    expect(
+      PUBLISHED.filter(({ record }) => record.grants.ungrantedRefusals !== null).map(({ record }) => record.id),
+    ).toEqual([]);
+    // Vacuity over every published engine's grants: each claim compared holds values that differ from engine to engine.
+    expectSomeNotAll(PUBLISHED_GRANTS.map((g) => g.writeReach === "open"));
+    expectSomeNotAll(PUBLISHED_GRANTS.map((g) => g.maskingExemptColumns === null));
   });
 
   test("a write reach request is capped at the grant, and read open where no record exists", () => {
@@ -483,11 +500,8 @@ describe("Studio's grant of each policy and MCP claim", () => {
   });
 
   test("each engine's readOnlyEnforced grant is true exactly where the granted write reach is not open", () => {
-    expect(
-      SHIPPED_DATABASE_TYPES.filter(
-        (type) => legacyEngineGrants(type).readOnlyEnforced !== (legacyEngineGrants(type).writeReach !== "open"),
-      ),
-    ).toEqual([]);
+    expect(PUBLISHED_GRANTS.filter((g) => g.readOnlyEnforced !== (g.writeReach !== "open"))).toEqual([]);
+    expectSomeNotAll(PUBLISHED_GRANTS.map((g) => g.readOnlyEnforced));
     expect(
       grantOf(UNRECORDED, request({ writeReach: "guarded" }), rowWith(UNRECORDED, { writeReach: "guarded" }))
         .readOnlyEnforced,
@@ -503,12 +517,12 @@ describe("Studio's grant of each policy and MCP claim", () => {
     expect(grantOf(UNRECORDED, request({ writeReach: "none" })).readOnlyEnforced).toBe(false);
   });
 
-  test("each legacy engine's grants are frozen to their leaves, held for exactly the shipped engines", () => {
+  test("each published engine's grants are frozen to their leaves", () => {
     const frozen = (value: unknown): boolean =>
       typeof value !== "object" || value === null || (Object.isFrozen(value) && Object.values(value).every(frozen));
 
-    for (const type of SHIPPED_DATABASE_TYPES) {
-      expect([type, frozen(legacyEngineGrants(type))]).toEqual([type, true]);
+    for (const { record } of PUBLISHED) {
+      expect([record.id, frozen(record.grants)]).toEqual([record.id, true]);
     }
     expect(() => legacyEngineGrants(UNRECORDED)).toThrow(
       `the grant reader holds no legacy grants for ${UNRECORDED}: the legacy adapter serves no engine of that id`,
@@ -562,28 +576,20 @@ function expectSomeNotAll(holds: readonly boolean[]): void {
 }
 
 describe("Studio's grant of each connection claim", () => {
-  test("for every shipped engine, each granted connection claim is its record's row, at each gate that reads it", () => {
-    const differing = (granted: Readonly<Record<string, unknown>>, record: Readonly<Record<string, unknown>>) =>
-      SHIPPED_DATABASE_TYPES.filter((type) => JSON.stringify(granted[type]) !== JSON.stringify(record[type]));
-    const tables = [
-      [legacyGrantTable("opensLocalFile"), legacyRegisterTable("opensLocalFile")],
-      [legacyGrantTable("hostPathFields"), legacyRegisterTable("hostPathFields")],
-      [legacyGrantTable("serverLevelAtAdmission"), legacyRegisterTable("serverLevelWithoutDatabase")],
-      [legacyGrantTable("serverLevelAtCatalogChoice"), legacyRegisterTable("serverLevelWithoutDatabase")],
-      [legacyGrantTable("sshTunnel"), legacyRegisterTable("sshTunnel")],
-      [legacyGrantTable("agentCredential"), legacyAgentCredentialTable()],
-    ] as const;
-
-    expect(tables.flatMap(([granted, record]) => differing(granted, record))).toEqual([]);
-    // Vacuity over every shipped engine's grants: each claim holds rows that differ from its restrictive value, and
+  test("for every published engine, each granted connection claim is its register row's, at each gate that reads it", () => {
+    expect([
+      ...differingFromRow("opensLocalFile"),
+      ...differingFromRow("hostPathFields"),
+      ...differingFromRow("serverLevelAtAdmission", "serverLevelWithoutDatabase"),
+      ...differingFromRow("serverLevelAtCatalogChoice", "serverLevelWithoutDatabase"),
+      ...differingFromRow("sshTunnel"),
+      ...differingFromRow("agentCredential"),
+    ]).toEqual([]);
+    // Vacuity over every published engine's grants: each claim holds rows that differ from its restrictive value, and
     // none holds it everywhere.
-    const granted = shippedEngines().map(({ grants }) => grants);
-    expectSomeNotAll(granted.map((g) => g.opensLocalFile));
-    // No legacy engine is granted a server-level connection since PostgreSQL's move into its provider package (#3177).
-    expect(granted.some((g) => g.serverLevelWithoutDatabase)).toBe(false);
-    expectSomeNotAll(granted.map((g) => g.sshTunnel === null));
-    expectSomeNotAll(granted.map((g) => g.agentCredential === null));
-    expect(legacyGrantTable("exposable")).toEqual(legacyRegisterTable("exposable"));
+    expectSomeNotAll(PUBLISHED_GRANTS.map((g) => g.opensLocalFile));
+    expectSomeNotAll(PUBLISHED_GRANTS.map((g) => g.sshTunnel === null));
+    expectSomeNotAll(PUBLISHED_GRANTS.map((g) => g.agentCredential === null));
   });
 
   const LOCAL_FILE_CASES = [
@@ -965,23 +971,11 @@ function schemaAgentModeVocabularies(): { readonly statementLanguageForm: string
 }
 
 describe("Studio's grant of each agent mode claim", () => {
-  test("for every shipped engine, each granted agent mode claim is its record's row", () => {
-    const grantedLanguages = legacyGrantTable("statementLanguage");
-    const grantedReadings = legacyGrantTable("agentReadings");
-    expect(
-      SHIPPED_DATABASE_TYPES.filter((type) => grantedLanguages[type] !== legacyStatementLanguageTable()[type]),
-    ).toEqual([]);
-    expect(grantedLanguages).toEqual(legacyStatementLanguageTable());
-    // Vacuity over every shipped engine's grants: the rows hold languages and nulls.
-    expectSomeNotAll(shippedEngines().map(({ grants }) => grants.statementLanguage === null));
-    expect(
-      SHIPPED_DATABASE_TYPES.filter(
-        (type) => JSON.stringify(grantedReadings[type]) !== JSON.stringify(legacyRegisterTable("agentReadings")[type]),
-      ),
-    ).toEqual([]);
-    // Vacuity: the shipped engines' rows hold empty readings and the legacy rows full and partial ones.
-    expectSomeNotAll(shippedEngines().map(({ grants }) => grants.agentReadings.length === 0));
-    // No legacy row is left to grant part of the readings since LibreDB's move, the last (backlog PP398).
+  test("for every published engine, each granted agent mode claim is its register row's", () => {
+    expect([...differingFromRow("statementLanguage"), ...differingFromRow("agentReadings")]).toEqual([]);
+    // Vacuity over every published engine's grants: the rows hold languages and nulls, and empty and full readings.
+    expectSomeNotAll(PUBLISHED_GRANTS.map((g) => g.statementLanguage === null));
+    expectSomeNotAll(PUBLISHED_GRANTS.map((g) => g.agentReadings.length === 0));
   });
 
   const STATEMENT_LANGUAGE_CASES = [
@@ -1605,24 +1599,17 @@ describe("Studio's grant of an engine's statement language data", () => {
     expect(reviewedLanguage(reviewed, plantedRow({ languageSha256: null }))).toBe(false);
     expect(reviewedLanguage(reviewed, null)).toBe(false);
     expect(reviewedLanguage(null, plantedRow({ languageSha256: null }))).toBe(false);
-    // Every legacy engine whose declaration states language data is reviewed under its legacy row; no other is.
-    for (const id of LEGACY_ENGINE_IDS) {
-      const record = LEGACY_ENGINES.get(id);
-      if (record === undefined) throw new Error(`the legacy adapter serves no ${id}`);
-      expect([id, record.grants.reviewedLanguage]).toEqual([id, record.statementLanguageData !== null]);
+    // Every published engine whose manifest states language data is reviewed under its register row; no other is.
+    for (const { record } of PUBLISHED) {
+      expect([record.id, record.grants.reviewedLanguage]).toEqual([record.id, record.statementLanguageData !== null]);
     }
+    expectSomeNotAll(PUBLISHED.map(({ record }) => record.statementLanguageData !== null));
   });
 });
 
 describe("Studio's grant of the agent overlay's command-shaped catalog read", () => {
   /** The claim's dotted member, as a refusal names it. */
   const CLAIM = "agent.overlay.dialect.catalogRead.commandShaped";
-
-  /** Whether `type`'s server overlay requests its catalog read as a command: the census of its declaration's request. */
-  const overlayRequests = (type: DatabaseType): boolean => {
-    const read = engineServerDialect(type).catalogRead;
-    return read !== "unsupported" && read.commandShaped === true;
-  };
 
   /** A package engine `id` whose declaration requests its catalog read as a command where `asked` is true. */
   const commandShapedManifest = (id: string, asked: boolean) =>
@@ -1677,26 +1664,24 @@ describe("Studio's grant of the agent overlay's command-shaped catalog read", ()
     ).toEqual([true, false, false]);
   });
 
-  test("for every shipped engine, the granted catalogReadCommandShaped is its declaration's request and its register row's review", () => {
-    const asked = SHIPPED_DATABASE_TYPES.filter(
-      (type) => legacyRowsAs<ClaimRequestEntry>(BUNDLED_CLAIM_REQUESTS)[type].agent.catalogReadCommandShaped,
+  test("for every published engine, the granted catalogReadCommandShaped is its manifest's request and its register row's review", () => {
+    const requests = projectClaimRequests(
+      publishedPackagesAdmitted().admitted.flatMap(({ manifest }) => manifest.engines),
     );
-    const reviewed = SHIPPED_DATABASE_TYPES.filter((type) => legacyRow(type).grants.catalogReadCommandShaped);
-    const granted = SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).catalogReadCommandShaped);
+    const asked = PUBLISHED.filter(({ record }) => requests[record.id]?.agent.catalogReadCommandShaped === true);
+    const reviewed = PUBLISHED.filter(({ row }) => row.catalogReadCommandShaped);
+    const granted = PUBLISHED.filter(({ record }) => record.grants.catalogReadCommandShaped);
 
-    expect(granted).toEqual(asked);
-    expect(reviewed).toEqual(asked);
-    // The declaration's request is its engine's server overlay's, which the declaration is generated from.
-    expect(SHIPPED_DATABASE_TYPES.filter(overlayRequests)).toEqual(asked);
-    // No shipped legacy engine requests the claim since Elasticsearch and OpenSearch, the two that did, moved into
-    // their provider package; the case above holds the grant of a package's request against its register row.
-    expect(granted).toEqual([]);
+    // Vacuity: some published engine requests the claim, and not every one.
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.length).toBeLessThan(PUBLISHED.length);
+    expect(granted).toEqual(asked.filter((engine) => reviewed.includes(engine)));
     expect(BASE.agent.catalogReadCommandShaped).toBe(false);
   });
 });
 
 describe("the statement language an engine requests", () => {
-  test("requestsStatementLanguage is the request whatever the row, and every legacy engine requests a language exactly where its row grants one", () => {
+  test("requestsStatementLanguage is the request whatever the row, and every published engine requests a language exactly where its row grants one", () => {
     for (const row of [
       rowWith("libredb", { statementLanguage: "sql" }),
       rowWith("libredb", { statementLanguage: null }),
@@ -1713,14 +1698,13 @@ describe("the statement language an engine requests", () => {
     const ungranted = grantOf("libredb", request({}, {}, {}, {}, { statementLanguage: "acmeql" }));
     expect([ungranted.requestsStatementLanguage, ungranted.statementLanguage]).toEqual([true, null]);
 
-    const mismatched = SHIPPED_DATABASE_TYPES.filter((type) => {
-      const grants = legacyEngineGrants(type);
+    const mismatched = PUBLISHED_GRANTS.filter((grants) => {
       const granted = grants.statementLanguage !== null;
       return grants.requestsStatementLanguage !== granted || grants.agentExecution !== granted;
     });
     expect(mismatched).toEqual([]);
-    // Vacuity: some legacy engines request a language and some do not.
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => !legacyEngineGrants(type).requestsStatementLanguage)).toEqual([]);
+    // Vacuity: some published engines request a language and some do not.
+    expectSomeNotAll(PUBLISHED_GRANTS.map((g) => g.requestsStatementLanguage));
   });
 });
 

@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE } from "@/lib/db/type-id-sentences";
 import { HELD_BACK } from "../../../src/backend/channel";
@@ -25,6 +24,7 @@ import {
   declaresFields,
   PACKAGE_ENGINE,
   plantedPackageCatalog,
+  publishedPackageCatalog,
 } from "../../fakes/package-catalog";
 import { MONGO, PG, SRV, wireMongo, wirePg } from "../../fakes/profiles";
 import { TEST_PASSWORD } from "../../fakes/credentials";
@@ -120,10 +120,13 @@ describe("readProfiles", () => {
   it("keeps every external type id, the ones the channel does not enable included (rule 5)", () => {
     const heldBack = Object.keys(HELD_BACK);
     assert.ok(heldBack.length > 0);
-    // Db2 and DuckDB are held back as bundled provider packages' engines, so the served set is the legacy records and their packages.
-    const { engines } = committedPackageCatalog("provider-db2", "provider-duckdb");
+    // Every engine is served by a provider package, so the served set is the published catalog's; Db2 and DuckDB, held
+    // back, are among its external engines.
+    const { engines } = publishedPackageCatalog();
     for (const type of heldBack) assert.equal(engines.get(type)?.client.location, "external", type);
-    for (const type of new Set([...EXTERNAL_DATABASE_TYPES, ...heldBack])) {
+    const external = [...engines.values()].filter(({ client }) => client.location === "external").map(({ id }) => id);
+    assert.ok(external.length > heldBack.length);
+    for (const type of external) {
       assert.deepEqual(invalid({ ...PG, type }), valid({ ...PG, type }), type);
     }
   });

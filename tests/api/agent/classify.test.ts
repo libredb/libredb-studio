@@ -40,20 +40,22 @@ import { withEngineRecord } from "../../helpers/package-catalog";
 import { servedResolveOver } from "../../helpers/served-resolve";
 import { openWorkflows } from "../../helpers/bundled-agent-registry";
 import { servedAvailabilityTables } from "@/lib/agent/languages/server";
-import { shippedEngines } from "../../helpers/shipped-engines";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
+import { nonEmptySubjects } from "../../helpers/served-subjects";
 import { servingCommittedPackages, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
-
-/** The legacy engines whose register row grants agent mode no operational reading, read from the grant register. */
 
 // PostgreSQL, the connection type the cases here name, is served by its provider package (#3177), so the file installs
 // the catalog serving it, and a case that installs a catalog of its own installs it again after.
 const fileCatalog = () => servingCommittedPackages("provider-postgres");
 beforeAll(() => installServerCatalog(fileCatalog()));
 afterAll(forgetServerCatalog);
-const WITHOUT_READINGS = shippedEngines()
-  .filter(({ layout, grants }) => layout === "legacy" && grants.agentReadings.length === 0)
-  .map(({ id }) => id as BundledEngineId);
+/** The published engines whose records grant agent execution and no operational reading, in the catalog's order. */
+const WITHOUT_READINGS = nonEmptySubjects(
+  "the published engines granted agent execution and no reading",
+  [...publishedServerCatalog().engines.values()]
+    .filter(({ grants }) => grants.agentExecution && grants.agentReadings.length === 0)
+    .map(({ id }) => id),
+);
 
 /** The display names of the served engines whose records grant agent execution, in the catalog's order. */
 function servedExecutingNames(): string[] {
@@ -132,10 +134,6 @@ describe("POST /api/agent/classify", () => {
 
     expect(res.status).toBe(401);
     expect(mockClassify).not.toHaveBeenCalled();
-  });
-
-  test("some shipped engine's grant states no agent reading, so the cases over the legacy ones read a populated set", () => {
-    expect(shippedEngines().filter(({ grants }) => grants.agentReadings.length === 0).length).toBeGreaterThan(0);
   });
 
   /*
@@ -280,32 +278,36 @@ describe("POST /api/agent/classify", () => {
 
   /*
     F2: the classifier is offered only the workflows a run on the connection opens in the run's mode, so an
-    Automatic run is never classified into a workflow Start then refuses. In agent mode the legacy engines whose register
-    row grants no agent reading offer no operations reading, so the operations workflow does not open there; plan mode
-    opens every workflow.
+    Automatic run is never classified into a workflow Start then refuses. In agent mode the published engines whose
+    records grant agent execution and no agent reading offer no operations reading, so the operations workflow does not
+    open there; plan mode opens every workflow.
   */
   test.each([...WITHOUT_READINGS])("an agent-mode run on %s is offered no operations workflow", async (type) => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:plant", name: "Plant", type });
+    await withCatalogInPlaceOf(fileCatalog, publishedServerCatalog(), async () => {
+      mockResolveConnection.mockResolvedValueOnce({ id: "seed:plant", name: "Plant", type });
 
-    const res = await POST(
-      classifyRequest({ objective: "why is the line slow", connectionId: "seed:plant", mode: "agent" }),
-    );
+      const res = await POST(
+        classifyRequest({ objective: "why is the line slow", connectionId: "seed:plant", mode: "agent" }),
+      );
 
-    expect(res.status).toBe(200);
-    expect(mockClassify).toHaveBeenCalledTimes(1);
-    const [, options] = mockClassify.mock.calls[0];
-    expect(options?.workflows).toEqual(["investigation"]);
+      expect(res.status).toBe(200);
+      expect(mockClassify).toHaveBeenCalledTimes(1);
+      const [, options] = mockClassify.mock.calls[0];
+      expect(options?.workflows).toEqual(["investigation"]);
+    });
   });
 
   test.each([...WITHOUT_READINGS])("a plan-mode run on %s is offered every workflow", async (type) => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:plant", name: "Plant", type });
+    const options = await withCatalogInPlaceOf(fileCatalog, publishedServerCatalog(), async () => {
+      mockResolveConnection.mockResolvedValueOnce({ id: "seed:plant", name: "Plant", type });
 
-    const res = await POST(
-      classifyRequest({ objective: "why is the line slow", connectionId: "seed:plant", mode: "planning" }),
-    );
+      const res = await POST(
+        classifyRequest({ objective: "why is the line slow", connectionId: "seed:plant", mode: "planning" }),
+      );
 
-    expect(res.status).toBe(200);
-    const [, options] = mockClassify.mock.calls[0];
+      expect(res.status).toBe(200);
+      return mockClassify.mock.calls[0]?.[1];
+    });
     expect(options?.workflows).toEqual([
       "investigation",
       "query-optimization",

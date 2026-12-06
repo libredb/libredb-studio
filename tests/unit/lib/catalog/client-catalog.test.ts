@@ -30,7 +30,6 @@ import {
   unknownTypeSentence,
 } from "@/lib/db/type-id-sentences";
 import { EngineCatalogOutsideProviderError, EngineCatalogValue, useEngineCatalog } from "@/hooks/use-client-catalog";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
 import { valueImportClosure } from "../../../helpers/value-import-closure";
 import { bundledClientCatalog } from "../../../helpers/engine-catalog";
@@ -68,7 +67,7 @@ describe("client catalog store", () => {
   test("a served id is accepted, an unknown id is refused with the FND-1 sentence, an unavailable id with a sentence naming no package", () => {
     const planted = plantedClientCatalog(["acmestoreone", "acmestoretwo"], ["acmestoregone"]);
     const catalog = planted.client;
-    expect(catalog.engines.map(({ id }) => id)).toEqual([...SHIPPED_DATABASE_TYPES, "acmestoreone", "acmestoretwo"]);
+    expect(catalog.engines.map(({ id }) => id)).toEqual(["acmestoreone", "acmestoretwo"]);
 
     for (const engine of catalog.engines) {
       expect([engine.id, engineRefusal(catalog, engine.id)]).toEqual([engine.id, null]);
@@ -162,7 +161,7 @@ describe("client catalog store", () => {
     // without: no type is no connection, or the untyped refusal beside capabilities, and any other value is
     // `typeIdRefusal`'s answer.
     const bundled = bundledClientCatalog();
-    for (const value of [...refusedValues(), ...SHIPPED_DATABASE_TYPES]) {
+    for (const value of refusedValues()) {
       for (const handed of [undefined, capabilities]) {
         const closed =
           value !== undefined

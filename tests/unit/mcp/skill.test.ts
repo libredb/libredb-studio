@@ -24,8 +24,8 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { getDBConfig } from "@/lib/db-ui-config";
+import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
+import { nonEmptySubjects } from "../../helpers/served-subjects";
 import { MCP_TOKEN_ENV_NAME, mcpClientConfigs } from "@/lib/mcp/client-config";
 import { MCP_CONNECTIONS_UNREADABLE_TEXT } from "@/lib/mcp/context";
 import { MCP_ENGINE_ERROR_PREFIX, MCP_RESULT_CAP_BYTES, providerTextNotice } from "@/lib/mcp/output";
@@ -65,7 +65,11 @@ const REPOSITORY_URL = (json("package.json").repository as { url: string }).url;
 const STANDARD_FIELDS = ["name", "description", "license", "compatibility", "metadata", "allowed-tools"];
 /** Code the skill may hold that is no tool name and no schema key: the method, the error code and the seed key. */
 const NAMED_IN_CODE = ["tools/list", "-32603", "mcp: true"];
-const LABELS = SHIPPED_DATABASE_TYPES.map((type) => getDBConfig(type).label);
+/** The display names of the published catalog's engines, every one served by a provider package. */
+const LABELS = nonEmptySubjects(
+  "the published catalog's engines",
+  [...publishedServerCatalog().engines.values()].map(({ displayName }) => displayName),
+);
 
 const SKILL = read(SKILL_FILE);
 const FRONTMATTER = /^---\n([\s\S]*?)\n---\n/.exec(SKILL);
