@@ -778,6 +778,28 @@ describe("readAgentArtifact", () => {
     expect(readAgentArtifact("corr_read", 1_000 + LONGEST_DEADLINE_MS * 4)).toBeUndefined();
   });
 
+  test("a separately instantiated route runtime can read a live result", async () => {
+    const runId = "arun_cross_route";
+    const correlationId = "corr_cross_route";
+    const nowMs = Date.now();
+    await openRun(runId);
+    await driveAgentRun(runId);
+    const { artifacts } = investigationCalls[0].resources;
+    const artifact = { correlationId, runId, operationId: "sql.query.read", createdAtMs: nowMs, value: RESULT };
+    artifacts.put(artifact, nowMs);
+
+    try {
+      // Bun caches the query-suffixed import separately, modeling two Next.js
+      // route bundles that instantiate the same module in one process.
+      const routeModule = "../../src/lib/agent/runtime.ts?artifact-route";
+      const routeRuntime = (await import(routeModule)) as typeof import("@/lib/agent/runtime");
+      expect(routeRuntime.readAgentArtifact).not.toBe(readAgentArtifact);
+      expect(routeRuntime.readAgentArtifact(correlationId, nowMs)).toEqual(artifact);
+    } finally {
+      artifacts.releaseRun(runId);
+    }
+  });
+
   /**
    * The TTL is derived from the LONGEST workflow deadline, and it has to be: the store
    * is process-wide, so a TTL taken from a shorter row would expire a
