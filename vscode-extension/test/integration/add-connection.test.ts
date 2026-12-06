@@ -222,11 +222,12 @@ describe("the add-connection flow on the built child against PostgreSQL, SQL Ser
     }
   });
 
-  it("lists the enabled engines in the picker's order, and constructs no provider to list them", async () => {
+  // The package path logs no line per open, so the claim that listing opens nothing is the unit leg's "answers the
+  // catalogue of the enabled types and constructs no provider" (test/unit/backend-handlers.test.ts), over a factory
+  // that refuses every open.
+  it("lists the enabled engines in the picker's order", async () => {
     const session = openSession(forkBackend(runtime));
     fresh.push(session);
-    // Every byte the child wrote to stdout has been read once its pipes close.
-    const closed = once(session.child, "close");
     await session.initialize();
     const listed = await session.connection.sendRequest<EngineCatalog>(METHODS.listEngines, {});
     assert.deepEqual(
@@ -238,8 +239,6 @@ describe("the add-connection flow on the built child against PostgreSQL, SQL Ser
     assert.deepEqual(listed, catalog);
     assert.equal(await session.connection.sendRequest(METHODS.shutdown), null);
     await session.connection.sendNotification(EXIT_NOTIFICATION);
-    await closed;
-    assert.ok(!session.stdout().includes("[DB] Creating"), session.stdout());
   });
 
   it("reads a pasted string in the child, and the flow takes, switches or refuses on that reading", async () => {

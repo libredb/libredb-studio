@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { servedEngineRecord } from "@/lib/db/server-catalog";
 import { spanGrammarOf } from "@/lib/sql/spans";
 import { BackendClient } from "../../src/host/backend-client";
 import { type BackendCrash, type BackendLink, BackendSupervisor } from "../../src/host/backend-supervisor";
@@ -37,7 +38,6 @@ import { type HostToWebview, parseHostMessage } from "../../src/results-protocol
 import { type BackendSession, openSession } from "../backend-session";
 import { FakeSetting } from "../fakes/connections-setting";
 import { FakeTextDocument, FakeTextEditor } from "../fakes/documents";
-import { publishedPackageCatalog } from "../fakes/package-catalog";
 import { MemorySecretStorage } from "../fakes/secret-storage";
 import {
   answerMessages,
@@ -53,6 +53,7 @@ import { EMPTY_AND_NOTICES, FAILURES, LOAD_MORE_ON_POSTGRES, MONGODB_DOCUMENTS }
 import { type EngineService, type RunningEngine, START_DEADLINE_MS, startEngine, stopEngine } from "./containers";
 import { ENGINES, type EngineFixture } from "./engines";
 import { type BackendRuntime, backendRuntime, forkBackend } from "./runtime";
+import { admitShippedPackages } from "./served-catalog";
 
 const EXTENSION_ROOT = join(__dirname, "..", "..");
 const POSTURE = { allowExternalFileAccess: false };
@@ -309,6 +310,7 @@ describe("the Results view against PostgreSQL, SQL Server, MySQL and MongoDB", (
 
   before(async function () {
     this.timeout(900_000);
+    await admitShippedPackages();
     runtime = await backendRuntime();
     console.log(`runtime ${runtime.name}: ${runtime.execPath}`);
     const runId = `${process.pid}-${Date.now()}`;
@@ -379,13 +381,14 @@ describe("the Results view against PostgreSQL, SQL Server, MySQL and MongoDB", (
     }
   });
 
-  it("posts the commit keyword and the span grammar connection/open answers, each engine's record's (H1)", async () => {
-    const published = publishedPackageCatalog().engines;
+  it("posts the commit keyword and the span grammar connection/open answers, the served record's for each engine (H1)", async () => {
     for (const fixture of ENGINES) {
       const id = profileId(fixture.service);
       const type = fixture.connection(engineOf(fixture.service), id).type;
-      const record = published.get(type);
-      assert.ok(record, `${type} is served by no bundled package`);
+      const record = servedEngineRecord(type);
+      assert.equal(record.grants.reviewedGrammar, true, fixture.service);
+      const grammar = record.statementGrammar;
+      assert.ok(grammar !== null, `${fixture.service}: its record declares no statement grammar`);
       const expected = record.client.editor.executionUi.commitKeyword;
       const text =
         fixture.service === "mongodb"
@@ -395,9 +398,9 @@ describe("the Results view against PostgreSQL, SQL Server, MySQL and MongoDB", (
       console.log(`${fixture.service}: commitKeyword ${JSON.stringify(grid.commitKeyword)}`);
       assert.equal(host.opened.get(id)?.description.commitKeyword, expected, fixture.service);
       assert.equal(grid.commitKeyword, expected, fixture.service);
-      // The grid's grammar is the open answer's, the span facts of the record's reviewed statement grammar.
-      const grammar = record.grants.reviewedGrammar ? record.statementGrammar : null;
-      assert.deepEqual(grid.resultGrammar, grammar === null ? null : spanGrammarOf(grammar), fixture.service);
+      // The grid's grammar is the open answer's, the span facts of the grammar the engine's record declares, which its
+      // register row reviewed.
+      assert.deepEqual(grid.resultGrammar, spanGrammarOf(grammar), fixture.service);
       assert.equal(Object.hasOwn(grid, "databaseType"), false, fixture.service);
     }
   });
