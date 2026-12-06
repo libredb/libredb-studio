@@ -505,40 +505,8 @@ describe("treeCall", () => {
     expect(late).toEqual([]);
   });
 
-  test("a bridged session's tree answer is held to the same form, and a well-formed one is answered by reference", async () => {
-    const { ports } = portsOf();
-    const objects = [{ path: ["app", marker()], name: marker(), kind: "table" }];
-    const provider = createMockProvider({
-      capabilities: {
-        containerLevels: [{ id: "schema", label: "Schema", labelPlural: "Schemas" }],
-        objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
-      },
-      objects,
-    });
-    const { session } = bridgedConsole(provider, {});
-
-    const listed = await treeCall(session, { action: "list", container: ["app"], kind: "table" }, contextOf(), ports);
-    if (listed.kind !== "answered") throw new Error(`An answer was expected, not ${listed.kind}.`);
-    expect(listed.answer.objects).toBe(objects);
-
-    // The legacy provider's own answer, which the bridge passes by reference, held to its action's form.
-    provider.listObjects = mock(async () => [{ path: ["app"], name: 1, kind: "table" }]) as never;
-    provider.describeObjects = mock(async () => ({ details: [] }) as never);
-    const refused = await treeCall(session, { action: "list", container: ["app"], kind: "table" }, contextOf(), ports);
-    const batch = await treeCall(
-      session,
-      { action: "describeMany", container: ["app"], kind: "table", limit: 1 },
-      contextOf(),
-      ports,
-    );
-
-    expect(refused).toEqual({
-      kind: "refused",
-      called: true,
-      refusals: [{ rule: "tree-answer-unreadable", pointer: "/objects/0/name" }],
-    });
-    expect(batch).toEqual({ kind: "answered", answer: { details: [] } });
-  });
+  // A bridged session's tree answer was held to the same form until LibreDB, the last engine the bridge served, moved
+  // into its provider package (#3182); the bridge goes with the legacy machinery (backlog PP398).
 });
 
 /** A session's calls with `objects.source` offered unless told otherwise, and the tree not offered. */

@@ -94,8 +94,8 @@ describe("Studio's SQL engine generator forms, composed from the declarations", 
 
   test("an engine whose declaration states no generator forms has no row", () => {
     const none = IDS.filter((id) => BUNDLED_SQL_GENERATORS[id] === null);
-    // Vacuity: most bundled engines state no generator forms, a share that holds as engines move into packages.
-    expect(none.length).toBeGreaterThan(IDS.length / 2);
+    // The share of bundled engines stating no generator forms held until LibreDB, the last bundled engine, moved into its
+    // provider package (#3182): no declaration is committed since, so the floor left with it (backlog PP398).
     expect(none.filter((id) => rowOf(id) !== undefined)).toEqual([]);
   });
 

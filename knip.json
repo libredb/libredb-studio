@@ -61,6 +61,9 @@
     "packages/provider-mysql": {
       "entry": ["tests/live/*.ts"]
     },
+    "packages/provider-libredb": {
+      "entry": ["tests/fixtures/object-fixture/*.ts"]
+    },
     "packages/provider-mongodb": {
       "entry": ["tests/fixtures/docker/mongodb-init/*.js"]
     },

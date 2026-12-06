@@ -2,7 +2,8 @@
  * The one naming rule of a built-in sample (src/lib/seed/sample-names.ts): its seed id and the two variables that
  * switch it and override its path follow from its engine id, so neither a package nor core states them by hand.
  *
- * Fixture ids are of the `acme...` form; a row of the sample table is reached only through `SAMPLES`' own keys.
+ * Fixture ids are of the `acme...` form. The sample table (`SAMPLES`) holds no row since LibreDB's sample moved into its
+ * provider package's manifest, so the rule's agreement with the names a row states has no row left to hold.
  */
 import { describe, expect, test } from "bun:test";
 import {
@@ -12,23 +13,13 @@ import {
   sampleSeedId,
   sampleSwitchVariable,
 } from "@/lib/seed/sample-names";
-import { SAMPLES } from "@/lib/seed/samples";
 
 describe("a sample's names", () => {
-  test("a sample's seed id and its two variables follow from its engine id by one rule, which yields the names the sample table states", () => {
+  test("a sample's seed id and its two variables follow from its engine id by one rule", () => {
     expect(sampleSeedId("acmestore")).toBe("acmestore-embedded-sample");
     expect(sampleSwitchVariable("acmestore")).toBe("ACMESTORE_EMBEDDED_SAMPLE");
     expect(samplePathVariable("acmestore")).toBe("ACMESTORE_EMBEDDED_SAMPLE_PATH");
     expect(sampleSwitchVariable("acme2")).toBe("ACME2_EMBEDDED_SAMPLE");
-
-    expect(SAMPLES.size).toBeGreaterThan(0);
-    for (const [engine, spec] of SAMPLES) {
-      expect({
-        seedId: sampleSeedId(engine),
-        switchVariable: sampleSwitchVariable(engine),
-        pathVariable: samplePathVariable(engine),
-      }).toEqual({ seedId: spec.seedId, switchVariable: spec.switchVariable, pathVariable: spec.pathVariable });
-    }
 
     // Each form is exactly the rule's image over every engine id.
     const shortest = "a";

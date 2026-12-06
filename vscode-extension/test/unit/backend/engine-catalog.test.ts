@@ -34,6 +34,7 @@ import {
   PACKAGE_FORM,
   plantedPackageCatalog,
 } from "../../fakes/package-catalog";
+import { legacyRows } from "../../fakes/legacy-rows";
 
 const V0: readonly DatabaseType[] = ["postgres", "mssql", "mysql", "mongodb"];
 /** The legacy records with the four v0 engines' packages, PostgreSQL's among them, served as boot serves them. */
@@ -76,13 +77,13 @@ const declared = (text: string | undefined): string | null => (text === undefine
  * offers None, a text box as text and a text area as none; null for one of Studio's own connection fields.
  */
 function ownField(type: BundledEngineId, name: string): EngineField["declared"] {
-  const entry = BUNDLED_DECLARED_FIELDS[type].find((field) => field.name === name);
+  const entry = legacyRows(BUNDLED_DECLARED_FIELDS)[type].find((field) => field.name === name);
   if (entry === undefined || entry.dialog === null) return null;
   const { control } = entry.dialog;
   if (control.kind !== "select") return { class: entry.class, input: control.kind === "textarea" ? "none" : "text" };
-  const choices = (CONNECTION_FORM[type].fieldOptions as Record<string, readonly DeclaredFieldChoice[]> | undefined)?.[
-    name
-  ];
+  const choices = (
+    legacyRows(CONNECTION_FORM)[type].fieldOptions as Record<string, readonly DeclaredFieldChoice[]> | undefined
+  )?.[name];
   if (choices === undefined)
     throw new Error(`${type} declares ${name} as a select its bundled form lists no choices for`);
   return {
@@ -98,17 +99,17 @@ function ownField(type: BundledEngineId, name: string): EngineField["declared"] 
  * tables, the oracle the record's client facts must equal for every legacy engine.
  */
 function bundledForm(type: BundledEngineId): EngineForm {
-  const spec = CONNECTION_FORM[type];
+  const spec = legacyRows(CONNECTION_FORM)[type];
   const placeable = new Set<ConnectionField>(PLACEABLE_FIELDS);
   return {
     type,
     label: spec.label,
     defaultHost: spec.defaultHost ?? null,
     defaultPort: spec.defaultPort,
-    pasteScheme: CONNECTION_STRING[type].scheme,
-    keepsPastedString: CONNECTION_FORM_URI_MODE[type],
+    pasteScheme: legacyRows(CONNECTION_STRING)[type].scheme,
+    keepsPastedString: legacyRows(CONNECTION_FORM_URI_MODE)[type],
     offersSsl: offersSslPanel(type),
-    fields: CONNECTION_FIELDS[type].map((name) => ({
+    fields: legacyRows(CONNECTION_FIELDS)[type].map((name) => ({
       name,
       label: declared(connectionFieldLabel(spec, name, "")),
       hint: declared(connectionFieldHint(spec, name)),

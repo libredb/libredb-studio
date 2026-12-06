@@ -1,22 +1,33 @@
 import { describe, test, expect } from "bun:test";
 import { isDangerousQuery } from "../../helpers/browser-gate-by-type";
+import { committedPackageGrammar } from "../../helpers/committed-package-catalog";
 import { inspectAgentStatement } from "@/lib/db/operations/statement-guard";
-import { applyQueryLimit } from "@/lib/db/utils/query-limiter";
+import { applyLimitUnderGrammar, applyQueryLimit } from "@/lib/db/utils/query-limiter";
 import { checkReadOnlyStatement } from "@/lib/mcp/guards/execution-fence";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
+import { resolveSqlGrammar, type SqlGrammar } from "@/lib/sql/grammar";
 import { hasLoneCarriageReturnInLineComment } from "@/lib/sql/spans";
 import { readStatementEnd } from "@/lib/sql/statement-end";
-import type { DatabaseType } from "@/lib/types";
 
 /**
  * A lone carriage return inside a `--` comment ends the comment on some engines and is comment text on others, and one
  * connection type can reach servers from both groups (the measured list is in docs/editor/query-optimization.md). So
  * the text is ambiguous whatever the grammar row says, and every safety decision fails closed on it: the editor gate
  * asks, the agent guard refuses, the EXPLAIN check counts it as more than one statement, and the limiter leaves it
- * unbounded. Each case below runs under every type here, Cassandra's row (which ends the comment at the carriage
- * return) and the dialect-less reading among them.
+ * unbounded. Each case below runs under every reading here: the dialect-less one, and PostgreSQL's as its provider
+ * package declares it, read from its grammar on the server and from its served entry in the browser. No engine Studio
+ * bundles has a by-type grammar row since LibreDB's move into its provider package (#3182).
  */
-const TYPES: readonly (DatabaseType | undefined)[] = [undefined, "libredb"];
+interface Reading {
+  readonly label: string;
+  readonly grammar: SqlGrammar;
+  /** The connection type the browser's gate reads the engine's served entry by, undefined for no connection. */
+  readonly type: string | undefined;
+}
+
+const READINGS: readonly Reading[] = [
+  { label: "no dialect", grammar: resolveSqlGrammar(undefined), type: undefined },
+  { label: "postgres", grammar: committedPackageGrammar("provider-postgres", "postgres"), type: "postgres" },
+];
 
 // Code after the carriage return that a reading which ends the comment there runs, while a reading that keeps the
 // comment to the line feed sees none of it.
@@ -53,17 +64,15 @@ const UNAMBIGUOUS = [
   "SELECT 1 FROM t -- note\r \r\n",
 ];
 
-const label = (type: DatabaseType | undefined) => type ?? "no dialect";
-
 describe("hasLoneCarriageReturnInLineComment", () => {
-  for (const type of TYPES) {
-    test(`${label(type)}: finds each ambiguous text`, () => {
-      for (const sql of AMBIGUOUS) expect(hasLoneCarriageReturnInLineComment(sql, resolveSqlGrammar(type))).toBe(true);
+  for (const { label, grammar } of READINGS) {
+    test(`${label}: finds each ambiguous text`, () => {
+      for (const sql of AMBIGUOUS) expect(hasLoneCarriageReturnInLineComment(sql, grammar)).toBe(true);
     });
 
-    test(`${label(type)}: passes each text the engines read alike`, () => {
+    test(`${label}: passes each text the engines read alike`, () => {
       for (const sql of UNAMBIGUOUS) {
-        expect(hasLoneCarriageReturnInLineComment(sql, resolveSqlGrammar(type))).toBe(false);
+        expect(hasLoneCarriageReturnInLineComment(sql, grammar)).toBe(false);
       }
     });
   }
@@ -75,12 +84,12 @@ describe("hasLoneCarriageReturnInLineComment", () => {
 });
 
 describe("the confirmation gate asks about such a text", () => {
-  for (const type of TYPES) {
-    test(`${label(type)}: asks`, () => {
+  for (const { label, type } of READINGS) {
+    test(`${label}: asks`, () => {
       for (const sql of AMBIGUOUS) expect(isDangerousQuery(sql, type)).toBe(true);
     });
 
-    test(`${label(type)}: asks nothing about a carriage return the engines read alike`, () => {
+    test(`${label}: asks nothing about a carriage return the engines read alike`, () => {
       for (const sql of UNAMBIGUOUS) expect(isDangerousQuery(sql, type)).toBe(false);
     });
   }
@@ -106,11 +115,11 @@ describe("the row limiter leaves such a text unbounded rather than place a bound
     expect(readStatementEnd(UNAMBIGUOUS[0], resolveSqlGrammar(undefined)).rewritable).toBe(true);
   });
 
-  for (const type of TYPES) {
-    test(`${label(type)}: the text comes back unchanged and not limited`, () => {
+  for (const { label, grammar } of READINGS) {
+    test(`${label}: the text comes back unchanged and not limited`, () => {
       for (const sql of READS) {
         for (const offset of [0, 100]) {
-          const limited = applyQueryLimit(sql, 50, offset, {}, type);
+          const limited = applyLimitUnderGrammar(sql, 50, offset, grammar);
           expect(limited.sql).toBe(sql);
           expect(limited.wasLimited).toBe(false);
         }

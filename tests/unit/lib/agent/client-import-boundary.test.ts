@@ -146,10 +146,12 @@ describe("client modules reach no server module", () => {
 
   test("an engine's server overlay is a server module and its client overlay is not, the control", () => {
     const reached = walk("src/lib/agent/table-profile.ts");
-    // LibreDB's overlay, since PostgreSQL's, the control until then, moved into its provider package (#3177).
-    expect(reached).toContain("src/lib/agent/languages/libredbkv/engines/libredb.ts");
+    // The engines' server overlay table, reached from a server module. LibreDB's overlay module was the engine overlay
+    // reached here until its move into its provider package (#3182) left no engine overlay module in Studio; an engine
+    // overlay module's path is still classed as server code, read on a planted path.
+    expect(reached).toContain("src/lib/agent/languages/engines/server.ts");
     const server = (file: string) => SERVER.some((pattern) => pattern.test(file));
-    expect(server("src/lib/agent/languages/libredbkv/engines/libredb.ts")).toBe(true);
+    expect(server("src/lib/agent/languages/sql/engines/acme.ts")).toBe(true);
     expect(server("src/lib/agent/languages/engines/server.ts")).toBe(true);
     expect(server("src/lib/agent/languages/engines/index.ts")).toBe(true);
     expect(server("src/lib/agent/languages/engines/legacy-client-overlays.generated.ts")).toBe(false);

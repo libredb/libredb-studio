@@ -23,6 +23,7 @@ import {
   PACKAGE_ENGINE,
   plantedPackageCatalog,
 } from "../../fakes/package-catalog";
+import { legacyRows } from "../../fakes/legacy-rows";
 
 const FIELDS = Object.keys(FIELD_PROMPTS) as ConnectionField[];
 
@@ -39,8 +40,8 @@ const ROOT = join(__dirname, "..", "..", "..", "..");
 
 describe("FIELD_PROMPTS", () => {
   it("has a prompt for every field any engine declares, but each an engine declares for itself, which its form asks", () => {
-    for (const [type, fields] of Object.entries(CONNECTION_FIELDS)) {
-      const own = new Set(BUNDLED_DECLARED_FIELDS[type as BundledEngineId].map(({ name }) => name));
+    for (const [type, fields] of Object.entries(legacyRows(CONNECTION_FIELDS))) {
+      const own = new Set(legacyRows(BUNDLED_DECLARED_FIELDS)[type as BundledEngineId].map(({ name }) => name));
       for (const field of fields) {
         assert.equal(Object.hasOwn(FIELD_PROMPTS, field), !own.has(field), `${type} declares ${field}`);
       }

@@ -3,6 +3,7 @@ import { createDatabaseProvider } from "@/lib/db/factory";
 import { SQL_WRITING, sqlWritingFor } from "@/lib/db/sql-writing";
 import type { DatabaseType } from "@/lib/types";
 import { CENSUS_CONNECTION, censusConnection } from "../../../helpers/census-connection";
+import { legacyRows } from "../../../helpers/legacy-rows";
 
 /**
  * The document insert of the SQL writing contract: the request an engine whose console text is a JSON request takes
@@ -11,7 +12,7 @@ import { CENSUS_CONNECTION, censusConnection } from "../../../helpers/census-con
  */
 describe("insertDocuments", () => {
   test("is declared by no legacy row: MongoDB's, the one, left with its move into its provider package", () => {
-    const declaring = Object.entries(SQL_WRITING)
+    const declaring = Object.entries(legacyRows(SQL_WRITING))
       .filter(([, spec]) => spec.insertDocuments !== undefined)
       .map(([id]) => id);
     expect(declaring).toEqual([]);

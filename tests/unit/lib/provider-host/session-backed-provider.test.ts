@@ -257,8 +257,6 @@ mock.module("@/lib/ssh/tunnel", () => ({
 }));
 
 const providers = scratchDirectory("libredb-session-backed-provider-test-");
-/** The directory each legacy connection's LibreDB file lies in, apart from the providers directory. */
-const legacyFiles = scratchDirectory("libredb-session-backed-legacy-test-");
 
 beforeAll(async () => {
   await admitSessionPackages(
@@ -345,7 +343,6 @@ afterAll(async () => {
   forgetHostCore();
   forgetServerCatalog();
   removeScratch(providers);
-  removeScratch(legacyFiles);
 });
 
 /** What `run` rejected with; fails when it resolves. */
@@ -1633,18 +1630,6 @@ function held(): { readonly answer: Promise<unknown>; readonly release: (value: 
   return { answer, release };
 }
 
-/** A connection of a legacy engine the library serves, beside the planted ones: LibreDB's, on a file of its own. */
-function legacyConnection(): DatabaseConnection {
-  const id = `session-backed-${randomUUID()}`;
-  return {
-    id,
-    name: "legacy",
-    type: "libredb",
-    database: path.join(legacyFiles, `${id}.libredb`),
-    createdAt: new Date(0),
-  } as DatabaseConnection;
-}
-
 /** Expects `refused` to be the not-connected refusal, not-sent. */
 function expectNotConnected(refused: unknown): void {
   expect(refused).toBeInstanceOf(DatabaseConfigError);
@@ -1829,19 +1814,18 @@ describe("the published library's cached session-backed provider", () => {
     expect(provider.isConnected()).toBe(false);
   });
 
-  test("getProviderCacheStats counts a package engine's cached session once by its connection, beside a legacy engine's provider, however many providers read it", async () => {
+  // A legacy engine's provider was counted beside it until LibreDB, the last legacy engine, moved into its provider
+  // package (#3182): no legacy engine is left (backlog PP398).
+  test("getProviderCacheStats counts a package engine's cached session once by its connection, however many providers read it", async () => {
     hooksFor(FULL);
     const packaged = connectionOf(FULL);
-    const legacy = legacyConnection();
     expect(getProviderCacheStats().size).toBe(0);
     await getOrCreateProvider(packaged);
     await getOrCreateProvider(packaged);
-    await getOrCreateProvider(legacy);
     const stats = getProviderCacheStats();
-    expect(stats.size).toBe(2);
-    expect([...stats.connections].sort()).toEqual([packaged.id, legacy.id].sort());
+    expect(stats.size).toBe(1);
+    expect([...stats.connections]).toEqual([packaged.id]);
     await removeProvider(packaged.id);
-    await removeProvider(legacy.id);
     expect(getProviderCacheStats().size).toBe(0);
   });
 
@@ -1992,13 +1976,15 @@ describe("the published library's cached session-backed provider", () => {
   });
 
   test("getOrCreateProvider refuses a readOnly in its execution context for a package engine in the words the factory refuses it for a legacy engine, not-sent, before the package is called; a caller's own wait ends its call with the wait's reason; and queryReadOnly answers the legacy words, since the cache holds writable sessions", async () => {
-    const legacy = await rejection(() => getOrCreateProvider(legacyConnection(), {}, { readOnly: true } as never));
-    expect(legacy).toBeInstanceOf(DatabaseConfigError);
+    // The factory's words for a legacy engine, which the refusal of a legacy connection answered until LibreDB, the last
+    // legacy engine, moved into its provider package (#3182).
+    const legacyWords =
+      "getOrCreateProvider takes no readOnly in its execution context: it caches writable providers, so a read-only one would be served to every later request. Build a read-only provider with createDatabaseProvider instead.";
     const seen = hooksFor(FULL);
     for (const readOnly of [true, false]) {
       const refused = await rejection(() => getOrCreateProvider(connectionOf(FULL), {}, { readOnly } as never));
       expect(refused).toBeInstanceOf(DatabaseConfigError);
-      expect((refused as Error).message).toBe((legacy as Error).message);
+      expect((refused as Error).message).toBe(legacyWords);
       expect(notSent(refused)).toBe(true);
     }
     expect(names(seen)).toEqual([]);

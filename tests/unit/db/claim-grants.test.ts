@@ -36,7 +36,6 @@ import {
   type SqlTextRequest,
   STATEMENT_LANGUAGE_NAME_FORM,
   STUDIO_GRANT_REGISTER,
-  type StatementLanguageRequest,
   UNGRANTED_DENIED_FILE_ACCESS_SENTENCE,
   UNGRANTED_HOST_PATH_SENTENCE,
   type StateDirectoryClaim,
@@ -52,7 +51,8 @@ import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.gene
 import { BUNDLED_SQL_TEXT } from "@/lib/db/engine-catalog/sql-text.generated";
 import { CURATED_OPERATION_KINDS, type CuratedOperationKind } from "@/lib/db/operations/descriptors";
 import { forgetServerCatalog, installServerCatalog, serverEngine } from "@/lib/db/server-catalog";
-import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { composeServerCatalog, declaredSqlTextRequest } from "@/lib/db/server-catalog-compose";
+import { projectClaimRequests } from "@/lib/db/engine-catalog/projection";
 import { typeIdRow } from "@/lib/db/type-id";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
@@ -72,8 +72,9 @@ import {
   withLoosestClaims,
 } from "../../helpers/package-catalog";
 import { type Input, moduleOf, valueInputs } from "../../helpers/value-inputs";
-import { legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
+import { legacyEngineIds, shippedEngineIds, shippedEngines } from "../../helpers/shipped-engines";
 import { censusOf } from "../../helpers/engine-census";
+import { publishedPackagesAdmitted } from "../../helpers/planted-client-catalog";
 import { PLANTED_MASKING_EXEMPTION } from "../../helpers/package-engine-capabilities";
 import {
   claim,
@@ -81,25 +82,46 @@ import {
   type InventoryEntry,
   REVIEW_RECORD_PHRASE,
 } from "./engine-declarations/inventory";
+import { type LegacyRowOf, legacyRows, legacyRowsAs } from "../../helpers/legacy-rows";
 
 /** An id no shipped engine uses, for a request no register row covers. */
 const UNRECORDED = "acmefoo";
 
-/** Every shipped engine's legacy row of the committed register, read once for the file. */
-const LEGACY_ROWS = legacyGrantRows(readGrantRegister(SHIPPED_DATABASE_TYPES), SHIPPED_DATABASE_TYPES);
+/**
+ * LibreDB's engine as its provider package declares it, and its row as Studio's distribution grants it from the
+ * manifest's grants, re-keyed as a legacy row: the subject of every hand-made request and row since LibreDB's move took
+ * the last legacy engine, so the committed register holds no legacy row (the legacy rows go with backlog PP398). A case
+ * that needs a networked engine's claim crafts it on a copy of this row.
+ */
+const LIBREDB_ENGINE = (() => {
+  const { admitted } = publishedPackagesAdmitted();
+  const engine = admitted.flatMap(({ manifest }) => manifest.engines).find(({ id }) => id === "libredb");
+  if (engine === undefined) throw new Error("the published packages declare no libredb");
+  return engine;
+})();
+const LIBREDB_ROW: RegisterRow = (() => {
+  const row = publishedPackagesAdmitted().rows.find(({ engine }) => engine === "libredb");
+  if (row === undefined) throw new Error("the published packages hold no row of libredb");
+  // Read back through Studio's register, which deep-freezes every row it holds.
+  const reviewed = STUDIO_GRANT_REGISTER.withPackageRows([row]).rowFor({ package: row.package, engine: "libredb" });
+  if (reviewed === null) throw new Error("Studio's register holds no row of libredb's package");
+  return Object.freeze({ legacy: LEGACY_KEY, engine: "libredb", grants: reviewed.grants });
+})();
 
-/** The legacy row of shipped engine `engine`, from `LEGACY_ROWS`. */
+/** Every shipped engine's legacy row of the committed register, read once for the file, and LibreDB's row. */
+const LEGACY_ROWS: Readonly<Record<string, RegisterRow>> = {
+  ...legacyGrantRows(readGrantRegister(SHIPPED_DATABASE_TYPES), SHIPPED_DATABASE_TYPES),
+  libredb: LIBREDB_ROW,
+};
+
+/** The row of engine `engine`, from `LEGACY_ROWS`. */
 function legacyRow(engine: string): RegisterRow {
   if (!Object.hasOwn(LEGACY_ROWS, engine)) throw new Error(`${engine} has no legacy row`);
   return LEGACY_ROWS[engine];
 }
 
-/**
- * libredb's requests, the base every hand-made request changes one claim of: the embedded store is the one legacy
- * engine left free to stand in since PostgreSQL's move into its provider package (#3177), so a case that needs a
- * networked engine's claim crafts it on a copy of the embedded store's row.
- */
-const BASE: ClaimRequestEntry = BUNDLED_CLAIM_REQUESTS.libredb;
+/** libredb's requests, the base every hand-made request changes one claim of, projected from its package's engine. */
+const BASE: ClaimRequestEntry = projectClaimRequests([LIBREDB_ENGINE]).libredb;
 
 /** One engine's requests: libredb's with `policy`, `mcp`, `connection`, `facets` and `agent` members changed. */
 function request(
@@ -129,8 +151,9 @@ function legacySqlText(engine: string): SqlTextRequest {
   if (!Object.hasOwn(LEGACY_ROWS, engine)) {
     throw new Error(`legacySqlText: ${engine} has no legacy row, so it has no legacy SQL text request`);
   }
+  if (engine === "libredb") return declaredSqlTextRequest(LIBREDB_ENGINE);
   const { grants } = legacyRow(engine);
-  const declared = typeIdRow(BUNDLED_SQL_TEXT, engine);
+  const declared = typeIdRow(BUNDLED_SQL_TEXT, engine) as LegacyRowOf<typeof BUNDLED_SQL_TEXT>;
   return {
     readsSqlText: declared.readsSqlText,
     confirmExemptForms: declared.grammar.confirmExemptForms,
@@ -172,12 +195,15 @@ function shippedRow(engine: string): RegisterRow | null {
 }
 
 /**
- * A legacy-keyed register row for `engine`: its legacy row, or libredb's for an id with none, keyed to `engine`, with
- * the grants `changes` names changed.
+ * A legacy-keyed register row for `engine`: its row of `LEGACY_ROWS`, or libredb's for an id with none, keyed to
+ * `engine`, with the grants `changes` names changed. LibreDB's row reviews its package's statement language data, which
+ * an id with no row of its own does not state (`languageDataOf`), so such an id's row reviews no language digest.
  */
 function rowWith(engine: string, changes: Partial<RegisterGrants> = {}): RegisterRow {
-  const base = Object.hasOwn(LEGACY_ROWS, engine) ? legacyRow(engine) : legacyRow("libredb");
-  return { legacy: LEGACY_KEY, engine, grants: { ...base.grants, ...changes } };
+  const base = Object.hasOwn(LEGACY_ROWS, engine)
+    ? legacyRow(engine).grants
+    : { ...legacyRow("libredb").grants, languageSha256: null };
+  return { legacy: LEGACY_KEY, engine, grants: { ...base, ...changes } };
 }
 
 /** Member `member` of each shipped engine's grants, keyed by engine, as every legacy record holds them. */
@@ -230,12 +256,7 @@ describe("Studio's grant of each policy and MCP claim", () => {
 
     expect(tables.flatMap(([granted, record]) => differing(granted, record))).toEqual([]);
     expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).ungrantedRefusals !== null)).toEqual([]);
-    // Vacuity: the shipped records hold rows that differ from each claim's restrictive value.
-    // No floor on a write reach other than open: Kubernetes' move took the last bundled engine granted one.
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).exposable).length).toBeGreaterThan(0);
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).singleWriterFile).length).toBeGreaterThan(
-      0,
-    );
+    // No floor on the shipped records: no legacy engine is left since LibreDB's move, the last (backlog PP398).
     expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).maskingExemptColumns !== null)).toEqual(
       legacyEngineIds().filter((id) => censusOf(id).maskingExemptReach !== null),
     );
@@ -247,7 +268,7 @@ describe("Studio's grant of each policy and MCP claim", () => {
     const recordedNone = (writeReach: PolicyClaims["writeReach"]) =>
       grantOf(UNRECORDED, request({ writeReach }), rowWith(UNRECORDED, { writeReach: "none" }));
 
-    expect(legacyRegisterTable("writeReach").libredb).toBe("open");
+    expect(LIBREDB_ROW.grants.writeReach).toBe("open");
     expect(recordedGuarded("none").writeReach).toBe("guarded");
     expect(recordedGuarded("guarded").writeReach).toBe("guarded");
     expect(recordedGuarded("open").writeReach).toBe("open");
@@ -319,7 +340,7 @@ describe("Studio's grant of each policy and MCP claim", () => {
     const refusalOf = (engine: string, deniedFileAccessRefusal: string | null, row = shippedRow(engine)) =>
       grantOf(engine, request({ deniedFileAccessRefusal }), row).deniedFileAccessRefusal;
 
-    expect(legacyRegisterTable("deniedFileAccessRefusal").libredb).toBeNull();
+    expect(LIBREDB_ROW.grants.deniedFileAccessRefusal).toBeNull();
     expect(refusalOf("libredb", own, refusing)).toBe(own);
     expect(refusalOf("libredb", own)).toBe(own);
     expect(refusalOf(UNRECORDED, own)).toBe(own);
@@ -334,7 +355,7 @@ describe("Studio's grant of each policy and MCP claim", () => {
   test("a single-writer file request equal to its grant is read as granted, and any other request leaves the engine refused at every open, by name", () => {
     const of = (engine: string, singleWriterFile: boolean) => grantOf(engine, request({ singleWriterFile }));
 
-    expect(legacyRegisterTable("singleWriterFile").libredb).toBe(true);
+    expect(LIBREDB_ROW.grants.singleWriterFile).toBe(true);
     expect(of("libredb", true)).toMatchObject({ singleWriterFile: true, ungrantedRefusals: null });
     expect(of(UNRECORDED, false)).toMatchObject({ singleWriterFile: false, ungrantedRefusals: null });
     for (const [engine, singleWriterFile] of [
@@ -425,8 +446,9 @@ describe("Studio's grant of each policy and MCP claim", () => {
     expect(
       grantOf("libredb", open, rowWith("libredb", { agentCredentialRequired: true, agentCredential: null })),
     ).toMatchObject({ exposable: false, agentCredentialRequired: true });
-    expect(legacyAgentCredentialTable().libredb).toBeNull();
-    expect(grantOf("libredb", open, rowWith("libredb", { exposable: true }))).toMatchObject({
+    // A row of an engine with no row of its own: LibreDB's grants, whose seeds take no agent credential.
+    expect(rowWith(UNRECORDED).grants.agentCredential).toBeNull();
+    expect(grantOf(UNRECORDED, open, rowWith(UNRECORDED, { exposable: true }))).toMatchObject({
       exposable: false,
       agentCredentialRequired: true,
     });
@@ -503,7 +525,7 @@ describe("Studio's grant of each policy and MCP claim", () => {
     expect(granted.maskingExemptColumns).not.toBe(row);
     expect(Object.isFrozen(granted.maskingExemptColumns)).toBe(true);
     // Each engine's grants are frozen to their leaves, with a row and with none.
-    expect(frozen(grantOf("libredb", BUNDLED_CLAIM_REQUESTS.libredb))).toBe(true);
+    expect(frozen(grantOf("libredb", BASE))).toBe(true);
     expect(frozen(grantOf(UNRECORDED, request()))).toBe(true);
   });
 });
@@ -730,7 +752,7 @@ describe("Studio's grant of each connection claim", () => {
 
   test("a legacy engine's declared field is granted its class only where its register row grants that class", () => {
     for (const type of SHIPPED_DATABASE_TYPES) {
-      const declared = BUNDLED_DECLARED_FIELDS[type];
+      const declared = legacyRows(BUNDLED_DECLARED_FIELDS)[type];
       // The legacy grant is the grant of the fields the engine's declaration declares, read against its register row,
       // as a package engine's manifest fields are read against its row.
       const expected = grantOf(type, BASE, shippedRow(type), {
@@ -819,7 +841,7 @@ describe("Studio's grant of each connection claim", () => {
     const pair = { form: "pair" as const, supersededBy: [] };
 
     expect(of("libredb", keyPair, keyed)).toEqual(keyPair);
-    expect(of("libredb", pair)).toEqual(legacyAgentCredentialTable().libredb);
+    expect<unknown>(of("libredb", pair)).toEqual(LIBREDB_ROW.grants.agentCredential);
     expect(of("libredb", { form: "secret", supersededBy: [] })).toBeNull();
     expect(of("libredb", pair, keyed)).toBeNull();
     expect(of("libredb", { form: "pair", supersededBy: ["apiKeySecret", "apiKeyId"] }, keyed)).toBeNull();
@@ -829,7 +851,7 @@ describe("Studio's grant of each connection claim", () => {
     expect(of("libredb", { form: "pair", supersededBy: ["connectionString"] })).toBeNull();
     expect(of("libredb", null)).toBeNull();
     // A row that grants no agent credential reads any request as null.
-    expect(legacyAgentCredentialTable().libredb).toBeNull();
+    expect(LIBREDB_ROW.grants.agentCredential).toBeNull();
     expect(of("libredb", pair)).toBeNull();
     expect(of(UNRECORDED, pair)).toBeNull();
     expect(of(UNRECORDED, null)).toBeNull();
@@ -958,13 +980,7 @@ describe("Studio's grant of each agent mode claim", () => {
     ).toEqual([]);
     // Vacuity: the shipped engines' rows hold empty readings and the legacy rows full and partial ones.
     expectSomeNotAll(shippedEngines().map(({ grants }) => grants.agentReadings.length === 0));
-    expect(
-      SHIPPED_DATABASE_TYPES.some((type) => {
-        const readings = grantedReadings[type];
-        return readings.length > 0 && readings.length < CURATED_OPERATION_KINDS.length;
-      }),
-    ).toBe(true);
-    // No legacy row grants every reading since PostgreSQL's move into its provider package (#3177).
+    // No legacy row is left to grant part of the readings since LibreDB's move, the last (backlog PP398).
   });
 
   const STATEMENT_LANGUAGE_CASES = [
@@ -1036,7 +1052,8 @@ describe("Studio's grant of each agent mode claim", () => {
       ...CURATED_OPERATION_KINDS.map((dropped) => CURATED_OPERATION_KINDS.filter((kind) => kind !== dropped)),
       ...CURATED_OPERATION_KINDS.map((kind) => [kind]),
     ];
-    const cases = SHIPPED_DATABASE_TYPES.flatMap((type) =>
+    // Each row of LEGACY_ROWS, LibreDB's among them since no legacy row is left after its move.
+    const cases = Object.keys(LEGACY_ROWS).flatMap((type) =>
       requests.map((requested) => {
         const reviewed = legacyRow(type).grants.agentReadings;
         return { type, requested, expected: reviewed.filter((reading) => requested.includes(reading)) };
@@ -1070,17 +1087,9 @@ describe("Studio's grant of each agent mode claim", () => {
     expect(Object.isFrozen(AGENT_READING_NAMES)).toBe(true);
   });
 
-  test("StatementLanguageRequest is a bundled engine's requested statement language as its literal type", () => {
-    const libredb: StatementLanguageRequest<"libredb"> = "libredbkv";
-    // @ts-expect-error The request's literal type, never the claim's whole vocabulary.
-    const libredbAsKubectl: StatementLanguageRequest<"libredb"> = "kubectl";
-
-    // Every legacy engine requests a statement language since Snowflake, the last that requested none, moved into its
-    // package, so the null request has no bundled subject.
-    expect(libredb).toBe(BUNDLED_CLAIM_REQUESTS.libredb.agent.statementLanguage);
-    // The refused assignment holds whatever it was handed at run time; typecheck is what refuses it.
-    expect<unknown>(libredbAsKubectl).toBe("kubectl");
-  });
+  // "StatementLanguageRequest is a bundled engine's requested statement language as its literal type" left with
+  // LibreDB's move: the generated request record keys no bundled engine, so no literal type is left to read (backlog
+  // PP398).
 
   test("an agent mode claim value outside its vocabulary is refused by name, naming the claim and the engine", () => {
     const wrong = (value: unknown) => value as never;
@@ -1109,8 +1118,8 @@ describe("Studio's grant of each agent mode claim", () => {
 describe("the register's legacy rows the grant reader reads", () => {
   /**
    * A register of the rows of `engines` structured-cloned from the committed register, or crafted from LibreDB's for an
-   * engine it holds none for (`rowWith`): LibreDB's is the one legacy row left since PostgreSQL's and DuckDB's moves into
-   * their provider packages (#3177), so a second row is a planted engine's.
+   * engine it holds none for (`rowWith`): the committed register holds no legacy row since LibreDB's move, the last, so
+   * every row is LibreDB's package row re-keyed or a planted engine's.
    */
   const registerOf = (...engines: string[]) => {
     const committed = readGrantRegister(SHIPPED_DATABASE_TYPES);
@@ -1127,8 +1136,8 @@ describe("the register's legacy rows the grant reader reads", () => {
     expect(rows.libredb).toBe(register.rowFor({ legacy: LEGACY_KEY, engine: "libredb" }) as never);
     expect(Object.isFrozen(rows)).toBe(true);
     expect(Object.isFrozen(rows.libredb)).toBe(true);
-    // Vacuity: the rows read are the committed register's, not empty grants.
-    expect(rows.libredb?.grants.writeReach).toBe(legacyEngineGrants("libredb").writeReach);
+    // Vacuity: the rows read are the register's, not empty grants.
+    expect(rows.libredb?.grants.writeReach).toBe(LIBREDB_ROW.grants.writeReach);
   });
 
   test("grantEngineClaims refuses by name a register row of another engine", () => {
@@ -1136,9 +1145,7 @@ describe("the register's legacy rows the grant reader reads", () => {
       "grantEngineClaims was handed the register row of acmeplanted for libredb",
     );
     // Vacuity: the same row keyed to the engine it is handed for is read.
-    expect(grantOf("libredb", request(), rowWith("libredb")).writeReach).toBe(
-      legacyRegisterTable("writeReach").libredb,
-    );
+    expect(grantOf("libredb", request(), rowWith("libredb")).writeReach).toBe(LIBREDB_ROW.grants.writeReach);
   });
 
   test("the test helpers refuse by name an id with no legacy row, never reading another engine's SQL text request", () => {
@@ -1157,10 +1164,9 @@ describe("the register's legacy rows the grant reader reads", () => {
     expect(() => legacyEngineGrants("toString")).toThrow(
       "the grant reader holds no legacy grants for toString: the legacy adapter serves no engine of that id",
     );
-    // Vacuity: a served engine's grants are its legacy row's, granted against its request.
-    const served = legacyEngineIds()[0];
-    if (served === undefined) throw new Error("the legacy adapter serves no engine");
-    expect(legacyEngineGrants(served)).toEqual(grantOf(served, BUNDLED_CLAIM_REQUESTS[served]));
+    // A served engine's grants were its legacy row's, granted against its request; the legacy adapter serves no engine
+    // since LibreDB's move, the last (backlog PP398).
+    expect(legacyEngineIds()).toEqual([]);
   });
 
   test("legacyGrantRows refuses an engine the register holds no legacy row for, naming it", () => {
@@ -1169,20 +1175,17 @@ describe("the register's legacy rows the grant reader reads", () => {
     );
   });
 
-  /** LibreDB's committed grants with its agent credential superseded by `fields`. */
+  /** LibreDB's grants with its agent credential superseded by `fields`. */
   function supersededBy(...fields: string[]): RegisterGrants {
-    const committed = legacyGrantRows(readGrantRegister(SHIPPED_DATABASE_TYPES), ["libredb"]);
-    return { ...(committed.libredb as RegisterRow).grants, agentCredential: { form: "pair", supersededBy: fields } };
+    return { ...LIBREDB_ROW.grants, agentCredential: { form: "pair", supersededBy: fields } };
   }
 
   test("legacyAgentCredentials answers each engine's agent credential of its legacy row, each superseding field found among the fields it is handed, frozen", () => {
-    // No legacy row names a superseding field since Elasticsearch moved into its provider package, so a planted row is
-    // crafted to name the API key pair, beside LibreDB's committed row: PostgreSQL's, crafted so before, is its provider
-    // package's since #3177.
-    const rows = legacyGrantRows(readGrantRegister(SHIPPED_DATABASE_TYPES), ["libredb"]);
+    // No row names a superseding field since Elasticsearch moved into its provider package, so a planted row is
+    // crafted to name the API key pair, beside LibreDB's row.
     const credentials = legacyAgentCredentials(
       {
-        libredb: (rows.libredb as RegisterRow).grants,
+        libredb: LIBREDB_ROW.grants,
         acmeplanted: supersededBy("apiKeyId", "apiKeySecret"),
       },
       BODY_CONNECTION_FIELDS,
@@ -1226,10 +1229,8 @@ describe("the register's legacy rows the grant reader reads", () => {
     expect(SHIPPED_DATABASE_TYPES.map((engine) => legacyEngineGrants(engine).servesOneSession)).toEqual(
       SHIPPED_DATABASE_TYPES.map((engine) => grantsOf(engine).servesOneSession),
     );
-    // Vacuity: each holds some shipped engines. Every legacy row grants agent execution since Snowflake, the last that
-    // granted none, moved into its provider package (backlog PP392), and every one serves one session since
-    // PostgreSQL, the last that served more, moved into its provider package (#3177).
-    for (const list of [executing, oneSession]) expect(list.length).toBeGreaterThan(0);
+    // No legacy row is left since LibreDB's move, the last, so both lists are empty (backlog PP398).
+    for (const list of [executing, oneSession]) expect(list).toEqual([]);
   });
 });
 
@@ -1326,7 +1327,9 @@ describe("Studio's grant of each SQL text claim", () => {
     const all = sqlText({ ...loose, confirmExemptForms: forms });
     expect(sqlTextGrants(sqlText({ ...all, grammarSha256: digest() }), row)).toEqual(RESTRICTIVE);
     expect(sqlTextGrants(sqlText({ ...all, grammarSha256: null }), row)).toEqual(RESTRICTIVE);
-    const unreviewing = rowWith("libredb", { ...row.grants, grammarSha256: null });
+    // LibreDB's package states its statement language as data, which a row reviewing it would grant alone, so the row
+    // here reviews neither the grammar nor the language.
+    const unreviewing = rowWith("libredb", { ...row.grants, grammarSha256: null, languageSha256: null });
     expect(sqlTextGrants(sqlText({ ...all, grammarSha256: null }), unreviewing)).toEqual(RESTRICTIVE);
     expect(sqlTextGrants(all, unreviewing)).toEqual(RESTRICTIVE);
     expect(sqlTextGrants(all, null)).toEqual(RESTRICTIVE);
@@ -1666,7 +1669,9 @@ describe("Studio's grant of the agent overlay's command-shaped catalog read", ()
   });
 
   test("for every shipped engine, the granted catalogReadCommandShaped is its declaration's request and its register row's review", () => {
-    const asked = SHIPPED_DATABASE_TYPES.filter((type) => BUNDLED_CLAIM_REQUESTS[type].agent.catalogReadCommandShaped);
+    const asked = SHIPPED_DATABASE_TYPES.filter(
+      (type) => legacyRowsAs<ClaimRequestEntry>(BUNDLED_CLAIM_REQUESTS)[type].agent.catalogReadCommandShaped,
+    );
     const reviewed = SHIPPED_DATABASE_TYPES.filter((type) => legacyRow(type).grants.catalogReadCommandShaped);
     const granted = SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).catalogReadCommandShaped);
 
@@ -1677,7 +1682,7 @@ describe("Studio's grant of the agent overlay's command-shaped catalog read", ()
     // No shipped legacy engine requests the claim since Elasticsearch and OpenSearch, the two that did, moved into
     // their provider package; the case above holds the grant of a package's request against its register row.
     expect(granted).toEqual([]);
-    expect(BUNDLED_CLAIM_REQUESTS.libredb.agent.catalogReadCommandShaped).toBe(false);
+    expect(BASE.agent.catalogReadCommandShaped).toBe(false);
   });
 });
 
@@ -1836,11 +1841,12 @@ describe("the grant reader's inputs", () => {
 
 /**
  * Whether `value` is keyed by engine by its shape, frozen or not: a non-empty list or set whose every member is a
- * shipped engine id, a non-empty map whose every key is one, or a non-empty object whose every own key is one.
+ * shipped engine id, a package engine's included, a non-empty map whose every key is one, or a non-empty object whose
+ * every own key is one.
  */
 function engineKeyed(value: unknown): boolean {
   if (typeof value !== "object" || value === null) return false;
-  const shipped = new Set<string>(SHIPPED_DATABASE_TYPES);
+  const shipped = new Set<string>(shippedEngineIds());
   const ids: unknown[] = Array.isArray(value)
     ? value
     : value instanceof Set
@@ -1879,10 +1885,10 @@ describe("the grant reader's engine-keyed exports", () => {
     // a table, a list, a set and a map are each found, and a value holding a name that is no engine id is not.
     expect(
       engineKeyedExports({
-        frozenTable: Object.freeze({ ...legacyGrantTable("writeReach") }),
-        table: { ...legacyGrantTable("writeReach") },
+        frozenTable: Object.freeze(Object.fromEntries(shippedEngineIds().map((engine) => [engine, "open"]))),
+        table: Object.fromEntries(shippedEngineIds().map((engine) => [engine, "open"])),
         someEngines: { libredb: 1 },
-        list: SHIPPED_DATABASE_TYPES.filter((engine) => legacyEngineGrants(engine).agentExecution),
+        list: [...shippedEngineIds()],
         set: new Set(["libredb"]),
         map: new Map([["libredb", 1]]),
         mixed: { libredb: 1, rowFor: 2 },

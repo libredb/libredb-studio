@@ -4,6 +4,6 @@ import type { LegacyProviderBuild } from "@/lib/db/types";
 import type { BundledEngineId } from "./catalog.generated";
 
 /** Each legacy engine's provider build, loaded from its entry module on demand, read by `openLegacyEngine`. */
-export const LEGACY_PROVIDERS: Readonly<Record<BundledEngineId, () => Promise<LegacyProviderBuild>>> = Object.freeze({
-  libredb: () => import("@/lib/db/providers/embedded/libredb").then((loaded) => loaded.LIBREDB_LEGACY_PROVIDER),
-});
+export const LEGACY_PROVIDERS: Readonly<Record<BundledEngineId, () => Promise<LegacyProviderBuild>>> = Object.freeze(
+  {},
+);

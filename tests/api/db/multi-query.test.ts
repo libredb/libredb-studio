@@ -34,7 +34,7 @@ import { installStandInRecord, standInRecord } from "../../helpers/stand-in-reco
 import { STAND_IN_TYPE } from "../../helpers/stand-in-vocabulary";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { createMockProvider } from "../../helpers/mock-provider";
-import { craftedCatalog, withEngineRecord } from "../../helpers/package-catalog";
+import { craftedCatalog } from "../../helpers/package-catalog";
 import { servingCommittedPackageOver } from "../../helpers/committed-package-catalog";
 import { batchScriptGrammar, proceduralScriptGrammar } from "../../helpers/planted-sql-grammar";
 import { editorEntryOf } from "../../helpers/editor-session-entry";
@@ -102,26 +102,31 @@ interface Answered {
   readonly executionTime?: number;
   readonly warnings?: readonly Warning[];
   readonly columnTypes?: Readonly<Record<string, string>>;
+  /** Each result a unit of several statements answers, in order, in place of the one its other members state. */
+  readonly resultSets?: readonly Answered[];
 }
 
-/** The package's answer of `answered`: one result of its rows, each row's cells in the order of its fields. */
-function executeAnswer({ rows = [], fields = [], rowCount, warnings = [], columnTypes = {} }: Answered): ExecuteAnswer {
+/** One result of `answered`'s rows, each row's cells in the order of its fields. */
+function resultOf({ rows = [], fields = [], rowCount, columnTypes = {} }: Answered): ExecuteAnswer["results"][number] {
   const cells = rows.map((row) => fields.map((field) => row[field]));
   let at = 0;
   return {
-    results: [
-      {
-        columns: fields.map((name) => (columnTypes[name] === undefined ? { name } : { name, type: columnTypes[name] })),
-        ...(rowCount === undefined ? {} : { rowCount }),
-        next: (limit) => {
-          const batch = cells.slice(at, at + limit.maxRows);
-          at += batch.length;
-          return Promise.resolve({ rows: batch, done: at >= cells.length });
-        },
-        close: () => Promise.resolve(),
-      },
-    ],
-    warnings,
+    columns: fields.map((name) => (columnTypes[name] === undefined ? { name } : { name, type: columnTypes[name] })),
+    ...(rowCount === undefined ? {} : { rowCount }),
+    next: (limit) => {
+      const batch = cells.slice(at, at + limit.maxRows);
+      at += batch.length;
+      return Promise.resolve({ rows: batch, done: at >= cells.length });
+    },
+    close: () => Promise.resolve(),
+  };
+}
+
+/** The package's answer of `answered`: one result, or one per result set where it states several. */
+function executeAnswer(answered: Answered): ExecuteAnswer {
+  return {
+    results: (answered.resultSets ?? [answered]).map(resultOf),
+    warnings: answered.warnings ?? [],
     executionTimeMs: 1,
     pageApplied: false,
   };
@@ -929,13 +934,13 @@ describe("POST /api/db/multi-query", () => {
 
   // #1312: what one request carries is the dialect's unit, not the `;`-statement.
   describe("execution units", () => {
-    const executed = () => (mockProvider.query as ReturnType<typeof mock>).mock.calls.map((call) => call[0]);
+    const executed = sent;
 
-    // No engine Studio bundles states a batch script since SQL Server moved into its provider package, so the batch
-    // cases read LibreDB's record, the one legacy engine left (#3177), with its statement grammar planted to run in
-    // batches between GO lines.
-    inPlaceOfFileCatalog(() => craftedCatalog({}, { libredb: batchScriptGrammar() }, fileCatalog));
-    const batches = { ...validConnection, type: "libredb" };
+    // The batch cases read the file's served PostgreSQL package, with its statement grammar planted to run in batches
+    // between GO lines: no engine is bundled since LibreDB's move into its provider package (#3182), and the package's
+    // execute is the file's fake, which records each unit it is sent.
+    inPlaceOfFileCatalog(() => craftedCatalog({}, { postgres: batchScriptGrammar() }, fileCatalog));
+    const batches = { ...validConnection, type: "postgres" };
 
     test("a batch is ONE provider call, sent whole and unbounded", async () => {
       const sql = "DECLARE @x INT = 5; SELECT @x * 2 AS doubled;\nGO\nSELECT 3 AS c";
@@ -949,7 +954,7 @@ describe("POST /api/db/multi-query", () => {
 
       expect(data.statementCount).toBe(2);
       // Only the script's last unit is bounded, as only its last statement was before.
-      expect(executed()).toEqual(["DECLARE @x INT = 5; SELECT @x * 2 AS doubled", "SELECT 3 AS c LIMIT 50"]);
+      expect(executed()).toEqual(["DECLARE @x INT = 5; SELECT @x * 2 AS doubled", "SELECT 3 AS c LIMIT 500"]);
       expect(data.statements.map((statement) => statement.sql)).toEqual([
         "DECLARE @x INT = 5; SELECT @x * 2 AS doubled",
         "SELECT 3 AS c",
@@ -964,7 +969,7 @@ describe("POST /api/db/multi-query", () => {
 
       await POST(req as never);
 
-      expect(executed()).toEqual(["SELECT 1; SELECT * FROM big LIMIT 50"]);
+      expect(executed()).toEqual(["SELECT 1; SELECT * FROM big LIMIT 500"]);
     });
 
     test.each([
@@ -990,65 +995,9 @@ describe("POST /api/db/multi-query", () => {
       expect(executed()).toEqual(["SELECT 1; DELETE FROM t"]);
     });
 
-    test.each<[string, unknown[], number]>([
-      ["empty", [], 0],
-      ["with rows", [{ c: 4 }, { c: 5 }, { c: 6 }], 3],
-    ])("a batch with several result sets shows the last one, %s (#2286)", async (_label, lastRows, rowCount) => {
-      (mockProvider.query as ReturnType<typeof mock>).mockImplementation(async () => ({
-        rows: [{ a: 1 }],
-        fields: ["a"],
-        rowCount: 1,
-        executionTime: 1,
-        resultSets: [
-          { rows: [{ a: 1 }], fields: ["a"] },
-          { rows: [{ b: 2 }, { b: 3 }], fields: ["b"], columnTypes: { b: "int" } },
-          { rows: lastRows, fields: ["c"], columnTypes: { c: "int" } },
-        ],
-      }));
-      const req = createMockRequest("/api/db/multi-query", {
-        method: "POST",
-        body: { connection: batches, sql: "SELECT 1 AS a; SELECT b FROM t; SELECT c FROM empty" },
-      });
-
-      const data = await parseResponseJSON<{
-        rows: unknown[];
-        fields: string[];
-        rowCount: number;
-        columnTypes?: Record<string, string>;
-        statements: { columnTypes?: Record<string, string> }[];
-      }>(await POST(req as never));
-
-      expect(data.rows).toEqual(lastRows);
-      expect(data.fields).toEqual(["c"]);
-      expect(data.rowCount).toBe(rowCount);
-      expect(data.columnTypes).toEqual({ c: "int" });
-      expect(data.statements[0].columnTypes).toEqual({ c: "int" });
-    });
-
-    test("a batch ending in a write still shows its last result set (#2286)", async () => {
-      (mockProvider.query as ReturnType<typeof mock>).mockImplementation(async () => ({
-        rows: [{ a: 1 }],
-        fields: ["a"],
-        rowCount: 1,
-        executionTime: 1,
-        resultSets: [
-          { rows: [{ a: 1 }], fields: ["a"] },
-          { rows: [], fields: ["c"], columnTypes: { c: "int" } },
-        ],
-      }));
-      const req = createMockRequest("/api/db/multi-query", {
-        method: "POST",
-        body: { connection: batches, sql: "SELECT 1 AS a; SELECT c FROM empty; DELETE FROM t" },
-      });
-
-      const data = await parseResponseJSON<{ rows: unknown[]; fields: string[]; rowCount: number }>(
-        await POST(req as never),
-      );
-
-      expect(data.rows).toEqual([]);
-      expect(data.fields).toEqual(["c"]);
-      expect(data.rowCount).toBe(0);
-    });
+    // The cases of a batch answering several result sets (#2286) read a legacy provider's `resultSets`, of which the route
+    // showed the last; they left with LibreDB's move into its provider package (#3182), since no legacy engine is left, and
+    // a package's execute answers its results as a list the route reads the first of (backlog PP398).
 
     test.each<[string, Record<string, unknown>, number]>([
       // One result set after a write: the engine's count is the INSERT's, not the shown rows'.
@@ -1060,7 +1009,7 @@ describe("POST /api/db/multi-query", () => {
       // No result set at all: the engine's count is the only one there is.
       ["UPDATE t SET a = 1; UPDATE u SET b = 2", { rows: [], fields: [], rowCount: 7 }, 7],
     ])("a batch's count is its shown rows when it has a result set: %s", async (sql, answer, rowCount) => {
-      (mockProvider.query as ReturnType<typeof mock>).mockImplementation(async () => ({ executionTime: 1, ...answer }));
+      mockQuery.mockImplementation(async () => ({ executionTime: 1, ...answer }));
       const req = createMockRequest("/api/db/multi-query", { method: "POST", body: { connection: batches, sql } });
 
       const data = await parseResponseJSON<{ statements: { rowCount: number }[] }>(await POST(req as never));
@@ -1069,7 +1018,7 @@ describe("POST /api/db/multi-query", () => {
     });
 
     test("a single-statement unit keeps the engine's own result even when it carries several sets", async () => {
-      (mockProvider.query as ReturnType<typeof mock>).mockImplementation(async () => ({
+      mockQuery.mockImplementation(async () => ({
         rows: [{ a: 1 }],
         fields: ["a"],
         rowCount: 1,
@@ -1090,18 +1039,17 @@ describe("POST /api/db/multi-query", () => {
     });
   });
 
-  // No engine Studio bundles states a procedural script since Oracle moved into its provider package, so this case
-  // reads LibreDB's record, the one legacy engine left (#3177), with its statement grammar planted to run procedural
-  // units between `/` lines.
+  // This case reads the file's served PostgreSQL package, with its statement grammar planted to run procedural units
+  // between `/` lines: no engine is bundled since LibreDB's move into its provider package (#3182).
   describe("procedural units", () => {
-    const executed = () => (mockProvider.query as ReturnType<typeof mock>).mock.calls.map((call) => call[0]);
-    inPlaceOfFileCatalog(() => craftedCatalog({}, { libredb: proceduralScriptGrammar() }, fileCatalog));
+    const executed = sent;
+    inPlaceOfFileCatalog(() => craftedCatalog({}, { postgres: proceduralScriptGrammar() }, fileCatalog));
 
     test("a procedural unit is one call that keeps its END;, and the `/` line is never sent", async () => {
       const req = createMockRequest("/api/db/multi-query", {
         method: "POST",
         body: {
-          connection: { ...validConnection, type: "libredb", port: 50000 },
+          connection: { ...validConnection, type: "postgres", port: 50000 },
           sql: "CREATE PROCEDURE p AS BEGIN UPDATE emp SET a = 1; END;\n/\nBEGIN p; END;",
         },
       });
@@ -1632,10 +1580,13 @@ describe("POST /api/db/multi-query: a type that declares a console text bound", 
   });
 
   test("a type that declares no bound is split and run as before", async () => {
-    // The stand-in is LibreDB's record, the one legacy engine left, so the unbounded type here is PostgreSQL, served from
-    // its provider package (#3177) beside the stand-in.
+    // The unbounded type here is PostgreSQL, served from its provider package (#3177) by the file's catalog, with the
+    // planted stand-in's bounded record beside it.
     remove();
-    installServerCatalog(withEngineRecord(fileCatalog, STAND_IN_TYPE, () => standInRecord({ maxTextBytes: 64 })));
+    installServerCatalog({
+      engines: new Map([...fileCatalog.engines, [STAND_IN_TYPE, standInRecord({ maxTextBytes: 64 })]]),
+      unavailable: fileCatalog.unavailable,
+    });
     remove = forgetServerCatalog;
     mockQuery.mockClear();
     const res = await POST(

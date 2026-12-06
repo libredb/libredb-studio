@@ -11,29 +11,6 @@
  */
 import type { AllowlistEntry } from "./scan";
 
-export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
-  {
-    file: "src/lib/agent/languages/libredbkv/adapter.ts",
-    modules: ["embedded/libredb-command.ts"],
-  },
-  {
-    file: "src/lib/db/editor-language/index.ts",
-    modules: ["embedded/libredb-editor-language.ts"],
-  },
-  {
-    file: "src/lib/db/engine-catalog/legacy-engine-facets.generated.ts",
-    modules: ["embedded/libredb-engine-facets.ts"],
-  },
-  {
-    file: "src/lib/db/engine-catalog/legacy-providers.generated.ts",
-    modules: ["embedded/libredb.ts"],
-  },
-  {
-    file: "src/lib/db/operations/libredbkv-admission.ts",
-    modules: ["embedded/libredb-command.ts"],
-  },
-  {
-    file: "src/lib/db/query-generators/index.ts",
-    modules: ["embedded/libredb-generators.ts"],
-  },
-];
+// Empty since LibreDB's legacy modules, the last provider modules core imported, left with its move into its provider
+// package (#3182).
+export const INWARD_IMPORTS: readonly AllowlistEntry[] = [];

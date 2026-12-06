@@ -274,7 +274,10 @@ describe("runnableTarget", () => {
   });
 
   test("answers the whole text as written in an editor language other than sql, a comment included", () => {
-    expect(runnableTarget(sqlAt("# note", 6, { editorLanguage: "libredb" }))).toEqual({ statement: "# note" });
+    // A package engine's own language, cast as the editor's prop is: LibreDB's was this case's until its move (#3182).
+    expect(runnableTarget(sqlAt("# note", 6, { editorLanguage: "acme-commands" as "sql" }))).toEqual({
+      statement: "# note",
+    });
     expect(runnableTarget(sqlAt("-- note", 0, { editorLanguage: "json" }))).toEqual({ statement: "-- note" });
   });
 

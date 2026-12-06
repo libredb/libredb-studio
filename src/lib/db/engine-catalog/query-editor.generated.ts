@@ -2,24 +2,10 @@
 // Change a declaration's authored member and run: bun run engines:generate
 
 /** Each query dialect's row, `editor.dialect`, read by `QUERY_DIALECTS` (CONTRACT.md, M-77). */
-export const BUNDLED_QUERY_DIALECTS = Object.freeze({
-  libredb: Object.freeze({
-    tabType: "libredb",
-    offersColumnProfiling: false,
-    offersCodeGeneration: true,
-    offersCountQuery: false,
-    offersSqlExport: true,
-    historyMask: null,
-    generators: null,
-  }),
-});
+export const BUNDLED_QUERY_DIALECTS = Object.freeze({});
 
 /** Each tab type's editor language, `editor.language.monacoId`, read by `DIALECT_EDITORS` (CONTRACT.md, M-77). */
-export const BUNDLED_DIALECT_EDITORS = Object.freeze({
-  libredb: Object.freeze({ monacoId: "libredb" }),
-});
+export const BUNDLED_DIALECT_EDITORS = Object.freeze({});
 
 /** Each editor language's accent, console and console, tokenizer and completion data, read by `EDITOR_LANGUAGES`. */
-export const BUNDLED_EDITOR_LANGUAGES = Object.freeze({
-  libredb: Object.freeze({ accent: "border-hue-violet/40", console: false }),
-});
+export const BUNDLED_EDITOR_LANGUAGES = Object.freeze({});

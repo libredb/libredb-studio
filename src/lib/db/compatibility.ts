@@ -52,15 +52,17 @@ export const SHIPPED_DATABASE_TYPES: readonly BundledEngineId[] = Object.freeze(
  * narrowed to the values the bundled declarations author, which may be one location alone.
  */
 function locationOf(type: BundledEngineId): CatalogEntry["location"] {
-  return BUNDLED_CATALOG[type].location;
+  const entry: CatalogEntry = BUNDLED_CATALOG[type];
+  return entry.location;
 }
 
 /**
  * The shipped ids that are databases a user already runs, in the catalog's order: every engine whose declaration
  * authors `location` as `external`.
  *
- * `libredb` is the embedded store this app carries with it, the one engine whose declaration says `embedded`; every
- * other id is an external engine you point the product at. SQLite and DuckDB are files rather than servers and are
+ * `libredb` is the embedded store this app carries with it, the one engine whose location is `embedded`, stated by its
+ * provider package's manifest, so no bundled declaration says it any more; every other id is an external engine you
+ * point the product at. SQLite and DuckDB are files rather than servers and are
  * still external: each is the user's file, opened from a path they give us. Everything published as a database count
  * means the external set - README.md's "<N> drivers reach <M> named engines", the login hero's engine claim - so the
  * split needs a definition somewhere, and it belongs beside `SHIPPED_DATABASE_TYPES` rather than in the UI that prints

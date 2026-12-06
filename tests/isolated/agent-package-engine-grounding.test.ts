@@ -299,7 +299,7 @@ async function openRun(
   connection: EngineConnection,
   mode: AgentRunMode,
   workflowType: AgentRunWorkflowType,
-  facts: { readonly statementLanguage?: "libredbkv" } = {},
+  facts: { readonly statementLanguage?: "sql" } = {},
 ) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-package-grounding-"));
   dataDirs.push(dataDir);
@@ -616,7 +616,9 @@ describe("an agent run's grounding on a provider package's engine", () => {
   test("a statement-sending run's grounding on a package engine that takes no read-only execute is refused by name at its read-only statement session's opener, before its package opens", async () => {
     const seen = hooksFor(TREE);
     const connection = connectionOf(TREE);
-    const run = await openRun(connection, "agent", "investigation", { statementLanguage: "libredbkv" });
+    // SQL, a statement language this Studio holds: LibreDB's libredbkv was this case's language until it became its
+    // provider package's data (#3182).
+    const run = await openRun(connection, "agent", "investigation", { statementLanguage: "sql" });
     const script = scriptedModel(answersProse("No report."));
     const driven = await runInvestigation(run.runId, {
       service: run.service,

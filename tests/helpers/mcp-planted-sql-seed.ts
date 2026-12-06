@@ -22,6 +22,7 @@ import { randomUUID } from "node:crypto";
 import type { RegisterGrants } from "@libredb/grant-register";
 import { type ExecuteAnswer, type ExecuteRequest, rowsSource, type TreeRequest } from "@libredb/provider-sdk/calls";
 import type { EngineRecord } from "@/lib/db/server-catalog";
+import type { CommittedPackages } from "./committed-package-catalog";
 import type { DatabaseType } from "@/lib/types";
 import { opensLocalFile, withHostPaging, withLoosestClaims, withReadQueryForms } from "./package-catalog";
 import { admitSessionPackages, declaredGrammarSha256, type SessionPackage, setHooks } from "./package-session-fixture";
@@ -91,24 +92,31 @@ export interface PlantedMcpSqlSeeds {
 
 /**
  * Writes the two planted packages, and `others`, into the providers directory `providers`, admits them through boot
- * admission and installs the catalog they compose; answers the planted engines as that catalog holds them.
+ * admission and installs the catalog they compose, with the committed packages `beside` served in it where a case
+ * names them (`admitSessionPackages`); answers the planted engines as that catalog holds them.
  *
  * @throws {Error} From `admitSessionPackages`, naming a package admission refuses.
  */
 export async function plantMcpSqlSeeds(
   providers: string,
   others: readonly SessionPackage[] = [],
+  beside?: CommittedPackages,
 ): Promise<PlantedMcpSqlSeeds> {
   const fileRefusal = `A planted refusal ${randomUUID()}.`;
-  const engines = await admitSessionPackages(providers, [SQL_PACKAGE, FILE_PACKAGE, ...others], {
-    [PLANTED_SQL_ENGINE]: { ...sqlRow(SQL_PACKAGE), deniedFileAccessRefusal: null },
-    [PLANTED_FILE_ENGINE]: {
-      ...sqlRow(FILE_PACKAGE),
-      opensLocalFile: true,
-      readsFileAccessPosture: true,
-      deniedFileAccessRefusal: fileRefusal,
+  const engines = await admitSessionPackages(
+    providers,
+    [SQL_PACKAGE, FILE_PACKAGE, ...others],
+    {
+      [PLANTED_SQL_ENGINE]: { ...sqlRow(SQL_PACKAGE), deniedFileAccessRefusal: null },
+      [PLANTED_FILE_ENGINE]: {
+        ...sqlRow(FILE_PACKAGE),
+        opensLocalFile: true,
+        readsFileAccessPosture: true,
+        deniedFileAccessRefusal: fileRefusal,
+      },
     },
-  });
+    beside,
+  );
   const record = (id: DatabaseType): PlantedEngine => {
     const engine = engines.get(id);
     if (engine === undefined) throw new Error(`the planted engine ${id} was not admitted`);

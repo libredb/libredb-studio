@@ -74,7 +74,8 @@ describe("the schema a model is shown for a tool", () => {
       expect({ key, schema: JSON.stringify(ours) }).toEqual({ key, schema: JSON.stringify(sdk) });
       compared += 1;
     }
-    expect(compared).toBeGreaterThan(10);
+    // SQL's tools alone since LibreDB's libredbkv tools left with its provider package (#3182): nine measured.
+    expect(compared).toBeGreaterThan(5);
   });
 
   test("closes the object a record holds, as the SDK closes every declared object", () => {

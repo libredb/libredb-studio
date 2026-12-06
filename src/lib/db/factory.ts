@@ -863,7 +863,7 @@ function fileIdentity(connection: EngineConnection): string | null {
  * the caller's own posture, so a caller is never lent a handle wider than its own. Both sides are normalised to
  * `=== true`, so an absent caller posture (no argument) reads as deny, matching the default
  * `getOrCreateProvider` records and keeping the fail-closed polarity. The gate is skipped for
- * every other engine (libredb), where no such posture exists, so their borrow is unchanged; no legacy engine reads
+ * every other engine, where no such posture exists, so its borrow is unchanged; no legacy engine reads
  * the posture since DuckDB's move into packages/provider-duckdb, so the gate is kept for the rule, not for an engine.
  * Under `editorExecutionContext` every role that can resolve one seed record gets the same
  * posture, so on a seed the gate never splits one record between two handles. When it finds
@@ -872,14 +872,14 @@ function fileIdentity(connection: EngineConnection): string | null {
  *
  * The cost of that is real and is paid by the editor. If an operations acquisition reaches
  * a single-writer connection nobody has browsed yet, `acquireExecutionProfileProvider`
- * opens the file and caches the handle under the PROFILED key; on LibreDB that handle
- * takes the writer lock, so `getOrCreateProvider` then fails on it, and browsing that
+ * opens the file and caches the handle under the PROFILED key; on an engine whose handle
+ * takes the file's writer lock, `getOrCreateProvider` then fails on it, and browsing that
  * connection in the sidebar is refused until the profiled entry is evicted (30 minutes
  * idle). Lifting it would mean serving an editor request a provider opened under an
  * execution profile, which is the isolation invariant `acquireExecutionProfileProvider`
  * exists to keep - so the lockout is the chosen side of that trade, not an oversight.
- * An acquisition that sends statements never takes the lock: LibreDB opens it through
- * its read-only file adapter, beside the writer and before it.
+ * LibreDB, whose legacy provider was the engine that met it, now keeps the same trade in
+ * its provider package's own handle registry, which this borrow never reaches.
  */
 export function findOpenSingleWriterProvider(
   connection: EngineConnection,
@@ -941,8 +941,9 @@ const profiledProviderCache = new Map<string, CachedSession>();
 /**
  * The profiled cache's key, which is the shared cache's key with the profile framed onto it
  * (GHSA-3wh2-8x78-jfw4). It used to be `${profile}::${connection.id}`, so it carried the same
- * forgeable id and was reachable by the same forgery - reproduced on this path too, in
- * `tests/isolated/factory-legacy-provider.test.ts`. {@link providerCacheKey} states the whole argument.
+ * forgeable id and was reachable by the same forgery - reproduced on this path too, by a legacy
+ * engine's cases that left with LibreDB's move into its provider package (#3182).
+ * {@link providerCacheKey} states the whole argument.
  *
  * The profile stays in the key because the two caches' isolation is per profile: an
  * `agent-read-only` acquisition may never be served what `agent-operations` opened.
@@ -1523,8 +1524,8 @@ async function openEditorProvider(
   // two accounts share, or a copied id), and then each request closes the other's handle. On DuckDB's legacy
   // provider, before its move into packages/provider-duckdb, a second read-write handle kept its own copy of the
   // catalog and checkpointed it over the file when it closed, losing the first handle's committed rows on Linux and
-  // macOS and corrupting the file after a bulk write, and Windows refused the second open; LibreDB, the legacy engine
-  // granted a single-writer file, refuses it on every platform. So every such stale handle is closed first, as the
+  // macOS and corrupting the file after a bulk write, and Windows refused the second open; an engine whose file takes
+  // a writer lock refuses it on every platform. So every such stale handle is closed first, as the
   // query-timeout change above closes its own, leaving this open as the file's only handle; the session
   // state on a closed handle (temporary tables, SET values) goes with it. Entries of a DIFFERENT
   // connection id on the same file are the separate, pre-existing D240 case and are left alone here.
@@ -2611,16 +2612,16 @@ export async function acquireExecutionProfileProvider(
     opening a second one for this acquisition does not produce a less privileged
     handle - it throws, and the run continues silently ungrounded (a `ConnectionError`
     becomes an unavailable capture). Every agent grounding read on a LibreDB
-    connection was lost that way from the moment anyone browsed it in the sidebar.
+    connection was lost that way from the moment anyone browsed it in the sidebar,
+    while its legacy provider was served here.
 
     Two bounds keep the isolation invariant intact. It is scoped to the profile that
     sends NO statement of the model's: `agent-operations` calls the curated reporting
     methods only, so there is nothing here for a read-only statement path to bound,
     and `agent-read-only` / `agent-handover` are never served the writable handle. They
     open their own instead, which on a single-writer engine is a second handle the lock
-    refuses unless the engine opens it without one: LibreDB opens a handle that sends
-    statements through its read-only file adapter, which takes no lock and cannot write,
-    so it opens beside the held writer. And it is refused when the connection
+    refuses unless the engine opens it without one, as LibreDB's legacy provider did
+    through its read-only file adapter, which takes no lock and cannot write. And it is refused when the connection
     configures an agent credential, because the borrowed handle was opened under the
     connection's own - a reuse cannot silently substitute one principal for another.
 

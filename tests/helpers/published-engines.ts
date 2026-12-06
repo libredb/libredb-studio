@@ -23,6 +23,7 @@ import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated"
 import { manifestGrantRows } from "@/lib/provider-host/manifest-grants";
 import { bundledProviderPackages } from "../../scripts/bundled-providers";
 import { legacyEngineIds, shippedEngines } from "./shipped-engines";
+import { legacyRows } from "./legacy-rows";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..");
 
@@ -64,7 +65,7 @@ export function publishedExternalEngines(root: string = REPOSITORY_ROOT): readon
     ({ layout, declaration }) => layout === "legacy" && declaration.location === "external",
   );
   return [
-    ...legacyExternal.map(({ id }) => ({ type: id, name: DB_UI_CONFIG[id as BundledEngineId].label })),
+    ...legacyExternal.map(({ id }) => ({ type: id, name: legacyRows(DB_UI_CONFIG)[id as BundledEngineId].label })),
     ...listed.packages.flatMap((directory) => packageEngines(root, directory)),
   ];
 }

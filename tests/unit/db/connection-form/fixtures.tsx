@@ -26,7 +26,7 @@ import { seedBase, seedFileIssues, seedIssues } from "../connection-string/fixtu
  * The dialog draws the form from the engine's entry in the catalog it is rendered in, the bundled catalog unless a
  * caller hands another.
  */
-export const FORM_KEYS: readonly DatabaseType[] = Object.freeze([...EXTERNAL_DATABASE_TYPES, "libredb"]);
+export const FORM_KEYS: readonly DatabaseType[] = Object.freeze([...EXTERNAL_DATABASE_TYPES]);
 
 const text = (element: Element): string => (element.textContent ?? "").replace(/\s+/g, " ").trim();
 const attr = (element: Element, name: string): string => {

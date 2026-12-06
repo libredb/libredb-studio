@@ -14,6 +14,7 @@
  */
 import { DEFAULT_CONNECT_BUDGET_MS } from "@libredb/provider-sdk/calls";
 import { BUNDLED_CATALOG } from "@/lib/db/engine-catalog/catalog.generated";
+import type { CatalogEntry } from "@/lib/db/engine-catalog/projection";
 import { waitedSeconds } from "@/lib/db/errors";
 import { typeIdRow } from "@/lib/db/type-id";
 import type { DatabaseType } from "@/lib/types";
@@ -25,7 +26,8 @@ import type { DatabaseType } from "@/lib/types";
  * @throws {UnknownProviderError} When `type` is absent, not text, or names no provider.
  */
 export function connectBudgetFor(type: DatabaseType): number {
-  return typeIdRow(BUNDLED_CATALOG, type).connectBudgetMs ?? DEFAULT_CONNECT_BUDGET_MS;
+  const entry: CatalogEntry = typeIdRow(BUNDLED_CATALOG, type);
+  return entry.connectBudgetMs ?? DEFAULT_CONNECT_BUDGET_MS;
 }
 
 /** Studio's sentence for an open its connect budget of `budgetMs` ended: nothing was sent. */

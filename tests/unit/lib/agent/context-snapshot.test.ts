@@ -22,13 +22,7 @@ import type { AgentContextSnapshot, AgentRunEvent } from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/agent/untrusted-content";
 import { getDBConfig } from "@/lib/db-ui-config";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
-import {
-  ConnectionError,
-  ExecutionProfileError,
-  QueryError,
-  RowBudgetRefusal,
-  StudioProfileRefusal,
-} from "@/lib/db/errors";
+import { ConnectionError, QueryError, RowBudgetRefusal, StudioProfileRefusal } from "@/lib/db/errors";
 import { ERROR_KINDS, type ErrorKind } from "@libredb/provider-sdk/errors";
 import { measureResultBytes, rowBudgetSentence } from "@/lib/db/read-only-budget";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
@@ -39,7 +33,7 @@ import {
   sqlQueryReadDescriptor,
 } from "@/lib/db/operations/descriptors";
 import { createTargetScope } from "@/lib/db/operations/policy";
-import { PROVIDER_TEXT_WITHHELD, providerTextScrub, providerAuthor } from "@/lib/db/operations/provider-text";
+import { PROVIDER_TEXT_WITHHELD, providerTextScrub } from "@/lib/db/operations/provider-text";
 import { OperationRegistry } from "@/lib/db/operations/registry";
 import type {
   Container,
@@ -69,7 +63,6 @@ import {
 } from "@/lib/db/server-catalog";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
-import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
 import {
   attach,
   type CatalogRows,
@@ -83,9 +76,17 @@ import { randomUUID } from "node:crypto";
 import { logger } from "@/lib/logger";
 import { PackageFunctionError } from "@/lib/provider-host/package-functions";
 import {
+  type CommittedPackages,
+  committedPackagesWithFunctions,
   servingCommittedPackagesWithFunctions,
   withCatalogInPlaceOf,
 } from "../../../helpers/committed-package-catalog";
+import {
+  WALKED_ENGINE,
+  walkedEngineCatalog,
+  walkedEngineRecord,
+  walkedEngineSessions,
+} from "../../../helpers/walked-package-engine";
 import {
   packageEngineRun,
   type PlantedRun,
@@ -102,8 +103,11 @@ afterAll(forgetHostCore);
 // place of this one.
 let SERVED: ServerCatalog;
 let POSTGRES: EngineRecord;
+/** PostgreSQL's package admitted for a catalog composed beside the walked engine (`walkedRun`). */
+let POSTGRES_PACKAGES: CommittedPackages;
 beforeAll(async () => {
   SERVED = await servingCommittedPackagesWithFunctions("provider-postgres");
+  POSTGRES_PACKAGES = await committedPackagesWithFunctions("provider-postgres");
   const record = SERVED.engines.get("postgres");
   if (record === undefined) throw new Error("the catalog serving PostgreSQL's package holds no record of postgres");
   POSTGRES = record;
@@ -111,12 +115,39 @@ beforeAll(async () => {
 });
 afterAll(forgetServerCatalog);
 
+/**
+ * The sessions of a run on the walked engine (`WALKED_ENGINE`), a planted provider package engine whose object model is
+ * `capabilities`, whose tree reads answer what `provider`'s object members answer (`walkedEngineSessions`). The catalog
+ * serving it beside PostgreSQL's package is installed in place of the file's served one when the harness is built, so
+ * the capture that follows reads the walked engine's record; a later case reads PostgreSQL from it as from the served
+ * one, and `withPlanted` installs the served one again. A legacy engine's walk read its provider through the run's
+ * acquirer until LibreDB, the last legacy engine, moved into its provider package (#3182).
+ */
+function walkedRun(
+  provider: DatabaseProvider,
+  capabilities: ProviderCapabilities,
+): { readonly sessions: AgentEngineSessions; readonly opened: PlantedRun["opened"] } {
+  const catalog = walkedEngineCatalog(capabilities, POSTGRES_PACKAGES);
+  forgetServerCatalog();
+  installServerCatalog(catalog);
+  const { sessions, opened } = walkedEngineSessions(walkedEngineRecord(catalog), provider, {
+    id: "conn-1",
+    name: "Orders",
+    createdAt: new Date(0),
+  });
+  return { sessions, opened };
+}
+
 /** `read` with `catalog` installed in place of the file's served one, which is installed again after. */
 const withPlanted = <T>(catalog: ServerCatalog, read: () => T | Promise<T>): Promise<T> =>
   withCatalogInPlaceOf(() => SERVED, catalog, read);
 
-/** The provider that relays every inventory this file packs. */
-const RELAYED_BY = providerAuthor("libredb");
+/**
+ * The provider that relays every inventory this file packs, an author the packers repeat as they are handed it. It was
+ * LibreDB's bundled provider until its move into its provider package (#3182); this text is as long as that author was,
+ * so the packs' sizes held here are unchanged.
+ */
+const RELAYED_BY = "Acme Stores provider, named by a test";
 
 /** One object as a grounding fixture declares it, before the walk addresses it. */
 interface GroundedObject {
@@ -282,8 +313,9 @@ function failingOpen(fail: () => never): AgentEngineSessions {
 /**
  * A capture's context on a connection of `type`, whose statements `answer` answers by their text. On `postgres`, served
  * from its provider package, the statements are sent on the sessions of a package engine's run (`packageEngineRun`),
- * each answered by `answer` and recorded on `queryReadOnly`, and no provider is acquired; on a legacy engine they are
- * sent to a provider double's `queryReadOnly`, acquired through the run's acquirer.
+ * each answered by `answer` and recorded on `queryReadOnly`, and no provider is acquired; on the walked engine
+ * (`walkedRun`) the run walks a provider double that carries `queryReadOnly` and no object member, so it cannot describe
+ * itself.
  */
 function harness(
   type: DatabaseType,
@@ -315,6 +347,7 @@ function harness(
     };
   }
   const provider = { type, queryReadOnly } as unknown as DatabaseProvider;
+  const walked = walkedRun(provider, declared ?? capabilities);
 
   return {
     context: {
@@ -335,14 +368,16 @@ function harness(
         frozenClock,
       ),
       repairs: new AgentRepairLedger(),
-      sessions: LEGACY_RUN_SESSIONS,
-      acquireProvider: mock(async () => provider),
+      sessions: walked.sessions,
+      acquireProvider: mock(async () => {
+        throw new Error("a package engine's run acquires no provider: a test defect");
+      }),
       clock: frozenClock,
     },
     queryReadOnly,
     artifacts,
     statements: () => queryReadOnly.mock.calls.map((call) => String(call[0])),
-    opened: () => ({ metadataTree: 0, monitoring: 0, readOnlyStatements: 0, composedStatements: 0 }),
+    opened: () => walked.opened,
   };
 }
 
@@ -827,7 +862,7 @@ describe("captureContextSnapshot — when no honest inventory can be built", () 
     is guessed at for an unserved dialect, then or now.
   */
   test("a dialect with no verified catalog composition composes no statement for it", async () => {
-    const h = harness("libredb");
+    const h = harness(WALKED_ENGINE as DatabaseType);
 
     const capture = await captureContextSnapshot(h.context);
 
@@ -1169,9 +1204,8 @@ describe("captureContextSnapshot — an environment failure on the composed path
   test("a failure of the open that is no Studio error is the package's, and loses the grounding, not the run", async () => {
     // A package engine's open is answered by its record (`groundingTreeTarget` and the statement session's opener in
     // src/lib/agent/tools.ts): a value no Studio class raised is the package's own failure, answered as a not-sent
-    // `ConnectionError` and logged once, so the capture is unavailable in the unreachable database's sentence. The
-    // provider path's bound on the catch, where a `TypeError` propagates as this server's bug, is held by the provider
-    // path's own case below; no legacy engine composes a catalog any more.
+    // `ConnectionError` and logged once, so the capture is unavailable in the unreachable database's sentence; the
+    // walk's own case below holds the same on the metadata session.
     const logged = spyOn(logger, "error").mockImplementation(() => undefined);
     try {
       const h = harness("postgres");
@@ -1261,7 +1295,7 @@ describe("captureContextSnapshot — what the reading charged", () => {
   test("the provider path reports its own charge, whatever the reading came to", async () => {
     // The harness's fake provider answers no reading and cannot describe itself, which is
     // the refusal it answers with.
-    const h = harness("libredb");
+    const h = harness(WALKED_ENGINE as DatabaseType);
 
     const capture = await captureContextSnapshot(h.context);
 
@@ -1306,6 +1340,8 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
     /** The bulk column read, which is where an inventory's columns now come from. */
     readonly describeObjects: ReturnType<typeof mock>;
     readonly profiles: () => unknown[];
+    /** How many times each package session of the run was asked for. */
+    readonly opened: () => PlantedRun["opened"];
   }
 
   function providerHarness(
@@ -1332,9 +1368,14 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
       })),
     }));
     const provider = {
-      type: "libredb",
+      type: WALKED_ENGINE,
       // The provider answers the object model the run's context states, which its session states and every read is held to.
       getCapabilities: () => objectCapabilities,
+      // The engine is a SQL engine, whose grounding read takes the read-only profile, granted on a provider holding a
+      // read-only statement path; the walk sends no statement through it.
+      queryReadOnly: async () => {
+        throw new Error("the grounding walk sends no statement");
+      },
       listContainers: mock(async () => []),
       countObjects: mock(async () => ({ table: { count: (await read()).length } })),
       listObjects: mock(async () =>
@@ -1353,10 +1394,11 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
     // (`groundsUnderExecutionProfile` in `src/lib/agent/tools.ts`), not the engine.
     const profiles: unknown[] = [];
     const acquireProvider = mock(async (_connection: EngineConnection, profile: unknown) => {
-      if (options.acquireThrows) throw options.acquireThrows;
       profiles.push(profile);
-      return provider;
+      throw new Error("a package engine's run acquires no provider: a test defect");
     });
+    const walked = walkedRun(provider, objectCapabilities);
+    const acquireThrows = options.acquireThrows;
 
     return {
       context: {
@@ -1365,7 +1407,7 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
         mode: "agent",
         workflowType: "investigation",
         actor: { sessionId: "session-1", role: "user" },
-        connection: connectionOf("libredb"),
+        connection: connectionOf(WALKED_ENGINE as DatabaseType),
         capabilities: objectCapabilities,
         labels: TABLE_LABELS,
         registry: options.registry ?? createCanonicalOperationRegistry(),
@@ -1377,12 +1419,19 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
           frozenClock,
         ),
         repairs: new AgentRepairLedger(),
-        sessions: LEGACY_RUN_SESSIONS,
+        // A failure raised before any reading leaves is the sessions' opener's, as a package engine's open raises it.
+        sessions:
+          acquireThrows === undefined
+            ? walked.sessions
+            : failingOpen(() => {
+                throw acquireThrows;
+              }),
         acquireProvider,
         clock: frozenClock,
       },
       describeObjects,
       profiles: () => profiles,
+      opened: () => walked.opened,
     };
   }
 
@@ -1415,17 +1464,18 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
     expect(h.describeObjects).toHaveBeenCalledTimes(1);
   });
 
-  test("the profile acquired is the operations one, for a run whose context names no statement language", async () => {
-    // A capture on this path takes `agent-read-only` only for an agent run of a
+  test("the session opened is the read-only metadata one, for a run whose context names no statement language", async () => {
+    // A capture on this path grounds on the read-only statement session only for an agent run of a
     // statement-sending workflow on an engine whose statement language is its own
-    // (`groundsUnderExecutionProfile`). This context names none, as for a SQL engine
-    // or one whose provider has no read-only statement path, so the capture takes the
-    // operations profile, which every provider serves.
+    // (`groundsUnderExecutionProfile`). This context names none, so the capture opens the read-only metadata
+    // session, which every package engine's run builds; a legacy engine's took the operations profile until
+    // LibreDB, the last legacy engine, moved into its provider package (#3182).
     const h = providerHarness();
 
     await captureContextSnapshot(h.context);
 
-    expect(h.profiles()).toEqual(["agent-operations"]);
+    expect(h.opened()).toEqual({ metadataTree: 1, monitoring: 0, readOnlyStatements: 0, composedStatements: 0 });
+    expect(h.profiles()).toEqual([]);
   });
 
   test("the inventory is the identity its own tables produce, so the hold accepts it", async () => {
@@ -1473,7 +1523,7 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
     test("a capture refused by a row budget class records the pair", async () => {
       const h = providerHarness({
         schema: async () => {
-          throw new RowBudgetRefusal(rowBudgetSentence(536, 200), "libredb");
+          throw new RowBudgetRefusal(rowBudgetSentence(536, 200), WALKED_ENGINE as DatabaseType);
         },
       });
 
@@ -1487,7 +1537,7 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
     test("a capture refused by a failure whose class is no row budget's records none, whatever its words", async () => {
       const h = providerHarness({
         schema: async () => {
-          throw new QueryError(rowBudgetSentence(536, 200), "libredb");
+          throw new QueryError(rowBudgetSentence(536, 200), WALKED_ENGINE as DatabaseType);
         },
       });
 
@@ -1553,7 +1603,7 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
   */
   test("a database that cannot be reached loses the grounding, not the run", async () => {
     const h = providerHarness({
-      acquireThrows: new ConnectionError("connect ECONNREFUSED 127.0.0.1:27017", "libredb"),
+      acquireThrows: new ConnectionError("connect ECONNREFUSED 127.0.0.1:27017", WALKED_ENGINE as DatabaseType),
     });
 
     const capture = await captureContextSnapshot(h.context);
@@ -1561,7 +1611,7 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
     expect(capture.kind).toBe("unavailable");
     if (capture.kind !== "unavailable") throw new Error("unreachable");
     expect(capture.reasonCode).toBe("CATALOG_READ_REFUSED");
-    expect(capture.detail).toContain("could not reach this libredb database to ask it for its schema");
+    expect(capture.detail).toContain(`could not reach this ${WALKED_ENGINE} database to ask it for its schema`);
     // The driver's own message stays out of it: this sentence is the server's voice in
     // the note a plan run reads, and nothing fenced it.
     expect(capture.detail).not.toContain("ECONNREFUSED");
@@ -1569,7 +1619,8 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
   });
 
   test("the profile's own refusal travels on this path's capture too, the error itself included", async () => {
-    const refusal = new ExecutionProfileError(
+    // Studio's own refusal, the class a package engine's session opener raises and its record answers as raised.
+    const refusal = new StudioProfileRefusal(
       "the server accepted a write it should have refused",
       "PROFILE_SERVER_UNENFORCED",
     );
@@ -1585,7 +1636,7 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
 
   test("a credential the profile layer will not grant becomes an unavailable capture carrying the refusal, never a throw", async () => {
     const h = providerHarness({
-      acquireThrows: new ExecutionProfileError(
+      acquireThrows: new StudioProfileRefusal(
         "agent credential for this connection could not be decrypted",
         "AGENT_CREDENTIAL_UNRESOLVABLE",
       ),
@@ -1604,12 +1655,26 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
     expect(capture.detail).not.toMatch(/so its schema was not read for this run\.$/);
   });
 
-  test("anything that is not one of those two is this server's own bug, and propagates", async () => {
-    // The bound on the catch above. A `TypeError` here is not a property of the user's
-    // database and must not be reported to them as one.
-    const h = providerHarness({ acquireThrows: new TypeError("acquireProvider is not a function") });
+  test("anything that is not one of those two is the package's failure on this path too, and loses the grounding, not the run", async () => {
+    // A legacy engine's acquisition let a `TypeError` propagate as this server's bug until LibreDB, the last legacy
+    // engine, moved into its provider package (#3182). A package engine's open is answered by its record
+    // (`groundingTreeTarget` in src/lib/agent/tools.ts): a value no Studio class raised is the package's own failure,
+    // answered as a not-sent `ConnectionError` and logged once, on the walk's metadata session as on the composed path.
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const words = randomUUID();
+      const h = providerHarness({ acquireThrows: new TypeError(words) });
 
-    await expect(captureContextSnapshot(h.context)).rejects.toThrow(TypeError);
+      const capture = await captureContextSnapshot(h.context);
+
+      if (capture.kind !== "unavailable") throw new Error("unreachable");
+      expect(capture.reasonCode).toBe("CATALOG_READ_REFUSED");
+      expect(capture.detail).toContain(`could not reach this ${WALKED_ENGINE} database to ask it for its schema`);
+      expect(capture.detail).not.toContain(words);
+      expect(capture).not.toHaveProperty("profileRefusal");
+    } finally {
+      logged.mockRestore();
+    }
   });
 
   test("a reading that overruns the time it was granted loses the whole snapshot, under its own code", async () => {
@@ -1666,18 +1731,18 @@ describe("packContextForTask", () => {
   }
 
   test("the task inventory is fenced naming the provider that relayed it", () => {
-    const packed = packContextForTask(wideSnapshot(2, 2), "orders", providerAuthor("libredb"));
+    const packed = packContextForTask(wideSnapshot(2, 2), "orders", RELAYED_BY);
 
     expect(packed.split("\n")[0]).toBe(
-      `[UNTRUSTED DATABASE CONTENT: schema inventory; relayed by the LibreDB provider, bundled with Studio; operation agent/context-snapshot; reference ${wideSnapshot(2, 2).fingerprint}]`,
+      `[UNTRUSTED DATABASE CONTENT: schema inventory; relayed by the Acme Stores provider, named by a test; operation agent/context-snapshot; reference ${wideSnapshot(2, 2).fingerprint}]`,
     );
   });
 
   test("the operations inventory likewise", () => {
-    const packed = packOperationsInventory(wideSnapshot(2, 2), providerAuthor("libredb"));
+    const packed = packOperationsInventory(wideSnapshot(2, 2), RELAYED_BY);
 
     expect(packed.split("\n")[0]).toBe(
-      `[UNTRUSTED DATABASE CONTENT: schema inventory: names and indexes; relayed by the LibreDB provider, bundled with Studio; operation agent/context-snapshot; reference ${wideSnapshot(2, 2).fingerprint}]`,
+      `[UNTRUSTED DATABASE CONTENT: schema inventory: names and indexes; relayed by the Acme Stores provider, named by a test; operation agent/context-snapshot; reference ${wideSnapshot(2, 2).fingerprint}]`,
     );
   });
 
@@ -2015,7 +2080,7 @@ describe("captureContextSnapshot — the object surface that says what each entr
       ...(options.agentWalkScope === undefined ? {} : { agentWalkScope: options.agentWalkScope }),
     };
     const provider = {
-      type: options.type ?? "libredb",
+      type: options.type ?? WALKED_ENGINE,
       // The provider answers the object model the run's context states, which its session states and every read is held to.
       getCapabilities: () => modelCapabilities,
       describeObjects: mock(async (container: readonly string[], kind: string, limit?: number) =>
@@ -2064,6 +2129,7 @@ describe("captureContextSnapshot — the object surface that says what each entr
       };
     }
 
+    const walked = walkedRun(provider, modelCapabilities);
     return {
       context: {
         runId: "run-1",
@@ -2071,7 +2137,7 @@ describe("captureContextSnapshot — the object surface that says what each entr
         mode: "agent",
         workflowType: "investigation",
         actor: { sessionId: "session-1", role: "user" },
-        connection: connectionOf(options.type ?? "libredb"),
+        connection: connectionOf((options.type ?? WALKED_ENGINE) as DatabaseType),
         capabilities: modelCapabilities,
         labels: TABLE_LABELS,
         registry: createCanonicalOperationRegistry(),
@@ -2083,10 +2149,10 @@ describe("captureContextSnapshot — the object surface that says what each entr
           frozenClock,
         ),
         repairs: new AgentRepairLedger(),
-        sessions: LEGACY_RUN_SESSIONS,
+        sessions: walked.sessions,
         acquireProvider: mock(async (_connection: EngineConnection, profile: unknown) => {
           profiles.push(profile);
-          return provider;
+          throw new Error("a package engine's run acquires no provider: a test defect");
         }),
         clock: frozenClock,
       },
@@ -2094,7 +2160,7 @@ describe("captureContextSnapshot — the object surface that says what each entr
       countObjects,
       listContainers,
       profiles: () => profiles,
-      opened: () => ({ metadataTree: 0, monitoring: 0, readOnlyStatements: 0, composedStatements: 0 }),
+      opened: () => walked.opened,
     };
   }
 
@@ -2672,7 +2738,7 @@ describe("captureContextSnapshot — the object surface that says what each entr
   test("an engine whose object model states an agent walk scope of none reads nothing on either path, and is told the engine withholds its inventory", async () => {
     // neo4j has no composed catalog, so its capture would read the provider's object surface; postgres has one, so its
     // capture would send its catalog statements. The stated scope ends both before either is read.
-    for (const type of ["libredb", "postgres"] as const) {
+    for (const type of [WALKED_ENGINE as DatabaseType, "postgres" as const]) {
       const harness = objectHarness({ type, agentWalkScope: { mode: "none" } });
 
       // oxlint-disable-next-line no-await-in-loop -- one capture at a time, each reading its own harness.
@@ -2705,7 +2771,7 @@ describe("captureContextSnapshot — the object surface that says what each entr
     // All-or-nothing, exactly as the composed path is: a partial inventory presented as
     // complete is the failure this module exists to avoid.
     const capture = await captureContextSnapshot(
-      objectHarness({ listThrows: new QueryError("relation does not exist", "libredb") }).context,
+      objectHarness({ listThrows: new QueryError("relation does not exist", WALKED_ENGINE as DatabaseType) }).context,
     );
 
     expect(capture.kind).toBe("unavailable");

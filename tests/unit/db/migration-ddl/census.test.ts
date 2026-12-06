@@ -11,6 +11,7 @@ import { DEFAULT_CONNECTION_TYPE } from "@/lib/db/default-connection-type";
 import { NO_CONNECTION_MIGRATION_DDL } from "@/lib/db/migration-ddl/no-connection";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { shippedEngines } from "../../../helpers/shipped-engines";
+import { legacyRows } from "../../../helpers/legacy-rows";
 
 /** The shipped engines whose declaration or manifest refuses table DDL, read from the committed JSON. */
 const REFUSING = shippedEngines().filter(({ declaration }) => declaration.migrationDdl?.tableDdl === "refused");
@@ -25,12 +26,14 @@ describe("migration DDL registry census", () => {
 
   for (const id of SHIPPED_DATABASE_TYPES) {
     test(`${id}: the row is its declaration's migration DDL composed with Studio's migration DDL function table`, () => {
-      expect(MIGRATION_DDL[id]).toEqual(composeMigrationDdl(id, BUNDLED_MIGRATION_DDL[id], MIGRATION_DDL_FUNCTIONS));
+      expect(legacyRows(MIGRATION_DDL)[id]).toEqual(
+        composeMigrationDdl(id, legacyRows(BUNDLED_MIGRATION_DDL)[id], MIGRATION_DDL_FUNCTIONS),
+      );
     });
   }
 
   test("every row is its own object, distinct from the no-connection spec", () => {
-    const rows = ids.map((id) => MIGRATION_DDL[id]);
+    const rows = ids.map((id) => legacyRows(MIGRATION_DDL)[id]);
     expect(new Set(rows).size).toBe(rows.length);
     expect(rows).not.toContain(NO_CONNECTION_MIGRATION_DDL);
   });
@@ -43,7 +46,7 @@ describe("migration DDL registry census", () => {
     // Vacuity over every shipped engine: some refuse table DDL, and not every one.
     expect(REFUSING.length).toBeGreaterThan(0);
     expect(REFUSING.length).toBeLessThan(shippedEngines().length);
-    expect<readonly string[]>(ids.filter((id) => MIGRATION_DDL[id].tableDdl === "refused").sort()).toEqual(
+    expect<readonly string[]>(ids.filter((id) => legacyRows(MIGRATION_DDL)[id].tableDdl === "refused").sort()).toEqual(
       REFUSING.filter(({ layout }) => layout === "legacy")
         .map(({ id }) => id)
         .sort(),

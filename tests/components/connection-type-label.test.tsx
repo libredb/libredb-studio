@@ -6,7 +6,7 @@ import { cleanup } from "@testing-library/react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ConnectionTypeLabel, UnavailableTypeMarker } from "@/components/connection-type-label";
-import { DB_UI_CONFIG, type DBIcon } from "@/lib/db-ui-config";
+import type { DBIcon } from "@/lib/db-ui-config";
 import {
   ABSENT_TYPE_SENTENCE,
   MALFORMED_TYPE_SENTENCE,
@@ -21,7 +21,6 @@ import {
   publishedEngine,
   publishedPlantedClientCatalog,
 } from "../helpers/planted-client-catalog";
-import { legacyEngineIds } from "../helpers/shipped-engines";
 import { declaredIconComponent } from "@/components/icons/declared-icon";
 
 /** The markup `icon` draws as the label draws it. */
@@ -46,13 +45,10 @@ describe("ConnectionTypeLabel", () => {
     expect(svg?.outerHTML).toBe(iconMarkup(PACKAGE_ENGINE_ICON));
   });
 
-  test("a bundled engine's label is its declared display name beside its own icon", () => {
-    const [id] = legacyEngineIds();
-    if (id === undefined) throw new Error("this build bundles no engine");
-    const { container } = render(<ConnectionTypeLabel type={id} />);
-    expect(container.textContent).toBe(`(${DB_UI_CONFIG[id].label})`);
-    expect(container.querySelector("svg")?.outerHTML).toBe(iconMarkup(DB_UI_CONFIG[id].icon));
-  });
+  // A bundled engine's label from Studio's own presentation table (`DB_UI_CONFIG`) left with LibreDB, the last bundled
+  // engine, when it moved into its provider package (#3182): every engine's label and icon are its package's, held by
+  // "a package engine that declares its icon draws its display name beside the declared icon" below; the table goes with
+  // the legacy machinery in M18a (backlog PP398).
 
   test("a package engine that declares its icon draws its display name beside the declared icon", () => {
     // PostgreSQL, served by its provider package, whose presentation states its icon's shapes.

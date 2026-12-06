@@ -13,13 +13,12 @@ import type { DatabaseType } from "@/lib/types";
  */
 export const GOLDEN_KEYS: readonly string[] = Object.freeze([
   ...EXTERNAL_DATABASE_TYPES,
-  "libredb",
   "no-connection",
   "constructor",
   "not-an-engine",
 ]);
 
-const ID_KEYS: ReadonlySet<string> = new Set<string>([...EXTERNAL_DATABASE_TYPES, "libredb"]);
+const ID_KEYS: ReadonlySet<string> = new Set<string>([...EXTERNAL_DATABASE_TYPES]);
 
 /**
  * One URL per TLS spelling `readQueryTLS` reads, plus the same query on engines it does not read (SQL Server's among

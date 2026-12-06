@@ -26,9 +26,8 @@ describe("resolveTabType", () => {
     expect(resolveTabType(makeCaps({ queryLanguage: "json" }))).toBe("mongodb");
   });
 
-  test("LibreDB gets a libredb tab", () => {
-    expect(resolveTabType(makeCaps({ queryLanguage: "json", queryDialect: "libredb" }))).toBe("libredb");
-  });
+  // A bundled dialect's own tab had LibreDB's as its last subject: a package engine's tab type is its catalog entry's
+  // since its move into its provider package (#3182).
 
   test("queryLanguage cypher with no dialect gets a cypher tab, not the SQL fallback", () => {
     expect(resolveTabType(makeCaps({ queryLanguage: "cypher" }))).toBe("cypher");
@@ -43,14 +42,12 @@ describe("resolveTabType", () => {
 describe("editorLanguageForTabType", () => {
   test("maps every tab type to its Monaco language id", () => {
     expect(editorLanguageForTabType("sql")).toBe("sql");
-    expect(editorLanguageForTabType("libredb")).toBe("libredb");
   });
 });
 
 describe("editorLanguageOf", () => {
-  test("reads the declared dialect before the query language, as a query tab does", () => {
-    // LibreDB declares queryLanguage json while speaking its own dialect, not SQL.
-    expect(editorLanguageOf(makeCaps({ queryLanguage: "json", queryDialect: "libredb" }))).toBe("libredb");
+  // The declared dialect read before the query language had LibreDB's bundled dialect as its last subject (#3182).
+  test("reads an SQL engine's tab as SQL", () => {
     expect(editorLanguageOf(makeCaps())).toBe("sql");
   });
 });

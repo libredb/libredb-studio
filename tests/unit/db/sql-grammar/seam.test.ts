@@ -26,7 +26,7 @@ const STATED = legacyEngineIds()
     const stated = censusOf(id).grammarFunctionModule;
     return stated === null ? [] : [{ id, ...stated }];
   })
-  .sort((a, b) => a.id.localeCompare(b.id));
+  .sort((a, b) => (a.id as string).localeCompare(b.id));
 
 /** The one non-contract import each listed engine module may make, as its engine's census states it. */
 const LEAVES: Readonly<Record<string, string>> = Object.fromEntries(

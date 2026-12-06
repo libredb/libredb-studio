@@ -3,182 +3,35 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import { SEED_ONLY_FIELDS } from "@/lib/db/connection-fields";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
-import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { filterByRoles } from "@/lib/seed/connection-filter";
 import { resolveServedConnection, SeedConnectionError } from "@/lib/seed/resolve-connection";
-import { type SeedConnection, SeedConfigSchema } from "@/lib/seed/types";
+import { SeedConfigSchema } from "@/lib/seed/types";
 import type { DatabaseConnection } from "@/lib/types";
-import { seedBase, seedFileIssues, seedIssues } from "../db/connection-string/fixtures";
-import {
-  admittedFor,
-  admittedManifest,
-  type EditableEngine,
-  API_KEY_PAIR_REFUSAL,
-  packageRow,
-  withApiKeyPair,
-  withDeclaredFields,
-  withEngineRecord,
-  withOperatorOnlyFields,
-} from "../../helpers/package-catalog";
-import { LEGACY_STAND_IN } from "../../helpers/fake-legacy-provider";
+import { seedBase } from "../db/connection-string/fixtures";
+import { admittedFor, admittedManifest, packageRow, withOperatorOnlyFields } from "../../helpers/package-catalog";
+import { servingCommittedPackagesBeside } from "../../helpers/committed-package-catalog";
+import { publishedEngineIds } from "../../helpers/published-engines";
 
 /**
- * The fields only one engine's provider reads are refused on every other type, at load by the seed schema and again by
- * the projection gate in `filterByRoles`. These cases hold today's answers; the last one holds that neither module
- * names the owning engine in a comparison, so the rows in SEED_ONLY_FIELDS, and a provider package engine's
- * `connection.seedOnly`, are the only place that fact lives.
+ * The fields only one engine's provider reads are set only where that engine's record says. These cases hold today's
+ * answers; the last one holds that neither seed module names an engine in a comparison, so a provider package engine's
+ * `connection.seedOnly` is the only place that fact lives.
  */
 
-/** A planted package engine that takes the API key pair and states it as its seed-only "set" row (`withApiKeyPair`). */
-function keyPairPackage(engineId: string) {
-  return admittedFor(`${engineId}-pkg`, admittedManifest(engineId, withApiKeyPair));
-}
-
-/** Installs a catalog serving the planted key pair engine `engineId` alone. */
-function installKeyPair(engineId: string): void {
-  const pkg = keyPairPackage(engineId);
-  installServerCatalog(
-    composeServerCatalog([pkg], [], STUDIO_GRANT_REGISTER.withPackageRows([packageRow(pkg, engineId)])),
-  );
-}
-
-describe("seed-only fields at load", () => {
-  afterEach(() => {
-    forgetServerCatalog();
-  });
-
-  test("one half of a package engine's seed-only pair alone on another engine is refused once at its path", () => {
-    installKeyPair("acmekeypair");
-    const issues = seedIssues({ ...seedBase("libredb"), apiKeySecret: "s" });
-    expect(issues).toEqual([{ path: ["apiKeySecret"], message: API_KEY_PAIR_REFUSAL }]);
-  });
-});
+// The refusal of a package engine's seed-only field on a bundled engine's seed, at load and at projection, left with
+// LibreDB's move into its provider package (#3182): no engine is bundled, and a package engine's seed refuses a member
+// its package does not declare by name, whoever's seed-only row names it (tests/unit/seed/types.test.ts). The bundled
+// seed-only rows go with the legacy machinery (backlog PP398).
 
 /**
  * A provider package engine states its seed-only fields in its manifest (`connection.seedOnly`), and the server's
- * catalog carries the row on the engine's record. A bundled engine's seed is refused for such a field as it is for a
- * bundled engine's row, once the catalog serving the package is installed, and never for a field its own engine reads.
+ * catalog carries the row on the engine's record: its own seeds set them, and a connection a browser or a client
+ * supplies is refused for them.
  */
 describe("a provider package engine's seed-only fields on another engine's seed", () => {
-  const ACME_SENTENCE = (field: string) =>
-    `${field} is Acme only: no other engine's provider reads it. Remove ${field} from this connection.`;
-
-  /** Installs a catalog serving one planted package engine whose seed-only row names `fields`. */
-  const installSeedOnly = (engineId: string, fields: readonly string[], declared: readonly string[]) => {
-    const edit = (engine: EditableEngine) => {
-      withDeclaredFields(declared.map((name) => ({ name, class: "identity" as const, cacheKey: false })))(engine);
-      engine.connection.seedOnly = {
-        fields: [...fields],
-        scope: "each",
-        refusal: "{field} is Acme only: no other engine's provider reads it. Remove {field} from this connection.",
-        projectionRefusal: null,
-      };
-    };
-    const pkg = admittedFor(`${engineId}-pkg`, admittedManifest(engineId, edit));
-    const granted = declared.map((field) => ({ field, class: "identity" as const }));
-    const register = STUDIO_GRANT_REGISTER.withPackageRows([
-      packageRow(pkg, engineId, { connectionFieldClasses: granted }),
-    ]);
-    installServerCatalog(composeServerCatalog([pkg], [], register));
-  };
-
-  const fileIssues = (connection: Record<string, unknown>) => {
-    const parsed = SeedConfigSchema.safeParse({ version: "1", connections: [connection] });
-    return parsed.success ? [] : parsed.error.issues.map(({ path, message }) => [path.join("."), message]);
-  };
-
   afterEach(() => {
     forgetServerCatalog();
-  });
-
-  test("a bundled engine's seed carrying a package engine's seed-only field is refused at its path in the package's words", () => {
-    installSeedOnly("acmeseedonly", ["plantedTag"], ["plantedTag"]);
-    const tag = `tag-${randomUUID()}`;
-    expect(fileIssues({ ...seedBase("libredb"), plantedTag: tag })).toEqual([
-      ["connections.0.plantedTag", ACME_SENTENCE("plantedTag")],
-    ]);
-  });
-
-  /** A planted package engine whose seed-only "each" row names its one declared field `field`. */
-  const eachPackage = (engineId: string, field: string) =>
-    admittedFor(
-      `${engineId}-pkg`,
-      admittedManifest(engineId, (engine) => {
-        withDeclaredFields([{ name: field, class: "identity", cacheKey: false }])(engine);
-        engine.connection.seedOnly = {
-          fields: [field],
-          scope: "each",
-          refusal: "{field} is Acme only: no other engine's provider reads it. Remove {field} from this connection.",
-          projectionRefusal: null,
-        };
-      }),
-    );
-
-  test("on libredb a package engine's seed-only issue comes before a set row's issue", () => {
-    // The "each" rows are refused before the "set" rows, so a package engine's field keeps its place before the
-    // planted key pair engine's set row, whatever order the entry lists them in and whatever the engines' ids.
-    const each = eachPackage("acmeseedonly", "plantedTag");
-    const pair = keyPairPackage("acmekeypair");
-    const register = STUDIO_GRANT_REGISTER.withPackageRows([
-      packageRow(each, "acmeseedonly", { connectionFieldClasses: [{ field: "plantedTag", class: "identity" }] }),
-      packageRow(pair, "acmekeypair"),
-    ]);
-    installServerCatalog(composeServerCatalog([pair, each], [], register));
-    const issues = seedFileIssues({ ...seedBase("libredb"), apiKeyId: "k", plantedTag: `tag-${randomUUID()}` });
-    expect(issues.map((i) => i.path)).toEqual([["plantedTag"], ["apiKeyId"]]);
-    expect(issues.map((i) => i.message)).toEqual([ACME_SENTENCE("plantedTag"), API_KEY_PAIR_REFUSAL]);
-  });
-
-  test("a seed carrying several engines' seed-only fields is refused in the catalog's id order, whatever order it lists them in", () => {
-    // Two planted package engines, acmeseedone and acmeseedtwo, each with a seed-only field, listed against the id
-    // order of their engines, and the planted key pair engine's set row last, though its id sorts first.
-    const one = eachPackage("acmeseedone", "plantedOne");
-    const two = eachPackage("acmeseedtwo", "plantedTwo");
-    const pair = keyPairPackage("acmekeypair");
-    const register = STUDIO_GRANT_REGISTER.withPackageRows([
-      packageRow(one, "acmeseedone", { connectionFieldClasses: [{ field: "plantedOne", class: "identity" }] }),
-      packageRow(two, "acmeseedtwo", { connectionFieldClasses: [{ field: "plantedTwo", class: "identity" }] }),
-      packageRow(pair, "acmekeypair"),
-    ]);
-    installServerCatalog(composeServerCatalog([two, pair, one], [], register));
-    const parsed = SeedConfigSchema.safeParse({
-      version: "1",
-      connections: [{ ...seedBase("libredb"), apiKeyId: "k", plantedTwo: "b", plantedOne: "a" }],
-    });
-    const issues = parsed.success ? [] : parsed.error.issues.map(({ path }) => ({ path: path.slice(2) }));
-    expect(issues.map((i) => i.path)).toEqual([["plantedOne"], ["plantedTwo"], ["apiKeyId"]]);
-  });
-
-  test("a package engine's seed-only row never refuses a field the seed's own engine reads", () => {
-    // The stand-in's record is crafted to state a seed-only row of its own naming a field, and a planted package engine
-    // declares the same name for itself, set only by its seeds: the package's row refuses it on no seed of the
-    // stand-in, whose own engine reads it.
-    const shared = "acmeSharedPolicy";
-    const pkg = admittedFor("acmeseedpolicy-pkg", admittedManifest("acmeseedpolicy", withOperatorOnlyFields([shared])));
-    const register = STUDIO_GRANT_REGISTER.withPackageRows([
-      packageRow(pkg, "acmeseedpolicy", { connectionFieldClasses: [{ field: shared, class: "identity" }] }),
-    ]);
-    installServerCatalog(
-      withEngineRecord(composeServerCatalog([pkg], [], register), LEGACY_STAND_IN.type, (engine) => ({
-        ...engine,
-        connection: Object.freeze({
-          ...engine.connection,
-          seedOnly: Object.freeze({
-            fields: Object.freeze([shared]) as never,
-            kind: "each" as const,
-            refusal: "{field} is the stand-in's only.",
-            projectionRefusal: null,
-          }),
-        }),
-      })),
-    );
-    const policy = `policy-${randomUUID()}`;
-    expect(fileIssues({ ...seedBase(LEGACY_STAND_IN.type), [shared]: policy })).toEqual([]);
-    // A seed of a legacy engine that reads no such field was refused for it by both rows; LibreDB, the stand-in, is the
-    // one legacy engine left since PostgreSQL's and DuckDB's moves into their provider packages (backlog PP398).
   });
 
   /**
@@ -188,10 +41,14 @@ describe("a provider package engine's seed-only fields on another engine's seed"
   const installOperatorOnly = (engineId: string, fields: readonly string[]) => {
     const pkg = admittedFor(`${engineId}-pkg`, admittedManifest(engineId, withOperatorOnlyFields(fields)));
     const granted = fields.map((field) => ({ field, class: "identity" as const }));
-    const register = STUDIO_GRANT_REGISTER.withPackageRows([
-      packageRow(pkg, engineId, { connectionFieldClasses: granted }),
-    ]);
-    installServerCatalog(composeServerCatalog([pkg], [], register));
+    // Beside LibreDB's package, which serves the other engine's connection (#3182).
+    installServerCatalog(
+      servingCommittedPackagesBeside(
+        [pkg],
+        [packageRow(pkg, engineId, { connectionFieldClasses: granted })],
+        "provider-libredb",
+      ),
+    );
   };
 
   test("a seed-only field is the declaration's, and an inline connection setting one is refused", async () => {
@@ -205,10 +62,9 @@ describe("a provider package engine's seed-only fields on another engine's seed"
     expect(loaded.error?.issues).toBeUndefined();
     const [listed] = filterByRoles(loaded.data?.connections ?? [], ["admin"]);
     expect((listed as unknown as Record<string, unknown>).acmePolicy).toBe(policy);
-    // Another engine's seed carrying it is refused at its path, in its owner's words.
-    expect(fileIssues({ ...seedBase("libredb"), acmePolicy: policy })).toEqual([
-      ["connections.0.acmePolicy", "acmePolicy is set only by the operator's seed file."],
-    ]);
+    // Another engine's seed carrying it was refused at its path in its owner's words by the bundled schema, which parses
+    // no engine since LibreDB's move into its provider package (#3182): a package engine's seed refuses it as a member
+    // its package does not declare (backlog PP398).
     // A connection a browser or a client supplies that sets it is refused by name, in core's one sentence, whatever it
     // holds; an engine that does not declare the name is not refused for it.
     for (const value of [policy, "", null]) {
@@ -228,7 +84,7 @@ describe("a provider package engine's seed-only fields on another engine's seed"
           "acmePolicy is set only on a seed connection, by the operator's seed file: a connection a browser or a client supplies cannot set it. Remove acmePolicy from this connection.",
       });
     }
-    const other = { id: "inline", name: "Inline", type: "libredb", host: "h", acmePolicy: policy };
+    const other = { id: "inline", name: "Inline", type: "libredb", database: "/data/app.libredb", acmePolicy: policy };
     const { connection } = await resolveServedConnection(
       { connection: other as unknown as DatabaseConnection },
       { role: "admin", username: "test" },
@@ -237,33 +93,12 @@ describe("a provider package engine's seed-only fields on another engine's seed"
   });
 });
 
-describe("seed-only fields at projection", () => {
-  const inMemory = (extra: Partial<SeedConnection>): SeedConnection =>
-    ({ id: "x", name: "X", type: "libredb", host: "h", roles: ["*"], ...extra }) as SeedConnection;
-
-  afterEach(() => {
-    forgetServerCatalog();
-  });
-
-  test("an in-memory seed of another engine with a package engine's seed-only field is refused in its projection words", () => {
-    installKeyPair("acmekeypair");
-    expect(() => filterByRoles([inMemory({ apiKeyId: "k" })], ["admin"])).toThrow(
-      'Seed connection "x" of type "libredb" carries an Acme Key API key pair.',
-    );
-  });
-
-  test("an empty API key id is not a pair", () => {
-    installKeyPair("acmekeypair");
-    expect(() => filterByRoles([inMemory({ apiKeyId: "" })], ["admin"])).not.toThrow();
-  });
-});
-
 describe("no engine named in a comparison", () => {
-  // No bundled engine states a seed-only row since Elasticsearch moved into its provider package, and a package engine
-  // states its own in its manifest, so any engine may own one: every bundled engine id, read at run time, so none is
-  // named here either.
-  const OWNERS = new Set<string>(Object.keys(SEED_ONLY_FIELDS));
-  if (OWNERS.size === 0) throw new Error("SEED_ONLY_FIELDS is keyed by no engine: the scan would find nothing");
+  // No engine is bundled since LibreDB moved into its provider package (#3182), and a package engine states its seed-only
+  // row in its manifest, so any engine may own one: every published engine id, read at run time, so none is named here
+  // either.
+  const OWNERS = new Set<string>(publishedEngineIds());
+  if (OWNERS.size === 0) throw new Error("no engine is published: the scan would find nothing");
   const COMPARISONS = new Set([
     ts.SyntaxKind.EqualsEqualsEqualsToken,
     ts.SyntaxKind.ExclamationEqualsEqualsToken,

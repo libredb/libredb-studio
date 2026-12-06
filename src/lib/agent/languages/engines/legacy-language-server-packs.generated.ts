@@ -2,9 +2,8 @@
 // src/lib/agent/languages; never edit it by hand. Move a provider module or a declaration and run: bun run engines:generate
 import type { AgentLanguageServerPack } from "@/lib/agent/languages/pack";
 import type { LegacyModuleLanguageId } from "./legacy-language-families.generated";
-import { LIBREDBKV_SERVER_PACK } from "@/lib/agent/languages/libredbkv/server";
 
 /** Each module language's server facet, imported from its own server module, read by `languages/server.ts`. */
-export const LEGACY_LANGUAGE_SERVER_PACKS = Object.freeze({
-  libredbkv: LIBREDBKV_SERVER_PACK,
-} satisfies Readonly<Record<LegacyModuleLanguageId, AgentLanguageServerPack>>);
+export const LEGACY_LANGUAGE_SERVER_PACKS = Object.freeze(
+  {} satisfies Readonly<Record<LegacyModuleLanguageId, AgentLanguageServerPack>>,
+);

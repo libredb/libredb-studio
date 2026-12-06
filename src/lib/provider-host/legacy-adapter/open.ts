@@ -38,6 +38,7 @@ import { trustMaterial } from "@/lib/db/trust-material";
 import { quoteTypeId } from "@/lib/db/type-id";
 import type {
   DatabaseProvider,
+  LegacyProviderBuild,
   LegacyProviderHost,
   ProviderBuildContext,
   ProviderExecutionContext,
@@ -93,7 +94,7 @@ export async function openLegacyEngine(
   // that is on and was not opened was refused by the check, except for readProviderDeclarations, which never hands its
   // provider out.
   let connection: DatabaseConnection = providerConnection(given);
-  // A connection whose engine record grants `opensLocalFile` (LibreDB among the legacy engines) is handed the file core
+  // A connection whose engine record grants `opensLocalFile` is handed the file core
   // admitted, resolved against the working directory now; one of Studio's own storage files, a path in a providers
   // directory or in a state directory a served engine record declares, a path the reserved check cannot read, a NUL
   // byte, a connection string that names no file after `file:` or a name that is not text is refused here, by name,
@@ -126,7 +127,8 @@ export async function openLegacyEngine(
     options = { ...options, pool: { ...options.pool, min: 0, max: execution.ownerPoolMax } };
   }
 
-  const build = await LEGACY_PROVIDERS[type]();
+  const load: () => Promise<LegacyProviderBuild> = LEGACY_PROVIDERS[type];
+  const build = await load();
   // The root of the state directory the record declares, resolved now, after the build is loaded and before it runs,
   // so a relative variable is refused here, by name, and the root survives a later change of the variable.
   const declared = engine.stateDirectory;

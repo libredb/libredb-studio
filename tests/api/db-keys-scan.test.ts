@@ -11,7 +11,7 @@
  * every file under `tests/api/` already uses — bun's `mock.module()` is scoped per test FILE, so
  * hoisting these into a helper breaks re-application (`tests/api/db/schema-list.test.ts`).
  */
-import { describe, test, expect, mock, beforeEach, afterEach } from "bun:test";
+import { afterAll, beforeAll, describe, test, expect, mock, beforeEach, afterEach } from "bun:test";
 import { createMockRequest, parseResponseJSON } from "../helpers/mock-next";
 import { createMockProvider } from "../helpers/mock-provider";
 import { grantedSnapshot } from "../helpers/governance/granted-snapshot";
@@ -23,7 +23,7 @@ import { buildQueryEvent, queryEventPolicy } from "@/lib/query-events/build";
 import { redactRecordStatement } from "@/lib/query-events/redact";
 import type { QueryEventInput } from "@/lib/query-events/types";
 import type { QueryEventSinkState } from "@/lib/query-events/sink";
-import type { DatabaseProvider, KeyScanOptions, KeyScanPage } from "@/lib/db/types";
+import { type DatabaseProvider, type KeyScanOptions, type KeyScanPage, keyScanShape } from "@/lib/db/types";
 import {
   DatabaseError,
   DatabaseConfigError,
@@ -39,9 +39,18 @@ import {
   isAuthenticationError,
 } from "@/lib/db/errors";
 import { mapDatabaseError } from "@/lib/db/map-database-error";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
+import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { PROVIDER_TEXT_WITHHELD, withheldErrorMessage } from "@/lib/db/operations/provider-text";
-import { LEGACY_STAND_IN } from "../helpers/fake-legacy-provider";
+import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
+import type { KeyScanAnswer, KeyScanRequest, ProviderImpl } from "@libredb/provider-sdk/calls";
+import { parseGrantRegister } from "@libredb/grant-register";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { grammarSha256 } from "@/lib/db/grammar-digest";
+import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
+import { createHostCore } from "@/lib/provider-host/core/host-core";
+import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
+import type { DatabaseType } from "@/lib/types";
+import { admittedFor, admittedManifest, type EditableEngine, packageRow } from "../helpers/package-catalog";
 
 let activeProvider: DatabaseProvider = createMockProvider();
 const mockGetOrCreateProvider = mock(async () => activeProvider);
@@ -135,12 +144,136 @@ mock.module("@/lib/db", () => ({
 }));
 
 const scanRoute = await import("@/app/api/db/keys/scan/route");
+const { clearProviderCache } = await import("@/lib/db/factory");
+
+// The walk runs on a provider package's editor session through the host core, so this file composes its own.
+beforeAll(() => installHostCore(createHostCore(), "test"));
+afterAll(forgetHostCore);
 
 /**
- * The engine the walk is asked of: the legacy stand-in's type, with the mock provider below declaring the walk, so the
- * route's rules are read on a legacy record and no engine's own walk.
+ * The engine the walk is asked of: a planted provider package engine, so the route's rules are read on a record and no
+ * shipped engine's own walk. Its declared walk is the one the case's provider double states (`activeProvider`'s
+ * `keyScan` and container levels), planted under this one id before each request (`installWalkOf`), and its session's
+ * key scan is the double's `scanKeysPage`. The walk was read off a legacy provider's declarations through the legacy
+ * arm of the route before LibreDB, the last legacy engine, moved into its provider package (#3182); a case whose subject
+ * was a legacy declaration's own defect, which admission refuses in a package's manifest, left with it, with a sentence
+ * naming backlog PP398.
  */
-const STAND_IN = LEGACY_STAND_IN.type;
+const STAND_IN = "acmekeywalk" as DatabaseType;
+
+/** The planted engine's session: an open answers a handle, and each key scan is the active double's walk. */
+const WALK_IMPL: ProviderImpl<object> = {
+  open: async () => ({ handle: {} }),
+  close: async () => {},
+  health: () => Promise.reject(new Error("the key scan route reads no health")),
+  console: { execute: () => Promise.reject(new Error("the key scan route runs no statement")) },
+  objects: {
+    tree: () => Promise.reject(new Error("the key scan route reads no tree")),
+    keyScan: async (_handle, request: KeyScanRequest): Promise<KeyScanAnswer> => {
+      const walk = activeProvider.scanKeysPage;
+      if (walk === undefined) throw new Error("the active provider double states no scanKeysPage");
+      return (await walk.call(activeProvider, request)) as KeyScanAnswer;
+    },
+  },
+};
+
+/** A relation kind of the planted model, named `id`. */
+const kindOf = (id: string) => ({
+  id,
+  role: "relation",
+  label: id,
+  labelPlural: `${id}s`,
+  hasSource: false,
+  sourceLanguage: null,
+  hasColumns: false,
+  acceptsSourceEdits: false,
+  childKinds: [],
+  attachedTo: null,
+  acceptsRowWrites: false,
+  enumeratedBy: null,
+  countIsListing: false,
+  machineNames: null,
+  group: null,
+});
+
+/** The declaration key of the catalog installed last, so a request of the same walk installs nothing. */
+let installedWalk: string | undefined;
+
+/**
+ * Installs the catalog that plants `STAND_IN` with the walk `provider` states: its `keyScan` in the declared shape
+ * (`keyScanShape`'s defaults where the double leaves a member out, `database: "numbered"` where the double states a
+ * container level beside it, its `levels`, and `count: "hint"` on a walk of keys only), its container levels, and a kind for a level walk's root; or no key
+ * scan at all where the double states none. The engine's register row grants a caller whose file access is denied its
+ * connections, the package its own words through core's scrub, and the review of its declared grammar, as the legacy
+ * record that stood in here held them. A walk installed anew clears the provider cache, so no
+ * session of the walk before it is read.
+ */
+async function installWalkOf(provider: DatabaseProvider): Promise<void> {
+  const capabilities = provider.getCapabilities();
+  const capability = capabilities.keyScan;
+  const levels = capabilities.containerLevels ?? [];
+  const key = JSON.stringify({ capability, levels });
+  if (key === installedWalk) return;
+  const rootKind =
+    capability?.levels !== undefined && typeof capability.levels === "object" ? capability.levels.rootKind : undefined;
+  const manifest = admittedManifest(
+    STAND_IN,
+    (engine: EditableEngine) => {
+      (engine as Record<string, unknown>).objects = {
+        containerLevels: levels.map(({ id, label, labelPlural }) => ({ id, label, labelPlural })),
+        containerPathShapes: "exact",
+        containerNameSpelling: null,
+        objectKinds: [kindOf(rootKind ?? "key")],
+        rowActions: [],
+        containersNameKinds: false,
+        tablesNeedContainer: false,
+        tablesAreDerivedGroupings: false,
+        agentWalkScope: null,
+        schemaDiffScope: null,
+        maskedNameKinds: [],
+        ...(capability === undefined
+          ? {}
+          : {
+              keyScan: {
+                defaultCount: capability.defaultCount,
+                maxCount: capability.maxCount,
+                ...keyScanShape(capability),
+                // A walk of keys only takes its count as a hint, as the legacy arm never held a key walk's page to its
+                // count; a level walk is held to it.
+                ...(capability.levels === undefined ? { count: "hint" } : { levels: capability.levels }),
+                ...(levels.length > 0 ? { database: "numbered" } : {}),
+              },
+            }),
+      };
+    },
+    [],
+    (raw) => {
+      const objects = (raw.calls as Record<string, Record<string, unknown>>).objects as Record<string, unknown>;
+      objects.tree = "offered";
+      objects.keyScan = capability === undefined ? "not-offered" : "offered";
+    },
+  );
+  const pkg = admittedFor("acme-key-walk", manifest, { impl: WALK_IMPL as ProviderImpl<unknown> });
+  const sqlText = manifest.engines[0]?.sqlText;
+  if (sqlText === null || sqlText === undefined) throw new Error("the planted walk's manifest states no SQL text");
+  const row = packageRow(pkg, STAND_IN, {
+    deniedFileAccessRefusal: null,
+    readsFileAccessPosture: false,
+    opensLocalFile: false,
+    // The package's own words reach the client through core's scrub, as a legacy provider's did.
+    ownWords: "scrubbed",
+    // The grammar it declares is reviewed, so capture keeps a page's composed statement as it kept the legacy walk's.
+    grammarSha256: grammarSha256(sqlText.grammar),
+  });
+  forgetServerCatalog();
+  installServerCatalog(composeServerCatalog([pkg], [], parseGrantRegister([row], LEGACY_ENGINE_IDS)));
+  installedWalk = key;
+  await clearProviderCache();
+}
+afterAll(async () => {
+  forgetServerCatalog();
+  await clearProviderCache();
+});
 
 const CONNECTION = { id: "conn-1", name: "Local walk", type: STAND_IN, host: "127.0.0.1", port: 6380 };
 
@@ -156,12 +289,8 @@ const PAGE: KeyScanPage = {
 
 /**
  * A provider that declares the walk, with the walk itself supplied per test.
- *
- * `walk` is undefined for the tests that check the DECLARATION WITHOUT THE METHOD — the state an
- * external implementer of the published interface can genuinely be in, and the one the route
- * names rather than letting a TypeError stand in for it.
  */
-function declaringProvider(walk?: (options: KeyScanOptions) => Promise<KeyScanPage>): DatabaseProvider {
+function declaringProvider(walk: (options: KeyScanOptions) => Promise<KeyScanPage>): DatabaseProvider {
   // A container level beside the walk: the route takes `database` only from an engine that declares a level to name
   // (spec 3.4).
   const provider = createMockProvider({
@@ -171,7 +300,7 @@ function declaringProvider(walk?: (options: KeyScanOptions) => Promise<KeyScanPa
       containerLevels: [{ id: "schema", label: "Database", labelPlural: "Databases" }],
     },
   });
-  if (walk !== undefined) provider.scanKeysPage = mock(walk);
+  provider.scanKeysPage = mock(walk);
   return provider;
 }
 
@@ -184,6 +313,7 @@ function declaringProvider(walk?: (options: KeyScanOptions) => Promise<KeyScanPa
  * read field by field.
  */
 async function post<T = Record<string, unknown>>(body: Record<string, unknown>) {
+  await installWalkOf(activeProvider);
   const response = await scanRoute.POST(
     createMockRequest("/api/db/keys/scan", { method: "POST", body: { connection: CONNECTION, ...body } }) as never,
   );
@@ -203,24 +333,17 @@ describe("POST /api/db/keys/scan", () => {
 
     const { status, body } = await post({});
 
+    // A record that offers no key scan is refused by its offer before any open. The sentence naming a catalog-backed
+    // engine ("declares no key-space walk ... enumerated from a catalog") answered a legacy provider's declarations,
+    // read after its open, before LibreDB's move into its provider package (#3182; the legacy arm, backlog PP398).
     expect(status).toBe(400);
-    expect(body.error).toContain("postgres declares no key-space walk");
-    // The refusal names WHY, because "unsupported" on its own reads as a missing feature rather
-    // than as the fact that a catalog-backed engine has nothing here to page.
-    expect(body.error).toContain("enumerated from a catalog");
+    expect(body.error).toBe(
+      "This connection's engine offers no key scan in this LibreDB Studio, so Studio opened nothing.",
+    );
   });
 
-  test("refuses a declaration with no method behind it, rather than crashing on it", async () => {
-    // The state a third-party implementer is really in the moment they declare the capability:
-    // without this branch the route would call `undefined` and answer a 500 from a TypeError,
-    // which reads like a crash instead of like the named defect it is.
-    activeProvider = declaringProvider();
-
-    const { status, body } = await post({});
-
-    expect(status).toBe(500);
-    expect(body.error).toBe(`${STAND_IN} declares keyScan but implements no scanKeysPage`);
-  });
+  // A declaration of the walk with no method behind it was a legacy provider's own state (backlog PP398): a package
+  // that offers `objects.keyScan` and implements none is refused at admission.
 
   test("answers the page the walk returned", async () => {
     const walk = mock(async () => PAGE);
@@ -411,12 +534,9 @@ describe("POST /api/db/keys/scan in a declared shape", () => {
       database: undefined,
     });
 
-    // Nothing is trimmed or read: a cursor only its provider can read is handed over as it came, spaces
-    // included, and that provider refuses one it did not write.
-    for (const cursor of [" k:L2FwcC9i:12:9 ", "  "]) {
-      await post({ cursor });
-      expect(walk).toHaveBeenLastCalledWith({ cursor, pattern: undefined, count: 500, database: undefined });
-    }
+    // A cursor with spaces, which the legacy arm handed over as it came, is refused before the call on the package
+    // path, as the SDK's opaque spelling holds no space: "an opaque cursor over the bound or outside the allowed
+    // characters is refused in both directions" in tests/api/db/keys-scan-package-engine.test.ts (backlog PP398).
   });
 
   test('passes a page through with total 0 for a declaration whose totalScope is "none"', async () => {
@@ -567,6 +687,18 @@ describe("POST /api/db/keys/scan for one level", () => {
     totalScope: "none",
   } as const);
   const EMPTY_LEVEL: KeyScanPage = { keys: [], prefixes: [], cursor: "0", total: 0, types: {} };
+  /** A key walk's empty last page, which every shape's answer check takes. */
+  const EMPTY_LEVEL_KEYS: KeyScanPage = { keys: [], cursor: "0", total: 0, types: {} };
+  /**
+   * Holds `error` to the package defect a page the host core's answer check refuses answers (`checkKeyScanAnswer`),
+   * 500, naming the member of the page at `pointer`, or the page itself where it is null. The legacy arm's own
+   * sentences for the same pages, each naming the engine and the key or folder, left with LibreDB's move into its
+   * provider package (#3182; backlog PP398).
+   */
+  const expectKeyScanDefect = (error: unknown, pointer: string | null) => {
+    expect(String(error)).toStartWith(`${PACKAGE_DEFECT_PREFIX} The key scan page `);
+    expect(String(error)).toContain(pointer === null ? " at the top level " : ` at "${pointer}"`);
+  };
 
   /** A provider with the given walk declaration and no container level, its walk supplied per test. */
   function levelProvider(
@@ -589,7 +721,7 @@ describe("POST /api/db/keys/scan for one level", () => {
     return call[0] as Record<string, unknown>;
   }
 
-  test("forwards exactly today's four keys, with no level key, to a counted prefix walk, an uncounted prefix walk and a walk with a database level", async () => {
+  test("forwards exactly the request's own keys, with no level key, to a counted prefix walk, an uncounted prefix walk and a walk with a database level", async () => {
     const shapes = [
       {
         type: STAND_IN,
@@ -601,7 +733,7 @@ describe("POST /api/db/keys/scan for one level", () => {
       { type: STAND_IN, keyScan: UNCOUNTED_PREFIX_WALK, containerLevels: [] },
     ] as const;
     for (const shape of shapes) {
-      const walk = mock<(options: KeyScanOptions) => Promise<KeyScanPage>>(async () => PAGE);
+      const walk = mock<(options: KeyScanOptions) => Promise<KeyScanPage>>(async () => EMPTY_LEVEL_KEYS);
       const provider = createMockProvider({
         type: shape.type,
         capabilities: { keyScan: shape.keyScan, containerLevels: shape.containerLevels },
@@ -613,9 +745,11 @@ describe("POST /api/db/keys/scan for one level", () => {
 
       expect({ type: shape.type, status }).toEqual({ type: shape.type, status: 200 });
       // `toEqual` ignores a property whose value is `undefined`, so the keys are read by name and the
-      // object compared strictly: a `level: undefined` key would pass the existing cases and fail here.
-      expect(Object.keys(lastOptions(walk)).sort()).toEqual(["count", "cursor", "database", "pattern"]);
-      expect(lastOptions(walk)).toStrictEqual({ cursor: "0", pattern: undefined, count: 500, database: undefined });
+      // object compared strictly: a `level: undefined` key would pass the existing cases and fail here. A package's
+      // request carries no member a request leaves absent, where the legacy arm's carried `pattern` and `database`
+      // undefined.
+      expect(Object.keys(lastOptions(walk)).sort()).toEqual(["count", "cursor"]);
+      expect(lastOptions(walk)).toStrictEqual({ cursor: "0", count: 500 });
     }
   });
 
@@ -630,7 +764,6 @@ describe("POST /api/db/keys/scan for one level", () => {
       cursor: "0",
       pattern: " sales/",
       count: 500,
-      database: undefined,
       level: true,
     });
   });
@@ -683,24 +816,10 @@ describe("POST /api/db/keys/scan for one level", () => {
     expect(prefixWalk).not.toHaveBeenCalled();
   });
 
-  test("answers 500 for levels declared on a walk that is not an uncounted prefix walk, on every request", async () => {
-    const sentence = `${STAND_IN} declares levels on a walk that is not an uncounted prefix walk: levels need pattern "prefix" and totalScope "none"`;
-    for (const keyScan of [
-      { ...LEVEL_SCAN, pattern: "glob" },
-      { ...LEVEL_SCAN, totalScope: "walk" },
-    ]) {
-      const walk = mock<(options: KeyScanOptions) => Promise<KeyScanPage>>(async () => EMPTY_LEVEL);
-      activeProvider = levelProvider(walk, keyScan);
-      for (const body of [{ level: true }, {}]) {
-        const answer = await post(body);
-        expect({ keyScan, body, status: answer.status }).toEqual({ keyScan, body, status: 500 });
-        expect(answer.body.error).toBe(sentence);
-      }
-      expect(walk).not.toHaveBeenCalled();
-    }
-  });
+  // Levels declared on a walk that is not an uncounted prefix walk was a legacy declaration's defect (backlog PP398): a
+  // package's manifest stating it is refused at admission (`key-scan-levels-spelling`).
 
-  test("forwards exactly four keys and answers a key page on a level double asked without level", async () => {
+  test("forwards exactly the request's keys and answers a key page on a level double asked without level", async () => {
     const keysOnly: KeyScanPage = { keys: ["sales/2026/orders.csv"], cursor: "0", total: 0, types: {} };
     const walk = mock<(options: KeyScanOptions) => Promise<KeyScanPage>>(async () => keysOnly);
     activeProvider = levelProvider(walk);
@@ -709,8 +828,8 @@ describe("POST /api/db/keys/scan for one level", () => {
 
     expect(status).toBe(200);
     expect(body).toStrictEqual(keysOnly);
-    expect(Object.keys(lastOptions(walk)).sort()).toEqual(["count", "cursor", "database", "pattern"]);
-    expect(lastOptions(walk)).toStrictEqual({ cursor: "0", pattern: "sales/", count: 500, database: undefined });
+    expect(Object.keys(lastOptions(walk)).sort()).toEqual(["count", "cursor", "pattern"]);
+    expect(lastOptions(walk)).toStrictEqual({ cursor: "0", pattern: "sales/", count: 500 });
   });
 
   test("answers a page larger than its count unchanged, because a key walk is never counted", async () => {
@@ -735,12 +854,12 @@ describe("POST /api/db/keys/scan for one level", () => {
     activeProvider = levelProvider(async () => stray);
     const level = await post({});
     expect(level.status).toBe(500);
-    expect(level.body.error).toBe(`${STAND_IN} answered folder prefixes to a walk that asked for keys only`);
+    expectKeyScanDefect(level.body.error, "/prefixes");
 
     activeProvider = declaringProvider(async () => stray);
     const keys = await post({});
     expect(keys.status).toBe(500);
-    expect(keys.body.error).toBe(`${STAND_IN} answered folder prefixes to a walk that asked for keys only`);
+    expectKeyScanDefect(keys.body.error, "/prefixes");
   });
 
   test("answers 500 for an empty folder list on a walk that asked for keys only, as for a full one", async () => {
@@ -750,82 +869,79 @@ describe("POST /api/db/keys/scan for one level", () => {
     activeProvider = levelProvider(async () => empty);
     const level = await post({});
     expect(level.status).toBe(500);
-    expect(level.body.error).toBe(`${STAND_IN} answered folder prefixes to a walk that asked for keys only`);
+    expectKeyScanDefect(level.body.error, "/prefixes");
 
     activeProvider = declaringProvider(async () => empty);
     const keys = await post({});
     expect(keys.status).toBe(500);
-    expect(keys.body.error).toBe(`${STAND_IN} answered folder prefixes to a walk that asked for keys only`);
+    expectKeyScanDefect(keys.body.error, "/prefixes");
   });
 
   test("answers 500, in its own sentence, for each level answer outside the level it was asked for", async () => {
-    const cases: Array<{ page: Partial<KeyScanPage>; error: string }> = [
+    // Each page with the pointer the host core's answer check names, and the legacy arm's sentence for it.
+    const cases: Array<{ page: Partial<KeyScanPage>; pointer: string | null; error: string }> = [
       {
         page: { prefixes: ["b/x/"] },
+        pointer: "/prefixes/0",
         error: `${STAND_IN} answered a folder outside the level it was asked for: "b/x/"`,
       },
-      { page: { prefixes: ["a/x"] }, error: `${STAND_IN} answered a folder outside the level it was asked for: "a/x"` },
-      { page: { prefixes: ["a/"] }, error: `${STAND_IN} answered a folder outside the level it was asked for: "a/"` },
+      {
+        page: { prefixes: ["a/x"] },
+        pointer: "/prefixes/0",
+        error: `${STAND_IN} answered a folder outside the level it was asked for: "a/x"`,
+      },
+      {
+        page: { prefixes: ["a/"] },
+        pointer: "/prefixes/0",
+        error: `${STAND_IN} answered a folder outside the level it was asked for: "a/"`,
+      },
       {
         page: { prefixes: ["a/x/y/"] },
+        pointer: "/prefixes/0",
         error: `${STAND_IN} answered a folder outside the level it was asked for: "a/x/y/"`,
       },
-      { page: { prefixes: ["a/x/", "a/x/"] }, error: `${STAND_IN} answered the folder "a/x/" twice on one level page` },
-      { page: { keys: ["a/x/y"] }, error: `${STAND_IN} answered a key outside the level it was asked for: "a/x/y"` },
-      { page: { keys: ["b"] }, error: `${STAND_IN} answered a key outside the level it was asked for: "b"` },
+      {
+        page: { prefixes: ["a/x/", "a/x/"] },
+        pointer: "/prefixes/1",
+        error: `${STAND_IN} answered the folder "a/x/" twice on one level page`,
+      },
+      {
+        page: { keys: ["a/x/y"] },
+        pointer: "/keys/0",
+        error: `${STAND_IN} answered a key outside the level it was asked for: "a/x/y"`,
+      },
+      {
+        page: { keys: ["b"] },
+        pointer: "/keys/0",
+        error: `${STAND_IN} answered a key outside the level it was asked for: "b"`,
+      },
       {
         page: { keys: Array.from({ length: 1000 }, (_, index) => `a/k${index}`), prefixes: ["a/x/"] },
+        pointer: null,
         error: `${STAND_IN} answered 1001 entries to a level page of at most 1000`,
       },
     ];
-    for (const { page, error } of cases) {
+    for (const { page, pointer, error } of cases) {
       activeProvider = levelProvider(async () => ({ ...EMPTY_LEVEL, ...page }));
       const answer = await post({ level: true, pattern: "a/", count: 1000 });
       expect({ error, status: answer.status }).toEqual({ error, status: 500 });
-      expect(answer.body.error).toBe(error);
+      expectKeyScanDefect(answer.body.error, pointer);
     }
   });
 
-  test("ends a folder at the first separator after the pattern, even where two occurrences overlap", async () => {
-    const twoCharacters = { ...LEVEL_SCAN, separator: "::" };
-    // "x:::" holds its first "::" at index 1: the level's folder is "x::", and "x:::" is one level deeper.
-    const outside = [
-      { request: { level: true }, prefix: "x:::" },
-      { request: { level: true, pattern: "a::" }, prefix: "a::x:::" },
-    ];
-    for (const { request, prefix } of outside) {
-      activeProvider = levelProvider(async () => ({ ...EMPTY_LEVEL, prefixes: [prefix] }), twoCharacters);
-      const answer = await post(request);
-      expect({ prefix, status: answer.status }).toEqual({ prefix, status: 500 });
-      expect(answer.body.error).toBe(
-        `${STAND_IN} answered a folder outside the level it was asked for: ${JSON.stringify(prefix)}`,
-      );
-    }
-    const inside = [
-      { request: { level: true }, prefix: "x::" },
-      { request: { level: true, pattern: "a::" }, prefix: "a::x::" },
-    ];
-    for (const { request, prefix } of inside) {
-      activeProvider = levelProvider(async () => ({ ...EMPTY_LEVEL, prefixes: [prefix] }), twoCharacters);
-      const answer = await post(request);
-      expect({ prefix, status: answer.status }).toEqual({ prefix, status: 200 });
-    }
-  });
+  // A folder ending at the first of two overlapping occurrences of a two-character separator was a legacy level walk's
+  // (backlog PP398): a package's level walk nests by a separator of one UTF-16 code unit, which admission holds it to
+  // (`key-scan-levels-separator`).
 
   test("answers 500 for a folder too short to hold the separator, which no separator search finds", async () => {
-    const twoCharacters = { ...LEVEL_SCAN, separator: "::" };
-    const cases = [
-      { keyScan: LEVEL_SCAN, request: { level: true }, prefix: "" },
-      { keyScan: twoCharacters, request: { level: true }, prefix: "x" },
-      { keyScan: twoCharacters, request: { level: true, pattern: "x" }, prefix: "x" },
-    ];
+    // The two cases of a two-character separator were a legacy level walk's (backlog PP398): a package's level walk
+    // nests by a separator of one UTF-16 code unit.
+    const cases = [{ keyScan: LEVEL_SCAN, request: { level: true }, prefix: "" }];
     for (const { keyScan, request, prefix } of cases) {
       activeProvider = levelProvider(async () => ({ ...EMPTY_LEVEL, prefixes: [prefix] }), keyScan);
       const answer = await post(request);
       expect({ prefix, status: answer.status }).toEqual({ prefix, status: 500 });
-      expect(answer.body.error).toBe(
-        `${STAND_IN} answered a folder outside the level it was asked for: ${JSON.stringify(prefix)}`,
-      );
+      expectKeyScanDefect(answer.body.error, "/prefixes/0");
     }
   });
 
@@ -833,14 +949,14 @@ describe("POST /api/db/keys/scan for one level", () => {
     activeProvider = levelProvider(async () => ({ ...EMPTY_LEVEL, keys: ["a/x", "a/y", "a/x"] }));
     const answer = await post({ level: true, pattern: "a/" });
     expect(answer.status).toBe(500);
-    expect(answer.body.error).toBe(`${STAND_IN} answered the key "a/x" twice on one level page`);
+    expectKeyScanDefect(answer.body.error, "/keys/2");
   });
 
   test("answers 500 for an empty key on the top level, where no folder marker can be empty", async () => {
     activeProvider = levelProvider(async () => ({ ...EMPTY_LEVEL, keys: [""] }));
     const answer = await post({ level: true });
     expect(answer.status).toBe(500);
-    expect(answer.body.error).toBe(`${STAND_IN} answered a key outside the level it was asked for: ""`);
+    expectKeyScanDefect(answer.body.error, "/keys/0");
   });
 
   test("answers 400 with the walk's own sentence for a cursor the walk refuses as not its own", async () => {
@@ -879,8 +995,9 @@ describe("POST /api/db/keys/scan for one level", () => {
           types: {},
         },
       },
-      // A level page with no prefixes field at all.
-      { request: { level: true, pattern: "a/" }, page: { keys: ["a/x"], cursor: "0", total: 0, types: {} } },
+      // A level page with no prefixes field at all, which the legacy arm answered, left with LibreDB's move into its
+      // provider package (#3182; backlog PP398): a package's level page answers its folders, an empty list where the
+      // level holds none, and the host core refuses one without them.
     ];
     for (const { request, page } of cases) {
       activeProvider = levelProvider(async () => page);

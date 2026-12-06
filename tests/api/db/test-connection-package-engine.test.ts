@@ -5,8 +5,7 @@
  * against its declaration's field rules and the open checks, each refusal a not-sent configuration error, then one
  * session opens through the package, its health is read and it is closed; a package's own words reach the client only
  * where its register row grants them, and then through core's scrub, and a failure is logged by its author, the package's as the package's and Studio's as Studio's; a refused package's
- * engine answers `PROVIDER_UNAVAILABLE` naming the code. A legacy engine's connection runs the same test, told apart
- * only by its record's offers, on the fake legacy provider (tests/helpers/fake-legacy-provider.ts). The factory's other entry points are stood in for and never reached. The SSH tunnel
+ * engine answers `PROVIDER_UNAVAILABLE` naming the code. The factory's other entry points are stood in for and never reached. The SSH tunnel
  * module is stood in for, recording each dial and close, so a granted package engine's test is seen to run through its
  * one-shot tunnel and close it after its session.
  *
@@ -45,17 +44,12 @@ import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
 import { bundledProviderError } from "../../helpers/bundled-provider-error";
 import { removeScratch } from "../../helpers/provider-artifacts";
 import { providerError } from "@libredb/provider-sdk/errors";
-import { createMockProvider } from "../../helpers/mock-provider";
 import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import type { DatabaseProvider } from "@/lib/db/types";
 import { connectionFieldRefusal, engineConnectionForm } from "@/lib/db-ui-config";
 import { UNGRANTED_SSH_TUNNEL_SENTENCE } from "@/lib/db/claim-grants";
-import { fakeLegacyModule, LEGACY_STAND_IN } from "../../helpers/fake-legacy-provider";
 
 const mockGetSession = mock(async () => ({ role: "admin", username: "admin" }));
-
-// The legacy engine's provider is the fake legacy provider, which connects without a network; its record is the engine's.
-mock.module(LEGACY_STAND_IN.module, fakeLegacyModule);
 
 // The spread form, not a hand-written stub: only the session readers are replaced (backlog D85).
 const realAuth = await import("@/lib/auth");
@@ -133,7 +127,6 @@ mock.module("@/lib/db/factory", () => ({
 
 const { POST } = await import("@/app/api/db/test-connection/route");
 const { TEST_CONNECTION_STATEMENT_TIMEOUT_MS } = await import("@/lib/api/test-connection");
-const legacyOpen = await import("@/lib/provider-host/legacy-adapter/open");
 
 /** The hooks the packages' functions call, set per case. */
 let hooks: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
@@ -521,25 +514,19 @@ describe("POST /api/db/test-connection for a provider package's engine", () => {
     }
   });
 
+  // The legacy halves of this case and the next, a legacy engine's provider built with the same statement timeout and
+  // its test run beside the package engine's, left with LibreDB's move into its provider package (#3182): no legacy
+  // engine is left, so each case holds the package engine's half (backlog PP398).
   test("Test Connection builds a legacy provider and opens a package engine with one statement timeout", async () => {
-    const openLegacyEngine = legacyOpen.openLegacyEngine;
-    const legacy = spyOn(legacyOpen, "openLegacyEngine").mockImplementation((...args) => openLegacyEngine(...args));
     const handed: OpenContext[] = [];
     hooks.open = (ctx) => {
       handed.push(ctx as OpenContext);
       return Promise.resolve({ handle: { session: randomUUID() } });
     };
-    try {
-      for (const connection of [{ type: LEGACY_STAND_IN.type, host: "db.example.test", database: "app" }, VALID]) {
-        const { status } = await routeAnswer(connection);
-        expect(status).toBe(200);
-      }
-      expect(legacy.mock.calls.map((call) => call[3].queryTimeout)).toEqual([TEST_CONNECTION_STATEMENT_TIMEOUT_MS]);
-      expect(handed.map((ctx) => ctx.statementTimeoutMs)).toEqual([TEST_CONNECTION_STATEMENT_TIMEOUT_MS]);
-      expect(TEST_CONNECTION_STATEMENT_TIMEOUT_MS).toBe(10_000);
-    } finally {
-      legacy.mockRestore();
-    }
+    const { status } = await routeAnswer(VALID);
+    expect(status).toBe(200);
+    expect(handed.map((ctx) => ctx.statementTimeoutMs)).toEqual([TEST_CONNECTION_STATEMENT_TIMEOUT_MS]);
+    expect(TEST_CONNECTION_STATEMENT_TIMEOUT_MS).toBe(10_000);
   });
 
   test("an open that fails answers Studio's sentence naming its code, not-sent, and a close that fails does not change the answer", async () => {
@@ -769,17 +756,14 @@ describe("POST /api/db/test-connection for a provider package's engine", () => {
   });
 
   test("Test Connection runs one test for a legacy and a package engine, told apart only by the record's offers", async () => {
-    for (const connection of [{ type: LEGACY_STAND_IN.type, host: "db.example.test", database: "app" }, VALID]) {
-      const { status, body } = await routeAnswer(connection);
-      expect(status).toBe(200);
-      expect([body.success, body.message, typeof body.latency]).toEqual([true, "Connection successful", "number"]);
-    }
-    // The legacy record offers a tunnel, so its test entered the one-shot tunnel scope; the package's record offers none.
-    expect(tunnelled).toEqual([LEGACY_STAND_IN.type]);
-    expect(opens).toEqual([LEGACY_STAND_IN.type, "acmetested"]);
-    // The legacy stand-in, LibreDB since PostgreSQL moved into its provider package (#3177), is a single-writer file
-    // engine by its record's policy, so its test asks the factory whether its file is open; the package's asks nothing.
-    expect(factoryCalls).toEqual(["findOpenSingleWriterProvider", "isSingleWriterFileOpen"]);
+    const { status, body } = await routeAnswer(VALID);
+    expect(status).toBe(200);
+    expect([body.success, body.message, typeof body.latency]).toEqual([true, "Connection successful", "number"]);
+    // The package's record offers no tunnel, so its test entered no one-shot tunnel scope, and it asks the factory
+    // nothing of a single-writer file.
+    expect(tunnelled).toEqual([]);
+    expect(opens).toEqual(["acmetested"]);
+    expect(factoryCalls).toEqual([]);
     expect(seen).toEqual(["open", "health", "close"]);
   });
 
@@ -924,23 +908,12 @@ describe("Test Connection's cautions for a provider package's engine", () => {
   });
 
   test("a package engine's cautions are read only from the session the test opened, never from a borrowed handle", async () => {
-    const borrowed = createMockProvider();
-    const read = mock(() => [{ message: "a fact the editor's own session learned" }]);
-    (borrowed as DatabaseProvider & { connectWarnings?: () => unknown[] }).connectWarnings = read;
-    lent = borrowed;
+    // The half lending a legacy provider's handle left with LibreDB's move into its provider package (#3182): the
+    // factory lends only a legacy provider (`findOpenSingleWriterProvider`), and no legacy engine is left, so the test
+    // always opens its own session (backlog PP398).
     hooks = naming([{ id: "empty-map" }]);
-
-    const { status, body } = await routeAnswer({ type: "acmetestborrowing", host: "db.local" });
-
-    expect([status, body.success, body.message]).toEqual([200, true, "Connection successful"]);
-    expect("warnings" in body).toBe(false);
-    expect(read).not.toHaveBeenCalled();
-    expect(seen).toEqual([]);
-    expect(factoryCalls).toEqual(["findOpenSingleWriterProvider"]);
-
     // Nothing lent: the test opens its own session and shows the cautions its open named.
     lent = null;
-    factoryCalls.length = 0;
     const opened = await routeAnswer({ type: "acmetestborrowing", host: "db.local" });
     expect(opened.body.warnings).toEqual([{ message: "No register map is declared." }]);
     expect(seen).toEqual(["open", "health", "close"]);
@@ -1158,14 +1131,8 @@ describe("Test Connection's check of a provider package's engine", () => {
     }
   });
 
-  test("a check is never called on a borrowed handle", async () => {
-    lent = createMockProvider();
-    hooks = checking([{ text: randomUUID() }]);
-    const { status, body } = await routeAnswer({ type: "acmetestcheckedborrowing", host: "db.local" });
-    expect([status, body.success, body.message]).toEqual([200, true, "Connection successful"]);
-    expect("warnings" in body).toBe(false);
-    expect(seen).toEqual([]);
-  });
+  // A check never called on a borrowed handle left with LibreDB's move into its provider package (#3182): the factory
+  // lends only a legacy provider's handle, and no legacy engine is left (backlog PP398).
 
   test("a check still pending at the test's deadline answers the connection error naming the budget", async () => {
     let closed!: () => void;

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, setSystemTime } from "bun:test";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, setSystemTime } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { UnknownProviderError } from "@/lib/db/errors";
@@ -15,8 +15,8 @@ import {
 } from "@/lib/seed/connection-filter";
 import { KUBERNETES_REVIEWED_ROLE } from "@/lib/seed/roles";
 import type { SeedConnection, SeedDefaults, UnavailableSeedEntry } from "@/lib/seed/types";
-import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
-import { LEGACY_STAND_IN } from "../../helpers/fake-legacy-provider";
+import { servingCommittedPackages, servingCommittedPackagesBeside } from "../../helpers/committed-package-catalog";
+import { PACKAGE_STAND_IN } from "../../helpers/fake-package-provider";
 import {
   admittedFor,
   admittedManifest,
@@ -71,6 +71,19 @@ function withPostgresPackage<T>(read: () => T): T {
 }
 
 /**
+ * `read` answered while a catalog serving the committed provider package under packages/<directory> is installed,
+ * which is forgotten after: the engine whose fields a case reads is served from that package.
+ */
+function withCommittedPackage<T>(directory: string, read: () => T): T {
+  installServerCatalog(servingCommittedPackages(directory));
+  try {
+    return read();
+  } finally {
+    forgetServerCatalog();
+  }
+}
+
+/**
  * `read` answered while a catalog serving the Apache Cassandra provider package's committed manifest is installed,
  * which is forgotten after: the engine whose connections carry core's local data centre field.
  */
@@ -83,13 +96,29 @@ function withCassandraPackage<T>(read: () => T): T {
   }
 }
 
-const baseConn: SeedConnection = {
+/**
+ * A seed of LibreDB, a provider package's engine since #3182: `SeedConnection`'s type is the bundled schema's, which
+ * names no engine since that move, so the seed is typed as one through `unknown`, as a package engine's seed is.
+ */
+const baseConn = {
   id: "test",
   name: "Test",
   type: "libredb",
   host: "localhost",
   roles: ["*"],
-};
+} as unknown as SeedConnection;
+
+/** The catalog serving LibreDB's provider package (#3182), the engine `baseConn` names. */
+const SERVING_LIBREDB = servingCommittedPackages("provider-libredb");
+
+/**
+ * Installs `SERVING_LIBREDB` for each case of the describe that calls it, and forgets it after: a seed's projection
+ * reads its engine's record, and no engine is Studio's own since LibreDB's move into its provider package (#3182).
+ */
+function servingLibreDB(): void {
+  beforeEach(() => installServerCatalog(SERVING_LIBREDB));
+  afterEach(forgetServerCatalog);
+}
 
 describe("mergeDefaults", () => {
   it("applies defaults when connection fields are missing", () => {
@@ -129,22 +158,19 @@ describe("filterByRoles: read roots", () => {
     // Held on a crafted grant of the stand-in's record: the copy takes the roots only where the engine's grant reads
     // them.
     const roots = [`root-${randomUUID()}`, `root-${randomUUID()}`];
-    const catalog = withEngineRecord(
-      composeServerCatalog([], [], STUDIO_GRANT_REGISTER),
-      LEGACY_STAND_IN.type,
-      (engine) => ({
-        ...engine,
-        grants: Object.freeze({ ...engine.grants, readRootsRequired: true }),
-      }),
-    );
+    const catalog = withEngineRecord(SERVING_LIBREDB, PACKAGE_STAND_IN.type, (engine) => ({
+      ...engine,
+      grants: Object.freeze({ ...engine.grants, readRootsRequired: true }),
+    }));
     const [managed] = await withCatalog(catalog, () =>
-      filterByRoles([{ ...baseConn, type: LEGACY_STAND_IN.type, agentReadRoots: roots }], ["admin"]),
+      filterByRoles([{ ...baseConn, type: PACKAGE_STAND_IN.type, agentReadRoots: roots }], ["admin"]),
     );
     expect(managed.agentReadRoots).toEqual(roots);
   });
 });
 
 describe("filterByRoles: the no-scan choice", () => {
+  servingLibreDB();
   it("carries a seeded connection's no-scan choice through to the managed connection", () => {
     // The second silent half (#765): this mapper is a hand-written field list, so a field
     // the schema validates and the mapper forgets reaches the browser as `undefined` and
@@ -160,6 +186,7 @@ describe("filterByRoles: the no-scan choice", () => {
 });
 
 describe("the MCP opt-in", () => {
+  servingLibreDB();
   it("is carried through to the managed connection, because the mapper is a hand-written field list", () => {
     const [managed] = filterByRoles([{ ...baseConn, mcp: true }], ["admin"]);
     expect(managed.mcp).toBe(true);
@@ -217,33 +244,35 @@ describe("filterByRoles: engine-specific fields", () => {
     expect(managed.apiKeySecret).toBe(apiKeySecret);
   });
 
-  it("refuses an API key pair on an engine that does not take it rather than projecting it", async () => {
+  it("never projects an API key pair onto an engine that does not take it", async () => {
     const pkg = admittedFor("acmekeypair-pkg", admittedManifest("acmekeypair", withApiKeyPair));
-    const catalog = composeServerCatalog(
-      [pkg],
-      [],
-      STUDIO_GRANT_REGISTER.withPackageRows([packageRow(pkg, "acmekeypair")]),
+    // LibreDB, the engine that does not take the pair, is served from its provider package beside it (#3182). A package
+    // engine's seed is refused the pair at load (tests/unit/seed/types.test.ts, "rejects the pair on another engine
+    // rather than stripping it"), and its copy, built past the seed schema here, carries only the fields its package
+    // declares; the bundled projection's refusal of the pair goes with the legacy machinery (backlog PP398).
+    const catalog = servingCommittedPackagesBeside([pkg], [packageRow(pkg, "acmekeypair")], "provider-libredb");
+    const [managed] = await withCatalog(catalog, () =>
+      filterByRoles(
+        [
+          {
+            ...baseConn,
+            type: "libredb",
+            apiKeyId: `key-id-${randomUUID()}`,
+            apiKeySecret: randomUUID(),
+          },
+        ],
+        ["user"],
+      ),
     );
-    await withCatalog(catalog, () => {
-      expect(() =>
-        filterByRoles(
-          [
-            {
-              ...baseConn,
-              type: "libredb",
-              apiKeyId: `key-id-${randomUUID()}`,
-              apiKeySecret: randomUUID(),
-            },
-          ],
-          ["user"],
-        ),
-      ).toThrow('Seed connection "test" of type "libredb" carries an Acme Key API key pair.');
-    });
+    expect([Object.hasOwn(managed, "apiKeyId"), Object.hasOwn(managed, "apiKeySecret")]).toEqual([false, false]);
   });
+
+  // Snowflake's, served from its provider package, whose manifest declares the schema: a package engine's connection
+  // carries only the fields its manifest declares, and LibreDB's, the type this case read before its move into its
+  // package (#3182), declares none.
   it("carries a connection's schema through to the managed connection", () => {
-    const [managed] = filterByRoles(
-      [{ ...baseConn, port: undefined, database: "memory", schema: "default" }],
-      ["user"],
+    const [managed] = withCommittedPackage("provider-snowflake", () =>
+      filterByRoles([{ ...baseConn, type: "snowflake", database: "memory", schema: "default" }], ["user"]),
     );
 
     expect(managed.schema).toBe("default");
@@ -273,10 +302,22 @@ describe("filterByRoles: engine-specific fields", () => {
 
   it("a legacy engine's seed copy carries no field its engine does not take", () => {
     // A key core's seed schema does not name is stripped at parse; an entry built past the schema that holds one is
-    // still copied only by the fields its engine takes.
-    const [managed] = filterByRoles(
-      [{ ...baseConn, user: "app", password: randomUUID(), saslMechanism: "PLAIN" } as SeedConnection],
-      ["user"],
+    // still copied only by the fields its engine takes. PostgreSQL's, served from its provider package, takes a user
+    // and no SASL mechanism: no legacy engine is left since LibreDB's move into its package (#3182), and LibreDB's
+    // takes no user.
+    const [managed] = withPostgresPackage(() =>
+      filterByRoles(
+        [
+          {
+            ...baseConn,
+            type: "postgres",
+            user: "app",
+            password: randomUUID(),
+            saslMechanism: "PLAIN",
+          } as unknown as SeedConnection,
+        ],
+        ["user"],
+      ),
     );
 
     expect(managed.user).toBe("app");
@@ -289,18 +330,21 @@ describe("filterByRoles: engine-specific fields", () => {
     // another engine reads it.
     const engineId = "acmefilteronly";
     const pkg = admittedFor(`${engineId}-pkg`, admittedManifest(engineId, withOperatorOnlyFields(["acmeHostNote"])));
-    const register = STUDIO_GRANT_REGISTER.withPackageRows([
+    const register = [
       packageRow(pkg, engineId, { connectionFieldClasses: [{ field: "acmeHostNote", class: "identity" }] }),
-    ]);
+    ];
     const fields = { acmeHostNote: `note-${randomUUID()}` };
-    const [managed, other] = await withCatalog(composeServerCatalog([pkg], [], register), () =>
-      filterByRoles(
-        [
-          { ...baseConn, id: "planted", type: engineId as never, ...fields } as SeedConnection,
-          { ...baseConn, id: "other", ...fields } as SeedConnection,
-        ],
-        ["user"],
-      ),
+    // LibreDB, the other engine, is served from its provider package beside the planted one (#3182).
+    const [managed, other] = await withCatalog(
+      servingCommittedPackagesBeside([pkg], register, "provider-libredb"),
+      () =>
+        filterByRoles(
+          [
+            { ...baseConn, id: "planted", type: engineId as never, ...fields } as SeedConnection,
+            { ...baseConn, id: "other", ...fields } as SeedConnection,
+          ],
+          ["user"],
+        ),
     );
 
     expect(managed).toMatchObject(fields);
@@ -329,9 +373,14 @@ describe("filterByRoles: engine-specific fields", () => {
     expect(none.allowInsecureAuth).toBeUndefined();
   });
 
+  // Snowflake's and S3's, served from their provider packages, whose manifests declare the warehouse and the region:
+  // LibreDB's, the type these cases read before its move into its package (#3182), declares neither.
   it("a seed's warehouse is copied onto the managed connection", () => {
-    const result = filterByRoles([{ ...baseConn, warehouse: "small-xy2t" }], ["user"]);
-    const [none] = filterByRoles([{ ...baseConn }], ["user"]);
+    const snowflake = { ...baseConn, type: "snowflake" } as SeedConnection;
+    const result = withCommittedPackage("provider-snowflake", () =>
+      filterByRoles([{ ...snowflake, warehouse: "small-xy2t" }], ["user"]),
+    );
+    const [none] = withCommittedPackage("provider-snowflake", () => filterByRoles([snowflake], ["user"]));
 
     expect(result).toHaveLength(1);
     expect(result[0].warehouse).toBe("small-xy2t");
@@ -339,8 +388,11 @@ describe("filterByRoles: engine-specific fields", () => {
   });
 
   it("a seed's region is copied onto the managed connection", () => {
-    const result = filterByRoles([{ ...baseConn, region: "eu-central-1" }], ["user"]);
-    const [none] = filterByRoles([{ ...baseConn }], ["user"]);
+    const s3 = { ...baseConn, type: "s3" } as SeedConnection;
+    const result = withCommittedPackage("provider-s3", () =>
+      filterByRoles([{ ...s3, region: "eu-central-1" }], ["user"]),
+    );
+    const [none] = withCommittedPackage("provider-s3", () => filterByRoles([s3], ["user"]));
 
     expect(result).toHaveLength(1);
     expect(result[0].region).toBe("eu-central-1");
@@ -395,6 +447,7 @@ describe("filterByRoles: engine-specific fields", () => {
 });
 
 describe("filterByRoles", () => {
+  servingLibreDB();
   it("includes connections with wildcard role", () => {
     const result = filterByRoles([{ ...baseConn, roles: ["*"] }], ["user"]);
     expect(result).toHaveLength(1);
@@ -469,6 +522,7 @@ describe("filterByRoles", () => {
 });
 
 describe("filterByRoles: the read-only mode (#1089)", () => {
+  servingLibreDB();
   it("carries a seeded connection's mode through, because the mapper is a hand-written field list", () => {
     // The load refuses the mode on an engine that does not enforce it; this pins the copy alone.
     const [managed] = filterByRoles([{ ...baseConn, readOnly: true }], ["admin"]);
@@ -495,6 +549,7 @@ describe("filterByRoles: the read-only mode (#1089)", () => {
 });
 
 describe("filterByRoles: the agent credential", () => {
+  servingLibreDB();
   const pair = { agentUser: "agent_reader", agentPassword: "${AGENT_PASSWORD}" };
 
   it("carries both fields through, because the mapper is a hand-written field list", () => {
@@ -603,26 +658,10 @@ describe("the reserved role", () => {
 });
 
 describe("projectSeedConnection", () => {
-  // The projection stamps createdAt with the clock, so the clock is held still to compare two projections.
-  beforeAll(() => setSystemTime(new Date("2026-10-29T00:00:00.000Z")));
-  afterAll(() => setSystemTime());
-
-  const CASES: Array<[SeedConnection, string[]]> = [
-    [{ ...baseConn }, ["admin"]],
-    [
-      { ...baseConn, id: "my-pg", managed: true, color: "#FF0000", group: "Backend", environment: "staging" },
-      ["admin"],
-    ],
-    [{ ...baseConn, roles: ["team-billing", "team-dev", "admin"] }, ["user", "team-billing"]],
-    [{ ...baseConn, roles: ["*", "team-secret"] }, ["user"]],
-    [{ ...baseConn, skipObjectScan: true, mcp: true, readOnly: true, ssl: { mode: "require" } }, ["admin"]],
-  ];
-
-  it("is filterByRoles' projection, field for field, for every row the filter selects", () => {
-    for (const [conn, roles] of CASES) {
-      expect(projectSeedConnection(conn, roles)).toStrictEqual(filterByRoles([conn], roles)[0]);
-    }
-  });
+  // The equality of `projectSeedConnection`, the bundled engines' projection, and `filterByRoles` left with LibreDB's
+  // move into its provider package (#3182): `filterByRoles` projects a package engine's seed by its record
+  // (`projectPackageSeedConnection`), and no engine is bundled. The bundled projection goes with the legacy machinery
+  // (backlog PP398).
 
   it("projects a row the roles do not select, sending only the roles the caller holds", () => {
     const projected = projectSeedConnection({ ...baseConn, roles: ["admin", "team-dev"] }, ["user"]);

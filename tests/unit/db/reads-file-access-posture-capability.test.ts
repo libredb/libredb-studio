@@ -5,6 +5,7 @@ import { CENSUS_CONNECTION } from "../../helpers/census-connection";
 import { censusOf } from "../../helpers/engine-census";
 import { legacyEngineIds } from "../../helpers/shipped-engines";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
+import { legacyRows } from "../../helpers/legacy-rows";
 
 const readsFileAccessPosture = legacyRegisterTable("readsFileAccessPosture");
 
@@ -26,14 +27,14 @@ const readsFileAccessPosture = legacyRegisterTable("readsFileAccessPosture");
  */
 describe("the legacy rows' file-access posture against each provider's own declaration", () => {
   test.each([...SHIPPED_DATABASE_TYPES])("%s: the map answers what its provider declares", async (type) => {
-    const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
-    expect(readsFileAccessPosture[type]).toBe(provider.getCapabilities().readsFileAccessPosture === true);
+    const provider = await createDatabaseProvider(legacyRows(CENSUS_CONNECTION)[type]);
+    expect(legacyRows(readsFileAccessPosture)[type]).toBe(provider.getCapabilities().readsFileAccessPosture === true);
   });
 
   test.each([...SHIPPED_DATABASE_TYPES])("%s declares the flag as the literal true or not at all", async (type) => {
     // The comparison above reads anything but `true` as not having the posture, so only this can tell
     // a provider that declared the flag some other way from one that left it out.
-    const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
+    const provider = await createDatabaseProvider(legacyRows(CENSUS_CONNECTION)[type]);
     expect([undefined, true]).toContain(provider.getCapabilities().readsFileAccessPosture);
   });
 
@@ -43,7 +44,7 @@ describe("the legacy rows' file-access posture against each provider's own decla
     const stating = legacyEngineIds().filter((id) => censusOf(id).fileAccessPosture !== null);
     expect(stating).toEqual([]);
     for (const id of legacyEngineIds()) {
-      expect({ id, reads: readsFileAccessPosture[id] }).toEqual({ id, reads: stating.includes(id) });
+      expect({ id, reads: legacyRows(readsFileAccessPosture)[id] }).toEqual({ id, reads: stating.includes(id) });
     }
   });
 });

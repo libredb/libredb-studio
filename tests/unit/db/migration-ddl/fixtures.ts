@@ -15,7 +15,7 @@ import type { DatabaseType } from "@/lib/types";
 
 export const FROZEN_NOW = "2026-10-19T12:00:00.000Z";
 
-export const GOLDEN_KEYS: readonly string[] = [...[...EXTERNAL_DATABASE_TYPES, "libredb"].sort(), "no-connection"];
+export const GOLDEN_KEYS: readonly string[] = [...[...EXTERNAL_DATABASE_TYPES].sort(), "no-connection"];
 
 export const FULL_DIFF: SchemaDiff = {
   hasChanges: true,

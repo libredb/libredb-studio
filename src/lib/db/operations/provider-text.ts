@@ -29,7 +29,7 @@ import {
   SOURCE_CHARACTER_LIMIT,
   sourceBoundTruncationReason,
 } from "@libredb/provider-sdk/calls";
-import { CONNECTION_FORM } from "@/lib/db/connection-form";
+import { CONNECTION_FORM, type ConnectionFormSpec } from "@/lib/db/connection-form";
 import { type ErrorRecord, errorCode, errorKind, errorOutcome } from "@/lib/db/error-record";
 import {
   AuthenticationError,
@@ -602,7 +602,8 @@ export function errorRecord(scrub: ProviderTextScrub, error: unknown): ErrorReco
  * @throws {UnknownProviderError} When `type` names no engine this build bundles.
  */
 export function providerAuthor(type: DatabaseType): string {
-  return bundledAuthor(typeIdRow(CONNECTION_FORM, type).label);
+  const form: ConnectionFormSpec = typeIdRow(CONNECTION_FORM, type);
+  return bundledAuthor(form.label);
 }
 
 /** The author of a provider bundled with Studio, named by its engine's label. */

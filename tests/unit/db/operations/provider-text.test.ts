@@ -90,6 +90,7 @@ import type {
   ObjectSourcePart,
 } from "@/lib/db/types";
 import type { DatabaseConnection, DatabaseType, QueryResult } from "@/lib/types";
+import { legacyRows } from "../../../helpers/legacy-rows";
 
 const generated = () => `${crypto.randomUUID()}/${crypto.randomUUID().slice(0, 8)}`;
 
@@ -1362,13 +1363,12 @@ describe("the success sentences of a provider's answers", () => {
 });
 
 describe("providerAuthor", () => {
-  test("names the LibreDB provider as bundled with Studio", () => {
-    expect(providerAuthor("libredb")).toBe("LibreDB provider, bundled with Studio");
-  });
+  // The LibreDB provider named as bundled with Studio left with its move into its provider package (#3182); a bundled
+  // engine's author goes with the legacy machinery (backlog PP398).
 
   test("names every engine by its form label", () => {
     for (const type of SHIPPED_DATABASE_TYPES) {
-      expect(providerAuthor(type)).toBe(`${CONNECTION_FORM[type].label} provider, bundled with Studio`);
+      expect(providerAuthor(type)).toBe(`${legacyRows(CONNECTION_FORM)[type].label} provider, bundled with Studio`);
     }
   });
 

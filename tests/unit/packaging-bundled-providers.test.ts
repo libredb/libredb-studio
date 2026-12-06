@@ -44,6 +44,26 @@ describe("the payload builder's bundled providers directory", () => {
     );
   });
 
+  test("the payload script names no driver a bundled provider package declares, since that package's build carries its driver", () => {
+    // The bundled step packs each listed package's build, its driver inside, into providers/; a hand copy into the
+    // payload's node_modules would ship a second copy no code loads.
+    const listed = JSON.parse(readFileSync(join(ROOT, "distribution", "bundled-providers.json"), "utf8")) as {
+      packages: string[];
+    };
+    const drivers = listed.packages.flatMap((directory) =>
+      Object.keys(
+        (
+          JSON.parse(readFileSync(join(ROOT, directory, "package.json"), "utf8")) as {
+            dependencies?: Record<string, string>;
+          }
+        ).dependencies ?? {},
+      ),
+    );
+    expect(drivers.length).toBeGreaterThan(0);
+
+    expect(drivers.filter((name) => SCRIPT.includes(`node_modules/${name}`))).toEqual([]);
+  });
+
   test("the payload script checks every file the repository tracks under seed-assets and names no sample asset", () => {
     // No asset is named: a sample that moves into its provider package leaves the script as it is.
     expect(SCRIPT.match(/seed-assets\/[^\s"'/]+\/[^\s"']+/g) ?? []).toEqual([]);

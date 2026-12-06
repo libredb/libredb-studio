@@ -1447,11 +1447,9 @@ describe("script golden readings", () => {
     for (const name of new Set(Object.values(ROW_CLASS))) expect(EXPECTED[name]).toHaveLength(CORPUS.length);
   });
 
-  test("some legacy engines read SQL text, so the classes are read on that side", () => {
-    // Every legacy engine reads SQL text since MongoDB's move took the last one that does not; the no-dialect row reads
-    // the other side.
-    expect(SQL_TYPES.length).toBeGreaterThan(0);
-  });
+  // "some legacy engines read SQL text, so the classes are read on that side" held a floor over the legacy rows: none is
+  // left since LibreDB, the last legacy engine, moved into its provider package (#3182), so the no-dialect row alone is read
+  // below; the legacy rows go with the legacy machinery in M18a (backlog PP398).
 
   describe.each(Object.entries(ROW_CLASS))("%s (%s)", (row, name) => {
     const type = row === NO_DIALECT ? undefined : (row as DatabaseType);

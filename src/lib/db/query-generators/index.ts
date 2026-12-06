@@ -2,7 +2,6 @@ import type { DialectRequests } from "@libredb/provider-sdk/manifest";
 import { BUNDLED_QUERY_DIALECTS } from "@/lib/db/engine-catalog/query-editor.generated";
 import type { SqlGeneratorsEntry } from "@/lib/db/engine-catalog/projection";
 import { boundFunction, type FunctionTable, holdsFunction, slotFunctionTable } from "@/lib/db/function-table";
-import { LIBREDB_GENERATORS } from "@/lib/db/providers/embedded/libredb-generators";
 import { JSON_NAMING } from "@/lib/db/query-generators/json-naming";
 import { templateGenerators } from "@/lib/db/query-generators/request-template";
 import type { BundledQueryDialect } from "@/lib/db/query-dialects";
@@ -36,9 +35,9 @@ type TemplateDialect = {
  * states templates or this table holds its functions, and a function row for a dialect whose row states templates does
  * not compile either.
  */
-const DIALECT_GENERATOR_FUNCTIONS = Object.freeze({
-  libredb: LIBREDB_GENERATORS,
-} satisfies Record<Exclude<BundledQueryDialect, TemplateDialect>, DialectGenerators>);
+const DIALECT_GENERATOR_FUNCTIONS = Object.freeze(
+  {} satisfies Record<Exclude<BundledQueryDialect, TemplateDialect>, DialectGenerators>,
+);
 
 /**
  * The generators of each dialect `rows` holds, composed from its row and `functions`: the row's request templates,

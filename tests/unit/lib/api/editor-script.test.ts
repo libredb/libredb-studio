@@ -1,14 +1,15 @@
 /**
  * The editor's script facade (src/lib/api/editor-script.ts; docs/providers/CONTRACT.md, clause C-83): every unit of a
  * script of `POST /api/db/multi-query` runs through one host core console execute on the unit form its console target
- * states, a legacy provider's script unit session of its own or a provider package's session itself, under its own
+ * states, a provider package's session itself, under its own
  * deadline and the request's signal, its answer built from the unit's result before its page record is released, and
  * the script's scope ended once after the last unit it ran.
  *
  * The real host core is installed for the file; a case that needs to see the call installs a core of its own around
  * the real one and restores it. A deadline case hands the facade a unit start that puts the deadline a few tens of
  * milliseconds out and settles the facade's outcome with a plain `await`, which never rejects for a stop.
- * `editor-script-bounds.test.ts` holds a provider that never answers in a bounded Node child. A
+ * A bounded Node child held a provider that never answers over the legacy bridge's target until LibreDB, the last legacy
+ * engine, moved into its provider package (#3182); restating it on a package session's target is backlog PP398. A
  * `process.on("unhandledRejection")` counter must read zero after every abandoned call settled.
  */
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
@@ -36,7 +37,7 @@ import {
   type TransactionScriptRun,
   type TransactionUnitOutcome,
 } from "@/lib/api/editor-script";
-import { type ConsoleTarget, entryConsoleTarget, providerConsoleTarget } from "@/lib/api/session-target";
+import { type ConsoleTarget, entryConsoleTarget } from "@/lib/api/session-target";
 import type { CachedSession } from "@/lib/db/factory";
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import { errorOutcome } from "@/lib/db/error-record";
@@ -54,15 +55,32 @@ import { logger } from "@/lib/logger";
 import type { ConsoleSession, ExecuteRecord } from "@/lib/provider-host/core/console";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, HostCoreBootOrderError, hostCore, installHostCore } from "@/lib/provider-host/instance";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { splitExecutionUnits } from "@/lib/sql/statement-splitter";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
-import { createMockProvider } from "../../../helpers/mock-provider";
+import { createMockProvider, mockProviderSessions } from "../../../helpers/mock-provider";
+import { committedPackageGrammar } from "../../../helpers/committed-package-catalog";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { withHostPaging } from "../../../helpers/package-catalog";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
+
+/**
+ * The sessions every case's double is served by: PostgreSQL's committed package, its session the double
+ * (tests/helpers/mock-provider.ts `mockProviderSessions`), and its grammar the one a script is split by. The cases ran on
+ * a legacy provider's script unit sessions of the bridge, split by LibreDB's legacy grammar row, before LibreDB, the
+ * last legacy engine, moved into its provider package (#3182); the bridge goes with the legacy machinery in M18a
+ * (backlog PP398).
+ */
+const sessions = await mockProviderSessions();
+beforeAll(() => installServerCatalog(sessions.catalog));
+afterAll(forgetServerCatalog);
+const POSTGRES_GRAMMAR = committedPackageGrammar("provider-postgres", "postgres");
+
+/** The failure of a script unit whose rows fill more than one page (`UNIT_OVER_PAGE_SENTENCE` in src/lib/api/session-target.ts). */
+const SCRIPT_PAGE_SENTENCE =
+  "The unit's result is more than the 33554432 bytes one page of a result may hold, and a script's answer has no field to say where a page ends, so Studio answers none of its rows.";
 
 const unhandled: unknown[] = [];
 const onUnhandled = (reason: unknown): void => {
@@ -118,10 +136,10 @@ function withTimeout<P extends DatabaseProvider>(provider: P, queryTimeout: numb
 /** A script of `sql` as the route opens it, each member overridable. */
 function scriptOf(sql: string, over: Partial<EditorScriptRun> = {}): EditorScriptRun {
   return {
-    units: splitExecutionUnits(sql, resolveSqlGrammar("libredb")),
+    units: splitExecutionUnits(sql, POSTGRES_GRAMMAR),
     options: { limit: 50 },
     scrub: providerTextScrub(
-      { id: "c1", name: "Prod", type: "libredb", host: "db.internal" } as DatabaseConnection,
+      { id: "c1", name: "Prod", type: "postgres", host: "db.internal" } as DatabaseConnection,
       "any",
     ),
     signal: new AbortController().signal,
@@ -135,7 +153,7 @@ const asIs = (result: QueryResult): QueryResult => result;
 
 /** Runs every unit of `script` on `provider` in order, stopping at the first failure, and answers each outcome. */
 async function runAll(provider: DatabaseProvider, script: EditorScriptRun): Promise<ScriptUnitOutcome<QueryResult>[]> {
-  const opened = openEditorScript(providerConsoleTarget(provider), script);
+  const opened = openEditorScript(await sessions.console(provider), script);
   return runOpened(opened, script);
 }
 
@@ -266,7 +284,9 @@ async function holdLargePageSlot(): Promise<{ readonly release: () => Promise<vo
 }
 
 describe("openEditorScript", () => {
-  test("each unit is one host core execute call on a script unit session of its own, on a fresh request and a context of deadline, signal and env alone", async () => {
+  test("each unit is one host core execute call on the session itself, on a fresh request and a context of deadline, signal, env and the session's socket egress alone", async () => {
+    // Each unit ran on a script unit session of the legacy bridge's own before LibreDB, the last legacy engine, moved
+    // into its provider package (#3182); a package's units run on its session itself.
     const provider = providerOf(async () => resultOf([{ n: 1 }]));
     const seen: SeenCall[] = [];
 
@@ -276,26 +296,28 @@ describe("openEditorScript", () => {
 
     expect(outcomes.map((outcome) => outcome.kind)).toEqual(["answered", "answered", "answered"]);
     expect(seen).toHaveLength(3);
-    expect(new Set(seen.map((call) => call.session)).size).toBe(3);
+    expect(new Set(seen.map((call) => call.session)).size).toBe(1);
     expect(new Set(seen.map((call) => call.request)).size).toBe(3);
     expect(new Set(seen.map((call) => call.ctx)).size).toBe(3);
     for (const call of seen) {
-      expect(call.session.calls.console.execute.honours).toEqual(["offset"]);
       expect(Object.isFrozen(call.request)).toBe(true);
       expect(Object.isFrozen(call.ctx)).toBe(true);
-      expect(Reflect.ownKeys(call.ctx).sort()).toEqual(["deadline", "env", "signal"]);
+      expect(Reflect.ownKeys(call.ctx).sort()).toEqual(["deadline", "env", "signal", "socketEgress"]);
       expect(call.ctx.signal.aborted).toBe(false);
     }
-    expect(seen.map((call) => call.request.statement)).toEqual(["SELECT 1", "SELECT 2", "SELECT 3"]);
+    expect(seen.map((call) => call.request.statement)).toEqual(["SELECT 1", "SELECT 2", "SELECT 3 LIMIT 50"]);
     expect(provider.query.mock.calls.map((call) => call[0])).toEqual(["SELECT 1", "SELECT 2", "SELECT 3 LIMIT 50"]);
 
-    const opened = openEditorScript(providerConsoleTarget(provider), scriptOf("SELECT 1"));
+    const opened = openEditorScript(await sessions.console(provider), scriptOf("SELECT 1"));
     expect(() => opened.runUnit(1, asIs)).toThrow(
       "The editor's script was asked for its unit at index 1, and it holds 1, a defect of the caller.",
     );
   });
 
-  test("every unit but the last asks every row, and the last asks the request's page", async () => {
+  test("every unit but the last asks every row, and the last is sent with the bound Studio writes for the request's page", async () => {
+    // The last unit asked the request's page of the legacy bridge, whose provider's prepare wrote it, before LibreDB,
+    // the last legacy engine, moved into its provider package (#3182); PostgreSQL's record states that Studio writes
+    // it.
     const seen: SeenCall[] = [];
     const provider = providerOf(async () => resultOf([{ n: 1 }]));
 
@@ -306,9 +328,14 @@ describe("openEditorScript", () => {
     expect(seen.map((call) => call.request.page)).toEqual([
       { unlimited: true },
       { unlimited: true },
-      { limit: 50, offset: 100 },
+      { unlimited: true },
     ]);
-    expect(provider.prepareQuery.mock.calls).toEqual([["SELECT 3", { limit: 50, offset: 100 }]]);
+    expect(seen.map((call) => call.request.statement)).toEqual([
+      "SELECT 1",
+      "SELECT 2",
+      "SELECT 3 LIMIT 50 OFFSET 100",
+    ]);
+    expect(provider.prepareQuery).not.toHaveBeenCalled();
   });
 
   test("the request names the run by its queryId, and carries the script's scope only on a session that offers console.endScope", async () => {
@@ -334,7 +361,7 @@ describe("openEditorScript", () => {
     expect(Object.keys(plain[0]?.request ?? {}).sort()).toEqual(["page", "statement"]);
   });
 
-  test("a unit's answer is built from the provider's result by reference before its page record is released exactly once", async () => {
+  test("a unit's answer is built from the session's result before its page record is released exactly once", async () => {
     const result = resultOf([{ n: 1 }, { n: 2 }]);
     const provider = providerOf(async () => result);
     let releases = 0;
@@ -355,15 +382,15 @@ describe("openEditorScript", () => {
           };
         },
       }),
-      () =>
-        openEditorScript(providerConsoleTarget(provider), scriptOf("SELECT n FROM t")).runUnit(0, (answered) => {
+      async () =>
+        openEditorScript(await sessions.console(provider), scriptOf("SELECT n FROM t")).runUnit(0, (answered) => {
           releasedAtBuild = releases;
           return answered;
         }),
     );
 
     expect(outcome).toEqual({ kind: "answered", value: result });
-    expect(outcome.kind === "answered" && outcome.value).toBe(result);
+    expect(outcome.kind === "answered" && outcome.value).toEqual(result);
     expect(releasedAtBuild).toBe(0);
     expect(releases).toBe(1);
   });
@@ -388,8 +415,8 @@ describe("openEditorScript", () => {
           };
         },
       }),
-      () =>
-        openEditorScript(providerConsoleTarget(provider), scriptOf("SELECT n FROM t")).runUnit(0, () => {
+      async () =>
+        openEditorScript(await sessions.console(provider), scriptOf("SELECT n FROM t")).runUnit(0, () => {
           throw thrown;
         }),
     );
@@ -398,18 +425,22 @@ describe("openEditorScript", () => {
     expect(releases).toBe(1);
   });
 
-  test("a unit's answer keeps every row, however many pages its rows would fill", async () => {
+  test("a unit whose rows fill more than one page is the unit's failure, since a script's answer cannot say where a page ends", async () => {
+    // The legacy bridge kept every row of such a unit before LibreDB, the last legacy engine, moved into its provider
+    // package (#3182); a package session's unit is answered from one page.
     const mebibyte = "x".repeat(MIB);
     const rows = Array.from({ length: 40 }, () => ({ n: mebibyte }));
     const result = resultOf(rows);
     const provider = providerOf(async () => result);
 
     const outcome = await openEditorScript(
-      providerConsoleTarget(provider),
+      await sessions.console(provider),
       scriptOf("SELECT n FROM t; SELECT 1"),
     ).runUnit(0, asIs);
 
-    expect(outcome.kind === "answered" && outcome.value).toBe(result);
+    const failed = failedWith(outcome);
+    expect(failed).toBeInstanceOf(QueryError);
+    expect((failed as Error).message).toBe(SCRIPT_PAGE_SENTENCE);
     expect(result.rows).toHaveLength(40);
   });
 
@@ -418,7 +449,7 @@ describe("openEditorScript", () => {
     const provider = providerOf(async () => resultOf([{ wide }]));
 
     const refused = failedWith(
-      await openEditorScript(providerConsoleTarget(provider), scriptOf("SELECT wide FROM t")).runUnit(0, asIs),
+      await openEditorScript(await sessions.console(provider), scriptOf("SELECT wide FROM t")).runUnit(0, asIs),
     );
 
     expect(refused).toBeInstanceOf(StudioByteBudgetRefusal);
@@ -434,7 +465,7 @@ describe("openEditorScript", () => {
     const provider = providerOf(async () => resultOf([{ n: deep }]));
 
     const refused = failedWith(
-      await openEditorScript(providerConsoleTarget(provider), scriptOf("SELECT n FROM t")).runUnit(0, asIs),
+      await openEditorScript(await sessions.console(provider), scriptOf("SELECT n FROM t")).runUnit(0, asIs),
     );
 
     expect((refused as Error).name).toBe("ValueCodecError");
@@ -443,15 +474,16 @@ describe("openEditorScript", () => {
     );
   });
 
-  test("a script opened before the host core is installed throws by name and calls no provider", () => {
+  test("a script opened before the host core is installed throws by name and calls no provider", async () => {
     const provider = providerOf(async () => resultOf([]), {
       endOpenQueryTransaction: mock<(scope: string) => Promise<string>>(async () => "none"),
     });
+    const target = await sessions.console(provider);
     const real = hostCore();
     forgetHostCore();
     let thrown: unknown;
     try {
-      openEditorScript(providerConsoleTarget(provider), scriptOf("SELECT 1"));
+      openEditorScript(target, scriptOf("SELECT 1"));
     } catch (error) {
       thrown = error;
     } finally {
@@ -806,8 +838,8 @@ describe("a script unit's wait", () => {
     const now = Date.now();
 
     await withCore(countingCore(seen), async () => {
-      await openEditorScript(providerConsoleTarget(configured), scriptOf("SELECT 1")).runUnit(0, asIs, now);
-      await openEditorScript(providerConsoleTarget(defaulted), scriptOf("SELECT 1")).runUnit(0, asIs, now);
+      await openEditorScript(await sessions.console(configured), scriptOf("SELECT 1")).runUnit(0, asIs, now);
+      await openEditorScript(await sessions.console(defaulted), scriptOf("SELECT 1")).runUnit(0, asIs, now);
     });
 
     expect(seen.map((call) => call.ctx.deadline)).toEqual([
@@ -826,7 +858,7 @@ describe("a script unit's wait", () => {
     const script = scriptOf("SELECT 1; SELECT 2");
 
     const warned = await warningsOf(async () => {
-      const outcome = await openEditorScript(providerConsoleTarget(provider), script).runUnit(
+      const outcome = await openEditorScript(await sessions.console(provider), script).runUnit(
         0,
         asIs,
         startFor(provider, 30),
@@ -869,7 +901,7 @@ describe("a script unit's wait", () => {
 
     const warned = await warningsOf(async () => {
       const running = openEditorScript(
-        providerConsoleTarget(provider),
+        await sessions.console(provider),
         scriptOf("SELECT 1", { signal: controller.signal, queryId }),
       ).runUnit(0, asIs);
       await reached.promise;
@@ -883,7 +915,14 @@ describe("a script unit's wait", () => {
     });
 
     expect(cancelQuery.mock.calls).toEqual([[queryId]]);
-    expect(warned).toEqual([]);
+    // The cancelled call's own failure after the stop is logged by kind and code; the legacy bridge logged none for a
+    // run whose cancel it had sent, before LibreDB, the last legacy engine, moved into its provider package (#3182).
+    expect(warned).toEqual([
+      [
+        "A statement Studio stopped waiting for failed afterwards",
+        { route: ROUTE, kind: "cancelled", code: "QUERY_CANCELLED" },
+      ],
+    ]);
   });
 
   test("a unit whose page waits for the large-page slot past its deadline answers the slot's sentence", async () => {
@@ -893,7 +932,7 @@ describe("a script unit's wait", () => {
     const script = scriptOf("SELECT n FROM t; SELECT 1");
 
     // A deadline about 300 ms out, which the page spends waiting for the slot.
-    const outcome = await openEditorScript(providerConsoleTarget(provider), script).runUnit(
+    const outcome = await openEditorScript(await sessions.console(provider), script).runUnit(
       0,
       asIs,
       startFor(provider, 300),
@@ -920,7 +959,7 @@ describe("a script unit's wait", () => {
     const controller = new AbortController();
     controller.abort(new DOMException("The request went away.", "AbortError"));
     const opened = openEditorScript(
-      providerConsoleTarget(provider),
+      await sessions.console(provider),
       scriptOf("SELECT 1; SELECT 2", { signal: controller.signal }),
     );
 
@@ -941,7 +980,7 @@ describe("a script unit's wait", () => {
     });
 
     expect(
-      failedWith(await openEditorScript(providerConsoleTarget(provider), scriptOf("SELECT 1")).runUnit(0, asIs)),
+      failedWith(await openEditorScript(await sessions.console(provider), scriptOf("SELECT 1")).runUnit(0, asIs)),
     ).toBe(thrown);
   });
 });
@@ -957,7 +996,7 @@ describe("a script's scope", () => {
 
     const before = Date.now();
     const ended = await withCore(countingCore(seen, ends), async () => {
-      const opened = openEditorScript(providerConsoleTarget(provider), script);
+      const opened = openEditorScript(await sessions.console(provider), script);
       await opened.runUnit(0, asIs);
       await opened.runUnit(1, asIs);
       expect(endOpenQueryTransaction).not.toHaveBeenCalled();
@@ -982,7 +1021,7 @@ describe("a script's scope", () => {
     const ends: { request: EndScopeRequest; ctx: CallContext }[] = [];
 
     const ended = await withCore(countingCore(seen, ends), async () => {
-      const opened = openEditorScript(providerConsoleTarget(provider), scriptOf("SELECT 1; SELECT 2"));
+      const opened = openEditorScript(await sessions.console(provider), scriptOf("SELECT 1; SELECT 2"));
       await opened.runUnit(0, asIs);
       await opened.runUnit(1, asIs);
       return opened.end();
@@ -1015,7 +1054,7 @@ describe("a script's scope", () => {
     const warned = await warningsOf(async () => {
       await withCore(countingCore([], ends), async () => {
         const opened = openEditorScript(
-          providerConsoleTarget(provider),
+          await sessions.console(provider),
           scriptOf("BEGIN; SELECT 1", { signal: controller.signal }),
         );
         const running = opened.runUnit(0, asIs);
@@ -1122,7 +1161,7 @@ function transactionProviderOf(
 /** A script inside a transaction of `sql` as the transaction route opens it, each member overridable. */
 function transactionScriptOf(sql: string, over: Partial<TransactionScriptRun> = {}): TransactionScriptRun {
   return {
-    units: splitExecutionUnits(sql, resolveSqlGrammar("libredb")),
+    units: splitExecutionUnits(sql, POSTGRES_GRAMMAR),
     options: { limit: 50 },
     signal: new AbortController().signal,
     route: TRANSACTION_ROUTE,
@@ -1135,7 +1174,7 @@ async function runAllInTransaction(
   provider: DatabaseProvider & TransactionProvider,
   run: TransactionScriptRun,
 ): Promise<TransactionUnitOutcome<QueryResult>[]> {
-  const opened = openTransactionScript(providerConsoleTarget(provider), run);
+  const opened = openTransactionScript(await sessions.console(provider), run);
   const outcomes: TransactionUnitOutcome<QueryResult>[] = [];
   for (let index = 0; index < run.units.length; index++) {
     // oxlint-disable-next-line no-await-in-loop -- the units run in order, as the route runs them.
@@ -1178,7 +1217,9 @@ function releaseCountingCore(releases: { count: number }) {
 }
 
 describe("openTransactionScript", () => {
-  test("each unit of a script inside a transaction is one host core execute sent with transaction, on a session of its own, a fresh request and a context of deadline, signal and env alone", async () => {
+  test("each unit of a script inside a transaction is one host core execute sent with transaction, on the session itself, a fresh request and a context of deadline, signal, env and the session's socket egress alone", async () => {
+    // Each unit ran on a transaction script unit session of the legacy bridge's own before LibreDB, the last legacy
+    // engine, moved into its provider package (#3182); a package's units run on its session itself.
     const provider = transactionProviderOf(async () => resultOf([{ n: 1 }]));
     const seen: SeenCall[] = [];
 
@@ -1188,7 +1229,7 @@ describe("openTransactionScript", () => {
 
     expect(outcomes.map((outcome) => outcome.kind)).toEqual(["answered", "answered", "answered"]);
     expect(seen).toHaveLength(3);
-    expect(new Set(seen.map((call) => call.session)).size).toBe(3);
+    expect(new Set(seen.map((call) => call.session)).size).toBe(1);
     expect(new Set(seen.map((call) => call.request)).size).toBe(3);
     expect(new Set(seen.map((call) => call.ctx)).size).toBe(3);
     for (const call of seen) {
@@ -1196,19 +1237,22 @@ describe("openTransactionScript", () => {
       expect(call.request.transaction).toBe(true);
       expect(Object.isFrozen(call.request)).toBe(true);
       expect(Object.isFrozen(call.ctx)).toBe(true);
-      expect(Reflect.ownKeys(call.ctx).sort()).toEqual(["deadline", "env", "signal"]);
+      expect(Reflect.ownKeys(call.ctx).sort()).toEqual(["deadline", "env", "signal", "socketEgress"]);
       expect(call.ctx.signal.aborted).toBe(false);
     }
     expect(provider.queryInTransaction.mock.calls).toEqual([["SELECT 1"], ["SELECT 2"], ["SELECT 3 LIMIT 50"]]);
     expect(provider.query).not.toHaveBeenCalled();
 
-    const opened = openTransactionScript(providerConsoleTarget(provider), transactionScriptOf("SELECT 1"));
+    const opened = openTransactionScript(await sessions.console(provider), transactionScriptOf("SELECT 1"));
     expect(() => opened.runUnit(1, asIs)).toThrow(
       "The editor's script inside a transaction was asked for its unit at index 1, and it holds 1, a defect of the caller.",
     );
   });
 
-  test("every unit of a script inside a transaction but the last asks every row and the last the request's page, with no run id and no scope", async () => {
+  test("every unit of a script inside a transaction but the last asks every row and the last is sent with the bound Studio writes for the request's page, with no run id and no scope", async () => {
+    // The last unit asked the request's page of the legacy bridge, whose provider's prepare wrote it, before LibreDB,
+    // the last legacy engine, moved into its provider package (#3182); PostgreSQL's record states that Studio writes
+    // it.
     const seen: SeenCall[] = [];
     const provider = transactionProviderOf(async () => resultOf([{ n: 1 }]));
 
@@ -1222,13 +1266,13 @@ describe("openTransactionScript", () => {
     expect(seen.map((call) => call.request)).toEqual([
       { statement: "SELECT 1", page: { unlimited: true }, transaction: true },
       { statement: "SELECT 2", page: { unlimited: true }, transaction: true },
-      { statement: "SELECT 3", page: { limit: 50, offset: 100 }, transaction: true },
+      { statement: "SELECT 3 LIMIT 50 OFFSET 100", page: { unlimited: true }, transaction: true },
     ]);
     for (const call of seen) expect(Object.keys(call.request).sort()).toEqual(["page", "statement", "transaction"]);
-    expect(provider.prepareQuery.mock.calls).toEqual([["SELECT 3", { limit: 50, offset: 100 }]]);
+    expect(provider.prepareQuery).not.toHaveBeenCalled();
   });
 
-  test("a transaction script unit's answer is built from the provider's result by reference before its page record is released exactly once, even when building it throws", async () => {
+  test("a transaction script unit's answer is built from the session's result before its page record is released exactly once, even when building it throws", async () => {
     const result = resultOf([{ n: 1 }, { n: 2 }]);
     const provider = transactionProviderOf(async () => result);
     const releases = { count: 0 };
@@ -1237,7 +1281,7 @@ describe("openTransactionScript", () => {
 
     const [answered, failed] = await withCore(releaseCountingCore(releases), async () => {
       const opened = openTransactionScript(
-        providerConsoleTarget(provider),
+        await sessions.console(provider),
         transactionScriptOf("SELECT n FROM t; SELECT n FROM t"),
       );
       const first = await opened.runUnit(0, (built) => {
@@ -1251,23 +1295,27 @@ describe("openTransactionScript", () => {
     });
 
     expect(answered).toEqual({ kind: "answered", value: result });
-    expect(answered.kind === "answered" && answered.value).toBe(result);
+    expect(answered.kind === "answered" && answered.value).toEqual(result);
     expect(releasedAtBuild).toBe(0);
     expect(failedInTransaction(failed)).toBe(thrown);
     expect(releases.count).toBe(2);
   });
 
-  test("a transaction script unit's answer keeps every row, however many pages its rows would fill", async () => {
+  test("a transaction script unit whose rows fill more than one page is the unit's failure, since a script's answer cannot say where a page ends", async () => {
+    // The legacy bridge kept every row of such a unit before LibreDB, the last legacy engine, moved into its provider
+    // package (#3182); a package session's unit is answered from one page.
     const mebibyte = "x".repeat(MIB);
     const result = resultOf(Array.from({ length: 40 }, () => ({ n: mebibyte })));
     const provider = transactionProviderOf(async () => result);
 
     const outcome = await openTransactionScript(
-      providerConsoleTarget(provider),
+      await sessions.console(provider),
       transactionScriptOf("SELECT n FROM t; SELECT 1"),
     ).runUnit(0, asIs);
 
-    expect(outcome.kind === "answered" && outcome.value).toBe(result);
+    if (outcome.kind !== "failed") throw new Error(`The unit was expected to fail, and it was ${outcome.kind}.`);
+    expect(outcome.error).toBeInstanceOf(QueryError);
+    expect((outcome.error as Error).message).toBe(SCRIPT_PAGE_SENTENCE);
     expect(result.rows).toHaveLength(40);
   });
 
@@ -1276,7 +1324,7 @@ describe("openTransactionScript", () => {
     const provider = transactionProviderOf(async () => resultOf([{ wide }]));
 
     const { error, settled } = unansweredWith(
-      await openTransactionScript(providerConsoleTarget(provider), transactionScriptOf("SELECT wide FROM t")).runUnit(
+      await openTransactionScript(await sessions.console(provider), transactionScriptOf("SELECT wide FROM t")).runUnit(
         0,
         asIs,
       ),
@@ -1296,7 +1344,7 @@ describe("openTransactionScript", () => {
     const provider = transactionProviderOf(async () => resultOf([{ n: deep }]));
 
     const refused = failedInTransaction(
-      await openTransactionScript(providerConsoleTarget(provider), transactionScriptOf("SELECT n FROM t")).runUnit(
+      await openTransactionScript(await sessions.console(provider), transactionScriptOf("SELECT n FROM t")).runUnit(
         0,
         asIs,
       ),
@@ -1379,7 +1427,7 @@ describe("openTransactionScript", () => {
 
     // A failure, never unanswered: the core refused the request before the call, so the session's state is unchanged.
     const refused = failedInTransaction(
-      await openTransactionScript(providerConsoleTarget(provider), transactionScriptOf("SELECT 1")).runUnit(0, asIs),
+      await openTransactionScript(await sessions.console(provider), transactionScriptOf("SELECT 1")).runUnit(0, asIs),
     );
 
     expect(refused).toBeInstanceOf(FacetNotOfferedError);
@@ -1392,13 +1440,14 @@ describe("openTransactionScript", () => {
     expect(provider.prepareQuery).not.toHaveBeenCalled();
   });
 
-  test("a script inside a transaction opened before the host core is installed throws by name and calls no provider", () => {
+  test("a script inside a transaction opened before the host core is installed throws by name and calls no provider", async () => {
     const provider = transactionProviderOf(async () => resultOf([]));
+    const target = await sessions.console(provider);
     const real = hostCore();
     forgetHostCore();
     let thrown: unknown;
     try {
-      openTransactionScript(providerConsoleTarget(provider), transactionScriptOf("SELECT 1"));
+      openTransactionScript(target, transactionScriptOf("SELECT 1"));
     } catch (error) {
       thrown = error;
     } finally {
@@ -1423,12 +1472,12 @@ describe("a transaction script unit's wait", () => {
     const now = Date.now();
 
     await withCore(countingCore(seen), async () => {
-      await openTransactionScript(providerConsoleTarget(configured), transactionScriptOf("SELECT 1")).runUnit(
+      await openTransactionScript(await sessions.console(configured), transactionScriptOf("SELECT 1")).runUnit(
         0,
         asIs,
         now,
       );
-      await openTransactionScript(providerConsoleTarget(defaulted), transactionScriptOf("SELECT 1")).runUnit(
+      await openTransactionScript(await sessions.console(defaulted), transactionScriptOf("SELECT 1")).runUnit(
         0,
         asIs,
         now,
@@ -1453,7 +1502,7 @@ describe("a transaction script unit's wait", () => {
     let settledAfter = false;
 
     const warned = await warningsOf(async () => {
-      const outcome = await openTransactionScript(providerConsoleTarget(provider), run).runUnit(
+      const outcome = await openTransactionScript(await sessions.console(provider), run).runUnit(
         0,
         asIs,
         startFor(provider, 30),
@@ -1498,7 +1547,7 @@ describe("a transaction script unit's wait", () => {
     const controller = new AbortController();
 
     const running = openTransactionScript(
-      providerConsoleTarget(provider),
+      await sessions.console(provider),
       transactionScriptOf("SELECT 1", { signal: controller.signal }),
     ).runUnit(0, asIs);
     await reached.promise;
@@ -1520,7 +1569,7 @@ describe("a transaction script unit's wait", () => {
     const run = transactionScriptOf("SELECT n FROM t; SELECT 1");
 
     // A deadline about 300 ms out, which the page spends waiting for the slot.
-    const outcome = await openTransactionScript(providerConsoleTarget(provider), run).runUnit(
+    const outcome = await openTransactionScript(await sessions.console(provider), run).runUnit(
       0,
       asIs,
       startFor(provider, 300),
@@ -1547,7 +1596,7 @@ describe("a transaction script unit's wait", () => {
 
     const refused = failedInTransaction(
       await openTransactionScript(
-        providerConsoleTarget(provider),
+        await sessions.console(provider),
         transactionScriptOf("SELECT 1; SELECT 2", { signal: controller.signal }),
       ).runUnit(0, asIs),
     );
@@ -1566,7 +1615,7 @@ describe("a transaction script unit's wait", () => {
 
     expect(
       failedInTransaction(
-        await openTransactionScript(providerConsoleTarget(provider), transactionScriptOf("SELECT 1")).runUnit(0, asIs),
+        await openTransactionScript(await sessions.console(provider), transactionScriptOf("SELECT 1")).runUnit(0, asIs),
       ),
     ).toBe(thrown);
   });

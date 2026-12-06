@@ -10,6 +10,7 @@ import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import { censusOf, type FileAccessPosture } from "../../helpers/engine-census";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
 import { legacyEngineIds } from "../../helpers/shipped-engines";
+import { legacyRows } from "../../helpers/legacy-rows";
 
 const readsFileAccessPosture = legacyRegisterTable("readsFileAccessPosture");
 const deniedFileAccessRefusal = legacyRegisterTable("deniedFileAccessRefusal");
@@ -105,20 +106,22 @@ async function connectRefusalOf(
 describe("the legacy rows' denied file access refusal", () => {
   test("holds a sentence only for an engine that reads the file-access posture", () => {
     expect(
-      SHIPPED_DATABASE_TYPES.filter((type) => deniedFileAccessRefusal[type] !== null && !readsFileAccessPosture[type]),
+      SHIPPED_DATABASE_TYPES.filter(
+        (type) => legacyRows(deniedFileAccessRefusal)[type] !== null && !readsFileAccessPosture[type],
+      ),
     ).toEqual([]);
   });
 
   test("each refusing engine's row holds the sentence its census states, and a posture engine whose census states no refusal confines the handle", () => {
     for (const id of legacyEngineIds()) {
       const sentence = censusOf(id).fileAccessPosture?.refusal?.sentence ?? null;
-      expect({ id, refusal: deniedFileAccessRefusal[id] }).toEqual({ id, refusal: sentence });
+      expect({ id, refusal: legacyRows(deniedFileAccessRefusal)[id] }).toEqual({ id, refusal: sentence });
     }
   });
 
   test("the census knows how to build each refusing engine without the factory and a real file of each posture engine", () => {
     expect([...POSTURE_CENSUS].flatMap(([id, posture]) => (posture.refusal === null ? [] : [id])).sort()).toEqual(
-      SHIPPED_DATABASE_TYPES.filter((type) => deniedFileAccessRefusal[type] !== null).sort(),
+      SHIPPED_DATABASE_TYPES.filter((type) => legacyRows(deniedFileAccessRefusal)[type] !== null).sort(),
     );
     expect([...POSTURE_CENSUS.keys()].sort()).toEqual([...POSTURE_ENGINES].sort());
   });
@@ -128,7 +131,7 @@ describe("the legacy rows' denied file access refusal", () => {
     async (type, profile) => {
       const context = executionContextFor(profile, { allowExternalFileAccess: false });
       expect(context).toMatchObject({ readOnly: true, allowExternalFileAccess: false });
-      const sentence = deniedFileAccessRefusal[type];
+      const sentence = legacyRows(deniedFileAccessRefusal)[type];
       if (sentence !== null) {
         // Refused by the factory before the provider is built, and by the provider's own connect() before it opens
         // anything: a path that does not exist gets the same refusal and is still absent after it, and a real file is

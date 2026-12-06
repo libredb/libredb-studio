@@ -744,6 +744,11 @@ export function packageFieldRules(
  * table, so a committed module naming a function Studio holds none for fails every importer by that sentence. Keyed in
  * the projection's ascending id order.
  */
+/** The names of the fields a declaration declares for itself, in its order. */
+function declaredFieldNamesOf(fields: EngineDeclaration["connection"]["declaredFields"]): string[] {
+  return fields.map(({ name }) => name);
+}
+
 export const CONNECTION_FORM: Readonly<Record<BundledEngineId, ConnectionFormSpec>> = Object.freeze(
   Object.fromEntries(
     (Object.keys(BUNDLED_CONNECTION_FORMS) as BundledEngineId[]).map((id) => [
@@ -752,7 +757,7 @@ export const CONNECTION_FORM: Readonly<Record<BundledEngineId, ConnectionFormSpe
         id,
         BUNDLED_CONNECTION_FORMS[id],
         CONNECTION_FORM_FUNCTIONS,
-        BUNDLED_DECLARED_FIELDS[id].map(({ name }) => name),
+        declaredFieldNamesOf(BUNDLED_DECLARED_FIELDS[id]),
       ),
     ]),
   ) as Record<BundledEngineId, ConnectionFormSpec>,

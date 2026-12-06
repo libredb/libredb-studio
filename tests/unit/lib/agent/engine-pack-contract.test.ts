@@ -361,10 +361,12 @@ const ADAPTER_CORPUS: readonly unknown[] = ["", "SELECT 1", {}, { a: 1 }, null, 
 
 const REGISTERED_OPERATIONS = new Set(createCanonicalOperationRegistry().registeredIds());
 
-test("the engines are every type with a statement language, and the execution engines are among them", () => {
-  // Read from the manifest, never restated: an engine that gains a language joins every case below.
-  expect(ENGINES.length).toBeGreaterThan(0);
-  // A subset only. A type may speak a language and execute nothing; the two lists are not the same claim.
+// The engines are every type with a module statement language, read from the manifest, and the execution engines are
+// among them: a subset only, since a type may speak a language and execute nothing. No legacy engine speaks a module
+// language since LibreDB's libredbkv became its provider package's data (#3182), so the cases below read none and the
+// vacuity floor that refused an empty list left with it; the module language leg goes with the legacy machinery in M18a
+// (backlog PP398).
+test("the execution engines are among the engines with a statement language", () => {
   for (const type of AGENT_EXECUTION) expect<readonly string[]>(ENGINES).toContain(type);
 });
 

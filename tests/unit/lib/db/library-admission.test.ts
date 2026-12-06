@@ -22,7 +22,6 @@ import * as fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { DatabaseError, ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
-import { BaseDatabaseProvider } from "@/lib/db/base-provider";
 import { UNGRANTED_DENIED_FILE_ACCESS_SENTENCE } from "@/lib/db/claim-grants";
 import { clearProviderCache, getProviderCacheStats, removeProvider } from "@/lib/db/factory";
 import {
@@ -38,7 +37,6 @@ import { logger } from "@/lib/logger";
 import type { ComposedPackage } from "@/lib/provider-host/composed-admission";
 import {
   NAMES_KEY_SENTENCE,
-  NOT_WRITTEN_ON_SERVER_SENTENCE,
   PACKAGE_REQUEST_DECLINED_SENTENCE,
   REQUEST_READ_RANGES_SENTENCE,
   UNDECLARED_ROW_ACTION_SENTENCE,
@@ -64,26 +62,6 @@ afterAll(async () => {
 /** A connection of type `type`; the planted engine's and an unknown type's are typed as a host's store gives them. */
 function connection(type: string, extra: Partial<DatabaseConnection> = {}): DatabaseConnection {
   return { id: `library-${type}`, name: type, type, createdAt: new Date(0), ...extra } as DatabaseConnection;
-}
-
-/**
- * A connection of a bundled engine the factory builds with no server: LibreDB's, on a file under the scratch directory,
- * which an open creates.
- */
-function bundledConnection(): DatabaseConnection {
-  return connection("libredb", { database: path.join(scratch, "library.libredb") });
-}
-
-/** Runs `run` with LIBREDB_ENABLED_PROVIDERS set to `value`, and restores the variable as it was once `run` settles. */
-async function withEnabledProviders<T>(value: string, run: () => Promise<T>): Promise<T> {
-  const before = process.env.LIBREDB_ENABLED_PROVIDERS;
-  process.env.LIBREDB_ENABLED_PROVIDERS = value;
-  try {
-    return await run();
-  } finally {
-    if (before === undefined) delete process.env.LIBREDB_ENABLED_PROVIDERS;
-    else process.env.LIBREDB_ENABLED_PROVIDERS = before;
-  }
 }
 
 /** What `run` rejected with; fails when it resolves. */
@@ -119,10 +97,8 @@ describe("the published library's admission", () => {
     const list = composedList([composed.row]);
     const library = libraryAdmission(list.read);
 
-    // A bundled engine opens through the factory and admits nothing: no list is read, no package is imported.
-    const bundledProvider = await library.createDatabaseProvider(bundledConnection());
-    expect(bundledProvider.getCapabilities()).toBeDefined();
-    expect(await library.withOneShotTunnel(bundledConnection(), async () => "ran")).toBe("ran");
+    // Nothing is read or imported before an open. A bundled engine's open admitted nothing; no engine is bundled since
+    // LibreDB's move, the last legacy engine's, so that case left with it (backlog PP398).
     expect([list.reads(), composed.loads()]).toEqual([0, 0]);
     expect(serverCatalogInstalled()).toBe(false);
     expect(serverEngine("acmeopened").kind).toBe("refused");
@@ -163,66 +139,22 @@ describe("the published library's admission", () => {
     expect(serverCatalogInstalled()).toBe(false);
     expect(serverCatalogBooting()).toBe(false);
     expect(serverCatalogBootUnfinished()).toBe(false);
-    // Every later call answers the same error, an explicit one included; a bundled engine still opens, with the enabled
-    // set read from LIBREDB_ENABLED_PROVIDERS as in a process that never admitted.
+    // Every later call answers the same error, an explicit one included. A bundled engine still opened; no engine is
+    // bundled since LibreDB's move, so that half left with it (backlog PP398).
     expect(await rejection(() => library.admitBundledProviders())).toBe(error);
     expect(await rejection(() => library.getOrCreateProvider(connection("acmeabsent")))).toBe(error);
-    const bundledProvider = await withEnabledProviders("libredb", () =>
-      library.createDatabaseProvider(bundledConnection()),
-    );
-    expect(bundledProvider.getCapabilities()).toBeDefined();
   });
 
-  test("a bundled engine's open beside an admission in flight reads the enabled set the admission leaves, never a pending boot", async () => {
-    forgetServerCatalog();
-    const pkg: SessionPackage = { name: "@acme/provider-raced", engine: "acmeraced" };
-    const library = libraryAdmission(composedList([composedSessionPackage(scratch, pkg).row]).read);
-    // The enabled set names the package's engine, which only the admission's catalog knows: the bundled open waits for
-    // the admission it races, and the package's open answers its session-backed provider.
-    const [raced, bundledOpen] = await withEnabledProviders("libredb,acmeraced", () =>
-      Promise.allSettled([
-        library.createDatabaseProvider(connection("acmeraced")),
-        library.createDatabaseProvider(bundledConnection()),
-      ]),
-    );
-    expect(raced.status === "fulfilled" && raced.value.type).toBe("acmeraced" as never);
-    expect(bundledOpen.status === "rejected" ? bundledOpen.reason : undefined).toBeUndefined();
-    expect(serverCatalogInstalled()).toBe(true);
-    expect(serverEngine("acmeraced").kind).toBe("served");
-  });
+  // "a bundled engine's open beside an admission in flight reads the enabled set the admission leaves, never a pending
+  // boot" and "a bundled engine's first open admits the library's packages when the enabled set names an engine only
+  // they serve" left with LibreDB's move: no engine is bundled, so every open admits first (backlog PP398).
 
-  test("a bundled engine's first open admits the library's packages when the enabled set names an engine only they serve", async () => {
+  test("a package engine's getOrCreateProvider answers a cached session-backed provider", async () => {
+    // A legacy engine's createDatabaseProvider and getOrCreateProvider answered the factory's own providers; no engine
+    // is served by one since LibreDB's move (backlog PP398). The admission below serves the package's engine.
     forgetServerCatalog();
     const pkg: SessionPackage = { name: "@acme/provider-listed", engine: "acmelisted" };
-    const composed = composedSessionPackage(scratch, pkg);
-    const library = libraryAdmission(composedList([composed.row]).read);
-
-    // The enabled set naming only bundled engines admits nothing on a bundled open.
-    await withEnabledProviders("libredb", () => library.createDatabaseProvider(bundledConnection()));
-    expect(composed.loads()).toBe(0);
-    expect(serverCatalogInstalled()).toBe(false);
-
-    // Naming the package's engine, the bundled open admits first, so the set is read against the catalog that knows it.
-    const bundledProvider = await withEnabledProviders("libredb,acmelisted", () =>
-      library.createDatabaseProvider(bundledConnection()),
-    );
-    expect(bundledProvider.getCapabilities()).toBeDefined();
-    expect(composed.loads()).toBe(1);
-    expect(serverCatalogInstalled()).toBe(true);
-    const listed = await withEnabledProviders("libredb,acmelisted", () =>
-      library.createDatabaseProvider(connection("acmelisted")),
-    );
-    expect(listed.type).toBe("acmelisted" as never);
-  });
-
-  test("a legacy engine's createDatabaseProvider and getOrCreateProvider answer the factory's own providers, and a package engine's getOrCreateProvider answers a cached session-backed provider", async () => {
-    // The catalog the case before installed serves the package's engine beside every legacy engine.
-    const library = libraryAdmission(composedList([]).read);
-    const bundledProvider = await library.createDatabaseProvider(bundledConnection());
-    expect(bundledProvider).toBeInstanceOf(BaseDatabaseProvider);
-    const cachedBundled = await library.getOrCreateProvider(bundledConnection());
-    expect(cachedBundled).toBeInstanceOf(BaseDatabaseProvider);
-    await removeProvider("library-libredb");
+    const library = libraryAdmission(composedList([composedSessionPackage(scratch, pkg).row]).read);
 
     const calls: string[] = [];
     setHooks("acmelisted", {
@@ -236,7 +168,6 @@ describe("the published library's admission", () => {
       },
     });
     const cached = await library.getOrCreateProvider(connection("acmelisted"), {}, { allowExternalFileAccess: true });
-    expect(cached).not.toBeInstanceOf(BaseDatabaseProvider);
     expect(cached.type).toBe("acmelisted" as never);
     expect(cached.isConnected()).toBe(true);
     expect(getProviderCacheStats().connections).toEqual(["library-acmelisted"]);
@@ -634,17 +565,8 @@ describe("the library's object requests", () => {
     }
     expect([list.reads(), composed.loads(), calls]).toEqual([0, 0, 0]);
 
-    // A bundled engine writes its requests in the browser: refused in the route's sentence, admitting nothing.
-    const bundled = await rejection(() =>
-      library.writeObjectRequest(bundledConnection(), {
-        form: "table",
-        path: ["main", "t"],
-        columns: [],
-      }),
-    );
-    expect(bundled).toBeInstanceOf(Error);
-    expect((bundled as Error).message).toBe(NOT_WRITTEN_ON_SERVER_SENTENCE);
-    expect([list.reads(), composed.loads()]).toEqual([0, 0]);
+    // A bundled engine's request was refused in the route's sentence, admitting nothing; no engine is bundled since
+    // LibreDB's move (backlog PP398).
 
     // A type that names no engine admits first, then is refused by name and not-sent, as the factory refuses it.
     const unknown = await rejection(() =>
@@ -774,10 +696,7 @@ describe("the library's object requests", () => {
     );
     expect(calls).toBe(0);
 
-    // A bundled engine writes its row actions in the browser: refused in the route's sentence.
-    const bundled = await rejection(() => library.writeObjectRequest(bundledConnection(), asked));
-    expect((bundled as Error).message).toBe(NOT_WRITTEN_ON_SERVER_SENTENCE);
-    expect(calls).toBe(0);
+    // A bundled engine's row action was refused in the route's sentence; none is bundled since LibreDB's move (PP398).
   });
 });
 

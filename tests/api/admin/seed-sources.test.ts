@@ -337,8 +337,11 @@ describe("GET /api/admin/seed-sources: reports", () => {
       const [report] = body.sources;
       expect(report?.state).toBe("error");
       expect(report?.error?.code).toBe("invalid");
-      // One shipped type id is left since PostgreSQL's and DuckDB's moves (#3177), so zod names the one value it expects.
-      expect(report?.error?.message).toContain('connections.0.type: Invalid input: expected "libredb"');
+      // No legacy type id is left since LibreDB's move into its provider package (#3182), so the refusal says what a type
+      // id is rather than naming the values a legacy enum expects.
+      expect(report?.error?.message).toContain(
+        "connections.0.type: type is not the type id of an installed engine and cannot name one",
+      );
       expect(report?.unavailable).toEqual([]);
       expect(JSON.stringify(body)).not.toContain(CANARY);
       const logged = JSON.stringify([info.mock.calls, warn.mock.calls, error.mock.calls]);

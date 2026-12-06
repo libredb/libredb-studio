@@ -223,10 +223,14 @@ function installEngines({ declare, row, grants = {}, statementGrammar = {}, func
           ],
           LEGACY_ENGINE_IDS,
         );
-  // Beside PostgreSQL's package, which serves this file's connections (#3177).
-  const postgres = servingCommittedPackages("provider-postgres").engines.get("postgres") as EngineRecord;
+  // Beside PostgreSQL's package, which serves this file's connections (#3177), and LibreDB's (#3182).
+  const committed = servingCommittedPackages("provider-postgres", "provider-libredb").engines;
   const composed = composeServerCatalog([pkg], [], register);
-  const engines = new Map([...composed.engines, ["postgres", postgres]]);
+  const engines = new Map([
+    ...composed.engines,
+    ["postgres", committed.get("postgres") as EngineRecord],
+    ["libredb", committed.get("libredb") as EngineRecord],
+  ]);
   for (const [id, edit] of Object.entries(grants)) {
     const engine = engines.get(id) as EngineRecord;
     engines.set(id, { ...engine, grants: { ...engine.grants, ...edit } });
@@ -449,18 +453,16 @@ describe("buildQueryEvent", () => {
     expect(full.error_message).not.toContain(password);
   });
 
-  test("a package engine whose row reviews its grammar and grants none keeps ? when redacted and the masked text in full, as a legacy none engine does", () => {
+  // A legacy engine granted none, which the package engine answered as, had LibreDB as its last subject (#3182).
+  test("a package engine whose row reviews its grammar and grants none keeps ? when redacted and the masked text in full", () => {
     const password = randomUUID();
     const statement = `GET orders WHERE note = 'acme://bob:${password}@cache'`;
     const errorMessage = `connection to postgres://alice:${password}@db/orders failed`;
     const event = { statement, status: "error", errorCode: "42501", errorMessage } as const;
-    const libredb = { ...ORDERS, id: "seed:docs", engine: "libredb" } as const;
     const kv = { ...ORDERS, id: "seed:kv", engine: "acmeevents" } as const;
     installEngines({ row: { redaction: { kind: "none" } } });
 
-    const legacy = build(input({ ...event, connection: libredb }), REDACTED);
     const redacted = build(input({ ...event, connection: kv }), REDACTED);
-    expect(legacy).toMatchObject({ statement: "?", statement_fingerprint: sha256("?") });
     expect(redacted).toMatchObject({ statement: "?", statement_fingerprint: sha256("?"), error_message: null });
 
     const full = build(input({ ...event, connection: kv }), FULL);
@@ -529,7 +531,7 @@ describe("buildQueryEvent", () => {
     expect(build(input({ connection: kv, statement })).statement_type).toBe("OTHER");
   });
 
-  test("what an event keeps of its text is read from its engine's record's grants, a legacy engine's id included", () => {
+  test("what an event keeps of its text is read from its engine's record's grants, a packaged engine's id included", () => {
     // A crafted catalog whose postgres record's grammar no register row reviewed: the builder reads the record's
     // grants, never whether the id is one Studio ships.
     installEngines({ grants: { postgres: { reviewedGrammar: false } } });
@@ -549,7 +551,8 @@ describe("buildQueryEvent", () => {
 
       const kept = build(input({ ...event, connection: oracle }), capture);
       const redacted = redactStatement(statement, "libredb");
-      expect(kept.statement_type).toBe(analyzeQuery(statement, "libredb").type);
+      // LibreDB's record, its package's since #3182, grants no reading of its text as SQL, so the statement is OTHER.
+      expect(kept.statement_type).toBe("OTHER");
       if (capture === NONE) {
         expect(kept).toMatchObject({ statement: null, statement_fingerprint: null, error_message: null });
       } else if (capture === REDACTED) {

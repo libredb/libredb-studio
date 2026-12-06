@@ -153,7 +153,6 @@ import type { CreateTableDdl, MigrationDdlSpec, TableDdlRefused, TableDdlWritten
 import { connectBudgetFor } from "@/lib/db/connect-budget";
 import { EXECUTION_UI, executionUiFor } from "@/lib/db/execution-ui";
 import type { ConsentDeadline, ExecutionUiSpec } from "@/lib/db/execution-ui/types";
-import { createDatabaseProvider } from "@/lib/db/factory";
 import { MONITORING_PANELS } from "@/lib/db/engine-facets/types";
 import { CURATED_OPERATION_KINDS } from "@/lib/db/operations/descriptors";
 import { assertOpenable } from "@/lib/db/open-check";
@@ -210,9 +209,12 @@ import { CONNECTION_FIELDS as FIELD_CLASSES } from "@/lib/storage/secret-fields"
 import type { DatabaseConnection, DatabaseType, QueryTab } from "@/lib/types";
 import { BUNDLED_FENCE_TAGS } from "../../helpers/bundled-fence-tags";
 import { readCensusCapabilities } from "../../helpers/census-capabilities";
-import { censusConnection } from "../../helpers/census-connection";
 import { censusOf } from "../../helpers/engine-census";
-import { servingCommittedPackagesWithFunctions } from "../../helpers/committed-package-catalog";
+import {
+  committedPackageEngine,
+  committedPackageEngineDeclaration,
+  servingCommittedPackagesWithFunctions,
+} from "../../helpers/committed-package-catalog";
 import { SYNTHETIC_ENTITY_CAPABILITIES } from "../../fixtures/maintenance-entity-operations";
 import { SPAN_STATEMENTS } from "./sql-grammar/fixtures";
 import {
@@ -235,6 +237,7 @@ import {
   workflowAvailability,
 } from "../../helpers/bundled-agent-registry";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { legacyRows } from "../../helpers/legacy-rows";
 
 const maskingExemptColumns = legacyRegisterTable("maskingExemptColumns");
 const agentCredentialRequired = legacyRegisterTable("agentCredentialRequired");
@@ -295,6 +298,15 @@ function declared(type: DatabaseType): BundledDeclaration {
 function authored(type: DatabaseType): AuthoredMembers {
   return authoredMembersOf(declared(type), `${type}.json`);
 }
+
+/**
+ * LibreDB's declaration as its provider package states it (packages/provider-libredb), with its composed capabilities
+ * and its authored members: the declaration generator's subject since LibreDB's move took the last committed
+ * declaration, so the directory is empty (the legacy declarations and their generator go with backlog PP398).
+ */
+const LIBREDB = committedPackageEngineDeclaration("provider-libredb", "libredb") as unknown as BundledDeclaration;
+const LIBREDB_CAPABILITIES = committedPackageEngine("provider-libredb", "libredb").capabilities;
+const LIBREDB_AUTHORED = authoredMembersOf(LIBREDB, "libredb.json");
 
 /**
  * A planted engine id, a name of no engine of Studio's, typed as one so the generator's pure members, which read no
@@ -444,7 +456,7 @@ function statementRedaction(type: DatabaseType): SqlRedaction {
 
 /** A shipped engine's grammar row with its statement redaction beside it, for `functionPaths`. */
 function statementFunctions(type: BundledEngineId): object {
-  return { ...SQL_GRAMMAR[type], redaction: statementRedaction(type) };
+  return { ...legacyRows(SQL_GRAMMAR)[type], redaction: statementRedaction(type) };
 }
 
 /**
@@ -562,7 +574,9 @@ const MODULE_AGENT_OVERLAYS: ReadonlyMap<DatabaseType, unknown> = new Map(
         (async () =>
           [
             type,
-            ((await import(leg.overlay)) as Record<string, unknown>)[`${type.toUpperCase()}_SERVER_OVERLAY`],
+            ((await import(leg.overlay)) as Record<string, unknown>)[
+              `${(type as string).toUpperCase()}_SERVER_OVERLAY`
+            ],
           ] as const)(),
       ];
     }),
@@ -583,8 +597,8 @@ function moduleAgentOverlay(type: DatabaseType): object {
  */
 function moduleRow(table: SlotTable, type: BundledEngineId): object | undefined {
   const rows: Readonly<Record<SlotTable, () => object | undefined>> = {
-    SQL_WRITING: () => SQL_WRITING[type],
-    MIGRATION_DDL: () => MIGRATION_DDL[type],
+    SQL_WRITING: () => legacyRows(SQL_WRITING)[type],
+    MIGRATION_DDL: () => legacyRows(MIGRATION_DDL)[type],
     SQL_GENERATOR_FORMS: () => sqlGeneratorRow(type),
     AGENT_SERVER_OVERLAY: () => (MODULE_AGENT_OVERLAYS.has(type) ? moduleAgentOverlay(type) : undefined),
   };
@@ -935,7 +949,7 @@ function codeFormStatement(form: NonNullable<SqlGrammar["confirmCodeForms"]>[num
  */
 function censusCorpus(): string[] {
   const forms = SHIPPED_DATABASE_TYPES.flatMap((type) => {
-    const { grammar } = SQL_GRAMMAR[type];
+    const { grammar } = legacyRows(SQL_GRAMMAR)[type];
     return [
       ...(grammar.confirmForms ?? []).map((form) => form.join(" ")),
       ...(grammar.confirmExemptForms ?? []).map((form) => `${form.join(" ")} x = 1`),
@@ -995,6 +1009,12 @@ function readings(sql: string, grammar: SqlGrammar): unknown {
 /** The schema's generic fence tags: the tags of a language several engines speak, which name no engine. */
 const GENERIC_FENCE_TAGS: readonly string[] = (SCHEMA.$defs.genericFenceTag?.enum ?? []).map(String);
 
+/**
+ * `QUERY_DIALECTS` read as a record of dialect rows by name: its key type is the bundled dialects', none since LibreDB's,
+ * the last, moved into its provider package (#3182), so a read keyed by a declaration's name is typed here.
+ */
+const DIALECT_ROWS: Readonly<Record<string, DialectSpec>> = QUERY_DIALECTS;
+
 /** Whether `name` is a dialect `QUERY_DIALECTS` holds a row for, read as an own key. */
 function isQueryDialect(name: string): name is BundledQueryDialect {
   return Object.hasOwn(QUERY_DIALECTS, name);
@@ -1002,7 +1022,7 @@ function isQueryDialect(name: string): name is BundledQueryDialect {
 
 /** The tab type's row of `DIALECT_EDITORS`, read as an own key; undefined where the record holds none. */
 function dialectEditorOf(tabType: string): DialectEditor | undefined {
-  return Object.hasOwn(DIALECT_EDITORS, tabType) ? DIALECT_EDITORS[tabType as BundledTabType] : undefined;
+  return Object.hasOwn(DIALECT_EDITORS, tabType) ? legacyRows(DIALECT_EDITORS)[tabType as BundledTabType] : undefined;
 }
 
 /**
@@ -1012,7 +1032,7 @@ function dialectEditorOf(tabType: string): DialectEditor | undefined {
  * table is refused by name.
  */
 function derivedDialects(): Readonly<Record<QueryDialect, DialectSpec>> {
-  const table: Partial<Record<QueryDialect, DialectSpec>> = {};
+  const table: Partial<Record<string, DialectSpec>> = {};
   for (const type of SHIPPED_DATABASE_TYPES) {
     const row = declared(type).editor.dialect;
     if (row === null) continue;
@@ -1103,12 +1123,12 @@ describe("the committed declarations", () => {
   });
 
   test("a stray file and a missing one each fail by name", () => {
-    // The missing one is the first shipped type-id, read at run time.
-    const missing = SHIPPED_DATABASE_TYPES[0];
-    if (missing === undefined) throw new Error("no type-id is shipped");
-    const entries = [...SHIPPED_DATABASE_TYPES.filter((type) => type !== missing).map((type) => `${type}.json`)];
+    // Two planted type-ids, the first missing: no type-id is shipped with a declaration since LibreDB's move.
+    const shipped = ["acmeone", "acmetwo"] as unknown as readonly DatabaseType[];
+    const missing = shipped[0];
+    const entries = [...shipped.filter((type) => type !== missing).map((type) => `${type}.json`)];
 
-    expect(declarationDirectoryProblems([...entries, "acmedb.json", "notes.txt"], SHIPPED_DATABASE_TYPES)).toEqual([
+    expect(declarationDirectoryProblems([...entries, "acmedb.json", "notes.txt"], shipped)).toEqual([
       `${missing}.json is missing`,
       "acmedb.json declares no shipped type-id",
       "notes.txt is not a declaration",
@@ -1181,9 +1201,9 @@ describe("the committed declarations", () => {
       "mcp",
       "safeguards",
     ]);
-    // LibreDB, the one legacy declaration left since PostgreSQL's and DuckDB's moves into their packages (#3177).
-    const subject = declared("libredb");
-    expect(authored("libredb")).toEqual({
+    // LibreDB's package declaration, since no committed declaration is left after its move.
+    const subject = LIBREDB;
+    expect(LIBREDB_AUTHORED).toEqual({
       id: "libredb",
       displayName: subject.displayName,
       location: subject.location,
@@ -1244,7 +1264,7 @@ describe("the committed declarations", () => {
     });
     // The policy and MCP segments are claims an engine requests, authored with the safeguards, the evidence its write
     // reach request summarizes; every gate reads Studio's grant of each claim, never the request.
-    expect(authored("libredb").safeguards).toEqual(declared("libredb").safeguards);
+    expect(LIBREDB_AUTHORED.safeguards).toEqual(LIBREDB.safeguards);
     const credentialed = admittedManifest(PLANTED, (engine) => {
       engine.connection = { ...engine.connection, agentCredential: { form: "pair", supersededBy: [] } };
       engine.mcp = { ...engine.mcp, agentCredentialRequired: true };
@@ -1254,16 +1274,16 @@ describe("the committed declarations", () => {
     // grant of each, never the request.
     // PostgreSQL's declaration, whose tunnel offer, server level and pair credential these lines read, left core with
     // its move into its provider package (#3177); the embedded store's and a planted declaration's are read instead.
-    expect(declared("libredb").connection.sshTunnel.offered).toBe(false);
-    expect(authored("libredb").connection.sshTunnel).toEqual(declared("libredb").connection.sshTunnel);
-    expect(authored("libredb").connection.serverLevelWithoutDatabase).toBe(false);
+    expect(LIBREDB.connection.sshTunnel.offered).toBe(false);
+    expect(LIBREDB_AUTHORED.connection.sshTunnel).toEqual(LIBREDB.connection.sshTunnel);
+    expect(LIBREDB_AUTHORED.connection.serverLevelWithoutDatabase).toBe(false);
     expect(plantedAuthored().connection.opensLocalFile).toBe(true);
     expect(plantedHostAuthored().connection.hostPathFields).toEqual([...PLANTED_HOST_PATH_FIELDS]);
     expect(authoredMembersOf(credentialed, `${PLANTED}.json`).connection.agentCredential).toEqual({
       form: "pair",
       supersededBy: [],
     });
-    expect(authored("libredb").connection.agentCredential).toBeNull();
+    expect(LIBREDB_AUTHORED.connection.agentCredential).toBeNull();
     // The facets are authored whole: the monitoring panels, the maintenance operations and their specs, and the agent
     // readings, a request agent mode reads only as Studio's grant of it. The agent's statement language is a request
     // too, and so is its overlay's claim that its catalog read is a command, read with the whole overlay, which the
@@ -1279,13 +1299,13 @@ describe("the committed declarations", () => {
         }),
       ),
     ).toEqual([]);
-    // Vacuity: some engine requests a statement language, so the agent census reads a request.
-    expect(SHIPPED_DATABASE_TYPES.some((type) => authored(type).agent.statementLanguage !== null)).toBe(true);
+    // LibreDB's package declaration requests a statement language, so the authored agent member reads a request.
+    expect(LIBREDB_AUTHORED.agent.statementLanguage).not.toBeNull();
     expect(plantedHostAuthored().facets.agentReadings).toEqual([]);
     // The SQL writing segment holds no claim, so the whole segment is authored.
-    expect(authored("libredb").sqlWriting).toEqual(declared("libredb").sqlWriting);
+    expect(LIBREDB_AUTHORED.sqlWriting).toEqual(LIBREDB.sqlWriting);
     // The redaction is a claim, authored as the engine's request: only Studio's grant of it reaches the query event log.
-    expect(Object.keys(authored("libredb").sqlText)).toEqual([
+    expect(Object.keys(LIBREDB_AUTHORED.sqlText)).toEqual([
       "readsSqlText",
       "grammar",
       "redaction",
@@ -1293,8 +1313,8 @@ describe("the committed declarations", () => {
       "completion",
     ]);
     // No committed declaration names a completion reader since PostgreSQL's moved into its provider package (#3177).
-    expect(authored("libredb").sqlText.redaction).toEqual(declared("libredb").sqlText.redaction);
-    expect(authored("libredb").sqlText.completion).toEqual({ formatSegment: null, readQuotedQualifier: null });
+    expect(LIBREDB_AUTHORED.sqlText.redaction).toEqual(LIBREDB.sqlText.redaction);
+    expect(LIBREDB_AUTHORED.sqlText.completion).toEqual({ formatSegment: null, readQuotedQualifier: null });
     // Every engine's host URI schemes are authored as they are declared. Databend was the last legacy engine that
     // declared one, so the list is empty on every declaration until another engine names a scheme.
     expect(
@@ -1302,9 +1322,9 @@ describe("the committed declarations", () => {
         sameValue(authored(type).connection.hostUriSchemes, declaration.connection.hostUriSchemes),
       ),
     ).toEqual([]);
-    expect(authored("libredb").connection.defaults).toEqual(declared("libredb").connection.defaults);
-    expect(authored("libredb").location).toBe("embedded");
-    expect(authored("libredb").connection.connectBudgetMs).toBeNull();
+    expect(LIBREDB_AUTHORED.connection.defaults).toEqual(LIBREDB.connection.defaults);
+    expect(LIBREDB_AUTHORED.location).toBe("embedded");
+    expect(LIBREDB_AUTHORED.connection.connectBudgetMs).toBeNull();
     expect(plantedHostAuthored().connection.seedOnly).toEqual(plantedHostDeclaration().connection.seedOnly);
     expect(plantedHostAuthored().connection.seedOnly?.fields).toEqual([...PLANTED_HOST_PATH_FIELDS]);
     // Every engine's refused list is authored as it is declared; vacuity: some engine refuses a field.
@@ -1328,7 +1348,7 @@ describe("the committed declarations", () => {
       });
     }
     expect(plantedAuthored().editor.consentDeadline).toEqual(PLANTED_CONSENT_DEADLINE);
-    expect(authored("libredb").editor.fenceAliases).toEqual(declared("libredb").editor.fenceAliases);
+    expect(LIBREDB_AUTHORED.editor.fenceAliases).toEqual(LIBREDB.editor.fenceAliases);
     // A dialect is authored as it is declared, its history mask with it, on a planted declaration stating one.
     expect(authoredMembersOf(plantedMaskedDeclaration(), `${PLANTED}.json`).editor.dialect).toEqual(
       PLANTED_MASKED_DIALECT,
@@ -1342,207 +1362,19 @@ describe("the committed declarations", () => {
     expect(plantedAuthored(consoleLanguage).editor.language).toEqual(consoleLanguage);
   });
 
-  test("a declaration's authored members are its committed file's, and every other member is the tables'", () => {
-    // A hand edit of an authored member is kept and a hand edit of a generated one is rewritten from the tables.
-    const committed = declared("libredb");
-    const refused = [...committed.connection.refused, { field: "schema" as const, refusal: "Edited by hand." }];
-    const connection = {
-      ...committed.connection,
-      refused,
-      readsTrustMaterial: true,
-      connectionString: {
-        ...committed.connection.connectionString,
-        // No paste is edited: Studio holds no paste reader since PostgreSQL's, the last, moved into its provider
-        // package (#3177), so a named one is refused when the declaration is built.
-        dialogOffersUri: true,
-      },
-      connectBudgetMs: 90_000,
-      defaults: { port: 6543 },
-      tls: { modes: [] },
-      dialog: { ...committed.connection.dialog, labels: [{ field: "host" as const, text: "Edited by hand" }] },
-      hostUriSchemes: ["https" as const],
-      fieldRules: [{ field: "user" as const, required: "Edited by hand.", format: null, charRange: null, check: null }],
-      hostHint: "hostHint",
-      hostIdentity: "hostIdentity",
-      import: { label: "Edited by hand", importer: "importer" },
-      // The connection claims are authored: a request edited by hand is kept, whatever Studio's records say, and only
-      // Studio's grant of it reaches a gate.
-      sshTunnel: { offered: false as const, refusal: "Edited by hand." },
-      hostPathFields: ["clientCertificatePath" as const],
-      opensLocalFile: true,
-      serverLevelWithoutDatabase: false,
-      agentCredential: null,
-    };
-    const editor = {
-      ...committed.editor,
-      commitKeyword: "APPLY",
-      consentDeadline: { chip: "Edited by hand", sentence: "Edited by hand." },
-      fenceAliases: ["pgedited"],
-      language: { ...committed.editor.language, accent: "border-hue-orange/40" },
-    };
-    const sqlText = {
-      ...committed.sqlText,
-      grammar: { ...committed.sqlText.grammar, nonNumericRowBounds: ["ALL", "NONE"] },
-      updateTarget: { ...committed.sqlText.updateTarget, extraQueryOpeners: ["RETURNING"] },
-    };
-    const sqlWriting = {
-      ...committed.sqlWriting,
-      export: { ...committed.sqlWriting.export, ddlTypes: { ...committed.sqlWriting.export.ddlTypes, text: "CLOB" } },
-    };
-    // The policy, MCP and safeguards segments are authored: a request edited by hand is kept, whatever Studio's records
-    // and the provider's capabilities say, and only Studio's grant of it reaches a gate.
-    const absent = { reach: "absent" as const, proof: null };
-    const policy = { ...committed.policy, writeReach: "none" as const, readRootsRequired: true };
-    const mcp = { ...committed.mcp, statementRead: false };
-    const safeguards = {
-      ...committed.safeguards,
-      writePaths: { editor: absent, objectEdit: absent, maintenance: absent, transaction: absent },
-    };
-    // The facets are authored whole, and the agent's statement language too: an edit by hand is kept, whatever the
-    // facet row and the provider's capabilities say, and the rest of the agent segment is rewritten from Studio's tables.
-    const facets = {
-      ...committed.facets,
-      monitoring: { ...committed.facets.monitoring, performance: "not-offered" as const },
-      maintenance: committed.facets.maintenance.filter((operation) => operation !== "kill"),
-      maintenanceSpecs: committed.facets.maintenanceSpecs.filter(({ operation }) => operation !== "kill"),
-      agentReadings: ["health" as const],
-    };
-    const agent = { ...committed.agent, statementLanguage: "kubectl" as const };
-    const edited = {
-      ...committed,
-      displayName: "Edited by hand",
-      location: "embedded",
-      connection,
-      facets,
-      agent: { ...agent, overlay: null },
-      editor: { ...editor, explainFormat: null },
-      sqlText: { ...sqlText, redaction: { kind: "none" } },
-      sqlWriting,
-      policy,
-      mcp,
-      safeguards,
-    };
-    const built = buildEngineDeclaration("libredb", CAPABILITIES.libredb, authoredMembersOf(edited, "libredb.json"));
+  // "a declaration's authored members are its committed file's, and every other member is the tables'" left with
+  // LibreDB's move: the declaration generator builds only a declaration whose dialect, query language and Monaco id
+  // Studio's legacy tables hold, and none is left since LibreDB's move took the last committed declaration (backlog
+  // PP398).
 
-    // The SQL text's authored members are kept, its redaction, a claim requested, included; the SQL writing segment and
-    // the policy, MCP and safeguards segments are kept as edited.
-    expect(built).toEqual({
-      ...committed,
-      displayName: "Edited by hand",
-      location: "embedded",
-      connection,
-      facets,
-      agent,
-      editor,
-      sqlText: { ...sqlText, redaction: { kind: "none" } },
-      sqlWriting,
-      policy,
-      mcp,
-      safeguards,
-    });
-    // The editor's authored members come from the declaration alone: the generator reads no execution UI, fence, dialect
-    // or editor language table, so a dialect row or an accent edited by hand is kept.
-    // Held for every shipped engine whose declaration states a dialect, as the builder reads Studio's tables by type.
-    const dialected = SHIPPED_DATABASE_TYPES.filter((type) => declared(type).editor.dialect !== null);
-    expect(dialected.length).toBeGreaterThan(0);
-    for (const type of dialected) {
-      const committedDialect = declared(type).editor.dialect as NonNullable<BundledDeclaration["editor"]["dialect"]>;
-      const flipped = { ...committedDialect, offersCountQuery: !committedDialect.offersCountQuery };
-      const counting = { ...declared(type), editor: { ...declared(type).editor, dialect: flipped } };
-      expect({
-        type,
-        dialect: buildEngineDeclaration(type, CAPABILITIES[type], authoredMembersOf(counting, `${type}.json`)).editor
-          .dialect,
-      }).toEqual({ type, dialect: flipped });
-    }
-    expect(built.connection.sshTunnel).toEqual({ offered: false, refusal: "Edited by hand." });
-    expect(built.editor.explainFormat).toEqual(committed.editor.explainFormat);
-    expect(() =>
-      buildEngineDeclaration("libredb", CAPABILITIES.libredb, { ...authored("libredb"), id: "mysql" }),
-    ).toThrow('libredb: the authored members given name the engine id "mysql"');
-  });
-
-  test("the declaration generator refuses, by engine and pointer, a declaration stating an explain format, query dialect, query language, Monaco language or formatter language Studio does not hold", () => {
-    // The capabilities as the generator reads them, the JSON line the capability child writes, so a provider stating a
-    // name outside core's unions reaches the check as it would from that child.
-    const read = (capabilities: ProviderCapabilities, change: Record<string, unknown>): ProviderCapabilities =>
-      JSON.parse(JSON.stringify({ ...capabilities, ...change }));
-    const libredbDecl = authored("libredb");
-    // A dialect Studio does not hold, stated by every shipped engine whose declaration states a dialect.
-    const dialected = SHIPPED_DATABASE_TYPES.filter((type) => declared(type).editor.dialect !== null);
-    expect(dialected.length).toBeGreaterThan(0);
-    const cases: [BundledEngineId, ProviderCapabilities, AuthoredMembers, string][] = [
-      // The embedded store's capabilities read as supporting explain, so the format is the one name refused: PostgreSQL's,
-      // which supported it, moved into its provider package (#3177).
-      [
-        "libredb",
-        read(CAPABILITIES.libredb, { supportsExplain: true, explainFormat: "example-plan" }),
-        libredbDecl,
-        "/editor/explainFormat",
-      ],
-      ...dialected.map((type): [BundledEngineId, ProviderCapabilities, AuthoredMembers, string] => {
-        const members = authored(type);
-        const dialect = members.editor.dialect as NonNullable<BundledDeclaration["editor"]["dialect"]>;
-        return [
-          type,
-          read(CAPABILITIES[type], { queryDialect: "exampledialect" }),
-          { ...members, editor: { ...members.editor, dialect: { ...dialect, name: "exampledialect" } } },
-          "/editor/dialect/name",
-        ];
-      }),
-      [
-        "libredb",
-        read(CAPABILITIES.libredb, { queryLanguage: "exampleql" }),
-        {
-          ...libredbDecl,
-          editor: { ...libredbDecl.editor, language: { ...libredbDecl.editor.language, queryLanguage: "exampleql" } },
-        },
-        "/editor/language/queryLanguage",
-      ],
-      [
-        "libredb",
-        CAPABILITIES.libredb,
-        {
-          ...libredbDecl,
-          editor: { ...libredbDecl.editor, language: { ...libredbDecl.editor.language, monacoId: "example-editor" } },
-        },
-        "/editor/language/monacoId",
-      ],
-      [
-        "libredb",
-        CAPABILITIES.libredb,
-        {
-          ...libredbDecl,
-          sqlText: {
-            ...libredbDecl.sqlText,
-            grammar: { ...libredbDecl.sqlText.grammar, formatterLanguage: "exampleformat" },
-          },
-        },
-        "/sqlText/grammar/formatterLanguage",
-      ],
-    ];
-    for (const [type, capabilities, members, pointer] of cases) {
-      expect(() => buildEngineDeclaration(type, capabilities, members)).toThrow(
-        `${type}: the declaration states a name Studio does not hold at ${pointer}`,
-      );
-    }
-    const both = {
-      ...libredbDecl,
-      editor: { ...libredbDecl.editor, language: { ...libredbDecl.editor.language, monacoId: "example-editor" } },
-      sqlText: {
-        ...libredbDecl.sqlText,
-        grammar: { ...libredbDecl.sqlText.grammar, formatterLanguage: "exampleformat" },
-      },
-    };
-    expect(() => buildEngineDeclaration("libredb", CAPABILITIES.libredb, both)).toThrow(
-      "libredb: the declaration states a name Studio does not hold at /editor/language/monacoId, /sqlText/grammar/formatterLanguage",
-    );
-    expect(buildEngineDeclaration("libredb", CAPABILITIES.libredb, libredbDecl)).toEqual(declared("libredb"));
-  });
+  // "the declaration generator refuses, by engine and pointer, a declaration stating an explain format, query dialect,
+  // query language, Monaco language or formatter language Studio does not hold" left with LibreDB's move: the
+  // declaration generator builds only a declaration whose dialect, query language and Monaco id Studio's legacy tables
+  // hold, and none is left since LibreDB's move took the last committed declaration (backlog PP398).
 
   test("a committed declaration lacking an authored member, or naming another id than its file, is refused by name", () => {
-    // LibreDB, the one legacy declaration left since PostgreSQL's and DuckDB's moves into their packages (#3177).
-    const committed = declared("libredb");
+    // LibreDB's package declaration, since no committed declaration is left after its move.
+    const committed = LIBREDB;
     const without = (value: object, member: string) =>
       Object.fromEntries(Object.entries(value).filter(([key]) => key !== member));
     const withoutLocation = without(committed, "location");
@@ -1606,8 +1438,8 @@ describe("the committed declarations", () => {
     expect(() => authoredMembersOf(without(committed, "statementLanguageData"), "libredb.json")).toThrow(
       "libredb.json lacks its authored member statementLanguageData",
     );
-    // Statement language data stated as null is stated: an engine whose language module is Studio's own authors null.
-    expect(authoredMembersOf(committed, "libredb.json").statementLanguageData).toBeNull();
+    // Statement language data is authored as stated: LibreDB's package states its language as data.
+    expect(authoredMembersOf(committed, "libredb.json").statementLanguageData).toEqual(committed.statementLanguageData);
     expect(() => authoredMembersOf(without(committed, "editor"), "libredb.json")).toThrow(
       "libredb.json lacks its authored member editor.commitKeyword",
     );
@@ -1631,7 +1463,7 @@ describe("the committed declarations", () => {
       );
     }
     // A segment stated as null is stated: an engine that writes the shared forms authors null.
-    expect(authoredMembersOf(declared("libredb"), "libredb.json").sqlGenerators).toBeNull();
+    expect(authoredMembersOf(LIBREDB, "libredb.json").sqlGenerators).toBeNull();
     for (const value of [null, [], "spark", { ...committed, connection: null }]) {
       expect(() => authoredMembersOf(value, "libredb.json")).toThrow("libredb.json lacks its authored member");
     }
@@ -1660,7 +1492,7 @@ describe("the committed declarations", () => {
     );
     expect(projecting).toEqual(["statement-language.generated.ts"]);
     for (const type of SHIPPED_DATABASE_TYPES) {
-      expect({ type, data: BUNDLED_STATEMENT_LANGUAGE_DATA[type] }).toEqual({
+      expect({ type, data: legacyRows(BUNDLED_STATEMENT_LANGUAGE_DATA)[type] }).toEqual({
         type,
         data: declared(type).statementLanguageData,
       });
@@ -1680,16 +1512,16 @@ describe("the committed declarations", () => {
     // The embedded store's capabilities crafted to support explain, since PostgreSQL's, which did, left with its move into
     // its provider package (#3177).
     const unformatted: ProviderCapabilities = {
-      ...CAPABILITIES.libredb,
+      ...LIBREDB_CAPABILITIES,
       supportsExplain: true,
       explainFormat: undefined,
     };
     // Crafted capabilities, as the capability child writes them: an explain format with no explain support.
     const unsupported: ProviderCapabilities = JSON.parse(
-      JSON.stringify({ ...CAPABILITIES.libredb, supportsExplain: false, explainFormat: "postgres-json" }),
+      JSON.stringify({ ...LIBREDB_CAPABILITIES, supportsExplain: false, explainFormat: "postgres-json" }),
     );
 
-    expect(() => buildEditor("libredb", unformatted, authored("libredb").editor)).toThrow(
+    expect(() => buildEditor("libredb", unformatted, LIBREDB_AUTHORED.editor)).toThrow(
       "libredb: the provider supports explain but declares no explain format",
     );
     expect(() => buildEditor(PLANTED, unsupported, plantedEditor(false))).toThrow(
@@ -1697,42 +1529,16 @@ describe("the committed declarations", () => {
     );
   });
 
-  test("the generator refuses, by name, a declaration whose query dialect or query language is not the one its provider declares", () => {
-    // A planted engine whose crafted capabilities declare the planted dialect, as the capability child writes them.
-    const planted = plantedEditor(true);
-    const capabilities: ProviderCapabilities = JSON.parse(
-      JSON.stringify({ ...CAPABILITIES.libredb, queryDialect: "acmedial", queryLanguage: "json" }),
-    );
-    const libredbDecl = authored("libredb").editor;
-    // Another engine's dialect: the first shipped declaration stating one, read at run time.
-    const stating = SHIPPED_DATABASE_TYPES.find((type) => authored(type).editor.dialect !== null);
-    const other = stating === undefined ? null : authored(stating).editor.dialect;
-    if (other === null) throw new Error("no shipped declaration states a query dialect");
-
-    expect(() => buildEditor(PLANTED, capabilities, planted)).not.toThrow();
-    expect(() => buildEditor("libredb", CAPABILITIES.libredb, libredbDecl)).not.toThrow();
-    // A dialect the provider does not declare, another one or none at all.
-    expect(() => buildEditor(PLANTED, capabilities, { ...planted, dialect: other })).toThrow(
-      `acmedial: the declaration states the query dialect ${other.name}, and its provider declares acmedial`,
-    );
-    expect(() => buildEditor("libredb", CAPABILITIES.libredb, { ...libredbDecl, dialect: planted.dialect })).toThrow(
-      "libredb: the declaration states the query dialect acmedial, and its provider declares libredb",
-    );
-    expect(() => buildEditor(PLANTED, capabilities, { ...planted, dialect: null })).toThrow(
-      "acmedial: the declaration states the query dialect none, and its provider declares acmedial",
-    );
-    // A query language the provider does not declare.
-    const sql = { ...libredbDecl, language: { ...libredbDecl.language, queryLanguage: "sql" as const } };
-    expect(() => buildEditor("libredb", CAPABILITIES.libredb, sql)).toThrow(
-      "libredb: the declaration states the query language sql, and its provider declares json",
-    );
-  });
+  // "the generator refuses, by name, a declaration whose query dialect or query language is not the one its provider
+  // declares" left with LibreDB's move: the declaration generator builds only a declaration whose dialect, query
+  // language and Monaco id Studio's legacy tables hold, and none is left since LibreDB's move took the last committed
+  // declaration (backlog PP398).
 
   test("an agent overlay member the declaration has no place for, a grounding given as a value, and a pattern flag it does not take are refused by name by the generator", async () => {
     const key = `k${crypto.randomUUID().replaceAll("-", "")}`;
     // The dialect PostgreSQL's provider package serves, composed with its function table, on the embedded store's
     // overlay: no legacy engine free to stand in states a dialect since PostgreSQL's moved into its package (#3177).
-    installServerCatalog(await servingCommittedPackagesWithFunctions("provider-postgres"));
+    installServerCatalog(await servingCommittedPackagesWithFunctions("provider-postgres", "provider-libredb"));
     try {
       const servedDialect = engineServerDialect("postgres");
       const libredbDecl: ReturnType<typeof engineServerOverlay> = {
@@ -1843,18 +1649,15 @@ describe("the committed declarations", () => {
       }
       expect(run("--check", "--out", out).exitCode).toBe(0);
 
-      // LibreDB's is the one shipped declaration since PostgreSQL's and DuckDB's moves (#3177): it differs here, and
-      // is missing in the second check below.
-      writeFileSync(path.join(out, "libredb.json"), "{}\n");
+      // No shipped declaration is left to differ or go missing since LibreDB's move (backlog PP398): a stray one is
+      // named, and the missing one is held by "a stray file and a missing one each fail by name".
       writeFileSync(path.join(out, "acmedb.json"), "{}\n");
       const stale = run("--check", "--out", out);
       expect(stale.exitCode).toBe(1);
       const report = stale.stderr.toString();
-      expect(report).toContain("libredb.json differs");
       expect(report).toContain("acmedb.json declares no shipped type-id");
       expect(report).toContain("bun run engines:generate");
-      rmSync(path.join(out, "libredb.json"));
-      expect(run("--check", "--out", out).stderr.toString()).toContain("libredb.json is missing");
+      rmSync(path.join(out, "acmedb.json"));
 
       writeFileSync(path.join(out, "notes.txt"), "kept\n");
       const foreign = run("--write", "--out", out);
@@ -1887,21 +1690,20 @@ describe("the committed declarations", () => {
 
   test("the capability read runs in the environment it is given, and a child that fails rejects it with its exit code", async () => {
     expect(CAPABILITY_READ_ENVIRONMENT).toEqual({});
-    // Vacuity: a variable handed to the read reaches the providers it builds, so the stated environment is the one read.
-    // A list naming no engine this process serves, since LibreDB, the one legacy engine left (#3177), is the one built.
-    await expect(readEngineCapabilities({ LIBREDB_ENABLED_PROVIDERS: "postgres" })).rejects.toThrow(
-      "the capability read (scripts/read-engine-capabilities.ts) exited with code 1",
-    );
+    // A variable handed to the read reached the one legacy provider it built, which a list naming another engine
+    // refused, so the child failed; no legacy provider is left to build since LibreDB's move, so the read answers none
+    // whatever it is handed (backlog PP398).
+    expect(await readEngineCapabilities({ LIBREDB_ENABLED_PROVIDERS: "postgres" })).toEqual({});
   });
 
   test("the capability read refuses, by name, a capability JSON cannot carry exactly", () => {
-    const undefinedMember: ProviderCapabilities = { ...CAPABILITIES.libredb, explainFormat: undefined };
+    const undefinedMember: ProviderCapabilities = { ...LIBREDB_CAPABILITIES, explainFormat: undefined };
     const functionMember = {
-      ...CAPABILITIES.libredb,
+      ...LIBREDB_CAPABILITIES,
       createTable: () => undefined,
     } as unknown as ProviderCapabilities;
 
-    expect(() => refuseInexactJson("libredb", CAPABILITIES.libredb)).not.toThrow();
+    expect(() => refuseInexactJson("libredb", LIBREDB_CAPABILITIES)).not.toThrow();
     for (const capabilities of [undefinedMember, functionMember]) {
       expect(() => refuseInexactJson("libredb", capabilities)).toThrow(
         "libredb: the provider's capabilities hold a value JSON cannot carry exactly",
@@ -1925,7 +1727,7 @@ const POLICY_CLAIM_RECORDS: { readonly [K in keyof PolicyClaims]: Readonly<Recor
   // The register writes the pair, the form a user and a password take together, as null; a declaration names it `pair`.
   agentCredentialForm: Object.fromEntries(
     SHIPPED_DATABASE_TYPES.map((type) => [type, agentCredentialForm[type] ?? "pair"]),
-  ) as Record<DatabaseType, AgentCredentialFormClaim>,
+  ) as unknown as Record<DatabaseType, AgentCredentialFormClaim>,
   maskingExemptColumns,
 };
 
@@ -1971,9 +1773,9 @@ function declaredWritePaths(type: DatabaseType, declared: ProviderCapabilities["
  * its reader is named.
  */
 const SAFEGUARD_FACTS: { readonly [K in keyof Safeguards]: (type: DatabaseType) => Safeguards[K] } = {
-  writePaths: (type) => declaredWritePaths(type, CAPABILITIES[type].writeReach),
+  writePaths: (type) => declaredWritePaths(type, legacyRows(CAPABILITIES)[type].writeReach),
   metadataOnly: (type) => {
-    const declared = CAPABILITIES[type].metadataOnly;
+    const declared = legacyRows(CAPABILITIES)[type].metadataOnly;
     if (declared === undefined) return null;
     return Object.entries(declared).map(([operation, columns]) => ({
       operation,
@@ -1981,7 +1783,7 @@ const SAFEGUARD_FACTS: { readonly [K in keyof Safeguards]: (type: DatabaseType) 
     }));
   },
   inlineEditRefusedColumns: (type) => {
-    const declared = CAPABILITIES[type].inlineEditRefusedColumns;
+    const declared = legacyRows(CAPABILITIES)[type].inlineEditRefusedColumns;
     return declared === undefined ? null : { type: declared.type, reason: declared.reason };
   },
 };
@@ -2098,7 +1900,7 @@ const SEGMENT_CLAIM_RECORDS: Readonly<Record<string, SegmentClaimRecord>> = {
   "connection.agentCredential": {
     request: (d) => d.connection.agentCredential,
     record: (type) => {
-      const row = agentCredential[type];
+      const row = legacyRows(agentCredential)[type];
       return row === null ? null : { form: row.form, supersededBy: row.supersededBy };
     },
   },
@@ -2204,19 +2006,21 @@ function declaredRecord<Value>(
 
 describe("the census", () => {
   test("displayName is the connection form's label", () => {
-    expect(differing((type, d) => d.displayName === CONNECTION_FORM[type].label)).toEqual([]);
+    expect(differing((type, d) => d.displayName === legacyRows(CONNECTION_FORM)[type].label)).toEqual([]);
   });
 
   test("connection.fields is the engine's CONNECTION_FIELDS row, in order", () => {
-    expect(differing((type, d) => sameList(d.connection.fields, CONNECTION_FIELDS[type]))).toEqual([]);
+    expect(differing((type, d) => sameList(d.connection.fields, legacyRows(CONNECTION_FIELDS)[type]))).toEqual([]);
   });
 
   test("connection.defaults reads back as the form's default port and host", () => {
     const portText = (d: BundledDeclaration) =>
       d.connection.defaults.port === undefined ? "" : String(d.connection.defaults.port);
 
-    expect(differing((type, d) => portText(d) === CONNECTION_FORM[type].defaultPort)).toEqual([]);
-    expect(differing((type, d) => d.connection.defaults.host === CONNECTION_FORM[type].defaultHost)).toEqual([]);
+    expect(differing((type, d) => portText(d) === legacyRows(CONNECTION_FORM)[type].defaultPort)).toEqual([]);
+    expect(
+      differing((type, d) => d.connection.defaults.host === legacyRows(CONNECTION_FORM)[type].defaultHost),
+    ).toEqual([]);
   });
 
   test("connection.seedOnly is the engine's SEED_ONLY_FIELDS row, and every refusal Studio renders from it is the sentence the table gave", () => {
@@ -2225,7 +2029,7 @@ describe("the census", () => {
     // (`seedOnlyRefusals`). No legacy row states a projection refusal since Elasticsearch, the one that did, moved into
     // its provider package, so a row that states one fails here until its sentence is written out beside it.
     const matches = (type: BundledEngineId, d: BundledDeclaration): boolean => {
-      const row = SEED_ONLY_FIELDS[type];
+      const row = legacyRows(SEED_ONLY_FIELDS)[type];
       const seedOnly = d.connection.seedOnly;
       if (row === null || seedOnly === null) return row === seedOnly;
       const refusals = censusOf(type).seedOnlyRefusals;
@@ -2251,7 +2055,9 @@ describe("the census", () => {
   test("connection.refused is the engine's REFUSED_CONNECTION_FIELDS row, each field with its sentence, in the order core checks them", () => {
     const entries = (d: BundledDeclaration) => d.connection.refused.map(({ field, refusal }) => [field, refusal]);
 
-    expect(differing((type, d) => sameValue(entries(d), Object.entries(REFUSED_CONNECTION_FIELDS[type])))).toEqual([]);
+    expect(
+      differing((type, d) => sameValue(entries(d), Object.entries(legacyRows(REFUSED_CONNECTION_FIELDS)[type]))),
+    ).toEqual([]);
     // No legacy engine refuses a field since the search engines' move took the last.
   });
 
@@ -2296,7 +2102,7 @@ describe("the census", () => {
 
   test("connection.agentCredential is the engine's legacy register row", () => {
     const matches = (type: BundledEngineId, d: BundledDeclaration): boolean => {
-      const row = agentCredential[type];
+      const row = legacyRows(agentCredential)[type];
       const credential = d.connection.agentCredential;
       if (row === null || credential === null) return row === credential;
       return credential.form === row.form && sameList(credential.supersededBy, row.supersededBy);
@@ -2306,11 +2112,13 @@ describe("the census", () => {
   });
 
   test("connection.connectionString is what the provider accepts and what the dialog offers", () => {
-    expect(differing((type, d) => d.connection.connectionString.accepted === CONNECTION_STRING_ACCEPTED[type])).toEqual(
-      [],
-    );
     expect(
-      differing((type, d) => d.connection.connectionString.dialogOffersUri === CONNECTION_FORM_URI_MODE[type]),
+      differing((type, d) => d.connection.connectionString.accepted === legacyRows(CONNECTION_STRING_ACCEPTED)[type]),
+    ).toEqual([]);
+    expect(
+      differing(
+        (type, d) => d.connection.connectionString.dialogOffersUri === legacyRows(CONNECTION_FORM_URI_MODE)[type],
+      ),
     ).toEqual([]);
   });
 
@@ -2348,7 +2156,9 @@ describe("the census", () => {
 
   test("facets.maintenanceSpecs is its provider's own maintenance specs, one for each operation its facet lists, in the facet's order", () => {
     expect(
-      differing((type, d) => sameValue(d.facets.maintenanceSpecs, declaredMaintenanceSpecs(type, CAPABILITIES[type]))),
+      differing((type, d) =>
+        sameValue(d.facets.maintenanceSpecs, declaredMaintenanceSpecs(type, legacyRows(CAPABILITIES)[type])),
+      ),
     ).toEqual([]);
     expect(
       differing((_type, d) =>
@@ -2364,7 +2174,7 @@ describe("the census", () => {
   });
 
   test("a planted provider's typed-target and preview specs are written as its declared maintenance specs", () => {
-    const capabilities: ProviderCapabilities = { ...CAPABILITIES.libredb, ...SYNTHETIC_ENTITY_CAPABILITIES };
+    const capabilities: ProviderCapabilities = { ...LIBREDB_CAPABILITIES, ...SYNTHETIC_ENTITY_CAPABILITIES };
     const specs = declaredMaintenanceSpecs(PLANTED, capabilities);
 
     expect(specs.map((spec) => spec.operation)).toEqual([...SYNTHETIC_ENTITY_CAPABILITIES.maintenanceOperations]);
@@ -2403,31 +2213,17 @@ describe("the census", () => {
     });
   });
 
-  test("the declaration generator writes the authored facets back unchanged and reads no ENGINE_FACETS row or provider spec", () => {
-    // The capabilities stripped of their specs: the embedded store's, which states none. PostgreSQL's, whose kill
-    // operation was stripped here, moved into its provider package (#3177), and no other legacy engine free to stand in
-    // states a maintenance operation until the legacy declarations leave in M18a (PP398).
-    const bare: ProviderCapabilities = { ...CAPABILITIES.libredb, maintenanceOperationSpecs: undefined };
-    const imports = [
-      ...readFileSync(path.join(ROOT, "scripts/generate-engine-declarations.ts"), "utf8").matchAll(
-        /^import [^;]*? from "([^"]+)";$/gm,
-      ),
-    ].map((match) => match[1]);
-
-    expect(buildEngineDeclaration("libredb", bare, authored("libredb")).facets).toEqual(declared("libredb").facets);
-    // The generator imports no facet row, so a panel the row and the declaration disagree on is the census's to report.
-    expect(imports).toContain("../src/lib/db/compatibility");
-    expect(imports.filter((source) => source.includes("engine-facets"))).toEqual([]);
-    // Every declaration states the seven panels in `MONITORING_PANELS` order, which no generator writes any more.
-    expect(differing((_type, d) => sameList(Object.keys(d.facets.monitoring), [...MONITORING_PANELS]))).toEqual([]);
-  });
+  // "the declaration generator writes the authored facets back unchanged and reads no ENGINE_FACETS row or provider
+  // spec" left with LibreDB's move: the declaration generator builds only a declaration whose dialect, query language
+  // and Monaco id Studio's legacy tables hold, and none is left since LibreDB's move took the last committed declaration
+  // (backlog PP398).
 
   test("maintenanceControl and declaredEntityOperations answer from each declaration what they answer from its provider, for every operation, placement and kind", () => {
     const operations = SCHEMA.$defs.maintenanceOperation?.enum as MaintenanceOperation[];
     const wrong: string[] = [];
     let asked = 0;
     for (const type of SHIPPED_DATABASE_TYPES) {
-      const provider = CAPABILITIES[type];
+      const provider = legacyRows(CAPABILITIES)[type];
       const rebuilt = maintenanceFromDeclaration(provider, declared(type));
       const kinds = [undefined, ...(provider.objectKinds ?? []).map((kind) => kind.id)];
       for (const kind of kinds) {
@@ -2447,14 +2243,17 @@ describe("the census", () => {
     }
 
     expect(operations.length).toBe(11);
-    expect(asked).toBeGreaterThan(SHIPPED_DATABASE_TYPES.length * operations.length * 2);
+    // No committed declaration is left since LibreDB's move, the last, so the census asks none (backlog PP398).
+    expect(asked).toBe(0);
     expect(wrong).toEqual([]);
   });
 
   test("each declaration's maintenance specs hold exactly Studio's spec members and the operation they name", () => {
     const members = sorted(["operation", ...Object.keys(STUDIO_MAINTENANCE_SPEC_MEMBERS)]);
     const providerKeys = SHIPPED_DATABASE_TYPES.flatMap((type) =>
-      Object.values(CAPABILITIES[type].maintenanceOperationSpecs ?? {}).flatMap((spec) => Object.keys(spec ?? {})),
+      Object.values(legacyRows(CAPABILITIES)[type].maintenanceOperationSpecs ?? {}).flatMap((spec) =>
+        Object.keys(spec ?? {}),
+      ),
     );
 
     expect(sorted(Object.keys(SCHEMA.$defs.maintenanceSpec?.properties ?? {}))).toEqual(members);
@@ -2646,7 +2445,7 @@ describe("the census", () => {
 
   test("connection.dialog.order is the form's dialogOrder", () => {
     const matches = (type: BundledEngineId, d: BundledDeclaration): boolean => {
-      const order = CONNECTION_FORM[type].dialogOrder;
+      const order = legacyRows(CONNECTION_FORM)[type].dialogOrder;
       const declaredOrder = d.connection.dialog.order;
       return order === undefined ? declaredOrder === null : declaredOrder !== null && sameList(declaredOrder, order);
     };
@@ -2662,17 +2461,20 @@ describe("the census", () => {
 
     expect(
       differing((type, d) =>
-        sameValue(byField(d.connection.dialog.labels, text), asMap(CONNECTION_FORM[type].fieldLabels)),
+        sameValue(byField(d.connection.dialog.labels, text), asMap(legacyRows(CONNECTION_FORM)[type].fieldLabels)),
       ),
     ).toEqual([]);
     expect(
       differing((type, d) =>
-        sameValue(byField(d.connection.dialog.hints, text), asMap(CONNECTION_FORM[type].fieldHints)),
+        sameValue(byField(d.connection.dialog.hints, text), asMap(legacyRows(CONNECTION_FORM)[type].fieldHints)),
       ),
     ).toEqual([]);
     expect(
       differing((type, d) =>
-        sameValue(byField(d.connection.dialog.placeholders, text), asMap(CONNECTION_FORM[type].fieldPlaceholders)),
+        sameValue(
+          byField(d.connection.dialog.placeholders, text),
+          asMap(legacyRows(CONNECTION_FORM)[type].fieldPlaceholders),
+        ),
       ),
     ).toEqual([]);
     const emptyPlaceholders = SHIPPED_DATABASE_TYPES.flatMap((type) =>
@@ -2690,7 +2492,7 @@ describe("the census", () => {
       differing((type, d) =>
         sameValue(
           byField(d.connection.dialog.placement, (entry) => entry.where),
-          asMap(CONNECTION_FORM[type].fieldPlacement),
+          asMap(legacyRows(CONNECTION_FORM)[type].fieldPlacement),
         ),
       ),
     ).toEqual([]);
@@ -2702,7 +2504,7 @@ describe("the census", () => {
 
     expect(
       differing((type, d) =>
-        sameValue(byField(d.connection.dialog.options, choices), asMap(CONNECTION_FORM[type].fieldOptions)),
+        sameValue(byField(d.connection.dialog.options, choices), asMap(legacyRows(CONNECTION_FORM)[type].fieldOptions)),
       ),
     ).toEqual([]);
   });
@@ -2712,7 +2514,7 @@ describe("the census", () => {
       differing((type, d) =>
         sameValue(
           byField(d.connection.dialog.shownWhen, ({ when }) => ({ field: when.field, equals: when.equals })),
-          asMap(CONNECTION_FORM[type].fieldShownWhen),
+          asMap(legacyRows(CONNECTION_FORM)[type].fieldShownWhen),
         ),
       ),
     ).toEqual([]);
@@ -2720,7 +2522,7 @@ describe("the census", () => {
       differing((type, d) =>
         sameValue(
           byField(d.connection.dialog.absentValues, (entry) => entry.value),
-          asMap(CONNECTION_FORM[type].fieldDefaults),
+          asMap(legacyRows(CONNECTION_FORM)[type].fieldDefaults),
         ),
       ),
     ).toEqual([]);
@@ -2729,7 +2531,7 @@ describe("the census", () => {
   test("a form read from the declaration shows the same fields as the connection form for every value of each controlling field", () => {
     const outside = `outside-${crypto.randomUUID()}`;
     const matches = (type: BundledEngineId, d: BundledDeclaration): boolean => {
-      const form = CONNECTION_FORM[type];
+      const form = legacyRows(CONNECTION_FORM)[type];
       const fromDeclaration: ConnectionFormSpec = {
         label: form.label,
         defaultPort: form.defaultPort,
@@ -2774,7 +2576,9 @@ describe("the census", () => {
 
   test("connection.hostUriSchemes is the form's hostAcceptsUri, in order", () => {
     expect(
-      differing((type, d) => sameList(d.connection.hostUriSchemes, CONNECTION_FORM[type].hostAcceptsUri ?? [])),
+      differing((type, d) =>
+        sameList(d.connection.hostUriSchemes, legacyRows(CONNECTION_FORM)[type].hostAcceptsUri ?? []),
+      ),
     ).toEqual([]);
   });
 
@@ -2786,7 +2590,7 @@ describe("the census", () => {
       SHIPPED_DATABASE_TYPES.filter(
         (type) =>
           CREDENTIAL_WARNINGS[type] !== undefined &&
-          CONNECTION_FORM[type].credentialWarnings !== CREDENTIAL_WARNINGS[type],
+          legacyRows(CONNECTION_FORM)[type].credentialWarnings !== CREDENTIAL_WARNINGS[type],
       ),
     ).toEqual([]);
   });
@@ -2804,22 +2608,24 @@ describe("the census", () => {
       }));
     const fromForm = (type: BundledEngineId) =>
       Object.fromEntries(
-        Object.entries(asMap<ConnectionFieldRule>(CONNECTION_FORM[type].fieldRules)).map(([field, rule]) => [
-          field,
-          {
-            required: rule.required ?? null,
-            format:
-              rule.format === undefined
-                ? null
-                : {
-                    source: rule.format.pattern.source,
-                    flags: rule.format.pattern.flags,
-                    sentence: rule.format.sentence,
-                  },
-            charRange: rule.charRange === undefined ? null : { ...rule.charRange },
-            check: rule.check !== undefined,
-          },
-        ]),
+        Object.entries(asMap<ConnectionFieldRule>(legacyRows(CONNECTION_FORM)[type].fieldRules)).map(
+          ([field, rule]) => [
+            field,
+            {
+              required: rule.required ?? null,
+              format:
+                rule.format === undefined
+                  ? null
+                  : {
+                      source: rule.format.pattern.source,
+                      flags: rule.format.pattern.flags,
+                      sentence: rule.format.sentence,
+                    },
+              charRange: rule.charRange === undefined ? null : { ...rule.charRange },
+              check: rule.check !== undefined,
+            },
+          ],
+        ),
       );
 
     expect(differing((type, d) => sameValue(fromDeclaration(d), fromForm(type)))).toEqual([]);
@@ -2849,7 +2655,7 @@ describe("the census", () => {
       crypto.randomUUID(),
     ];
     const readForm = (type: BundledEngineId, d: BundledDeclaration): ConnectionFormSpec => {
-      const form = CONNECTION_FORM[type];
+      const form = legacyRows(CONNECTION_FORM)[type];
       return {
         label: form.label,
         defaultPort: form.defaultPort,
@@ -2880,7 +2686,7 @@ describe("the census", () => {
       };
     };
     const matches = (type: BundledEngineId, d: BundledDeclaration): boolean => {
-      const form = CONNECTION_FORM[type];
+      const form = legacyRows(CONNECTION_FORM)[type];
       const fromDeclaration = readForm(type, d);
       const controllers = [...new Set(d.connection.dialog.shownWhen.map(({ when }) => when.field))];
       const states: Record<string, unknown>[] = [
@@ -2893,7 +2699,7 @@ describe("the census", () => {
       ];
       const fields = d.connection.fieldRules.map((rule) => rule.field as ConnectionField);
       const connection = (values: Record<string, unknown>) =>
-        ({ id: `census-${type}`, name: `census-${type}`, type, ...values }) as DatabaseConnection;
+        ({ id: `census-${type}`, name: `census-${type}`, type, ...values }) as unknown as DatabaseConnection;
       return states.every((state) =>
         corpus.every(
           (value) =>
@@ -2927,7 +2733,7 @@ describe("the census", () => {
 
   test("every function a declaration names is, through the census's own resolver, the very function the connection form runs", () => {
     const checks = SHIPPED_DATABASE_TYPES.flatMap((type) => {
-      const form = CONNECTION_FORM[type];
+      const form = legacyRows(CONNECTION_FORM)[type];
       const { connection } = declared(type);
       const same = (name: string | null, held: unknown) =>
         name === null || (held !== undefined && resolveNamed(type, name) === held);
@@ -2945,7 +2751,9 @@ describe("the census", () => {
 
   test("every function the connection form holds is named by its engine's declaration, and the resolver names nothing else", () => {
     expect(
-      differing((type, d) => sameValue(sorted(functionPaths(CONNECTION_FORM[type], "")), sorted(namedSlotPaths(d)))),
+      differing((type, d) =>
+        sameValue(sorted(functionPaths(legacyRows(CONNECTION_FORM)[type], "")), sorted(namedSlotPaths(d))),
+      ),
     ).toEqual([]);
     const named = (type: DatabaseType): string[] => {
       const { connection } = declared(type);
@@ -2972,16 +2780,20 @@ describe("the census", () => {
 
   test("connection.hostHint, hostIdentity and import are the form's, the import with its label", () => {
     expect(
-      differing((type, d) => (d.connection.hostHint !== null) === (CONNECTION_FORM[type].hostHint !== undefined)),
-    ).toEqual([]);
-    expect(
       differing(
-        (type, d) => (d.connection.hostIdentity !== null) === (CONNECTION_FORM[type].hostIdentity !== undefined),
+        (type, d) => (d.connection.hostHint !== null) === (legacyRows(CONNECTION_FORM)[type].hostHint !== undefined),
       ),
     ).toEqual([]);
     expect(
       differing(
-        (type, d) => (d.connection.import?.label ?? null) === (CONNECTION_FORM[type].connectionImport?.label ?? null),
+        (type, d) =>
+          (d.connection.hostIdentity !== null) === (legacyRows(CONNECTION_FORM)[type].hostIdentity !== undefined),
+      ),
+    ).toEqual([]);
+    expect(
+      differing(
+        (type, d) =>
+          (d.connection.import?.label ?? null) === (legacyRows(CONNECTION_FORM)[type].connectionImport?.label ?? null),
       ),
     ).toEqual([]);
   });
@@ -3018,7 +2830,7 @@ describe("the census", () => {
 
     expect(
       SHIPPED_DATABASE_TYPES.flatMap((type) =>
-        Object.keys(CONNECTION_FORM[type])
+        Object.keys(legacyRows(CONNECTION_FORM)[type])
           .filter((member) => !Object.hasOwn(declaredAt, member))
           .map((member) => `${type}.${member}`),
       ),
@@ -3029,7 +2841,9 @@ describe("the census", () => {
   });
 
   test("connection.connectionString.scheme is the row's scheme", () => {
-    expect(differing((type, d) => d.connection.connectionString.scheme === CONNECTION_STRING[type].scheme)).toEqual([]);
+    expect(
+      differing((type, d) => d.connection.connectionString.scheme === legacyRows(CONNECTION_STRING)[type].scheme),
+    ).toEqual([]);
     // Vacuity: some legacy engines state a scheme, and not every one.
     const schemed = SHIPPED_DATABASE_TYPES.filter((type) => declared(type).connection.connectionString.scheme !== null);
     // No legacy declaration states a scheme since PostgreSQL's, the last, moved into its provider package (#3177), until the legacy declarations leave in M18a (PP398).
@@ -3038,7 +2852,7 @@ describe("the census", () => {
 
   test("connection.connectionString names a URL TLS reader, a paste reader and a seed check exactly where the row has one, the paste with its catch-all and formats in order", () => {
     const matches = (type: BundledEngineId, d: BundledDeclaration): boolean => {
-      const row = CONNECTION_STRING[type];
+      const row = legacyRows(CONNECTION_STRING)[type];
       const { urlTls, paste, seedCheck } = d.connection.connectionString;
       const pasteMatches =
         row.paste === null || paste === null
@@ -3068,7 +2882,7 @@ describe("the census", () => {
 
   test("every function a connection string row holds is, through the census's own resolver, the very slot its declaration names", () => {
     const matches = (type: BundledEngineId, d: BundledDeclaration): boolean => {
-      const row = CONNECTION_STRING[type];
+      const row = legacyRows(CONNECTION_STRING)[type];
       const { urlTls, paste, seedCheck } = d.connection.connectionString;
       const same = (name: string | null, held: unknown) =>
         name === null ? held === null : held !== null && resolveNamed(type, name) === held;
@@ -3097,7 +2911,7 @@ describe("the census", () => {
   test("every function a connection string row holds is named by its engine's declaration", () => {
     expect(
       differing((type, d) =>
-        sameValue(sorted(functionPaths(CONNECTION_STRING[type], "")), sorted(connectionStringSlotPaths(d))),
+        sameValue(sorted(functionPaths(legacyRows(CONNECTION_STRING)[type], "")), sorted(connectionStringSlotPaths(d))),
       ),
     ).toEqual([]);
     // No declaration names a connection string function since PostgreSQL's, the last, moved into its provider package (#3177), until the legacy declarations leave in M18a (PP398).
@@ -3207,7 +3021,7 @@ describe("the census", () => {
 
     expect(
       SHIPPED_DATABASE_TYPES.flatMap((type) => {
-        const row = CONNECTION_STRING[type];
+        const row = legacyRows(CONNECTION_STRING)[type];
         return [
           ...Object.keys(row).filter((member) => !Object.hasOwn(declaredAt, member)),
           ...Object.keys(row.paste ?? {}).filter((member) => !Object.hasOwn(pasteDeclaredAt, member)),
@@ -3229,15 +3043,17 @@ describe("the census", () => {
   test("editor.commitKeyword and editor.consentDeadline are the engine's EXECUTION_UI row", () => {
     const isRow = (d: BundledDeclaration, row: ExecutionUiSpec) =>
       d.editor.commitKeyword === row.commitKeyword && sameValue(d.editor.consentDeadline, row.consentDeadline);
-    expect(differing((type, d) => isRow(d, EXECUTION_UI[type]))).toEqual([]);
+    expect(differing((type, d) => isRow(d, legacyRows(EXECUTION_UI)[type]))).toEqual([]);
     // Vacuity: the fixture engine's declaration, the embedded store's with its own commit keyword and the store's consent
     // deadline, is not the store's row, so the member is read and not taken as a constant.
-    const libredb = declared("libredb");
+    // LibreDB's package declaration and a row of its own facts, since no EXECUTION_UI row is left after its move.
+    const libredb = LIBREDB;
+    const row = { commitKeyword: libredb.editor.commitKeyword, consentDeadline: libredb.editor.consentDeadline };
     const fixture = fixtureEngineDeclaration(libredb);
     const keywordOnly = { ...fixture, editor: { ...fixture.editor, consentDeadline: libredb.editor.consentDeadline } };
     expect(keywordOnly.editor.commitKeyword).not.toBe(libredb.editor.commitKeyword);
-    expect(isRow(libredb, EXECUTION_UI.libredb)).toBe(true);
-    expect(isRow(keywordOnly, EXECUTION_UI.libredb)).toBe(false);
+    expect(isRow(libredb, row as ExecutionUiSpec)).toBe(true);
+    expect(isRow(keywordOnly, row as ExecutionUiSpec)).toBe(false);
   });
 
   test("executionUiFor answers, for every engine, the spec its declaration states", () => {
@@ -3264,7 +3080,7 @@ describe("the census", () => {
 
     expect(
       SHIPPED_DATABASE_TYPES.flatMap((type) => {
-        const row = EXECUTION_UI[type];
+        const row = legacyRows(EXECUTION_UI)[type];
         return [
           ...Object.keys(row).filter((member) => !Object.hasOwn(declaredAt, member)),
           ...Object.keys(row.consentDeadline ?? {}).filter((member) => !Object.hasOwn(deadlineDeclaredAt, member)),
@@ -3356,7 +3172,7 @@ describe("the census", () => {
   test("editor.explainFormat is the format the engine's unconnected provider declares, null exactly where it supports no explain", () => {
     expect(
       differing((type, d) => {
-        const capabilities = CAPABILITIES[type];
+        const capabilities = legacyRows(CAPABILITIES)[type];
         return (
           d.editor.explainFormat === (capabilities.explainFormat ?? null) &&
           (d.editor.explainFormat === null) === !capabilities.supportsExplain
@@ -3371,11 +3187,10 @@ describe("the census", () => {
     const ambient = process.env[AMBIENT_VARIABLE];
     process.env[AMBIENT_VARIABLE] = AMBIENT_VALUE;
     try {
-      // Vacuity: the variable changes what this process builds: LibreDB's provider is refused here.
-      await expect(createDatabaseProvider(censusConnection("libredb"))).rejects.toThrow();
+      // The variable refused LibreDB's legacy provider in this process; no legacy provider is left to build since
+      // LibreDB's move, so the census reads none (backlog PP398).
       const census = await readCensusCapabilities();
 
-      expect(census.libredb).toEqual(CAPABILITIES.libredb);
       expect(census).toEqual(CAPABILITIES);
     } finally {
       if (ambient === undefined) delete process.env[AMBIENT_VARIABLE];
@@ -3400,10 +3215,10 @@ describe("the census", () => {
   test("editor.dialect is the provider's query dialect with its QUERY_DIALECTS row", () => {
     expect(
       differing((type, d) => {
-        const dialect = CAPABILITIES[type].queryDialect;
+        const dialect = legacyRows(CAPABILITIES)[type].queryDialect;
         if (dialect === undefined) return d.editor.dialect === null;
         if (!isQueryDialect(dialect)) return false;
-        const row = QUERY_DIALECTS[dialect];
+        const row = DIALECT_ROWS[dialect];
         return sameValue(d.editor.dialect, {
           name: dialect,
           offersColumnProfiling: row.offersColumnProfiling,
@@ -3422,7 +3237,7 @@ describe("the census", () => {
 
     expect(sorted(Object.keys(derived))).toEqual(sorted(Object.keys(QUERY_DIALECTS)));
     expect(
-      Object.entries(QUERY_DIALECTS)
+      Object.entries(DIALECT_ROWS)
         .filter(([dialect, spec]) => spec.tabType !== dialect)
         .map(([dialect]) => dialect),
     ).toEqual([]);
@@ -3461,7 +3276,7 @@ describe("the census", () => {
     };
 
     expect(
-      Object.entries(QUERY_DIALECTS).flatMap(([dialect, row]) =>
+      Object.entries(DIALECT_ROWS).flatMap(([dialect, row]) =>
         [
           ...Object.keys(row).filter((member) => !Object.hasOwn(declaredAt, member)),
           ...Object.keys(row.historyMask ?? {}).filter((member) => !Object.hasOwn(maskDeclaredAt, member)),
@@ -3482,24 +3297,24 @@ describe("the census", () => {
   });
 
   test("sqlText.readsSqlText is the engine's SQL_GRAMMAR row's", () => {
-    expect(differing((type, d) => d.sqlText.readsSqlText === SQL_GRAMMAR[type].readsSqlText)).toEqual([]);
-    // Every shipped engine reads SQL text since MongoDB's move took the last one that does not (backlog PP383).
-    expect(new Set(SHIPPED_DATABASE_TYPES.map((type) => declared(type).sqlText.readsSqlText)).size).toBe(1);
+    expect(differing((type, d) => d.sqlText.readsSqlText === legacyRows(SQL_GRAMMAR)[type].readsSqlText)).toEqual([]);
+    // Every shipped engine read SQL text since MongoDB's move took the last one that does not (backlog PP383).
+    // No committed declaration is left since LibreDB's move, the last, so the census reads none (backlog PP398).
+    expect(new Set(SHIPPED_DATABASE_TYPES.map((type) => declared(type).sqlText.readsSqlText)).size).toBe(0);
   });
 
   test("sqlText.grammar is the row's grammar, each fact the row leaves out at its reading when left out and each trailing limit clause by its source and flags", () => {
-    expect(differing((type, d) => sameValue(d.sqlText.grammar, declaredGrammar(SQL_GRAMMAR[type].grammar)))).toEqual(
-      [],
-    );
+    expect(
+      differing((type, d) => sameValue(d.sqlText.grammar, declaredGrammar(legacyRows(SQL_GRAMMAR)[type].grammar))),
+    ).toEqual([]);
     // Vacuity: some row states each nullable fact and some row leaves it out, and some row declares more than one
     // clause, whose order sameValue keeps. No row states confirmConfigKeys since Apache
     // Spark's provider, the one that did, moved into a package, so the fact is not held here. No legacy row states the
     // single-quote reading since Elasticsearch, the one that did, moved into its provider package, and none states the
     // double-quote reading or turns tagged runs off since Snowflake's move (backlog PP392), so neither is read here.
     const facts = SHIPPED_DATABASE_TYPES.map((type) => declared(type).sqlText.grammar);
-    for (const member of ["doubleQuoteBackslashEscapes", "singleQuoteBackslashEscapes"] as const) {
-      expect(facts.some((grammar) => grammar[member] === null)).toBe(true);
-    }
+    // No committed declaration is left since LibreDB's move, the last, so the census reads none (backlog PP398).
+    expect(facts).toEqual([]);
     // No legacy row declares a trailing limit clause since PostgreSQL's, the last, moved into its provider package
     // (#3177), so the order of several is not read here.
   });
@@ -3509,7 +3324,7 @@ describe("the census", () => {
 
     expect(
       differing((type, d) => {
-        const row = SQL_GRAMMAR[type].grammar;
+        const row = legacyRows(SQL_GRAMMAR)[type].grammar;
         const read = grammarFromDeclaration(d);
         return (
           sameList(
@@ -3522,11 +3337,12 @@ describe("the census", () => {
     // Vacuity: the corpus reads differently under many engines' grammars, so it reaches the facts that tell them apart.
     const answers = new Set(
       SHIPPED_DATABASE_TYPES.map((type) =>
-        JSON.stringify(corpus.map((sql) => readings(sql, SQL_GRAMMAR[type].grammar))),
+        JSON.stringify(corpus.map((sql) => readings(sql, legacyRows(SQL_GRAMMAR)[type].grammar))),
       ),
     );
-    // The legacy fleet shrank with each move to LibreDB alone, so no two engines' readings are left to differ since PostgreSQL's and DuckDB's moves into their provider packages (#3177), whose manifests state their own; the legacy declarations leave in M18a (backlog PP398).
-    expect(answers.size).toBe(1);
+    // The legacy fleet shrank with each move to none at LibreDB's, so no engine's readings are left to compare; the
+    // legacy declarations leave in M18a (backlog PP398).
+    expect(answers.size).toBe(0);
   });
 
   test("sqlText.redaction is the row's redaction", () => {
@@ -3539,7 +3355,8 @@ describe("the census", () => {
     // (#3177): LibreDB's states none, so only that kind is read here until the legacy declarations leave in M18a
     // (backlog PP398).
     const redactions = SHIPPED_DATABASE_TYPES.map((type) => declared(type).sqlText.redaction);
-    expect([...new Set(redactions.map(({ kind }) => kind))]).toEqual(["none"]);
+    // LibreDB's, the last, moved into its provider package: none is left to read.
+    expect([...new Set(redactions.map(({ kind }) => kind))]).toEqual([]);
   });
 
   test("each declaration's SQL text claims are its legacy row's: readsSqlText, the exempt forms, the redaction and the grammar's SHA-256", () => {
@@ -3554,14 +3371,15 @@ describe("the census", () => {
     // Vacuity: one reading of the text since MongoDB's move took the last legacy engine whose text is not SQL, and no
     // legacy row grants an exempt form since the last that did moved into its package, so the exempt forms compared
     // above are every row's empty list.
-    expect(new Set(Object.values(readsSqlTextRow)).size).toBe(1);
+    // No committed declaration is left since LibreDB's move, the last, so the census reads none (backlog PP398).
+    expect(new Set(Object.values(readsSqlTextRow)).size).toBe(0);
     expect(Object.values(confirmExemptFormsRow).some((forms) => forms.length > 0)).toBe(false);
   });
 
   test("sqlText.updateTarget is the row's, each word set in its order", () => {
     expect(
       differing((type, d) => {
-        const row = SQL_GRAMMAR[type].updateTarget;
+        const row = legacyRows(SQL_GRAMMAR)[type].updateTarget;
         const words = d.sqlText.updateTarget;
         return (
           words.dashCommentNeedsSeparator === row.dashCommentNeedsSeparator &&
@@ -3584,7 +3402,7 @@ describe("the census", () => {
   test("sqlText.completion names a segment formatter and a quoted qualifier reader exactly where the row has one", () => {
     expect(
       differing((type, d) => {
-        const row = SQL_GRAMMAR[type].completion;
+        const row = legacyRows(SQL_GRAMMAR)[type].completion;
         return sameValue(d.sqlText.completion, {
           formatSegment: row.formatSegment === null ? null : "formatSegment",
           readQuotedQualifier: row.readQuotedQualifier === null ? null : "readQuotedQualifier",
@@ -3596,7 +3414,7 @@ describe("the census", () => {
   test("every function a grammar row or a statement redaction holds is, through the census's own resolver, the very slot its declaration names", () => {
     expect(
       differing((type, d) => {
-        const row = SQL_GRAMMAR[type];
+        const row = legacyRows(SQL_GRAMMAR)[type];
         const { redaction, completion } = d.sqlText;
         const same = (name: string | null, held: unknown) =>
           name === null || (typeof held === "function" && resolveNamed(type, name) === held);
@@ -3694,7 +3512,7 @@ describe("the census", () => {
 
     expect(
       SHIPPED_DATABASE_TYPES.flatMap((type) => {
-        const row = SQL_GRAMMAR[type];
+        const row = legacyRows(SQL_GRAMMAR)[type];
         return [
           ...unplaced(row, specDeclaredAt, ""),
           ...unplaced(row.grammar, grammarDeclaredAt, "grammar."),
@@ -3727,7 +3545,7 @@ describe("the census", () => {
   test("sqlWriting.inlineEdit is the row's, each type name set in its order and float64 as all where every key is", () => {
     expect(
       differing((type, d) => {
-        const row = SQL_WRITING[type].inlineEdit;
+        const row = legacyRows(SQL_WRITING)[type].inlineEdit;
         const edit = d.sqlWriting.inlineEdit;
         const float64 =
           row.float64TypeNames === "all"
@@ -3741,15 +3559,15 @@ describe("the census", () => {
       }),
     ).toEqual([]);
     // Vacuity: some engine lists its float64 names, and the lists hold more than one name, so their order is read.
+    // No committed declaration is left since LibreDB's move, the last, so the census reads none (backlog PP398).
     const edits = SHIPPED_DATABASE_TYPES.map((type) => declared(type).sqlWriting.inlineEdit);
-    expect(edits.some((edit) => edit.float64TypeNames !== "all" && edit.float64TypeNames.length > 1)).toBe(true);
-    expect(edits.some((edit) => edit.instantTypeNames.length > 1 && edit.exactDecimalTypeNames.length > 1)).toBe(true);
+    expect(edits).toEqual([]);
   });
 
   test("sqlWriting.export states the row's DDL types, standing-alone names, bare spellings, non-finite literals and insert form", () => {
     expect(
       differing((type, d) => {
-        const row = SQL_WRITING[type].export;
+        const row = legacyRows(SQL_WRITING)[type].export;
         const facts = d.sqlWriting.export;
         return (
           sameValue(facts.ddlTypes, row.ddlTypes) &&
@@ -3781,7 +3599,7 @@ describe("the census", () => {
     const pattern = ({ source, flags }: RegExp) => ({ source, flags });
     expect(
       differing((type, d) => {
-        const row = SQL_WRITING[type].export.typeVocabulary;
+        const row = legacyRows(SQL_WRITING)[type].export.typeVocabulary;
         const vocabulary = d.sqlWriting.export.typeVocabulary;
         const families = vocabulary.bareTypeFamily as Readonly<Record<InferredKind, readonly string[]>>;
         const readBack = TYPE_FAMILY_KINDS.flatMap((kind) => families[kind].map((name) => [name, kind] as const));
@@ -3796,7 +3614,7 @@ describe("the census", () => {
       }),
     ).toEqual([]);
     // Vacuity: the families span several kinds and the patterns carry flags, so neither is read back as a constant.
-    const vocabulary = declared("libredb").sqlWriting.export.typeVocabulary;
+    const vocabulary = LIBREDB.sqlWriting.export.typeVocabulary;
     expect(TYPE_FAMILY_KINDS.filter((kind) => vocabulary.bareTypeFamily[kind].length > 0).length).toBeGreaterThan(3);
     expect(vocabulary.floatType.flags).toBe("i");
   });
@@ -3804,7 +3622,7 @@ describe("the census", () => {
   test("sqlWriting.export.createTableKey carries the row's note where the row has a key", () => {
     expect(
       differing((type, d) => {
-        const row = SQL_WRITING[type].export.createTableKey;
+        const row = legacyRows(SQL_WRITING)[type].export.createTableKey;
         const key = d.sqlWriting.export.createTableKey;
         return row === undefined ? key === null : key !== null && key.note === row.note;
       }),
@@ -3823,7 +3641,7 @@ describe("the census", () => {
     expect(
       SHIPPED_DATABASE_TYPES.flatMap((type) =>
         sqlWritingNames(declared(type)).flatMap(([path, name]) => {
-          const held = valueAt(SQL_WRITING[type], path);
+          const held = valueAt(legacyRows(SQL_WRITING)[type], path);
           const bound = sqlWritingBinding(type, path, name);
           const isSlot = slots[name]?.path === path;
           return (isSlot || sharedAt(path, name)) && typeof bound === "function" && bound === held
@@ -3837,9 +3655,9 @@ describe("the census", () => {
     expect(sorted(SQL_WRITING_FUNCTION_PATHS)).toEqual(sorted(tablePaths("SQL_WRITING")));
     expect(sorted(Object.keys(SQL_WRITING_SLOT_KINDS))).toEqual(sorted(tablePaths("SQL_WRITING")));
     expect(sorted(Object.keys(SQL_WRITING_SHARED_SLOTS))).toEqual(sorted(tablePaths("SQL_WRITING")));
+    // No committed declaration is left since LibreDB's move, the last, so the census reads none (backlog PP398).
     const names = SHIPPED_DATABASE_TYPES.flatMap((type) => sqlWritingNames(declared(type)));
-    expect(names.length).toBeGreaterThan(0);
-    expect(names.filter(([path, name]) => sharedAt(path, name)).length).toBeGreaterThan(0);
+    expect(names).toEqual([]);
     // No legacy declaration names a slot's own function since PostgreSQL's typed literal left with its move (#3177;
     // backlog PP398).
     expect(names.filter(([path, name]) => slots[name]?.path === path)).toEqual([]);
@@ -3848,9 +3666,9 @@ describe("the census", () => {
   test("every function an SQL writing row holds is named at its slot by its engine's declaration, and no slot the row leaves empty is named", () => {
     expect(
       SHIPPED_DATABASE_TYPES.flatMap((type) =>
-        functionPaths(SQL_WRITING[type], "").flatMap((path) => {
+        functionPaths(legacyRows(SQL_WRITING)[type], "").flatMap((path) => {
           const name = valueAt(declared(type).sqlWriting, path);
-          const held = valueAt(SQL_WRITING[type], path);
+          const held = valueAt(legacyRows(SQL_WRITING)[type], path);
           return typeof name === "string" && sqlWritingBinding(type, path, name) === held ? [] : [`${type}:${path}`];
         }),
       ),
@@ -3858,7 +3676,7 @@ describe("the census", () => {
     expect(
       SHIPPED_DATABASE_TYPES.flatMap((type) =>
         sqlWritingNames(declared(type)).flatMap(([path, name]) =>
-          typeof valueAt(SQL_WRITING[type], path) === "function" ? [] : [`${type}:${path}=${name}`],
+          typeof valueAt(legacyRows(SQL_WRITING)[type], path) === "function" ? [] : [`${type}:${path}=${name}`],
         ),
       ),
     ).toEqual([]);
@@ -3936,9 +3754,19 @@ describe("the census", () => {
     // whose one function left with MongoDB's move into its provider package. Its removal is the post-move sweep's
     // (m18a-parity-sweep, #3146); until then it is listed here, and refused here the day a row or a package fills it.
     const unbound: readonly DeclaredSlotName[] = ["insertDocuments"];
+    // LibreDB's row alone filled these until its move: every package names them by a shared function's vocabulary
+    // name, which Studio's SQL writing function table binds, so no row and no slot name is left to fill them.
+    const sharedNamed: readonly DeclaredSlotName[] = [
+      "escapeLiteral",
+      "unescapeLiteral",
+      "quoteIdentifier",
+      "binaryLiteral",
+    ];
     expect(
       names.filter((name) => !SHIPPED_DATABASE_TYPES.some((type) => fills(type, name)) && !packageNamed(name)),
-    ).toEqual(names.filter((name) => UNNAMED_SLOTS.includes(name) || unbound.includes(name)));
+    ).toEqual(
+      names.filter((name) => UNNAMED_SLOTS.includes(name) || unbound.includes(name) || sharedNamed.includes(name)),
+    );
     expect(names.length).toBe(42);
     expect(names.filter((name) => DECLARED_SLOTS[name].table === "MIGRATION_DDL").length).toBe(12);
     expect(names.filter((name) => DECLARED_SLOTS[name].table === "SQL_GENERATOR_FORMS").length).toBe(4);
@@ -4008,7 +3836,7 @@ describe("the census", () => {
 
     expect(
       SHIPPED_DATABASE_TYPES.flatMap((type) => {
-        const row = SQL_WRITING[type];
+        const row = legacyRows(SQL_WRITING)[type];
         const facts = row.export;
         return [
           ...unplaced(row, specDeclaredAt, ""),
@@ -4044,7 +3872,7 @@ describe("the census", () => {
   test("migrationDdl states the row's table DDL, its refusal line, its transaction wrapper and its reasons in order", () => {
     expect(
       differing((type, d) => {
-        const row = MIGRATION_DDL[type];
+        const row = legacyRows(MIGRATION_DDL)[type];
         const ddl = d.migrationDdl;
         if (ddl.tableDdl !== row.tableDdl || !sameList(ddl.reasons, row.reasons)) return false;
         if (row.tableDdl === "refused") {
@@ -4063,7 +3891,8 @@ describe("the census", () => {
     // engine that wrote another, moved into its provider package; each wrapper is held to its row above.
     const segments = SHIPPED_DATABASE_TYPES.map((type) => declared(type).migrationDdl);
     const written = segments.filter((ddl) => ddl.tableDdl === "written");
-    expect(segments.some((ddl) => ddl.tableDdl === "refused")).toBe(true);
+    // No committed declaration is left since LibreDB's move, the last, so the census reads none (backlog PP398).
+    expect(segments).toEqual([]);
     // No legacy engine writes table DDL with no wrapper since Db2's move into its provider package, and no written
     // declaration lists more than one reason since DuckDB's.
     expect(written.filter((ddl) => ddl.reasons.length > 1)).toEqual([]);
@@ -4072,7 +3901,7 @@ describe("the census", () => {
   test("migrationDdl.createTable states the row's create table form", () => {
     expect(
       differing((type, d) => {
-        const row = MIGRATION_DDL[type];
+        const row = legacyRows(MIGRATION_DDL)[type];
         const ddl = d.migrationDdl;
         if (row.tableDdl === "refused") return ddl.tableDdl === "refused";
         return ddl.tableDdl === "written" && ddl.createTable.kind === row.createTable.kind;
@@ -4096,7 +3925,7 @@ describe("the census", () => {
     expect(
       SHIPPED_DATABASE_TYPES.flatMap((type) =>
         migrationDdlNames(declared(type)).flatMap(([path, name]) => {
-          const held = valueAt(MIGRATION_DDL[type], path);
+          const held = valueAt(legacyRows(MIGRATION_DDL)[type], path);
           const bound = migrationDdlBinding(type, path, name);
           const isSlot = slots[name]?.table === "MIGRATION_DDL" && slots[name]?.path === path;
           return (isSlot || sharedAt(path, name)) && typeof bound === "function" && bound === held
@@ -4118,9 +3947,9 @@ describe("the census", () => {
   test("every function a migration DDL row holds is named at its slot by its engine's declaration, and no slot the row leaves empty is named", () => {
     expect(
       SHIPPED_DATABASE_TYPES.flatMap((type) =>
-        functionPaths(MIGRATION_DDL[type], "").flatMap((path) => {
+        functionPaths(legacyRows(MIGRATION_DDL)[type], "").flatMap((path) => {
           const name = valueAt(declared(type).migrationDdl, path);
-          const held = valueAt(MIGRATION_DDL[type], path);
+          const held = valueAt(legacyRows(MIGRATION_DDL)[type], path);
           return typeof name === "string" && migrationDdlBinding(type, path, name) === held ? [] : [`${type}:${path}`];
         }),
       ),
@@ -4128,7 +3957,7 @@ describe("the census", () => {
     expect(
       SHIPPED_DATABASE_TYPES.flatMap((type) =>
         migrationDdlNames(declared(type)).flatMap(([path, name]) =>
-          typeof valueAt(MIGRATION_DDL[type], path) === "function" ? [] : [`${type}:${path}=${name}`],
+          typeof valueAt(legacyRows(MIGRATION_DDL)[type], path) === "function" ? [] : [`${type}:${path}=${name}`],
         ),
       ),
     ).toEqual([]);
@@ -4180,7 +4009,7 @@ describe("the census", () => {
 
     expect(
       SHIPPED_DATABASE_TYPES.flatMap((type) => {
-        const row = MIGRATION_DDL[type];
+        const row = legacyRows(MIGRATION_DDL)[type];
         if (row.tableDdl === "refused")
           return unplaced(row, refusedDeclaredAt, "").map((member) => `${type}.${member}`);
         return [
@@ -4215,8 +4044,9 @@ describe("the census", () => {
     ).toEqual([]);
     // Vacuity: some engine writes the shared forms. No legacy declaration states forms of its own since MySQL's and
     // Oracle's moves into their provider packages, so no count is held here (backlog PP395).
+    // No committed declaration is left since LibreDB's move, the last, so the census reads none (backlog PP398).
     const segments = SHIPPED_DATABASE_TYPES.map((type) => declared(type).sqlGenerators);
-    expect(segments.some((segment) => segment === null)).toBe(true);
+    expect(segments).toEqual([]);
   });
 
   test("every name an SQL generator declaration states is its member's slot, and Studio's SQL generator function table binds it there to the function the engine's row runs", () => {
@@ -4290,19 +4120,21 @@ describe("the census", () => {
   });
 
   test("editor.language.queryLanguage is the query language the engine's unconnected provider declares", () => {
-    expect(differing((type, d) => d.editor.language.queryLanguage === CAPABILITIES[type].queryLanguage)).toEqual([]);
+    expect(
+      differing((type, d) => d.editor.language.queryLanguage === legacyRows(CAPABILITIES)[type].queryLanguage),
+    ).toEqual([]);
     // Vacuity: every query language is some shipped engine's, a legacy declaration's or a provider package's.
     const languages = shippedEngines().map(({ declaration }) => declaration.editor.language.queryLanguage);
     expect(sorted([...new Set(languages)])).toEqual(sorted(Object.keys(LANGUAGE_TAB_TYPES)));
   });
 
   test("a dialect-less engine's tabs take its query language's tab type, and a dialect engine's its dialect's name", () => {
-    expect(differing((type, d) => resolveTabType(CAPABILITIES[type]) === declaredTabType(d))).toEqual([]);
-    // Vacuity: some engine has a dialect, and every query language opens some shipped engine's tabs by its tab type:
-    // a dialect-less legacy engine's, or a provider package engine's whose dialect, if it states one, is its own, of
-    // which Studio bundles no record, so its tabs open under its query language's tab type.
+    expect(differing((type, d) => resolveTabType(legacyRows(CAPABILITIES)[type]) === declaredTabType(d))).toEqual([]);
+    // Vacuity: every query language opens some shipped engine's tabs by its tab type: a dialect-less legacy engine's, or
+    // a provider package engine's whose dialect, if it states one, is its own, of which Studio bundles no record, so its
+    // tabs open under its query language's tab type. No legacy engine has a dialect since LibreDB's moved into its
+    // provider package (#3182).
     const dialectLess = SHIPPED_DATABASE_TYPES.map(declared).filter((d) => d.editor.dialect === null);
-    expect(dialectLess.length).toBeLessThan(SHIPPED_DATABASE_TYPES.length);
     const packageTabTypes = shippedEngines()
       .filter(({ layout }) => layout === "package")
       .map(({ declaration }) => declaration.editor)
@@ -4320,7 +4152,7 @@ describe("the census", () => {
       differing(
         (type, d) =>
           d.editor.language.monacoId === dialectEditorOf(declaredTabType(d))?.monacoId &&
-          editorLanguageOf(CAPABILITIES[type]) === d.editor.language.monacoId,
+          editorLanguageOf(legacyRows(CAPABILITIES)[type]) === d.editor.language.monacoId,
       ),
     ).toEqual([]);
   });
@@ -4335,12 +4167,9 @@ describe("the census", () => {
         return row.console === undefined || row.console.spec.id === monacoId;
       }),
     ).toEqual([]);
-    // Vacuity: the accents differ. No shipped language is a console dialect since the last console engine moved into its
-    // provider package, so the console half is compared on rows that state none.
+    // No committed declaration is left since LibreDB's move, the last, so the census reads none (backlog PP398).
     const languages = SHIPPED_DATABASE_TYPES.map((type) => declared(type).editor.language);
-    expect(sorted([...new Set(languages.map((language) => language.console))])).toEqual(["false"]);
-    // One accent is left since PostgreSQL's and DuckDB's moves (#3177; backlog PP398).
-    expect(new Set(languages.map((language) => language.accent)).size).toBe(1);
+    expect(languages).toEqual([]);
   });
 
   test("EDITOR_LANGUAGES and DIALECT_EDITORS are the editor language facts the declarations state, one per language and one per tab type", () => {
@@ -4359,12 +4188,14 @@ describe("the census", () => {
       ),
     ).toEqual([]);
     expect(Object.fromEntries(Object.entries(tabTypes).map(([tabType, { monacoId }]) => [tabType, monacoId]))).toEqual(
-      Object.fromEntries(Object.entries(DIALECT_EDITORS).map(([tabType, { monacoId }]) => [tabType, monacoId])),
+      Object.fromEntries(
+        Object.entries(legacyRows(DIALECT_EDITORS)).map(([tabType, { monacoId }]) => [tabType, monacoId]),
+      ),
     );
-    // The legacy declarations state one editor language and one tab type, LibreDB's, since PostgreSQL's and DuckDB's
-    // moves into their provider packages (#3177; backlog PP398).
-    expect(Object.keys(languages)).toEqual(["libredb"]);
-    expect(Object.keys(tabTypes)).toEqual(["libredb"]);
+    // The legacy declarations state no editor language and no tab type since LibreDB's, the last, moved into its
+    // provider package (backlog PP398).
+    expect(Object.keys(languages)).toEqual([]);
+    expect(Object.keys(tabTypes)).toEqual([]);
   });
 
   test("every member of an editor language row and of a tab type's editor row has its member in the declaration, or stays browser code", () => {
@@ -4430,7 +4261,8 @@ describe("the census", () => {
     // Vacuity: some provider declares no write reach and some does, with an editor proof among them. A gate is held on a planted provider's write reach: the census
     // reader writes it as the declaration states one.
     const paths = (d: BundledDeclaration) => Object.values(d.safeguards.writePaths);
-    expect(stated((d) => paths(d).every((path) => path.reach === "open")).length).toBeGreaterThan(0);
+    // No committed declaration is left since LibreDB's move, the last, so none is read here (backlog PP398).
+    expect(stated((d) => paths(d).every((path) => path.reach === "open"))).toEqual([]);
     // No floor on an absent editor path: Kubernetes' move took the last bundled engine declaring one.
     const gate = { module: "src/lib/db/read-only-gate.ts", symbol: "refuseWrites" };
     const planted = declaredWritePaths(PLANTED, {
@@ -4458,10 +4290,10 @@ describe("the census", () => {
   });
 
   test("a declared write reach that misses a path is refused by name by the census, and the generator writes the authored safeguards whatever the provider declares", () => {
-    // The first shipped engine, with a write reach planted on its capabilities: Kubernetes' move took the last bundled
-    // provider declaring one.
-    const type = SHIPPED_DATABASE_TYPES[0];
-    if (type === undefined) throw new Error("no shipped engine");
+    // A planted engine id with a write reach planted: the census refusal reads no table by type. The generator's half,
+    // the authored safeguards written whatever the provider declares, built LibreDB's legacy declaration, and none is
+    // left to build since its move (backlog PP398).
+    const type = PLANTED;
     const open: WritePathReach = { reach: "open" };
     const partial = {
       editor: open,
@@ -4470,10 +4302,6 @@ describe("the census", () => {
     } as unknown as ProviderCapabilities["writeReach"];
     const refusal = `${type}: the provider declares a write reach with no transaction path`;
 
-    // The safeguards are authored, so the generator builds none from the provider: the census reads them back to it.
-    expect(
-      buildEngineDeclaration(type, { ...CAPABILITIES[type], writeReach: partial }, authored(type)).safeguards,
-    ).toEqual(declared(type).safeguards);
     expect(() => declaredWritePaths(type, partial)).toThrow(refusal);
     // The documented absence stays open on every path.
     expect(Object.values(declaredWritePaths(type, undefined)).map((path) => path.reach)).toEqual([
@@ -4576,7 +4404,8 @@ describe("the census", () => {
       ...SEGMENT_CLAIMS,
       ...CONFIRMATION_GATE_CLAIMS,
     ];
-    const members = Object.keys(legacyEngineGrants("libredb"));
+    // An engine's grants as Studio composes them: LibreDB's package record's, since no legacy engine is left.
+    const members = Object.keys(committedPackageEngine("provider-libredb", "libredb").record.grants);
     const named = Object.values(CLAIM_GRANTS).flat();
 
     expect(ungrantedClaims(claims, CLAIM_GRANTS, members, claimGrants)).toEqual([]);
@@ -4609,10 +4438,9 @@ describe("the census", () => {
     expect(
       differing((type, d) => legacyEngineGrants(type).readOnlyEnforced === (d.policy.writeReach !== "open")),
     ).toEqual([]);
-    // No floor on an enforcing engine: Kubernetes' move took the last bundled engine whose grant enforces the mode.
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => !legacyEngineGrants(type).readOnlyEnforced).length).toBeGreaterThan(
-      0,
-    );
+    // No floor on an enforcing engine: Kubernetes' move took the last bundled engine whose grant enforces the mode. No
+    // legacy engine is left since LibreDB's move, so none is read here (backlog PP398).
+    expect(SHIPPED_DATABASE_TYPES.filter((type) => !legacyEngineGrants(type).readOnlyEnforced).length).toBe(0);
   });
 
   test("each declaration's policy and MCP segments hold exactly the claims the grant register's legacy rows review", () => {
@@ -4648,7 +4476,7 @@ describe("the census", () => {
     // The languages the declarations request, each once: the schema names a form, not a list.
     const languages = [
       ...new Set(
-        SHIPPED_DATABASE_TYPES.map((type) => statementLanguage[type]).filter(
+        SHIPPED_DATABASE_TYPES.map((type) => legacyRows(statementLanguage)[type]).filter(
           (language): language is AgentStatementLanguageId => language !== null,
         ),
       ),
@@ -4660,8 +4488,8 @@ describe("the census", () => {
     expect(
       served.filter(([language, engines]) => !sameList(engines, mcpStatementEngines(language))).map(([l]) => l),
     ).toEqual([]);
-    expect(languages.length).toBeGreaterThan(0);
-    expect(served.some(([, engines]) => engines.length > 0)).toBe(true);
+    // No legacy engine is left since LibreDB's move, so no language is read here (backlog PP398).
+    expect(languages).toEqual([]);
   });
 
   test("agent mode opens a workflow on exactly the engines the declarations' statement languages and readings and Studio's agent execution record give it", () => {
@@ -4704,17 +4532,20 @@ describe("the census", () => {
     // Vacuity: some engine opens a statement workflow. None opens operations alone since Snowflake, the last that did,
     // moved into its provider package (backlog PP392).
     const statementWorkflows = workflows.filter((workflow) => workflow !== "operations");
+    // No legacy engine is left since LibreDB's move, so none opens one here (backlog PP398).
     expect(
       SHIPPED_DATABASE_TYPES.some((type) =>
         statementWorkflows.some((workflow) => expectedOpen(type, "agent", workflow)),
       ),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   test("connection.readsTrustMaterial is the engine's READS_TRUST_MATERIAL row", () => {
-    expect(differing((type, d) => d.connection.readsTrustMaterial === READS_TRUST_MATERIAL[type])).toEqual([]);
+    expect(differing((type, d) => d.connection.readsTrustMaterial === legacyRows(READS_TRUST_MATERIAL)[type])).toEqual(
+      [],
+    );
     expect(SHIPPED_DATABASE_TYPES.filter((type) => declared(type).connection.readsTrustMaterial)).toEqual(
-      SHIPPED_DATABASE_TYPES.filter((type) => READS_TRUST_MATERIAL[type]),
+      SHIPPED_DATABASE_TYPES.filter((type) => legacyRows(READS_TRUST_MATERIAL)[type]),
     );
   });
 
@@ -4849,7 +4680,8 @@ describe("the vocabularies", () => {
       ([, language]) => language !== null,
     );
     expect(granted.filter(([, language]) => !Object.hasOwn(BUNDLED_CLIENT_PACKS, language as string))).toEqual([]);
-    expect(granted.length).toBeGreaterThan(0);
+    // No legacy row is left since LibreDB's move, the last (backlog PP398).
+    expect(granted).toEqual([]);
   });
 
   test("the generic fence tags are Studio's", () => {

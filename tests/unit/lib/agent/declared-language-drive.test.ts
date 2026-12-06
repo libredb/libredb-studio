@@ -1,8 +1,5 @@
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { EngineGrants } from "@/lib/db/claim-grants";
 import type { DatabaseConnection, DatabaseProvider } from "@/lib/db/types";
 import type { QueryResult } from "@/lib/types";
@@ -211,7 +208,11 @@ describe("a data-declared language in the language registries", () => {
     }
     expect(workflowToolRules()[ACME]).toBe(server.workflowToolRules);
     expect(languageToolArms()[ACME]).toBe(pack.execution.arms);
-    expect(Object.keys(servedClientPacks()).at(-1)).toBe("acmeread");
+    // After every module language; the bundled packages' declared languages may follow it, since LibreDB's crafted
+    // record is no longer the last of the catalog (#3182).
+    const packKeys = Object.keys(servedClientPacks());
+    for (const id of Object.keys(MODULE_CLIENT_PACKS))
+      expect(packKeys.indexOf("acmeread")).toBeGreaterThan(packKeys.indexOf(id));
     expect(Object.keys(servedClientPacks())).not.toContain("acmeplain");
     // A declared language adds nothing to the tables merged across languages.
     expect(Object.keys(AGENT_EVIDENCE_EVENTS)).not.toContain("acmeread");
@@ -224,7 +225,9 @@ describe("a data-declared language in the language registries", () => {
     const facet = agentLanguageMcpFacets()[ACME];
     expect<string | undefined>(facet?.tool).toBe("run_acme_read");
     expect(facet?.title).toBe(AGENT.mcp?.text.title as string);
-    expect(Object.keys(agentLanguageMcpFacets()).at(-1)).toBe("acmeread");
+    const facetKeys = Object.keys(agentLanguageMcpFacets());
+    for (const id of Object.keys(MODULE_CLIENT_PACKS))
+      expect(facetKeys.indexOf("acmeread")).toBeGreaterThan(facetKeys.indexOf(id));
     expect(Object.keys(agentLanguageMcpFacets())).not.toContain("acmeplain");
     expect<string | undefined>(mcpStatementSurface().arms[ACME]?.tool).toBe("run_acme_read");
 
@@ -240,269 +243,18 @@ describe("a data-declared language in the language registries", () => {
     );
   });
 
-  test("a crafted data-declared language on a legacy engine is admitted, refused with its declared sentence and code and offered with its composed text, with no module of its own", async () => {
-    const client = serverLanguageClientPack(ACME);
-    const variant = client.variants.investigation ?? null;
-    const tables = servedAvailabilityTables();
-    expect(workflowAvailability("agent", "investigation", legacyAgentEngine("libredb"), tables)).toEqual({
-      open: true,
-      statementLanguage: ACME,
-      variant,
-    });
-    // The operations variant is Studio's, which needs an agent reading LibreDB's crafted grants do not offer.
-    expect(client.variants.operations?.requires).toEqual(["agent-readings"]);
-    expect(workflowAvailability("agent", "operations", legacyAgentEngine("libredb"), tables)).toMatchObject({
-      open: false,
-      cause: "requirement-unmet",
-    });
-    expect(workflowAvailability("agent", "data-analysis", legacyAgentEngine("libredb"), tables)).toMatchObject({
-      open: false,
-      cause: "no-variant",
-    });
-    expect(agentVariant(ACME, "investigation", servedClientPacks())).toBe(client.variants.investigation);
+  // The case "a crafted data-declared language on a legacy engine is admitted, refused with its declared sentence and
+  // code and offered with its composed text, with no module of its own" drove a data-declared language crafted on a
+  // legacy engine's record, which no engine has since LibreDB, the last legacy engine, moved into its provider
+  // package (#3182); the legacy drive goes with the legacy machinery in M18a (backlog PP398). A package's own
+  // declared language is driven by the cases below.
 
-    const definition = agentToolDefinition(ACME, "investigation", "run_read_query");
-    expect(definition.description).toBe(AGENT.text.investigation.toolDescription as string);
-    expect(
-      selectAgentTools({ mode: "agent", workflowType: "investigation", statementLanguage: ACME }).map((t) => t.name),
-    ).toEqual(["run_read_query", "compose_report"]);
-    expect(workflowToolRules()[ACME]?.investigation).toBe(AGENT.text.investigation.toolRule as string);
-
-    const bounds = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets;
-    // The strip draws the words the server composed into LibreDB's entry of the client catalog it serves.
-    expect(
-      agentPosture({
-        catalog: JSON.parse(servedClientCatalog().text),
-        mode: "agent",
-        engine: "libredb",
-        engineLabel: getDBConfig("libredb").label,
-        handover: true,
-      }),
-    ).toEqual({
-      tone: "reads",
-      headline: "Reads only",
-      ...client.posture.reads(bounds),
-    });
-    expect(client.posture.reads(BOUNDS).body).toContain(" 7 rows and 2.5 seconds each.");
-
-    expect(agentEnginePack("libredb")).toBe(agentLanguagePack(ACME));
-    expect<string | null>(mcpStatementToolFor("libredb")).toBe("run_acme_read");
-
-    // The read operation is registered and resolved like any language's.
-    expect(isStatementReadOperation("acmeread.query.read")).toBe(true);
-    expect(createCanonicalOperationRegistry().registeredIds()).toContain("acmeread.query.read");
-
-    // A refused request answers its declared sentence and acquires nothing, and never quotes the request.
-    const marker = randomUUID();
-    const refusedText = JSON.stringify({ read: "topics", topic: marker });
-    const refused = await harness();
-    const refusal = await runReadQueryTool(refused.context, { statement: refusedText });
-    const declared = admitDeclaredRequest(AGENT.request, refusedText);
-    expect(declared?.code).toBe("topic-not-taken");
-    expect(refusal).toMatchObject({
-      kind: "unavailable",
-      reasonCode: "STATEMENT_NOT_ADMITTED",
-      detail: declared?.message,
-    });
-    expect(JSON.stringify(refusal)).toContain(declared?.message as string);
-    expect(JSON.stringify(refusal)).not.toContain(marker);
-    expect(refused.acquireProvider).not.toHaveBeenCalled();
-
-    // An admitted request reaches the provider under acmeread.query.read as the canonical statement.
-    const admitted = await harness();
-    const outcome = await runReadQueryTool(admitted.context, { statement: '{"read":"topics"}' });
-    expect(outcome.kind).toBe("completed");
-    expect(admitted.queryReadOnly).toHaveBeenCalledWith('{"read":"topics"}', expect.any(Object), undefined);
-    if (outcome.kind === "completed") expect(outcome.artifact.operationId).toBe("acmeread.query.read");
-  });
-
-  test("a crafted data-declared language on a legacy engine is fenced on the MCP path with its declared sentence and offered as its statement tool", async () => {
-    const mcp = AGENT.mcp as NonNullable<typeof AGENT.mcp>;
-    const arm = mcpStatementSurface().arms[ACME];
-    if (arm === null) throw new Error("the declared language's MCP facet builds no arm");
-
-    // The arm: the declared tool on the engine granted the language, with the input Studio fixes.
-    expect<string>(arm.tool).toBe("run_acme_read");
-    expect(arm.title).toBe(mcp.text.title as string);
-    expect<readonly string[]>(arm.types).toEqual(["libredb"]);
-    expect(arm.engines).toBe(getDBConfig("libredb").label);
-    expect(arm.argument).toBe("statement");
-    expect(arm.paging).toBe("none");
-    expect(arm.holdsNoTables).toBe(true);
-    expect(arm.answersWarnings).toBe(false);
-    expect(arm.withholdsDatabase).toBe(false);
-    expect(arm.description).toBe(
-      `${fillAgentText(mcp.text.description, { engines: arm.engines, limits: SHARED_LIMITS })} ${MCP_UNTRUSTED_NOTICE}`,
-    );
-    const input = { connection_id: "seed:plant", statement: '{"read":"topics"}' };
-    expect(arm.inputSchema.safeParse(input).success).toBe(true);
-    for (const refused of [{ database: "d" }, { offset: 0 }, { sql: "x" }, { statement: "" }]) {
-      expect(arm.inputSchema.safeParse({ ...input, ...refused }).success).toBe(false);
-    }
-
-    // The lists MCP keeps hold the declared tool, and no other serving arm lists the engine.
-    expect(servingStatementArms()).toContain(arm);
-    expect<readonly string[]>(mcpStatementSurface().tools).toContain("run_acme_read");
-    expect(isMcpToolName("run_acme_read")).toBe(true);
-    expect(mcpToolInputSchemas()[arm.tool]).toBe(arm.inputSchema);
-    expect(mcpStatementArm(arm.tool)).toBe(arm);
-    expect(listedConnectionSchema(mcpStatementSurface().tools).shape.read_tool.safeParse("run_acme_read").success).toBe(
-      true,
-    );
-    expect<string | null>(mcpStatementToolFor("libredb")).toBe("run_acme_read");
-    expect<string | null>(mcpTablelessReadTool("libredb")).toBe("run_acme_read");
-    expect(
-      servingStatementArms().filter((other) => other !== arm && other.types.some((type) => type === "libredb")),
-    ).toEqual([]);
-
-    // Through the route: tools/list offers it, a refused request answers the declared sentence before anything is
-    // acquired, and an admitted one reaches the acquisition under the agent read-only profile.
-    pinMcpTestEnvironment();
-    const dir = mkdtempSync(join(tmpdir(), "libredb-mcp-acmeread-"));
-    const queryReadOnly = mock<(statement: string) => Promise<QueryResult>>(
-      async (): Promise<QueryResult> => ({
-        rows: [{ name: "t" }],
-        fields: ["name"],
-        rowCount: 1,
-        executionTime: 1,
-      }),
-    );
-    // The acquisition answers a stand-in carrying LibreDB's capabilities and labels, so no LibreDB file is opened.
-    const libredb = await createDatabaseProvider(censusConnection("libredb") as DatabaseConnection);
-    const provider = {
-      queryReadOnly,
-      getCapabilities: () => libredb.getCapabilities(),
-      getLabels: () => libredb.getLabels(),
-    } as unknown as DatabaseProvider;
-    const acquire = spyOn(McpConnectionContext.prototype, "acquire").mockImplementation(async () => provider);
-    const serve = handlerServe(testAuthInfo());
-    const call = async (args: Record<string, unknown>) => {
-      const session = await connectClient(serve, { negotiation: "legacy" });
-      try {
-        return (await session.client.callTool({ name: "run_acme_read", arguments: args })) as {
-          isError?: boolean;
-          content: Array<{ type: string; text: string }>;
-        };
-      } finally {
-        await session.close();
-      }
-    };
-    try {
-      writeSeedFile(dir, [{ id: "plant", type: "libredb", database: join(dir, "plant.libredb") }]);
-      const session = await connectClient(serve, { negotiation: "legacy" });
-      try {
-        const listed = (await session.client.listTools()).tools.find((tool) => tool.name === "run_acme_read");
-        expect(listed?.description).toBe(arm.description);
-        expect(Object.keys(listed?.inputSchema.properties ?? {})).toEqual([
-          "connection_id",
-          "statement",
-          "max_rows",
-          "timeout_ms",
-        ]);
-      } finally {
-        await session.close();
-      }
-
-      const marker = randomUUID();
-      const refusedText = JSON.stringify({ read: "topics", topic: marker });
-      const declared = admitDeclaredRequest(AGENT.request, refusedText);
-      expect(declared?.code).toBe("topic-not-taken");
-      const refused = await call({ connection_id: "seed:plant", statement: refusedText });
-      const copy = serverLanguageClientPack(ACME).copy;
-      expect(refused).toEqual({
-        isError: true,
-        content: [
-          {
-            type: "text",
-            text: `The ${copy.noun} was refused before it reached ${copy.reached} (${declared?.code}). ${declared?.message}`,
-          },
-        ],
-      });
-      expect(copy.noun).toBe(AGENT.text.copy.noun as string);
-      expect(copy.reached).toBe(AGENT.text.copy.reached as string);
-      expect(JSON.stringify(refused)).not.toContain(marker);
-      expect(acquire).not.toHaveBeenCalled();
-      const events = getServerAuditBuffer()
-        .getAll()
-        .filter((event) => event.type === "mcp_operation");
-      expect(events).toEqual([
-        expect.objectContaining({
-          action: "run_acme_read",
-          target: "mcp/decision",
-          result: "failure",
-          reason: "mcp_statement_refused",
-        }),
-      ]);
-
-      // The provider's read is answered through the host core's read-only execute, its row behind the notice.
-      const admitted = await call({ connection_id: "seed:plant", statement: '{"read":"topics"}' });
-      expect(acquire).toHaveBeenCalledTimes(1);
-      expect(acquire.mock.calls[0]?.[1]).toBe("agent-read-only");
-      expect(queryReadOnly).toHaveBeenCalledTimes(1);
-      expect(queryReadOnly.mock.calls[0]?.[0]).toBe('{"read":"topics"}');
-      expect(admitted.isError ?? false).toBe(false);
-      expect(admitted.content[0]).toEqual({ type: "text", text: databaseContentNotice(providerAuthor("libredb")) });
-      expect(JSON.parse(admitted.content[1]?.text as string)).toMatchObject({
-        connection_id: "seed:plant",
-        rows: [{ name: "t" }],
-        row_count: 1,
-        truncated: false,
-      });
-      expect(
-        getServerAuditBuffer()
-          .getAll()
-          .filter((event) => event.type === "mcp_operation")
-          .slice(1)
-          .map((event) => [event.action, event.target, event.result]),
-      ).toEqual([
-        ["run_acme_read", "mcp/decision", "success"],
-        ["run_acme_read", "mcp/execution", "success"],
-      ]);
-    } finally {
-      acquire.mockRestore();
-      await resetMcpTestState();
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+  // The case "a crafted data-declared language on a legacy engine is fenced on the MCP path with its declared
+  // sentence and offered as its statement tool" drove a data-declared language crafted on a legacy engine's record,
+  // which no engine has since LibreDB, the last legacy engine, moved into its provider package (#3182); the legacy
+  // drive goes with the legacy machinery in M18a (backlog PP398). A package's own declared language is driven by the
+  // cases below.
 });
-
-/** A run on a LibreDB connection granted `acmeread`, whose provider answers one row. */
-async function harness() {
-  const connection = censusConnection("libredb") as DatabaseConnection;
-  const real = await createDatabaseProvider(connection);
-  const queryReadOnly = mock(
-    async (): Promise<QueryResult> => ({ rows: [{ name: "t" }], fields: ["name"], rowCount: 1, executionTime: 1 }),
-  );
-  const provider = { queryReadOnly } as unknown as DatabaseProvider;
-  const acquireProvider = mock(async () => provider);
-  return {
-    queryReadOnly,
-    acquireProvider,
-    context: {
-      runId: "run-1",
-      modelId: "unmeasured-model-for-tests",
-      mode: "agent" as const,
-      workflowType: "investigation" as const,
-      statementLanguage: ACME,
-      actor: { sessionId: "session-1", role: "user" as const },
-      connection,
-      capabilities: real.getCapabilities(),
-      labels: real.getLabels(),
-      registry: createCanonicalOperationRegistry(),
-      scope: createTargetScope(connection.id),
-      tracker: new ExecutionBudgetTracker(),
-      artifacts: new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 }),
-      deadline: new AgentRunDeadline(
-        AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets.maxTotalRunMs * 2,
-        () => 1_000,
-      ),
-      repairs: new AgentRepairLedger(),
-      sessions: LEGACY_RUN_SESSIONS,
-      acquireProvider,
-      clock: () => 1_000,
-    },
-  };
-}
 
 /** `acmeread`'s data under the name `acmepkgread`, with no MCP tool, which a provider package declares as its own. */
 const PKG_LANGUAGE = (() => {

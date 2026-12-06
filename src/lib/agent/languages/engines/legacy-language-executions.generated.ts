@@ -2,9 +2,8 @@
 // src/lib/agent/languages; never edit it by hand. Move a provider module or a declaration and run: bun run engines:generate
 import type { AgentLanguageExecutionPack } from "@/lib/agent/languages/pack";
 import type { LegacyModuleLanguageId } from "./legacy-language-families.generated";
-import { NO_TOOL_EXECUTION } from "@/lib/agent/languages/shared";
 
 /** Each module language's execution facet, or the shared one with no tool, read by `languages/index.ts`. */
-export const LEGACY_LANGUAGE_EXECUTIONS = Object.freeze({
-  libredbkv: NO_TOOL_EXECUTION,
-} satisfies Readonly<Record<LegacyModuleLanguageId, AgentLanguageExecutionPack>>);
+export const LEGACY_LANGUAGE_EXECUTIONS = Object.freeze(
+  {} satisfies Readonly<Record<LegacyModuleLanguageId, AgentLanguageExecutionPack>>,
+);

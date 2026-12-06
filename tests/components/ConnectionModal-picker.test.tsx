@@ -69,7 +69,14 @@ function lucideClass(icon: typeof PACKAGE_ENGINE_ICON): string {
 
 describe("the connection dialog's engine picker", () => {
   test("the picker lists the catalog's external engines and then its embedded ones, each by display name", () => {
-    const planted = plantedClientCatalog(["acmeview"], ["acmegone"]);
+    // A planted embedded engine beside the external ones: no bundled engine is embedded since LibreDB moved into its
+    // provider package (#3182).
+    const planted = plantedClientCatalog(["acmeview", "acmestore"], ["acmegone"], {
+      acmestore: (engine) => {
+        (engine as Record<string, unknown>).displayName = "Aardvark";
+        (engine as Record<string, unknown>).location = "embedded";
+      },
+    });
     open(planted.client);
 
     const ordered = inPickerOrder(planted.client.engines);
@@ -77,7 +84,7 @@ describe("the connection dialog's engine picker", () => {
       ordered.filter((engine) => engine.client.location === location).map((engine) => engine.client.displayName);
     expect(groupButtons("External")).toEqual(names("external"));
     expect(groupButtons("Embedded")).toEqual(names("embedded"));
-    expect(names("embedded")).toEqual(["LibreDB"]);
+    expect(names("embedded")).toEqual(["Aardvark"]);
     // The two groups are the picker's only buttons, the external group first.
     const all = within(picker())
       .getAllByRole("button")

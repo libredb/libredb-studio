@@ -3,8 +3,7 @@ import { inPickerOrder } from "@/lib/catalog/engine-order";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 import type { EditableEngine } from "../../../helpers/package-catalog";
-import { plantedClientCatalog } from "../../../helpers/planted-client-catalog";
-import { shippedEngines } from "../../../helpers/shipped-engines";
+import { plantedClientCatalog, publishedClientCatalog } from "../../../helpers/planted-client-catalog";
 import { valueImportsOf } from "../../../helpers/value-import-closure";
 
 /** A declaration edit that names the engine `displayName`, and places it `location` when one is given. */
@@ -49,7 +48,6 @@ describe("inPickerOrder", () => {
       ...bundledExternal.slice(split),
       "acmezeta",
       "acmestore",
-      "libredb",
     ]);
     // The same list given in reverse comes out the same, and the input is a list the order never changes.
     expect(ids(inPickerOrder([...engines].reverse()))).toEqual(ordered);
@@ -77,16 +75,12 @@ describe("inPickerOrder", () => {
     expect(ids(inPickerOrder(swapped.engines)).filter((id) => id.startsWith("acme"))).toEqual(["acmeaaa", "acmezzz"]);
   });
 
-  test("the bundled catalog in the picker's order ends with the one embedded engine, after every external one", () => {
-    const ordered = inPickerOrder(bundledClientCatalog().engines);
-    // No bundled external engine is left since PostgreSQL's and DuckDB's moves into their provider packages (#3177),
-    // so the order is the embedded engine alone; the external ones' order is held by the planted catalogs above
-    // (backlog PP398).
-    const legacyExternal = shippedEngines().filter(
-      ({ layout, declaration }) => layout === "legacy" && declaration.location === "external",
-    ).length;
-    expect(legacyExternal).toBe(0);
-    expect(ordered.map((engine) => engine.client.location)).toEqual(["embedded"]);
+  test("the published catalog in the picker's order ends with the one embedded engine, after every external one", () => {
+    const ordered = inPickerOrder(publishedClientCatalog().engines);
+    const locations = ordered.map((engine) => engine.client.location);
+    // Vacuity: the distribution publishes external engines, so the embedded one follows something.
+    expect(locations.filter((location) => location === "external").length).toBeGreaterThan(0);
+    expect(locations.indexOf("embedded")).toBe(locations.length - 1);
     expect(ordered.at(-1)?.id).toBe("libredb");
   });
 

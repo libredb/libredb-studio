@@ -14,11 +14,11 @@ import {
 import { legacyEngineGrants } from "@/lib/db/claim-grants";
 import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
 import { consoleTextOverLimit, rowDecidesAlone, rowNamesAsked } from "@/lib/db/statement-language-row";
+import type { AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
 import type { TypedConfirmationAsk } from "@/lib/db/types";
 import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
 import { readsSqlText } from "@/lib/sql/grammar";
 import type { DatabaseType } from "@/lib/types";
-import type { AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
 import * as browserGate from "@/lib/db/destructive-commands";
 import { servedEngine } from "@/lib/catalog/client-catalog";
 import {
@@ -30,12 +30,11 @@ import {
   unreadableRun,
 } from "@/lib/sql/dangerous-query";
 import { rowRefusal, rowTextByteLimit } from "@/lib/db/statement-language-row";
-import { bundledClientCatalog } from "../../helpers/bundled-client-catalog";
 import { censusOf } from "../../helpers/engine-census";
 import { ACME_LANGUAGE_DATA } from "../../helpers/package-catalog";
 import { plantedGateCatalog } from "../../helpers/planted-gate-catalog";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../helpers/outside-the-union";
-import { installStandInVocabulary, STAND_IN_TYPE } from "../../helpers/stand-in-vocabulary";
+import { installStandInVocabulary, STAND_IN_TYPE, standInCatalog } from "../../helpers/stand-in-vocabulary";
 import { statementLanguageFamilyDirectory } from "../../helpers/statement-language-family";
 import { legacyStatementLanguageTable } from "../../helpers/legacy-register";
 import { legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
@@ -111,12 +110,16 @@ describe("a code row deciding alone (rowDecidesAlone)", () => {
     expect(rowDecides()).toBe(false);
   });
 
-  // The row is the gate's whole answer only where the engine's register row grants its claim (`legacyEngineGrants`).
+  // The row is the gate's whole answer only where the engine's register row grants its claim: the planted stand-in's
+  // grants are its record's, its package engine's row granting no decides-alone claim.
   test("is false for a row whose claim the review record does not list", () => {
     const remove = installStandInVocabulary({});
     try {
       expect(NON_SQL_DESTRUCTIVE_VOCABULARY[STAND_IN_TYPE]?.decidesAlone).toBe(true);
-      expect(rowDecides(STAND_IN_TYPE)).toBe(false);
+      const record = standInCatalog().server.engines.get(STAND_IN_TYPE);
+      if (record === undefined) throw new Error(`the stand-in's catalog serves no ${STAND_IN_TYPE}`);
+      expect(record.grants.decidesAlone).toBe(false);
+      expect(rowDecidesAlone(typeStatementLanguageRow(STAND_IN_TYPE), record.grants)).toBe(false);
     } finally {
       remove();
     }
@@ -232,38 +235,9 @@ describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
     expect(rowsNotFromARowModule(source)).toEqual([]);
   });
 
-  test("refuses a row declared inline and a row from a family module other than destructive", () => {
-    // The row from a module other than destructive is keyed by the first shipped engine, in id order, granted a
-    // statement language and named by no other planted row: chosen by shape, so the case names no further engine.
-    const subject = SHIPPED_DATABASE_TYPES.find((type) => statementLanguage[type] !== null);
-    const language = subject === undefined ? null : statementLanguage[subject];
-    if (subject === undefined || language === null) throw new Error("no other shipped engine is granted a language");
-    const commandText = `@/${statementLanguageFamilyDirectory(language).replace(/^src\//, "")}/command-text`;
-    // The row from another language's family module has no subject since PostgreSQL's and DuckDB's moves into their
-    // provider packages (#3177): no legacy engine is granted a language other than the subject's (backlog PP398).
-    // The row beside its provider, which the check accepts, is keyed by a planted type id granted no language and
-    // imported from a planted provider directory's destructive module: the check reads a key's language from the table
-    // it is handed and a row's import path by its shape, so no shipped provider's module is named.
-    const beside = "acmebeside";
-    const planted = ts.createSourceFile(
-      "planted.ts",
-      [
-        `import { SUBJECT_DESTRUCTIVE_VOCABULARY } from "${commandText}";`,
-        'import { ACMEKV_DESTRUCTIVE_VOCABULARY } from "@/lib/db/providers/keyvalue/acmekv/destructive";',
-        "export const NON_SQL_DESTRUCTIVE_VOCABULARY = {",
-        "  acmeinline: { operations: new Set() },",
-        `  ${subject}: SUBJECT_DESTRUCTIVE_VOCABULARY,`,
-        `  ${beside}: ACMEKV_DESTRUCTIVE_VOCABULARY,`,
-        "};",
-      ].join("\n"),
-      ts.ScriptTarget.Latest,
-      true,
-    );
-    expect(rowsNotFromARowModule(planted, { ...statementLanguage, [beside]: null })).toEqual([
-      "acmeinline inline",
-      `${subject} ${commandText}`,
-    ]);
-  });
+  // The census of the legacy engines' census modules and the row from another language's family module left with
+  // LibreDB's move into its provider package (#3182): no engine is bundled, so no legacy engine is granted a language or
+  // keeps a census module. The code-row table and the legacy censuses go with the legacy machinery (backlog PP398).
 });
 
 // The two fields a row declares for the dialog rather than for the gate's yes or no (#1089, section 5.5 and E10).
@@ -332,12 +306,6 @@ describe("vocabularySendsToModel", () => {
 
   // What the dialog did for every engine before the field existed, but for the engines whose census module states
   // `sendsStatementsToModel: false`, whose rows keep their statements, values included, on this deployment (#1089 E10).
-  test("keeps a legacy engine's statements from the AI analysis exactly where its census module says so, and sends some", () => {
-    const kept = SHIPPED_DATABASE_TYPES.filter((type) => !vocabularySendsToModel(type));
-    expect(kept).toEqual(SHIPPED_DATABASE_TYPES.filter((type) => !censusOf(type).sendsStatementsToModel));
-    // No floor on the kept population: Kubernetes' move took the last bundled engine whose statements stayed back.
-    expect(kept.length).toBeLessThan(SHIPPED_DATABASE_TYPES.length);
-  });
 
   test("sends with no type at all", () => {
     expect(vocabularySendsToModel()).toBe(true);
@@ -497,7 +465,9 @@ describe("a type outside the union (FND-1)", () => {
   });
 
   test("a type id with no row reads none, and one with a row reads it", () => {
-    expect(READERS.map(([reader, read]) => [reader, read("libredb")])).toEqual([
+    // PostgreSQL's package engine reads SQL and states no statement language row; LibreDB, read here before its move
+    // into its provider package (#3182), states one as data now.
+    expect(READERS.map(([reader, read]) => [reader, read("postgres")])).toEqual([
       ["typeStatementLanguageRow", null],
       ["vocabularyTypedConfirmation", undefined],
       ["vocabularySendsToModel", true],
@@ -580,7 +550,7 @@ describe("the browser's gate on an engine's catalog entry", () => {
   });
 
   test("a code row is read from the table on each call and a row compiled from an entry once per entry", () => {
-    const catalog = bundledClientCatalog();
+    const catalog = standInCatalog().client;
     const standIn = servedEngine(catalog, STAND_IN_TYPE);
     expect(browserGate.engineStatementLanguageRow(standIn)).toBeNull();
     const remove = installStandInVocabulary({ maxTextBytes: 8 });
@@ -607,7 +577,7 @@ describe("the browser's gate on an engine's catalog entry", () => {
   });
 
   test("an entry carrying a confirmation part for an id Studio holds a code row for is refused as a host defect, by name", () => {
-    const standIn = servedEngine(bundledClientCatalog(), STAND_IN_TYPE);
+    const standIn = servedEngine(standInCatalog().client, STAND_IN_TYPE);
     const crafted = {
       ...standIn,
       client: {

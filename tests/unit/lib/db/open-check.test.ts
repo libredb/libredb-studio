@@ -4,8 +4,8 @@
  * by their offers and grants, each refusal with the sentence, the class and the `provider` its source answered before
  * the check was one, and not-sent.
  *
- * Records are read by data: the legacy record is a record of `LEGACY_ENGINES` that enforces no read-only mode and
- * takes an SSH tunnel, and the package record is composed in memory (tests/helpers/package-catalog.ts). A crafted
+ * Records are read by data: the legacy record is LibreDB's package record crafted to offer a legacy provider and take an
+ * SSH tunnel, and the package record is composed in memory (tests/helpers/package-catalog.ts). A crafted
  * record is a frozen spread with one member changed, so the answer can only be the record's. Every fabricated secret is
  * generated at run time.
  */
@@ -39,7 +39,6 @@ import {
 } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import * as typeId from "@/lib/db/type-id";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { TUNNEL_FAR_END } from "@/lib/types";
 import { parseGrantRegister } from "@libredb/grant-register";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
@@ -61,38 +60,42 @@ import {
   withPlantedDeclaredFields,
 } from "../../../helpers/planted-declared-fields";
 import { publishedPackagesAdmitted } from "../../../helpers/planted-client-catalog";
+import { committedPackageEngine, servingCommittedPackagesBeside } from "../../../helpers/committed-package-catalog";
 
 const ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
 
+/** LibreDB's record, served from its provider package: the shipped engine the cases read as it is. */
+const LIBREDB = committedPackageEngine("provider-libredb", "libredb").record;
+
 /**
- * A legacy record that enforces no read-only mode and takes an SSH tunnel: LibreDB's, crafted to take one, since no
- * legacy engine that takes a tunnel is left once PostgreSQL moved into its provider package (#3177). The open check
- * reads the record's grants and offers, so the crafted ones are what it answers from.
+ * A legacy record that enforces no read-only mode, takes an SSH tunnel and admits host files, as every legacy record
+ * did: LibreDB's package record, crafted to offer a legacy provider, a tunnel and host files, since no legacy engine is
+ * left once LibreDB moved into its provider package (#3182). The open check reads the record's grants and offers, so the crafted ones are what it answers from; its
+ * legacy branch goes with the legacy adapter (PP398).
  */
 const LEGACY = Object.freeze({
-  ...(LEGACY_ENGINES.get("libredb") as EngineRecord),
-  grants: Object.freeze({ ...(LEGACY_ENGINES.get("libredb") as EngineRecord).grants, sshTunnel: null }),
-  offers: Object.freeze({ ...(LEGACY_ENGINES.get("libredb") as EngineRecord).offers, sshTunnel: true }),
+  ...LIBREDB,
+  grants: Object.freeze({ ...LIBREDB.grants, sshTunnel: null }),
+  offers: Object.freeze({ ...LIBREDB.offers, legacyProvider: true, sshTunnel: true, hostFiles: true }),
 }) as EngineRecord;
 
-/** The catalog serving the package record below, composed in memory. */
-const PACKAGE_CATALOG = composeServerCatalog(
+/** The catalog serving the package record below, composed in memory, beside LibreDB's committed package. */
+const PACKAGE_CATALOG = servingCommittedPackagesBeside(
   [admittedFor("acme-open-check", admittedManifest("acmeopencheck"))],
   [],
-  STUDIO_GRANT_REGISTER,
+  "provider-libredb",
 );
 
 /** A package record, composed in memory: it offers no legacy provider, tunnel or host file. */
 const PACKAGE = PACKAGE_CATALOG.engines.get("acmeopencheck") as EngineRecord;
 
 /**
- * The id of the other record of the two below, for a `LIBREDB_ENABLED_PROVIDERS` that leaves `engine` out: no legacy
- * engine but LibreDB is left since PostgreSQL's and DuckDB's moves (#3177), so the list names the package record's id,
- * read with its catalog installed, or LibreDB's.
+ * The id of the other record of the two below, for a `LIBREDB_ENABLED_PROVIDERS` that leaves `engine` out: the package
+ * record's id or LibreDB's, each read with `PACKAGE_CATALOG` installed, which serves both.
  */
 const otherId = (engine: EngineRecord): string => (engine.id === LEGACY.id ? PACKAGE.id : LEGACY.id);
 
-/** Runs `read` with `PACKAGE_CATALOG` installed, so a list naming the package record's id names a served engine. */
+/** Runs `read` with `PACKAGE_CATALOG` installed, so a list naming either record's id names a served engine. */
 function withPackageServed<T>(read: () => T): T {
   installServerCatalog(PACKAGE_CATALOG);
   try {
@@ -213,18 +216,9 @@ describe("the one ordered open check", () => {
       expect(withPackageServed(() => openRefusal(engine, connectionOf(engine)))).toEqual(
         refusal(engine, `The ${id} provider is not available in this distribution of LibreDB Studio.`),
       );
-      // The list names any engine the installed catalog serves, so the package record's id passes once it is served.
+      // The list names any engine the installed catalog serves, so either record's id passes once it is served.
       process.env.LIBREDB_ENABLED_PROVIDERS = id;
-      if (source === "legacy") {
-        expect(() => assertOpenable(engine, connectionOf(engine), {}, "connect")).not.toThrow();
-      } else {
-        installServerCatalog(PACKAGE_CATALOG);
-        try {
-          expect(() => assertOpenable(engine, connectionOf(engine), {}, "connect")).not.toThrow();
-        } finally {
-          forgetServerCatalog();
-        }
-      }
+      withPackageServed(() => expect(() => assertOpenable(engine, connectionOf(engine), {}, "connect")).not.toThrow());
       delete process.env.LIBREDB_ENABLED_PROVIDERS;
 
       // 2. A read-only mode that is not a boolean, and one the record does not enforce; a record that enforces it passes.
@@ -477,7 +471,7 @@ describe("the one ordered open check", () => {
   test("a check never reads typeIdRow", () => {
     const spy = spyOn(typeId, "typeIdRow");
     try {
-      for (const engine of LEGACY_ENGINES.values()) {
+      for (const engine of [LIBREDB, LEGACY]) {
         // Every field the engine's rules declare required holds a value, so the required secret check passes.
         const required = Object.fromEntries(
           engine.fieldRules.connectionFields
@@ -590,7 +584,6 @@ describe("a connection that sets a field its engine refuses is refused, to conne
     tlsServerName: `No TLS server name here (${randomUUID()}).`,
   });
   const REFUSING = crafted(PACKAGE, { connection: Object.freeze({ ...PACKAGE.connection, refused }) });
-  const LIBREDB = LEGACY_ENGINES.get("libredb") as EngineRecord;
 
   /** The sentence the open check refuses `fields` of `engine` with, to connect, or undefined when it opens. */
   function refusedWith(engine: EngineRecord, fields: Record<string, unknown>): string | undefined {

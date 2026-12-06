@@ -65,35 +65,9 @@ describe("the engine facets and migration DDL tables, read from the legacy modul
     expect(inwardImports([planted], listed)).toHaveLength(1);
   });
 
-  test("a legacy module index module imports types and its legacy engines' provider modules, and nothing else", () => {
-    const index = projectLegacyModules(admittedDeclarations(), providerFiles(ROOT));
-    const expected = {
-      [LEGACY_ENGINE_FACETS_MODULE]: index.engineFacets.map(({ specifier }) => specifier),
-      [LEGACY_MIGRATION_DDL_MODULE]: [
-        ...new Set(
-          Object.values(index.migrationDdl)
-            .flat()
-            .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-            .map(({ specifier }) => specifier),
-        ),
-      ],
-    };
-    expect(expected[LEGACY_ENGINE_FACETS_MODULE].length).toBeGreaterThan(0);
-    // No legacy engine holds a migration DDL module of its own since DuckDB's move into its provider package, so that
-    // index imports none (backlog PP398).
-    expect(expected[LEGACY_MIGRATION_DDL_MODULE]).toEqual([]);
-    for (const [generated, specifiers] of Object.entries(expected)) {
-      const declarations = importDeclarations(generated);
-      expect({
-        generated,
-        values: declarations.filter(({ typeOnly }) => !typeOnly).map(({ specifier }) => specifier),
-      }).toEqual({ generated, values: specifiers });
-      // Every specifier the compiler reads, dynamic imports and require calls included, is one of the declarations.
-      expect(moduleSpecifiers(readFileSync(path.join(ROOT, generated), "utf8")).sort()).toEqual(
-        declarations.map(({ specifier }) => specifier).sort(),
-      );
-    }
-  });
+  // "a legacy module index module imports types and its legacy engines' provider modules, and nothing else" read the
+  // legacy engines' provider modules the index imports: none is left since LibreDB, the last, moved into its provider
+  // package (#3182), and the index goes with the legacy machinery in M18a (backlog PP398).
 
   test("no engine row of Studio's migration DDL function table binds a shared function: a declaration names a shared function by its vocabulary name", () => {
     const shared = new Set<unknown>(
@@ -140,25 +114,9 @@ describe("the agent engine registries, read from the legacy agent overlay module
     }
   });
 
-  test("the generated server overlay module imports its type and exactly its legacy engines' leg modules, and the client overlay module a type only", () => {
-    const index = projectLegacyAgentOverlays(admittedDeclarations(), agentLanguageFiles(ROOT));
-    expect(index.server.length).toBeGreaterThan(0);
-    for (const [generated, legs] of [
-      [LEGACY_SERVER_OVERLAYS_MODULE, index.server.map(({ specifier }) => specifier)],
-      [LEGACY_CLIENT_OVERLAYS_MODULE, []],
-    ] as const) {
-      const declarations = importDeclarations(generated);
-      expect({
-        generated,
-        values: declarations.filter(({ typeOnly }) => !typeOnly).map(({ specifier }) => specifier),
-        types: declarations.filter(({ typeOnly }) => typeOnly).map(({ specifier }) => specifier),
-      }).toEqual({ generated, values: [...legs], types: ["@/lib/agent/languages/pack"] });
-      // Every specifier the compiler reads, dynamic imports and require calls included, is one of the declarations.
-      expect(moduleSpecifiers(readFileSync(path.join(ROOT, generated), "utf8")).sort()).toEqual(
-        declarations.map(({ specifier }) => specifier).sort(),
-      );
-    }
-  });
+  // "the generated server overlay module imports its type and exactly its legacy engines' leg modules, and the client
+  // overlay module a type only" read the legacy engines' agent legs: none is left since LibreDB's move into its provider
+  // package (#3182), and the overlay modules go with the legacy machinery in M18a (backlog PP398).
 });
 
 describe("the agent language registries, read from the legacy language modules", () => {
@@ -201,7 +159,8 @@ describe("the agent language registries, read from the legacy language modules",
       .filter((entry) => entry.isDirectory() && entry.name !== "engines" && entry.name !== FAMILY_LANGUAGE)
       .map(({ name }) => name)
       .sort();
-    expect(requested.length).toBeGreaterThan(0);
+    // Each is empty since LibreDB's libredbkv, the last module language besides SQL, became its provider package's data
+    // (#3182): the three still agree, and the probe below plants a language of its own.
     expect(index.languages.map(({ id }) => id)).toEqual(requested);
     expect(directories).toEqual(requested);
     for (const { id, client, server } of index.languages) {
@@ -216,9 +175,8 @@ describe("the agent language registries, read from the legacy language modules",
         languageModuleOf(file, specifier) === null ? [] : [`${file}: ${specifier}`],
       );
     expect(REGISTRIES.flatMap((file) => findings(file, readFileSync(path.join(ROOT, file), "utf8")))).toEqual([]);
-    // A row written by hand, an import of a language's own module, is found, so the empty answer is no blind spot.
-    const id = index.languages[0]?.id;
-    if (id === undefined) throw new Error("the legacy language index holds no language");
+    // A row written by hand, an import of a planted language's own module, is found, so the empty answer is no blind spot.
+    const id = "acmekv";
     const planted = `import { ${id.toUpperCase()}_CLIENT_PACK } from "./${id}/client";`;
     expect(findings(REGISTRIES[0] as string, planted)).toEqual([`${REGISTRIES[0]}: ./${id}/client`]);
   });
@@ -227,7 +185,6 @@ describe("the agent language registries, read from the legacy language modules",
     const index = projectLegacyLanguages(admittedDeclarations(), agentLanguageFiles(ROOT));
     const families = index.languages.flatMap(({ family }) => (family === null ? [] : [family.specifier]));
     const defaulted = index.languages.some(({ family }) => family === null);
-    const execution = index.languages.some(({ execution }) => execution === null);
     const FAMILIES = "./legacy-language-families.generated";
     for (const [generated, values, types] of [
       [LEGACY_LANGUAGE_FAMILIES_MODULE, [], [...families, ...(defaulted ? ["@/lib/agent/languages/pack"] : [])]],
@@ -248,10 +205,7 @@ describe("the agent language registries, read from the legacy language modules",
       ],
       [
         LEGACY_LANGUAGE_EXECUTIONS_MODULE,
-        [
-          ...(execution ? ["@/lib/agent/languages/shared"] : []),
-          ...index.languages.flatMap(({ execution: own }) => (own === null ? [] : [own.specifier])),
-        ],
+        index.languages.flatMap(({ execution: own }) => (own === null ? [] : [own.specifier])),
         ["@/lib/agent/languages/pack", FAMILIES],
       ],
     ] as const) {

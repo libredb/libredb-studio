@@ -268,13 +268,15 @@ describe("governance/preflight verifyGovernanceEnvAtBoot", () => {
   });
 
   test("names each GOVERNANCE_ALLOWED_ENGINES entry that names no provider with the sentence every surface refuses its type with", () => {
-    // The bundled id, since governance admits no provider package's engine (PP123), PostgreSQL's and DuckDB's included.
+    // Governance admits no provider package's engine (PP123), so no type id is one it can name since LibreDB, the last
+    // bundled engine, moved into its provider package (#3182): its id is refused beside the others (parity ledger row
+    // libredb/governance).
     process.env.GOVERNANCE_ALLOWED_ENGINES = "libredb,libredbb,constructor,acmefoo";
     const run = runPreflight();
     expect(run.passed).toBe(false);
     expect(run.exitCalls).toEqual([1]);
     expect(run.problems).toEqual([
-      `GOVERNANCE_ALLOWED_ENGINES must name connection type ids such as postgres: ${unknownTypeSentence("libredbb")} ${unknownTypeSentence("constructor")} ${unknownTypeSentence("acmefoo")}`,
+      `GOVERNANCE_ALLOWED_ENGINES must name connection type ids such as postgres: ${unknownTypeSentence("libredb")} ${unknownTypeSentence("libredbb")} ${unknownTypeSentence("constructor")} ${unknownTypeSentence("acmefoo")}`,
     ]);
   });
 
@@ -362,7 +364,8 @@ describe("governance/preflight verifyGovernanceEnvAtBoot", () => {
       GOVERNANCE_POSTGRES_SCHEMA: ["", "bridge", "governance"],
       GOVERNANCE_REFRESH_MS: ["1000", "120000"],
       GOVERNANCE_MAX_STALENESS_MS: ["30000", "3600000"],
-      GOVERNANCE_ALLOWED_ENGINES: ["", "libredb", "libredb, libredb"],
+      // A bundled id, LibreDB's, passed until its move into its provider package (#3182): no type id passes since.
+      GOVERNANCE_ALLOWED_ENGINES: [""],
     };
     for (const [variable, values] of Object.entries(accepted)) {
       for (const value of values) {

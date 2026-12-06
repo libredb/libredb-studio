@@ -23,6 +23,7 @@ import { engineConnectionForm } from "@/lib/db-ui-config";
 import { publishedPackageEngineDeclarations } from "../../../helpers/published-engines";
 import { DECLARING_ENGINE, declaredFieldsCatalog } from "../../../helpers/planted-declared-fields";
 import { plantedClientCatalog, publishedClientCatalog } from "../../../helpers/planted-client-catalog";
+import { legacyRows } from "../../../helpers/legacy-rows";
 
 /** PostgreSQL's connection form, as the browser composes it from its provider package's catalog entry (#3177). */
 const POSTGRES_FORM = engineConnectionForm(publishedClientCatalog(), "postgres");
@@ -35,8 +36,8 @@ const POSTGRES_FORM = engineConnectionForm(publishedClientCatalog(), "postgres")
 const EVERY_DECLARED_FIELD = [
   ...new Set([
     // A bundled engine's fields, but each it declares for itself, which no core descriptor describes.
-    ...Object.entries(CONNECTION_FIELDS).flatMap(([id, fields]) => {
-      const declared = new Set(BUNDLED_DECLARED_FIELDS[id as BundledEngineId].map(({ name }) => name));
+    ...Object.entries(legacyRows(CONNECTION_FIELDS)).flatMap(([id, fields]) => {
+      const declared = new Set(legacyRows(BUNDLED_DECLARED_FIELDS)[id as BundledEngineId].map(({ name }) => name));
       return fields.filter((field) => !declared.has(field));
     }),
     // A package engine's fields, but each it declares for itself, which no core descriptor describes.
@@ -59,7 +60,7 @@ function word(slot: ConnectionFormSlot): string {
 }
 
 function bodyOf(type: BundledEngineId, values: Partial<Record<ConnectionField, string>> = {}): string[] {
-  return connectionFormLayout(CONNECTION_FORM[type], values).body.map(word);
+  return connectionFormLayout(legacyRows(CONNECTION_FORM)[type], values).body.map(word);
 }
 
 /** A form entry with only the given fields, for the rules no shipped engine exercises. */
@@ -212,7 +213,7 @@ describe("the connection form layout", () => {
   });
 
   test("holds every declared dialog order to the engine's own fields, each once", () => {
-    for (const [type, entry] of Object.entries(CONNECTION_FORM)) {
+    for (const [type, entry] of Object.entries(legacyRows(CONNECTION_FORM))) {
       if (entry.dialogOrder === undefined) continue;
       expect({ type, order: [...entry.dialogOrder].sort() }).toEqual({
         type,

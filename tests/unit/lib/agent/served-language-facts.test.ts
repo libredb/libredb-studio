@@ -266,7 +266,9 @@ describe("the server's client facts of a statement language", () => {
     const reads: readonly (readonly [string, () => unknown])[] = [
       ["servedClientPacks", () => servedClientPacks()],
       ["servedAvailabilityTables", () => servedAvailabilityTables()],
-      ["grantedAgentLanguage", () => grantedAgentLanguage("libredb")],
+      // grantedAgentLanguage read a legacy engine's record, the one record served while the boot is pending, before it
+      // reached the composition: no legacy engine is left since LibreDB's move into its provider package (#3182), so no
+      // engine it could name resolves before the boot ends (backlog PP398).
       ["runHeaderRefusal", () => runHeaderRefusal({ mode: "planning", statementLanguage: "sql" })],
     ];
     const refusals = (kind: new () => Error) =>

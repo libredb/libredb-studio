@@ -2,12 +2,6 @@
  * Server values more than one language pack holds by reference (#1821). A leaf: it imports nothing.
  */
 
-/**
- * The execution facet of a language with no tool arm: its variants offer the read and the report only. A module
- * language with no `execution.ts` holds it (`bun run engines:generate` writes the row).
- */
-export const NO_TOOL_EXECUTION = Object.freeze({ arms: Object.freeze({}) });
-
 /** A language whose argument is text: the statement is the string as written, and nothing else is one. */
 export const canonicalText = (raw: unknown): string | null => (typeof raw === "string" && raw.length > 0 ? raw : null);
 

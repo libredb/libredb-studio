@@ -132,8 +132,7 @@ export function languageToolArms(): Readonly<Record<AgentStatementLanguageId, La
 
 /** The module languages' tool arms by language, the same objects their packs hold. */
 const MODULE_TOOL_ARMS = Object.freeze(
-  Object.fromEntries(Object.entries(MODULE_EXECUTIONS).map(([id, execution]) => [id, execution.arms])) as Record<
-    AgentModuleLanguageId,
-    LanguageToolArms
-  >,
+  Object.fromEntries(
+    Object.entries(MODULE_EXECUTIONS).map(([id, execution]): [string, LanguageToolArms] => [id, execution.arms]),
+  ) as Record<AgentModuleLanguageId, LanguageToolArms>,
 );

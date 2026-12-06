@@ -107,13 +107,28 @@ const symmetricDifference = (a: readonly string[], b: readonly string[]): string
   ...b.filter((type) => !a.includes(type)),
 ];
 
+/**
+ * The PostgreSQL and LibreDB provider packages: LibreDB's, served by its package since its move (#3182), the subject a
+ * crafted grant below changes, and PostgreSQL's, which a crafted grant leaves as it is, the vacuity witness the served
+ * set keeps since PostgreSQL moved into its package (#3177).
+ */
+const SERVING_POSTGRES = servingCommittedPackages("provider-postgres", "provider-libredb");
+
+/**
+ * LibreDB's statement language, its provider package's data since its move (#3182): a language the module languages'
+ * union does not name, read as one by the readers below.
+ */
+const LIBREDBKV = "libredbkv" as AgentStatementLanguageId;
+
 describe("mcpStatementEngines", () => {
-  test("answers the served records themselves, each the one its id keys in the served map", () => {
-    const served = servedEngines();
-    // LibreDB's language, since no legacy engine speaks SQL after PostgreSQL's and DuckDB's moves (#3177).
-    const engines = mcpStatementEngines("libredbkv");
-    expect(engines.length).toBeGreaterThan(0);
-    expect(engines.filter((engine) => served.get(engine.id) !== engine)).toEqual([]);
+  test("answers the served records themselves, each the one its id keys in the served map", async () => {
+    // LibreDB's language, under the catalog serving its provider package (#3182).
+    await withCatalog(SERVING_POSTGRES, () => {
+      const served = servedEngines();
+      const engines = mcpStatementEngines(LIBREDBKV);
+      expect(engines.length).toBeGreaterThan(0);
+      expect(engines.filter((engine) => served.get(engine.id) !== engine)).toEqual([]);
+    });
   });
 
   test("RUN_READ_QUERY_TYPES is exactly the SQL engines every exposure record lets through", () => {
@@ -158,39 +173,49 @@ describe("mcpStatementEngines", () => {
     }
   });
 
-  test("an agent engine whose MCP read row is false is not served, though every other record lets it through", () => {
-    // LibreDB, the one legacy engine left since PostgreSQL's and DuckDB's moves (#3177), in its own language's arm.
-    expect(exposable.libredb).toBe(true);
-    expect(agentExecution).toContain("libredb");
-    expect(servedIds("libredbkv", withRow("statementRead", "libredb", false))).toEqual(
-      servedIds("libredbkv").filter((type) => type !== "libredb"),
-    );
+  // LibreDB, served by its provider package (#3182), in its own language's arm, each claim read through an exposure of
+  // its record's grants with one member changed: its legacy register row was read before its move.
+  /** The record's grants of the installed catalog, with `member` of LibreDB's read as `value`. */
+  const grantedWith =
+    <M extends keyof Exposed>(member: M, value: Exposed[M]): McpExposure =>
+    (engine) =>
+      engine.id === "libredb" ? { ...engine.grants, [member]: value } : engine.grants;
+
+  test("an agent engine whose MCP read row is false is not served, though every other record lets it through", async () => {
+    await withCatalog(SERVING_POSTGRES, () => {
+      const libredb = servedEngines().get("libredb");
+      expect(libredb?.grants.exposable).toBe(true);
+      expect(libredb?.grants.agentExecution).toBe(true);
+      expect(servedIds(LIBREDBKV, grantedWith("statementRead", false))).toEqual(
+        servedIds(LIBREDBKV).filter((type) => type !== "libredb"),
+      );
+    });
   });
 
-  test("an engine MCP is not offered for is not served, whatever its MCP read row says", () => {
-    expect(servedIds("libredbkv", withRow("exposable", "libredb", false))).not.toContain("libredb");
+  test("an engine MCP is not offered for is not served, whatever its MCP read row says", async () => {
+    await withCatalog(SERVING_POSTGRES, () => {
+      expect(servedIds(LIBREDBKV, grantedWith("exposable", false))).not.toContain("libredb");
+    });
   });
 
-  test("an engine agent mode does not execute on is not served, whatever its rows say", () => {
-    expect(servedIds("libredbkv", withRow("agentExecution", "libredb", false))).not.toContain("libredb");
+  test("an engine agent mode does not execute on is not served, whatever its rows say", async () => {
+    await withCatalog(SERVING_POSTGRES, () => {
+      expect(servedIds(LIBREDBKV, grantedWith("agentExecution", false))).not.toContain("libredb");
+    });
   });
-
-  /**
-   * Studio's own catalog beside the PostgreSQL provider package, which a crafted grant below leaves as it is: the
-   * vacuity witness the served set keeps, since PostgreSQL moved into its package (#3177).
-   */
-  const SERVING_POSTGRES = servingCommittedPackages("provider-postgres");
 
   test("the gate reads the engine record's grants: an engine whose record grants exposure is served, and one whose record does not is not", async () => {
-    // Studio's grants, read with nothing installed: what each crafted grant below differs from.
-    expect(servedIds("libredbkv")).toContain("libredb");
+    // LibreDB's package's grants, read under the catalog serving it: what each crafted grant below differs from.
+    await withCatalog(SERVING_POSTGRES, () => {
+      expect(servedIds(LIBREDBKV)).toContain("libredb");
+    });
 
-    // One crafted grant at a time on LibreDB, the one legacy engine left since PostgreSQL's and DuckDB's moves into
-    // their provider packages (#3177). PostgreSQL's package stays as it is for the vacuity check.
+    // One crafted grant at a time on LibreDB, served by its provider package (#3182). PostgreSQL's package stays as it
+    // is for the vacuity check.
     for (const grants of [{ exposable: false }, { statementRead: false }]) {
       // oxlint-disable-next-line no-await-in-loop -- each crafted catalog is installed and forgotten before the next.
       await withCatalog(craftedCatalog({ libredb: grants }, {}, SERVING_POSTGRES), () => {
-        expect(servedIds("libredbkv")).not.toContain("libredb");
+        expect(servedIds(LIBREDBKV)).not.toContain("libredb");
         // Vacuity: an engine the crafted catalog leaves as it is is still served.
         expect(servedIds("sql")).toContain("postgres");
       });
@@ -199,19 +224,24 @@ describe("mcpStatementEngines", () => {
   });
 
   test("the served set is composed from the installed catalog, not at module load", async () => {
-    // The MCP modules loaded above, with nothing installed: the bundled set. LibreDB, the one legacy engine left since
-    // PostgreSQL's and DuckDB's moves (#3177), is the subject, and PostgreSQL's package, in the SQL arm, the vacuity
-    // check.
+    // The MCP modules loaded above, with nothing installed: the bundled set, which serves no engine since LibreDB, the
+    // last legacy engine, moved into its provider package (#3182). LibreDB's package is the subject, and PostgreSQL's
+    // package, in the SQL arm, the vacuity check.
     const bundled = mcpStatementSurface();
-    const name = servedEngineRecord("libredb").displayName;
-    expect(typesOf(bundled.arms.libredbkv)).toContain("libredb");
-    expect(mcpStatementToolFor("libredb")).toBe("run_libredb_read");
-    expect(bundled.arms.libredbkv?.description).toContain(`Runs on ${name};`);
+    expect(typesOf(bundled.arms[LIBREDBKV])).not.toContain("libredb");
+    const name = await withCatalog(SERVING_POSTGRES, () => {
+      const served = mcpStatementSurface();
+      expect(typesOf(served.arms[LIBREDBKV])).toContain("libredb");
+      expect<string | null>(mcpStatementToolFor("libredb")).toBe("run_libredb_read");
+      const displayName = servedEngineRecord("libredb").displayName;
+      expect(served.arms[LIBREDBKV]?.description).toContain(`Runs on ${displayName};`);
+      return displayName;
+    });
     await withCatalog(craftedCatalog({ libredb: { exposable: false } }, {}, SERVING_POSTGRES), () => {
       const installed = mcpStatementSurface();
-      expect(typesOf(installed.arms.libredbkv)).not.toContain("libredb");
+      expect(typesOf(installed.arms[LIBREDBKV])).not.toContain("libredb");
       expect(mcpStatementToolFor("libredb")).toBeNull();
-      expect(installed.arms.libredbkv?.description ?? "").not.toContain(`Runs on ${name};`);
+      expect(installed.arms[LIBREDBKV]?.description ?? "").not.toContain(`Runs on ${name};`);
       // Vacuity: an engine the crafted catalog leaves as it is is still served.
       expect(typesOf(installed.arms.sql)).toContain("postgres");
       expect(mcpStatementToolFor("postgres")).toBe("run_read_query");
@@ -220,7 +250,7 @@ describe("mcpStatementEngines", () => {
     });
     // Forgotten, as a new process would: the bundled set again, the one composed before.
     expect(mcpStatementSurface()).toBe(bundled);
-    expect(typesOf(mcpStatementSurface().arms.libredbkv)).toContain("libredb");
+    expect(typesOf(mcpStatementSurface().arms[LIBREDBKV])).not.toContain("libredb");
   });
 
   test("reading the served set before the catalog's install is a named host defect", () => {
@@ -321,9 +351,10 @@ describe("mcpStatementEngines", () => {
       offers: Object.freeze({ ...engine.offers, executionProfiles: false, readOnlyStatements: false }),
     }));
     await withCatalog(catalog, () => {
-      expect(servedEngines().get("libredb")?.source.package).toBeNull();
-      expect(servedIds("libredbkv")).not.toContain("libredb");
-      expect(typesOf(mcpStatementSurface().arms.libredbkv)).not.toContain("libredb");
+      // LibreDB's package record, withdrawing both offers: a legacy record stood here before its move (#3182).
+      expect(servedEngines().get("libredb")?.source.package).not.toBeNull();
+      expect(servedIds(LIBREDBKV)).not.toContain("libredb");
+      expect(typesOf(mcpStatementSurface().arms[LIBREDBKV])).not.toContain("libredb");
       expect(mcpStatementToolFor("libredb")).toBeNull();
       // Vacuity: a record that keeps the offer is served, PostgreSQL's package's since #3177.
       expect(servedIds("sql")).toContain("postgres");
@@ -529,20 +560,24 @@ describe("mcpStatementEngines", () => {
     // The legacy answer, read engine-neutrally: every legacy record whose connections serve one session is served by
     // its language's tool wherever its four MCP grants let it through, since its statements go through a provider of
     // their own, beside the editor's.
-    const oneSession = [...servedEngines().values()].filter((engine) => engine.grants.servesOneSession !== null);
-    const granted = oneSession.filter(
-      (engine) =>
-        engine.grants.agentExecution &&
-        engine.grants.exposable &&
-        engine.grants.statementRead &&
-        engine.grants.statementLanguage !== null,
-    );
-    // Vacuity: some legacy one-session engine is granted every claim.
-    expect(granted.length).toBeGreaterThan(0);
-    for (const engine of granted) {
-      const language = engine.grants.statementLanguage as AgentStatementLanguageId;
-      expect([engine.id, servedIds(language).includes(engine.id)]).toEqual([engine.id, true]);
-    }
+    // Read under the catalog serving LibreDB's provider package, the one-session engine a legacy record was until its
+    // move (#3182).
+    await withCatalog(SERVING_POSTGRES, () => {
+      const oneSession = [...servedEngines().values()].filter((engine) => engine.grants.servesOneSession !== null);
+      const granted = oneSession.filter(
+        (engine) =>
+          engine.grants.agentExecution &&
+          engine.grants.exposable &&
+          engine.grants.statementRead &&
+          engine.grants.statementLanguage !== null,
+      );
+      // Vacuity: some one-session engine is granted every claim.
+      expect(granted.length).toBeGreaterThan(0);
+      for (const engine of granted) {
+        const language = engine.grants.statementLanguage as AgentStatementLanguageId;
+        expect([engine.id, servedIds(language).includes(engine.id)]).toEqual([engine.id, true]);
+      }
+    });
 
     // A package engine granted the same claims and one session is served alike, through its read-only statement
     // session, which opens beside its editor's.

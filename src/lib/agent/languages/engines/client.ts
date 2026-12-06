@@ -22,6 +22,17 @@ import { LEGACY_CLIENT_OVERLAYS } from "./legacy-client-overlays.generated";
 
 const CLIENT_OVERLAYS: AgentEngineClientOverlays = LEGACY_CLIENT_OVERLAYS;
 
+/** One row of the registry as the readers below read it: the family the engine speaks and its client overlay. */
+type ClientOverlayRow = {
+  readonly family: AgentStatementLanguageId;
+  readonly overlay: { readonly dialect?: AgentEngineClientDialect };
+};
+
+/** Engine `type`'s row of the registry. */
+function overlayRow(type: AgentEngineType): ClientOverlayRow {
+  return CLIENT_OVERLAYS[type];
+}
+
 /** An engine as the client facets read it: its id, and its `statementLanguage` grant. */
 type AgentClientEngine = { readonly id: string; readonly grants: Pick<EngineGrants, "statementLanguage"> };
 
@@ -31,7 +42,7 @@ type AgentClientEngine = { readonly id: string; readonly grants: Pick<EngineGran
  */
 export function engineFamily(engine: AgentClientEngine, packs: AgentClientPacks): AgentStatementLanguageId | null {
   return Object.hasOwn(CLIENT_OVERLAYS, engine.id)
-    ? CLIENT_OVERLAYS[engine.id as AgentEngineType].family
+    ? overlayRow(engine.id as AgentEngineType).family
     : grantedAgentStatementLanguage(engine, packs);
 }
 
@@ -41,7 +52,7 @@ export function engineFamily(engine: AgentClientEngine, packs: AgentClientPacks)
  * An engine that speaks no statement language has none, and asking is a named error.
  */
 export function engineClientPack(engine: AgentClientEngine, packs: AgentClientPacks): AgentEnginePack["client"] {
-  const entry = Object.hasOwn(CLIENT_OVERLAYS, engine.id) ? CLIENT_OVERLAYS[engine.id as AgentEngineType] : undefined;
+  const entry = Object.hasOwn(CLIENT_OVERLAYS, engine.id) ? overlayRow(engine.id as AgentEngineType) : undefined;
   const family = entry?.family ?? grantedAgentStatementLanguage(engine, packs);
   if (family === null) throw new Error(`no engine pack for ${engine.id}`);
   const overlay: { readonly dialect?: AgentEngineClientDialect } | undefined = entry?.overlay;
@@ -58,7 +69,7 @@ export function enginesSupporting(
 ): readonly DatabaseType[] {
   return Object.freeze(
     (Object.keys(CLIENT_OVERLAYS) as AgentEngineType[]).filter((type) => {
-      const dialect: AgentEngineClientDialect | undefined = CLIENT_OVERLAYS[type].overlay.dialect;
+      const dialect: AgentEngineClientDialect | undefined = overlayRow(type).overlay.dialect;
       return dialect !== undefined && members.every((member) => dialect[member] === "supported");
     }),
   );

@@ -1,49 +1,11 @@
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { createLocalWorld } from "@workflow/world-local";
-import { persistedRunFacts } from "@/lib/agent/agent-manifest";
-import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
-import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
-import { AgentRunDeadline } from "@/lib/agent/deadline";
-import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
-import {
-  DATABASE_TOOL_HANDLERS,
-  neutraliseAssistantMessages,
-  profileTable,
-  runInvestigation,
-} from "@/lib/agent/investigation";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { DATABASE_TOOL_HANDLERS, neutraliseAssistantMessages, profileTable } from "@/lib/agent/investigation";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/agent/untrusted-content";
-import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import { AgentRunService } from "@/lib/agent/run-service";
-import { AgentRunStore } from "@/lib/agent/run-store";
 import type { AgentToolContext } from "@/lib/agent/tools";
-import type { AgentRunEvent, AgentRunWorkflowType } from "@/lib/agent/types";
-import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
-import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
-import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
-import { createTargetScope } from "@/lib/db/operations/policy";
-import { LibreDBProvider } from "@/lib/db/providers/embedded/libredb";
-import type { DatabaseProvider, ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
-import { QUERY_LANGUAGE_TAB_TYPES } from "@/lib/db/engine-catalog/projection";
-import { editorLanguageForTabType } from "@/lib/editor/tab-language";
-import type { DatabaseConnection, QueryResult, QueryTab } from "@/lib/types";
-import { TABLE_LABELS } from "../../../fixtures/provider-labels";
-import {
-  answersProse,
-  callsTool,
-  modelOver,
-  type ScriptedTurn,
-  scriptedModel,
-  type Turn,
-} from "../../../isolated/fixtures/agent-scripted-model";
+import type { Turn } from "../../../isolated/fixtures/agent-scripted-model";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
-import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
-import { workflowAvailability } from "../../../helpers/bundled-agent-registry";
-import { planDriveRefusingReadOnly, removePlanDriveDataDirs } from "../../../helpers/agent-plan-drive";
-import { LEGACY_STAND_IN } from "../../../helpers/fake-legacy-provider";
 import { agentPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
 import { withCatalog } from "../../../helpers/package-catalog";
 
@@ -51,139 +13,9 @@ import { withCatalog } from "../../../helpers/package-catalog";
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
 
-/**
- * What a plan run records about the statement it drafted, driven through the real loop.
- *
- * The rail renders the answer card with no capabilities, so the editor language the SERVER resolves
- * from the run's capabilities and records with the draft is the only thing that can tint a draft in
- * its engine's accent (#1089, Task 27): the card answered `"unknown"` for every such draft before it
- * was recorded. Each drive is the real `runInvestigation` over a real ledger in a temporary directory and
- * the scripted model the isolated suite drives, on the declarations it is handed, with a provider
- * double that lists one object so the run is grounded as a real one is.
- */
-
-const dataDirs: string[] = [];
-
-afterAll(() => {
-  for (const dir of dataDirs) fs.rmSync(dir, { recursive: true, force: true });
-  removePlanDriveDataDirs();
-});
-
-/** The engine declarations a drive is handed, as `AgentToolContext` carries them. */
-interface Declarations {
-  readonly capabilities: ProviderCapabilities;
-  readonly labels: ProviderLabels;
-}
-
-/**
- * One plan drive on `connection` holding `declared`, whose closing prose fences `statement` under the
- * connection's own tag, and the ledger it wrote.
- */
-async function planDrive(
-  connection: DatabaseConnection,
-  declared: Declarations,
-  statement: string,
-): Promise<readonly AgentRunEvent[]> {
-  // A cold process per drive: a drive on a connection an earlier drive read is grounded on that
-  // reading instead of taking its own.
-  forgetHeldSnapshots();
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-plan-language-"));
-  dataDirs.push(dataDir);
-  const { capabilities, labels } = declared;
-  const [listed] = capabilities.objectKinds ?? [];
-  if (listed === undefined) throw new Error(`${connection.type} declares no object kind to list`);
-  const provider = {
-    type: connection.type,
-    // The provider answers the object model the run's context states, which its session states and every read is held to.
-    getCapabilities: () => capabilities,
-    listContainers: async () => [],
-    countObjects: async () => ({ [listed.id]: { count: 1 } }),
-    listObjects: async (_container: readonly string[], kind: string) =>
-      kind === listed.id ? [{ path: ["app"], name: "app", kind }] : [],
-    describeObjects: async () => ({ details: [] }),
-  } as unknown as DatabaseProvider;
-  const store = new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }) });
-  const tracker = new ExecutionBudgetTracker();
-  const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 });
-  const service = new AgentRunService({ store, resources: { tracker, artifacts } });
-  const run = await service.start({
-    mode: "planning",
-    actor: { sessionId: "sess_1", role: "user" },
-    connectionId: connection.id,
-    objective: "What is under the app group?",
-  });
-  const closing = ["Here is the read.", "", `\`\`\`${connection.type}`, statement, "```"].join("\n");
-  const script = scriptedModel(answersProse(closing), answersProse(closing));
-
-  await runInvestigation(run.runId, {
-    service,
-    model: await modelOver(script.fetch),
-    resources: {
-      connection,
-      capabilities,
-      labels,
-      registry: createCanonicalOperationRegistry(),
-      scope: createTargetScope(connection.id),
-      tracker,
-      artifacts,
-      deadline: new AgentRunDeadline(AGENT_WORKFLOW_BUDGETS.investigation.runDeadlineMs, () => 10_000),
-      repairs: new AgentRepairLedger(),
-      sessions: LEGACY_RUN_SESSIONS,
-      acquireProvider: async () => provider,
-    },
-  });
-
-  const view = await store.read(run.runId);
-  if (!view) throw new Error(`run ${run.runId} has no ledger`);
-  return view.record.events;
-}
-
-describe("the statement a plan run drafted", () => {
-  test("is recorded with the editor language the capabilities the drive holds resolve to", async () => {
-    // A connection of the legacy stand-in's type, whose own language is SQL, holding planted capabilities: one listed
-    // kind and no dialect. The record follows the capabilities, so the language is resolved from the one they declare
-    // and is neither written in nor read off the connection's type, which the dialect names.
-    const connection: DatabaseConnection = {
-      id: "conn_planted",
-      name: "Planted",
-      type: LEGACY_STAND_IN.type,
-      host: "127.0.0.1",
-      port: 5432,
-      createdAt: new Date(0),
-    };
-    const planted = (queryLanguage: ProviderCapabilities["queryLanguage"]): Declarations => ({
-      capabilities: {
-        queryLanguage,
-        supportsExplain: false,
-        supportsExternalQueryLimiting: false,
-        supportsInlineRowEdit: false,
-        supportsMaintenance: false,
-        maintenanceOperations: [],
-        supportsConnectionString: false,
-        defaultPort: 5432,
-        schemaRefreshPattern: "manual",
-        objectKinds: [{ id: "acmeseries", role: "relation", label: "Series", labelPlural: "Series" }],
-      },
-      labels: TABLE_LABELS,
-    });
-    const statement = `read ${crypto.randomUUID()}`;
-    // JSON with no dialect, whose tab renders in an editor language other than SQL's, read at run time from Studio's
-    // table, so the stand-in's own SQL is not what the event records.
-    const tabEditorOf = (language: ProviderCapabilities["queryLanguage"]) =>
-      editorLanguageForTabType(QUERY_LANGUAGE_TAB_TYPES[language] as QueryTab["type"]);
-    const declared: ProviderCapabilities["queryLanguage"] = "json";
-    // JSON's tab renders in SQL's editor language since MongoDB's move took the last bundled engine stating its tab
-    // type, so the stand-in's own SQL and the recorded language coincide here (backlog PP383).
-
-    const drafted = await planDrive(connection, planted(declared), statement);
-
-    expect(drafted.find((event) => event.kind === "plan-statement-drafted")).toMatchObject({
-      sql: statement,
-      dialect: LEGACY_STAND_IN.type,
-      language: tabEditorOf(declared),
-    });
-  });
-});
+// "is recorded with the editor language the capabilities the drive holds resolve to" left with LibreDB's legacy
+// provider, the last legacy engine (#3182; backlog PP398): its drive held a legacy provider's declared capabilities,
+// which a package engine's run never holds, since its language is its record's.
 
 /** One request's messages as text, the system prompt apart from the rest. */
 function splitPrompt(turn: Turn): { system: string; opening: string } {
@@ -362,120 +194,8 @@ describe("neutraliseAssistantMessages (B29)", () => {
   });
 });
 
-/**
- * One agent-mode run of `turns` on `connection`, over a provider double that grounds the run on one object
- * (`orders`, in the session's own container `app` where the engine has containers) and answers every statement with
- * one row: the events it recorded and the requests it sent. `methods` adds to or replaces the double's methods;
- * `options.workflowType` is the workflow (an investigation when absent), and `options.prior` is appended to the ledger
- * before the drive, as a resumed run finds it.
- */
-async function agentDrive(
-  connection: DatabaseConnection,
-  declared: Declarations,
-  turns: readonly ScriptedTurn[],
-  methods: Readonly<Record<string, unknown>> = {},
-  options: {
-    readonly workflowType?: AgentRunWorkflowType;
-    readonly prior?: readonly AgentRunEvent[];
-    readonly toolProtocol?: "native" | "prompted";
-  } = {},
-): Promise<{ readonly events: readonly AgentRunEvent[]; readonly turns: readonly Turn[] }> {
-  const { workflowType = "investigation", prior = [], toolProtocol } = options;
-  forgetHeldSnapshots();
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-step-identity-"));
-  dataDirs.push(dataDir);
-  const [listed] = declared.capabilities.objectKinds ?? [];
-  const provider = {
-    type: connection.type,
-    // The provider answers the object model the run's context states, which its session states and every read is held to.
-    getCapabilities: () => declared.capabilities,
-    queryReadOnly: async (): Promise<QueryResult> => ({
-      rows: [{ n: 1 }],
-      fields: ["n"],
-      rowCount: 1,
-      executionTime: 1,
-    }),
-    listContainers: async () => [],
-    countObjects: async () => (listed === undefined ? {} : { [listed.id]: { count: 1 } }),
-    listObjects: async (container: readonly string[], kind: string) =>
-      kind === listed?.id ? [{ path: [...container, "orders"], name: "orders", kind }] : [],
-    describeObjects: async () => ({ details: [] }),
-    ...methods,
-  } as unknown as DatabaseProvider;
-  const store = new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }) });
-  const tracker = new ExecutionBudgetTracker();
-  const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 });
-  const service = new AgentRunService({ store, resources: { tracker, artifacts } });
-  const availability = workflowAvailability("agent", workflowType, legacyAgentEngine(connection.type));
-  if (!availability.open) throw new Error(`${workflowType} does not open on ${connection.type}`);
-  const run = await service.start({
-    mode: "agent",
-    workflowType,
-    ...persistedRunFacts("agent", workflowType, connection.type, availability),
-    ...(toolProtocol === undefined ? {} : { toolProtocol }),
-    actor: { sessionId: "sess_1", role: "user" },
-    connectionId: connection.id,
-    objective: "Which customers ordered most?",
-  });
-  for (const event of prior) {
-    // oxlint-disable-next-line no-await-in-loop -- a ledger is ordered: each event lands after the one before it.
-    await store.appendEvent(run.runId, event);
-  }
-  const script = scriptedModel(...turns, answersProse("No report."), answersProse("No report."));
-  await runInvestigation(run.runId, {
-    service,
-    model: await modelOver(script.fetch),
-    resources: {
-      connection,
-      ...declared,
-      registry: createCanonicalOperationRegistry(),
-      scope: createTargetScope(connection.id),
-      tracker,
-      artifacts,
-      deadline: new AgentRunDeadline(AGENT_WORKFLOW_BUDGETS[workflowType].runDeadlineMs, () => 10_000),
-      repairs: new AgentRepairLedger(),
-      sessions: LEGACY_RUN_SESSIONS,
-      acquireProvider: async () => provider,
-    },
-  }).catch(() => undefined);
-  const view = await store.read(run.runId);
-  if (!view) throw new Error(`run ${run.runId} has no ledger`);
-  return { events: view.record.events, turns: script.turns };
-}
-
-/** The `tool-invoked` step ids an agent drive recorded, in order. */
-async function stepIdsOfDrive(
-  connection: DatabaseConnection,
-  declared: Declarations,
-  turns: readonly ScriptedTurn[],
-): Promise<readonly string[]> {
-  const { events } = await agentDrive(connection, declared, turns);
-  return events.flatMap((event) => (event.kind === "tool-invoked" ? [event.stepId] : []));
-}
-
-describe("a step's identity is the call it makes", () => {
-  test("a SQL read's step id is the one it always was", async () => {
-    // Pinned to the value the derivation produced before a statement could arrive as an object: SQL arguments are
-    // text, so nothing about how an object is identified may move their ids.
-    const connection: DatabaseConnection = { id: "conn_pg", name: "Orders", type: "libredb", createdAt: new Date(0) };
-    const capabilities: ProviderCapabilities = {
-      queryLanguage: "sql",
-      supportsExplain: true,
-      explainFormat: "postgres-json",
-      supportsExternalQueryLimiting: true,
-      supportsInlineRowEdit: true,
-      supportsMaintenance: false,
-      maintenanceOperations: [],
-      supportsConnectionString: true,
-      defaultPort: 5432,
-      schemaRefreshPattern: "manual",
-    };
-    const ids = await stepIdsOfDrive(connection, { capabilities, labels: TABLE_LABELS }, [
-      callsTool("run_read_query", { sql: "SELECT count(*) FROM orders", rationale: "count them" }),
-    ]);
-    expect(ids).toEqual(["step_57da0a529f8975349da5d70663c32fb7"]);
-  });
-});
+// "a SQL read's step id is the one it always was" left with LibreDB's legacy provider, the last legacy engine (#3182;
+// backlog PP398): it pinned the step id through a legacy drive of a SQL engine, and no legacy SQL engine is left.
 
 describe("the database tool dispatch", () => {
   /*
@@ -522,49 +242,6 @@ describe("the database tool dispatch", () => {
   });
 });
 
-describe("a plan run's statistics follow the profile it grounds under", () => {
-  test("a second plan run grounded on the held inventory reuses it and never asks for the read-only profile", async () => {
-    // No engine Studio bundles reads its statistics under the operations profile since SQL Server moved into its
-    // provider package, so the run is the embedded LibreDB engine's, whose inventory comes from its provider and which
-    // holds no statistics.
-    const connection: DatabaseConnection = {
-      id: "conn_libredb_reused",
-      name: "LibreDB",
-      type: "libredb",
-      createdAt: new Date(0),
-    };
-    const engine = new LibreDBProvider(connection);
-    const declared = { capabilities: engine.getCapabilities(), labels: engine.getLabels() };
-
-    const fresh = await planDriveRefusingReadOnly(connection, declared, []);
-    const reused = await planDriveRefusingReadOnly(connection, declared, [], { reuseHeld: true });
-
-    expect(fresh.events.some((event) => event.kind === "context-captured")).toBe(true);
-    expect(reused.events.some((event) => event.kind === "context-reused")).toBe(true);
-    expect(reused.events.some((event) => event.kind === "context-captured")).toBe(false);
-    expect(reused.status).toBe("succeeded");
-    expect(reused.requested).not.toContain("agent-read-only");
-    expect(reused.statements).toHaveLength(0);
-  });
-
-  test("an engine whose inventory comes from its provider and that holds no statistics is grounded the same way", async () => {
-    const connection: DatabaseConnection = {
-      id: "conn_libredb",
-      name: "LibreDB",
-      type: "libredb",
-      createdAt: new Date(0),
-    };
-    const engine = new LibreDBProvider(connection);
-
-    const drive = await planDriveRefusingReadOnly(
-      connection,
-      { capabilities: engine.getCapabilities(), labels: engine.getLabels() },
-      [],
-    );
-
-    expect(drive.status).toBe("succeeded");
-    expect(drive.requested).not.toContain("agent-read-only");
-    expect(drive.statements).toHaveLength(0);
-    expect(drive.opening).toContain("No estimated table statistics are available");
-  });
-});
+// Two cases of a plan run grounded under the operations profile on a legacy provider's inventory (a second plan run
+// reusing the held inventory, and an engine that holds no statistics) left with DuckDB's and then LibreDB's legacy
+// providers (#3186, #3182; backlog PP398): no legacy engine is left to acquire a provider of.

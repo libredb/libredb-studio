@@ -26,6 +26,10 @@ import {
   PLANTED_SAMPLE_PATH,
   PLANTED_SAMPLE_SEED_ID,
   plantDeclaredSample,
+  plantSecondDeclaredSample,
+  SECOND_SAMPLE_FILE,
+  SECOND_SAMPLE_PATH,
+  SECOND_SAMPLE_SEED_ID,
 } from "../../helpers/planted-declared-sample";
 import { seedSamples } from "../../helpers/sample-seeding";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
@@ -39,7 +43,7 @@ pinMcpTestEnvironment();
 const dir = mkdtempSync(join(tmpdir(), "libredb-mcp-opt-in-"));
 const admin = handlerServe(testAuthInfo({ username: "alice", role: "admin" }));
 const user = handlerServe(testAuthInfo({ username: "bob", role: "user" }));
-const SAMPLE_PATHS = [PLANTED_SAMPLE_PATH, "LIBREDB_EMBEDDED_SAMPLE_PATH"];
+const SAMPLE_PATHS = [PLANTED_SAMPLE_PATH, SECOND_SAMPLE_PATH];
 
 /** The planted SQL engine (tests/helpers/mcp-planted-sql-seed.ts) every seed of this file is of. */
 const providers = scratchDirectory("studio-mcp-opt-in-planted-");
@@ -126,24 +130,25 @@ describe("the opt-in", () => {
   });
 
   test("never shows the built-in samples, even when both files exist", async () => {
-    // A bundled package's declared sample, listed first, beside the sample table's LibreDB row.
+    // Two bundled packages' declared samples, in the planted order.
     const planted = plantDeclaredSample(join(dir, "artifact"));
+    const second = plantSecondDeclaredSample(join(dir, "second-artifact"));
     const plantedSample = join(dir, PLANTED_SAMPLE_FILE);
     writeFileSync(plantedSample, "");
-    const libredbSample = join(dir, "sample.libredb");
-    writeFileSync(libredbSample, "");
+    const secondSample = join(dir, SECOND_SAMPLE_FILE);
+    writeFileSync(secondSample, "");
     process.env[PLANTED_SAMPLE_PATH] = plantedSample;
-    process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = libredbSample;
-    await seedSamples(planted.packages, PLANTED_FIRST_ORDER);
+    process.env[SECOND_SAMPLE_PATH] = secondSample;
+    await seedSamples({ declared: [planted.declared, second.declared], refused: new Map() }, PLANTED_FIRST_ORDER);
     writeSeedFile(dir, [seed("opted-in")]);
     // Control: the seed listing offers both samples to an admin.
     expect((await getManagedConnections(["admin"])).map((c) => c.seedId)).toEqual([
       "opted-in",
       PLANTED_SAMPLE_SEED_ID,
-      "libredb-embedded-sample",
+      SECOND_SAMPLE_SEED_ID,
     ]);
     expect(await listedIds(admin)).toEqual(["seed:opted-in"]);
-    for (const connectionId of [`seed:${PLANTED_SAMPLE_SEED_ID}`, "seed:libredb-embedded-sample"]) {
+    for (const connectionId of [`seed:${PLANTED_SAMPLE_SEED_ID}`, `seed:${SECOND_SAMPLE_SEED_ID}`]) {
       const result = await callTool(admin, "inspect_schema", { connection_id: connectionId });
       expect(result.content).toEqual([{ type: "text", text: MCP_NOT_VISIBLE_TEXT }]);
     }

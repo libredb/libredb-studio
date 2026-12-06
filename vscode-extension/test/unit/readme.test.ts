@@ -9,6 +9,7 @@ import { channelEnabledEngines, HELD_BACK } from "../../src/backend/channel";
 import { MORE_OPTIONS_TOOLTIP } from "../../src/host/connections/add-connection-flow";
 import { COMMANDS, CONTEXT_KEYS } from "../../src/host/names";
 import { committedPackageCatalog } from "../fakes/package-catalog";
+import { legacyRows } from "../fakes/legacy-rows";
 
 const root = join(__dirname, "..", "..");
 const readme = readFileSync(join(root, "README.md"), "utf8");
@@ -45,7 +46,7 @@ const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 describe("the Marketplace README", () => {
   it("names each enabled engine by its label, and no other engine", () => {
     for (const type of EXTERNAL_DATABASE_TYPES.filter((id) => ENABLED.includes(id))) {
-      assert.ok(readme.includes(CONNECTION_FORM[type].label), type);
+      assert.ok(readme.includes(legacyRows(CONNECTION_FORM)[type].label), type);
     }
     // The engines the channel holds back are served from their provider packages since Db2's and DuckDB's moves, so
     // their names are read from the packages' records beside the bundled forms the channel does not enable.
@@ -55,7 +56,7 @@ describe("the Marketplace README", () => {
       if (record === undefined) throw new Error(`no committed package serves the held-back engine ${type}`);
       return record.displayName;
     });
-    const others = Object.entries(CONNECTION_FORM)
+    const others = Object.entries(legacyRows(CONNECTION_FORM))
       .filter(([type, form]) => !ENABLED.includes(type) && !PRODUCT_NAMES.has(form.label))
       .map(([, form]) => form.label);
     assert.ok([...others, ...heldBack].length > 0);

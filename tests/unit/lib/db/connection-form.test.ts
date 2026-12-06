@@ -31,15 +31,16 @@ import {
 import { CREDENTIAL_WARNINGS } from "@/lib/db/credential-warnings";
 import { type ConnectionFormEntry, projectConnectionForms } from "@/lib/db/engine-catalog/projection";
 import type { DatabaseType } from "@/lib/types";
-import { LEGACY_STAND_IN } from "../../../helpers/fake-legacy-provider";
+import { committedPackageEngineDeclaration } from "../../../helpers/committed-package-catalog";
 import { fixtureEngineDeclaration } from "../../../helpers/fixture-engine-declaration";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
+import { legacyRows } from "../../../helpers/legacy-rows";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const MODULE = join(ROOT, "src/lib/db/connection-form.ts");
-const EVERY_TYPE = [...EXTERNAL_DATABASE_TYPES, "libredb"] as BundledEngineId[];
+const EVERY_TYPE = EXTERNAL_DATABASE_TYPES as BundledEngineId[];
 const MOVED_READERS = [
   "offersSslPanel",
   "connectionFieldLabel",
@@ -179,14 +180,17 @@ describe("src/lib/db/connection-form.ts", () => {
   test("DB_UI_CONFIG is CONNECTION_FORM plus an icon and a colour, for every type", () => {
     expect(Object.keys(CONNECTION_FORM).sort()).toEqual([...EVERY_TYPE].sort());
     for (const type of EVERY_TYPE) {
-      const { icon, color, ...rest } = DB_UI_CONFIG[type];
-      expect({ type, rest }).toEqual({ type, rest: { ...CONNECTION_FORM[type] } });
-      expect({ type, keys: Object.keys(DB_UI_CONFIG[type]) }).toEqual({
+      const { icon, color, ...rest } = legacyRows(DB_UI_CONFIG)[type];
+      expect({ type, rest }).toEqual({ type, rest: { ...legacyRows(CONNECTION_FORM)[type] } });
+      expect({ type, keys: Object.keys(legacyRows(DB_UI_CONFIG)[type]) }).toEqual({
         type,
-        keys: ["icon", "color", ...Object.keys(CONNECTION_FORM[type])],
+        keys: ["icon", "color", ...Object.keys(legacyRows(CONNECTION_FORM)[type])],
       });
       expect({ type, icon: icon !== undefined, color: typeof color }).toEqual({ type, icon: true, color: "string" });
-      expect({ type, branded: "icon" in CONNECTION_FORM[type] || "color" in CONNECTION_FORM[type] }).toEqual({
+      expect({
+        type,
+        branded: "icon" in legacyRows(CONNECTION_FORM)[type] || "color" in legacyRows(CONNECTION_FORM)[type],
+      }).toEqual({
         type,
         branded: false,
       });
@@ -238,7 +242,7 @@ describe("src/lib/db/connection-form.ts", () => {
     for (const type of EVERY_TYPE) {
       expect({ type, offered: offersSslPanel(type) }).toEqual({
         type,
-        offered: CONNECTION_FORM[type].showSslPanel !== false,
+        offered: legacyRows(CONNECTION_FORM)[type].showSslPanel !== false,
       });
     }
   });
@@ -260,6 +264,14 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
     return declaration;
   };
   const formOf = (type: BundledEngineId): ConnectionFormEntry => FORMS[type] as ConnectionFormEntry;
+  /**
+   * LibreDB's declaration as its provider package's committed manifest states it, and its form projected from it: a
+   * real engine's declaration for the cases that hand Studio's projections one, since no legacy engine is left
+   * (#3182).
+   */
+  const LIBREDB = committedPackageEngineDeclaration("provider-libredb", "libredb") as unknown as BundledDeclaration;
+  const LIBREDB_FORM = projectConnectionForms([LIBREDB]).libredb as ConnectionFormEntry;
+  const LIBREDB_ID = LIBREDB.id as BundledEngineId;
   /** A dialog list as a record keyed by field in list order, or undefined where the list is empty. */
   const recordOf = <Entry extends { readonly field: string }, Value>(
     list: readonly Entry[],
@@ -271,7 +283,7 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
   test("each entry is its declaration's form members composed with Studio's function table", () => {
     const differing: string[] = [];
     for (const type of EVERY_TYPE) {
-      const entry = CONNECTION_FORM[type];
+      const entry = legacyRows(CONNECTION_FORM)[type];
       const { displayName, connection } = declared(type);
       const { dialog } = connection;
       const checks = CONNECTION_FORM_FUNCTIONS.checks[type] ?? {};
@@ -307,10 +319,10 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
         JSON.stringify(rest) === JSON.stringify(restExpected) &&
         rest.hostHint === expected.hostHint &&
         rest.hostIdentity === expected.hostIdentity &&
-        connectionFields === CONNECTION_FIELDS[type] &&
+        connectionFields === legacyRows(CONNECTION_FIELDS)[type] &&
         credentialWarnings === CREDENTIAL_WARNINGS[type] &&
         typeof Object.getOwnPropertyDescriptor(entry, "credentialWarnings")?.get === "function" &&
-        entry.showConnectionStringToggle === CONNECTION_FORM_URI_MODE[type] &&
+        entry.showConnectionStringToggle === legacyRows(CONNECTION_FORM_URI_MODE)[type] &&
         JSON.stringify(Object.keys(fieldRules ?? {})) === JSON.stringify(Object.keys(rules ?? {})) &&
         Object.entries(rules ?? {}).every(([field, rule]) => {
           const held: ConnectionFieldRule | undefined = fieldRules?.[field as keyof typeof fieldRules];
@@ -337,19 +349,18 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
     // Databend was the last legacy entry whose rules state a format pattern, so none is compiled until another does.
     expect(
       EVERY_TYPE.flatMap((type) =>
-        Object.keys(CONNECTION_FORM[type].fieldRules ?? {}).flatMap((field) =>
-          CONNECTION_FORM[type].fieldRules?.[field]?.format === undefined ? [] : [{ type, field }],
+        Object.keys(legacyRows(CONNECTION_FORM)[type].fieldRules ?? {}).flatMap((field) =>
+          legacyRows(CONNECTION_FORM)[type].fieldRules?.[field]?.format === undefined ? [] : [{ type, field }],
         ),
       ),
     ).toEqual([]);
     // The record, each entry and each of its records are frozen; the declaration's lists are not handed out.
     expect(Object.isFrozen(CONNECTION_FORM)).toBe(true);
-    expect(EVERY_TYPE.every((type) => Object.isFrozen(CONNECTION_FORM[type]))).toBe(true);
+    expect(EVERY_TYPE.every((type) => Object.isFrozen(legacyRows(CONNECTION_FORM)[type]))).toBe(true);
   });
 
   test("a declaration naming a function Studio holds none for is refused by name when its form is composed", () => {
-    const postgres = declared("libredb");
-    const fixture = fixtureEngineDeclaration(postgres);
+    const fixture = fixtureEngineDeclaration(LIBREDB);
     const naming = { ...fixture, connection: { ...fixture.connection, hostHint: "hostHint" } };
     const fixtureForm = projectConnectionForms([naming]).acmefoo as ConnectionFormEntry;
 
@@ -380,29 +391,31 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
     const empty: ConnectionFormFunctions = { checks: {}, hostHints: {}, hostIdentities: {}, importers: {} };
     // A table holding only what the declarations name composes every engine.
     for (const type of EVERY_TYPE) {
-      const declared = BUNDLED_DECLARED_FIELDS[type].map(({ name }) => name);
+      const declared = legacyRows(BUNDLED_DECLARED_FIELDS)[type].map(({ name }) => name);
       expect(() => composeConnectionForm(type, formOf(type), CONNECTION_FORM_FUNCTIONS, declared)).not.toThrow();
     }
   });
 
   test("a bundled engine's static form takes its declared names and holds no descriptor or class of them", () => {
-    const postgres = formOf("libredb");
     const labelled: ConnectionFormEntry = {
-      ...postgres,
-      dialog: { ...postgres.dialog, labels: [...postgres.dialog.labels, { field: "brokerLane", text: "Broker lane" }] },
+      ...LIBREDB_FORM,
+      dialog: {
+        ...LIBREDB_FORM.dialog,
+        labels: [...LIBREDB_FORM.dialog.labels, { field: "brokerLane", text: "Broker lane" }],
+      },
     };
     // A label naming a field the engine does not declare is refused as a field the dialog does not draw.
-    expect(() => composeConnectionForm("libredb", labelled, CONNECTION_FORM_FUNCTIONS, [])).toThrow("brokerLane");
+    expect(() => composeConnectionForm(LIBREDB_ID, labelled, CONNECTION_FORM_FUNCTIONS, [])).toThrow("brokerLane");
     // Declared, it composes: the label reaches the form, and no descriptor and no class of the field does, since the
     // static entry reaches the browser and holds no grant.
-    const spec = composeConnectionForm("libredb", labelled, CONNECTION_FORM_FUNCTIONS, ["brokerLane"]);
+    const spec = composeConnectionForm(LIBREDB_ID, labelled, CONNECTION_FORM_FUNCTIONS, ["brokerLane"]);
     expect(spec.fieldLabels?.brokerLane).toBe("Broker lane");
     expect(Object.hasOwn(spec, "declaredFields")).toBe(false);
     expect(Object.hasOwn(spec, "fieldClasses")).toBe(false);
   });
 
   test("a composed form offers the SSL / TLS panel exactly where its engine lists any TLS mode, one or several", () => {
-    const fixture = fixtureEngineDeclaration(declared("libredb"));
+    const fixture = fixtureEngineDeclaration(LIBREDB);
     const panelOf = (modes: readonly TlsMode[]) => {
       const listing = { ...fixture, connection: { ...fixture.connection, tls: { modes } } };
       const entry = projectConnectionForms([listing]).acmefoo as ConnectionFormEntry;
@@ -416,10 +429,10 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
   });
 
   test("a form entry for a field the connection dialog does not draw is refused by name when its form is composed", () => {
-    // The stand-in's entry, naming a field it does not take: a planted name, declared with no dialog by no engine the
-    // stand-in's form draws, which the SDK's validator refuses in a dialog entry of an admitted declaration.
-    const type = LEGACY_STAND_IN.type as BundledEngineId;
-    const base = formOf(type);
+    // LibreDB's entry, naming a field it does not take: a planted name, declared with no dialog by no engine LibreDB's
+    // form draws, which the SDK's validator refuses in a dialog entry of an admitted declaration.
+    const type = LIBREDB_ID;
+    const base = LIBREDB_FORM;
     const undrawn = "acmeHostNote";
     const entries: readonly ConnectionFormEntry[] = [
       { ...base, dialog: { ...base.dialog, hints: [{ field: undrawn, text: "A note." }] } },

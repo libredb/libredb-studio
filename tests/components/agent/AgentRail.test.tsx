@@ -28,8 +28,6 @@ import {
 } from "@/hooks/use-connection-payload";
 import { applyStatementName } from "@/components/agent/rail-parts";
 import { useAgentRun } from "@/components/agent/use-agent-run";
-import type { AgentModuleLanguageId } from "@/lib/agent/agent-manifest";
-import * as clientPacks from "@/lib/agent/languages/client";
 import { fillAgentText } from "@/lib/agent/languages/declared-client";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { servedClientCatalog } from "@/lib/catalog/served-client-catalog";
@@ -4209,41 +4207,8 @@ describe("AgentRail", () => {
         },
       );
 
-      /*
-        SQL is the only language whose variants offer the hand-over today, so a real manifest can only show the step
-        stating SQL's terms. This one test substitutes a libredbkv client facet whose data-analysis variant may
-        auto-execute, to show the step states the terms of whichever language the rail resolved rather than SQL's by
-        assumption. The rail reads a module language's facet through `languageClientPack`, so that is what is
-        substituted. Restored in `finally`: `mock.module` reaches every importer in this process.
-      */
-      test("the step states the terms of the language the rail resolved, not SQL's by assumption", async () => {
-        const real = { ...clientPacks };
-        const libredbkv = real.languageClientPack("libredbkv");
-        const handingOver = {
-          ...libredbkv,
-          variants: {
-            ...libredbkv.variants,
-            "data-analysis": { ...libredbkv.variants["data-analysis"]!, canAutoExecute: true },
-          },
-        };
-        try {
-          mock.module("@/lib/agent/languages/client", () => ({
-            ...real,
-            languageClientPack: (language: AgentModuleLanguageId) =>
-              language === "libredbkv" ? handingOver : real.languageClientPack(language),
-          }));
-          // Control: the substitute is what the rail's modules now read.
-          const substituted = await import("@/lib/agent/languages/client");
-          expect(substituted.languageClientPack("libredbkv").variants["data-analysis"]?.canAutoExecute).toBe(true);
-          const view = await consentOf({ connectionType: "libredb" });
-
-          expect(view.getByTestId("agent-auto-execute-terms").textContent).toBe(
-            autoExecuteTerms("data-analysis", "libredbkv"),
-          );
-        } finally {
-          mock.module("@/lib/agent/languages/client", () => real);
-        }
-      });
+      // The step stating the terms of another module language the rail resolved had LibreDB's libredbkv as its
+      // subject: SQL is the one module language since that language became its provider package's data (#3182).
 
       test("a planted package engine granted its own declared language draws the words the server composed for it", async () => {
         try {

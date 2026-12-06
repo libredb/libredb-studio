@@ -13,7 +13,7 @@ import { compileManifestValidator } from "@libredb/provider-sdk/manifest";
 import { MANIFEST_SCHEMA_TEXT } from "@libredb/provider-sdk/manifest-schema";
 import { declaredIconComponent } from "@/components/icons/declared-icon";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { DB_UI_CONFIG, type DBIcon } from "@/lib/db-ui-config";
+import { DB_UI_CONFIG, type DatabaseUIConfig, type DBIcon } from "@/lib/db-ui-config";
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
 import { checkProvidersLock, LOCK_FILE_NAME } from "@/lib/provider-host/providers-lock-format";
 
@@ -103,7 +103,10 @@ export function bundledPackageIconSources(providers: string): Record<string, Ico
  */
 export function writeShippedEngineIcons(extensionRoot: string): void {
   const legacy = Object.fromEntries(
-    Object.entries(DB_UI_CONFIG).map(([type, config]) => [type, { label: config.label, icon: config.icon }]),
+    SHIPPED_DATABASE_TYPES.map((type) => {
+      const config: DatabaseUIConfig = DB_UI_CONFIG[type];
+      return [type, { label: config.label, icon: config.icon }];
+    }),
   );
   const packaged = bundledPackageIconSources(join(extensionRoot, "dist", "providers"));
   writeEngineIcons(

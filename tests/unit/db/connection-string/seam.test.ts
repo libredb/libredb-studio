@@ -11,11 +11,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, extname, join, relative } from "node:path";
 import ts from "typescript";
 import { BUNDLED_CONNECTION_STRINGS } from "@/lib/db/engine-catalog/connection-string.generated";
+import { legacyRows } from "../../../helpers/legacy-rows";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const REGISTRY = join(ROOT, "src/lib/db/connection-string");
 /** The engines whose declaration names a URL TLS reader, a paste reader or a seed check. */
-const NAMING: readonly string[] = Object.entries(BUNDLED_CONNECTION_STRINGS)
+const NAMING: readonly string[] = Object.entries(legacyRows(BUNDLED_CONNECTION_STRINGS))
   .filter(([, entry]) => entry.urlTls !== null || entry.paste !== null || entry.seedCheck !== null)
   .map(([id]) => id)
   .sort();

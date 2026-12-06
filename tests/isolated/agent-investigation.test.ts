@@ -2,10 +2,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spy
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import type { RegisterGrants } from "@libredb/grant-register";
 import { createLocalWorld } from "@workflow/world-local";
 import { streamText, tool } from "ai";
 import { persistedRunFacts } from "@/lib/agent/agent-manifest";
-import { legacyAgentEngine } from "../helpers/legacy-agent-engine";
 import { unreadStopAsksFor } from "@/lib/agent/models";
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
@@ -25,7 +25,7 @@ import { AgentRunStore } from "@/lib/agent/run-store";
 import { AGENT_TOOL_DEFINITIONS, type AgentToolContext, groundsUnderExecutionProfile } from "@/lib/agent/tools";
 import type { AgentRunActor, AgentRunEvent, AgentRunRecord, AgentRunWorkflowType } from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/agent/untrusted-content";
-import { ExecutionProfileError, QueryError } from "@/lib/db/errors";
+import { ExecutionProfileError, QueryError, StudioProfileRefusal } from "@/lib/db/errors";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
@@ -47,9 +47,14 @@ import {
   type EngineConnection,
   forgetServerCatalog,
   installServerCatalog,
+  type ServerCatalog,
   servedEngineRecord,
 } from "@/lib/db/server-catalog";
-import { servingCommittedPackagesWithFunctions } from "../helpers/committed-package-catalog";
+import {
+  type CommittedPackages,
+  committedPackagesWithFunctions,
+  servingCommittedPackagesWithFunctions,
+} from "../helpers/committed-package-catalog";
 import { packageEngineSessions } from "../helpers/planted-sql-overlay";
 import { asExecuteAnswer } from "./fixtures/agent-eval-package";
 import {
@@ -77,9 +82,14 @@ import {
   responsesTextStream,
   responsesToolCallStream,
 } from "./fixtures/agent-transport";
-import { BUNDLED_FENCE_TAGS } from "../helpers/bundled-fence-tags";
-import { engineServerDialect } from "@/lib/agent/languages/engines/server";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
+import { PLANTED_FENCE_ALIAS, plantedFenceCatalog } from "../helpers/planted-fence-alias";
+import { withCatalogInPlaceOf } from "../helpers/committed-package-catalog";
+import {
+  WALKED_ENGINE as WALKED_ENGINE_ID,
+  walkedEngineCatalog,
+  walkedEngineRecord,
+  walkedEngineSessions,
+} from "../helpers/walked-package-engine";
 import { workflowAvailability } from "../helpers/bundled-agent-registry";
 
 /**
@@ -113,10 +123,31 @@ afterAll(forgetHostCore);
 // PostgreSQL is served from its provider package (#3177): a run on it reads the package's record and runs its agent
 // functions (its catalog composers and capture builder), over sessions stood in for by fake session entries whose one
 // execute is the spy `queryReadOnly` (`packageEngineSessions`), since the package's own open would dial a database.
-beforeAll(async () => installServerCatalog(await servingCommittedPackagesWithFunctions("provider-postgres")));
+let SERVED: ServerCatalog;
+/** PostgreSQL's package admitted for a catalog composed beside the walked engine (`Boot.walked`). */
+let POSTGRES_PACKAGES: CommittedPackages;
+beforeAll(async () => {
+  SERVED = await servingCommittedPackagesWithFunctions("provider-postgres");
+  POSTGRES_PACKAGES = await committedPackagesWithFunctions("provider-postgres");
+  installServerCatalog(SERVED);
+});
 afterAll(forgetServerCatalog);
+// A case on the walked engine installs its catalog in place of the served one (`Boot.walked`): the next case starts
+// from the served one again.
+afterEach(() => {
+  forgetServerCatalog();
+  installServerCatalog(SERVED);
+});
 
 const ACTOR: AgentRunActor = { sessionId: "sess_1", role: "admin" };
+
+/**
+ * The engine a run grounds through its provider's own inventory: a planted provider package engine whose agent dialect
+ * composes no catalog capture, whose object model is the capabilities the case hands it, and whose read-only metadata
+ * session's tree reads answer what the boot's provider double answers (`Boot.walked`). A legacy engine's walk read its
+ * provider through the run's acquirer until LibreDB, the last legacy engine, moved into its provider package (#3182).
+ */
+const WALKED_ENGINE = WALKED_ENGINE_ID as DatabaseType;
 
 const CONNECTION: DatabaseConnection = {
   id: "conn_1",
@@ -137,17 +168,6 @@ const CAPABILITIES: ProviderCapabilities = {
   defaultPort: 5432,
   schemaRefreshPattern: "manual",
 };
-
-/**
- * A legacy engine whose agent dialect states no composed catalog capture, so a plan run grounds on the provider's
- * own inventory, which `describesSchema` answers here: read at run time by that property, never named, and
- * refused by name when no engine has it. Whether the rows are derived groupings is the capability below alone.
- */
-function providerInventoryEngine(): DatabaseType {
-  const found = [...LEGACY_ENGINE_IDS].find((id) => engineServerDialect(id).catalogCapture === "unsupported");
-  if (found === undefined) throw new Error("no legacy engine grounds a plan run on its provider's inventory");
-  return found as DatabaseType;
-}
 
 /** One object as a grounding fixture declares it, before the walk addresses it. */
 interface GroundedObject {
@@ -195,6 +215,17 @@ interface Boot {
   readonly resources: AgentToolResources;
   readonly queryReadOnly: ReturnType<typeof mock>;
   readonly acquireProvider: ReturnType<typeof mock>;
+  /**
+   * The resources of a run on the walked engine (`WALKED_ENGINE`) whose object model is `capabilities`: installs the
+   * catalog serving it beside PostgreSQL's package in place of the served one, and answers its connection, those
+   * capabilities and its sessions, whose tree reads are the boot's provider double's (`describesSchema`) and whose
+   * opens ask `acquireFails` under the profile each is opened with, as the PostgreSQL sessions do. `grants` changes its
+   * register row (`walkedEngineCatalog`).
+   */
+  readonly walked: (
+    capabilities: ProviderCapabilities,
+    grants?: Partial<RegisterGrants>,
+  ) => Pick<AgentToolResources, "connection" | "capabilities" | "sessions">;
 }
 
 interface BootOptions {
@@ -304,6 +335,27 @@ function boot(dataDir: string, options: BootOptions = {}): Boot {
     return startedAtMs + (options.spentMs ?? 0);
   };
 
+  const walked = (capabilities: ProviderCapabilities, grants?: Partial<RegisterGrants>) => {
+    const catalog = walkedEngineCatalog(capabilities, POSTGRES_PACKAGES, grants);
+    forgetServerCatalog();
+    installServerCatalog(catalog);
+    const sessions = walkedEngineSessions(walkedEngineRecord(catalog), provider, {
+      id: CONNECTION.id,
+      name: CONNECTION.name,
+      createdAt: CONNECTION.createdAt,
+    }).sessions;
+    return {
+      connection: { ...CONNECTION, type: WALKED_ENGINE },
+      capabilities,
+      sessions: {
+        metadataTree: opening("agent-operations", sessions.metadataTree),
+        monitoring: opening("agent-operations", sessions.monitoring),
+        readOnlyStatements: opening("agent-read-only", sessions.readOnlyStatements),
+        composedStatements: opening("agent-operations", sessions.composedStatements),
+      },
+    };
+  };
+
   return {
     service: new AgentRunService({ store, resources: { tracker, artifacts } }),
     store,
@@ -327,6 +379,7 @@ function boot(dataDir: string, options: BootOptions = {}): Boot {
     },
     queryReadOnly,
     acquireProvider,
+    walked,
   };
 }
 
@@ -1455,11 +1508,7 @@ describe("planning mode runs no statement of the user's", () => {
         // `OBJECT_CAPABILITIES` so the walk REACHES the provider and is refused by it. With no
         // kind declared it would be refused one step earlier, by this server, and the run would
         // be told something true about the declaration instead of about the database.
-        resources: {
-          ...b.resources,
-          connection: { ...CONNECTION, type: "libredb" },
-          capabilities: OBJECT_CAPABILITIES,
-        },
+        resources: { ...b.resources, ...b.walked(OBJECT_CAPABILITIES) },
       });
 
       const rules = rulesOf(script.turns[0] as Turn);
@@ -1512,7 +1561,6 @@ describe("planning mode runs no statement of the user's", () => {
       const planOnProvider = async (
         language: ProviderCapabilities["queryLanguage"],
         labels?: ProviderLabels,
-        type: DatabaseType = "libredb",
       ): Promise<{ readonly rules: string; readonly transcript: string }> => {
         const b = boot(freshDataDir(), { describesSchema: async () => PROVIDER_INVENTORY });
         const run = await startRun(b, "planning");
@@ -1523,8 +1571,7 @@ describe("planning mode runs no statement of the user's", () => {
           model: await modelOver(script.fetch),
           resources: {
             ...b.resources,
-            connection: { ...CONNECTION, type },
-            capabilities: { ...OBJECT_CAPABILITIES, queryLanguage: language, declaresForeignKeys: false },
+            ...b.walked({ ...OBJECT_CAPABILITIES, queryLanguage: language, declaresForeignKeys: false }),
             ...(labels === undefined ? {} : { labels }),
           },
         });
@@ -1601,9 +1648,9 @@ describe("planning mode runs no statement of the user's", () => {
       test("a json engine is asked for its own language, in a block still tagged with its type-id", async () => {
         const { rules } = await planOnProvider("json");
 
-        expect(rules).toContain("written in this libredb database's own query language");
+        expect(rules).toContain(`written in this ${WALKED_ENGINE} database's own query language`);
         expect(rules).toContain("This engine speaks no SQL");
-        expect(rules).toContain("Put it in a single fenced block tagged `libredb`");
+        expect(rules).toContain(`Put it in a single fenced block tagged \`${WALKED_ENGINE}\``);
         // The SQL arm's own opening, which must not also be present: one message with
         // two contracts in it leaves the model to pick (the #350 failure).
         expect(rules).not.toContain("Produce ONE runnable statement: the statement that answers the question.");
@@ -1837,13 +1884,12 @@ describe("planning mode runs no statement of the user's", () => {
           model: await modelOver(script.fetch),
           resources: {
             ...b.resources,
-            connection: { ...CONNECTION, type: providerInventoryEngine() },
-            capabilities: {
+            ...b.walked({
               ...OBJECT_CAPABILITIES,
               queryLanguage: "json",
               declaresForeignKeys: false,
               tablesAreDerivedGroupings: true,
-            },
+            }),
             labels: KEY_PATTERN_LABELS,
           },
         });
@@ -2261,7 +2307,7 @@ describe("planning mode runs no statement of the user's", () => {
         // The engine decides it: grounding is served for the dialects
         // that supply a `catalogCapture`, and on anything else the run has no inventory
         // at all.
-        resources: { ...b.resources, connection: { ...CONNECTION, type: "libredb" } },
+        resources: { ...b.resources, ...b.walked(CAPABILITIES) },
       });
 
       const rules = rulesOfTurn(script.turns[0] as Turn);
@@ -2356,11 +2402,7 @@ describe("planning mode runs no statement of the user's", () => {
       await runInvestigation(run.runId, {
         service: b.service,
         model: await modelOver(script.fetch),
-        resources: {
-          ...b.resources,
-          connection: { ...CONNECTION, type: "libredb" },
-          capabilities: OBJECT_CAPABILITIES,
-        },
+        resources: { ...b.resources, ...b.walked(OBJECT_CAPABILITIES) },
       });
 
       const rules = rulesOfTurn(script.turns[0] as Turn);
@@ -2408,7 +2450,7 @@ describe("planning mode runs no statement of the user's", () => {
       await runInvestigation(run.runId, {
         service: b.service,
         model: await modelOver(script.fetch),
-        resources: { ...b.resources, connection: { ...CONNECTION, type: "libredb" } },
+        resources: { ...b.resources, ...b.walked(CAPABILITIES) },
       });
 
       const rules = rulesOfTurn(script.turns[0] as Turn);
@@ -2416,7 +2458,7 @@ describe("planning mode runs no statement of the user's", () => {
       // The same permission the grounded path carries, spelled with this connection's
       // own tag so the hand-off is offered here too.
       expect(rules).toContain("A reading is not always prose");
-      expect(rules).toContain("fenced block tagged `libredb`");
+      expect(rules).toContain(`fenced block tagged \`${WALKED_ENGINE}\``);
       expect(rules).toContain("READ WHAT THE ENGINE REPORTS ABOUT ITSELF");
       // And the line the permission may not cross: the engine's reporting objects are
       // not this database's schema, so naming one invents nothing — naming a table of
@@ -2526,18 +2568,25 @@ describe("planning mode runs no statement of the user's", () => {
         await runInvestigation(run.runId, {
           service: b.service,
           model: await modelOver(script.fetch),
-          resources: { ...b.resources, connection: { ...CONNECTION, type }, capabilities },
+          resources: {
+            ...b.resources,
+            ...(type === WALKED_ENGINE
+              ? b.walked(capabilities)
+              : { connection: { ...CONNECTION, type }, capabilities }),
+          },
         });
 
         const turn = script.turns[0] as Turn;
         return { rules: rulesOfTurn(turn), transcript: turn.transcript };
       };
 
-      test("a grounded operations plan on LibreDB may name only readings LibreDB offers", async () => {
+      // LibreDB was this case's engine until its move into its provider package (#3182): the walked engine is grounded
+      // through its provider's own description of its objects as LibreDB was.
+      test("a grounded operations plan on an engine that describes its own objects may name only readings that engine offers", async () => {
         // Grounded through the provider's own description of its objects (`OBJECT_CAPABILITIES`), so the
         // inventory holds one table whatever the engine's catalog SQL would be.
         const { rules } = await operationsPlanRulesOn(
-          "libredb",
+          WALKED_ENGINE,
           {
             describesSchema: async () => [
               {
@@ -2553,8 +2602,8 @@ describe("planning mode runs no statement of the user's", () => {
         // Grounded, so this is the arm that produced the live defect: it names the real
         // tables AND the wrong engine's views.
         expect(rules).toContain("A schema inventory for this database is in this conversation");
-        expect(rules).toContain("This database is libredb and nothing else");
-        expect(rules).toContain("every reading you name must be one a libredb engine actually offers");
+        expect(rules).toContain(`This database is ${WALKED_ENGINE} and nothing else`);
+        expect(rules).toContain(`every reading you name must be one a ${WALKED_ENGINE} engine actually offers`);
         // The constraint has to bite on the readings rather than on the engine's name,
         // because naming the engine alone is what was already happening.
         expect(rules).toContain("belongs to a different engine");
@@ -2565,7 +2614,7 @@ describe("planning mode runs no statement of the user's", () => {
 
       /*
         The same rule on the other grounded engine, so the type is spliced from the
-        connection rather than written into the sentence. A rule that said "libredb" for
+        connection rather than written into the sentence. A rule that said the walked engine's id for
         every engine would pass the test above and be worse than saying nothing.
       */
       test("the same plan on PostgreSQL names PostgreSQL, and no other engine", async () => {
@@ -2573,7 +2622,7 @@ describe("planning mode runs no statement of the user's", () => {
 
         expect(rules).toContain("This database is postgres and nothing else");
         expect(rules).toContain("every reading you name must be one a postgres engine actually offers");
-        expect(rules).not.toContain("libredb");
+        expect(rules).not.toContain(WALKED_ENGINE);
       });
 
       /*
@@ -2584,7 +2633,7 @@ describe("planning mode runs no statement of the user's", () => {
       test("an ungrounded operations plan is told the engine as well as that it saw nothing", async () => {
         // `OBJECT_CAPABILITIES` so the walk reaches this fixture's provider and is refused BY
         // IT, which is what "this server cannot ground this engine" means here.
-        const engine = providerInventoryEngine();
+        const engine = WALKED_ENGINE;
         const { rules, transcript } = await operationsPlanRulesOn(engine, {}, OBJECT_CAPABILITIES);
 
         expect(rules).toContain("No schema inventory is available to this run");
@@ -2679,11 +2728,14 @@ describe("planning mode runs no statement of the user's", () => {
       closing: string,
       options: {
         readonly workflowType?: AgentRunWorkflowType;
-        readonly type?: DatabaseType;
+        /** The run is on the walked engine (`Boot.walked`), not on the suite's PostgreSQL connection. */
+        readonly walked?: true;
         readonly language?: ProviderCapabilities["queryLanguage"];
       } = {},
     ): Promise<readonly AgentRunEvent[]> => {
       const b = boot(freshDataDir(), { answer: catalog });
+      const capabilities =
+        options.language === undefined ? CAPABILITIES : { ...CAPABILITIES, queryLanguage: options.language };
       const run = await startRun(b, "planning", options.workflowType);
       // Two turns of the same prose: the drive now asks a grounded plan run that named no
       // statement to write one, and a model with nothing new to say repeats itself. The
@@ -2695,10 +2747,7 @@ describe("planning mode runs no statement of the user's", () => {
         model: await modelOver(script.fetch),
         resources: {
           ...b.resources,
-          ...(options.type === undefined ? {} : { connection: { ...CONNECTION, type: options.type } }),
-          ...(options.language === undefined
-            ? {}
-            : { capabilities: { ...CAPABILITIES, queryLanguage: options.language } }),
+          ...(options.walked === true ? b.walked(capabilities) : { capabilities }),
         },
       });
 
@@ -2754,13 +2803,13 @@ describe("planning mode runs no statement of the user's", () => {
     test("a run with no inventory records that it checked nothing, not that nothing was wrong", async () => {
       // Tagged `sql`, which names no engine: a `postgres` tag here would be the model
       // writing for one database while connected to another, and is refused as such.
-      const drafted = draftedIn(await planWith(fenced("SELECT * FROM anything", "sql"), { type: "libredb" }));
+      const drafted = draftedIn(await planWith(fenced("SELECT * FROM anything", "sql"), { walked: true }));
 
       // The type is `neo4j` and the CAPABILITIES are still SQL's, which is what makes
       // this the no-inventory case rather than #414's: the validation asks the
       // provider's declared language, so this run is a SQL engine with no inventory.
       expect(drafted).toMatchObject({
-        dialect: "libredb",
+        dialect: WALKED_ENGINE,
         guardApplicable: true,
         identifiers: { kind: "no-inventory" },
       });
@@ -2776,10 +2825,10 @@ describe("planning mode runs no statement of the user's", () => {
     */
     test("a draft on an engine whose statements are not SQL is recorded as unjudged, not as an objection", async () => {
       const aggregation = 'db.orders.aggregate([{ $group: { _id: "$customerId", n: { $sum: 1 } } }])';
-      const drafted = draftedIn(await planWith(fenced(aggregation, "libredb"), { type: "libredb", language: "json" }));
+      const drafted = draftedIn(await planWith(fenced(aggregation, WALKED_ENGINE), { walked: true, language: "json" }));
 
       expect(drafted).toMatchObject({
-        dialect: "libredb",
+        dialect: WALKED_ENGINE,
         sql: aggregation,
         guardApplicable: false,
         // `false`, because a guard that read nothing established nothing — and no
@@ -2790,7 +2839,7 @@ describe("planning mode runs no statement of the user's", () => {
       expect(drafted).not.toHaveProperty("guardViolation");
       // Still recorded, and still the run's deliverable: declining to judge a draft is
       // not declining to keep it.
-      expect(kindsOf(await planWith(fenced(aggregation, "libredb"), { type: "libredb", language: "json" }))).toContain(
+      expect(kindsOf(await planWith(fenced(aggregation, WALKED_ENGINE), { walked: true, language: "json" }))).toContain(
         "plan-statement-drafted",
       );
     });
@@ -2812,13 +2861,16 @@ describe("planning mode runs no statement of the user's", () => {
       written for that engine exactly as the `duckdb` one above is. Read as naming no engine, such a
       block was recorded as this run's statement: stamped `postgres`, judged by the SQL guard, its
       identifier check reporting no unknown table in a text that names none, and the run scored
-      answered without ever being asked for the SQL. The tag is read at run time from the bundled
-      fence tags: the first that is not its engine's id and names an engine other than postgres.
+      answered without ever being asked for the SQL. The tag is a planted package engine's alias
+      (tests/helpers/planted-fence-alias.ts): no bundled engine states an alias since LibreDB's
+      moved into its provider package (#3182).
     */
     test("a block in a tag that names another engine by alias is not recorded as a PostgreSQL run's statement, and the run is asked for one", async () => {
-      const tag = [...BUNDLED_FENCE_TAGS].find(([name, engine]) => name !== engine && engine !== "postgres")?.[0];
-      if (tag === undefined) throw new Error("no bundled fence tag names an engine other than postgres by alias");
-      const events = await planWith(fenced("read everything", tag));
+      const events = await withCatalogInPlaceOf(
+        () => SERVED,
+        plantedFenceCatalog(POSTGRES_PACKAGES).server,
+        () => planWith(fenced("read everything", PLANTED_FENCE_ALIAS)),
+      );
 
       expect(draftedIn(events)).toBeUndefined();
       expect(events.filter((event) => event.kind === "guidance-issued").map((event) => event.notice)).toContain(
@@ -5632,13 +5684,17 @@ describe("a run opened with auto-execute is told what the gate needs", () => {
 describe("a run whose grounding the execution profile refuses", () => {
   const column = (name: string): ColumnSchema => ({ name, type: "string", nullable: true, isPrimary: false });
   const ORDERS: GroundedObject = { name: "orders", columns: [column("customerId")], indexes: [], foreignKeys: [] };
+  // Studio's own refusal, which is what a package engine's session opener raises and its record answers as raised.
   const tooBroad = () =>
-    new ExecutionProfileError("this user can write, so the profile will not run as it", "PROFILE_PRIVILEGES_TOO_BROAD");
+    new StudioProfileRefusal("this user can write, so the profile will not run as it", "PROFILE_PRIVILEGES_TOO_BROAD");
 
   const clusterResources = (b: Boot): AgentToolResources => ({
     ...b.resources,
-    connection: { ...CONNECTION, type: "libredb" },
-    capabilities: { ...OBJECT_CAPABILITIES, queryLanguage: "json", declaresForeignKeys: false },
+    // A curated reading granted, so the operations workflow opens in agent mode as it did on LibreDB's legacy record.
+    ...b.walked(
+      { ...OBJECT_CAPABILITIES, queryLanguage: "json", declaresForeignKeys: false },
+      { agentReadings: ["health"] },
+    ),
   });
 
   test("an engine's own inventory is read under the profile its statements take exactly when the run sends them", () => {
@@ -5646,10 +5702,12 @@ describe("a run whose grounding the execution profile refuses", () => {
     // statement-sending agent run on a language of its own, so its refusal lands at the grounding, before any turn.
     const run = (fields: Pick<AgentToolContext, "mode" | "workflowType" | "statementLanguage">) =>
       groundsUnderExecutionProfile(fields as AgentToolContext);
-    expect(run({ mode: "agent", workflowType: "investigation", statementLanguage: "libredbkv" })).toBe(true);
-    expect(run({ mode: "agent", workflowType: "data-analysis", statementLanguage: "libredbkv" })).toBe(true);
-    expect(run({ mode: "agent", workflowType: "operations", statementLanguage: "libredbkv" })).toBe(false);
-    expect(run({ mode: "planning", workflowType: "investigation", statementLanguage: "libredbkv" })).toBe(false);
+    // A language of its own, as a package engine's declared language is: no module language but SQL is left.
+    const own = "acmeread" as AgentToolContext["statementLanguage"];
+    expect(run({ mode: "agent", workflowType: "investigation", statementLanguage: own })).toBe(true);
+    expect(run({ mode: "agent", workflowType: "data-analysis", statementLanguage: own })).toBe(true);
+    expect(run({ mode: "agent", workflowType: "operations", statementLanguage: own })).toBe(false);
+    expect(run({ mode: "planning", workflowType: "investigation", statementLanguage: own })).toBe(false);
     expect(run({ mode: "agent", workflowType: "investigation" })).toBe(false);
   });
 
@@ -5659,7 +5717,7 @@ describe("a run whose grounding the execution profile refuses", () => {
     workflowType: AgentRunWorkflowType,
     type: DatabaseType,
   ): Promise<AgentRunRecord> {
-    const availability = workflowAvailability(mode, workflowType, legacyAgentEngine(type));
+    const availability = workflowAvailability(mode, workflowType, servedEngineRecord(type));
     if (!availability.open) throw new Error(`${workflowType} does not open on ${type}`);
     return b.service.start({
       mode,
@@ -5671,41 +5729,9 @@ describe("a run whose grounding the execution profile refuses", () => {
     });
   }
 
-  /** What every refused statement-sending run must show: no turn, no statement, the code recorded, the error thrown. */
-  async function expectEndedBeforeAnyTurn(b: Boot, run: AgentRunRecord, resources: AgentToolResources): Promise<void> {
-    const script = scriptedModel(answersProse("never asked"), answersProse("never asked"));
-    const refused = await runInvestigation(run.runId, {
-      service: b.service,
-      model: await modelOver(script.fetch),
-      resources,
-    }).catch((error: unknown) => error);
-
-    expect(refused).toBeInstanceOf(ExecutionProfileError);
-    expect((refused as ExecutionProfileError).reasonCode).toBe("PROFILE_PRIVILEGES_TOO_BROAD");
-    expect(script.turns).toHaveLength(0);
-    const events = await eventsOf(b.store, run.runId);
-    expect(kindsOf(events)).not.toContain("statement-drafted");
-    expect(kindsOf(events)).not.toContain("tool-invoked");
-    const unavailable = events.filter((event) => event.kind === "context-unavailable");
-    expect(unavailable).toHaveLength(1);
-    expect(unavailable[0]).toMatchObject({
-      reasonCode: "CATALOG_READ_REFUSED",
-      profileReasonCode: "PROFILE_PRIVILEGES_TOO_BROAD",
-    });
-  }
-
-  test("a Kubernetes run ends before its first model turn, its grounding taken under the profile its reads take", async () => {
-    // Only the read-only profile refuses here: a grounding taken under the operations profile, which sends no
-    // statement and so proves nothing, would be granted, and the run would go on to a turn it cannot use.
-    const b = boot(freshDataDir(), {
-      describesSchema: async () => [ORDERS],
-      acquireFails: (profile) => (profile === "agent-read-only" ? tooBroad() : undefined),
-    });
-    const run = await startRunIn(b, "agent", "investigation", "libredb");
-
-    await expectEndedBeforeAnyTurn(b, run, clusterResources(b));
-    expect(b.acquireProvider.mock.calls.map((call) => call[1])).toEqual(["agent-read-only"]);
-  });
+  // A statement-sending run on a legacy engine of a language of its own had LibreDB as its last subject: its provider
+  // package serves it since #3182, and a package engine's statement-sending grounding is held by
+  // agent-package-engine-grounding.test.ts.
 
   // The PostgreSQL case left with its legacy provider (#3177): a provider package engine whose package refuses its
   // read-only session under a deny code ends before its first model turn, in tests/isolated/agent-package-engine-drive.test.ts
@@ -5719,13 +5745,15 @@ describe("a run whose grounding the execution profile refuses", () => {
     "a %s %s run records the refusal and goes on to its first turn, ungrounded",
     async (mode, workflowType) => {
       const b = boot(freshDataDir(), { describesSchema: async () => [ORDERS], acquireFails: () => tooBroad() });
-      const run = await startRunIn(b, mode, workflowType, "libredb");
+      // The walked engine's catalog is installed first, so the run opens on its record.
+      const resources = clusterResources(b);
+      const run = await startRunIn(b, mode, workflowType, WALKED_ENGINE);
       const script = scriptedModel(answersProse("a plan"), answersProse("a plan"));
 
       await runInvestigation(run.runId, {
         service: b.service,
         model: await modelOver(script.fetch),
-        resources: clusterResources(b),
+        resources,
       });
 
       expect(script.turns.length).toBeGreaterThan(0);
@@ -6259,13 +6287,14 @@ describe("agent mode is no wider than it was, on an engine grounding now reaches
     // `queryReadOnly`. One fixture, both real behaviours, in the order a live run meets
     // them.
     // An engine whose plan grounds on the provider's own inventory, as the key-value run this pins did.
-    const engine = providerInventoryEngine();
+    const engine = WALKED_ENGINE;
     let acquisitions = 0;
     const b = boot(freshDataDir(), {
       describesSchema: async () => [{ name: "orders", columns: [column("customerId")], indexes: [], foreignKeys: [] }],
       acquireFails: () =>
         ++acquisitions > 1
-          ? new ExecutionProfileError(
+          ? // Studio's own refusal, which is what a package engine's session opener raises.
+            new StudioProfileRefusal(
               `Provider type "${engine}" implements no read-only statement path (queryReadOnly)`,
               "PROFILE_UNSUPPORTED_BY_PROVIDER",
             )
@@ -6287,8 +6316,7 @@ describe("agent mode is no wider than it was, on an engine grounding now reaches
         model: await modelOver(script.fetch),
         resources: {
           ...b.resources,
-          connection: { ...CONNECTION, type: engine },
-          capabilities: { ...OBJECT_CAPABILITIES, queryLanguage: "json", declaresForeignKeys: false },
+          ...b.walked({ ...OBJECT_CAPABILITIES, queryLanguage: "json", declaresForeignKeys: false }),
         },
       }),
     ).rejects.toThrow(ExecutionProfileError);

@@ -7,7 +7,7 @@ import { describe, test, expect, beforeEach, afterEach, mock } from "bun:test";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import type { TypedConfirmationAsk } from "@/lib/db/types";
-import { installStandInVocabulary, STAND_IN_TYPE } from "../helpers/stand-in-vocabulary";
+import { installStandInVocabulary, STAND_IN_TYPE, standInCatalog } from "../helpers/stand-in-vocabulary";
 
 /*
   How long the dialog waits for the AI analysis, shortened so a test can outlast it. Its own file because
@@ -79,6 +79,10 @@ describe("QuerySafetyDialog: a slow or hung AI analysis", () => {
     cleanup();
   });
 
+  /**
+   * The dialog rendered with `props` over its defaults, in the published catalog with the stand-in planted beside it
+   * (tests/helpers/stand-in-vocabulary.ts), so a case reads PostgreSQL's package and the stand-in alike.
+   */
   function renderDialog(props: Partial<React.ComponentProps<typeof QuerySafetyDialog>> = {}) {
     return render(
       <QuerySafetyDialog
@@ -90,6 +94,7 @@ describe("QuerySafetyDialog: a slow or hung AI analysis", () => {
         onProceed={onProceed}
         {...props}
       />,
+      { catalog: standInCatalog().client },
     );
   }
 
@@ -207,7 +212,7 @@ describe("QuerySafetyDialog: a slow or hung AI analysis", () => {
     const remove = installStandInVocabulary({ safetyAnalysis: false });
     try {
       globalThis.fetch = hangingFetch() as unknown as typeof fetch;
-      // The stand-in row sits under LibreDB's type, so the first opening, which analyzes, is on PostgreSQL, served from
+      // The stand-in row keeps its statements local, so the first opening, which analyzes, is on PostgreSQL, served from
       // its provider package (#3177).
       const view = renderDialog({ databaseType: "postgres" });
       expect(screen.getByText("Analyzing query safety...")).toBeTruthy();

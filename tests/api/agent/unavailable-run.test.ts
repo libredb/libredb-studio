@@ -25,6 +25,8 @@ import * as realModelAdapter from "@/lib/agent/model-adapter";
 import * as realRunStore from "@/lib/agent/run-store";
 import { runHeaderRefusal } from "@/lib/agent/run-ledger-ids";
 import { servedClientPacks } from "@/lib/agent/languages/server";
+import { agentPackageLanguageCatalog } from "../../helpers/agent-package-catalog";
+import { withCatalog } from "../../helpers/package-catalog";
 import type { AgentRunEvent } from "@/lib/agent/types";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import * as realAuth from "@/lib/auth";
@@ -236,40 +238,44 @@ describe("a run whose ledger names an id this Studio does not have", () => {
   ] as const)(
     "%s on a %s run (%s) answers the run's owner 409 AGENT_RUN_UNAVAILABLE by name and reaches nothing",
     async (route, state, id) => {
-      const runId = `arun_${route.replace(" ", "")}_${state}_${id}`.toLowerCase();
-      const header =
-        id === "cobol"
-          ? { statementLanguage: "cobol" }
-          : id === "workflow"
-            ? { statementLanguage: languageWithoutQueryOptimization() }
-            : { verifier: "agent-nonexistent.1" };
-      const workflowType =
-        id === "verifier" ? "investigation" : id === "workflow" ? "query-optimization" : "data-analysis";
-      await open(runId, header, workflowType);
-      if (state === "finished") await finished(runId);
-      if (state === "paused") await paused(runId);
-      if (state === "running") await started(runId);
-      const before = await chunkCount(runId);
+      // A planted package language offering no query-optimization workflow is served beside the module languages:
+      // SQL, the one module language since LibreDB's libredbkv became its provider package's data (#3182), offers it.
+      await withCatalog(agentPackageLanguageCatalog(), async () => {
+        const runId = `arun_${route.replace(" ", "")}_${state}_${id}`.toLowerCase();
+        const header =
+          id === "cobol"
+            ? { statementLanguage: "cobol" }
+            : id === "workflow"
+              ? { statementLanguage: languageWithoutQueryOptimization() }
+              : { verifier: "agent-nonexistent.1" };
+        const workflowType =
+          id === "verifier" ? "investigation" : id === "workflow" ? "query-optimization" : "data-analysis";
+        await open(runId, header, workflowType);
+        if (state === "finished") await finished(runId);
+        if (state === "paused") await paused(runId);
+        if (state === "running") await started(runId);
+        const before = await chunkCount(runId);
 
-      const response = await ROUTES[route](runId);
+        const response = await ROUTES[route](runId);
 
-      expect(response.status).toBe(409);
-      expect(await response.json()).toEqual({
-        error: runHeaderRefusal({ mode: "agent", workflowType, ...header })?.sentence,
-        code: "AGENT_RUN_UNAVAILABLE",
-        statusCode: 409,
-      });
-      expect(reached).toEqual([]);
-      expect(await chunkCount(runId)).toBe(before);
-      // A refused drive records no failed ending: the status read that refuses it comes before the drive's own
-      // failure recording, which would log at error.
-      expect(logError).not.toHaveBeenCalled();
-      expect(warn).toHaveBeenCalledTimes(1);
-      expect(warn.mock.calls[0]?.[0]).toBe("Agent run unavailable");
-      expect(warn.mock.calls[0]?.[1]).toMatchObject({
-        runId,
-        field: { cobol: "statementLanguage", workflow: "workflowType", verifier: "verifier" }[id],
-        reason: "unknown",
+        expect(response.status).toBe(409);
+        expect(await response.json()).toEqual({
+          error: runHeaderRefusal({ mode: "agent", workflowType, ...header })?.sentence,
+          code: "AGENT_RUN_UNAVAILABLE",
+          statusCode: 409,
+        });
+        expect(reached).toEqual([]);
+        expect(await chunkCount(runId)).toBe(before);
+        // A refused drive records no failed ending: the status read that refuses it comes before the drive's own
+        // failure recording, which would log at error.
+        expect(logError).not.toHaveBeenCalled();
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn.mock.calls[0]?.[0]).toBe("Agent run unavailable");
+        expect(warn.mock.calls[0]?.[1]).toMatchObject({
+          runId,
+          field: { cobol: "statementLanguage", workflow: "workflowType", verifier: "verifier" }[id],
+          reason: "unknown",
+        });
       });
     },
   );

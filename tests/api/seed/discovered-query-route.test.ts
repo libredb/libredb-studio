@@ -20,18 +20,19 @@ import { resetDiscoveryCache } from "@/lib/seed/discovery-loader";
 import { resetVaultCache } from "@/lib/seed/vault-client";
 import type { DatabaseConnection } from "@/lib/types";
 import { postgresService, writeDiscoveryExport, type DiscoveryExportFixture } from "../../helpers/discovery-fixture";
-import { createMockProvider } from "../../helpers/mock-provider";
-import { editorEntryOf } from "../../helpers/editor-session-entry";
+import { createMockProvider, servingMockProvider } from "../../helpers/mock-provider";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { closeAll, httpListener, jsonAnswer, type Listener } from "../../helpers/node-transport-fixtures";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
-import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
 
-// PostgreSQL, the connection type the cases here name, is served by its provider package (#3177), so the file installs
-// the catalog serving it.
-beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+const mockProvider = createMockProvider();
+// PostgreSQL, the connection type the cases here name, is served by its committed provider package (#3177), its session
+// the provider double (`servingMockProvider`), opened by the real factory through the host core. The double ran
+// through the legacy bridge before LibreDB, the last legacy engine, moved into its provider package (#3182).
+const fileCatalog = await servingMockProvider(mockProvider, "provider-postgres");
+beforeAll(() => installServerCatalog(fileCatalog));
 afterAll(forgetServerCatalog);
 
 // The editor query reads the process's host core (src/lib/provider-host/instance.ts), so this file composes its own.
@@ -40,9 +41,14 @@ afterAll(forgetHostCore);
 
 const VAULT_REFERENCE = "${vault:secret/data/a#b}";
 
-const mockProvider = createMockProvider();
-const mockGetOrCreateEditorSession = mock<(connection: DatabaseConnection) => Promise<CachedSession>>(async () =>
-  editorEntryOf(mockProvider),
+/** The editor's open: the real one, recorded so a case reads the connection it was handed. */
+const mockGetOrCreateEditorSession = mock<
+  (connection: DatabaseConnection, ...rest: unknown[]) => Promise<CachedSession>
+>((connection, ...rest) =>
+  actualFactory.getOrCreateEditorSession(
+    connection,
+    ...(rest as Parameters<typeof actualFactory.getOrCreateEditorSession> extends [unknown, ...infer R] ? R : never),
+  ),
 );
 const mockGetSession = mock(
   async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),

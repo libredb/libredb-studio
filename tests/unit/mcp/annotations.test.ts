@@ -13,6 +13,7 @@ import type { DatabaseType } from "@/lib/types";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+import { legacyRows } from "../../helpers/legacy-rows";
 
 // PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
 // package's committed manifest.
@@ -26,9 +27,10 @@ const STATE_CHANGING = { readOnlyHint: false, destructiveHint: false, openWorldH
 const TRUE_ROWS = SHIPPED_DATABASE_TYPES.filter((type) => metadataReadChangesState[type]);
 
 describe("the legacy rows' metadata read that changes state", () => {
+  // No legacy row holds true since LibreDB's, the last, moved into its provider package (#3182): the walk holds whatever
+  // row a later engine states, and the reader's grants are injected in the cases below.
   test("holds true only where MCP offers the engine", () => {
-    expect(TRUE_ROWS.length).toBeGreaterThan(0);
-    for (const type of TRUE_ROWS) expect(exposable[type]).toBe(true);
+    for (const type of TRUE_ROWS) expect(legacyRows(exposable)[type]).toBe(true);
   });
 });
 

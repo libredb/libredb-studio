@@ -161,7 +161,8 @@ export function pasteRows(
 ): readonly PasteRow[] {
   return Object.freeze(
     order.map((type) => {
-      const paste = rows[type].paste;
+      const row: ConnectionStringSpec = rows[type];
+      const paste = row.paste;
       if (paste === null) throw new Error(`the paste order lists ${type}, whose row reads no paste`);
       return { type, paste };
     }),
@@ -302,5 +303,8 @@ export function connectionStringFor(type: string | undefined): ConnectionStringS
  * drift away from the rows' paste claims without failing CI.
  */
 export const ENGINE_URI_SCHEMES: Partial<Record<DatabaseType, string>> = Object.fromEntries(
-  Object.entries(CONNECTION_STRING).flatMap(([type, spec]) => (spec.scheme === null ? [] : [[type, spec.scheme]])),
+  (Object.keys(CONNECTION_STRING) as BundledEngineId[]).flatMap((type) => {
+    const spec: ConnectionStringSpec = CONNECTION_STRING[type];
+    return spec.scheme === null ? [] : [[type, spec.scheme]];
+  }),
 );

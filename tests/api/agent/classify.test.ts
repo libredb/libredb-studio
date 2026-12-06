@@ -35,6 +35,7 @@ import {
   agentPackageCatalog,
   agentPackageLanguageCatalog,
 } from "../../helpers/agent-package-catalog";
+import { acmereadData } from "../../helpers/declared-agent-language";
 import { withEngineRecord } from "../../helpers/package-catalog";
 import { servedResolveOver } from "../../helpers/served-resolve";
 import { openWorkflows } from "../../helpers/bundled-agent-registry";
@@ -257,17 +258,20 @@ describe("POST /api/agent/classify", () => {
     });
   });
 
-  test("a LibreDB connection is classified in its own family's terms", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:store", name: "Store", type: "libredb" });
+  test("a connection of a language of its own is classified in that language's terms", async () => {
+    // The planted package engine of a declared language: no module language but SQL is left since LibreDB's libredbkv
+    // became its provider package's data (#3182).
+    mockResolveConnection.mockResolvedValueOnce({ id: "seed:store", name: "Store", type: AGENT_PACKAGE_LANGUAGE });
 
-    const res = await POST(
-      classifyRequest({ objective: "which keys hold a role", connectionId: "seed:store", mode: "agent" }),
+    const res = await withCatalogInPlaceOf(fileCatalog, agentPackageLanguageCatalog(), () =>
+      POST(classifyRequest({ objective: "which keys hold a role", connectionId: "seed:store", mode: "agent" })),
     );
 
     expect(res.status).toBe(200);
     expect(mockClassify).toHaveBeenCalledWith("which keys hold a role", {
-      statementLanguage: "libredbkv",
-      workflows: openWorkflows("agent", legacyAgentEngine("libredb")),
+      statementLanguage: acmereadData().name,
+      // The workflows availability opens on the planted record in agent mode.
+      workflows: ["operations"],
     });
   });
 

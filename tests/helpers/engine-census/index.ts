@@ -130,25 +130,25 @@ export interface EngineCensus {
    */
   readonly connection: DatabaseConnection;
   /**
-   * The kind ids whose spec declares columns, on an unconnected provider (tests/isolated/object-column-declarations.test.ts).
+   * The kind ids whose spec declares columns, on an unconnected provider (the column census, gone with the last legacy engine, #3182).
    * Compared sorted; everything not named declares no columns.
    */
   readonly columnKinds: readonly string[];
   /**
    * The source-bearing kinds, each `<kind id>/<sourceLanguage>`, on an unconnected provider
-   * (tests/isolated/object-source-declarations.test.ts). An empty array is a declaration, not an omission.
+   * (the source census, gone with the last legacy engine, #3182). An empty array is a declaration, not an omission.
    */
   readonly sourceDeclarations: readonly string[];
   /**
-   * Whether the provider implements `readObjectSource` (tests/isolated/object-source-declarations.test.ts), committed
+   * Whether the provider implements `readObjectSource` (the source census, gone with the last legacy engine, #3182), committed
    * beside `sourceDeclarations` rather than derived from it, so the pairing census compares two independent halves.
    */
   readonly implementsReadObjectSource: boolean;
-  /** How many object kinds an unconnected provider declares, source-bearing or not (object-source-declarations). */
+  /** How many object kinds an unconnected provider declares, source-bearing or not (the source census, gone with the last legacy engine, #3182). */
   readonly declaredKindCount: number;
   /**
    * The one kind the Keys panel enumerates (`enumeratedBy: "key-browser"`), or null where no kind is
-   * (tests/isolated/object-source-declarations.test.ts, #1089 3.4).
+   * (the source census, gone with the last legacy engine, #3182; #1089 3.4).
    */
   readonly keyBrowserKind: string | null;
   /**
@@ -159,8 +159,8 @@ export interface EngineCensus {
   /** What the per-row maintenance controls offer (tests/unit/db/maintenance-surface-census.test.ts, R46 C3). */
   readonly maintenanceSurface: MaintenanceSurface;
   /**
-   * `supportsResultPagination` as the provider must declare it, measured against its own `prepareQuery`
-   * (tests/unit/db/result-pagination-capability.test.ts).
+   * `supportsResultPagination` as the provider must declare it, measured against its own `prepareQuery` by the
+   * pagination census, which left with LibreDB, the last legacy engine, when it moved into its provider package (#3182).
    */
   readonly resultPagination: boolean;
   /** Whether Generate Test Data is offered on any kind (tests/unit/db/test-data-generation-capability.test.ts). */
@@ -230,7 +230,7 @@ export interface EngineCensus {
    */
   readonly egressGuarded: boolean;
   /**
-   * The engine's own inputs to the pagination census (tests/unit/db/result-pagination-capability.test.ts): the
+   * The engine's own inputs to the pagination census, which left with LibreDB's move into its provider package: the
    * statement it pages where the SQL statement names no list it could page, the reason it declines a page its
    * `prepareQuery` would serve, and the path its tree click hands the generator where it is not the
    * container-and-object pair.
@@ -253,7 +253,7 @@ export interface EngineCensus {
   /**
    * The Create Table grammar the provider declares (`createTable`), as the driver-free constant its own module exports,
    * imported here so the census compares objects; null where it declares none and offers no Create Table form
-   * (tests/unit/db/create-table-spec-census.test.ts, #1822).
+   * (the createTable census, gone with the last legacy engine, #3182; #1822).
    */
   readonly createTable: CreateTableSpec | null;
   /**
@@ -268,7 +268,7 @@ export interface EngineCensus {
   readonly keyScan: boolean;
   /**
    * Whether the provider's key-space walk lists one level at a time (`keyScan.levels`)
-   * (tests/isolated/object-source-declarations.test.ts).
+   * (the source census, gone with the last legacy engine, #3182).
    */
   readonly keyScanLevels: boolean;
   /**
@@ -346,7 +346,7 @@ export interface EngineCensus {
   readonly endsOpenQueryTransaction: boolean;
   /**
    * The declared connection fields no module of the engine's provider layer reads, sorted; empty where it reads every
-   * one (tests/unit/lib/db/provider-field-census.test.ts).
+   * one (the provider field census, gone with the last legacy engine, #3182).
    */
   readonly declaredUnreadFields: readonly string[];
   /**
@@ -497,13 +497,14 @@ export interface EngineCensus {
   readonly hostPathFields: readonly string[];
   /**
    * How many arguments the engine's legacy build passes its class's constructor, and the position of the build context
-   * among them, null where the class takes none (tests/unit/lib/provider-host/legacy-adapter-open.test.ts).
+   * among them, null where the class takes none: the legacy adapter's open read it until LibreDB, the last legacy
+   * engine, moved into its provider package (#3182).
    */
   readonly legacyBuildArguments: { readonly count: number; readonly contextAt: number | null };
   /**
    * The ids of the object kinds whose names the engine's provider withholds from the agent, each declaring
    * `machineNames: "withheld"`, in their declared order, empty where it withholds none
-   * (tests/isolated/object-source-declarations.test.ts).
+   * (the source census, gone with the last legacy engine, #3182).
    */
   readonly withheldNameKinds: readonly string[];
 }

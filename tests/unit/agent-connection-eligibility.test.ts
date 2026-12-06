@@ -30,7 +30,13 @@ import {
   type ServedSeeds,
 } from "@/hooks/use-connection-payload";
 import { declaredFieldNames } from "@/lib/catalog/client-catalog";
-import { PLANTED_FIRST_ORDER, PLANTED_SAMPLE_PATH, plantDeclaredSample } from "../helpers/planted-declared-sample";
+import {
+  PLANTED_FIRST_ORDER,
+  PLANTED_SAMPLE_PATH,
+  plantDeclaredSample,
+  plantSecondDeclaredSample,
+  SECOND_SAMPLE_PATH,
+} from "../helpers/planted-declared-sample";
 import { bundledClientCatalog } from "../helpers/bundled-client-catalog";
 import { censusOf } from "../helpers/engine-census";
 import { legacyEngineIds } from "../helpers/shipped-engines";
@@ -280,25 +286,30 @@ describe("which connection a run may be started on", () => {
  */
 describe("the connections a default deployment ships", () => {
   let builders: { seedId: string; build: () => { seedId: string } }[] = [];
-  // The sample table's LibreDB row and a sample a bundled package declares, as SQLite's package does
-  // (tests/helpers/planted-declared-sample.ts): a default deployment ships one of each.
+  // Two samples bundled packages declare, as SQLite's and LibreDB's packages do (tests/helpers/planted-declared-sample.ts):
+  // a default deployment ships both.
   const artifact = mkdtempSync(path.join(tmpdir(), "libredb-eligibility-artifact-"));
+  const secondArtifact = mkdtempSync(path.join(tmpdir(), "libredb-eligibility-second-artifact-"));
 
   beforeAll(async () => {
-    process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = "/tmp/libredb-eligibility-sample.libredb";
     process.env[PLANTED_SAMPLE_PATH] = "/tmp/libredb-eligibility-sample.db";
+    process.env[SECOND_SAMPLE_PATH] = "/tmp/libredb-eligibility-second-sample.db";
     const { sampleAdmissions, sampleConnection } = await import("@/lib/seed/samples");
-    builders = sampleAdmissions(plantDeclaredSample(artifact).packages, PLANTED_FIRST_ORDER).map(
-      ({ type, spec, target }) => ({
-        seedId: spec.seedId,
-        build: () => sampleConnection(type, spec, target),
-      }),
-    );
+    const packages = {
+      declared: [plantDeclaredSample(artifact).declared, plantSecondDeclaredSample(secondArtifact).declared],
+      refused: new Map(),
+    };
+    builders = sampleAdmissions(packages, PLANTED_FIRST_ORDER).map(({ type, spec, target }) => ({
+      seedId: spec.seedId,
+      build: () => sampleConnection(type, spec, target),
+    }));
   });
 
   afterAll(() => {
     delete process.env[PLANTED_SAMPLE_PATH];
+    delete process.env[SECOND_SAMPLE_PATH];
     rmSync(artifact, { recursive: true, force: true });
+    rmSync(secondArtifact, { recursive: true, force: true });
   });
 
   test("both built-in samples can start a run", () => {

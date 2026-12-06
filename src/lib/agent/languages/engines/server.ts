@@ -68,7 +68,8 @@ export function engineServerDialect(id: string): AgentEngineServerDialect {
 }
 /** Every engine's dialect, the registry's then each served package engine's: what a rule across engines reads. */
 export function everyEngineServerDialect(): readonly AgentEngineServerDialect[] {
-  const registered = Object.values(SERVER_OVERLAYS).flatMap((overlay: EngineServerOverlay) => overlay.dialect ?? []);
+  const overlays: readonly EngineServerOverlay[] = Object.values(SERVER_OVERLAYS);
+  const registered = overlays.flatMap((overlay) => overlay.dialect ?? []);
   return [...registered, ...servedPackageDialects()];
 }
 

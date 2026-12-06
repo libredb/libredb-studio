@@ -42,7 +42,9 @@ test("every shipped type-id has its code and integration test in exactly one lay
 test("the triad resolves every shipped type-id", () => {
   const triads = TYPE_IDS.map((type) => providerTriad(REPOSITORY_ROOT, type));
 
-  expect(SHIPPED_DATABASE_TYPES.length).toBeGreaterThan(0);
+  // Every shipped type-id is a package engine's since LibreDB, the last legacy engine, moved into its provider package
+  // (#3182), so the population is held non-empty over both layouts.
+  expect(TYPE_IDS.length).toBeGreaterThan(0);
   expect(triads.map((triad) => triad.type)).toEqual([...TYPE_IDS]);
   for (const triad of triads) expect(["legacy", "package"]).toContain(triad.layout);
 });
@@ -89,7 +91,7 @@ test("every engine a repository provider package serves lives in the package lay
   }
 });
 
-test("a type-id whose statement language is declared as data has no agent leg files, and one whose language is a module of Studio's keeps its leg", () => {
+test("a type-id whose statement language is declared as data has no agent leg files", () => {
   const declared = (type: string) =>
     JSON.parse(
       readFileSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "engine-declarations", `${type}.json`), "utf8"),
@@ -102,14 +104,9 @@ test("a type-id whose statement language is declared as data has no agent leg fi
   expect<readonly string[]>(SHIPPED_DATABASE_TYPES.filter((type) => declared(type) !== null)).toEqual(
     stating.filter(({ layout }) => layout === "legacy").map(({ id }) => id),
   );
-  // A statement language that is still a module of Studio's keeps its overlay module: the example is the first
-  // shipped type-id whose declaration states no language data and whose triad has an agent leg, read at run time.
-  const moduleLanguage = SHIPPED_DATABASE_TYPES.find(
-    (type) => declared(type) === null && providerTriad(REPOSITORY_ROOT, type).agent !== null,
-  );
-  if (moduleLanguage === undefined) throw new Error("no shipped type-id keeps a statement language module's agent leg");
-  const leg = providerTriad(REPOSITORY_ROOT, moduleLanguage).agent;
-  expect(existsSync(leg?.overlay ?? "")).toBe(true);
+  // The half that read a statement language still a module of Studio's keeping its overlay module left with LibreDB's
+  // libredbkv, the last such language, when LibreDB moved into its provider package (#3182): no shipped type-id keeps
+  // an agent leg, and M18a deletes the legacy agent leg's machinery (backlog PP398).
 });
 
 test("weaviate lives in the package layout with its language as data", () => {
@@ -828,4 +825,22 @@ test("duckdb lives in the package layout with its overlay in the package", () =>
     existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "sql", "engines", "duckdb.ts")),
   ).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "providers", "sql", "duckdb"))).toBe(false);
+});
+
+test("libredb lives in the package layout and keeps no agent leg", () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(REPOSITORY_ROOT, "packages", "provider-libredb", "libredb-provider.json"), "utf8"),
+  ) as {
+    readonly engines: readonly { readonly id: string; readonly statementLanguageData?: { name: string } | null }[];
+  };
+
+  expect(manifest.engines.map((engine) => [engine.id, engine.statementLanguageData?.name])).toEqual([
+    ["libredb", "libredbkv"],
+  ]);
+  expect(SHIPPED_DATABASE_TYPES).not.toContain("libredb");
+  expect(providerTriadViolations(REPOSITORY_ROOT, ["libredb"])).toEqual([]);
+  expect(providerTriad(REPOSITORY_ROOT, "libredb")).toMatchObject({ type: "libredb", layout: "package", agent: null });
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "libredbkv"))).toBe(false);
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "providers", "embedded"))).toBe(false);
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "engine-declarations", "libredb.json"))).toBe(false);
 });

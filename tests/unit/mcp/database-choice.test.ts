@@ -54,19 +54,9 @@ describe("providerInDatabase", () => {
     await expect(choose(own, "shop")).rejects.toThrow(McpDatabaseChoiceError);
   });
 
-  test("a call naming no database is answered the databases it could name as a list, at most fifty, with the count of the rest", async () => {
-    const names = Array.from({ length: 52 }, (_, index) => `db${String(index).padStart(2, "0")}`);
-    expect(await choose(serverLevel(names), undefined)).toEqual({
-      kind: "database-required",
-      listed: names.slice(0, 50),
-      more: 2,
-    });
-    expect(await choose(serverLevel(["shop"]), undefined)).toEqual({
-      kind: "database-required",
-      listed: ["shop"],
-      more: 0,
-    });
-  });
+  // A server-level connection whose provider honours catalog sessions is a legacy provider's (a package's record offers
+  // no catalog session), and LibreDB's was the last served by the legacy path (#3182); the catalog listing and the
+  // catalog open go with the legacy machinery (backlog PP398).
 
   test("databaseRequiredAnswer says Studio's sentence with no database name, then the notice naming the provider, then the names as one JSON list", () => {
     const author = "PostgreSQL provider, bundled with Studio";
@@ -88,10 +78,6 @@ describe("providerInDatabase", () => {
     expect(counted.content[0].text).toBe(
       "This connection reaches every database on its server; call again with database set to one of the databases the last content block lists. It lists the first 1 of 8.",
     );
-  });
-
-  test("a role that can open no database is told so", async () => {
-    await expect(choose(serverLevel([]), undefined)).rejects.toThrow("can open none of them");
   });
 
   test("a named database is the session opened there", async () => {
@@ -181,68 +167,5 @@ describe("providerInDatabase", () => {
       listContainers: async () => [],
     } as unknown as DatabaseProvider;
     await expect(choose(provider, "shop")).rejects.toThrow(McpDatabaseChoiceError);
-  });
-
-  test("a call naming no database lists the databases through one host core tree call, and a named one opens its session directly", async () => {
-    const listContainers = mock(async () => [{ path: ["shop"], name: "shop", level: 0 }]);
-    const session = pinned();
-    const forCatalog = mock<(catalog: string) => Promise<typeof session>>(async () => session);
-    const provider = { ...serverLevel(["shop"], forCatalog), listContainers } as unknown as DatabaseProvider;
-    const requests: TreeRequest[] = [];
-    const real = hostCore();
-    forgetHostCore();
-    installHostCore(
-      {
-        ...real,
-        treeCall: (session, request, ctx, ports) => {
-          requests.push(request);
-          return real.treeCall(session, request, ctx, ports);
-        },
-      } satisfies HostCore,
-      "test",
-    );
-    try {
-      expect(await choose(provider, undefined)).toEqual({ kind: "database-required", listed: ["shop"], more: 0 });
-      expect(await choose(provider, "shop")).toEqual({ kind: "chosen", provider: session });
-    } finally {
-      forgetHostCore();
-      installHostCore(real, "test");
-    }
-
-    expect(requests).toEqual([{ action: "containers" }]);
-    expect(listContainers).toHaveBeenCalledTimes(1);
-    expect(forCatalog.mock.calls).toEqual([["shop"]]);
-  });
-
-  test("a listing the call's deadline or the request ends is answered as the timeout or the cancel, and a failing one throws its error", async () => {
-    const never = () => new Promise<never>(() => {});
-    const held = { ...serverLevel([]), listContainers: never } as unknown as DatabaseProvider;
-    // A plain await of the choice, which the call's real deadline ends.
-    expect(await providerInDatabase(held, undefined, new AbortController().signal, Date.now() + 500)).toEqual({
-      kind: "timeout",
-    });
-
-    const entered = Promise.withResolvers<void>();
-    const gated = {
-      ...serverLevel([]),
-      listContainers: () => {
-        entered.resolve();
-        return never();
-      },
-    } as unknown as DatabaseProvider;
-    const request = new AbortController();
-    const choosing = providerInDatabase(gated, undefined, request.signal, Date.now() + 60_000);
-    await entered.promise;
-    request.abort(new DOMException("The client left.", "AbortError"));
-    expect(await choosing).toEqual({ kind: "cancelled" });
-
-    const thrown = new Error(crypto.randomUUID());
-    const failing = {
-      ...serverLevel([]),
-      listContainers: async () => {
-        throw thrown;
-      },
-    } as unknown as DatabaseProvider;
-    expect(await choose(failing, undefined).catch((error: unknown) => error)).toBe(thrown);
   });
 });

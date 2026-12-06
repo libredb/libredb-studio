@@ -25,12 +25,20 @@ import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-cor
 import type { HealthRecord } from "@/lib/provider-host/core/monitoring";
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
-import { editorEntryOf } from "../../helpers/editor-session-entry";
-import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+import { MockProviderSlot, packageEntryOf } from "../../helpers/mock-provider-session";
+import { servingCommittedPackageOver } from "../../helpers/committed-package-catalog";
 
-// PostgreSQL, the connection type the cases here name, is served by its provider package (#3177), so the file installs
-// the catalog serving it.
-beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+// PostgreSQL, the connection type the cases here name, is served by its committed provider package (#3177), its
+// implementation the provider double's (`MockProviderSlot` in tests/helpers/mock-provider-session.ts): the record and
+// grants are the package's own, and each session the double the route's open is handed. The cases ran a legacy double
+// through the legacy bridge before LibreDB, the last legacy engine, moved into its provider package (#3182); the bridge
+// goes with the legacy machinery in M18a (backlog PP398).
+const slot = new MockProviderSlot(createMockProvider());
+const fileCatalogValue = await servingCommittedPackageOver("provider-postgres", slot.impl as never);
+/** The factory cache's entry of a session over `provider`, opened for `connection` as the record `engine`. */
+const sessionEntry = (connection: unknown, engine: unknown, provider: unknown) =>
+  packageEntryOf(slot, provider as DatabaseProvider, connection as never, engine as never);
+beforeAll(() => installServerCatalog(fileCatalogValue));
 afterAll(forgetServerCatalog);
 
 // ─── Mock provider ──────────────────────────────────────────────────────────
@@ -115,7 +123,10 @@ mock.module("@/lib/db", () => ({
 const mockGetOrCreateMetadataProvider = mock<(...args: unknown[]) => Promise<DatabaseProvider>>(
   async () => mockProvider,
 );
+const realFactory = { ...(await import("@/lib/db/factory")) };
 mock.module("@/lib/db/factory", () => ({
+  // tests/helpers/mock-provider-session.ts opens each session through the factory's one open function.
+  openEngineOnce: realFactory.openEngineOnce,
   getOrCreateMetadataProvider: mockGetOrCreateMetadataProvider,
   // src/lib/api/editor-provider.ts imports it, and the route loads that module; this route reads no cached entry.
   findCachedEditorEntry: mock(() => null),
@@ -123,8 +134,8 @@ mock.module("@/lib/db/factory", () => ({
   getOrCreateEditorSession: mock(async () => {
     throw new Error("getOrCreateEditorSession is not read by this route");
   }),
-  getOrCreateMetadataSession: async (connection: unknown, _engine: unknown, execution: unknown) =>
-    editorEntryOf(await mockGetOrCreateMetadataProvider(connection, {}, execution)),
+  getOrCreateMetadataSession: async (connection: unknown, engine: unknown, execution: unknown) =>
+    sessionEntry(connection, engine, await mockGetOrCreateMetadataProvider(connection, {}, execution)),
   // src/lib/api/editor-provider.ts imports it, and the route loads that module; this route opens no read-only statement session.
   getOrCreateReadOnlyStatementSession: mock(async () => {
     throw new Error("getOrCreateReadOnlyStatementSession is not read by this route");

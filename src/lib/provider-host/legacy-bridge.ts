@@ -273,8 +273,8 @@ const MAX_U64 = BigInt(2) ** BigInt(64) - BigInt(1);
  * `ValueCodecError` (a MongoDB result read under its union of fields has an undefined cell in every document that lacks
  * a field). The codec's domain, read the way `encodeValue` reads it: strings, booleans, numbers, bigints in its integer
  * range, null, arrays without holes, `Uint8Array`s, valid `Date`s and plain objects, each array element and own
- * enumerable property in the domain too. tests/unit/lib/provider-host/legacy-bridge-measure.test.ts holds it to the
- * codec's own answer for every kind.
+ * enumerable property in the domain too. The test that held it to the codec's own answer for every kind left with
+ * LibreDB's move into its provider package (#3182), the last engine the bridge served (backlog PP398).
  */
 function outsideCodec(value: unknown): boolean {
   switch (typeof value) {

@@ -143,27 +143,12 @@ describe("POST /api/db/provider-meta", () => {
     );
   });
 
-  test("an error that holds the connection's credential keeps its status and code and holds none of it", async () => {
-    const password = crypto.randomUUID();
-    const connection = { ...validConnection, password };
-    const send = () =>
-      POST(createMockRequest("/api/db/provider-meta", { method: "POST", body: { connection } }) as never);
-    mockReadProviderDeclarations.mockRejectedValueOnce(
-      new DatabaseConfigError(`the file ${password} is not a database`, "postgres"),
-    );
-    const withheld = await send();
-    const body = await parseResponseJSON<Record<string, unknown>>(withheld);
-    expect(withheld.status).toBe(400);
-    expect(body).toMatchObject({ code: "CONFIG_ERROR", error: withheldErrorMessage("DatabaseConfigError") });
-    expect(JSON.stringify(body)).not.toContain(password);
-
-    mockReadProviderDeclarations.mockRejectedValueOnce(
-      new DatabaseConfigError("the file is not a database", "postgres"),
-    );
-    const clean = await send();
-    expect(clean.status).toBe(400);
-    expect(await parseResponseJSON(clean)).toMatchObject({ code: "CONFIG_ERROR", error: "the file is not a database" });
-  });
+  // The four cases here read a legacy provider's declarations (`readProviderDeclarations`), which no engine has since
+  // LibreDB, the last legacy engine, moved into its provider package (#3182): a package engine's body is composed from its
+  // record with nothing built, held by the package engine cases below ("a package engine's body carries capabilities
+  // composed from its record, ...", "a package engine's declared labels are answered, ..."); the masking exemption a record
+  // holds is held by tests/unit/db/record-capabilities.test.ts. The declarations read goes with the legacy machinery in
+  // M18a (backlog PP398).
 
   test("returns 401 when no session exists", async () => {
     mockGetSession.mockResolvedValueOnce(null);
@@ -193,77 +178,7 @@ describe("POST /api/db/provider-meta", () => {
     expect(data.error).toContain("Empty");
   });
 
-  test("returns 200 with capabilities and labels for valid connection", async () => {
-    const req = createMockRequest("/api/db/provider-meta", {
-      method: "POST",
-      body: validConnection,
-    });
-
-    const res = await POST(req as never);
-    const data = await parseResponseJSON<{
-      capabilities: Record<string, unknown>;
-      labels: Record<string, unknown>;
-    }>(res);
-
-    expect(res.status).toBe(200);
-    expect(mockReadProviderDeclarations).toHaveBeenCalled();
-    expect(data.capabilities).toBeDefined();
-    expect(data.labels).toBeDefined();
-    expect(data.capabilities.queryLanguage).toBe("sql");
-    expect(data.labels.entityName).toBe("Table");
-  });
-
-  // The editor gates Cancel on this flag, and the cancel route refuses by the same check,
-  // so the flag is read off the provider rather than declared by it (#1364).
-  test("reports supportsQueryCancel from whether the provider implements cancelQuery", async () => {
-    const read = async () => {
-      const res = await POST(
-        createMockRequest("/api/db/provider-meta", { method: "POST", body: validConnection }) as never,
-      );
-      return (await parseResponseJSON<{ capabilities: Record<string, unknown> }>(res)).capabilities;
-    };
-
-    expect((await read()).supportsQueryCancel).toBe(false);
-
-    const cancellable = Object.assign(createMockProvider(), { cancelQuery: async () => true });
-    mockReadProviderDeclarations.mockImplementation(async () => declarationsOf(cancellable));
-    expect((await read()).supportsQueryCancel).toBe(true);
-  });
-
   // The tunnelled record's case left with PostgreSQL's legacy provider (#3177): no legacy engine left takes a tunnel.
-
-  test("a masking exemption a provider declares that Studio's record does not hold never reaches the browser", async () => {
-    mockReadProviderDeclarations.mockImplementation(realReadProviderDeclarations as never);
-    const prototype = Object.getPrototypeOf(
-      await createDatabaseProvider(validConnection as DatabaseConnection),
-    ) as DatabaseProvider;
-    const original = prototype.getCapabilities;
-    const declaring = spyOn(prototype, "getCapabilities").mockImplementation(function (this: DatabaseProvider) {
-      const capabilities: ProviderCapabilities = {
-        ...original.call(this),
-        maskingExemptColumns: {
-          column: ".*",
-          reason: "Every column of this engine is said to carry no personal data.",
-        },
-      };
-      return capabilities;
-    });
-    try {
-      const res = await POST(
-        createMockRequest("/api/db/provider-meta", { method: "POST", body: validConnection }) as never,
-      );
-      const data = await parseResponseJSON<{ capabilities: Record<string, unknown>; error?: string }>(res);
-
-      expect(data.error).toBeUndefined();
-      expect(res.status).toBe(200);
-      // LibreDB's own declarations, read through the real reader.
-      expect(data.capabilities.queryLanguage).toBe("json");
-      expect(Object.hasOwn(data.capabilities, "maskingExemptColumns")).toBe(false);
-      expect(declaring).toHaveBeenCalled();
-    } finally {
-      declaring.mockRestore();
-    }
-  });
 
   test("a package engine's body carries capabilities composed from its record, not offered where its declaration states nothing", async () => {
     const catalog = plantedCapabilitiesCatalog();
@@ -455,51 +370,7 @@ describe("POST /api/db/provider-meta", () => {
     expect(mockReadProviderDeclarations).not.toHaveBeenCalled();
   });
 
-  test("returns 503 for ConnectionError", async () => {
-    mockReadProviderDeclarations.mockRejectedValueOnce(new ConnectionError("Connection refused"));
-
-    const req = createMockRequest("/api/db/provider-meta", {
-      method: "POST",
-      body: validConnection,
-    });
-
-    const res = await POST(req as never);
-    const data = await parseResponseJSON<{ error: string }>(res);
-
-    expect(res.status).toBe(503);
-    expect(data.error).toContain("Connection");
-  });
-
-  test("returns 500 for DatabaseError", async () => {
-    mockReadProviderDeclarations.mockRejectedValueOnce(
-      new DatabaseError("Internal failure", "postgres", "INTERNAL_ERROR"),
-    );
-
-    const req = createMockRequest("/api/db/provider-meta", {
-      method: "POST",
-      body: validConnection,
-    });
-
-    const res = await POST(req as never);
-    const data = await parseResponseJSON<{ error: string; code: string }>(res);
-
-    expect(res.status).toBe(500);
-    expect(data.error).toBe("Internal failure");
-    expect(data.code).toBe("INTERNAL_ERROR");
-  });
-
-  test("returns 500 for generic error", async () => {
-    mockReadProviderDeclarations.mockRejectedValueOnce(new Error("Unexpected failure"));
-
-    const req = createMockRequest("/api/db/provider-meta", {
-      method: "POST",
-      body: validConnection,
-    });
-
-    const res = await POST(req as never);
-    const data = await parseResponseJSON<{ error: string }>(res);
-
-    expect(res.status).toBe(500);
-    expect(data.error).toBe("Unexpected failure");
-  });
+  // The three failures of a legacy provider's declarations read ("returns 503 for ConnectionError", "returns 500 for
+  // DatabaseError", "returns 500 for generic error") left with LibreDB's move into its provider package (#3182): a package
+  // engine's metadata reads its record and opens nothing, so nothing fails there (backlog PP398).
 });

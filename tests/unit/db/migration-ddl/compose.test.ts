@@ -39,20 +39,26 @@ import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated"
 import { plantedEngineId } from "../../../helpers/generator-engine";
 import { shippedEngines } from "../../../helpers/shipped-engines";
 import { publishedClientCatalog } from "../../../helpers/planted-client-catalog";
+import { legacyRows } from "../../../helpers/legacy-rows";
 
 const IDS = Object.keys(BUNDLED_MIGRATION_DDL) as BundledEngineId[];
 
 /** A refused declaration: an entry that refuses table DDL. */
 type RefusedEntry = Extract<MigrationDdlEntry, { tableDdl: "refused" }>;
 
-/** The first bundled id whose migration DDL declaration refuses table DDL, with that entry, read at run time. */
-const REFUSED: { readonly id: BundledEngineId; readonly entry: RefusedEntry } = (() => {
-  for (const id of IDS) {
-    const entry: MigrationDdlEntry = BUNDLED_MIGRATION_DDL[id];
-    if (entry.tableDdl === "refused") return { id, entry };
-  }
-  throw new Error("no bundled migration DDL declaration refuses table DDL");
-})();
+/**
+ * A planted engine's declaration refusing table DDL, in the form a declaration states it. No bundled declaration refuses
+ * it since LibreDB's, the last, moved into its provider package (#3182).
+ */
+const REFUSED: { readonly id: string; readonly entry: RefusedEntry } = {
+  id: plantedEngineId(),
+  entry: {
+    tableDdl: "refused",
+    refusal: "-- Acme: Cannot generate table DDL. The planted engine writes no DDL.",
+    transactionWrapper: null,
+    reasons: ["The planted engine writes no DDL."],
+  },
+};
 
 /** Whether `value` is frozen with every object under it, a function left as it is. */
 function frozenThrough(value: unknown): boolean {
@@ -104,15 +110,15 @@ const SLOT_NAMES: Readonly<Record<OwnKind, (entry: MigrationDdlEntry) => string 
 /** Each slot kind of the table, with the function a composed row holds at that slot. */
 const ROW_FUNCTIONS: Readonly<Record<OwnKind, (id: BundledEngineId) => unknown>> = {
   createTablePrimaryKeys: (id) => {
-    const row = MIGRATION_DDL[id];
+    const row = legacyRows(MIGRATION_DDL)[id];
     return row.tableDdl === "written" && row.createTable.kind === "written" ? row.createTable.primaryKey : undefined;
   },
   createTableForeignKeys: (id) => {
-    const row = MIGRATION_DDL[id];
+    const row = legacyRows(MIGRATION_DDL)[id];
     return row.tableDdl === "written" && row.createTable.kind === "written" ? row.createTable.foreignKey : undefined;
   },
   createTableRefusals: (id) => {
-    const row = MIGRATION_DDL[id];
+    const row = legacyRows(MIGRATION_DDL)[id];
     return row.tableDdl === "written" && row.createTable.kind === "refused"
       ? row.createTable.createTableRefusal
       : undefined;
@@ -129,7 +135,7 @@ const ROW_FUNCTIONS: Readonly<Record<OwnKind, (id: BundledEngineId) => unknown>>
 };
 
 function writtenRow(id: BundledEngineId) {
-  const row = MIGRATION_DDL[id];
+  const row = legacyRows(MIGRATION_DDL)[id];
   return row.tableDdl === "written" ? row : undefined;
 }
 
@@ -153,8 +159,8 @@ describe("Studio's migration DDL, composed from the declarations", () => {
   test("each row is its declaration's migration DDL composed with Studio's migration DDL function table", () => {
     expect(Object.keys(MIGRATION_DDL)).toEqual(IDS);
     for (const id of IDS) {
-      const entry = BUNDLED_MIGRATION_DDL[id];
-      const row = MIGRATION_DDL[id];
+      const entry = legacyRows(BUNDLED_MIGRATION_DDL)[id];
+      const row = legacyRows(MIGRATION_DDL)[id];
       expect({ id, row }).toEqual({ id, row: composeMigrationDdl(id, entry, MIGRATION_DDL_FUNCTIONS) });
       expect(row.tableDdl).toBe(entry.tableDdl);
       expect(row.reasons).toEqual(entry.reasons);
@@ -185,19 +191,19 @@ describe("Studio's migration DDL, composed from the declarations", () => {
 
   test("a refused declaration composes to its refusal line, no wrapper and its reasons, naming no function", () => {
     const { id, entry } = REFUSED;
-    expect(MIGRATION_DDL[id]).toEqual({
-      tableDdl: "refused",
-      refusal: entry.refusal,
-      transactionWrapper: null,
-      reasons: [...entry.reasons],
-    });
-    expect(Object.keys(MIGRATION_DDL[id])).toEqual(["tableDdl", "refusal", "transactionWrapper", "reasons"]);
     // A refused entry composes with no function table at all: it names no function.
     const empty = {
       ...Object.fromEntries(Object.keys(MIGRATION_DDL_FUNCTIONS).map((kind) => [kind, {}])),
       shared: Object.fromEntries(Object.keys(MIGRATION_DDL_FUNCTIONS.shared).map((slot) => [slot, {}])),
     } as unknown as MigrationDdlFunctions;
-    expect(composeMigrationDdl(id, entry, empty)).toEqual(MIGRATION_DDL[id]);
+    const composed = composeMigrationDdl(id, entry, empty);
+    expect(composed).toEqual({
+      tableDdl: "refused",
+      refusal: entry.refusal,
+      transactionWrapper: null,
+      reasons: [...entry.reasons],
+    });
+    expect(Object.keys(composed)).toEqual(["tableDdl", "refusal", "transactionWrapper", "reasons"]);
     // A written entry does not, even one naming only shared functions by their vocabulary names.
     expect(() => composeMigrationDdl("postgres", POSTGRES_ENTRY, empty)).toThrow(
       'postgres names the function "createTablePrimaryKeyStandard", which Studio holds no function for.',
@@ -231,7 +237,7 @@ describe("Studio's migration DDL, composed from the declarations", () => {
   test("the rows and their records are frozen", () => {
     expect(Object.isFrozen(MIGRATION_DDL)).toBe(true);
     for (const id of IDS) {
-      expect({ id, frozen: frozenThrough(MIGRATION_DDL[id]) }).toEqual({ id, frozen: true });
+      expect({ id, frozen: frozenThrough(legacyRows(MIGRATION_DDL)[id]) }).toEqual({ id, frozen: true });
     }
     // A composition answers a copy: the reasons and the wrapper are its own, not the entry's.
     const entry = POSTGRES_ENTRY;
@@ -295,7 +301,7 @@ describe("Studio's migration DDL, composed from the declarations", () => {
     for (const kind of Object.keys(SLOT_NAMES) as OwnKind[]) {
       const named = Object.fromEntries(
         IDS.flatMap((id) => {
-          const name = SLOT_NAMES[kind](BUNDLED_MIGRATION_DDL[id]);
+          const name = SLOT_NAMES[kind](legacyRows(BUNDLED_MIGRATION_DDL)[id]);
           return name === null || vocabulary.has(name) ? [] : [[id, [name]]];
         }),
       );

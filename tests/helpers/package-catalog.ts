@@ -22,7 +22,6 @@ import type {
 } from "@libredb/provider-sdk/manifest";
 import {
   type EngineGrants,
-  STUDIO_GRANT_REGISTER,
   UNGRANTED_DENIED_FILE_ACCESS_SENTENCE,
   UNGRANTED_SSH_TUNNEL_SENTENCE,
 } from "@/lib/db/claim-grants";
@@ -37,7 +36,8 @@ import {
   installServerCatalog,
   type ServerCatalog,
 } from "@/lib/db/server-catalog";
-import { type AdmittedForCatalog, composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import type { AdmittedForCatalog } from "@/lib/db/server-catalog-compose";
+import { publishedServerCatalog } from "./planted-client-catalog";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..");
 const SCHEMA_FILE = path.join(REPOSITORY_ROOT, "packages/provider-sdk/src/manifest/manifest.schema.json");
@@ -870,17 +870,18 @@ export function withEngineRecord(
 }
 
 /**
- * `base`, Studio's own catalog unless a case names one (a catalog serving a provider package's engine), with the grants
- * of each engine `changes` names replaced by its record's grants and the change, and the statement grammar of each
- * engine `statementGrammar` names replaced by the value named for it: a crafted catalog, for the tests that hold a
- * reader of a grant to the installed record rather than to Studio's tables.
+ * `base`, the published catalog unless a case names one (./planted-client-catalog `publishedServerCatalog`: the
+ * distribution's bundled packages, since every engine is served by its provider package), with the grants of each
+ * engine `changes` names replaced by its record's grants and the change, and the statement grammar of each engine
+ * `statementGrammar` names replaced by the value named for it: a crafted catalog, for the tests that hold a reader of a
+ * grant to the installed record rather than to Studio's tables.
  *
  * @throws {Error} Naming the engine, for an engine `base` holds no record of.
  */
 export function craftedCatalog(
   changes: Readonly<Record<string, Partial<EngineGrants>>>,
   statementGrammar: Readonly<Record<string, EngineRecord["statementGrammar"]>> = {},
-  base: ServerCatalog = composeServerCatalog([], [], STUDIO_GRANT_REGISTER),
+  base: ServerCatalog = publishedServerCatalog(),
 ): ServerCatalog {
   let catalog = base;
   for (const [id, change] of Object.entries(changes)) {

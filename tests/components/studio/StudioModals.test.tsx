@@ -15,7 +15,7 @@ import { pathKey } from "@/lib/db/object-path";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { mockPostgresConnection } from "../../fixtures/connections";
 import { mockSchema } from "../../fixtures/schemas";
-import { installStandInVocabulary, STAND_IN_TYPE } from "../../helpers/stand-in-vocabulary";
+import { installStandInVocabulary, STAND_IN_TYPE, standInCatalog } from "../../helpers/stand-in-vocabulary";
 
 // =============================================================================
 // StudioModals hands the profiler the masking its shell hands the grid (#1421)
@@ -77,6 +77,7 @@ function renderModals(
       onLoadAll={noop}
       {...overrides}
     />,
+    { catalog: standInCatalog().client },
   );
 }
 

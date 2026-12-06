@@ -18,7 +18,7 @@ import { Database, Unplug } from "lucide-react";
 import type { IdentityColor, Presentation } from "@libredb/provider-sdk/manifest";
 import { declaredIconComponent } from "@/components/icons/declared-icon";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
-import { DB_UI_CONFIG, type DBIcon } from "@/lib/db-ui-config";
+import { DB_UI_CONFIG, type DatabaseUIConfig, type DBIcon } from "@/lib/db-ui-config";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 /** How a surface draws one served engine: its declared display name, an icon and a colour class. */
@@ -105,7 +105,7 @@ export const IDENTITY_COLOR_CLASSES: Readonly<Record<IdentityColor, string>> = O
 export function presentationOf(id: string, label: string, declared: Presentation | null): EnginePresentation {
   if (Object.hasOwn(DB_UI_CONFIG, id)) {
     // An own key of the table is a bundled engine's id: the table is keyed by exactly the bundled ids, `BundledEngineId`.
-    const row = DB_UI_CONFIG[id as BundledEngineId];
+    const row: DatabaseUIConfig = DB_UI_CONFIG[id as BundledEngineId];
     return { label, icon: row.icon, color: row.color };
   }
   return {

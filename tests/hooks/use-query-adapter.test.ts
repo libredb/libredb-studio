@@ -2,7 +2,7 @@ import "../setup-dom";
 import "../helpers/mock-sonner";
 
 import { describe, test, expect, mock, beforeEach, afterEach } from "bun:test";
-import { installStandInVocabulary, STAND_IN_TYPE } from "../helpers/stand-in-vocabulary";
+import { installStandInVocabulary, STAND_IN_TYPE, standInCatalog } from "../helpers/stand-in-vocabulary";
 import { act } from "@testing-library/react";
 import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 import { PLANTED_GATE_IDS, plantedGateCatalog } from "../helpers/planted-gate-catalog";
@@ -575,12 +575,12 @@ describe("useQueryAdapter", () => {
   });
 
   // A row's loosening claim counts only where the engine's register row grants it: the stand-in row decides alone and
-  // PostgreSQL's register row does not grant that claim, so its text is still read as SQL under PostgreSQL's grammar.
+  // the stand-in's grants do not grant that claim, so its text is still read as SQL under the stand-in's grammar.
   test("asks about a statement a row's unlisted claim would spare", async () => {
     const remove = installStandInVocabulary({});
     try {
       const params = makeHookParams({ activeConnection: makeConnection({ type: STAND_IN_TYPE }) });
-      const { result } = renderHook(() => useQueryAdapter(params as never));
+      const { result } = renderHook(() => useQueryAdapter(params as never), { catalog: standInCatalog().client });
 
       await act(async () => {
         await result.current.executeQuery("DROP TABLE t");
@@ -1770,7 +1770,7 @@ describe("a statement the connection type's editor refuses", () => {
       setTabs,
       onQueryExecute,
     });
-    const { result } = renderHook(() => useQueryAdapter(params as never));
+    const { result } = renderHook(() => useQueryAdapter(params as never), { catalog: standInCatalog().client });
     return { result, tabs, onQueryExecute };
   }
 
@@ -1889,7 +1889,7 @@ describe("a statement the connection type's editor refuses", () => {
       setTabs,
       onQueryExecute,
     });
-    const { result } = renderHook(() => useQueryAdapter(params as never));
+    const { result } = renderHook(() => useQueryAdapter(params as never), { catalog: standInCatalog().client });
 
     await act(async () => {
       await result.current.executeQuery(REFUSED);

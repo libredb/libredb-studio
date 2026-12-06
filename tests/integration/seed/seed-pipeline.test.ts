@@ -27,9 +27,9 @@ import { servingCommittedPackages } from "../../helpers/committed-package-catalo
 const FIXTURES = path.resolve(__dirname, "../../fixtures/seed-connections");
 
 describe("seed pipeline integration", () => {
-  // PostgreSQL, the type of the seeds here, is served by its provider package (#3177), so the describe installs the
-  // catalog serving it.
-  beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+  // PostgreSQL and LibreDB, the types of the seeds here, are served by their provider packages (#3177, #3182), so the
+  // describe installs the catalog serving them.
+  beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres", "provider-libredb")));
   afterAll(forgetServerCatalog);
 
   beforeEach(() => {

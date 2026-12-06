@@ -486,7 +486,7 @@ if [ "$RUN_SMOKE" = "true" ]; then
   # .next/node_modules holds the externalized database drivers; it is absent when
   # the symlink materialization above is skipped or regresses, and then every
   # request fails with "Failed to load external module <driver>-<hash>".
-  for required in server.js .next/BUILD_ID .next/node_modules seed-assets/libredb/sample.libredb providers/providers.lock.json; do
+  for required in server.js .next/BUILD_ID .next/node_modules seed-assets providers/providers.lock.json; do
     if [ ! -e "$APPDIR_PAYLOAD/$required" ]; then
       echo "Smoke test FAILED: bundled payload is missing $required" >&2
       exit 1
@@ -545,7 +545,8 @@ if [ "$RUN_SMOKE" = "true" ]; then
   # reads the bundled lock the required list checks for. Both built-in samples are copied
   # asynchronously after boot, so wait for both files in the data directory,
   # as scripts/build-standalone-payload.sh --smoke does: this is what proves
-  # the bundled payload's seed-assets are where the shell points the server.
+  # the bundled payload's providers directory, which carries both samples'
+  # assets, is where the shell points the server.
   SAMPLE_SEEDED=false
   for _ in $(seq 1 30); do
     if [ -f "$STORAGE_DIR/sample-employees.db" ] && [ -f "$STORAGE_DIR/sample.libredb" ]; then

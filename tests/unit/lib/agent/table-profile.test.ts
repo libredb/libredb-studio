@@ -17,7 +17,10 @@ import { servingCommittedPackagesWithFunctions } from "../../../helpers/committe
 
 // PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
 // package's committed manifest, and its overlay's functions from the package's function table.
-beforeAll(async () => installServerCatalog(await servingCommittedPackagesWithFunctions("provider-postgres")));
+// LibreDB's package is served beside PostgreSQL's (#3182): an engine with no verified profile.
+beforeAll(async () =>
+  installServerCatalog(await servingCommittedPackagesWithFunctions("provider-postgres", "provider-libredb")),
+);
 afterAll(forgetServerCatalog);
 
 /**

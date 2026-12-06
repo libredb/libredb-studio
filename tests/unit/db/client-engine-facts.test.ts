@@ -47,6 +47,7 @@ import {
   withStatementLanguageData,
 } from "../../helpers/package-catalog";
 import { shippedEngines } from "../../helpers/shipped-engines";
+import { legacyRows } from "../../helpers/legacy-rows";
 
 /** The top-level members of an engine's client facts. */
 const CLIENT_KEYS = [
@@ -232,62 +233,9 @@ const FORBIDDEN_CONTAINER_KEYS = [
 ];
 
 describe("client engine facts", () => {
-  test("every legacy record's client facts equal the projection of its committed declaration", () => {
-    const projected = projectClientFacts(committedDeclarations());
-    expect(Object.keys(projected).sort()).toEqual([...LEGACY_ENGINES.keys()].sort());
-    for (const [id, record] of LEGACY_ENGINES) {
-      expect([id, record.client]).toStrictEqual([id, projected[id]]);
-      expect([id, record.client.displayName, record.client.connection.form.displayName]).toEqual([
-        id,
-        record.displayName,
-        record.displayName,
-      ]);
-      expect([id, unfrozen(record.client)]).toEqual([id, []]);
-    }
-    // LibreDB is the one legacy record left since PostgreSQL's and DuckDB's moves into their provider packages (#3177), so
-    // each fact is read on its one side: a dialect, no explain format and a fence alias (backlog PP398).
-    const clients = [...LEGACY_ENGINES.values()].map(({ client }) => client);
-    expect(clients.length).toBeGreaterThan(0);
-    expect(clients.every(({ editor }) => editor.dialect !== null)).toBe(true);
-    expect(clients.every(({ editor }) => editor.explainFormat === null)).toBe(true);
-    expect(clients.some(({ editor }) => editor.fenceAliases.length > 0)).toBe(true);
-    // A legacy record states a language confirmation exactly where its declaration states statement language data: the
-    // legacy part of the shipped engines that state it. A package record's confirmation part is read in the test after
-    // this one.
-    const stating = shippedEngines().filter(({ declaration }) => declaration.statementLanguageData !== null);
-    expect(stating.length).toBeGreaterThan(0);
-    expect(
-      [...LEGACY_ENGINES].filter(([, { client }]) => client.languageConfirmation !== null).map(([id]) => id),
-    ).toEqual(stating.filter(({ layout }) => layout === "legacy").map(({ id }) => id));
-    const offered = clients.map(({ monitoring }) => Object.values(monitoring).filter((state) => state === "offered"));
-    const panelCount = Object.keys(clients[0].monitoring).length;
-    // No legacy record offers every panel since PostgreSQL's move into its provider package (#3177); a package record's
-    // monitoring is read in the test after this one.
-    expect(offered.some((panels) => panels.length > 0 && panels.length < panelCount)).toBe(true);
-    // No legacy record states SQL generator forms of its own since MySQL's and Oracle's moves into their provider
-    // packages (backlog PP395).
-    expect(clients.some(({ sqlGenerators }) => sqlGenerators === null)).toBe(true);
-    // Every bundled declaration states its SQL writing; a package's may state none (the planted nosql engine below).
-    expect(clients.every(({ sqlWriting }) => sqlWriting !== null)).toBe(true);
-    // The dialect's name is stated beside its row, null exactly where the row is, and its tabs open under it.
-    for (const { editor } of clients) {
-      expect(editor.queryDialect === null).toBe(editor.dialect === null);
-      if (editor.queryDialect !== null) expect(editor.tabType).toBe(editor.queryDialect);
-    }
-    // A legacy engine's SQL writing is the generated entry, by reference.
-    for (const [id, record] of LEGACY_ENGINES) {
-      expect([id, record.client.sqlWriting]).toEqual([id, BUNDLED_SQL_WRITING[id as keyof typeof BUNDLED_SQL_WRITING]]);
-      expect(record.client.sqlWriting).toBe(BUNDLED_SQL_WRITING[id as keyof typeof BUNDLED_SQL_WRITING]);
-    }
-    // A legacy engine's confirmation part is its declared data's, and nothing else of it.
-    for (const [id, record] of LEGACY_ENGINES) {
-      const data = BUNDLED_STATEMENT_LANGUAGE_DATA[id as keyof typeof BUNDLED_STATEMENT_LANGUAGE_DATA];
-      expect([id, record.client.languageConfirmation]).toEqual([
-        id,
-        data === null ? null : { name: data.name, confirmation: data.confirmation },
-      ]);
-    }
-  });
+  // Every legacy record's client facts equal the projection of its committed declaration had LibreDB as its last
+  // subject: no engine is served by the legacy path since its move into its provider package (#3182), and the
+  // projection goes with the legacy machinery (backlog PP398).
 
   test("a package record's client facts are its declaration's projection", () => {
     const texts = plantedTexts();
@@ -341,7 +289,9 @@ describe("client engine facts", () => {
 
   test("each engine's client facts hold its declared migration DDL, a function as its name and a declined change as its line", () => {
     for (const [id, record] of LEGACY_ENGINES) {
-      expect(record.client.migrationDdl).toBe(BUNDLED_MIGRATION_DDL[id as keyof typeof BUNDLED_MIGRATION_DDL]);
+      expect(record.client.migrationDdl).toBe(
+        legacyRows(BUNDLED_MIGRATION_DDL)[id as keyof typeof BUNDLED_MIGRATION_DDL],
+      );
     }
     const decline = { decline: `-- Acme: Cannot alter column "{name}". ${randomUUID()}` };
     const declining = admittedManifest("acmeclientddl", (engine) => {
@@ -369,7 +319,10 @@ describe("client engine facts", () => {
 
   test("an engine's served monitoring panels are the panels its session reads: a legacy engine's facets row, a package's declared panels", () => {
     for (const [id, record] of LEGACY_ENGINES) {
-      expect([id, record.client.monitoring]).toEqual([id, ENGINE_FACETS[id as keyof typeof ENGINE_FACETS].monitoring]);
+      expect([id, record.client.monitoring]).toEqual([
+        id,
+        legacyRows(ENGINE_FACETS)[id as keyof typeof ENGINE_FACETS].monitoring,
+      ]);
       expect([id, Object.isFrozen(record.client.monitoring)]).toEqual([id, true]);
     }
     const { catalog } = plantedCatalog(plantedTexts(), acmereadData("acmeclientql"));
@@ -405,7 +358,7 @@ describe("client engine facts", () => {
     const forbidden = new Set([...FORBIDDEN_CONTAINER_KEYS, ...grantKeys.filter((key) => key !== "decidesAlone")]);
     // The planted language's every text carries a marker generated at run time, so each is read whatever its length.
     const planted = stringsOf(data.agent).filter((text) => MARKER.test(text));
-    const bundled = Object.values(BUNDLED_STATEMENT_LANGUAGE_DATA).flatMap((declared) =>
+    const bundled = Object.values(legacyRows(BUNDLED_STATEMENT_LANGUAGE_DATA)).flatMap((declared) =>
       declared === null ? [] : sentencesOf(declared.agent),
     );
     const sentences = [...planted, ...bundled];

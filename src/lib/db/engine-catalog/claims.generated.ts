@@ -4,35 +4,4 @@ import type { BundledEngineId } from "./catalog.generated";
 import type { ClaimRequestEntry } from "./projection";
 
 /** Each engine's policy, MCP, connection and agent mode claim requests, read only by claim-grants.ts (M-83). */
-export const BUNDLED_CLAIM_REQUESTS = Object.freeze({
-  libredb: Object.freeze({
-    policy: Object.freeze({
-      writeReach: "open",
-      readsFileAccessPosture: false,
-      deniedFileAccessRefusal: null,
-      singleWriterFile: true,
-      readRootsRequired: false,
-      agentCredentialForm: "none",
-      maskingExemptColumns: null,
-    }),
-    mcp: Object.freeze({
-      exposable: true,
-      statementRead: true,
-      metadataReadChangesState: true,
-      agentCredentialRequired: false,
-    }),
-    connection: Object.freeze({
-      sshTunnel: Object.freeze({
-        offered: false,
-        refusal:
-          "LibreDB opens a file on the Studio server, so there is no address for an SSH tunnel to forward to. Turn the tunnel off: edit the connection and save it again.",
-      }),
-      hostPathFields: Object.freeze([] as const),
-      opensLocalFile: true,
-      serverLevelWithoutDatabase: false,
-      agentCredential: null,
-    }),
-    facets: Object.freeze({ agentReadings: Object.freeze(["table-stats", "storage", "health"] as const) }),
-    agent: Object.freeze({ statementLanguage: "libredbkv", catalogReadCommandShaped: false }),
-  }),
-}) satisfies Readonly<Record<BundledEngineId, ClaimRequestEntry>>;
+export const BUNDLED_CLAIM_REQUESTS = Object.freeze({}) satisfies Readonly<Record<BundledEngineId, ClaimRequestEntry>>;

@@ -44,6 +44,8 @@ import { LEGACY_ENGINES, LEGACY_OFFERS } from "@/lib/provider-host/legacy-adapte
 import type { DatabaseType } from "@/lib/types";
 import { legacyAgentCredentialTable, legacyRegisterTable } from "../../../helpers/legacy-register";
 import { legacyEngineIds } from "../../../helpers/shipped-engines";
+import { legacyRows, legacyRowsAs } from "../../../helpers/legacy-rows";
+import type { ClaimRequestEntry } from "@/lib/db/engine-catalog/projection";
 
 const ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
 const DECLARATIONS = path.join(ROOT, "src/lib/db/engine-declarations");
@@ -82,7 +84,7 @@ function ruleData(rule: ConnectionFieldRule | undefined) {
 const SERVER_LEVEL_AT_CATALOG_CHOICE = Object.fromEntries(
   SHIPPED_DATABASE_TYPES.map((id) => [
     id,
-    BUNDLED_CLAIM_REQUESTS[id].connection.serverLevelWithoutDatabase &&
+    legacyRowsAs<ClaimRequestEntry>(BUNDLED_CLAIM_REQUESTS)[id].connection.serverLevelWithoutDatabase &&
       legacyRegisterTable("serverLevelWithoutDatabase")[id],
   ]),
 ) as Readonly<Record<DatabaseType, boolean>>;
@@ -102,7 +104,10 @@ const NO_UNGRANTED_REFUSAL = Object.fromEntries(SHIPPED_DATABASE_TYPES.map((id) 
  * (tests/unit/db/engine-declarations.test.ts).
  */
 const REQUESTS_STATEMENT_LANGUAGE = Object.fromEntries(
-  SHIPPED_DATABASE_TYPES.map((id) => [id, BUNDLED_CLAIM_REQUESTS[id].agent.statementLanguage !== null]),
+  SHIPPED_DATABASE_TYPES.map((id) => [
+    id,
+    legacyRowsAs<ClaimRequestEntry>(BUNDLED_CLAIM_REQUESTS)[id].agent.statementLanguage !== null,
+  ]),
 ) as Readonly<Record<DatabaseType, boolean>>;
 
 /** Whether each shipped engine's grammar is the one its legacy row reviewed: true for every one, by construction. */
@@ -115,7 +120,7 @@ const EVERY_GRAMMAR_REVIEWED = Object.fromEntries(SHIPPED_DATABASE_TYPES.map((id
  * reviewed: true exactly where it states data, by construction, as its grammar is.
  */
 const LANGUAGE_REVIEWED = Object.fromEntries(
-  SHIPPED_DATABASE_TYPES.map((id) => [id, BUNDLED_STATEMENT_LANGUAGE_DATA[id as BundledEngineId] !== null]),
+  SHIPPED_DATABASE_TYPES.map((id) => [id, legacyRows(BUNDLED_STATEMENT_LANGUAGE_DATA)[id as BundledEngineId] !== null]),
 ) as Readonly<Record<DatabaseType, boolean>>;
 
 /**
@@ -151,7 +156,7 @@ const GRANT_TABLES: Readonly<Record<keyof EngineRecord["grants"], Readonly<Recor
       const row = legacyRegisterTable("connectionFieldClasses")[id] as readonly { field: string; class: string }[];
       return [
         id,
-        BUNDLED_DECLARED_FIELDS[id].map(({ name, class: asked }) => ({
+        legacyRows(BUNDLED_DECLARED_FIELDS)[id].map(({ name, class: asked }) => ({
           field: name,
           class:
             asked === "secret" || row.some((entry) => entry.field === name && entry.class === asked) ? asked : "secret",
@@ -202,7 +207,7 @@ function unfrozen(value: unknown, at = "$"): string[] {
 describe("the legacy adapter's records", () => {
   test("a legacy record carries its engine's declared fields: the client entry, the role lists and the field rule classes", () => {
     for (const [id, record] of LEGACY_ENGINES) {
-      const declared = BUNDLED_DECLARED_FIELDS[id as BundledEngineId];
+      const declared = legacyRows(BUNDLED_DECLARED_FIELDS)[id as BundledEngineId];
       const granted = grants.legacyEngineGrants(id).connectionFieldClasses;
       // The client entry: each drawn declared field's name and dialog, never its class, and the names of those declared
       // with no dialog.
@@ -296,7 +301,7 @@ describe("the legacy adapter's records", () => {
   test("each legacy record's maintenance is its engine facets row's list, frozen", () => {
     for (const id of SHIPPED_DATABASE_TYPES) {
       const { maintenance } = legacyRecord(id);
-      expect([id, maintenance]).toEqual([id, ENGINE_FACETS[id].maintenance]);
+      expect([id, maintenance]).toEqual([id, legacyRows(ENGINE_FACETS)[id].maintenance]);
       expect([id, Object.isFrozen(maintenance)]).toEqual([id, true]);
     }
   });

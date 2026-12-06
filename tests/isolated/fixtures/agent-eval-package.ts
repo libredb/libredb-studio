@@ -211,7 +211,7 @@ let admitted: { readonly providers: string; readonly engine: AdmittedEvalPackage
 /**
  * Writes the package into a scratch providers directory, admits it with its register row, installs the catalog it
  * composes beside PostgreSQL's committed provider package with its function table (the harness's other reference
- * engine), and reads its engine's declarations as a drive builds them (`agentEngineDeclarations`) for its connection
+ * engine) and LibreDB's (the engine the harness cannot ground, served from its package since #3182), and reads its engine's declarations as a drive builds them (`agentEngineDeclarations`) for its connection
  * (`EVAL_PACKAGE_CONNECTION`).
  *
  * @throws {Error} When this process already admitted it, or when the fixture is refused.
@@ -232,7 +232,7 @@ export async function admitEvalPackageEngine(): Promise<void> {
         agentReadings: [...READINGS],
       },
     },
-    await committedPackagesWithFunctions("provider-postgres"),
+    await committedPackagesWithFunctions("provider-postgres", "provider-libredb"),
   );
   const engine = engines.get(EVAL_PACKAGE_ENGINE);
   if (engine === undefined) throw new Error(`the eval package's engine ${EVAL_PACKAGE_ENGINE} was not admitted`);

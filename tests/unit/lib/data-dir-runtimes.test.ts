@@ -7,7 +7,9 @@
  * returns on them, so each child has a deadline after which it is killed, and the test reads only whether it exited on
  * its own and the report it printed. Each child runs one bundle that Bun.build({ target: "node" }) makes of the data
  * directory and provider file modules around the text of `runCases`; it makes its links in a scratch directory of its
- * own, takes its storage location there, runs every case and prints one JSON report.
+ * own, takes its storage location there, runs every case and prints one JSON report. A connection naming such a path is
+ * admitted as a provider package's open admits it (`admittedFile` in the package form), for LibreDB's package record,
+ * which the child is handed as data.
  *
  * The cases:
  * - a link whose target leads back to itself through a missing directory (`a -> missing/../a`), which the filesystem
@@ -24,11 +26,16 @@ import { tmpdir } from "node:os";
 import type * as pathModule from "node:path";
 import { delimiter, join } from "node:path";
 import type { canonicalPath } from "@/lib/data-dir";
-import { PATH_NOT_CHECKED, type admittedFileConnection } from "@/lib/db/provider-files";
+import { PATH_NOT_CHECKED, type admittedFile } from "@/lib/db/provider-files";
+import type { EngineRecord } from "@/lib/db/server-catalog";
+import { committedPackageEngine } from "../../helpers/committed-package-catalog";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 const DATA_DIR = join(ROOT, "src/lib/data-dir.ts");
 const PROVIDER_FILES = join(ROOT, "src/lib/db/provider-files.ts");
+
+/** LibreDB's record, served from its provider package: an engine whose record grants `opensLocalFile`. */
+const LIBREDB_RECORD: EngineRecord = committedPackageEngine("provider-libredb", "libredb").record;
 
 /** How long a child may run before it is killed; every case returns in well under a second when the walk is bounded. */
 const CHILD_DEADLINE_MS = 30_000;
@@ -52,7 +59,8 @@ interface Report {
 /** Runs every case. SELF-CONTAINED ON PURPOSE: each child runs this function's own text, so it names only its arguments. */
 function runCases(
   canonical: typeof canonicalPath,
-  admitted: typeof admittedFileConnection,
+  admitted: typeof admittedFile,
+  record: EngineRecord,
   fs: typeof fsModule,
   path: typeof pathModule,
   os: typeof osModule,
@@ -76,7 +84,10 @@ function runCases(
     }
   };
   const admit = (database: string) => () =>
-    admitted({ id: "walk", name: "walk", type: "libredb", database, createdAt: new Date(0) } as never);
+    admitted(record, { id: "walk", name: "walk", type: record.id, database, createdAt: new Date(0) } as never, {
+      provider: undefined,
+      filesystemDetail: "code",
+    });
   try {
     // Joined by hand, not with path.join, which would fold `missing/..` away before the link is made.
     const back = (name: string) => ["missing", "..", name].join(path.sep);
@@ -133,10 +144,11 @@ beforeAll(async () => {
       'import * as os from "node:os";',
       'import * as path from "node:path";',
       `import { canonicalPath } from ${JSON.stringify(DATA_DIR)};`,
-      `import { admittedFileConnection } from ${JSON.stringify(PROVIDER_FILES)};`,
+      `import { admittedFile } from ${JSON.stringify(PROVIDER_FILES)};`,
       `const runCases = ${runCases.toString()};`,
       "const runtime = typeof Bun === 'undefined' ? `node ${process.version}` : `bun ${Bun.version}`;",
-      "const report = runCases(canonicalPath, admittedFileConnection, fs, path, os, runtime);",
+      `const record = ${JSON.stringify(LIBREDB_RECORD)};`,
+      "const report = runCases(canonicalPath, admittedFile, record, fs, path, os, runtime);",
       'process.stdout.write(JSON.stringify(report) + "\\n");',
       "",
     ].join("\n"),
@@ -200,11 +212,17 @@ describe("canonicalPath on links that never end, in a child per runtime", () => 
           canonical: { returned: false, name: "Error", code: "ELOOP" },
         });
         const admission = report?.[shape].admission;
-        expect({ label, admission }).toMatchObject({
+        // The package form: the error code alone, no cause and no provider named; a legacy build appended the
+        // filesystem's message and kept its error as the cause.
+        expect({ label, admission }).toEqual({
           label,
-          admission: { returned: false, name: "DatabaseConfigError", causeCode: "ELOOP" },
+          admission: {
+            returned: false,
+            name: "DatabaseConfigError",
+            code: "CONFIG_ERROR",
+            message: `${PATH_NOT_CHECKED}: ELOOP`,
+          },
         });
-        expect([label, admission?.message?.startsWith(`${PATH_NOT_CHECKED}: `)]).toEqual([label, true]);
       }
     });
   }

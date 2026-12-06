@@ -3,11 +3,12 @@
  * client in process.
  *
  * Every request carries a scoped bearer token minted at run time; the Studio session opens nothing here. The `shop`
- * seed's provider is the fake legacy provider (tests/helpers/fake-legacy-provider.ts), mounted on its engine's provider
- * module at the file's top, so a case counts the providers the factory builds by its connect. Its engine is LibreDB's,
- * read by run_libredb_read: no bundled engine is served by run_read_query since PostgreSQL's and DuckDB's moves (#3177).
+ * seed's session is the fake package session (tests/helpers/fake-package-provider.ts), LibreDB's package served with
+ * the fake's implementation, so a case counts the sessions the factory opens by their connect. Its engine is LibreDB's,
+ * read by run_libredb_read, the statement tool its package declares.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,16 +34,17 @@ import {
 import { mintTestToken, useMcpChannel } from "../../helpers/mcp-token";
 import { listedMcpToolNames } from "../../helpers/mcp-tool-names";
 import {
-  builtLegacyStandIn,
-  FakeLegacyProvider,
-  fakeLegacyModule,
-  LEGACY_STAND_IN,
-  resetFakeLegacy,
-} from "../../helpers/fake-legacy-provider";
+  openedPackageStandIn,
+  FakePackageProvider,
+  fakePackageCatalog,
+  PACKAGE_STAND_IN,
+  resetFakePackage,
+} from "../../helpers/fake-package-provider";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 
-mock.module(LEGACY_STAND_IN.module, fakeLegacyModule);
+beforeAll(async () => installServerCatalog(await fakePackageCatalog()));
+afterAll(forgetServerCatalog);
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
@@ -60,12 +62,12 @@ let token = "";
 beforeEach(async () => {
   restoreChannel = useMcpChannel();
   token = await mintTestToken();
-  writeSeedFile(dir, [{ id: "shop", type: LEGACY_STAND_IN.type, host: "db.example.test", database: "shop" }]);
-  FakeLegacyProvider.answer = () => ({ rows: [{ id: 1 }, { id: 2 }], fields: ["id"], rowCount: 2, executionTime: 1 });
+  writeSeedFile(dir, [{ id: "shop", type: PACKAGE_STAND_IN.type, database: "shop" }]);
+  FakePackageProvider.answer = () => ({ rows: [{ id: 1 }, { id: 2 }], fields: ["id"], rowCount: 2, executionTime: 1 });
 });
 
 afterEach(async () => {
-  resetFakeLegacy();
+  resetFakePackage();
   restoreChannel();
   await resetMcpTestState();
 });
@@ -75,13 +77,13 @@ afterAll(() => {
 });
 
 test("the provider the factory built is the fake", async () => {
-  expect(await builtLegacyStandIn()).toBeInstanceOf(FakeLegacyProvider);
+  expect(await openedPackageStandIn()).toBeInstanceOf(FakePackageProvider);
 });
 
 describe("a cancel sent in its own POST", () => {
   test("does not stop the call it names, because the SDK serves every POST on a server of its own", async () => {
-    FakeLegacyProvider.answer = () => ({ rows: [{ answer: 42 }], fields: ["answer"], rowCount: 1, executionTime: 1 });
-    const gate = gateMethod(FakeLegacyProvider.prototype, "queryReadOnly");
+    FakePackageProvider.answer = () => ({ rows: [{ answer: 42 }], fields: ["answer"], rowCount: 1, executionTime: 1 });
+    const gate = gateMethod(FakePackageProvider.prototype, "queryReadOnly");
     try {
       const call = serve(
         legacyPost(
@@ -141,7 +143,7 @@ describe("the route in front of the SDK", () => {
     const session = await connectClient(serve, { token });
     try {
       expect((await session.client.listTools()).tools.map((tool) => tool.name)).toEqual(
-        listedMcpToolNames(new Set([LEGACY_STAND_IN.type])),
+        listedMcpToolNames(new Set([PACKAGE_STAND_IN.type])),
       );
     } finally {
       await session.close();
@@ -207,7 +209,7 @@ describe("the session cookie opens nothing on /api/mcp", () => {
   };
 
   test("a valid session cookie without a bearer gets 401 and constructs no provider", async () => {
-    const connects = countMethod(FakeLegacyProvider.prototype, "connect");
+    const connects = countMethod(FakePackageProvider.prototype, "connect");
     try {
       const cookie = await signJWT({ username: "alice", role: "admin" });
       const response = await serve(legacyPost(runQuery, { headers: { cookie: `auth-token=${cookie}` } }));
@@ -321,7 +323,7 @@ describe("pre-processing at the route", () => {
       expect(posts[0].headers.get("mcp-protocol-version")).toBeNull();
       for (const later of posts.slice(1)) expect(later.headers.get("mcp-protocol-version")).toBe("2025-11-25");
       expect((await session.client.listTools()).tools).toHaveLength(
-        listedMcpToolNames(new Set([LEGACY_STAND_IN.type])).length,
+        listedMcpToolNames(new Set([PACKAGE_STAND_IN.type])).length,
       );
     } finally {
       await session.close();
@@ -361,7 +363,7 @@ describe("pre-processing at the route", () => {
   });
 
   test("a batch of any size, one holding a modern claim included, gets the route's 400 -32600 with id null and builds no provider", async () => {
-    const connects = countMethod(FakeLegacyProvider.prototype, "connect");
+    const connects = countMethod(FakePackageProvider.prototype, "connect");
     try {
       for (const batch of [
         [],
@@ -426,7 +428,7 @@ describe("pre-processing at the route", () => {
       expect(registrations.calls).toBe(0);
       // The control: a modern tools/list builds one server, which registers the token's tools.
       await readJsonRpc(await serve(modernPost("tools/list", {}, { token })));
-      expect(registrations.calls).toBe(listedMcpToolNames(new Set([LEGACY_STAND_IN.type])).length);
+      expect(registrations.calls).toBe(listedMcpToolNames(new Set([PACKAGE_STAND_IN.type])).length);
     } finally {
       registrations.restore();
     }

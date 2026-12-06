@@ -8,6 +8,7 @@ import { censusOf } from "../../helpers/engine-census";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
 import { publishedPackagesAdmitted } from "../../helpers/planted-client-catalog";
 import { legacyEngineIds } from "../../helpers/shipped-engines";
+import { legacyRows } from "../../helpers/legacy-rows";
 
 const maskingExemptColumns = legacyRegisterTable("maskingExemptColumns");
 
@@ -116,7 +117,7 @@ type Exemption = { readonly column: string; readonly reason: string };
 /** The legacy rows' exemptions that exempt something, by type id. */
 const exemptingRows = (): [DatabaseType, Exemption][] =>
   SHIPPED_DATABASE_TYPES.flatMap((type) => {
-    const row = maskingExemptColumns[type];
+    const row = legacyRows(maskingExemptColumns)[type];
     return row === null ? [] : [[type, row] as [DatabaseType, typeof row]];
   });
 
@@ -138,8 +139,8 @@ describe("the legacy rows' masking exemption against each provider's own declara
   test.each([...SHIPPED_DATABASE_TYPES])(
     "%s: the legacy row's masking exemption is the one its provider declares, null where it declares none",
     async (type) => {
-      const capabilities = (await createDatabaseProvider(CENSUS_CONNECTION[type])).getCapabilities();
-      expect(maskingExemptColumns[type]).toStrictEqual(capabilities.maskingExemptColumns ?? null);
+      const capabilities = (await createDatabaseProvider(legacyRows(CENSUS_CONNECTION)[type])).getCapabilities();
+      expect(legacyRows(maskingExemptColumns)[type]).toStrictEqual(capabilities.maskingExemptColumns ?? null);
     },
   );
 

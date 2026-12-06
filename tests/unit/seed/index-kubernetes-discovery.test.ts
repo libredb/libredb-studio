@@ -47,10 +47,13 @@ import {
   PLANTED_SAMPLE_PATH,
   PLANTED_SAMPLE_SEED_ID,
   plantDeclaredSample,
+  plantSecondDeclaredSample,
+  SECOND_SAMPLE_FILE,
+  SECOND_SAMPLE_PATH,
+  SECOND_SAMPLE_SEED_ID,
+  SECOND_SAMPLE_SWITCH,
 } from "../../helpers/planted-declared-sample";
 import { seedSamples } from "../../helpers/sample-seeding";
-
-const SAMPLE_SEED_ID = "libredb-embedded-sample";
 
 // The ids come from the golden fixture, which the implementation generated: no id is typed by hand here.
 const [ORDERS, ANALYTICS, BILLING] = GOLDEN_CASES.filter((c) => goldenRow(c).slug === "cnpg").map(
@@ -123,8 +126,8 @@ describe("seed/index with the Kubernetes discovery source", () => {
     delete process.env.KUBERNETES_ACCESS_REVIEW;
     delete process.env.GOVERNANCE_SOURCE;
     delete process.env[PLANTED_SAMPLE_PATH];
-    delete process.env.LIBREDB_EMBEDDED_SAMPLE_PATH;
-    delete process.env.LIBREDB_EMBEDDED_SAMPLE;
+    delete process.env[SECOND_SAMPLE_PATH];
+    delete process.env[SECOND_SAMPLE_SWITCH];
     if (SETUP_AUTH_PROVIDER === undefined) delete process.env.NEXT_PUBLIC_AUTH_PROVIDER;
     else process.env.NEXT_PUBLIC_AUTH_PROVIDER = SETUP_AUTH_PROVIDER;
     resetCache();
@@ -219,40 +222,42 @@ describe("seed/index with the Kubernetes discovery source", () => {
   });
 
   it("keeps the list's order: before, then the rows set apart, then the samples", async () => {
-    // A bundled package's declared sample, listed first, beside the sample table's LibreDB row.
+    // Two bundled packages' declared samples, the second offered to every role.
     const planted = plantDeclaredSample(path.join(scratch, "artifact"));
+    const second = plantSecondDeclaredSample(path.join(scratch, "second-artifact"));
+    const both = { declared: [planted.declared, second.declared], refused: new Map() };
     const plantedSample = path.join(scratch, PLANTED_SAMPLE_FILE);
-    const libredbSample = path.join(scratch, "sample.libredb");
+    const secondSample = path.join(scratch, SECOND_SAMPLE_FILE);
     writeFileSync(plantedSample, "");
-    writeFileSync(libredbSample, "");
+    writeFileSync(secondSample, "");
     process.env[PLANTED_SAMPLE_PATH] = plantedSample;
-    process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = libredbSample;
-    // The review holds the LibreDB sample unless it is asked for, so it is asked for, to fill every section.
-    process.env.LIBREDB_EMBEDDED_SAMPLE = "true";
-    await seedSamples(planted.packages, PLANTED_FIRST_ORDER);
+    process.env[SECOND_SAMPLE_PATH] = secondSample;
+    // The review holds a sample offered to every role unless it is asked for, so it is asked for, to fill every section.
+    process.env[SECOND_SAMPLE_SWITCH] = "true";
+    await seedSamples(both, PLANTED_FIRST_ORDER);
     // Control: with the review off the admin role's list holds every section in this order.
     expect(seedIds(await getManagedConnections(["admin"]))).toEqual([
       "file-pg",
       "caprover-pg",
       ...KUBERNETES_IDS,
       PLANTED_SAMPLE_SEED_ID,
-      SAMPLE_SEED_ID,
+      SECOND_SAMPLE_SEED_ID,
     ]);
 
     process.env.KUBERNETES_ACCESS_REVIEW = "on";
     // A server reads the review switch at boot, so it boots again with the review on.
-    await seedSamples(planted.packages, PLANTED_FIRST_ORDER);
+    await seedSamples(both, PLANTED_FIRST_ORDER);
     const { before, pendingReview, after } = await getSeedListing(["admin"]);
     expect([seedIds(before), seedIds(pendingReview), seedIds(after)]).toEqual([
       ["file-pg", "caprover-pg"],
       KUBERNETES_IDS,
-      [PLANTED_SAMPLE_SEED_ID, SAMPLE_SEED_ID],
+      [PLANTED_SAMPLE_SEED_ID, SECOND_SAMPLE_SEED_ID],
     ]);
     expect(seedIds(await getManagedConnections(["admin"]))).toEqual([
       "file-pg",
       "caprover-pg",
       PLANTED_SAMPLE_SEED_ID,
-      SAMPLE_SEED_ID,
+      SECOND_SAMPLE_SEED_ID,
     ]);
   });
 

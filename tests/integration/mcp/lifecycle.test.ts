@@ -6,10 +6,11 @@
  * serves after every earlier test has torn down.
  *
  * Servers are counted by Server.prototype.connect, which the SDK calls once on the server it builds for each request
- * it serves, an McpServer's included; providers by the connect of the fake legacy provider the legacy factory builds
- * for the seed (tests/helpers/fake-legacy-provider.ts), mounted on its engine's provider module at the file's top.
+ * it serves, an McpServer's included; sessions by the connect of the fake package session the factory opens for the
+ * seed (tests/helpers/fake-package-provider.ts), LibreDB's package served with the fake's implementation.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -39,17 +40,18 @@ import {
 } from "../../helpers/mcp-harness";
 import { listedMcpToolNames } from "../../helpers/mcp-tool-names";
 import {
-  builtLegacyStandIn,
-  FakeLegacyProvider,
-  fakeLegacyModule,
-  LEGACY_STAND_IN,
-  resetFakeLegacy,
-} from "../../helpers/fake-legacy-provider";
+  openedPackageStandIn,
+  FakePackageProvider,
+  fakePackageCatalog,
+  PACKAGE_STAND_IN,
+  resetFakePackage,
+} from "../../helpers/fake-package-provider";
 import { mintTestToken, useMcpChannel } from "../../helpers/mcp-token";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 
-mock.module(LEGACY_STAND_IN.module, fakeLegacyModule);
+beforeAll(async () => installServerCatalog(await fakePackageCatalog()));
+afterAll(forgetServerCatalog);
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
@@ -65,8 +67,8 @@ let restoreChannel: () => void = () => {};
 beforeEach(async () => {
   restoreChannel = useMcpChannel();
   token = await mintTestToken();
-  writeSeedFile(dir, [{ id: "shop", type: LEGACY_STAND_IN.type, host: "db.example.test", database: "shop" }]);
-  FakeLegacyProvider.answer = () => ({
+  writeSeedFile(dir, [{ id: "shop", type: PACKAGE_STAND_IN.type, database: "shop" }]);
+  FakePackageProvider.answer = () => ({
     rows: [{ id: 1 }, { id: 2 }, { id: 3 }],
     fields: ["id"],
     rowCount: 3,
@@ -75,7 +77,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  resetFakeLegacy();
+  resetFakePackage();
   restoreChannel();
   delete process.env.RATE_LIMIT_QUERY_MAX;
   await resetMcpTestState();
@@ -86,9 +88,8 @@ afterAll(() => {
 });
 
 /**
- * A statement read on the seeded connection: LibreDB's statement tool, run_libredb_read, since the legacy stand-in's
- * engine is LibreDB and run_read_query serves no legacy engine left on the legacy path after PostgreSQL's move into its
- * provider package (#3177).
+ * A statement read on the seeded connection: LibreDB's statement tool, run_libredb_read, which its package declares,
+ * since the package stand-in's engine is LibreDB.
  */
 const runQuery = (id: number) => ({
   jsonrpc: "2.0",
@@ -204,7 +205,7 @@ describe("one server per served request", () => {
   });
 
   test("tools/list builds no provider, and answers the token's own list in registration order every time", async () => {
-    const connects = countMethod(FakeLegacyProvider.prototype, "connect");
+    const connects = countMethod(FakePackageProvider.prototype, "connect");
     try {
       const replies = await Promise.all(
         [1, 2].map(async (id) =>
@@ -213,7 +214,7 @@ describe("one server per served request", () => {
       );
       for (const reply of replies) {
         expect(reply.result?.tools.map((tool: { name: string }) => tool.name)).toEqual(
-          listedMcpToolNames(new Set([LEGACY_STAND_IN.type])),
+          listedMcpToolNames(new Set([PACKAGE_STAND_IN.type])),
         );
       }
       expect(connects.calls).toBe(0);
@@ -225,11 +226,11 @@ describe("one server per served request", () => {
 
 describe("one provider per connection and profile", () => {
   test("the provider the factory built is the fake", async () => {
-    expect(await builtLegacyStandIn()).toBeInstanceOf(FakeLegacyProvider);
+    expect(await openedPackageStandIn()).toBeInstanceOf(FakePackageProvider);
   });
 
   test("twelve concurrent run_libredb_read requests with connect held construct one provider, and all twelve succeed", async () => {
-    const gate = gateMethod(FakeLegacyProvider.prototype, "connect");
+    const gate = gateMethod(FakePackageProvider.prototype, "connect");
     try {
       const calls = Array.from({ length: 12 }, (_, index) => serve(legacyPost(runQuery(index + 1), { token })));
       await gate.entered;
@@ -246,7 +247,7 @@ describe("one provider per connection and profile", () => {
   });
 
   test("inspect_schema and run_libredb_read on one connection construct two providers, one per profile", async () => {
-    const connects = countMethod(FakeLegacyProvider.prototype, "connect");
+    const connects = countMethod(FakePackageProvider.prototype, "connect");
     try {
       await readJsonRpc(await serve(legacyPost(runQuery(1), { token })));
       await readJsonRpc(
@@ -481,7 +482,7 @@ describe("the module-scope handler", () => {
     const response = await serve(legacyPost({ jsonrpc: "2.0", id: 99, method: "tools/list" }, { token }));
     expect(response.status).toBe(200);
     expect((await readJsonRpc(response)).result?.tools.map((tool: { name: string }) => tool.name)).toEqual(
-      listedMcpToolNames(new Set([LEGACY_STAND_IN.type])),
+      listedMcpToolNames(new Set([PACKAGE_STAND_IN.type])),
     );
   });
 });

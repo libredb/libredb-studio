@@ -1,6 +1,4 @@
 import { describe, test, expect } from "bun:test";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
-import path from "node:path";
 import type { EngineDeclaration } from "@libredb/provider-sdk/manifest";
 import {
   connectionFieldHint,
@@ -30,27 +28,26 @@ import { UnknownProviderError } from "@/lib/db/errors";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import { CONNECTION_FIELDS as FIELD_CLASS } from "@/lib/storage/secret-fields";
 import { CREDENTIAL_WARNINGS } from "@/lib/db/credential-warnings";
-import {
-  declareCredentialWarnings,
-  SYNTHETIC_NO_SECRET,
-  SYNTHETIC_PAIR,
-} from "../../helpers/synthetic-credential-warnings";
-import { legacyProviderRows } from "../../helpers/legacy-provider-builds";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
 import { censusOf } from "../../helpers/engine-census";
 import { legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
-import { bundledClientCatalog } from "../../helpers/engine-catalog";
 import { SASL_MECHANISM_GRANTS, SASL_MECHANISMS, withSaslMechanismField } from "../../helpers/package-catalog";
-import { plantedClientCatalog, withClientConnection, withGrants } from "../../helpers/planted-client-catalog";
+import {
+  plantedClientCatalog,
+  publishedClientCatalog,
+  publishedServerCatalog,
+  withClientConnection,
+  withGrants,
+} from "../../helpers/planted-client-catalog";
 import { expectNoBundledRows } from "../../helpers/bundled-rows";
 import { refusalOf, refusalThrownBy } from "../../helpers/outside-the-union";
 import { enginePresentation, PACKAGE_ENGINE_COLOR, PACKAGE_ENGINE_ICON } from "@/lib/engine-presentation";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { legacyRows } from "../../helpers/legacy-rows";
 
 const sshTunnel = legacyRegisterTable("sshTunnel");
-/** The browser's copy of the bundled catalog, the one GET /api/engines answers with nothing installed. */
-const CATALOG = bundledClientCatalog();
-const ROOT = path.resolve(import.meta.dir, "../../..");
+/** The browser's copy of the published catalog, the one GET /api/engines answers for the distribution's packages. */
+const CATALOG = publishedClientCatalog();
 
 /** The legacy adapter's record of `type`, whose field rules the open check reads a required secret from. */
 function recordOf(type: DatabaseType): EngineRecord {
@@ -58,6 +55,16 @@ function recordOf(type: DatabaseType): EngineRecord {
 }
 
 const ALL_TYPES: readonly BundledEngineId[] = legacyEngineIds();
+
+/**
+ * LibreDB's published connection form with the colour and icon of a package engine, the entry the synthetic entries
+ * below spread: no engine is bundled since LibreDB's move into its provider package, the last legacy engine's.
+ */
+const LIBREDB: DatabaseUIConfig = {
+  icon: PACKAGE_ENGINE_ICON,
+  color: PACKAGE_ENGINE_COLOR,
+  ...engineConnectionForm(CATALOG, "libredb"),
+};
 
 /** The legacy declarations, read from their JSON, for the lists below that each name the engines stating a member. */
 const LEGACY_DECLARATIONS = shippedEngines().filter(({ layout }) => layout === "legacy");
@@ -86,10 +93,9 @@ describe("db-ui-config", () => {
     });
 
     test("exposes the expected labels and default ports", () => {
-      // LibreDB's, a bundled engine with no port, since PostgreSQL's label and port moved into its provider package's
-      // manifest (#3177).
-      expect(getDBConfig("libredb").label).toBe("LibreDB");
-      expect(getDBConfig("libredb").defaultPort).toBe("");
+      // LibreDB's published form, an engine with no port.
+      expect(LIBREDB.label).toBe("LibreDB");
+      expect(LIBREDB.defaultPort).toBe("");
     });
 
     test("exposes the connection string toggle exactly where the engine's census states it", () => {
@@ -106,17 +112,17 @@ describe("db-ui-config", () => {
       // The exact triple `isFileBased` tests for. One extra connection field here and
       // the "Database File Path" input silently becomes a host/user/password form for
       // an engine that has no host at all.
-      const config = getDBConfig("libredb");
+      const config = LIBREDB;
 
       expect(config.connectionFields).toEqual(["database"]);
-      expect(isFileBased(getDBConfig("libredb"))).toBe(true);
+      expect(isFileBased(LIBREDB)).toBe(true);
       expect(config.defaultPort).toBe("");
     });
 
     test("libredb offers no connection-string paste, because a LibreDB connection is a path", () => {
       // A LibreDB store is a file and has no URI scheme, so the toggle would promise a paste
       // LibreDB's connection string row has no `paste` for.
-      expect(getDBConfig("libredb").showConnectionStringToggle).toBe(false);
+      expect(LIBREDB.showConnectionStringToggle).toBe(false);
     });
 
     test("an engine that declares the SASL mechanism field draws it as a select of the three mechanisms under its declared label and hint", () => {
@@ -150,7 +156,7 @@ describe("db-ui-config", () => {
       expect(typeof refusal).toBe("string");
       expect(offersSshTunnel(planted, "acmestoreone")).toBe(false);
       expect(offersSshTunnel(withGrants(planted, "acmestoreone", { sshTunnel: null }), "acmestoreone")).toBe(true);
-      // A bundled engine reads its own entry: libredb refused a tunnel in the catalog is offered none.
+      // A published engine reads its own entry: libredb refused a tunnel in the catalog is offered none.
       expect(offersSshTunnel(withGrants(CATALOG, "libredb", { sshTunnel: "No tunnel here." }), "libredb")).toBe(false);
       expect(offersSshTunnel(withGrants(CATALOG, "libredb", { sshTunnel: null }), "libredb")).toBe(true);
       // A value the catalog does not serve is refused by name.
@@ -165,10 +171,15 @@ describe("db-ui-config", () => {
       for (const type of ALL_TYPES) {
         expect({ type, offered: offersSshTunnel(CATALOG, type) }).toEqual({ type, offered: sshTunnel[type] === null });
       }
-      const refusing = ALL_TYPES.filter((type) => !offersSshTunnel(CATALOG, type));
-      const stated = ALL_TYPES.filter((type) => censusOf(type).sshTunnelRefusal !== null);
-      expect(stated.length).toBeGreaterThan(0);
-      expect(refusing.sort()).toEqual([...stated].sort());
+      // No engine is bundled since LibreDB's move, so the census holds no engine; every published engine is offered a
+      // tunnel exactly where its served record, the row core reads, grants one.
+      const records = publishedServerCatalog().engines;
+      for (const { id } of CATALOG.engines) {
+        expect({ id, offered: offersSshTunnel(CATALOG, id) }).toEqual({
+          id,
+          offered: records.get(id)?.grants.sshTunnel === null,
+        });
+      }
       expect(offersSshTunnel(CATALOG, "libredb")).toBe(false);
     });
 
@@ -214,89 +225,28 @@ describe("db-ui-config", () => {
   });
 
   describe("isFileBased", () => {
-    test("every engine whose census says it opens a local file is file-based", () => {
-      const files = ALL_TYPES.filter((type) => censusOf(type).opensLocalFile);
-      expect(files.length).toBeGreaterThan(0);
+    test("every published engine granted a local file is file-based", () => {
+      // No engine is bundled since LibreDB's move, so the census holds no engine; the published records state it.
+      const files = [...publishedServerCatalog().engines.values()]
+        .filter((record) => record.grants.opensLocalFile)
+        .map(({ id }): string => id);
+      expect(files).toContain("libredb");
       for (const type of files)
-        expect({ type, fileBased: isFileBased(getDBConfig(type)) }).toEqual({ type, fileBased: true });
+        expect({ type, fileBased: isFileBased(engineConnectionForm(CATALOG, type)) }).toEqual({
+          type,
+          fileBased: true,
+        });
     });
 
     // A network engine's entry is not file-based: no bundled network engine is left to read since PostgreSQL's move
     // into its provider package (#3177), and a package engine's form is its manifest's.
   });
 
-  /*
-    `connectionFields` decides what a save WRITES: `buildConnection` in
-    `src/hooks/use-connection-form.ts` spreads `host`/`port`/`user`/`password`/`database`
-    only when this list names them. So an engine whose provider authenticates with a field
-    the list omits discards the value between the box the user typed it into and the driver
-    that needed it, and nothing fails - the connection simply acts as a principal the user
-    did not choose.
-
-    That is not hypothetical. #502 taught an engine's provider to pass `config.user` to its
-    driver as the user name, measured on both arms against the engine's server (without it
-    the server answered as its default user and a restricted principal reported full
-    health). The repair was correct and unreachable: the list did not name `user`, so the
-    form threw the value away before the provider could ever see it.
-
-    These tests derive the answer rather than restating the table: the factory says which
-    module implements each type-id, and the module (with its directory siblings, for the
-    providers split across files) says whether it ever reads the field. Comments and
-    docblocks are stripped first, so a docblock that merely DISCUSSES `config.user` does not
-    count as a read.
-
-    Two ways the `config.<field>` pattern can be wrong, and they are not symmetric:
-
-    - A FALSE POSITIVE - the token inside a SQL string literal, say - makes this test fail
-      loudly with a name in the message. Someone reads it and adds the exclusion. Safe.
-    - A FALSE NEGATIVE is the dangerous one: a provider reading the field some other way
-      (`const { user } = this.config`, or `this.config` bound to a local first) would be
-      seen as not reading it, and a list that omits the field would pass. Measured
-      2026-08-27 across every provider directory: there are no destructured reads of `user`
-      or `database` and `this.config` is never aliased to a bare variable, so the pattern
-      catches every real read today. If you add one of those shapes, widen this first.
-  */
+  // `connectionFields` decides what a save writes (`buildConnection` in src/hooks/use-connection-form.ts), so a
+  // provider that reads a field the list omits never sees it (#502). The cases that read each legacy provider's source
+  // for `config.user` and `config.database` left with LibreDB's move, the last legacy provider's; a package engine's
+  // fields are its manifest's, and the legacy machinery goes with backlog PP398.
   describe("the write list names every addressing field its provider reads", () => {
-    const ROWS = legacyProviderRows();
-
-    /** The entry module the legacy provider index names for `type`, under the provider directory: `sql/postgres`. */
-    const moduleForType = (type: DatabaseType): string => {
-      const row = ROWS.find(({ id }) => id === type);
-      if (row === undefined) throw new Error(`the legacy provider index names no module for ${type}`);
-      return row.specifier.slice("@/lib/db/providers/".length).replace(/\/index$/, "");
-    };
-
-    const providerSource = (type: DatabaseType): string => {
-      const base = path.join(ROOT, "src/lib/db/providers", moduleForType(type));
-      // A provider directory is read whole.
-      const files = existsSync(`${base}.ts`)
-        ? [`${base}.ts`]
-        : readdirSync(base, { recursive: true, encoding: "utf8" })
-            .map((entry) => path.join(base, entry))
-            .filter((entry) => entry.endsWith(".ts"));
-      const source = files.map((file) => readFileSync(file, "utf8")).join("\n");
-      return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-    };
-
-    test("the factory names a readable module for every type", () => {
-      // Every assertion below is vacuously true if the source comes back empty.
-      for (const type of ALL_TYPES) expect(providerSource(type).length).toBeGreaterThan(200);
-    });
-
-    /**
-     * Whether `type`'s dialog draws the field. A field an engine refuses by name is never read by its own provider:
-     * core refuses it before the build (`REFUSED_CONNECTION_FIELDS`).
-     */
-    const offered = (type: DatabaseType, field: "user" | "database"): boolean =>
-      getDBConfig(type).connectionFields.includes(field);
-
-    test.each(["user", "database"] as const)("a provider that reads config.%s is given it", (field) => {
-      const diverging = ALL_TYPES.filter(
-        (type) => new RegExp(`config\\.${field}\\b`).test(providerSource(type)) !== offered(type, field),
-      );
-      expect(diverging).toEqual([]);
-    });
-
     /*
       The predicate the modal reads. It has to be exercised here rather than through
       `ConnectionModal`, because both component test files mock `@/lib/db-ui-config` - so a
@@ -377,7 +327,7 @@ const FIELD_CHECKLIST: Record<ConnectionField, true> = {
 const EVERY_FIELD = Object.keys(FIELD_CHECKLIST) as ConnectionField[];
 
 describe("declared connection-field copy (#1085)", () => {
-  const plain = getDBConfig("libredb");
+  const plain = LIBREDB;
   /** A synthetic declaration, so the helpers' rule is tested apart from what any shipped entry declares. */
   const declaring: DatabaseUIConfig = {
     ...plain,
@@ -441,7 +391,7 @@ describe("declared field rules", () => {
   });
 
   test("only the engines whose census states field rules declare them, so no other engine's Test Connection or Save is checked", () => {
-    const declaring = Object.entries(DB_UI_CONFIG)
+    const declaring = Object.entries(legacyRows(DB_UI_CONFIG))
       .filter(([, config]) => config.fieldRules !== undefined)
       .map(([type]) => type);
     expect(declaring).toEqual(
@@ -461,10 +411,9 @@ describe("declared field rules", () => {
 describe("a declared character range", () => {
   const FORMAT = "Name must be lower-case letters. Nothing was sent.";
   const RANGE = "Name holds 3 to 5 characters. Nothing was sent.";
-  // LibreDB's entry with a networked engine's fields, since PostgreSQL's, which these cases spread, moved into its
-  // provider package (#3177).
+  // LibreDB's published form with a networked engine's fields.
   const config: DatabaseUIConfig = {
-    ...getDBConfig("libredb"),
+    ...LIBREDB,
     connectionFields: ["host", "port", "user", "password", "database"],
     fieldRules: {
       user: { format: { pattern: /^[a-z]+$/, sentence: FORMAT }, charRange: { min: 3, max: 5, sentence: RANGE } },
@@ -508,20 +457,14 @@ describe("a declared character range", () => {
 });
 
 describe("Host box addresses and credential warnings", () => {
-  /** The first bundled engine other than postgres whose form declares no Host address scheme, read at run time. */
+  /** The first published engine other than postgres whose form declares no Host address scheme, read at run time. */
   const NO_SCHEME_TYPE: DatabaseType = (() => {
     const engine = CATALOG.engines.find(
       ({ id, client }) => id !== "postgres" && client.connection.form.hostUriSchemes.length === 0,
     );
-    if (engine === undefined) throw new Error("no bundled engine other than postgres declares no Host address scheme");
+    if (engine === undefined)
+      throw new Error("no published engine other than postgres declares no Host address scheme");
     return engine.id as DatabaseType;
-  })();
-
-  /** The first shipped type that declares no credential warning of its own, read at run time. */
-  const NO_WARNING_TYPE: DatabaseType = (() => {
-    const type = ALL_TYPES.find((candidate) => CREDENTIAL_WARNINGS[candidate] === undefined);
-    if (type === undefined) throw new Error("no shipped type declares no credential warning");
-    return type;
   })();
 
   // Databend was the last legacy engine whose declaration names Host URI schemes, so no Host box takes a URI until
@@ -536,8 +479,7 @@ describe("Host box addresses and credential warnings", () => {
   test("hostUriSchemes reads a form's declaration, and only that form's", () => {
     const declared = withClientConnection(CATALOG, NO_SCHEME_TYPE, { form: { hostUriSchemes: ["http", "https"] } });
     expect(hostUriSchemes(engineConnectionForm(declared, NO_SCHEME_TYPE))).toEqual(["http", "https"]);
-    // The control on a second bundled form left with PostgreSQL's and DuckDB's moves: LibreDB, the one bundled engine
-    // left, is the type declared here (backlog PP398).
+    // The control: the published form itself declares none.
     expect(hostUriSchemes(engineConnectionForm(CATALOG, NO_SCHEME_TYPE))).toEqual([]);
   });
 
@@ -550,19 +492,8 @@ describe("Host box addresses and credential warnings", () => {
     }
   });
 
-  test("an entry's credentialWarnings is the shared record's array once a type declares one", () => {
-    const declared = [SYNTHETIC_PAIR, SYNTHETIC_NO_SECRET];
-    const restore = declareCredentialWarnings(NO_WARNING_TYPE, declared);
-    try {
-      expect(getDBConfig(NO_WARNING_TYPE).credentialWarnings).toBe(declared);
-      expect(getDBConfig(NO_WARNING_TYPE).credentialWarnings).toBe(CREDENTIAL_WARNINGS[NO_WARNING_TYPE]);
-      // The control on a second bundled type left with PostgreSQL's and DuckDB's moves: LibreDB, the one bundled engine
-      // left, is the type declared here (backlog PP398).
-    } finally {
-      restore();
-    }
-    expect(getDBConfig(NO_WARNING_TYPE).credentialWarnings).toBeUndefined();
-  });
+  // "an entry's credentialWarnings is the shared record's array once a type declares one" left with LibreDB's move:
+  // the shared record is keyed by bundled engines, and none is left (backlog PP398).
 });
 
 describe("an entry whose sign-in select shows one secret at a time", () => {
@@ -581,7 +512,7 @@ describe("an entry whose sign-in select shows one secret at a time", () => {
     tokenEmpty: words("Enter the access token"),
   };
   const signin: DatabaseUIConfig = {
-    ...getDBConfig("libredb"),
+    ...LIBREDB,
     connectionFields: [
       "host",
       "user",
@@ -667,7 +598,7 @@ describe("an entry whose sign-in select shows one secret at a time", () => {
 
   test("reads a condition on a field with no options as unmet while that field is unset", () => {
     const config: DatabaseUIConfig = {
-      ...getDBConfig("libredb"),
+      ...LIBREDB,
       fieldShownWhen: { schema: { field: "database", equals: "app" } },
     };
     expect(connectionFieldShown(config, "schema", {})).toBe(false);
@@ -738,9 +669,8 @@ describe("an entry whose sign-in select shows one secret at a time", () => {
     // A secret without `required` still reaches its format rule with a whitespace value: a planted form whose one rule
     // is the password's format.
     const sentence = `Token takes no space at either end (${crypto.randomUUID()}).`;
-    const libredb = getDBConfig("libredb");
     const planted = {
-      ...libredb,
+      ...LIBREDB,
       connectionFields: ["host", "password"],
       fieldRules: { password: { format: { pattern: /^\S(?:.*\S)?$/, sentence } } },
     } as DatabaseUIConfig;
@@ -758,7 +688,7 @@ describe("an entry whose sign-in select shows one secret at a time", () => {
 
   test("a required secret's sentence names its field's label, and every controlling select has a default, on every bundled entry and on this one", () => {
     const declared: string[] = [];
-    for (const [type, config] of [...Object.entries(DB_UI_CONFIG), ["acmesignin", signin] as const]) {
+    for (const [type, config] of [...Object.entries(legacyRows(DB_UI_CONFIG)), ["acmesignin", signin] as const]) {
       for (const field of config.connectionFields) {
         const required = config.fieldRules?.[field]?.required;
         // Every bundled engine's field is one of core's: no bundled declaration declares a field of its own.
@@ -824,14 +754,14 @@ describe("an entry whose sign-in select shows one secret at a time", () => {
 
   test("no bundled entry declares a derived host hint, so every Host box keeps its static hint", () => {
     expect(
-      Object.entries(DB_UI_CONFIG)
+      Object.entries(legacyRows(DB_UI_CONFIG))
         .filter(([, config]) => config.hostHint !== undefined)
         .map(([type]) => type),
     ).toEqual([]);
   });
 
   test("no bundled entry declares a field shown while another field holds a value, so every bundled dialog shows each field", () => {
-    const declaring = Object.entries(DB_UI_CONFIG)
+    const declaring = Object.entries(legacyRows(DB_UI_CONFIG))
       .filter(([, config]) => config.fieldShownWhen !== undefined)
       .map(([type]) => type);
     expect(declaring).toEqual([]);
@@ -858,7 +788,7 @@ describe("the read-only control's two sentences", () => {
     // The removed per-engine field, read by name, so a row that brings it back is caught even though the type no
     // longer lists it.
     const declaring = (Object.keys(DB_UI_CONFIG) as BundledEngineId[]).filter(
-      (type) => "readOnlyHint" in DB_UI_CONFIG[type],
+      (type) => "readOnlyHint" in legacyRows(DB_UI_CONFIG)[type],
     );
     expect(declaring).toEqual([]);
   });
@@ -895,7 +825,7 @@ describe("the db-ui-config lookups and an id outside the union", () => {
 
   test("every type id answers as its entry says", () => {
     for (const type of SHIPPED_DATABASE_TYPES) {
-      expect(getDBConfig(type)).toBe(DB_UI_CONFIG[type]);
+      expect(getDBConfig(type)).toBe(legacyRows(DB_UI_CONFIG)[type]);
     }
   });
 

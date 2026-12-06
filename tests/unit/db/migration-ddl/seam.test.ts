@@ -13,9 +13,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import ts from "typescript";
-import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { engineModulePath } from "../../../helpers/engine-module-path";
-import { legacyEngineIds } from "../../../helpers/shipped-engines";
+import { legacyEngineIds, shippedEngineIds } from "../../../helpers/shipped-engines";
 import { engineModules, REGISTRY, ROOT } from "./modules";
 
 const CONTRACT = "src/lib/db/migration-ddl";
@@ -23,7 +22,9 @@ const TYPES = `${CONTRACT}/types`;
 const SHARED = `${CONTRACT}/shared`;
 const NO_CONNECTION = `${CONTRACT}/no-connection.ts`;
 const GENERATOR = "src/lib/schema-diff/migration-generator.ts";
-const TYPE_IDS: ReadonlySet<string> = new Set([...EXTERNAL_DATABASE_TYPES, "libredb"]);
+// Every shipped engine's id, a provider package's included: the bundled external engines and LibreDB stood here until
+// LibreDB, the last bundled engine, moved into its provider package (#3182).
+const TYPE_IDS: ReadonlySet<string> = new Set(shippedEngineIds());
 const MODULES = engineModules();
 
 interface Reference {

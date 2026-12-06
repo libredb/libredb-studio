@@ -54,6 +54,7 @@ import { mcpPackageLanguageCatalog } from "../../helpers/agent-package-catalog";
 import { acmereadData } from "../../helpers/declared-agent-language";
 import { mintTestToken, useMcpChannel } from "../../helpers/mcp-token";
 import { listedMcpToolNames, registeredMcpToolNames } from "../../helpers/mcp-tool-names";
+import { servingCommittedPackagesWithFunctions } from "../../helpers/committed-package-catalog";
 import { type PlantedMcpSqlSeeds, plantMcpSqlSeeds } from "../../helpers/mcp-planted-sql-seed";
 import { setHooks } from "../../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
@@ -435,11 +436,19 @@ describe.each(ERAS)("a token's tools/list (%s)", (era) => {
 
   test(`a call to a statement tool the list leaves out gets Studio's refusal and its decision event (${era})`, async () => {
     writeSeedFile(dir, [shop()]);
-    const arm = servingStatementArms().find(
-      (serving) => !serving.types.some((id) => id === planted.sql.id) && serving.argument === "statement",
-    );
-    if (arm === undefined)
-      throw new Error("no serving statement tool that takes statement leaves the planted engine out");
+    // A planted package language's statement tool served beside the planted engines: SQL's is the one bundled statement
+    // tool since LibreDB's run_libredb_read became its provider package's data (#3182).
+    const language = mcpPackageLanguageCatalog({
+      id: "acmeleftout",
+      data: acmereadData("acmeleftoutql", "run_acmeleftout_read"),
+    });
+    forgetServerCatalog();
+    installServerCatalog({
+      engines: new Map([...plantedCatalog.engines, ...language.engines]),
+      unavailable: plantedCatalog.unavailable,
+    });
+    const arm = servingStatementArms().find((serving) => !serving.types.some((id) => id === planted.sql.id));
+    if (arm === undefined) throw new Error("no serving statement tool leaves the planted engine out");
     const session = await connectClient(handlerServe(auth(alice)), { negotiation: era });
     try {
       const listedNames = (await session.client.listTools()).tools.map((tool) => tool.name);
@@ -447,7 +456,7 @@ describe.each(ERAS)("a token's tools/list (%s)", (era) => {
       getServerAuditBuffer().clear();
       const result = (await session.client.callTool({
         name: arm.tool,
-        arguments: { connection_id: "seed:shop", statement: "x" },
+        arguments: { connection_id: "seed:shop", [arm.argument]: "x" },
       })) as { isError?: boolean; content: Array<{ type: string; text: string }> };
       expect(result.isError).toBe(true);
       const text = result.content.map((part) => part.text).join("\n");
@@ -465,15 +474,23 @@ describe.each(ERAS)("a token's tools/list (%s)", (era) => {
   });
 
   test(`an admin seeded on every served engine lists exactly every registered tool (${era})`, async () => {
-    // Studio's own catalog: a planted engine has no row in servedEngineSeeds, which seeds every engine Studio serves.
+    // LibreDB's package alone, the catalog Studio served with nothing installed until LibreDB's move into its provider
+    // package (#3182): a planted engine has no row in servedEngineSeeds, which seeds every engine the catalog serves.
     forgetServerCatalog();
-    writeSeedFile(dir, servedEngineSeeds(dir));
-    expect(await names(alice, era)).toEqual(registeredMcpToolNames());
+    installServerCatalog(await servingCommittedPackagesWithFunctions("provider-libredb"));
+    try {
+      writeSeedFile(dir, servedEngineSeeds(dir));
+      expect(await names(alice, era)).toEqual(registeredMcpToolNames());
+    } finally {
+      forgetServerCatalog();
+    }
   });
 
-  test(`inspect_schema tells a LibreDB-only token it is not read-only, and every other tool and token keep the read-only hints (${era})`, async () => {
+  // A token whose engine's metadata read changes state, told so on inspect_schema, had LibreDB as its last bundled
+  // subject: its provider package serves it since #3182, and the hints' reading of that grant is held by
+  // tests/unit/mcp/annotations.test.ts.
+  test(`every tool of a token keeps the read-only hints where no engine's metadata read changes state (${era})`, async () => {
     const seeds: ReadonlyArray<readonly [SeedEntry, boolean]> = [
-      [{ id: "kv", type: "libredb", database: join(dir, "kv.libredb") }, true],
       [{ id: "orders", type: "postgres", host: "127.0.0.1", port: 5432, database: "shop" }, false],
     ];
     for (const [seed, changesState] of seeds) {

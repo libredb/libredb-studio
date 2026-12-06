@@ -157,21 +157,10 @@ describe("admitConnectionRows", () => {
     }
   });
 
-  test("every engine that opens a local file stays ENGINE_UNSUPPORTED, named in GOVERNANCE_ALLOWED_ENGINES or not", () => {
-    const opensLocalFile = legacyRegisterTable("opensLocalFile");
-    const files = SHIPPED_DATABASE_TYPES.filter((type) => opensLocalFile[type]);
-    const stated = legacyEngineIds().filter((id) => censusOf(id).opensLocalFile);
-    expect(stated.length).toBeGreaterThan(0);
-    expect([...files].sort()).toEqual([...stated].sort());
-    for (const allowedEngines of [OPTIONS.allowedEngines, [...OPTIONS.allowedEngines, ...files]]) {
-      const result = admit(
-        files.map((engine) => connectionRow({ id: engine, engine, definition: { database: `/srv/orders.${engine}` } })),
-        { allowedEngines },
-      );
-      expect(itemsOf(result)).toEqual(files.map((engine) => skipItem(engine, "ENGINE_UNSUPPORTED")));
-    }
-    expect(opened).toEqual([]);
-  });
+  // "every engine that opens a local file stays ENGINE_UNSUPPORTED, named in GOVERNANCE_ALLOWED_ENGINES or not" read the
+  // legacy engines whose rows grant opensLocalFile: none is left since LibreDB, the last, moved into its provider package
+  // (#3182), and a governed row of a package engine, LibreDB's included, is skipped as PROVIDER_UNKNOWN, held by the case
+  // below (parity ledger row libredb/governance; backlog PP398).
 
   test("a package engine's row is skipped as PROVIDER_UNKNOWN whatever its register row grants", () => {
     // The loosest claims but a server level without a database, which admission reads true where either the request or

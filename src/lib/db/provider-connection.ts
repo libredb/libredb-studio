@@ -27,7 +27,7 @@ import { typeIdRow } from "./type-id";
  * None is a credential. Studio's display and browser facts (`createdAt`, `color`, `environment`, `group`,
  * `skipObjectScan`), the agent credential (`agentUser`, `agentPassword`) and the SSH tunnel are not among them.
  */
-export const PROVIDER_CORE_FIELDS = Object.freeze([
+const PROVIDER_CORE_FIELDS = Object.freeze([
   "id",
   "name",
   "type",

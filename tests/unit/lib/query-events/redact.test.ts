@@ -78,9 +78,10 @@ const SQL_ENGINES: readonly DatabaseType[] = ["postgres"];
 
 /**
  * The catalog serving PostgreSQL from its provider package's committed manifest, as boot admits it since its move
- * (#3177), installed for every case: its grammar and its granted redaction are the record's.
+ * (#3177), installed for every case: its grammar and its granted redaction are the record's. LibreDB's package is served
+ * beside it (#3182), the control engine whose grant keeps none of its text.
  */
-const servingPostgres = () => servingCommittedPackages("provider-postgres");
+const servingPostgres = () => servingCommittedPackages("provider-postgres", "provider-libredb");
 beforeAll(() => installServerCatalog(servingPostgres()));
 afterAll(forgetServerCatalog);
 

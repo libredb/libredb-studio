@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { historyMaskOf, maskStatementForHistory } from "@/lib/history-mask";
 import { bundledClientCatalog } from "../../helpers/engine-catalog";
-import { craftedCatalog } from "../../helpers/planted-editor-engine";
+import { craftedCatalog, plantedEditorEngine } from "../../helpers/planted-editor-engine";
 import { shippedEngines } from "../../helpers/shipped-engines";
 
 /** The flags a console that refuses credentials would declare; the values below are planted markers. */
@@ -383,10 +383,12 @@ describe("maskStatementForHistory: no mask", () => {
 });
 
 describe("historyMaskOf", () => {
-  /** A dialect row of the bundled catalog, its mask replaced by `historyMask`. */
+  /**
+   * A planted package engine's dialect row, its mask replaced by `historyMask`: no bundled engine states a dialect row
+   * since LibreDB's moved into its provider package (#3182).
+   */
   const rowStating = (historyMask: { readonly credentialFlags: readonly string[] } | null) => {
-    const stated = bundledClientCatalog().engines.find((engine) => engine.client.editor.dialect !== null);
-    if (stated === undefined) throw new Error("the bundled catalog states no dialect row");
+    const stated = plantedEditorEngine().engine;
     return { ...(stated.client.editor.dialect as NonNullable<typeof stated.client.editor.dialect>), historyMask };
   };
 
@@ -421,9 +423,9 @@ describe("historyMaskOf", () => {
       return !Bun.deepEquals(historyMaskOf(engine.client.editor.dialect), dialect?.historyMask ?? undefined, true);
     });
     expect(differing.map((engine) => engine.id)).toEqual([]);
-    // Vacuity: a crafted row stating a mask is read as stating it.
+    // Vacuity: a crafted row stating a mask is read as stating it, on a planted package engine's row.
     const flag = `--acme-${randomUUID()}`;
-    const crafted = craftedCatalog(bundledClientCatalog(), (copy) => {
+    const crafted = craftedCatalog(plantedEditorEngine().catalog, (copy) => {
       const engine = copy.engines.find((candidate) => candidate.client.editor.dialect !== null);
       const row = engine?.client.editor.dialect;
       if (engine === undefined || row === undefined || row === null)

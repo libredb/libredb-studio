@@ -2,16 +2,15 @@ import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bu
 import { join } from "node:path";
 import { type ExecuteAnswer, type OpenContext, rowsSource } from "@libredb/provider-sdk/calls";
 import type { EditorExecutionContext, ProviderExecutionContext } from "@/exports/types";
-import { createDatabaseProvider, getOrCreateProvider, clearProviderCache } from "@/exports/providers";
-import { forgetServerCatalog } from "@/lib/db/server-catalog";
+import {
+  createDatabaseProvider,
+  getOrCreateProvider,
+  clearProviderCache,
+  getProviderCacheStats,
+} from "@/exports/providers";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { forgetHostCore } from "@/lib/provider-host/instance";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
-import {
-  builtLegacyStandIn,
-  FakeLegacyProvider,
-  fakeLegacyModule,
-  LEGACY_STAND_IN,
-} from "../helpers/fake-legacy-provider";
 import { type EditableEngine, opensLocalFile, withHostPaging } from "../helpers/package-catalog";
 import {
   admitSessionPackages,
@@ -20,10 +19,6 @@ import {
   setHooks,
 } from "../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
-
-// The per-user provider cases build the legacy stand-in, its provider module mounted with the fake legacy provider, so
-// nothing connects over a network.
-mock.module(LEGACY_STAND_IN.module, fakeLegacyModule);
 
 /**
  * What an embedder of `@libredb/studio/providers` needs to keep an engine's file access (non-admin DuckDB file access).
@@ -134,23 +129,12 @@ describe("the file-access opt-in a package consumer can name (non-admin DuckDB f
  * published context types, and the assignments below are checked by `bun run typecheck`.
  */
 describe("the owner of a per-user provider a package consumer can name", () => {
-  test("the provider the factory built is the fake", async () => {
-    expect(await builtLegacyStandIn()).toBeInstanceOf(FakeLegacyProvider);
-  });
-
   test("EditorExecutionContext publishes owner and ownerPoolMax as optional fields", async () => {
     const alice: EditorExecutionContext = { allowExternalFileAccess: true, owner: "alice-subject", ownerPoolMax: 3 };
     const bob: EditorExecutionContext = { allowExternalFileAccess: true, owner: "bob-subject", ownerPoolMax: 3 };
     const shared: EditorExecutionContext = { allowExternalFileAccess: true };
     const built: ProviderExecutionContext = { owner: "alice-subject", ownerPoolMax: 3 };
-    const connection: DatabaseConnection = {
-      id: "embedder-owned",
-      name: "embedder-owned",
-      type: LEGACY_STAND_IN.type,
-      host: "db.example.test",
-      database: "app",
-      createdAt: new Date(0),
-    };
+    const connection = fileEngine("embedder-owned");
 
     const providers = [
       await getOrCreateProvider(connection, {}, alice),
@@ -158,11 +142,13 @@ describe("the owner of a per-user provider a package consumer can name", () => {
       await getOrCreateProvider(connection, {}, shared),
     ];
 
-    // The types take an owner on every engine. One provider per owner was held here on PostgreSQL until it moved into
-    // its provider package (#3177); no networked engine left on the legacy path is free to stand in, and the stand-in,
-    // LibreDB, is a single-writer engine, which keeps no owner, so every caller shares its one provider.
-    expect(new Set(providers).size).toBe(1);
-    expect(await getOrCreateProvider(connection, {}, alice)).toBe(providers[0]);
-    expect((await createDatabaseProvider(connection, {}, built)).type).toBe(LEGACY_STAND_IN.type);
+    // The types take an owner on every engine: one provider per owner, and the shared one beside them, on the planted
+    // package's engine, since no legacy engine is left (#3182).
+    expect(new Set(providers).size).toBe(3);
+    // A package engine's provider is a new one of the same shape over the factory's cached session of its owner, so
+    // the same owner's second call opens no session of its own.
+    await getOrCreateProvider(connection, {}, alice);
+    expect(getProviderCacheStats().size).toBe(3);
+    expect((await createDatabaseProvider(connection, {}, built)).type).toBe(ENGINE);
   });
 });

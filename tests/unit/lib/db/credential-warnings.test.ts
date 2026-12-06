@@ -15,7 +15,7 @@ import {
 } from "../../../helpers/synthetic-credential-warnings";
 import type { DatabaseType } from "@/lib/types";
 import { censusOf } from "../../../helpers/engine-census";
-import { legacyEngineIds } from "../../../helpers/shipped-engines";
+import { legacyEngineIds, shippedEngineIds } from "../../../helpers/shipped-engines";
 
 const OTHER_PASSWORD = ["Other", "1"].join("");
 
@@ -23,14 +23,15 @@ const OTHER_PASSWORD = ["Other", "1"].join("");
 const warningsOf = (type: DatabaseType): readonly CredentialWarning[] => CREDENTIAL_WARNINGS[type] ?? [];
 
 /**
- * The type the synthetic pair and no-secret cases declare on, read at run time: the first shipped type that declares no
- * credential warning of its own. `readOnlySeedRefusal` reads the type's declared warnings and no write reach, so any
+ * The type the synthetic pair and no-secret cases declare on, read at run time: the first shipped type, of either layout,
+ * that declares no credential warning of its own in the shared record (which no legacy engine fills since the last one
+ * moved into its package). `readOnlySeedRefusal` reads the type's declared warnings and no write reach, so any
  * such type holds the rule.
  */
 const SYNTHETIC_TYPE: DatabaseType = (() => {
-  const type = legacyEngineIds().find((candidate) => warningsOf(candidate).length === 0);
+  const type = shippedEngineIds().find((candidate) => warningsOf(candidate as DatabaseType).length === 0);
   if (type === undefined) throw new Error("no shipped type declares no credential warning");
-  return type;
+  return type as DatabaseType;
 })();
 
 const restores: (() => void)[] = [];

@@ -15,9 +15,9 @@ import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catal
 import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
 import { publishedClientCatalog } from "../../../helpers/planted-client-catalog";
 
-// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
-// package's committed manifest.
-beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+// PostgreSQL (#3177) and LibreDB (#3182) are served from their provider packages, as boot admits them: each case reads
+// its engine from the package's committed manifest.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres", "provider-libredb")));
 afterAll(forgetServerCatalog);
 
 /**
@@ -257,10 +257,11 @@ describe("the drafted statement is read out of the closing prose", () => {
   test("a block tagged for another engine is not this run's deliverable", () => {
     const text = ["```libredb", "SELECT 1;", "```"].join("\n");
 
-    expect(readPlanStatement(text, BUNDLED_FENCE_TAGS, bundledDraftConnection("postgres"))).toEqual({
+    // The published catalog's tags, where LibreDB's id names its engine since its move into its provider package (#3182).
+    expect(readPlanStatement(text, PUBLISHED_FENCE_TAGS, bundledDraftConnection("postgres"))).toEqual({
       kind: "absent",
     });
-    expect(readPlanStatement(text, BUNDLED_FENCE_TAGS, bundledDraftConnection("libredb"))).toEqual({
+    expect(readPlanStatement(text, PUBLISHED_FENCE_TAGS, bundledDraftConnection("libredb"))).toEqual({
       kind: "statement",
       sql: "SELECT 1;",
       tag: "libredb",

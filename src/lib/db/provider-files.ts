@@ -15,8 +15,9 @@
  * alone, whichever source serves the engine (SQLite, DuckDB and LibreDB today; any package whose grant reads true),
  * resolved against the working directory and refused, by name, when it is one of Studio's own storage files, compared
  * with the storage location this process took (`storageLocation` in `@/lib/data-dir`). `admittedFileConnection` is the
- * legacy adapter's entry: the provider opens the absolute path it is handed under `ADMITTED_FILE` (`@/lib/types`),
- * through `requireAdmittedFile` in `./utils/admitted-file`. A package's `open` is handed it as `admittedFile`.
+ * legacy adapter's entry: the provider opens the absolute path it is handed under `ADMITTED_FILE` (`@/lib/types`); no
+ * legacy provider is left to read it since LibreDB's move into its provider package (#3182). A package's `open` is
+ * handed it as `admittedFile`.
  *
  * `admittedHostPaths`: the files on Studio's host the fields its engine record's `hostPathFields` grant names (fields
  * the engine declares for itself with no dialog, each naming a file on Studio's host the provider reads), admitted

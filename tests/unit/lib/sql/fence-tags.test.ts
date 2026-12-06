@@ -1,8 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { fenceTagEngine, isQueryFenceTag } from "@/lib/sql/fence-tags";
-import { BUNDLED_FENCE_TAGS } from "../../../helpers/bundled-fence-tags";
-import { legacyEngineIds } from "../../../helpers/shipped-engines";
+import { clientFenceTags } from "@/lib/catalog/client-fence-tags";
+import { publishedClientCatalog } from "../../../helpers/planted-client-catalog";
+
+/**
+ * The published catalog's fence tags: every engine is served by its provider package since LibreDB, the last bundled
+ * engine, moved into its own (#3182), and the bundled catalog's tags, which stood here, hold none since.
+ */
+const SERVED_TAGS = clientFenceTags(publishedClientCatalog());
+/** Every engine the published catalog serves, by id. */
+const SERVED_ENGINES = publishedClientCatalog().engines.map(({ id }) => id);
 
 /**
  * The two questions a fence's info string answers, and why they are two (#396 review).
@@ -16,19 +24,19 @@ import { legacyEngineIds } from "../../../helpers/shipped-engines";
 
 describe("fenceTagEngine", () => {
   test("a canonical type-id names its own engine", () => {
-    // Every legacy engine's id, read from the declarations the bundled fence tags are projected from.
-    const engines = legacyEngineIds();
+    // Every served engine's id, read from the published catalog the fence tags are read from.
+    const engines = SERVED_ENGINES;
     expect(engines.length).toBeGreaterThan(0);
 
-    for (const engine of engines) expect(fenceTagEngine(engine, BUNDLED_FENCE_TAGS)).toBe(engine);
+    for (const engine of engines) expect(fenceTagEngine(engine, SERVED_TAGS)).toBe(engine);
   });
 
   test("the shell tags name no engine: `sql` and an untagged fence get the same answer (#1089)", () => {
     // `null` is fenceTagEngine's "names no engine", the answer an untagged fence and `sql` get.
-    for (const tag of ["sh", "bash", "shell"]) expect(fenceTagEngine(tag, BUNDLED_FENCE_TAGS)).toBeNull();
-    // The control: a canonical type-id, the first legacy engine's, does name its engine.
-    const [engine] = legacyEngineIds();
-    expect(fenceTagEngine(engine, BUNDLED_FENCE_TAGS)).toBe(engine);
+    for (const tag of ["sh", "bash", "shell"]) expect(fenceTagEngine(tag, SERVED_TAGS)).toBeNull();
+    // The control: a canonical type-id, the first served engine's, does name its engine.
+    const [engine] = SERVED_ENGINES;
+    expect(fenceTagEngine(engine, SERVED_TAGS)).toBe(engine);
   });
 
   test("an alias names the engine it is an alias for", () => {});
@@ -38,31 +46,31 @@ describe("fenceTagEngine", () => {
     // language at all. An alias that names the WRONG engine is worse here than a
     // missing one: `fenceTagEngine` is what decides whether a plan's deliverable was
     // written for this connection.
-    expect(fenceTagEngine("ddb", BUNDLED_FENCE_TAGS)).toBeNull();
-    expect(fenceTagEngine("duck", BUNDLED_FENCE_TAGS)).toBeNull();
-    expect(isQueryFenceTag("ddb", BUNDLED_FENCE_TAGS)).toBe(false);
+    expect(fenceTagEngine("ddb", SERVED_TAGS)).toBeNull();
+    expect(fenceTagEngine("duck", SERVED_TAGS)).toBeNull();
+    expect(isQueryFenceTag("ddb", SERVED_TAGS)).toBe(false);
   });
 
   test("a generic tag and an absent one name no engine, so they contradict none", () => {
     // `sql` is the tag a model writes when it is not saying which engine. Mapping it to
     // the connection's would turn a generic tag into a claim the model never made.
-    expect(fenceTagEngine("sql", BUNDLED_FENCE_TAGS)).toBeNull();
-    expect(fenceTagEngine(undefined, BUNDLED_FENCE_TAGS)).toBeNull();
+    expect(fenceTagEngine("sql", SERVED_TAGS)).toBeNull();
+    expect(fenceTagEngine(undefined, SERVED_TAGS)).toBeNull();
   });
 
   test("a tag naming no query language at all names no engine", () => {
-    expect(fenceTagEngine("bash", BUNDLED_FENCE_TAGS)).toBeNull();
-    expect(fenceTagEngine("json", BUNDLED_FENCE_TAGS)).toBeNull();
+    expect(fenceTagEngine("bash", SERVED_TAGS)).toBeNull();
+    expect(fenceTagEngine("json", SERVED_TAGS)).toBeNull();
   });
 
   test("naming an engine and holding a query are different questions", () => {
     // The pair that motivated the split: `sql` holds a query and names no engine.
-    expect(isQueryFenceTag("sql", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("sql", BUNDLED_FENCE_TAGS)).toBeNull();
-    // And the inverse ordering: a tag that names an engine always holds a query. LibreDB's, the one bundled engine left
-    // since PostgreSQL's and DuckDB's moves into their provider packages (#3177).
-    expect(isQueryFenceTag("libredb", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("libredb", BUNDLED_FENCE_TAGS)).toBe("libredb");
+    expect(isQueryFenceTag("sql", SERVED_TAGS)).toBe(true);
+    expect(fenceTagEngine("sql", SERVED_TAGS)).toBeNull();
+    // And the inverse ordering: a tag that names an engine always holds a query. LibreDB's, served by its provider
+    // package (#3182).
+    expect(isQueryFenceTag("libredb", SERVED_TAGS)).toBe(true);
+    expect(fenceTagEngine("libredb", SERVED_TAGS)).toBe("libredb");
   });
 
   test("cql names a language, so it holds a query without naming an engine", () => {
@@ -71,15 +79,12 @@ describe("fenceTagEngine", () => {
     // a claim in the model's mouth. Keeping it a generic tag, never an engine's alias,
     // is what keeps the offer of the editor separate from the claim about which
     // connection the block was drafted for.
-    expect(isQueryFenceTag("cql", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("cql", BUNDLED_FENCE_TAGS)).toBeNull();
+    expect(isQueryFenceTag("cql", SERVED_TAGS)).toBe(true);
+    expect(fenceTagEngine("cql", SERVED_TAGS)).toBeNull();
   });
 
-  test("libredbkv names libredb, the agent's name for the only command language libredb runs", () => {
-    expect(fenceTagEngine("libredbkv", BUNDLED_FENCE_TAGS)).toBe("libredb");
-    expect(isQueryFenceTag("libredbkv", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("libredb", BUNDLED_FENCE_TAGS)).toBe("libredb");
-  });
+  // libredbkv naming libredb is its provider package's fence alias since LibreDB's move (#3182), read from the served
+  // catalog as every package engine's is.
 });
 
 describe("the bundled fence tags", () => {
@@ -91,11 +96,11 @@ describe("the bundled fence tags", () => {
   const KNOWN_GAPS = ["cql"];
 
   test("every tag the bundled map holds holds a query, and sql and the known gaps hold one naming none", () => {
-    for (const [tag, engine] of BUNDLED_FENCE_TAGS) {
+    for (const [tag, engine] of SERVED_TAGS) {
       expect({
         tag,
-        query: isQueryFenceTag(tag, BUNDLED_FENCE_TAGS),
-        named: fenceTagEngine(tag, BUNDLED_FENCE_TAGS),
+        query: isQueryFenceTag(tag, SERVED_TAGS),
+        named: fenceTagEngine(tag, SERVED_TAGS),
       }).toEqual({
         tag,
         query: true,
@@ -103,9 +108,9 @@ describe("the bundled fence tags", () => {
       });
     }
     for (const tag of [...LANGUAGE_ONLY, ...KNOWN_GAPS]) {
-      expect(BUNDLED_FENCE_TAGS.has(tag)).toBe(false);
-      expect(isQueryFenceTag(tag, BUNDLED_FENCE_TAGS)).toBe(true);
-      expect(fenceTagEngine(tag, BUNDLED_FENCE_TAGS)).toBeNull();
+      expect(SERVED_TAGS.has(tag)).toBe(false);
+      expect(isQueryFenceTag(tag, SERVED_TAGS)).toBe(true);
+      expect(fenceTagEngine(tag, SERVED_TAGS)).toBeNull();
     }
   });
 });

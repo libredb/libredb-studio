@@ -114,7 +114,9 @@ import {
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import { agentPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
-import { admittedFor, admittedManifest, craftedCatalog, withCatalog } from "../../../helpers/package-catalog";
+import { admittedFor, admittedManifest, craftedCatalog } from "../../../helpers/package-catalog";
+import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
+import type { DatabaseType } from "@/lib/types";
 import {
   packageEngineRun,
   type PlantedRun,
@@ -3914,12 +3916,10 @@ describe("runReadQueryTool — a database error is repairable, bounded, and neve
 
   // The legacy acquisition's two refusals of a provider without a read-only statement path are the legacy adapter's,
   // so they are driven on the embedded LibreDB store, the legacy engine left whose agent run executes (D-2 of #3177).
-  test("a provider missing the read-only profile is a server fault, not a refusal", async () => {
-    const h = harness({ connection: { ...connection, type: "libredb" } });
-    h.acquireProvider.mockImplementation(async () => ({}) as unknown as DatabaseProvider);
-
-    await expect(runReadQueryTool(h.context, { sql: "SELECT 1" })).rejects.toThrow(/read-only/i);
-  });
+  // The case "a provider missing the read-only profile is a server fault, not a refusal" read a legacy engine's own
+  // mechanism (the legacy acquisition's refusal of a provider without a read-only statement path, or the scrub of a
+  // run whose engine offers execution profiles), which no engine reaches since LibreDB, the last legacy engine, moved
+  // into its provider package (#3182); it goes with the legacy machinery in M18a (backlog PP398).
 
   test("a statement runs through the host core's read-only execute on a read-only statement session", async () => {
     const h = harness();
@@ -3960,25 +3960,11 @@ describe("runReadQueryTool — a database error is repairable, bounded, and neve
     expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
-  test("an acquired provider without a read-only path is refused by the host at the session's open, and the run propagates it", async () => {
-    const h = harness({ connection: { ...connection, type: "libredb" } });
-    const query = mock(async () => queryResult());
-    h.acquireProvider.mockImplementation(async () => ({ query }) as unknown as DatabaseProvider);
-    let thrown: unknown;
-    try {
-      await runReadQueryTool(h.context, { sql: "SELECT 1" });
-    } catch (error) {
-      thrown = error;
-    }
-
-    expect(thrown).toBeInstanceOf(StudioProfileRefusal);
-    expect((thrown as StudioProfileRefusal).reasonCode).toBe("PROFILE_UNSUPPORTED_BY_PROVIDER");
-    expect((thrown as Error).message).toBe(
-      'Provider type "libredb" implements no read-only statement path (queryReadOnly)',
-    );
-    expect(query).not.toHaveBeenCalled();
-    expect(h.repairs.attemptsUsed).toBe(0);
-  });
+  // The case "an acquired provider without a read-only path is refused by the host at the session's open, and the run
+  // propagates it" read a legacy engine's own mechanism (the legacy acquisition's refusal of a provider without a
+  // read-only statement path, or the scrub of a run whose engine offers execution profiles), which no engine reaches
+  // since LibreDB, the last legacy engine, moved into its provider package (#3182); it goes with the legacy machinery
+  // in M18a (backlog PP398).
 });
 
 describe("the run deadline gates every call", () => {
@@ -4092,9 +4078,11 @@ describe("inspectSchemaTool — the server composes the catalog statement", () =
   });
 
   test("a dialect with no verified catalog composition is reported the same way", async () => {
-    const h = harness({ connection: { ...connection, type: "libredb" } });
+    // A planted SQL package engine with no dialect: LibreDB's legacy engine was this subject until its move (#3182).
+    const planted = plantedSqlEngine();
+    const h = harness({ connection: { ...connection, type: planted.record.id as DatabaseType } });
 
-    const outcome = await inspectSchemaTool(h.context, {});
+    const outcome = await withPlanted(planted.server, () => inspectSchemaTool(h.context, {}));
 
     if (outcome.kind !== "unavailable") throw new Error("expected unavailable");
     expect(outcome.reasonCode).toBe("INVALID_TOOL_INPUT");
@@ -5769,20 +5757,26 @@ describe("profileTableTool — the model names a table, the server decides the r
     expect(outcome.plan.target.schema).toBe("public");
   });
 
-  test("an engine with no verified profile composition is refused, not composed on a guess", () => {
-    const outcome = plan(harness({ connection: { ...connection, type: "libredb" } }), { table: "orders" });
+  test("an engine with no verified profile composition is refused, not composed on a guess", async () => {
+    // A planted SQL package engine with no dialect: LibreDB's legacy engine was this subject until its move (#3182).
+    const planted = plantedSqlEngine();
+    const h = harness({ connection: { ...connection, type: planted.record.id as DatabaseType } });
+    const outcome = await withPlanted(planted.server, () => plan(h, { table: "orders" }));
 
     if (outcome.kind !== "unavailable") throw new Error("expected unavailable");
     expect(outcome.reasonCode).toBe("INVALID_TOOL_INPUT");
   });
 
   /*
-    LibreDB composes no profile, as Db2 and DuckDB did before their moves into their provider packages (B111). The
-    refusal comes after the target is resolved, so a table the run never inventoried is still told so, and an
-    inventoried one is refused for the dialect.
+    An engine with no verified profile composition, a planted SQL package engine with no dialect here, as LibreDB's
+    legacy engine, Db2 and DuckDB were before their moves into their provider packages (B111, #3182). The refusal comes
+    after the target is resolved, so a table the run never inventoried is still told so, and an inventoried one is
+    refused for the dialect.
   */
-  test("on LibreDB an inventoried table is refused for the dialect, after it is resolved", () => {
-    const outcome = plan(harness({ connection: { ...connection, type: "libredb" } }), { table: "orders" });
+  test("on an engine with no profile composition an inventoried table is refused for the dialect, after it is resolved", async () => {
+    const planted = plantedSqlEngine();
+    const h = harness({ connection: { ...connection, type: planted.record.id as DatabaseType } });
+    const outcome = await withPlanted(planted.server, () => plan(h, { table: "orders" }));
 
     if (outcome.kind !== "unavailable") throw new Error("expected unavailable");
     expect(outcome.reasonCode).toBe("INVALID_TOOL_INPUT");
@@ -8046,30 +8040,11 @@ describe("provider text that carries the connection's credential", () => {
   // The scrub of a run whose engine offers execution profiles reads the credentials of the profile the run opens, a
   // legacy engine's mechanism, so this case is driven on the embedded LibreDB store, the legacy engine left whose agent
   // run executes (D-2 of #3177); a package engine's run is scrubbed of every credential its connection holds, below.
-  test("under an agent credential, an engine error holding the connection's own password is kept as written, since the agent's provider never receives it", async () => {
-    const message = `password authentication failed: ${password}`;
-    const h = harness(
-      {
-        connection: {
-          ...credentialed,
-          type: "libredb",
-          agentUser: "agent_reader",
-          agentPassword: crypto.randomUUID(),
-        },
-      },
-      async () => {
-        throw new QueryError(message, "libredb");
-      },
-    );
-
-    const outcome = await runReadQueryTool(h.context, { sql: "SELECT 1" });
-
-    if (outcome.kind !== "refused" || outcome.refusal.class !== "database-error") {
-      throw new Error(`expected a database error, got ${JSON.stringify(outcome)}`);
-    }
-    expect(outcome.refusal.message).toBe(message);
-    expect(outcome.modelText).toContain(message);
-  });
+  // The case "under an agent credential, an engine error holding the connection's own password is kept as written,
+  // since the agent's provider never receives it" read a legacy engine's own mechanism (the legacy acquisition's
+  // refusal of a provider without a read-only statement path, or the scrub of a run whose engine offers execution
+  // profiles), which no engine reaches since LibreDB, the last legacy engine, moved into its provider package
+  // (#3182); it goes with the legacy machinery in M18a (backlog PP398).
 
   test("on a package engine, an engine error holding the connection's own password is withheld under an agent credential too", async () => {
     // A package engine offers no execution profiles, so its run's scrub reads every credential the connection holds,

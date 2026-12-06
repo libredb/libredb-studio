@@ -1,23 +1,26 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { parseResponseJSON } from "../../../helpers/mock-next";
 import { getServerAuditBuffer } from "@/lib/audit";
 import { EDIT_CHARACTER_LIMIT, EDIT_PLAN_EXECUTABLE_LIMIT } from "@/lib/db/object-edit";
 import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
-import type { ObjectEditBuild, ObjectEditPlan, ObjectEditPreimage, ObjectEditRefusal } from "@/lib/db/types";
+import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
+import { logger } from "@/lib/logger";
+import type { EditPlanAnswer } from "@libredb/provider-sdk/calls";
+import type { ObjectEditPlan, ObjectEditPreimage, ObjectEditRefusal } from "@/lib/db/types";
 import {
   POST_PLAN as POST,
   POST_APPLY,
   CONNECTION,
-  PLAN,
   PREIMAGE,
   REFUSAL,
   STEP,
   VALID,
-  mockGetOrCreateProvider,
+  edit,
   mockGetSession,
   mockResolveConnection,
-  planWithUnitOfLength,
-  provider,
+  opens,
+  planAnswerFor,
+  planAnswerOfLength,
   request,
   resetHarness,
 } from "../../../helpers/object-edit-route-harness";
@@ -30,9 +33,11 @@ import {
  * export one `POST` that is two different handlers; the alias is what keeps every call site below
  * reading as a route test.
  *
- * This suite adds NO mocking of its own. The whole `@/lib/auth` + `@/lib/db` +
- * `resolve-connection` stack, the audit-ring reset and the rate-limit reset are the harness's, and
+ * This suite adds NO mocking of its own. The whole `@/lib/auth` + `resolve-connection` stack, the
+ * planted package's hooks, the audit-ring reset and the rate-limit reset are the harness's, and
  * `mock.module()` is process-wide, so a second copy here would be a second stack over one graph.
+ * The engine is a planted provider package's whose package offers `objects.edit`; the package arm's
+ * end-to-end cases are tests/api/db/objects/edit-package-engine.test.ts.
  */
 describe("POST /api/db/objects/edit-plan", () => {
   beforeEach(resetHarness);
@@ -41,7 +46,7 @@ describe("POST /api/db/objects/edit-plan", () => {
     mockGetSession.mockResolvedValueOnce(null);
     const response = await POST(request({}));
     expect(response.status).toBe(401);
-    expect(mockGetOrCreateProvider).toHaveBeenCalledTimes(0);
+    expect(opens).toHaveBeenCalledTimes(0);
   });
 
   test("a body above the byte bound answers 413 with a sentence naming the real reason", async () => {
@@ -64,24 +69,14 @@ describe("POST /api/db/objects/edit-plan", () => {
       request({ path: ["app", "order_summary"], kind: "view", partId: "definition", text: "SELECT 1" }),
     );
     expect(response.status).toBe(400);
-    expect(provider.buildObjectEdit).toHaveBeenCalledTimes(0);
+    expect(edit.plan).toHaveBeenCalledTimes(0);
   });
 
-  test("a provider that declares the kind and holds no buildObjectEdit answers 400", async () => {
-    // NOT in the brief's list and added because the method is OPTIONAL on `DatabaseProvider`, so
-    // the route holds a branch for its absence and a branch nothing drives is a line the coverage
-    // gate counts and no mutation can kill. Same two-conjunct shape and same 400 grammar as
-    // `requireSourceReader`, whose first conjunct exists for exactly this state.
-    const build = provider.buildObjectEdit;
-    (provider as { buildObjectEdit?: unknown }).buildObjectEdit = undefined;
-    try {
-      const response = await POST(request(VALID));
-      expect(response.status).toBe(400);
-      expect((await parseResponseJSON<{ error: string }>(response)).error).toContain("no edit");
-    } finally {
-      (provider as { buildObjectEdit?: unknown }).buildObjectEdit = build;
-    }
-  });
+  // The case "a provider that declares the kind and holds no buildObjectEdit answers 400" held the legacy arm's
+  // optional builder, which no engine has since LibreDB, the last legacy engine, moved into its provider package
+  // (#3182); the legacy arm goes with PP398. A package that does not offer the edit is refused by its record before any
+  // open: "a package that does not offer the edit is refused by the record before any open, on both routes" in
+  // tests/api/db/objects/edit-package-engine.test.ts.
 
   test("a build that answers a plan answers 200 with the plan, the pre-image and a token", async () => {
     const body = await parseResponseJSON<{ built: boolean; plan: unknown; preimage: unknown; planToken: string }>(
@@ -97,7 +92,7 @@ describe("POST /api/db/objects/edit-plan", () => {
   });
 
   test("a build that REFUSES answers 200 with the refusal, because the engine's verdict is the payload", async () => {
-    provider.buildObjectEdit.mockResolvedValueOnce({
+    edit.plan.mockResolvedValueOnce({
       built: false,
       refusal: {
         refusal: "privilege",
@@ -117,7 +112,7 @@ describe("POST /api/db/objects/edit-plan", () => {
   test("a refusal's sentence, code and hint that hold the connection's credential answer the withheld sentence, and its class and position as the provider answered them", async () => {
     const password = crypto.randomUUID();
     mockResolveConnection.mockResolvedValueOnce({ ...CONNECTION, password });
-    provider.buildObjectEdit.mockResolvedValueOnce({
+    edit.plan.mockResolvedValueOnce({
       built: false,
       refusal: {
         refusal: "privilege",
@@ -143,18 +138,20 @@ describe("POST /api/db/objects/edit-plan", () => {
     expect(JSON.stringify(body)).not.toContain(password);
 
     mockResolveConnection.mockResolvedValueOnce({ ...CONNECTION, password });
-    provider.buildObjectEdit.mockResolvedValueOnce({ built: false, refusal: REFUSAL });
+    edit.plan.mockResolvedValueOnce({ built: false, refusal: REFUSAL });
     expect(await parseResponseJSON(await POST(request(VALID)))).toEqual({ built: false, refusal: REFUSAL });
   });
 
-  test("a plan's unavailable revision reason and a pre-image's truncation reason that hold the connection's credential answer the withheld sentence, and the token seals the plan answered", async () => {
+  // A package's pre-image is never cut (a cut one is the package's defect: "a plan answer off its form is refused by the
+  // host, and no token is minted" in tests/api/db/objects/edit-package-engine.test.ts), so the truncation reason the
+  // legacy arm scrubbed has no producer since LibreDB, the last legacy engine, moved into its provider package (#3182).
+  test("a plan's unavailable revision reason that holds the connection's credential answers the withheld sentence, and the token seals the plan answered", async () => {
     const password = crypto.randomUUID();
     mockResolveConnection.mockResolvedValueOnce({ ...CONNECTION, password });
-    provider.buildObjectEdit.mockResolvedValueOnce({
-      built: true,
-      plan: { ...PLAN, revision: { check: "unavailable", reason: `pg_proc is not readable by ${password}` } },
-      preimage: { ...PREIMAGE, truncated: { limit: 4096, reason: `cut for ${password}` } },
-    });
+    edit.plan.mockImplementationOnce(async (planned) => ({
+      ...planAnswerFor(planned.text),
+      revision: { check: "unavailable", reason: `pg_proc is not readable by ${password}` },
+    }));
     const response = await POST(request(VALID));
     expect(response.status).toBe(200);
     const body = await parseResponseJSON<{
@@ -164,14 +161,17 @@ describe("POST /api/db/objects/edit-plan", () => {
       planToken: string;
     }>(response);
     expect(JSON.stringify(body)).not.toContain(password);
-    expect(body.plan).toEqual({ ...PLAN, revision: { check: "unavailable", reason: PROVIDER_TEXT_WITHHELD } });
-    expect(body.preimage).toEqual({ ...PREIMAGE, truncated: { limit: 4096, reason: PROVIDER_TEXT_WITHHELD } });
+    expect(body.plan.revision).toEqual({ check: "unavailable", reason: PROVIDER_TEXT_WITHHELD });
+    expect(body.preimage).toEqual(PREIMAGE);
 
     mockResolveConnection.mockResolvedValueOnce({ ...CONNECTION, password });
     const applied = await POST_APPLY(request({ plan: body.plan, planToken: body.planToken }));
     expect(applied.status).toBe(200);
-    expect(provider.applyObjectEdit).toHaveBeenCalledTimes(1);
-    expect(provider.applyObjectEdit.mock.calls[0]![0]).toEqual(body.plan);
+    expect(edit.apply).toHaveBeenCalledTimes(1);
+    // The package is handed the sealed plan's unit and an unavailable revision without its reason.
+    const handed = edit.apply.mock.calls[0]![0] as unknown as { unit: unknown; revision: unknown };
+    expect(handed.unit).toEqual(body.plan.unit);
+    expect(handed.revision).toEqual({ check: "unavailable" });
   });
 
   test("a build answering BOTH a plan and a refusal answers 400 and nothing is returned to the caller", async () => {
@@ -180,27 +180,38 @@ describe("POST /api/db/objects/edit-plan", () => {
     // two extra properties, so the hybrid needs the cast HERE. A provider assembling the same object
     // through a wider expression compiles with none, which is the population the route's runtime
     // refusal exists for.
-    provider.buildObjectEdit.mockResolvedValueOnce({
-      built: false,
-      refusal: REFUSAL,
-      plan: PLAN,
-      preimage: PREIMAGE,
-    } as unknown as ObjectEditBuild);
-    expect((await POST(request(VALID))).status).toBe(400);
+    // A package's plan is the host's to read: an answer holding both forms is off the form, the package's defect.
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      edit.plan.mockImplementationOnce(
+        async (planned) => ({ ...planAnswerFor(planned.text), refusal: REFUSAL }) as unknown as EditPlanAnswer,
+      );
+      const response = await POST(request(VALID));
+      expect(response.status).toBe(500);
+      expect((await parseResponseJSON<{ error: string }>(response)).error).toStartWith(PACKAGE_DEFECT_PREFIX);
+    } finally {
+      error.mockRestore();
+    }
   });
 
   test("a plan whose EXECUTABLE TEXT exceeds the bound is refused at BUILD, with the real reason", async () => {
     // Refusing to issue a plan it knows cannot be posted back, rather than issuing one the apply
     // route will refuse ninety seconds later. The bound is EDIT_PLAN_EXECUTABLE_LIMIT and NOT
     // EDIT_CHARACTER_LIMIT, and the literal below is above the former.
-    provider.buildObjectEdit.mockResolvedValueOnce({
-      built: true,
-      plan: planWithUnitOfLength(EDIT_PLAN_EXECUTABLE_LIMIT + 1),
-      preimage: PREIMAGE,
-    });
-    const response = await POST(request(VALID));
-    expect(response.status).toBe(400);
-    expect((await parseResponseJSON<{ error: string }>(response)).error).toContain("this apply would send");
+    // A package's plan past the bound is the package's defect, refused by the host before any token.
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      edit.plan.mockImplementationOnce(async (planned) =>
+        planAnswerOfLength(planned.text, EDIT_PLAN_EXECUTABLE_LIMIT + 1),
+      );
+      const response = await POST(request(VALID));
+      expect(response.status).toBe(500);
+      const body = await parseResponseJSON<{ error: string }>(response);
+      expect(body.error).toStartWith(PACKAGE_DEFECT_PREFIX);
+      expect(body).not.toHaveProperty("planToken");
+    } finally {
+      error.mockRestore();
+    }
   });
 
   test("THE CONTROL: a MAXIMAL part wrapped in a guard block still builds, which the read bound would refuse", async () => {
@@ -211,11 +222,7 @@ describe("POST /api/db/objects/edit-plan", () => {
     // seconds earlier answers 400. The PostgreSQL fixture's under-limit control sits at about
     // 975,134 characters, inside the guard block's distance of that edge, so the population is
     // real and committed rather than hypothetical.
-    provider.buildObjectEdit.mockResolvedValueOnce({
-      built: true,
-      plan: planWithUnitOfLength(EDIT_CHARACTER_LIMIT + 1_500),
-      preimage: PREIMAGE,
-    });
+    edit.plan.mockImplementationOnce(async (planned) => planAnswerOfLength(planned.text, EDIT_CHARACTER_LIMIT + 1_500));
     const response = await POST(request(VALID));
     expect(response.status).toBe(200);
   });
@@ -226,44 +233,35 @@ describe("POST /api/db/objects/edit-plan", () => {
     // property declared on any member, so the type cannot stop it and only `isObjectEditPlanShape`
     // at this seam can. Without this the hybrid gets a sealed plan and a 200, and the design's
     // named 400 has no producer anywhere.
-    provider.buildObjectEdit.mockResolvedValueOnce({
-      built: true,
-      plan: {
-        ...PLAN,
-        unit: { medium: "command", name: "F", arguments: [], payload: STEP, steps: [STEP] },
-      },
-      preimage: PREIMAGE,
-    } as unknown as ObjectEditBuild);
-    const response = await POST(request(VALID));
-    expect(response.status).toBe(400);
-    expect(await parseResponseJSON<{ planToken?: string }>(response)).not.toHaveProperty("planToken");
+    // On a package's plan the host reads the unit, and a hybrid one is the package's defect.
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      edit.plan.mockImplementationOnce(
+        async (planned) =>
+          ({
+            ...planAnswerFor(planned.text),
+            unit: { medium: "command", name: "F", arguments: [], payload: STEP, steps: [STEP] },
+          }) as unknown as EditPlanAnswer,
+      );
+      const response = await POST(request(VALID));
+      expect(response.status).toBe(500);
+      expect(await parseResponseJSON<{ planToken?: string }>(response)).not.toHaveProperty("planToken");
+    } finally {
+      error.mockRestore();
+    }
   });
 
-  test("a plan sealed against a DIFFERENT server is refused at BUILD, and no token is minted", async () => {
-    // NOT in the brief's list and added for the same reason as the missing-method test: this is
-    // the fingerprint arm on the BUILD side, and Task 4's seal had no consumer at all before this
-    // route, so nothing in this repository built the population for it. The provider writes the
-    // fingerprint from the connection it was built with; the route recomputes it from the
-    // connection THIS request resolved and refuses the difference, which is the enforce-rather-than-
-    // trust precedent the host core's source call sets.
-    provider.buildObjectEdit.mockResolvedValueOnce({
-      built: true,
-      plan: { ...PLAN, connectionFingerprint: `${PLAN.connectionFingerprint}00` },
-      preimage: PREIMAGE,
-    });
-    const response = await POST(request(VALID));
-    expect(response.status).toBe(400);
-    expect(await parseResponseJSON<{ planToken?: string }>(response)).not.toHaveProperty("planToken");
-  });
+  // The case "a plan sealed against a DIFFERENT server is refused at BUILD, and no token is minted" held the legacy
+  // arm's check of the fingerprint a legacy provider wrote, which no engine has since LibreDB, the last legacy engine,
+  // moved into its provider package (#3182); the legacy arm goes with PP398. A package answers no fingerprint: Studio
+  // stamps the plan's identity from the connection the request resolved ("a planted package's object plans, and the
+  // plan's identity is Studio's" in tests/api/db/objects/edit-package-engine.test.ts).
 
-  test("a connection carrying a seal field its engine does not receive is sealed and verified on the provider's copy", async () => {
-    // LibreDB receives no `schema` (providerFields in src/lib/db/provider-connection.ts), so the provider frames its
-    // seal without it, and the route frames the same copy of the connection this request resolved.
-    mockResolveConnection.mockResolvedValueOnce({ ...CONNECTION, schema: "elsewhere" });
-    const response = await POST(request(VALID));
-    expect(response.status).toBe(200);
-    expect(typeof (await parseResponseJSON<{ planToken?: string }>(response)).planToken).toBe("string");
-  });
+  // The case "a connection carrying a seal field its engine does not receive is sealed and verified on the provider's
+  // copy" held the legacy arm's seal over a legacy provider's copy of the connection (`providerConnection`), which no
+  // engine is built from since LibreDB, the last legacy engine, moved into its provider package (#3182); the legacy
+  // open goes with PP398. A package's seal frames the connection the request resolved, so a field the frame reads
+  // differs the server ("a plan for a connection that differs ONLY in database is refused" in tests/api/db/objects/edit-apply.test.ts).
 
   test("THE BUILD ROUTE EMITS NO AUDIT EVENT", async () => {
     // It executes no statement, it is a read, every other read in this product is unaudited, and

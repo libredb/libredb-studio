@@ -14,8 +14,9 @@ import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
 import type { DatabaseType } from "@/lib/types";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { legacyRows } from "../../../helpers/legacy-rows";
 
-const ALL_IDS = [...EXTERNAL_DATABASE_TYPES, "libredb"].sort();
+const ALL_IDS = [...EXTERNAL_DATABASE_TYPES].sort();
 
 describe("the SQL grammar registry", () => {
   test("has one row per type id and no other", () => {
@@ -25,17 +26,21 @@ describe("the SQL grammar registry", () => {
 
   for (const id of ALL_IDS as BundledEngineId[]) {
     test(`${id}'s row is its declaration's SQL text composed with Studio's grammar function table`, () => {
-      expect(SQL_GRAMMAR[id]).toEqual(composeSqlGrammar(id, BUNDLED_SQL_TEXT[id], SQL_GRAMMAR_FUNCTIONS));
+      expect(legacyRows(SQL_GRAMMAR)[id]).toEqual(
+        composeSqlGrammar(id, legacyRows(BUNDLED_SQL_TEXT)[id], SQL_GRAMMAR_FUNCTIONS),
+      );
     });
   }
 
   test("the rows are pairwise distinct objects", () => {
-    expect(new Set(Object.values(SQL_GRAMMAR)).size).toBe(ALL_IDS.length);
+    expect(new Set(Object.values(legacyRows(SQL_GRAMMAR))).size).toBe(ALL_IDS.length);
   });
 
   test("no two rows share a grammar object", () => {
-    expect(new Set(Object.values(SQL_GRAMMAR).map((spec) => spec.grammar)).size).toBe(ALL_IDS.length);
-    expect(Object.values(SQL_GRAMMAR).some((spec) => spec.grammar === NO_CONNECTION_SQL_GRAMMAR.grammar)).toBe(false);
+    expect(new Set(Object.values(legacyRows(SQL_GRAMMAR)).map((spec) => spec.grammar)).size).toBe(ALL_IDS.length);
+    expect(
+      Object.values(legacyRows(SQL_GRAMMAR)).some((spec) => spec.grammar === NO_CONNECTION_SQL_GRAMMAR.grammar),
+    ).toBe(false);
   });
 
   test("an absent type is the no-connection spec", () => {
@@ -50,7 +55,7 @@ describe("the SQL grammar registry", () => {
   // SQL and a grammar established for the engine, one whose declared facts are not the compatibility default's. The
   // redaction is the engine record's grant; the no-connection reading grants none.
   // Before the registry, `readerOf` refused both cases itself.
-  test.each(Object.entries(SQL_GRAMMAR) as [DatabaseType, SqlGrammarSpec][])(
+  test.each(Object.entries(legacyRows(SQL_GRAMMAR)) as [DatabaseType, SqlGrammarSpec][])(
     "%s redacts as SQL only text it reads as SQL under its own grammar",
     (id, spec) => {
       if (servedEngineRecord(id).grants.redaction.kind !== "sql") return;

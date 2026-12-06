@@ -6,8 +6,8 @@
  * Studio must hold read at run time from Studio's own tables, so no engine id, driver or dialect name of Studio's is
  * written here:
  * - `acmecapsplain`: the SDK's minimal declaration, SQL with no dialect, no explain format and no object model;
- * - `acmecapsdialect`: the first query dialect Studio's bundled catalog states, its row, tab editor and editor language
- *   copied from Studio's catalog so the composition admits it, and the first explain format Studio holds;
+ * - `acmecapsdialect`: a query dialect of its own (`plantedDialect`), written in the JSON editor language Studio holds
+ *   of its own with Studio's facts for it, so the composition admits it, and the first explain format Studio holds;
  * - `acmecapsmodelled`: an object model stating two container levels, kinds with source, a group, row actions, a walk
  *   scope and a masked kind, and a query dialect of its own whose row names the request functions that write the row
  *   actions' requests, functions its package exports and no case calls;
@@ -31,11 +31,7 @@
 import { parseGrantRegister } from "@libredb/grant-register";
 import type { ObjectModel, ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { recordCapabilities } from "@/lib/db/client-capabilities";
-import {
-  BUNDLED_DIALECT_EDITORS,
-  BUNDLED_EDITOR_LANGUAGES,
-  BUNDLED_QUERY_DIALECTS,
-} from "@/lib/db/engine-catalog/query-editor.generated";
+import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
 import { declaredSessionModel, type EngineRecord, type ServerCatalog, servedPackage } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
@@ -189,30 +185,37 @@ export const PLANTED_TREE_MODEL: ObjectModel = modelOf({
 /** The model `acmecapsbare` declares: no container level and no object kind, every member at its absence. */
 export const PLANTED_BARE_MODEL: ObjectModel = modelOf({});
 
-/** The name and row of the first query dialect Studio's bundled catalog states, read at run time. */
-export function heldDialect() {
-  const name = Object.keys(BUNDLED_QUERY_DIALECTS)[0] as keyof typeof BUNDLED_QUERY_DIALECTS;
-  return { name, row: BUNDLED_QUERY_DIALECTS[name] };
+/**
+ * The query dialect `acmecapsdialect` states as its own: its name, which no engine and no row of Studio's catalog
+ * holds, and its row, offering code generation and the SQL export formats and nothing else. Studio's bundled catalog
+ * states no query dialect since the last legacy engine that stated one moved into its provider package, so a planted
+ * engine's dialect is read against the other packages stating it, never against a row of Studio's.
+ */
+export function plantedDialect() {
+  return {
+    name: "acmecapsjsonrows",
+    row: {
+      offersColumnProfiling: false,
+      offersCodeGeneration: true,
+      offersCountQuery: false,
+      offersSqlExport: true,
+      historyMask: null,
+      generators: null,
+    },
+  } as const;
 }
 
-/**
- * `engine` stating the first query dialect Studio's bundled catalog states, with Studio's row, tab editor and editor
- * language for it.
- */
-function withHeldDialect(engine: EditableEngine): void {
-  const { name, row } = heldDialect();
-  const { monacoId } = BUNDLED_DIALECT_EDITORS[name];
-  const language = BUNDLED_EDITOR_LANGUAGES[monacoId as keyof typeof BUNDLED_EDITOR_LANGUAGES];
-  engine.editor.dialect = {
-    name,
-    offersColumnProfiling: row.offersColumnProfiling,
-    offersCodeGeneration: row.offersCodeGeneration,
-    offersCountQuery: row.offersCountQuery,
-    offersSqlExport: row.offersSqlExport,
-    historyMask: row.historyMask,
-    generators: row.generators,
+/** `engine` stating `plantedDialect()` in the JSON editor language, with the facts Studio holds for that language. */
+function withPlantedDialect(engine: EditableEngine): void {
+  const { name, row } = plantedDialect();
+  const language = HELD_EDITOR_LANGUAGES.json;
+  engine.editor.dialect = { name, ...row };
+  engine.editor.language = {
+    queryLanguage: "json",
+    monacoId: "json",
+    accent: language.accent,
+    console: language.console,
   };
-  engine.editor.language = { queryLanguage: "json", monacoId, accent: language.accent, console: language.console };
   engine.editor.explainFormat = STUDIO_HELD_NAMES.explainFormats[0];
 }
 
@@ -313,7 +316,7 @@ export function plantedCapabilitiesCatalog(): ServerCatalog {
   );
   const admitted = [
     admittedFor("acme-caps-plain", admittedManifest(ids.plain)),
-    admittedFor("acme-caps-dialect", admittedManifest(ids.dialect, withHeldDialect)),
+    admittedFor("acme-caps-dialect", admittedManifest(ids.dialect, withPlantedDialect)),
     admittedFor("acme-caps-modelled", modelledManifest(ids.modelled, PLANTED_RICH_MODEL), {
       functions: rowActionFunctions(ids.modelled),
     }),

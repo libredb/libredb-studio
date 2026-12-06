@@ -3,6 +3,7 @@ import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { createMockProvider } from "../../helpers/mock-provider";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { ANSWER_LIST_MAX } from "@libredb/provider-sdk/calls";
+import { providerError } from "@libredb/provider-sdk/errors";
 import {
   QueryError,
   DatabaseError,
@@ -25,11 +26,69 @@ import { logger } from "@/lib/logger";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import type { PanelRecord } from "@/lib/provider-host/core/monitoring";
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
-import { editorEntryOf } from "../../helpers/editor-session-entry";
+import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
+import { MockProviderSlot, packageEntryOf } from "../../helpers/mock-provider-session";
+import { servingCommittedPackageOver, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
+import { withEngineRecord } from "../../helpers/package-catalog";
 
 // ─── Create mock objects ────────────────────────────────────────────────────
 const mockProvider = createMockProvider();
+
+// LibreDB, the connection type the cases here name, is served by its committed provider package (#3182), its
+// implementation the provider double's (`MockProviderSlot` in tests/helpers/mock-provider-session.ts): the record, its
+// overview, tables and storage panels and its grants are the package's own, and each session the double the route's
+// open is handed. The cases ran the double through the legacy bridge before LibreDB, the last legacy engine, moved into
+// its provider package; the bridge goes with the legacy machinery in M18a (backlog PP398).
+const slot = new MockProviderSlot(mockProvider);
+const fileCatalogValue = await servingCommittedPackageOver("provider-libredb", slot.impl as never);
+beforeAll(() => installServerCatalog(fileCatalogValue));
+afterAll(forgetServerCatalog);
+/**
+ * The file's catalog with LibreDB's record crafted to offer maintenance runs and to list `operations`, with `specs`:
+ * a session's maintenance is its record's (`studioMaintenance` in src/lib/db/engine-facets/maintenance.ts), so a case
+ * of the maintenance the payload carries states it there. The double's own declaration (`getCapabilities`) was the
+ * maintenance the legacy bridge read before LibreDB's move into its provider package (#3182), and goes with the bridge
+ * in M18a (backlog PP398).
+ */
+function maintaining(operations: readonly string[], specs: readonly Record<string, unknown>[] = []) {
+  return withEngineRecord(fileCatalogValue, "libredb", (engine) => {
+    const served = engine.source.package;
+    if (served === null) throw new Error("LibreDB's record is served by no package");
+    const session = served.session;
+    return {
+      ...engine,
+      maintenance: operations,
+      source: {
+        ...engine.source,
+        package: {
+          ...served,
+          session: {
+            ...session,
+            calls: { ...session.calls, maintenance: { ...session.calls.maintenance, run: "offered" } },
+            maintenance: {
+              ...session.maintenance,
+              maintenance: operations,
+              maintenanceSpecs: specs.map((spec) => ({
+                title: null,
+                description: null,
+                confirmation: null,
+                preview: false,
+                kinds: null,
+                ...spec,
+              })),
+            },
+          },
+        },
+      },
+    } as never;
+  });
+}
+/** Runs `read` with `catalog` in place of the file's. */
+const inCatalog = <T>(catalog: ReturnType<typeof maintaining>, read: () => Promise<T>) =>
+  withCatalogInPlaceOf(() => fileCatalogValue, catalog, read);
+/** The factory cache's entry of a session over `provider`, opened for `connection` as the record `engine`. */
+const sessionEntry = (connection: unknown, engine: unknown, provider: unknown) =>
+  packageEntryOf(slot, provider as DatabaseProvider, connection as never, engine as never);
 // The provider's own declaration, which each test that plants another restores from.
 const declaredCapabilities = mockProvider.getCapabilities();
 const mockGetOrCreateProvider = mock(async () => mockProvider as never);
@@ -119,7 +178,10 @@ mock.module("@/lib/db", () => ({
  * the titles below hold that the route never calls it.
  */
 const mockGetOrCreateMetadataProvider = mock<(...args: unknown[]) => Promise<never>>(async () => mockProvider as never);
+const realFactory = { ...(await import("@/lib/db/factory")) };
 mock.module("@/lib/db/factory", () => ({
+  // tests/helpers/mock-provider-session.ts opens each session through the factory's one open function.
+  openEngineOnce: realFactory.openEngineOnce,
   getOrCreateMetadataProvider: mockGetOrCreateMetadataProvider,
   // src/lib/api/editor-provider.ts imports it, and the route loads that module; this route reads no cached entry.
   findCachedEditorEntry: mock(() => null),
@@ -127,8 +189,8 @@ mock.module("@/lib/db/factory", () => ({
   getOrCreateEditorSession: mock(async () => {
     throw new Error("getOrCreateEditorSession is not read by this route");
   }),
-  getOrCreateMetadataSession: async (connection: unknown, _engine: unknown, execution: unknown) =>
-    editorEntryOf(await mockGetOrCreateMetadataProvider(connection, {}, execution)),
+  getOrCreateMetadataSession: async (connection: unknown, engine: unknown, execution: unknown) =>
+    sessionEntry(connection, engine, await mockGetOrCreateMetadataProvider(connection, {}, execution)),
   // src/lib/api/editor-provider.ts imports it, and the route loads that module; this route opens no read-only statement session.
   getOrCreateReadOnlyStatementSession: mock(async () => {
     throw new Error("getOrCreateReadOnlyStatementSession is not read by this route");
@@ -246,18 +308,17 @@ describe("POST /api/db/monitoring", () => {
 
   // #1387: provider-meta never connects, so the maintenance a CONNECTED server accepts reaches the
   // tabs from here, read off the same provider the panels came from.
-  test("the payload carries the connected provider's maintenance declaration", async () => {
-    // Every read answers it: each bridged session the route builds reads its object model off the same provider.
-    (mockProvider.getCapabilities as ReturnType<typeof mock>).mockImplementation(() => ({
-      maintenanceOperations: ["analyze", "kill"],
-      maintenanceOperationSpecs: {
-        analyze: { label: "Analyze Table", perEntity: true, global: false },
-        kill: { label: "Terminate Backend", perEntity: false, global: false },
-      },
-    }));
+  test("the payload carries the connected session's maintenance declaration", async () => {
+    const catalog = maintaining(
+      ["analyze", "kill"],
+      [
+        { operation: "analyze", label: "Analyze Table", perEntity: true, global: false },
+        { operation: "kill", label: "Terminate Backend", perEntity: false, global: false },
+      ],
+    );
 
-    const res = await POST(
-      createMockRequest("/api/db/monitoring", { method: "POST", body: { connection: validConnection } }) as never,
+    const res = await inCatalog(catalog, () =>
+      POST(createMockRequest("/api/db/monitoring", { method: "POST", body: { connection: validConnection } }) as never),
     );
     const data = await parseResponseJSON<{ maintenance: unknown }>(res);
 
@@ -271,12 +332,8 @@ describe("POST /api/db/monitoring", () => {
   });
 
   test("a provider that declares no operation specs sends the operations alone", async () => {
-    (mockProvider.getCapabilities as ReturnType<typeof mock>).mockImplementation(() => ({
-      maintenanceOperations: ["vacuum"],
-    }));
-
-    const res = await POST(
-      createMockRequest("/api/db/monitoring", { method: "POST", body: { connection: validConnection } }) as never,
+    const res = await inCatalog(maintaining(["vacuum"]), () =>
+      POST(createMockRequest("/api/db/monitoring", { method: "POST", body: { connection: validConnection } }) as never),
     );
     const data = await parseResponseJSON<{ maintenance: unknown }>(res);
 
@@ -440,6 +497,8 @@ describe("POST /api/db/monitoring", () => {
     expect(data.error).toContain("Authentication required");
   });
 
+  // A package's open that fails is a connection that could not be opened, nothing sent: the legacy bridge answered an
+  // unclassed open failure as Studio's internal error before LibreDB's move into its provider package (#3182).
   test("a provider error with the code ECONNRESET answers by its class, not as a request the caller left", async () => {
     const words = crypto.randomUUID();
     mockGetOrCreateMetadataProvider.mockImplementation(async () => {
@@ -450,8 +509,8 @@ describe("POST /api/db/monitoring", () => {
       createMockRequest("/api/db/monitoring", { method: "POST", body: { connection: validConnection } }) as never,
     );
 
-    expect(res.status).toBe(500);
-    expect(await parseResponseJSON(res)).toMatchObject({ error: words, code: "INTERNAL_ERROR" });
+    expect(res.status).toBe(503);
+    expect(await parseResponseJSON(res)).toMatchObject({ error: words, code: "CONNECTION_ERROR", outcome: "not-sent" });
   });
 
   test("missing connection type returns 400", async () => {
@@ -757,12 +816,9 @@ describe("what the monitoring route answers today, which the host core keeps", (
     (provider.getOverview as Mocked).mockImplementation(async () => answers.overview);
     (provider.getTableStats as Mocked).mockImplementation(async () => Promise.reject(new Error(sentence)));
     (provider.getStorageStats as Mocked).mockImplementation(async () => answers.storage);
-    (provider.getCapabilities as Mocked).mockImplementation(() => ({
-      maintenanceOperations: ["vacuum"],
-      maintenanceOperationSpecs: { vacuum: { label: "Vacuum", perEntity: true, global: true } },
-    }));
+    const catalog = maintaining(["vacuum"], [{ operation: "vacuum", label: "Vacuum", perEntity: true, global: true }]);
 
-    const res = await send(provider, LEGACY_TYPE);
+    const res = await inCatalog(catalog, () => send(provider, LEGACY_TYPE));
     const body = await parseResponseJSON<Record<string, unknown>>(res);
     const { timestamp, ...rest } = body;
 
@@ -779,12 +835,12 @@ describe("what the monitoring route answers today, which the host core keeps", (
         maintenanceOperationSpecs: { vacuum: { label: "Vacuum", perEntity: true, global: true } },
       },
     });
-    // Once for the route's maintenance declaration, and once for the object model of the one bridged session of the
-    // route's monitoring target, which the pool statistics offer and the dashboard both read.
-    expect(provider.getCapabilities).toHaveBeenCalledTimes(2);
+    // The session's maintenance is its record's: the double's own declaration, which the legacy bridge read twice,
+    // is never read (backlog PP398).
+    expect(provider.getCapabilities).not.toHaveBeenCalled();
   });
 
-  test("a dashboard whose every panel fails answers the first panel's error by its class, and several sentences answer one database error naming each", async () => {
+  test("a dashboard whose every panel fails answers the first panel's error by its class, and several sentences answer one error naming each", async () => {
     const sentence = `connection to ${crypto.randomUUID()} refused`;
     const connectionFailure = panelProvider(LEGACY_TYPE);
     failEvery(connectionFailure, new ConnectionError(sentence, "postgres", "localhost", 5432));
@@ -802,17 +858,21 @@ describe("what the monitoring route answers today, which the host core keeps", (
 
     const [first, second] = [crypto.randomUUID(), crypto.randomUUID()];
     const several = panelProvider(LEGACY_TYPE);
-    failEvery(several, new Error(first));
-    (several.getStorageStats as Mocked).mockImplementation(async () => Promise.reject(new Error(second)));
+    // A package states a database failure by kind (the SDK's `providerError`); a plain error is a package defect.
+    failEvery(several, providerError("database", { message: first }));
+    (several.getStorageStats as Mocked).mockImplementation(async () =>
+      Promise.reject(providerError("database", { message: second })),
+    );
     const joined = await send(several, LEGACY_TYPE);
 
+    // A package's sentences are each already the answer its failure gave, so the joined one is Studio's own error naming
+    // each; the legacy bridge mapped the joined text as a database error by the provider's driver rules before LibreDB's
+    // move into its provider package (#3182), and that mapping goes with the bridge (backlog PP398).
     expect(joined.status).toBe(500);
     expect(await parseResponseJSON(joined)).toEqual({
       error: `${first}; ${second}`,
-      code: "DATABASE_ERROR",
+      code: "INTERNAL_ERROR",
       statusCode: 500,
-      kind: "database",
-      outcome: "unknown",
     });
   });
 
@@ -1108,17 +1168,13 @@ describe("the monitoring route on the metadata session", () => {
 
   test("the dashboard reads every panel on the connection's metadata session, opened with the editor's connection and posture, and answers that session's maintenance", async () => {
     const label = `Terminate ${crypto.randomUUID()}`;
-    const metadata = createMockProvider({
-      capabilities: {
-        maintenanceOperations: ["kill"],
-        maintenanceOperationSpecs: { kill: { label, perEntity: false, global: false } },
-      },
-    });
+    const metadata = createMockProvider();
     mockGetOrCreateMetadataProvider.mockImplementation(async () => metadata as never);
     const editor = createMockProvider();
     mockGetOrCreateProvider.mockImplementation(async () => editor as never);
+    const catalog = maintaining(["kill"], [{ operation: "kill", label, perEntity: false, global: false }]);
 
-    const res = await monitor(validConnection);
+    const res = await inCatalog(catalog, () => monitor(validConnection));
     const data = await parseResponseJSON<{ maintenance: unknown }>(res);
 
     expect(res.status).toBe(200);

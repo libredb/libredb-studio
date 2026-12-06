@@ -1,17 +1,20 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import type { CallContext } from "@libredb/provider-sdk/calls";
-import { connectBudgetFor } from "@/lib/db/connect-budget";
-import { ConnectionError, DatabaseConfigError, ProviderTextWithheldError, TimeoutError } from "@/lib/db/errors";
-import { PROVIDER_TEXT_WITHHELD, withheldErrorMessage } from "@/lib/db/operations/provider-text";
+import { type CallContext, envReader, type SocketEgress } from "@libredb/provider-sdk/calls";
+import type { Calls } from "@libredb/provider-sdk/manifest";
+import { packageConnectBudget } from "@/lib/provider-host/open-context";
+import { ConnectionError, DatabaseConfigError } from "@/lib/db/errors";
+import { withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import type { DatabaseProvider, EditorExecutionContext } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
+import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
 import type { DatabaseConnection, QueryWarning } from "@/lib/types";
 import { createMockProvider } from "../../../helpers/mock-provider";
-import { craftedCatalog, withCatalog } from "../../../helpers/package-catalog";
 import { serverOnlyReach, valueImportClosure } from "../../../helpers/value-import-closure";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import type { HealthSession } from "@/lib/provider-host/core/monitoring";
+import type { ContractSession } from "@/lib/provider-host/core/contract-session";
+import type { OpenedPackageSession } from "@/lib/provider-host/open-engine";
 import { forgetHostCore, HostCoreBootOrderError, hostCore, installHostCore } from "@/lib/provider-host/instance";
 
 /** Every step the core takes, in the order it took them, across the tunnel, the factory and the provider. */
@@ -54,8 +57,8 @@ mock.module("@/lib/db/factory", () => ({
   findOpenSingleWriterProvider,
   isSingleWriterFileOpen: () => fileOpen,
   getOrCreateProvider,
-  // Test Connection opens every engine through it; every case here tests a legacy engine, whose open answers the
-  // provider built and not connected.
+  // Test Connection opens every engine through it, and every engine is a provider package's since LibreDB, the last
+  // legacy engine, moved into its provider package (#3182): the open answers a package's session over `built`.
   openEngineOnce: async (
     connection: unknown,
     _engine: unknown,
@@ -63,13 +66,36 @@ mock.module("@/lib/db/factory", () => ({
     _within: unknown,
     options: unknown,
     statementTimeoutMs?: unknown,
-  ): Promise<{ form: "provider"; provider: DatabaseProvider }> => {
+  ) => {
     created.push([connection, options, execution, statementTimeoutMs]);
     steps.push("create");
     await building;
-    return { form: "provider", provider: built };
+    return { form: "session", ...sessionOver(built) };
   },
 }));
+
+/** A session's calls offering nothing but what every session answers: its health read, and no Test Connection check. */
+const SESSION_CALLS: Calls = {
+  console: { execute: { honours: [] }, cancel: "not-offered", endScope: "not-offered", transaction: "not-offered" },
+  objects: { tree: "not-offered", source: "not-offered" },
+  maintenance: { run: "not-offered", preview: "not-offered" },
+  monitoring: { panel: "not-offered", poolStats: "not-offered" },
+  testConnection: { check: "not-offered" },
+};
+
+/**
+ * A package's opened session over `provider`, a recording double: its health read is the double's `getHealth`, its
+ * close the double's `disconnect`, so each pushes its step as the double's member does.
+ */
+function sessionOver(provider: DatabaseProvider): OpenedPackageSession {
+  const session = {
+    calls: SESSION_CALLS,
+    health: () => provider.getHealth(),
+    close: () => provider.disconnect(),
+  } as unknown as ContractSession;
+  const socketEgress = { resolve: () => Promise.reject(new Error("no dial")) } as unknown as SocketEgress;
+  return { session, env: envReader([], () => undefined), socketEgress };
+}
 
 const core = await import("@/lib/api/test-connection");
 
@@ -82,6 +108,12 @@ function testConnection(tested: DatabaseConnection, context: EditorExecutionCont
 // own.
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
+
+// PostgreSQL's record, a networked engine's that offers a tunnel, and the embedded store's, which grants a
+// single-writer file, are their committed packages' (LibreDB, the last legacy engine, moved into its package with
+// #3182).
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres", "provider-libredb")));
+afterAll(forgetServerCatalog);
 
 /** A health answer of the SDK's `HealthInfo`, which the host core reads before the test does. */
 const HEALTH = { databaseSize: "0 B", cacheHitRatio: "0", slowQueries: [], activeSessions: [] };
@@ -117,7 +149,7 @@ function recording(over: RecordingSteps = {}): DatabaseProvider {
 const connection: DatabaseConnection = {
   id: "c1",
   name: "c1",
-  type: "libredb",
+  type: "postgres",
   host: "db",
   port: 5432,
   database: "app",
@@ -146,29 +178,15 @@ describe("testConnection", () => {
     errorLog = undefined;
   });
 
-  test("runs the row's steps in order through the tunnel, answers the cautions, and caches nothing", async () => {
-    built = recording({
-      connectWarnings: () => [{ message: "a" }],
-      testConnectionWarnings: async () => [{ message: "b" }],
-    });
+  test("runs the row's steps in order through the tunnel, and caches nothing", async () => {
+    // The steps held a legacy provider's connect and its own cautions before LibreDB, the last legacy engine, moved
+    // into its provider package (#3182); a package's session is connected by its open, and its cautions are its open's
+    // and its check's (test-connection-check.test.ts).
+    built = recording();
     const answer = await testConnection(connection, execution, route);
-    expect(steps).toEqual([
-      "tunnel open",
-      "create",
-      "connect",
-      "connectWarnings",
-      "testConnectionWarnings",
-      "getHealth",
-      "disconnect",
-      "tunnel close",
-    ]);
+    expect(steps).toEqual(["tunnel open", "create", "getHealth", "disconnect", "tunnel close"]);
     expect(created).toEqual([[tunnelled, {}, execution, 10000]]);
-    expect(answer).toEqual({
-      success: true,
-      message: "Connection successful",
-      latency: expect.any(Number),
-      warnings: [{ message: "a" }, { message: "b" }],
-    });
+    expect(answer).toEqual({ success: true, message: "Connection successful", latency: expect.any(Number) });
     expect(getOrCreateProvider).not.toHaveBeenCalled();
   });
 
@@ -203,26 +221,11 @@ describe("testConnection", () => {
     expect(answer.message).toEndWith(": plain");
   });
 
-  test("checks that reject are logged under the caller's route and answered as one caution", async () => {
-    const thatError = new Error("probe broke");
-    built = recording({
-      testConnectionWarnings: async () => {
-        throw thatError;
-      },
-    });
-    errorLog = spyOn(logger, "error").mockImplementation(() => {});
-    const answer = await testConnection(connection, execution, route);
-    expect(errorLog).toHaveBeenCalledWith("Test Connection checks rejected", thatError, {
-      route: "test-route",
-      provider: "libredb",
-    });
-    expect(answer.warnings).toEqual([
-      {
-        message:
-          "The extra checks Test Connection runs for this connection did not finish, so a caution they would give may be missing.",
-      },
-    ]);
-  });
+  // The case "checks that reject are logged under the caller's route and answered as one caution" read Test
+  // Connection's legacy arm (a legacy provider's connect, its own cautions and checks, its disconnect, or a borrowed
+  // legacy handle), which no engine reaches since LibreDB, the last legacy engine, moved into its provider package
+  // (#3182); it goes with the legacy machinery in M18a (backlog PP398). A package's cautions and its check are held
+  // by test-connection-check.test.ts.
 
   describe("provider text that holds the connection's credential", () => {
     const password = crypto.randomUUID();
@@ -243,72 +246,36 @@ describe("testConnection", () => {
       expect(answer.message).not.toContain(password);
     });
 
-    test("cautions that hold the credential are withheld", async () => {
-      built = recording({
-        connectWarnings: () => [{ message: `a startup notice about ${password}` }, { message: "a clean notice" }],
-        testConnectionWarnings: async () => [
-          { message: "a probe caution", code: `P-${password}`, severity: "WARNING" },
-        ],
-      });
-      const answer = await testConnection(holding, execution, route);
-      expect(answer.warnings).toEqual([
-        { message: PROVIDER_TEXT_WITHHELD },
-        { message: "a clean notice" },
-        { message: "a probe caution", code: PROVIDER_TEXT_WITHHELD, severity: "WARNING" },
-      ]);
-    });
+    // The case "cautions that hold the credential are withheld" read Test Connection's legacy arm (a legacy
+    // provider's connect, its own cautions and checks, its disconnect, or a borrowed legacy handle), which no engine
+    // reaches since LibreDB, the last legacy engine, moved into its provider package (#3182); it goes with the legacy
+    // machinery in M18a (backlog PP398). A package's cautions and its check are held by
+    // test-connection-check.test.ts.
 
-    test("a rejected check that holds the credential is logged withheld", async () => {
-      built = recording({
-        testConnectionWarnings: async () => {
-          throw new Error(`probe as ${password} broke`);
-        },
-      });
-      errorLog = spyOn(logger, "error").mockImplementation(() => {});
-      await testConnection(holding, execution, route);
-      expect(errorLog).toHaveBeenCalledTimes(1);
-      expect(errorLog.mock.calls[0]?.[1]).toBeInstanceOf(ProviderTextWithheldError);
-      expect(errorLog.mock.calls[0]?.[2]).toEqual({ route: "test-route", provider: "libredb" });
-      expect(JSON.stringify(errorLog.mock.calls)).not.toContain(password);
-    });
+    // The case "a rejected check that holds the credential is logged withheld" read Test Connection's legacy arm (a
+    // legacy provider's connect, its own cautions and checks, its disconnect, or a borrowed legacy handle), which no
+    // engine reaches since LibreDB, the last legacy engine, moved into its provider package (#3182); it goes with the
+    // legacy machinery in M18a (backlog PP398). A package's cautions and its check are held by
+    // test-connection-check.test.ts.
   });
 
-  test("checks that resolve something other than an array get the same caution", async () => {
-    built = recording({ testConnectionWarnings: async () => "not an array" });
-    errorLog = spyOn(logger, "error").mockImplementation(() => {});
-    const answer = await testConnection(connection, execution, route);
-    expect(answer.warnings).toEqual([
-      {
-        message:
-          "The extra checks Test Connection runs for this connection did not finish, so a caution they would give may be missing.",
-      },
-    ]);
-  });
+  // The case "checks that resolve something other than an array get the same caution" read Test Connection's legacy
+  // arm (a legacy provider's connect, its own cautions and checks, its disconnect, or a borrowed legacy handle),
+  // which no engine reaches since LibreDB, the last legacy engine, moved into its provider package (#3182); it goes
+  // with the legacy machinery in M18a (backlog PP398). A package's cautions and its check are held by
+  // test-connection-check.test.ts.
 
-  test("a connect deadline rejects with a ConnectionError naming the wait, after the provider is closed", async () => {
-    built = recording({
-      connect: async () => {
-        throw new TimeoutError("timed out", "libredb");
-      },
-    });
-    const caught = await testConnection(connection, execution, route).catch((error) => error);
-    expect(caught).toBeInstanceOf(ConnectionError);
-    expect((caught as Error).message).toMatch(/^The connection got no answer after /);
-    expect(steps).toEqual(["tunnel open", "create", "connect", "disconnect", "tunnel close"]);
-    expect(callsOf(built.getHealth)).toHaveLength(0);
-  });
+  // The case "a connect deadline rejects with a ConnectionError naming the wait, after the provider is closed" read
+  // Test Connection's legacy arm (a legacy provider's connect, its own cautions and checks, its disconnect, or a
+  // borrowed legacy handle), which no engine reaches since LibreDB, the last legacy engine, moved into its provider
+  // package (#3182); it goes with the legacy machinery in M18a (backlog PP398). A package's cautions and its check
+  // are held by test-connection-check.test.ts.
 
-  test("a failed disconnect after a failed connect is swallowed, so the connect's error is the answer", async () => {
-    built = recording({
-      connect: async () => {
-        throw new Error("refused");
-      },
-      disconnect: async () => {
-        throw new Error("already closed");
-      },
-    });
-    await expect(testConnection(connection, execution, route)).rejects.toThrow("refused");
-  });
+  // The case "a failed disconnect after a failed connect is swallowed, so the connect's error is the answer" read
+  // Test Connection's legacy arm (a legacy provider's connect, its own cautions and checks, its disconnect, or a
+  // borrowed legacy handle), which no engine reaches since LibreDB, the last legacy engine, moved into its provider
+  // package (#3182); it goes with the legacy machinery in M18a (backlog PP398). A package's cautions and its check
+  // are held by test-connection-check.test.ts.
 
   describe("the test's deadline, its engine's connect budget", () => {
     /** The test's sentence for a test its engine's budget of `seconds` ended. */
@@ -337,39 +304,18 @@ describe("testConnection", () => {
       };
     }
 
-    test("a connect still pending at the engine's connect budget rejects with the test's ConnectionError, and its provider is closed once the connect settles", async () => {
-      const pending = Promise.withResolvers<void>();
-      const close = closing();
-      built = recording({ connect: () => pending.promise, disconnect: close.disconnect });
+    // The case "a connect still pending at the engine's connect budget rejects with the test's ConnectionError, and
+    // its provider is closed once the connect settles" read Test Connection's legacy arm (a legacy provider's
+    // connect, its own cautions and checks, its disconnect, or a borrowed legacy handle), which no engine reaches
+    // since LibreDB, the last legacy engine, moved into its provider package (#3182); it goes with the legacy
+    // machinery in M18a (backlog PP398). A package's cautions and its check are held by
+    // test-connection-check.test.ts.
 
-      const caught = await testConnection(connection, execution, route, deadlineIn(30)).catch(
-        (error: unknown) => error,
-      );
-
-      expect(caught).toBeInstanceOf(ConnectionError);
-      expect((caught as Error).message).toBe(SENTENCE(70));
-      await until(() => steps.includes("tunnel close"), "the tunnel's close");
-      expect(steps).toEqual(["tunnel open", "create", "connect", "tunnel close"]);
-      pending.resolve();
-      await close.closed;
-      expect(steps).toEqual(["tunnel open", "create", "connect", "tunnel close", "disconnect"]);
-      expect(callsOf(built.getHealth)).toHaveLength(0);
-    });
-
-    test("a connect that fails after the deadline gets its provider closed too, and its failure goes nowhere", async () => {
-      const pending = Promise.withResolvers<void>();
-      const close = closing();
-      built = recording({ connect: () => pending.promise, disconnect: close.disconnect });
-
-      const caught = await testConnection(connection, execution, route, deadlineIn(30)).catch(
-        (error: unknown) => error,
-      );
-
-      expect((caught as Error).message).toBe(SENTENCE(70));
-      pending.reject(new Error("refused"));
-      await close.closed;
-      expect(steps.at(-1)).toBe("disconnect");
-    });
+    // The case "a connect that fails after the deadline gets its provider closed too, and its failure goes nowhere"
+    // read Test Connection's legacy arm (a legacy provider's connect, its own cautions and checks, its disconnect, or
+    // a borrowed legacy handle), which no engine reaches since LibreDB, the last legacy engine, moved into its
+    // provider package (#3182); it goes with the legacy machinery in M18a (backlog PP398). A package's cautions and
+    // its check are held by test-connection-check.test.ts.
 
     test("a deadline that passed while the tunnel opened builds nothing", async () => {
       built = recording();
@@ -383,7 +329,7 @@ describe("testConnection", () => {
       expect(created).toHaveLength(0);
     });
 
-    test("a deadline that passed while the provider was built starts no connect, and closes what was built", async () => {
+    test("a deadline that passed while the session was opened reads no health, and closes what was opened", async () => {
       const build = Promise.withResolvers<void>();
       building = build.promise;
       const close = closing();
@@ -400,30 +346,10 @@ describe("testConnection", () => {
       expect(steps).toEqual(["tunnel open", "create", "disconnect", "tunnel close"]);
     });
 
-    test("checks or a health read still pending at the deadline answer the test's ConnectionError, never a caution or a degraded success", async () => {
-      const checks = closing();
-      built = recording({
-        testConnectionWarnings: () => new Promise<never>(() => {}),
-        disconnect: checks.disconnect,
-      });
-      const inChecks = await testConnection(connection, execution, route, deadlineIn(30)).catch(
-        (error: unknown) => error,
-      );
-      expect(inChecks).toBeInstanceOf(ConnectionError);
-      expect((inChecks as Error).message).toBe(SENTENCE(70));
-      await checks.closed;
-      await until(() => steps.includes("tunnel close"), "the tunnel's close");
-      // A provider already connected is closed at once, before the tunnel it runs over.
-      expect(steps).toEqual([
-        "tunnel open",
-        "create",
-        "connect",
-        "testConnectionWarnings",
-        "disconnect",
-        "tunnel close",
-      ]);
-
-      steps = [];
+    test("a health read still pending at the deadline answers the test's ConnectionError, never a degraded success", async () => {
+      // The case also held a legacy provider's own checks pending at the deadline before LibreDB, the last legacy
+      // engine, moved into its provider package (#3182); a package's check under the test's deadline is held by
+      // test-connection-check.test.ts.
       const health = closing();
       built = recording({ getHealth: () => new Promise<never>(() => {}), disconnect: health.disconnect });
       const inHealth = await testConnection(connection, execution, route, deadlineIn(30)).catch(
@@ -433,33 +359,34 @@ describe("testConnection", () => {
       expect((inHealth as Error).message).toBe(SENTENCE(70));
       await health.closed;
       await until(() => steps.includes("tunnel close"), "the tunnel's close");
-      expect(steps).toEqual(["tunnel open", "create", "connect", "getHealth", "disconnect", "tunnel close"]);
+      // The session is closed at once, before the tunnel it runs over.
+      expect(steps).toEqual(["tunnel open", "create", "getHealth", "disconnect", "tunnel close"]);
     });
 
     test("a health read whose deadline passed before its timer fired answers the test's ConnectionError and reads no health", async () => {
       const now = deadlineIn(30);
-      const deadline = now + connectBudgetFor("libredb");
-      // The connect holds the thread until the clock is past the deadline, and every later step runs as a microtask,
-      // so the deadline's timer has not fired when the health read starts: only the read's own refusal answers.
-      built = recording({
-        connect: async () => {
-          while (Date.now() <= deadline + 5) {
-            // Spins on the clock by design: a timer here would let the deadline's own timer fire first.
-          }
-        },
+      const deadline = now + 70_000;
+      // The open holds the thread until the clock is past the deadline, and every later step runs as a microtask, so
+      // the deadline's timer has not fired when the health read starts: only the read's own refusal answers. A legacy
+      // provider's connect held it before LibreDB, the last legacy engine, moved into its provider package (#3182).
+      building = Promise.resolve().then(() => {
+        while (Date.now() <= deadline + 5) {
+          // Spins on the clock by design: a timer here would let the deadline's own timer fire first.
+        }
       });
+      built = recording();
 
       const caught = await testConnection(connection, execution, route, now).catch((error: unknown) => error);
 
       expect(caught).toBeInstanceOf(ConnectionError);
       expect((caught as Error).message).toBe(SENTENCE(70));
       expect(callsOf(built.getHealth)).toEqual([]);
-      expect(steps).toEqual(["tunnel open", "create", "connect", "disconnect", "tunnel close"]);
+      expect(steps).toEqual(["tunnel open", "create", "disconnect", "tunnel close"]);
     });
 
-    // No legacy engine states a connect budget of its own since Snowflake, the last, moved into its package, so the
-    // deadline above names the default one (backlog PP392).
-    test("the health read is one host core health call on the bridged session of the provider the test holds, under the test's own deadline", async () => {
+    test("the health read is one host core health call on the session the test opened, under the test's own deadline", async () => {
+      // The case also read a borrowed legacy handle's health before LibreDB, the last legacy engine, moved into its
+      // provider package (#3182); a borrowed handle goes with the legacy machinery in M18a (backlog PP398).
       const calls: { session: HealthSession; ctx: CallContext }[] = [];
       const real = hostCore();
       const spying: HostCore = {
@@ -477,22 +404,15 @@ describe("testConnection", () => {
         const answer = await testConnection(connection, execution, route, now);
         expect(answer).toEqual({ success: true, message: "Connection successful", latency: expect.any(Number) });
         expect(callsOf(built.getHealth)).toEqual([[]]);
-
-        steps = [];
-        borrowed = recording();
-        const borrowedAnswer = await testConnection(singleWriter, execution, route, now);
-        expect(borrowedAnswer.success).toBe(true);
-        expect(callsOf(borrowed.getHealth)).toEqual([[]]);
-        expect(steps).toEqual(["tunnel open", "getHealth", "tunnel close"]);
       } finally {
         forgetHostCore();
         installHostCore(real, "test");
       }
 
-      expect(calls).toHaveLength(2);
+      expect(calls).toHaveLength(1);
       for (const { ctx } of calls) {
-        // LibreDB states no connect budget of its own, so it takes the host's default.
-        expect(ctx.deadline).toBe(now + connectBudgetFor("libredb"));
+        // PostgreSQL's record states no connect budget of its own, so it takes the host's default.
+        expect(ctx.deadline).toBe(now + packageConnectBudget(servedEngineRecord("postgres")));
         expect(ctx.signal).toBeInstanceOf(AbortSignal);
         expect(ctx.signal.aborted).toBe(false);
       }
@@ -533,7 +453,7 @@ describe("testConnection", () => {
       expect(JSON.stringify(warned)).not.toContain(secret);
     });
 
-    test("a health read made before the host core is installed fails by name, never a degraded success, and the provider is closed", async () => {
+    test("a health read made before the host core is installed fails by name, never a degraded success, and the session is closed", async () => {
       const real = hostCore();
       const close = closing();
       built = recording({ disconnect: close.disconnect });
@@ -548,29 +468,22 @@ describe("testConnection", () => {
       expect(caught).toBeInstanceOf(HostCoreBootOrderError);
       await close.closed;
       expect(callsOf(built.getHealth)).toEqual([]);
-      expect(steps).toEqual(["tunnel open", "create", "connect", "disconnect", "tunnel close"]);
+      expect(steps).toEqual(["tunnel open", "create", "disconnect", "tunnel close"]);
     });
 
     test("a test that answers within its budget answers as before", async () => {
       built = recording();
       const answer = await testConnection(connection, execution, route);
       expect(answer.success).toBe(true);
-      expect(steps).toEqual(["tunnel open", "create", "connect", "getHealth", "disconnect", "tunnel close"]);
+      expect(steps).toEqual(["tunnel open", "create", "getHealth", "disconnect", "tunnel close"]);
     });
   });
 
-  test("a borrowed single-writer handle is read for health and never created, checked or closed", async () => {
-    built = recording();
-    steps = [];
-    borrowed = recording({ testConnectionWarnings: async () => [{ message: "never" }] });
-    // LibreDB's record grants a single-writer file, so only such an engine's test looks for a handle to borrow.
-    const answer = await testConnection(singleWriter, execution, route);
-    expect(callsOf(findOpenSingleWriterProvider)).toEqual([
-      [{ ...singleWriter, host: "127.0.0.1", port: 40001 }, true],
-    ]);
-    expect(steps).toEqual(["tunnel open", "getHealth", "tunnel close"]);
-    expect(answer).toEqual({ success: true, message: "Connection successful", latency: expect.any(Number) });
-  });
+  // The case "a borrowed single-writer handle is read for health and never created, checked or closed" read Test
+  // Connection's legacy arm (a legacy provider's connect, its own cautions and checks, its disconnect, or a borrowed
+  // legacy handle), which no engine reaches since LibreDB, the last legacy engine, moved into its provider package
+  // (#3182); it goes with the legacy machinery in M18a (backlog PP398). A package's cautions and its check are held
+  // by test-connection-check.test.ts.
 
   test("beside a writer of the other posture the test handle opens read-only", async () => {
     built = recording();
@@ -583,11 +496,10 @@ describe("testConnection", () => {
     built = recording();
     borrowed = recording();
     fileOpen = true;
-    // The embedded store's record crafted to grant none: its own grants one, and no networked legacy engine is left
-    // free to stand in since PostgreSQL's move into its provider package (#3177).
-    await withCatalog(craftedCatalog({ libredb: { singleWriterFile: false } }), () =>
-      testConnection(connection, execution, route),
-    );
+    // PostgreSQL's record grants none; the embedded store's legacy record crafted to grant none stood here before
+    // LibreDB, the last legacy engine, moved into its provider package (#3182).
+    expect(servedEngineRecord(connection.type).grants.singleWriterFile).toBe(false);
+    await testConnection(connection, execution, route);
     expect(callsOf(findOpenSingleWriterProvider)).toEqual([]);
     expect(created[0][2]).toBe(execution);
   });
@@ -618,7 +530,6 @@ describe("testConnection", () => {
     }
     expect(thrown).toBeInstanceOf(DatabaseConfigError);
     expect((thrown as DatabaseConfigError).message).toBe(sentence);
-    expect((thrown as DatabaseConfigError).provider).toBe(connection.type);
     expect((thrown as DatabaseConfigError).outcome).toBe("not-sent");
     expect(steps).toEqual([]);
     expect(created).toEqual([]);
@@ -670,7 +581,7 @@ describe("the core's import closure stays free of Next", () => {
     const closure = valueImportClosure("src/lib/api/test-connection.ts");
     expect(closure.unresolved).toEqual([]);
     expect(serverOnlyReach(closure)).toEqual([]);
-    // A control on the walk: the modules this core imports by value, and the providers behind the factory.
+    // A control on the walk: the modules this core imports by value, and the provider host behind the factory.
     expect(closure.modules).toEqual(
       expect.arrayContaining([
         "src/lib/db/factory.ts",
@@ -678,7 +589,7 @@ describe("the core's import closure stays free of Next", () => {
         "src/lib/logger.ts",
         "src/lib/api/provider-monitoring.ts",
         "src/lib/provider-host/instance.ts",
-        "src/lib/db/providers/embedded/libredb.ts",
+        "src/lib/provider-host/open-engine.ts",
       ]),
     );
   });

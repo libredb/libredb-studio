@@ -97,12 +97,9 @@ describe("the published engine set", () => {
       `${join(uncounted, "packages", "provider-planted", "libredb-provider.json")} states no compatibility array`,
     );
 
-    // A listed package serving an engine id Studio's bundled catalog serves is a fault of the list, named.
-    const bundledId = SHIPPED_DATABASE_TYPES[0] as string;
-    const taken = plantedList([{ id: bundledId, displayName: "Taken", location: "external" }]);
-    expect(() => publishedExternalEngines(taken)).toThrow(
-      `packages/provider-planted serves the engine id ${bundledId}, which Studio's bundled catalog serves`,
-    );
+    // A listed package serving an engine id Studio's bundled catalog serves was a fault of the list, named: no engine is
+    // bundled since LibreDB, the last, moved into its provider package (#3182), so no id is left to take (backlog PP398).
+    expect(SHIPPED_DATABASE_TYPES).toEqual([]);
     // A manifest that cannot be read is named.
     const unreadable = plantedList([{ id: "acmeplantedext", location: "external" }]);
     expect(() => publishedExternalEngines(unreadable)).toThrow(

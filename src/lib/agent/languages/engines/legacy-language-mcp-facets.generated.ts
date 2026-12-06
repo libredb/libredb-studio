@@ -2,9 +2,8 @@
 // src/lib/agent/languages; never edit it by hand. Move a provider module or a declaration and run: bun run engines:generate
 import type { AgentLanguageMcpFacet } from "@/lib/agent/languages/mcp";
 import type { LegacyModuleLanguageId } from "./legacy-language-families.generated";
-import { LIBREDBKV_MCP_FACET } from "@/lib/agent/languages/libredbkv/mcp";
 
 /** Each module language's MCP facet, or null where it has no MCP statement tool, read by `languages/mcp.ts`. */
-export const LEGACY_LANGUAGE_MCP_FACETS = Object.freeze({
-  libredbkv: LIBREDBKV_MCP_FACET,
-} satisfies Readonly<Record<LegacyModuleLanguageId, AgentLanguageMcpFacet | null>>);
+export const LEGACY_LANGUAGE_MCP_FACETS = Object.freeze(
+  {} satisfies Readonly<Record<LegacyModuleLanguageId, AgentLanguageMcpFacet | null>>,
+);

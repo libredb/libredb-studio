@@ -158,7 +158,13 @@ import type { BundledEngineId } from "./engine-catalog/catalog.generated";
 import { BUNDLED_CLAIM_REQUESTS } from "./engine-catalog/claims.generated";
 import { BUNDLED_DECLARED_FIELDS } from "./engine-catalog/connection.generated";
 import { BUNDLED_SQL_TEXT } from "./engine-catalog/sql-text.generated";
-import type { AgentClaims, ClaimRequestEntry, ConnectionClaims, FacetClaims } from "./engine-catalog/projection";
+import type {
+  AgentClaims,
+  ClaimRequestEntry,
+  ConnectionClaims,
+  FacetClaims,
+  SqlTextEntry,
+} from "./engine-catalog/projection";
 import type { AgentCredentialForm, ProviderCapabilities } from "./types";
 import type { WriteReach } from "./write-reach";
 
@@ -1111,7 +1117,7 @@ export function grantEngineClaims(
  */
 function legacySqlTextRequest(id: BundledEngineId): SqlTextRequest {
   const { grants } = LEGACY_GRANT_ROWS[id];
-  const declared = BUNDLED_SQL_TEXT[id];
+  const declared: SqlTextEntry = BUNDLED_SQL_TEXT[id];
   return {
     readsSqlText: declared.readsSqlText,
     confirmExemptForms: declared.grammar.confirmExemptForms,

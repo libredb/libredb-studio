@@ -269,8 +269,9 @@ describe("every Studio server the e2e suites start names this checkout's seed as
     },
   );
 
+  // The table holds no row since LibreDB's sample moved into its provider package (#3182), whose declared sample is
+  // read from its artifact; the walk holds whatever row a later table states.
   test("that directory holds every asset the sample table pins", () => {
-    expect(SAMPLES.size).toBeGreaterThan(0);
     for (const spec of SAMPLES.values()) {
       expect(existsSync(path.join(checkoutSeedAssets, spec.asset))).toBe(true);
     }

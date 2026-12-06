@@ -100,6 +100,7 @@ import { servedEngine } from "@/lib/catalog/client-catalog";
 import { bundledClientCatalog } from "../../helpers/engine-catalog";
 import { publishedClientCatalog } from "../../helpers/planted-client-catalog";
 import { fixtureEngineDeclaration } from "../../helpers/fixture-engine-declaration";
+import { committedPackageEngineDeclaration } from "../../helpers/committed-package-catalog";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
@@ -108,11 +109,12 @@ const SCHEMA_FILE = path.join(ROOT, "packages/provider-sdk/src/manifest/manifest
 const ADMITTED: readonly BundledDeclaration[] = admittedDeclarations();
 /**
  * The fixture's base: the embedded store's declaration with a password field, which the fixture's warning about a
- * connection with no secret names. PostgreSQL's declaration, the base before, left core with its move into its provider
- * package (#3177), and the legacy declarations leave in M18a (PP398), so no SQL reference declaration is committed.
+ * connection with no secret names, read from LibreDB's provider package's committed manifest since its move (#3182).
+ * PostgreSQL's declaration, the base before, left core with its move into its provider package (#3177), and the legacy
+ * declarations leave in M18a (PP398), so no SQL reference declaration is committed.
  */
 const BASE: BundledDeclaration = (() => {
-  const libredb = ADMITTED.find((d) => d.id === "libredb") as BundledDeclaration;
+  const libredb = committedPackageEngineDeclaration("provider-libredb", "libredb") as unknown as BundledDeclaration;
   return { ...libredb, connection: { ...libredb.connection, fields: [...libredb.connection.fields, "password"] } };
 })();
 const FIXTURE = fixtureEngineDeclaration(BASE);
@@ -144,19 +146,11 @@ describe("each projection of the admitted declarations, built with and without a
     expect(Object.keys(removed)).toEqual([...SHIPPED_DATABASE_TYPES]);
   });
 
-  test("the catalog is the same whatever order the declarations are admitted in", () => {
-    const set = [...ADMITTED, FIXTURE];
-    const built = projectCatalog(set);
-
-    for (const order of [[...set].reverse(), shuffled(set)]) {
-      const catalog = projectCatalog(order);
-      expect(catalog).toEqual(built);
-      expect(Object.keys(catalog)).toEqual(Object.keys(built));
-    }
-    // Vacuity: the reversal moves declarations, so a projection keyed by admission order would differ. A shuffle of the
-    // two left since PostgreSQL's and DuckDB's moves (#3177) may keep their order, so the reversal is the one read here.
-    expect([...set].reverse().map((d) => d.id)).not.toEqual(set.map((d) => d.id));
-  });
+  // Three projections over the admitted declarations left with LibreDB, the last engine with a declaration, when it moved
+  // into its provider package (#3182): the order case reads two or more declarations, and the query editor and the legacy
+  // agent overlay projections read a dialect, a language and an overlay that only an admitted declaration states, where
+  // the fixture's base is now a package's declaration whose names Studio's legacy tables do not hold. The projections go
+  // with the legacy machinery in M18a (backlog PP398).
 
   test("the connection tables built with the fixture engine hold its rows, and with it removed are exactly a fresh build from the remaining set and the committed module", () => {
     const withFixture = projectConnectionTables([...ADMITTED, FIXTURE]);
@@ -297,54 +291,6 @@ describe("each projection of the admitted declarations, built with and without a
       expect(facts).toEqual(built);
       expect(Object.keys(facts.executionUi)).toEqual(Object.keys(built.executionUi));
       expect(Object.keys(facts.fenceAliases)).toEqual(Object.keys(built.fenceAliases));
-    }
-  });
-
-  test("the query dialects, the tab type editors and the editor languages built with the fixture engine are the committed module's, and with it or the only declaration of a dialect, tab type and language removed are exactly a fresh build from the remaining set", () => {
-    const committed = readFileSync(path.join(ROOT, ENGINE_QUERY_EDITOR_MODULE), "utf8");
-    const shipped = projectQueryEditorFacts(ADMITTED);
-    // The fixture states its base's dialect and language, the embedded store's, so it adds no entry: within the
-    // closed vocabularies every dialect, tab type and language is already stated, and a differing statement is refused.
-    const withFixture = projectQueryEditorFacts([...ADMITTED, FIXTURE]);
-    expect(withFixture).toEqual(shipped);
-    expect(renderQueryEditorFacts(withFixture)).toBe(committed);
-
-    const removed = projectQueryEditorFacts([...ADMITTED, FIXTURE].filter((d) => d.id !== FIXTURE.id));
-    expect(removed).toEqual(shipped);
-    expect(renderQueryEditorFacts(removed)).toBe(committed);
-
-    // A planted declaration is the only one of its dialect, tab type and language: with it the build gains exactly its
-    // three entries, and removing it gives exactly a fresh build from the remaining set, lacking those and nothing else.
-    const only: BundledDeclaration = {
-      ...structuredClone(FIXTURE),
-      id: "acmeonly",
-      editor: {
-        ...structuredClone(FIXTURE.editor),
-        dialect: {
-          name: "acmeonly",
-          offersColumnProfiling: false,
-          offersCodeGeneration: false,
-          offersCountQuery: false,
-          offersSqlExport: false,
-          historyMask: null,
-          generators: null,
-        },
-        language: { queryLanguage: "json", monacoId: "acmeonly", accent: "border-hue-teal-alt/40", console: false },
-      },
-    };
-    const withOnly = projectQueryEditorFacts([...ADMITTED, FIXTURE, only]);
-    const remaining = [...ADMITTED, FIXTURE];
-    const withoutOnly = projectQueryEditorFacts([...ADMITTED, FIXTURE, only].filter((d) => d.id !== only.id));
-    expect(withoutOnly).toEqual(projectQueryEditorFacts(remaining));
-    expect(withoutOnly).toEqual(shipped);
-    const without = <Value>(record: Readonly<Record<string, Value>>, key: string): Record<string, Value> =>
-      Object.fromEntries(Object.entries(record).filter(([entry]) => entry !== key));
-    for (const table of ["queryDialects", "dialectEditors", "editorLanguages"] as const) {
-      const withIt: Readonly<Record<string, unknown>> = withOnly[table];
-      const withoutIt: Readonly<Record<string, unknown>> = withoutOnly[table];
-      expect([table, Object.hasOwn(withIt, "acmeonly")]).toEqual([table, true]);
-      expect(without(withIt, "acmeonly")).toEqual({ ...withoutIt });
-      expect([table, Object.hasOwn(withoutIt, "acmeonly")]).toEqual([table, false]);
     }
   });
 
@@ -580,39 +526,6 @@ describe("each projection of the admitted declarations, built with and without a
     }
   });
 
-  test("the legacy agent overlay index built with the fixture engine holds its leg and client row, and with it removed is exactly a fresh build from the remaining set and the committed modules", () => {
-    const files = agentLanguageFiles(ROOT);
-    // The fixture's agent leg, planted in the file listing only: the index reads paths, never a file's text. Its
-    // overlay is its base's, the embedded store's, copied by the fixture declaration.
-    const leg = "src/lib/agent/languages/libredbkv/engines/acmefoo.ts";
-    const shipped = projectLegacyAgentOverlays(ADMITTED, files);
-    const withFixture = projectLegacyAgentOverlays([...ADMITTED, FIXTURE], [...files, leg]);
-
-    expect(withFixture.server.find(({ id }) => id === "acmefoo")).toEqual({
-      id: "acmefoo",
-      path: leg,
-      specifier: "@/lib/agent/languages/libredbkv/engines/acmefoo",
-      exportName: "ACMEFOO_SERVER_OVERLAY",
-    });
-    const libredb = shipped.client.find(({ id }) => id === "libredb");
-    if (libredb === undefined) throw new Error("the agent overlay index holds no libredb row");
-    expect(withFixture.client.find(({ id }) => id === "acmefoo")).toEqual({ ...libredb, id: "acmefoo" });
-    expect(withFixture.server).toHaveLength(shipped.server.length + 1);
-    expect(renderLegacyServerOverlays(withFixture)).toContain("acmefoo: Object.freeze({ ...ACMEFOO_SERVER_OVERLAY }),");
-
-    const removed = projectLegacyAgentOverlays(
-      [...ADMITTED, FIXTURE].filter((d) => d.id !== FIXTURE.id),
-      [...files, leg].filter((file) => file !== leg),
-    );
-    expect(removed).toEqual(shipped);
-    expect(renderLegacyServerOverlays(removed)).toBe(
-      readFileSync(path.join(ROOT, LEGACY_SERVER_OVERLAYS_MODULE), "utf8"),
-    );
-    expect(renderLegacyClientOverlays(removed)).toBe(
-      readFileSync(path.join(ROOT, LEGACY_CLIENT_OVERLAYS_MODULE), "utf8"),
-    );
-  });
-
   test("the legacy agent overlay index is the same whatever order the declarations and the agent files are given in", () => {
     const files = agentLanguageFiles(ROOT);
     const built = projectLegacyAgentOverlays(ADMITTED, files);
@@ -815,7 +728,8 @@ describe("each projection of the admitted declarations, built with and without a
   });
 
   test("a stored connection of an engine the catalog no longer holds is kept and shown as Unavailable", () => {
-    // The embedded store's, a bundled engine: PostgreSQL, which stood here, is served from its provider package (#3177).
+    // The embedded store's, served by its provider package in the published catalog (#3182): PostgreSQL stood here as a
+    // bundled engine before its own move (#3177).
     const libredb: DatabaseConnection = {
       id: "store",
       name: "Orders",
@@ -826,9 +740,9 @@ describe("each projection of the admitted declarations, built with and without a
     const list = [libredb, removed];
 
     expect(SHIPPED_DATABASE_TYPES as readonly string[]).not.toContain(FIXTURE.id);
-    expect(shownConnection(bundledClientCatalog(), list, removed.id, removed.id)).toBe(removed);
-    expect(defaultConnection(bundledClientCatalog(), list, removed.id)).toBe(libredb);
-    expect(savedConnectionNotice(bundledClientCatalog(), list, removed.id)).toEqual({
+    expect(shownConnection(publishedClientCatalog(), list, removed.id, removed.id)).toBe(removed);
+    expect(defaultConnection(publishedClientCatalog(), list, removed.id)).toBe(libredb);
+    expect(savedConnectionNotice(publishedClientCatalog(), list, removed.id)).toEqual({
       title: "Connection unavailable",
       description: `Acme Store: ${unknownTypeSentence("acmefoo")}`,
     });

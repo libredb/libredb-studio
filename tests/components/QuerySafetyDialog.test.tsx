@@ -9,7 +9,7 @@ import { QuerySafetyDialog, writesUnderGrammar } from "@/components/QuerySafetyD
 import { generateSelectQuery, generateTableQuery } from "@/lib/query-generators";
 import type { TypedConfirmationAsk } from "@/lib/db/types";
 import { DEFAULT_SQL_GRAMMAR, type SqlGrammar } from "@libredb/provider-sdk/sql";
-import { installStandInVocabulary, STAND_IN_TYPE } from "../helpers/stand-in-vocabulary";
+import { installStandInVocabulary, STAND_IN_TYPE, standInCatalog } from "../helpers/stand-in-vocabulary";
 import { isDangerousQuery } from "../helpers/browser-gate-by-type";
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { render as renderOutsideCatalog } from "@testing-library/react";
@@ -1084,9 +1084,10 @@ describe("QuerySafetyDialog", () => {
   });
 
   // A vocabulary that asks for a typed value, or keeps its statements from the analysis (#1089, section 5.5 and
-  // E10). These tests install a row of their own under the stand-in type id, postgres, which ships no row
-  // (tests/helpers/stand-in-vocabulary.ts), so each rule is pinned apart from any shipped vocabulary row, and the
-  // texts are read under PostgreSQL's grammar; a shipped row is pinned with its own commands in its engine's own unit tests.
+  // E10). These tests install a row of their own under the stand-in type id, a planted package engine rendered in the
+  // stand-in's catalog (tests/helpers/stand-in-vocabulary.ts), so each rule is pinned apart from any engine's own
+  // language, and the texts are read under the stand-in's grammar; an engine's own row is pinned with its own commands
+  // in its package's tests.
   describe("a vocabulary's typed confirmation and its safety-analysis switch", () => {
     const MISSING_NAME =
       "This statement is confirmed by typing the connection's name, which this editor did not provide, so it cannot run from here.";
@@ -1119,6 +1120,7 @@ describe("QuerySafetyDialog", () => {
           onClose={onClose}
           onProceed={onProceed}
         />,
+        { catalog: standInCatalog().client },
       );
 
       const field = screen.getByLabelText("Type /App/ to confirm") as HTMLInputElement;
@@ -1150,6 +1152,7 @@ describe("QuerySafetyDialog", () => {
           onClose={onClose}
           onProceed={onProceed}
         />,
+        { catalog: standInCatalog().client },
       );
 
       const shown = screen.getByRole("alertdialog").querySelector("label span") as HTMLElement;
@@ -1180,7 +1183,7 @@ describe("QuerySafetyDialog", () => {
           </>
         );
       }
-      render(<Editor />);
+      render(<Editor />, { catalog: standInCatalog().client });
 
       fireEvent.click(screen.getByRole("button", { name: "RUN" }));
       fireEvent.change(screen.getByLabelText("Type /App/ to confirm"), { target: { value: "/App/" } });
@@ -1206,7 +1209,7 @@ describe("QuerySafetyDialog", () => {
           onProceed={onProceed}
         />
       );
-      const view = render(gate("wipe-prefix /App/"));
+      const view = render(gate("wipe-prefix /App/"), { catalog: standInCatalog().client });
       fireEvent.change(screen.getByLabelText("Type /App/ to confirm"), { target: { value: "/App/" } });
       expect(proceed().disabled).toBe(false);
 
@@ -1228,6 +1231,7 @@ describe("QuerySafetyDialog", () => {
           onClose={onClose}
           onProceed={onProceed}
         />,
+        { catalog: standInCatalog().client },
       );
 
       const dialog = screen.getByRole("alertdialog");
@@ -1261,6 +1265,7 @@ describe("QuerySafetyDialog", () => {
             onClose={onClose}
             onProceed={onProceed}
           />,
+          { catalog: standInCatalog().client },
         );
 
         const dialog = screen.getByRole("alertdialog");
@@ -1287,7 +1292,7 @@ describe("QuerySafetyDialog", () => {
           onProceed={onProceed}
         />
       );
-      const view = render(gate("prod-orders"));
+      const view = render(gate("prod-orders"), { catalog: standInCatalog().client });
       fireEvent.change(screen.getByLabelText("Type prod-orders to confirm"), { target: { value: "prod-orders" } });
       expect(proceed().disabled).toBe(false);
 
@@ -1307,6 +1312,7 @@ describe("QuerySafetyDialog", () => {
           onClose={onClose}
           onProceed={onProceed}
         />,
+        { catalog: standInCatalog().client },
       );
 
       expect(screen.getByLabelText("Type /App/ to confirm")).toBeTruthy();
@@ -1328,6 +1334,7 @@ describe("QuerySafetyDialog", () => {
           onProceed={onProceed}
           onAnalyzeSafety={onAnalyzeSafety}
         />,
+        { catalog: standInCatalog().client },
       );
 
       // The analysis would have been asked for while the dialog rendered: both calls start before its first await.
@@ -1360,6 +1367,7 @@ describe("QuerySafetyDialog", () => {
           onClose={onClose}
           onProceed={onProceed}
         />,
+        { catalog: standInCatalog().client },
       );
 
       await waitFor(() => expect(screen.queryByText("Safe")).not.toBeNull());
@@ -1384,6 +1392,7 @@ describe("QuerySafetyDialog", () => {
           onClose={onClose}
           onProceed={onProceed}
         />,
+        { catalog: standInCatalog().client },
       );
 
       await waitFor(() => expect(screen.queryByText("Safe")).not.toBeNull());
@@ -3133,6 +3142,7 @@ describe("a typed confirmation the caller already read", () => {
         onClose={onClose}
         onProceed={onProceed}
       />,
+      { catalog: standInCatalog().client },
     );
     expect(screen.getByLabelText(`Type ${text} to confirm`)).toBeTruthy();
     expect(screen.getByRole("alertdialog").textContent).not.toContain("Targets");
@@ -3152,6 +3162,7 @@ describe("a typed confirmation the caller already read", () => {
         onClose={onClose}
         onProceed={onProceed}
       />,
+      { catalog: standInCatalog().client },
     );
     expect(screen.getByLabelText(`Type ${name} to confirm`)).toBeTruthy();
     expect(screen.getByRole("alertdialog").textContent).not.toContain("Targets");
@@ -3170,6 +3181,7 @@ describe("a typed confirmation the caller already read", () => {
         onClose={onClose}
         onProceed={onProceed}
       />,
+      { catalog: standInCatalog().client },
     );
     expect(within(screen.getByRole("alertdialog")).queryByRole("textbox")).toBeNull();
     expect(proceed().disabled).toBe(false);
@@ -3189,6 +3201,7 @@ describe("a typed confirmation the caller already read", () => {
         onClose={onClose}
         onProceed={onProceed}
       />,
+      { catalog: standInCatalog().client },
     );
     fireEvent.change(screen.getByLabelText(`Type ${name} to confirm`), { target: { value: name } });
     fireEvent.click(proceed());
@@ -3212,6 +3225,7 @@ describe("a typed confirmation the caller already read", () => {
         onClose={onClose}
         onProceed={onProceed}
       />,
+      { catalog: standInCatalog().client },
     );
     fireEvent.change(screen.getByLabelText("Type /App/ to confirm"), { target: { value: "/App/" } });
     fireEvent.click(proceed());

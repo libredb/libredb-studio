@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import {
   CONFIRMATION_FIELD_MESSAGE,
   CONFIRMATION_REQUIRED_MESSAGE,
@@ -21,7 +21,21 @@ import {
 } from "@/lib/editor/statement-analysis";
 import { logger } from "@/lib/logger";
 import { readingOfType } from "../../../helpers/browser-gate-by-type";
-import { type EngineConnection, type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
+import {
+  type EngineConnection,
+  type EngineRecord,
+  forgetServerCatalog,
+  installServerCatalog,
+  servedEngineRecord,
+} from "@/lib/db/server-catalog";
+import { servingCommittedPackagesWithFunctions } from "../../../helpers/committed-package-catalog";
+
+// LibreDB, the connection type of the cases here, is served by its committed provider package since its legacy
+// record left (#3182), its confirmation reader bound through the package's function table: the file installs the
+// catalog serving it.
+const fileCatalog = await servingCommittedPackagesWithFunctions("provider-libredb");
+beforeAll(() => installServerCatalog(fileCatalog));
+afterAll(forgetServerCatalog);
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
@@ -257,6 +271,9 @@ describe("the run confirmation gate (FND-5)", () => {
     });
     const nameless = { ...orders, type: STAND_IN_TYPE, name: "" };
     const refused = { kind: "answer" as const, status: 400, body: { error: TYPED_NAME_MISSING_REFUSAL } };
+    // The stand-in's record is composed in the published catalog, whose composition warns about a package's engine
+    // (an explain format Studio offers no plan for); the count below is the gate's warning alone.
+    warn.mockClear();
     expect(await gateRun(request({ engine, connection: nameless, sql: "wipe" }), clock)).toEqual({
       kind: "run",
       unconfirmed: true,
@@ -862,7 +879,7 @@ describe("one gate for every engine, reading the record's confirmation reader", 
   const outcome = (decision: Awaited<ReturnType<typeof gateRun>>): string =>
     decision.kind === "run" ? "run" : String(decision.status);
 
-  test("gateRun reads the record's confirmation reader: a legacy engine's verdict is confirmationVerdict's and a package engine's reads its declared grammar with the claims its record grants", async () => {
+  test("gateRun reads the record's confirmation reader: a package engine's reads its declared grammar and the statement language row its package binds, with the claims its record grants", async () => {
     // Its register row reviews the grammar it declares and grants neither loosening claim.
     const loose = packageEngine(
       "acmegate",
@@ -911,22 +928,28 @@ describe("one gate for every engine, reading the record's confirmation reader", 
     expect(
       [...LEGACY_ENGINE_IDS].filter((id) => servedEngineRecord(id).statementLanguageRow?.decidesAlone === false),
     ).toEqual([]);
-    const legacy = ["libredb"].map((type) => servedEngineRecord(type));
-    for (const engine of [...legacy, loose, exempt, packageEngine("acmeplain")]) {
+    // LibreDB, the last engine with a legacy record, is served by its provider package since #3182, so every record
+    // here is a package's, and the legacy record's half of the case (its verdict read as the reading of its type) left
+    // with the legacy path (PP398).
+    const served = servedEngineRecord("libredb");
+    expect(served.offers.legacyProvider).toBe(false);
+    expect(served.statementLanguageRow).not.toBeNull();
+    for (const engine of [served, loose, exempt, packageEngine("acmeplain")]) {
       for (const sql of statements) {
         const { name, environment } = connectionOf(engine.id);
-        // A legacy engine's record reads as the reading of its type, and a package's as its own members, its explain
-        // claim under either value. Neither package declares statement language data, so its row is none.
-        const expected = engine.offers.legacyProvider
-          ? outcomeOf(() =>
-              confirmationVerdict(sql, readingOfType(engine.id as DatabaseConnection["type"]), name, environment),
-            )
+        // A package's record reads as its own members, its explain claim under either value: LibreDB's row is the one
+        // its package's function table binds, read on the server only, so a text its reader refuses is refused before
+        // any verdict; neither planted package declares statement language data, so its row is none.
+        const row = engine.statementLanguageRow;
+        const refusedOnServer = row?.refusesOnServer === true && row.refuse?.(sql) !== undefined;
+        const expected = refusedOnServer
+          ? "400"
           : outcomeOf(() =>
               confirmationVerdict(
                 sql,
                 {
                   engine: engine.id,
-                  row: null,
+                  row: engine.statementLanguageRow,
                   grammar: engine.statementGrammar,
                   grants: engine.grants,
                   explainReading: "either",
@@ -942,14 +965,15 @@ describe("one gate for every engine, reading the record's confirmation reader", 
     expect(error).not.toHaveBeenCalled();
   });
 
-  test("the gate reads the record's statement language row and never the connection's type, for a legacy and a package engine alike", async () => {
+  test("the gate reads the record's statement language row and never the connection's type, for the embedded store's package and a planted package alike", async () => {
     const run = (engine: EngineRecord, type: string, sql: string) =>
       gateRun(request({ connection: connectionOf(type), engine, sql, confirmation: "ask" }), clock).then(outcome);
     const reads = (type: DatabaseConnection["type"], sql: string) =>
       outcomeOf(() => confirmationVerdict(sql, readingOfType(type), "Orders"));
 
-    // The embedded store's record handed a row that names every statement's operation asks about a read, which the
-    // reading of the type libredb runs.
+    // The embedded store's record handed a row that names every statement's operation asks about a read, which its
+    // own record, the row its package binds, runs. (The reading of the type libredb in the browser was the legacy
+    // record's; the browser holds no package code, so it asks about every text since #3182, PP398.)
     const naming: EngineRecord = Object.freeze({
       ...servedEngineRecord("libredb"),
       statementLanguageRow: Object.freeze({
@@ -958,19 +982,18 @@ describe("one gate for every engine, reading the record's confirmation reader", 
         decidesAlone: false,
       }),
     });
-    expect(reads("libredb", "SELECT 1")).toBe("run");
+    expect(await run(servedEngineRecord("libredb"), "libredb", "SELECT 1")).toBe("run");
     expect(await run(naming, "libredb", "SELECT 1")).toBe("428");
 
     // The stand-in vocabulary row installed under STAND_IN_TYPE cannot read any text, so the reading of that type
     // (`readingOfType`, which reads the table under the entry's id on each call) asks about every text; removed in
     // `finally`.
-    // LibreDB's verdict, read before the stand-in row is installed under its type: the stand-in type is LibreDB's since
-    // PostgreSQL's move into its provider package (#3177).
-    const libredbVerdict = reads("libredb", "FLUSHALL");
+    // LibreDB's verdict on a connection of its own type, read by its served record.
+    const libredbVerdict = await run(servedEngineRecord("libredb"), "libredb", "FLUSHALL");
     const remove = installStandInVocabulary({ read: () => undefined });
     try {
       // The stand-in's record with no row runs FLUSHALL, which the reading of its type asks about.
-      const rowless: EngineRecord = Object.freeze({ ...servedEngineRecord(STAND_IN_TYPE), statementLanguageRow: null });
+      const rowless: EngineRecord = Object.freeze({ ...standInRecord({}), statementLanguageRow: null });
       expect(reads(STAND_IN_TYPE, "FLUSHALL")).toBe("428");
       expect(await run(rowless, STAND_IN_TYPE, "FLUSHALL")).toBe("run");
 

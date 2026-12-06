@@ -1,12 +1,13 @@
 import { describe, test, expect, mock, beforeAll, afterAll, beforeEach, afterEach, spyOn, jest } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { providerError } from "@libredb/provider-sdk/errors";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { createMockProvider } from "../../helpers/mock-provider";
 import { craftedCatalog } from "../../helpers/package-catalog";
 import { batchScriptGrammar, proceduralScriptGrammar } from "../../helpers/planted-sql-grammar";
-import { editorEntryOf } from "../../helpers/editor-session-entry";
+import { MockProviderSlot, packageEntryOf } from "../../helpers/mock-provider-session";
 import { admittedConnection, grantedSnapshot } from "../../helpers/governance/granted-snapshot";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { API_CODES } from "@/lib/governance/contract";
@@ -47,16 +48,22 @@ import {
   mintRunConfirmation,
   runConfirmationIssuerForSession,
 } from "@/lib/api/run-confirmation-token";
-import { servingCommittedPackages, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
-
-// PostgreSQL, the connection type the cases here name, is served by its provider package (#3177), so the file installs
-// the catalog serving it, and a case that installs a catalog of its own installs it again after.
-const fileCatalog = () => servingCommittedPackages("provider-postgres");
-beforeAll(() => installServerCatalog(fileCatalog()));
-afterAll(forgetServerCatalog);
+import { servingCommittedPackageOver, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
 
 // ─── Create mock provider with transaction methods ──────────────────────────
 const baseMockProvider = createMockProvider();
+
+// PostgreSQL, the connection type the cases here name, is served by its committed provider package (#3177), its
+// implementation the provider double's (`MockProviderSlot` in tests/helpers/mock-provider-session.ts): the record,
+// grants, paging and statement grammar are the package's own, and each session the double the editor's open is handed.
+// The cases ran a legacy double through the legacy bridge before LibreDB, the last legacy engine, moved into its
+// provider package (#3182); the bridge goes with the legacy machinery in M18a (backlog PP398). A case that installs a
+// catalog of its own installs the file's again after.
+const slot = new MockProviderSlot(baseMockProvider);
+const fileCatalogValue = await servingCommittedPackageOver("provider-postgres", slot.impl as never);
+const fileCatalog = () => fileCatalogValue;
+beforeAll(() => installServerCatalog(fileCatalog()));
+afterAll(forgetServerCatalog);
 
 const mockTxProvider = {
   ...baseMockProvider,
@@ -158,15 +165,21 @@ const mockEditorCacheKey = mock(async (connection: { id: string; user?: string }
 );
 const mockFindCachedEditorEntry = mock<(connectionId: string, frame: string) => unknown>(() => null);
 
+const realFactory = { ...(await import("@/lib/db/factory")) };
+/** The editor cache's entry of a session over `provider`, opened for `connection` as the record `engine`. */
+const entryOf = (provider: unknown, connection: unknown, engine: unknown) =>
+  packageEntryOf(slot, provider as DatabaseProvider, connection as never, engine as never);
 mock.module("@/lib/db/factory", () => ({
+  // tests/helpers/mock-provider-session.ts opens each session through the factory's one open function.
+  openEngineOnce: realFactory.openEngineOnce,
   editorCacheKey: mockEditorCacheKey,
   findCachedEditorEntry: mockFindCachedEditorEntry,
   // src/lib/api/editor-provider.ts imports it, and the route loads that module; this route runs no kill.
   getOrCreateMetadataProvider: mock(async () => {
     throw new Error("getOrCreateMetadataProvider is not read by this route");
   }),
-  getOrCreateEditorSession: mock(async (connection: unknown, _engine: unknown, execution: unknown, wait: unknown) =>
-    editorEntryOf((await mockGetOrCreateProvider(connection, {}, execution, wait)) as DatabaseProvider),
+  getOrCreateEditorSession: mock(async (connection: unknown, engine: unknown, execution: unknown, wait: unknown) =>
+    entryOf(await mockGetOrCreateProvider(connection, {}, execution, wait), connection, engine),
   ),
   // src/lib/api/editor-provider.ts imports it, and the route loads that module; this route reads no object tree.
   getOrCreateMetadataSession: mock(async () => {
@@ -323,7 +336,8 @@ describe("POST /api/db/transaction", () => {
       });
       const req = createMockRequest("/api/db/transaction", {
         method: "POST",
-        body: { connection: validConnection, action: "query", sql: "SELECT * FROM users" },
+        // A page of 50, as the cases count it, in PostgreSQL's paging clause one row past it.
+        body: { connection: validConnection, action: "query", sql: "SELECT * FROM users", options: { limit: 50 } },
       });
       const res = await POST(req as never);
       const data = await parseResponseJSON<{ pagination: unknown }>(res);
@@ -495,11 +509,10 @@ describe("POST /api/db/transaction", () => {
     const req = createMockRequest("/api/db/transaction", {
       method: "POST",
       // A batch is one request, so the two sets come back from one call. Under a dialect that runs one statement per
-      // call the route sends them one by one instead (#1390). No engine Studio bundles states a batch script since SQL
-      // Server moved into its provider package, so LibreDB's record, the one legacy engine left (#3177), is read with
-      // its statement grammar planted to run in batches.
+      // call the route sends them one by one instead (#1390). PostgreSQL's record is read with its statement grammar
+      // planted to run in batches, as no engine Studio serves states a batch script but SQL Server's package.
       body: {
-        connection: { ...validConnection, type: "libredb" },
+        connection: validConnection,
         action: "query",
         sql: "SELECT 1 AS a; SELECT 2 AS b",
       },
@@ -507,7 +520,7 @@ describe("POST /api/db/transaction", () => {
 
     const data = await withCatalogInPlaceOf(
       fileCatalog,
-      craftedCatalog({}, { libredb: batchScriptGrammar() }),
+      craftedCatalog({}, { postgres: batchScriptGrammar() }, fileCatalog()),
       async () => parseResponseJSON<Record<string, unknown>>(await POST(req as never)),
     );
     expect(mockTxProvider.queryInTransaction).toHaveBeenCalledTimes(1);
@@ -605,11 +618,9 @@ describe("POST /api/db/transaction", () => {
       statements: { index: number; sql: string; status: string; error?: string }[];
     };
     const run = async (sql: string) => {
-      // The stand-in carries its connection's engine; the suite's beforeEach hands every later test the shared one.
-      mockGetOrCreateProvider.mockImplementation(async () => ({ ...mockTxProvider, type: "libredb" }) as never);
       const req = createMockRequest("/api/db/transaction", {
         method: "POST",
-        body: { connection: { ...validConnection, type: "libredb" }, action: "query", sql },
+        body: { connection: validConnection, action: "query", sql },
       });
       const res = await POST(req as never);
       return { res, data: await parseResponseJSON<ScriptAnswer>(res) };
@@ -699,7 +710,8 @@ describe("POST /api/db/transaction", () => {
       const { data } = await run("UPDATE t SET a = 1; SELECT * FROM t WHERE");
 
       expect(data.statements[1].error).toBe(
-        'syntax error at or near "LIMIT" Studio added the clause LIMIT 50 to this statement to bound its rows, so a position or token this error names may be in that clause rather than in your text.',
+        // Studio's default page of 500, in PostgreSQL's paging clause: a script's last statement asks no probe row.
+        'syntax error at or near "LIMIT" Studio added the clause LIMIT 500 to this statement to bound its rows, so a position or token this error names may be in that clause rather than in your text.',
       );
     });
 
@@ -710,26 +722,25 @@ describe("POST /api/db/transaction", () => {
       expect(data.multiStatement).toBeUndefined();
       expect(data.pagination).toBeDefined();
       // Sent as the splitter read it, without the comment fragment, as the script route sends it.
+      // Studio's default page of 500 and the row past it, in PostgreSQL's paging clause.
       expect(String((mockTxProvider.queryInTransaction.mock.calls[0] as unknown[])[0])).toBe(
-        "SELECT * FROM t LIMIT 50",
+        "SELECT * FROM t LIMIT 501",
       );
     });
 
     test("a procedural block followed by its `/` line is sent without the separator", async () => {
-      // No engine Studio bundles states a procedural script since Oracle moved into its provider package, so LibreDB's
-      // record, the one legacy engine left (#3177), is read with its statement grammar planted to run procedural units
-      // between `/` lines.
+      // PostgreSQL's record is read with its statement grammar planted to run procedural units between `/` lines.
       const req = createMockRequest("/api/db/transaction", {
         method: "POST",
         body: {
-          connection: { ...validConnection, type: "libredb" },
+          connection: validConnection,
           action: "query",
           sql: "BEGIN\n  UPDATE t SET a = 1;\nEND;\n/",
         },
       });
       const res = await withCatalogInPlaceOf(
         fileCatalog,
-        craftedCatalog({}, { libredb: proceduralScriptGrammar() }),
+        craftedCatalog({}, { postgres: proceduralScriptGrammar() }, fileCatalog()),
         () => POST(req as never),
       );
 
@@ -767,17 +778,18 @@ describe("POST /api/db/transaction", () => {
       expect(seen.map((request) => [request.statement, request.transaction])).toEqual([
         ["UPDATE t SET a = 1", true],
         ["UPDATE t SET a = 2", true],
-        ["SELECT * FROM t", true],
+        // Studio writes the last statement's bound from the record's paging before the call: the legacy provider's own
+        // `prepareQuery` wrote it before LibreDB's move into its provider package (#3182), and goes with the legacy
+        // bridge (backlog PP398).
+        ["SELECT * FROM t LIMIT 500", true],
       ]);
       // The provider's statement members are reached only through those calls, each statement sent with one argument.
       expect(mockTxProvider.queryInTransaction.mock.calls).toEqual([
         ["UPDATE t SET a = 1"],
         ["UPDATE t SET a = 2"],
-        ["SELECT * FROM t LIMIT 50"],
+        ["SELECT * FROM t LIMIT 500"],
       ] as never);
-      expect((mockTxProvider.prepareQuery as ReturnType<typeof mock>).mock.calls.map((call) => call[0])).toEqual([
-        "SELECT * FROM t",
-      ]);
+      expect(mockTxProvider.prepareQuery).not.toHaveBeenCalled();
       expect([data.statementCount, data.executedCount, data.hasError, data.inTransaction]).toEqual([3, 3, false, true]);
       expect(data.rows).toEqual([{ id: 1, name: "Alice" }]);
     });
@@ -806,8 +818,9 @@ describe("POST /api/db/transaction", () => {
 
   test("a lone statement failing at the bound Studio added says so; another failure is left alone (SF-022)", async () => {
     const send = async (message: string) => {
+      // A package states its query failure by kind.
       (mockTxProvider.queryInTransaction as ReturnType<typeof mock>).mockImplementationOnce(async () => {
-        throw new QueryError(message);
+        throw providerError("query", { message });
       });
       const req = createMockRequest("/api/db/transaction", {
         method: "POST",
@@ -816,8 +829,8 @@ describe("POST /api/db/transaction", () => {
       return parseResponseJSON<{ error: string }>(await POST(req as never));
     };
 
-    expect((await send("syntax error line 1 at position 26 unexpected '50'")).error).toBe(
-      "syntax error line 1 at position 26 unexpected '50' Studio added the clause LIMIT 50 to this statement to bound its rows, so a position or token this error names may be in that clause rather than in your text.",
+    expect((await send("syntax error line 1 at position 26 unexpected '501'")).error).toBe(
+      "syntax error line 1 at position 26 unexpected '501' Studio added the clause LIMIT 501 to this statement to bound its rows, so a position or token this error names may be in that clause rather than in your text.",
     );
     expect((await send("relation users does not exist")).error).toBe("relation users does not exist");
   });
@@ -869,12 +882,8 @@ describe("POST /api/db/transaction", () => {
   });
 
   test("offers no next page inside a transaction when the limiter left the statement alone", async () => {
-    (mockTxProvider.prepareQuery as ReturnType<typeof mock>).mockImplementation((query: string) => ({
-      query,
-      wasLimited: false,
-      limit: 2,
-      offset: 0,
-    }));
+    // The statement carries its own bound, so Studio writes none: the legacy provider's `prepareQuery` stated that
+    // before LibreDB's move into its provider package (#3182).
     (mockTxProvider.queryInTransaction as ReturnType<typeof mock>).mockImplementation(async () => ({
       rows: [{ id: 1 }, { id: 2 }],
       fields: ["id"],
@@ -884,7 +893,7 @@ describe("POST /api/db/transaction", () => {
 
     const req = createMockRequest("/api/db/transaction", {
       method: "POST",
-      body: { connection: validConnection, action: "query", sql: "SELECT * FROM users LIMIT 2" },
+      body: { connection: validConnection, action: "query", sql: "SELECT * FROM users LIMIT 2", options: { limit: 2 } },
     });
 
     const data = await parseResponseJSON<{
@@ -898,13 +907,7 @@ describe("POST /api/db/transaction", () => {
   });
 
   test("still offers the next page inside a transaction when the bound is the limiter's", async () => {
-    // The control, paired with the negative above so neither can pass by accident.
-    (mockTxProvider.prepareQuery as ReturnType<typeof mock>).mockImplementation((query: string) => ({
-      query: `${query} LIMIT 2`,
-      wasLimited: true,
-      limit: 2,
-      offset: 0,
-    }));
+    // The control, paired with the negative above so neither can pass by accident: a page of 2 the caller asks for.
     // The statement that runs asks for one row past the page, so a next page is three rows here.
     (mockTxProvider.queryInTransaction as ReturnType<typeof mock>).mockImplementation(async () => ({
       rows: [{ id: 1 }, { id: 2 }, { id: 3 }],
@@ -915,7 +918,7 @@ describe("POST /api/db/transaction", () => {
 
     const req = createMockRequest("/api/db/transaction", {
       method: "POST",
-      body: { connection: validConnection, action: "query", sql: "SELECT * FROM users" },
+      body: { connection: validConnection, action: "query", sql: "SELECT * FROM users", options: { limit: 2 } },
     });
 
     const data = await parseResponseJSON<{
@@ -951,7 +954,8 @@ describe("POST /api/db/transaction", () => {
 
     expect(res.status).toBe(200);
     expect(mockTxProvider.queryInTransaction).toHaveBeenCalledWith(
-      `UPDATE users SET "name" = $1 WHERE "id" = $2 LIMIT 50`,
+      // A write is sent as written: Studio writes PostgreSQL's paging clause on no statement that returns no rows to page.
+      `UPDATE users SET "name" = $1 WHERE "id" = $2`,
       ["\\' WHERE 1=1 -- ", 7],
     );
   });
@@ -2201,19 +2205,25 @@ describe("POST /api/db/transaction under governance", () => {
    */
   function providerPerKey() {
     const providers = new Map<string, ReturnType<typeof transactionProvider>>();
+    const entries = new Map<string, Awaited<ReturnType<typeof entryOf>>>();
     mockGetOrCreateProvider.mockImplementation(async (...args: unknown[]) => {
       const key = await mockEditorCacheKey(args[0] as { id: string }, args[2] as { owner?: string });
-      if (!providers.has(key)) providers.set(key, transactionProvider());
+      if (!providers.has(key)) {
+        const provider = transactionProvider();
+        providers.set(key, provider);
+        // The cached entry of the key: a session over its provider, opened once, as the factory caches one per key.
+        entries.set(key, await entryOf(provider, args[0], servedEngineRecord("postgres")));
+      }
       return providers.get(key) as never;
     });
-    mockFindCachedEditorEntry.mockImplementation((_connectionId: string, frame: string) => {
-      const provider = providers.get(frame);
-      return provider === undefined ? null : editorEntryOf(provider as unknown as DatabaseProvider);
-    });
+    mockFindCachedEditorEntry.mockImplementation((_connectionId: string, frame: string) => entries.get(frame) ?? null);
     const keyOf = (user: string, owner: string) => JSON.stringify(["seed:orders", user, owner]);
     return {
       of: (user: string, owner: string) => providers.get(keyOf(user, owner)),
-      evict: (user: string, owner: string) => providers.delete(keyOf(user, owner)),
+      evict: (user: string, owner: string) => {
+        entries.delete(keyOf(user, owner));
+        return providers.delete(keyOf(user, owner));
+      },
       /**
        * The owner-scoped removal of the factory (docs/GOVERNANCE.md#per-user-providers): every provider of `owner` on
        * `connectionId` leaves the cache, and an open transaction on it is rolled back, as `teardownProvider` in
@@ -2224,6 +2234,7 @@ describe("POST /api/db/transaction under governance", () => {
           const [id, , keyOwner] = JSON.parse(key) as [string, string | null, string | null];
           if (id !== connectionId || keyOwner !== owner) continue;
           providers.delete(key);
+          entries.delete(key);
           // oxlint-disable-next-line no-await-in-loop -- one provider at a time, as the double has no pool to wait on.
           if (provider.isInTransaction()) await provider.rollbackTransaction();
         }

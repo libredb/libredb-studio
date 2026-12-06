@@ -53,23 +53,25 @@ const GATE_CORPUS: readonly string[] = [
  * `hasUnreadableRun` is the one question the gate asks before it reads a keyword, and the safety dialog asks it again
  * to say why it is asking, so both read it here rather than each spelling it out.
  */
+// Read on PostgreSQL's entry, served by its provider package: LibreDB's legacy entry read its text as SQL until its move
+// into its provider package (#3182), whose reader reads no SQL text.
 describe("hasUnreadableRun", () => {
   test("a literal that never closes is unreadable", () => {
-    expect(hasUnreadableRun("SELECT 'abc", "libredb")).toBe(true);
+    expect(hasUnreadableRun("SELECT 'abc", "postgres")).toBe(true);
   });
 
   test("a lone carriage return in a line comment is unreadable", () => {
-    expect(hasUnreadableRun("SELECT 1 -- note\rDELETE FROM t", "libredb")).toBe(true);
+    expect(hasUnreadableRun("SELECT 1 -- note\rDELETE FROM t", "postgres")).toBe(true);
   });
 
   test("a statement whose runs all close is readable", () => {
-    expect(hasUnreadableRun("SELECT 1", "libredb")).toBe(false);
-    expect(hasUnreadableRun("SELECT 1 -- note\r\nFROM t", "libredb")).toBe(false);
+    expect(hasUnreadableRun("SELECT 1", "postgres")).toBe(false);
+    expect(hasUnreadableRun("SELECT 1 -- note\r\nFROM t", "postgres")).toBe(false);
   });
 
   test("read as SQL, an escaped quote is a literal that never closes", () => {
     // The case of the same text on an engine whose text is not SQL left: MongoDB's move took the last legacy engine whose text is not SQL (backlog PP383 plants one).
-    expect(hasUnreadableRun('MATCH (n {msg: "say \\"hi\\""}) RETURN n', "libredb")).toBe(true);
+    expect(hasUnreadableRun('MATCH (n {msg: "say \\"hi\\""}) RETURN n', "postgres")).toBe(true);
   });
 
   test("no type at all reads the text as SQL", () => {
@@ -80,9 +82,9 @@ describe("hasUnreadableRun", () => {
 
   test("the gate asks about an unreadable run before it reads a keyword", () => {
     // Neither text names a write the gate could read, so only the unreadable run makes it ask.
-    expect(isDangerousQuery("SELECT 'abc", "libredb")).toBe(true);
-    expect(isDangerousQuery("SELECT 1 -- note\rFROM t", "libredb")).toBe(true);
-    expect(isDangerousQuery("SELECT 1", "libredb")).toBe(false);
+    expect(isDangerousQuery("SELECT 'abc", "postgres")).toBe(true);
+    expect(isDangerousQuery("SELECT 1 -- note\rFROM t", "postgres")).toBe(true);
+    expect(isDangerousQuery("SELECT 1", "postgres")).toBe(false);
   });
 });
 
@@ -213,15 +215,16 @@ describe("isDangerousQuery's cost grows with its text and no faster", () => {
   }).engine;
   /** DuckDB's entry as its provider package's catalog composes it (packages/provider-duckdb). */
   const duckdb = committedPackageEngine("provider-duckdb", "duckdb").engine;
+  // PostgreSQL's entry where LibreDB's legacy entry, which read its text as SQL, stood until its move (#3182).
   const NESTED: readonly [string, DatabaseType | ClientEngine, number, (copies: number) => string][] = [
     [
       "CTE bodies nested in CTE bodies",
-      "libredb",
+      "postgres",
       180,
       (k) => `SELECT 1 FROM t ${"AS (WITH a ".repeat(k)}SELECT 1${")".repeat(k)}`,
     ],
-    ["CTE bodies nested and never closed", "libredb", 180, (k) => `SELECT 1 FROM t ${"AS (WITH a ".repeat(k)}`],
-    ["expression elements nested in CTE bodies", "libredb", 180, (k) => `SELECT 1 FROM t ${"AS (WITH (".repeat(k)}`],
+    ["CTE bodies nested and never closed", "postgres", 180, (k) => `SELECT 1 FROM t ${"AS (WITH a ".repeat(k)}`],
+    ["expression elements nested in CTE bodies", "postgres", 180, (k) => `SELECT 1 FROM t ${"AS (WITH (".repeat(k)}`],
     ["column lists nested in CTE bodies", duckdb, 180, (k) => `SELECT 1 FROM t ${"AS (WITH a (".repeat(k)}`],
     [
       "WITH statements nested in CTE bodies",

@@ -54,6 +54,7 @@ import { removeScratch, scratchDirectory } from "../../helpers/provider-artifact
 const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");
 
 const exposable = legacyRegisterTable("exposable");
+import { committedPackagesWithFunctions } from "../../helpers/committed-package-catalog";
 const statementRead = legacyRegisterTable("statementRead");
 const statementLanguage = legacyStatementLanguageTable();
 
@@ -70,7 +71,8 @@ let planted: PlantedMcpSqlSeeds;
 
 beforeAll(async () => {
   installHostCore(createHostCore(), "test");
-  planted = await plantMcpSqlSeeds(providers);
+  // LibreDB is served beside the planted engines by its provider package since #3182.
+  planted = await plantMcpSqlSeeds(providers, [], await committedPackagesWithFunctions("provider-libredb"));
 });
 
 afterEach(async () => {
@@ -188,36 +190,9 @@ describe("the answer", () => {
     expect(databases).toEqual(["warehouse.libredb", "notes.libredb"]);
   });
 
-  test("names the tool that runs a statement on each connection, and null where inspect_schema is the read", async () => {
-    // The expected tool of each row comes from the served-engine resolver, which list_connections also answers from,
-    // so the two independent pins are the wire's own tools/list and the records read directly, in both directions:
-    // a row names a tool exactly when agent mode executes on the engine, MCP offers it, its statement read is open
-    // and its language declares a facet, and then the facet's own tool. No legacy engine is closed since Snowflake, the
-    // last, moved into its provider package, so every seed below is open (backlog PP392).
-    const seeds = [{ id: "kv", type: "libredb", database: join(dir, "kv.libredb") }];
-    writeSeedFile(dir, seeds);
-    const session = await connectClient(serve);
-    try {
-      const listed = new Set((await session.client.listTools()).tools.map((tool) => tool.name));
-      const answer = (await session.client.callTool({ name: "list_connections", arguments: {} })) as Listed;
-      const rows: Array<{ id: string; read_tool: string | null }> = answer.structuredContent?.connections;
-      expect(rows.map((row) => [row.id, row.read_tool])).toEqual(
-        seeds.map((seed) => [`seed:${seed.id}`, mcpStatementToolFor(seed.type as DatabaseType)]),
-      );
-      const served = new Set<string>(servingStatementArms().flatMap((arm) => arm.types));
-      for (const [index, row] of rows.entries()) {
-        const type = seeds[index].type as DatabaseType;
-        if (row.read_tool !== null) expect(listed.has(row.read_tool)).toBe(true);
-        expect(row.read_tool === null).toBe(!served.has(type));
-        const language = statementLanguage[type];
-        const facet = language === null ? null : agentLanguageMcpFacets()[language];
-        const open = AGENT_EXECUTION.includes(type) && exposable[type] && statementRead[type];
-        expect([row.id, row.read_tool]).toEqual([row.id, open && facet !== null ? facet.tool : null]);
-      }
-    } finally {
-      await session.close();
-    }
-  });
+  // Each connection's read tool pinned against the legacy tables (agent execution, exposure, statement read and the
+  // language's facet by type) had LibreDB's seed as its last subject; it is served by its provider package since #3182,
+  // whose record answers its tool, and the legacy tables go with the legacy machinery (backlog PP398).
 
   test("with no seed file at all is the empty list", async () => {
     process.env.SEED_CONFIG_PATH = join(dir, "absent-seed-connections.yaml");
@@ -655,20 +630,7 @@ describe("a connection of an engine an admitted provider package serves", () => 
     expect((await listed([record("acmelistnofile")]))[0]?.database).toBe("/srv/acme/store.db");
   });
 
-  test("each listed database is cut to a file name exactly where the engine's record holds a host file, the same as before for every legacy engine", async () => {
-    const rows = await listed(SHIPPED_DATABASE_TYPES.map((type) => record(type, "/srv/acme/data/store.db")));
-    expect(rows.map((row) => row.engine)).toEqual([...SHIPPED_DATABASE_TYPES]);
-    for (const row of rows) {
-      const type = row.engine as DatabaseType;
-      const expected = mcpWithholdsDatabase(type)
-        ? undefined
-        : isFileBased(getDBConfig(type))
-          ? "store.db"
-          : "/srv/acme/data/store.db";
-      expect([type, row.database]).toEqual([type, expected]);
-    }
-    // Vacuity: the cut answer occurs. Every legacy engine left holds a host file since PostgreSQL moved into its provider
-    // package (#3177); a row that grants no local file listing the setting whole is the planted case above.
-    expect(rows.some((row) => row.database === "store.db")).toBe(true);
-  });
+  // The cut of each legacy engine's listed database walked the legacy engines, none since LibreDB's move into its
+  // provider package (#3182); a package engine's cut is the case above, and the legacy census goes with the legacy
+  // machinery (backlog PP398).
 });

@@ -4,8 +4,8 @@
  * A declared icon is data, never markup: a list of shapes of the closed form the manifest schema defines
  * (`presentationIcon` in packages/provider-sdk/src/manifest/manifest.schema.json), each an object whose one key names a
  * circle, an ellipse, a rectangle, a path or a polyline. `DeclaredIcon` draws them inside Studio's own frame, the
- * 24-unit `viewBox` and the stroke attributes every bundled mark in ./db-icons.tsx carries, so a declared mark sits
- * beside a bundled one at the same weight. Each shape becomes the one element its key names, built here with only the
+ * 24-unit `viewBox` and the stroke attributes Studio's bundled marks carried before every engine moved into a provider
+ * package (#3182), so every declared mark sits at the same weight. Each shape becomes the one element its key names, built here with only the
  * members the form names (a circle's `cx`, `cy`, `r` and `fill`, and so on): no member is spread from the data, no
  * element name is read from it, and no text a package wrote is rendered as raw markup or reaches any attribute the form
  * does not name. A shape's fill is none, the mark's colour (`currentColor`, which the class a surface passes sets) or a

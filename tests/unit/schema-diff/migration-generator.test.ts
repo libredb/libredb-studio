@@ -736,14 +736,9 @@ describe("generateMigrationSQL: duckdb", () => {
 });
 
 describe("generateMigrationSQL: dialects that cannot modify a column", () => {
-  test("some legacy engines cannot modify a column, and some of them write no table DDL at all", () => {
-    const cannot = MODIFIED_COLUMN_COVERAGE.filter(({ expected }) => typeof expected === "object");
-    expect(cannot.some(({ declaration }) => refusesTableDdl(declaration))).toBe(true);
-    // An engine that writes table DDL and declines the column is Db2's form, which moved into its provider package;
-    // its served entry is read by the case on Db2's foreign keys above. No legacy engine modifies a column since
-    // PostgreSQL's move into its provider package (#3177): its served entry is read by "postgres: ADD COLUMN, DROP
-    // COLUMN, ALTER COLUMN TYPE/NULL/DEFAULT" above (backlog PP398).
-  });
+  // The legacy engines that cannot modify a column had LibreDB as their last subject: no engine is served by the
+  // legacy path since LibreDB's move into its provider package (#3182), and the legacy rows go with the legacy
+  // machinery (backlog PP398).
 
   for (const { dialect, declaration, expected } of MODIFIED_COLUMN_COVERAGE) {
     if (typeof expected === "string") continue;
@@ -821,13 +816,9 @@ describe("generateMigrationSQL: transaction wrapper by dialect", () => {
 describe("the engines whose table DDL is declined take no wrapper either", () => {
   const ids = Object.keys(MIGRATION_DDL) as BundledEngineId[];
 
-  test("every id whose table DDL is refused is one whose transaction wrapper is null", () => {
-    const declined = ids.filter((id) => MIGRATION_DDL[id].tableDdl === "refused");
-    const unwrapped = ids.filter((id) => MIGRATION_DDL[id].transactionWrapper === null);
-    // The control that both lists were read: each list is a population this file reads.
-    expect(declined.length).toBeGreaterThan(0);
-    expect(declined.filter((id) => !unwrapped.includes(id))).toEqual([]);
-  });
+  // The legacy ids whose table DDL is refused had LibreDB as their last subject: no engine is served by the legacy
+  // path since LibreDB's move into its provider package (#3182), and the legacy rows go with the legacy machinery
+  // (backlog PP398).
 });
 
 // ============================================================================

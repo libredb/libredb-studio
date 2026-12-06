@@ -63,8 +63,9 @@ import { hostCore } from "@/lib/provider-host/instance";
  * through one fresh panel request, holds each answer to the requested panel's form, and answers the four panel states.
  * It runs in the calling bundle, since the core holds no Studio class and no `mapDatabaseError`. A dashboard whose
  * panels failed with several sentences answers `mapDatabaseError` of the joined sentences for the engine's legacy type,
- * which is what every provider's own `mapError` does: no provider overrides it, which
- * tests/isolated/monitoring-panels-census.test.ts holds. For a record with no legacy type, a provider package's, the
+ * which is what every provider's own `mapError` does: no provider overrides it, which the legacy fleet's monitoring
+ * census held until LibreDB, the last legacy engine, moved into its provider package (#3182). For a record with no
+ * legacy type, a provider package's, the
  * joined sentences are answered as the plain `Error` the orchestration built, since each is already the answer the
  * request's `PackageAnswers` gave.
  *

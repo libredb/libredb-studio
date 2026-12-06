@@ -31,7 +31,7 @@ import {
   type AgentRunStatus,
 } from "@/lib/agent/types";
 import type { EditorLanguage } from "@/lib/editor/tab-language";
-import { bundledGeneratorCatalog } from "../../helpers/generator-engine";
+import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
 
 const OPENED: AgentLedgerEntry = {
   kind: "run-opened",
@@ -617,15 +617,13 @@ describe("foldLedgerEntries", () => {
       (#1089). The rail renders the card with no capabilities, so this is the one fact that tints
       a draft of a JSON dialect in its own accent rather than the neutral one, and the fold carries
       it as recorded. A ledger written before the field existed carries none, and the fold adds none.
-      The dialect and its tab's Monaco id are read at run time from the first served engine whose
-      entry states a dialect.
+      The dialect and its tab's Monaco id are read at run time from a planted package engine whose
+      entry states a dialect: no bundled engine states one since LibreDB's moved into its provider
+      package (#3182).
     */
     test("the card is handed the editor language the server recorded with the draft", () => {
-      const editor = bundledGeneratorCatalog().engines.find((engine) => engine.client.editor.dialect !== null)?.client
-        .editor;
-      if (editor === undefined || editor.queryDialect === null) {
-        throw new Error("the bundled catalog serves no engine whose entry states a dialect");
-      }
+      const editor = plantedEditorEngine().engine.client.editor;
+      if (editor.queryDialect === null) throw new Error("the planted engine's entry states no dialect");
       const language = editor.tabEditor.monacoId as EditorLanguage;
       const item = drafted(
         event({

@@ -101,29 +101,15 @@ export const SAMPLE_ORDER: readonly string[] = readSampleOrder(sampleOrderFile);
 
 /**
  * The built-in samples core states itself, one row per engine that has not moved into its provider package; a sample
- * of a package Studio's distribution bundles is declared by its manifest instead (`DeclaredSample`). Their seed ids and
- * variables follow the rule of ./sample-names, which tests/unit/seed/sample-names.test.ts holds the rows to; they are
- * listed in `SAMPLE_ORDER`, which lists every row in the table's order.
+ * of a package Studio's distribution bundles is declared by its manifest instead (`DeclaredSample`). It holds no row:
+ * the last one, LibreDB's, moved into its package's manifest with the engine, and the row path (the seed assets
+ * directory, `sampleAssetPath`) goes with the legacy machinery. A row's seed id and variables follow the rule of
+ * ./sample-names, which tests/unit/seed/sample-names.test.ts holds the rows to, and it is listed in `SAMPLE_ORDER`.
  *
- * Each asset is the output of a committed script, held by a test that reruns it: scripts/generate-libredb-sample.mjs
- * (tests/unit/seed/libredb-sample-asset.test.ts). A change to an asset is a rerun and a new pin here.
+ * A row's asset is the output of a committed script, held by a test that reruns it; a change to an asset is a rerun
+ * and a new pin here.
  */
-export const SAMPLES: ReadonlyMap<DatabaseType, SampleSpec> = new Map<DatabaseType, SampleSpec>([
-  [
-    "libredb",
-    {
-      seedId: "libredb-embedded-sample",
-      name: "Sample (LibreDB)",
-      roles: ["*"],
-      fileName: "sample.libredb",
-      asset: "libredb/sample.libredb",
-      sha256: "33ab4d1d0d513f370784f4a9d0f06d2ded759b67de310d7372ef4243f2a506da",
-      bytes: 761,
-      switchVariable: "LIBREDB_EMBEDDED_SAMPLE",
-      pathVariable: "LIBREDB_EMBEDDED_SAMPLE_PATH",
-    },
-  ],
-]);
+export const SAMPLES: ReadonlyMap<DatabaseType, SampleSpec> = new Map<DatabaseType, SampleSpec>();
 
 /**
  * Whether a sample is on, one rule for every row. The listings read it once, at boot, through the admissions

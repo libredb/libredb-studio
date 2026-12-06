@@ -26,7 +26,6 @@ import type { ExplainMode } from "@/lib/explain";
 import { OperationRegistry } from "./registry";
 import { declaredLanguageReadDescriptor } from "./declared-language-read";
 import { servedLanguageAdmission, servedLanguageData } from "./served-language-data";
-import { libredbkvAgentReadInput } from "./libredbkv-admission";
 import { agentPlanExecutionSqlInput, agentQueryReadSqlInput, agentReadSqlInput } from "./statement-guard";
 import type { RegistrableOperationDescriptor } from "./types";
 
@@ -306,39 +305,6 @@ export const dbSchemaReadDescriptor: RegistrableOperationDescriptor = {
   inputSchema: z.strictObject({}),
 };
 
-const LIBREDBKV_READ_BOUNDARY =
-  "LibreDB: each statement opens the store file on a handle of its own through Studio's read-only file adapter " +
-  "(libredb-read-only-file.ts), closed after it: the descriptor is opened for reading only and a missing file is " +
-  "refused rather than created, the one call the engine writes through (the write-ahead log's append) refuses before " +
-  "any write, and truncate and fsync change nothing, so no call on the handle can change the file; it takes no writer " +
-  "lock, so it opens beside the editor's writer and reads what that writer has committed. The command reader admits " +
-  "get, prefix and range on one line and refuses put and delete by name before the file is opened; a result past the " +
-  "row or byte budget is refused, never truncated.";
-
-/**
- * One LibreDB read command the model wrote, on a `libredb` connection.
- *
- * R1 on a boundary the engine's own file seam provides: LibreDB has no read-only mode of its own and no principal, so
- * what bounds the read is the handle, opened through a filesystem that cannot write. Its own id, and not a widened
- * `sql.query.read`, so the SQL contract and its audit action stay exactly what they were.
- */
-const libredbkvQueryReadDescriptor: RegistrableOperationDescriptor = {
-  id: "libredbkv.query.read",
-  riskClass: 1,
-  accessLevel: "data-read",
-  requiredCapabilities: [],
-  resourceCost: "heavy",
-  supportsDryRun: false,
-  requiresApproval: false,
-  modelStatement: true,
-  inputSchema: libredbkvAgentReadInput,
-  verification: {
-    reviewedBy: "LibreDB agent execution design review",
-    boundary: LIBREDBKV_READ_BOUNDARY,
-    verifiedOn: "2026-10-30",
-  },
-};
-
 /** The descriptors of the operations Studio's own modules define. */
 const MODULE_DESCRIPTORS: readonly RegistrableOperationDescriptor[] = Object.freeze([
   sqlQueryReadDescriptor,
@@ -347,7 +313,6 @@ const MODULE_DESCRIPTORS: readonly RegistrableOperationDescriptor[] = Object.fre
   sqlTableProfileDescriptor,
   dbOperationsReadDescriptor,
   dbSchemaReadDescriptor,
-  libredbkvQueryReadDescriptor,
 ]);
 
 /** Each composition of `canonicalDescriptors`, by the served language data it was composed from. */

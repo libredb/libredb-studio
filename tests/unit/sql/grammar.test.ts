@@ -45,11 +45,8 @@ describe("resolveSqlGrammar", () => {
   //
   // No authoritative offline source was established for these, and guessing a
   // dialect's rule from a neighbouring one is exactly what this milestone forbids.
-  // They keep today's reading, which costs them nothing they had.
-
-  test.each<DatabaseType>(["libredb"])("%s is left at the compatibility default", (type) => {
-    expect(resolveSqlGrammar(type)).toEqual(DEFAULT_SQL_GRAMMAR);
-  });
+  // They keep today's reading, which costs them nothing they had. LibreDB was the last legacy engine left there, and
+  // its provider package serves it since #3182.
 
   test("a call that names no dialect gets the compatibility default", () => {
     expect(resolveSqlGrammar(undefined)).toBe(DEFAULT_SQL_GRAMMAR);
@@ -236,12 +233,14 @@ describe("script", () => {
     });
   });
 
-  test.each<[string, SqlGrammar]>([
-    ["libredb", resolveSqlGrammar("libredb")],
-    ["postgres", POSTGRES],
-  ])("%s keeps the default: every code `;` ends a statement", (_type, grammar) => {
-    expect(grammar.script).toEqual(DEFAULT_SQL_GRAMMAR.script);
-  });
+  // LibreDB's legacy row left this table with its move into its provider package (#3182); a bundled engine's by-type
+  // grammar row goes with the legacy machinery (backlog PP398).
+  test.each<[string, SqlGrammar]>([["postgres", POSTGRES]])(
+    "%s keeps the default: every code `;` ends a statement",
+    (_type, grammar) => {
+      expect(grammar.script).toEqual(DEFAULT_SQL_GRAMMAR.script);
+    },
+  );
 });
 
 // Whether `\\` escapes inside every `'…'` and `"…"`. MySQL is the dialect that escapes by
@@ -298,13 +297,9 @@ describe("the reader facts of raw strings, hints and line comments", () => {
 });
 
 describe("every database type has a recorded grammar decision", () => {
-  test("no legacy engine has an established grammar, and the one left keeps the default", () => {
-    // PostgreSQL's and DuckDB's established grammars moved into their provider packages (#3177), whose declarations
-    // state them; LibreDB, the one legacy engine left, keeps the default (backlog PP398).
-    const established = LEGACY_TYPES.filter((type) => censusOf(type).grammarCoverage === "established");
-    expect(established).toEqual([]);
-    expect(LEGACY_TYPES.length).toBeGreaterThan(0);
-  });
+  // The legacy engines' grammar decisions had LibreDB as their last subject: no engine is served by the legacy path
+  // since LibreDB's move into its provider package (#3182), and the legacy rows go with the legacy machinery (backlog
+  // PP398).
 
   test.each(LEGACY_TYPES.map((type) => [type, censusOf(type).grammarCoverage] as const))(
     "%s is %s",
@@ -317,11 +312,9 @@ describe("every database type has a recorded grammar decision", () => {
 });
 
 describe("readsSqlText", () => {
-  test("some legacy engines write SQL text", () => {
-    // Every legacy engine writes SQL text since MongoDB's move took the last one that does not.
-    const writing = LEGACY_TYPES.filter((type) => censusOf(type).sqlTextCoverage);
-    expect(writing.length).toBeGreaterThan(0);
-  });
+  // The legacy engines that write SQL text had LibreDB as their last subject: no engine is served by the legacy path
+  // since LibreDB's move into its provider package (#3182), and the legacy rows go with the legacy machinery (backlog
+  // PP398).
 
   test.each(LEGACY_TYPES.map((type) => [type, censusOf(type).sqlTextCoverage] as const))(
     "%s writes SQL: %s",

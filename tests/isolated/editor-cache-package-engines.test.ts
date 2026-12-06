@@ -6,17 +6,17 @@
  * package.
  *
  * Fixture packages are written into a scratch providers directory and admitted by Studio's boot admission
- * (tests/helpers/package-session-fixture.ts); each function of a package calls the hook the case sets. Every entry
- * module the legacy adapter's open (src/lib/provider-host/legacy-adapter/open.ts) loads a legacy provider build from,
- * through the generated legacy provider index (tests/helpers/legacy-provider-builds.ts reads it), is replaced by a
- * module that records its import, so a case reads whether the legacy path was reached. Nothing awaits a timer: every
+ * (tests/helpers/package-session-fixture.ts); each function of a package calls the hook the case sets. The generated
+ * legacy provider index holds no row since LibreDB, the last legacy engine, moved into its provider package (#3182), so
+ * no legacy provider build is left for a case to watch for an import of (M18a deletes the legacy adapter, PP398).
+ * Nothing awaits a timer: every
  * wait settles on a promise a case resolves, the deadline cases run on a record whose budget is 50 ms, and the cut of a
  * close is read under fake timers here and in a bounded child. The names a close reports not closed are read from the
  * shutdown's close of the caches (`closeProviderCaches` in src/lib/shutdown.ts), as the shutdown logs them. The child
  * prints JSON lines, read after `trimEnd()` (CRLF on Windows); no file mode or link is used.
  */
 // oxlint-disable no-await-in-loop -- each check runs after the one before, so its hooks read one open at a time.
-import { afterAll, beforeAll, describe, expect, jest, mock, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, jest, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import {
@@ -29,22 +29,11 @@ import {
 import type { ObjectModel } from "@libredb/provider-sdk/manifest";
 import { boundedChild } from "../helpers/bounded-node-child";
 import { setEgressFlag } from "../helpers/egress-flag";
-import { legacyProviderRows } from "../helpers/legacy-provider-builds";
 import { admitSessionPackages, hooksKey, type SessionHooks, setHooks } from "../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
 import { UNGRANTED_SSH_TUNNEL_SENTENCE } from "@/lib/db/claim-grants";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..");
-
-/** Every entry module the legacy adapter's open loads a legacy provider build from, as the generated index names it. */
-const LEGACY_MODULES = [...new Set(legacyProviderRows().map(({ specifier }) => specifier))];
-const imported: string[] = [];
-for (const specifier of LEGACY_MODULES) {
-  mock.module(specifier, () => {
-    imported.push(specifier);
-    return {};
-  });
-}
 
 const factory = await import("@/lib/db/factory");
 const { IDLE_TIMEOUT_MS } = await import("@/lib/db/idle-sweep");
@@ -251,8 +240,6 @@ async function rejection(work: Promise<unknown>): Promise<unknown> {
 
 describe("the sessions of a provider package's engine", () => {
   test("an engine an admitted package serves opens through the package's open with core's context, and no legacy class is built", async () => {
-    // Vacuity: a module for more than half of the index's rows, so the walk mocks the legacy builds the index names.
-    expect(LEGACY_MODULES.length).toBeGreaterThan(legacyProviderRows().length / 2);
     const connection = connectionOf(MAIN, {
       user: "writer",
       sshTunnel: { enabled: false, host: "bastion", port: 22, username: "u", authMethod: "password" },
@@ -274,7 +261,6 @@ describe("the sessions of a provider package's engine", () => {
     }
     // The one-shot tunnel scope serves any record: a connection whose tunnel is off is handed to its callback as it is.
     expect(await factory.withOneShotTunnel(asLegacy, async (effective) => effective)).toBe(asLegacy);
-    expect(imported).toEqual([]);
 
     const hooks = record(MAIN);
     const start = Date.now();
@@ -289,14 +275,8 @@ describe("the sessions of a provider package's engine", () => {
     expect(ctx.deadline).toBeLessThanOrEqual(end + DEFAULT_CONNECT_BUDGET_MS);
     expect(ctx.policy).toMatchObject({ readOnly: false, sendsStatements: false, allowExternalFileAccess: true });
     expect(cached.connectionId).toBe(connection.id);
-    expect(imported).toEqual([]);
-
-    // The control: a legacy engine's build imports its own legacy module.
-    await rejection(factory.createDatabaseProvider({ id: "c", name: "c", type: "libredb", host: "h" } as never));
-    expect(imported).toEqual(
-      legacyProviderRows().flatMap(({ id, specifier }) => (id === "libredb" ? [specifier] : [])),
-    );
-    imported.length = 0;
+    // The import watch over the legacy provider builds and its control, a legacy engine's build importing its own
+    // module, left with LibreDB, the last legacy engine (#3182): the generated legacy provider index holds no row.
   });
 
   test("two concurrent first opens open one session", async () => {
@@ -827,7 +807,9 @@ describe("the sessions of a provider package's engine", () => {
       "The execution context must be a plain object of data fields; no provider was built.",
     );
 
-    process.env.LIBREDB_ENABLED_PROVIDERS = "libredb";
+    // Another engine the catalog serves is the one enabled: LibreDB, the legacy engine this named, is served by its
+    // provider package since #3182, which this catalog does not admit.
+    process.env.LIBREDB_ENABLED_PROVIDERS = BARE;
     try {
       const error = await rejection(factory.getOrCreateEditorSession(connectionOf(MAIN), main, ADMIN));
       expect((error as Error).message).toBe(

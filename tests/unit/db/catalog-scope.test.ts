@@ -102,17 +102,7 @@ describe("catalog choice bounded by Studio's record (M-57)", () => {
     expect(forCatalog).toHaveBeenCalledWith("shop");
   });
 
-  test("assertNotWholeServer refuses a provider that declares catalog sessions, whatever Studio's record and the connection say", async () => {
-    // The target is built over a bridged legacy console, so a legacy engine carries the case: the embedded store on a
-    // record crafted to hold catalog sessions, and on its own record, which holds none.
-    const naming = { ...store, database: "app" };
-    const assertBoth = () => {
-      expect(() => assertNotWholeServer(providerTreeTarget(provider(naming, declared).built))).toThrow(
-        DatabaseConfigError,
-      );
-      expect(() => assertNotWholeServer(providerTreeTarget(provider(naming, absent).built))).not.toThrow();
-    };
-    assertBoth();
-    await withCatalog(holding, assertBoth);
-  });
+  // A provider declaring catalog sessions, read through its bridged tree target, is a legacy provider's (a package's
+  // record offers no catalog session), and LibreDB's was the last the bridge served (#3182); the bridged target and the
+  // catalog sessions go with the legacy machinery (backlog PP398).
 });

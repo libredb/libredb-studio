@@ -21,6 +21,7 @@ import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { AGENT_WORKFLOW_VARIANTS } from "../../../helpers/bundled-agent-registry";
 import { agentPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
+import { acmereadData } from "../../../helpers/declared-agent-language";
 import { admittedFor, admittedManifest, withCatalog } from "../../../helpers/package-catalog";
 
 /**
@@ -719,20 +720,18 @@ describe("AgentRunStore — refuses a ledger it cannot trust", () => {
 
   test("refuses an agent-mode header whose workflow has no variant on its language, naming both", async () => {
     const { store } = storeAt();
-    // Read at run time: a bundled statement language whose pack offers no query-optimization workflow, one this build
-    // holds (the SQL pack offers it).
-    const found = Object.entries(AGENT_WORKFLOW_VARIANTS).find(
-      ([, variants]) => !Object.hasOwn(variants, "query-optimization"),
-    );
-    if (found === undefined) throw new Error("every bundled statement language offers the query-optimization workflow");
-    const language = found[0] as AgentStatementLanguageId;
-    const { runId } = await store.openRun({
-      ...OPEN_INPUT,
-      workflowType: "query-optimization",
-      statementLanguage: language,
+    // A planted package's declared language, whose pack offers no query-optimization workflow, one this build holds (the
+    // SQL pack offers it): every bundled language offers it since LibreDB's libredbkv became its provider package's data
+    // (#3182).
+    const language = acmereadData().name as AgentStatementLanguageId;
+    const { runId, error } = await withCatalog(agentPackageLanguageCatalog(), async () => {
+      const opened = await store.openRun({
+        ...OPEN_INPUT,
+        workflowType: "query-optimization",
+        statementLanguage: language,
+      });
+      return { runId: opened.runId, error: await captureStoreError(() => store.read(opened.runId)) };
     });
-
-    const error = await captureStoreError(() => store.read(runId));
 
     expect(error).toBeInstanceOf(AgentRunUnavailableError);
     expect((error as AgentRunUnavailableError).refusal).toMatchObject({

@@ -24,7 +24,6 @@ import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { logger } from "@/lib/logger";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { admittedFor, admittedManifest, withDialogFacts } from "../helpers/package-catalog";
 import { importing, PLANTED_IMPORTER, throwing } from "../helpers/planted-connection-importers";
 
@@ -252,21 +251,20 @@ describe("POST /api/connections/import", () => {
     expect(handed).toEqual([]);
   });
 
-  test("an engine the catalog does not serve, a legacy engine and a package engine with no import are refused", async () => {
+  // A legacy engine's refusal left with LibreDB, the last legacy engine, when it moved into its provider package (#3182):
+  // no legacy engine is left to name (backlog PP398).
+  test("an engine the catalog does not serve and a package engine with no import are refused", async () => {
     const unknown = await answer(postImport("acmenoengine", "x"));
     expect([unknown.status, unknown.cache, JSON.parse(unknown.text).code]).toEqual([
       400,
       "no-store",
       "PROVIDER_UNKNOWN",
     ]);
-    for (const type of [LEGACY_ENGINE_IDS[0], SILENT]) {
-      const refused = await answer(postImport(type, "x"));
-      expect({ type, status: refused.status, body: JSON.parse(refused.text) }).toEqual({
-        type,
-        status: 400,
-        body: { error: "This engine has no import that is read on the server." },
-      });
-    }
+    const refused = await answer(postImport(SILENT, "x"));
+    expect({ status: refused.status, body: JSON.parse(refused.text) }).toEqual({
+      status: 400,
+      body: { error: "This engine has no import that is read on the server." },
+    });
     expect(handed).toEqual([]);
   });
 

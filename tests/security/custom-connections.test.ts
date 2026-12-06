@@ -1,11 +1,17 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import * as realAuth from "@/lib/auth";
-import { FakeLegacyProvider, fakeLegacyModule, LEGACY_STAND_IN } from "../helpers/fake-legacy-provider";
+import {
+  FakePackageProvider,
+  fakePackageCatalog,
+  PACKAGE_STAND_IN,
+  resetFakePackage,
+} from "../helpers/fake-package-provider";
 import { discoverRoutes } from "./helpers/discover-routes";
 
 /**
@@ -30,7 +36,7 @@ import { discoverRoutes } from "./helpers/discover-routes";
  * every provider it builds, and `getOrCreateProvider`, `getOrCreateMetadataProvider` and
  * `acquireExecutionProfileProvider` all build through it. The control at the bottom proves the detector sees a build,
  * so a zero above it is a measurement and not a blind spot. The connection is of a legacy engine the fake legacy
- * provider of tests/helpers/fake-legacy-provider.ts is mounted on, so a build is a real factory build of a provider
+ * provider of tests/helpers/fake-package-provider.ts is mounted on, so a build is a real factory build of a provider
  * that connects without a network, and the databases it connected to are a second witness.
  *
  * The agent runtime and the MCP endpoint are not sent a connection here because neither accepts
@@ -45,7 +51,8 @@ const mockGetSession = mock(
 );
 
 // Before any route loads the factory, so a provider it builds for the stand-in's type is the fake.
-mock.module(LEGACY_STAND_IN.module, fakeLegacyModule);
+beforeAll(async () => installServerCatalog(await fakePackageCatalog()));
+afterAll(forgetServerCatalog);
 
 // Spread over the real module: a partial replacement stays installed process-wide and breaks the
 // next importer of an export this one forgot. An admin session, so the admin-only routes reach
@@ -170,23 +177,22 @@ function calls(file: string, pattern: RegExp): boolean {
 const scratch = mkdtempSync(join(tmpdir(), "libredb-custom-connections-"));
 
 /**
- * A connection that would really open if anything let it through: the factory builds the fake legacy provider for it,
+ * A connection that would really open if anything let it through: the factory opens the fake package session for it,
  * and a refused request that reached a provider would leave its database among the ones the fake connected to.
  */
 const CUSTOM_CONNECTION = {
   id: "custom-target",
   name: "Custom target",
-  type: LEGACY_STAND_IN.type,
-  host: "db.example.test",
+  type: PACKAGE_STAND_IN.type,
   database: "refused",
   createdAt: "2026-10-04T00:00:00.000Z",
 };
 
-/** The database of every fake legacy provider that connected, in order. */
+/** The database of every fake package session that connected, in order. */
 const connectedDatabases: string[] = [];
-const fakeConnect = FakeLegacyProvider.prototype.connect;
-FakeLegacyProvider.prototype.connect = async function (this: FakeLegacyProvider) {
-  connectedDatabases.push(this.config.database ?? "");
+const fakeConnect = FakePackageProvider.prototype.connect;
+FakePackageProvider.prototype.connect = async function (this: FakePackageProvider) {
+  connectedDatabases.push(this.database);
   return fakeConnect.call(this);
 };
 
@@ -198,10 +204,11 @@ function post(path: string, body: unknown): Request {
   });
 }
 
-/** How many providers the factory announced while `log` was installed. */
-function providersBuilt(log: { mock: { calls: unknown[][] } }): number {
-  return log.mock.calls.filter((call) => typeof call[0] === "string" && call[0].startsWith("[DB] Creating ")).length;
+/** How many sessions the fake package opened since the case began: the file forgets them before each case. */
+function sessionsOpened(): number {
+  return FakePackageProvider.opened.length;
 }
+beforeEach(resetFakePackage);
 
 afterAll(() => {
   rmSync(scratch, { recursive: true, force: true });
@@ -251,7 +258,7 @@ describe("with ALLOW_CUSTOM_CONNECTIONS=false, no route builds a provider from a
         expect(answers.map((res) => res.status)).toEqual(bodies.map(() => 403));
         // The code is what a client tells this refusal apart by: the role filter's 403 says AUTH_ERROR.
         expect(refusals).toEqual(bodies.map(() => expect.objectContaining(REFUSAL)));
-        expect(providersBuilt(log)).toBe(0);
+        expect(sessionsOpened()).toBe(0);
       } finally {
         log.mockRestore();
       }
@@ -273,7 +280,7 @@ describe("with ALLOW_CUSTOM_CONNECTIONS=false, no route builds a provider from a
           error: CUSTOM_CONNECTIONS_DISABLED_MESSAGE,
         }),
       ]);
-      expect(providersBuilt(log)).toBe(0);
+      expect(sessionsOpened()).toBe(0);
     } finally {
       log.mockRestore();
     }
@@ -385,7 +392,7 @@ describe("the controls: the detector sees a build, and a seed still opens", () =
         message: "Connection successful",
         latency: expect.any(Number),
       });
-      expect(providersBuilt(log)).toBe(1);
+      expect(sessionsOpened()).toBe(1);
       expect(connectedDatabases).toEqual(["allowed"]);
     } finally {
       log.mockRestore();
@@ -401,8 +408,7 @@ describe("the controls: the detector sees a build, and a seed still opens", () =
           {
             id: "shop",
             name: "Shop",
-            type: LEGACY_STAND_IN.type,
-            host: "db.example.test",
+            type: PACKAGE_STAND_IN.type,
             database: "shop",
             roles: ["admin"],
             managed: false,

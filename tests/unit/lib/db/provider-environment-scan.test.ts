@@ -139,11 +139,11 @@ describe("a setting core owns has one reader, and no provider imports it (FND-2 
   test("the provider population the reach tests scan is not empty and holds every provider module the legacy provider index loads a build from", () => {
     const population = providerModules();
     expect(population).not.toEqual([]);
+    // The legacy provider index loads no build since LibreDB, the last legacy engine, moved into its provider package
+    // (#3182), so the floors that refused an empty index left with it; the index goes in M18a (backlog PP398).
     const dynamic = legacyIndexDynamicImports();
-    expect(dynamic).not.toEqual([]);
     expect(dynamic.filter((specifier) => !specifier.startsWith("@/lib/db/providers/"))).toEqual([]);
     const built = valueImportsOf(LEGACY_PROVIDERS_INDEX).filter((name) => name.startsWith(PROVIDERS));
-    expect(built).not.toEqual([]);
     expect(built.filter((name) => !population.includes(name))).toEqual([]);
   });
 

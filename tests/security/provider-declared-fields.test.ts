@@ -43,6 +43,7 @@ import { censusOf } from "../helpers/engine-census";
 import { legacyEngineIds } from "../helpers/shipped-engines";
 import { markersReachableFrom } from "../helpers/reachable-markers";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { legacyRows } from "../helpers/legacy-rows";
 
 const CORE_MARKERS: readonly symbol[] = [
   TUNNEL_ROUTE,
@@ -76,7 +77,7 @@ const FIELDS = connectionFields();
  */
 function plantedFields(type: BundledEngineId): string[] {
   const received: readonly string[] = providerFields(type);
-  const refused: readonly string[] = Object.keys(REFUSED_CONNECTION_FIELDS[type]);
+  const refused: readonly string[] = Object.keys(legacyRows(REFUSED_CONNECTION_FIELDS)[type]);
   return FIELDS.filter((field) => field !== "sshTunnel" && !received.includes(field) && !refused.includes(field));
 }
 
@@ -95,7 +96,7 @@ function plantedRecord(type: BundledEngineId): Planted {
     markers.push(marker);
     return marker;
   };
-  const record: Record<string | symbol, unknown> = { ...CENSUS_CONNECTION[type] };
+  const record: Record<string | symbol, unknown> = { ...legacyRows(CENSUS_CONNECTION)[type] };
   for (const field of plantedFields(type)) record[field] = mark(field);
   const embedderKey = Symbol("embedder");
   record[embedderKey] = mark("embedder");
@@ -104,25 +105,6 @@ function plantedRecord(type: BundledEngineId): Planted {
   record[ADMITTED_HOST_PATHS] = { clientCertificatePath: `/${mark("admitted-host-path")}` };
   record[LITERAL_SEED_FILE] = true;
   return { record: record as unknown as DatabaseConnection, markers, embedderKey };
-}
-
-/**
- * A record that is not plain data, with no tunnel: a class instance, which a copy would read without its prototype.
- * The three shapes that carried an inherited, accessor or hidden `readOnly` needed a bundled engine granted no write
- * path, which keeps that mode; Kubernetes' move took the last one, so they wait for a planted subject (backlog PP381).
- */
-function notPlainRecords(): ReadonlyArray<[string, DatabaseConnection]> {
-  const type = SHIPPED_DATABASE_TYPES[0];
-  if (type === undefined) throw new Error("no shipped engine");
-  class Connection {
-    id = "plain";
-    name = "plain";
-    type: DatabaseType = type;
-    host = "127.0.0.1";
-    port = 1;
-    createdAt = new Date(0);
-  }
-  return [["a class instance", new Connection() as unknown as DatabaseConnection]];
 }
 
 describe("every provider is built from only the fields its engine declares (FND-2 slice 6)", () => {
@@ -162,7 +144,7 @@ describe("every provider is built from only the fields its engine declares (FND-
   test.each([...SHIPPED_DATABASE_TYPES])(
     "%s holds every received field the record sets, as the record holds it, and no received field it leaves absent",
     async (type) => {
-      const record: DatabaseConnection = { ...CENSUS_CONNECTION[type], ssl: { mode: "require" } };
+      const record: DatabaseConnection = { ...legacyRows(CENSUS_CONNECTION)[type], ssl: { mode: "require" } };
       const provider = await createDatabaseProvider(record);
       const config = provider.config as unknown as Record<string, unknown>;
       const given = record as unknown as Record<string, unknown>;
@@ -187,16 +169,10 @@ describe("every provider is built from only the fields its engine declares (FND-
     expect(Object.getOwnPropertySymbols(record).map((key) => [key, Reflect.get(record, key)])).toEqual(symbolsBefore);
   });
 
-  test.each(notPlainRecords())(
-    "%s without a tunnel is refused by name, and nothing is built",
-    async (_shape, record) => {
-      const refusal: unknown = await createDatabaseProvider(record).catch((error: unknown) => error);
-      expect(refusal).toBeInstanceOf(DatabaseConfigError);
-      expect((refusal as Error).message).toBe(
-        "A connection must be a plain object of data fields; no provider was built.",
-      );
-    },
-  );
+  // The case "a class instance without a tunnel is refused by name, and nothing is built" built through the legacy
+  // factory, which refuses every engine's type before the plain-data check since the last legacy engine moved into its
+  // provider package (#3182); the legacy factory goes with PP398. The open check's own refusal of a record that is not
+  // plain data is held in tests/unit/lib/db/provider-connection.test.ts.
 });
 
 /**
@@ -230,7 +206,7 @@ async function buildOutcome(record: DatabaseConnection): Promise<unknown> {
 describe("a field its engine refuses is refused by core, by name, before the provider is built (FND-2 slice 6c)", () => {
   test("the entries are the ones each engine's census states, each with the sentence its engine said", () => {
     const declared = SHIPPED_DATABASE_TYPES.flatMap((type) =>
-      Object.entries(REFUSED_CONNECTION_FIELDS[type]).map(([field, sentence]) => [type, field, sentence]),
+      Object.entries(legacyRows(REFUSED_CONNECTION_FIELDS)[type]).map(([field, sentence]) => [type, field, sentence]),
     );
     const key = (entry: readonly unknown[]): string => `${String(entry[0])}.${String(entry[1])}`;
     const byKey = (entries: readonly (readonly unknown[])[]) =>
@@ -281,7 +257,7 @@ describe("a field its engine refuses is refused by core, by name, before the pro
 });
 
 /** Every declared required secret of every bundled form entry, as `type.field`. */
-const REQUIRED_SECRETS: readonly string[] = Object.entries(CONNECTION_FORM).flatMap(([type, config]) =>
+const REQUIRED_SECRETS: readonly string[] = Object.entries(legacyRows(CONNECTION_FORM)).flatMap(([type, config]) =>
   config.connectionFields.flatMap((field) => {
     const sentence = config.fieldRules?.[field]?.required;
     // Every bundled engine's field is one of core's: no bundled declaration declares a field of its own.

@@ -18,11 +18,11 @@ import {
   MODULE_MCP_TOOLS,
 } from "@/lib/agent/languages/mcp";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
-import { languageServer, serverLanguageClientPack } from "@/lib/agent/languages/server";
+import { serverLanguageClientPack } from "@/lib/agent/languages/server";
 import { namedList } from "@/lib/agent/engine-support";
 import { getDBConfig } from "@/lib/db-ui-config";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { ByteBudgetRefusal, RowBudgetRefusal, UnknownProviderError } from "@/lib/db/errors";
+import { UnknownProviderError } from "@/lib/db/errors";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
@@ -35,11 +35,7 @@ import type { McpConnectionContext } from "@/lib/mcp/context";
 import { MCP_UNTRUSTED_NOTICE } from "@/lib/mcp/output";
 import { mcpToolInputSchemas, type McpToolName } from "@/lib/mcp/tools";
 import { listedConnectionSchema, registerListConnections } from "@/lib/mcp/tools/list-connections";
-import {
-  classifyReadQueryFailure,
-  MCP_STATEMENT_LIMITS,
-  MCP_TIMEOUT_BOUNDS_MS,
-} from "@/lib/mcp/tools/read-query-limits";
+import { MCP_STATEMENT_LIMITS, MCP_TIMEOUT_BOUNDS_MS } from "@/lib/mcp/tools/read-query-limits";
 import { RUN_READ_QUERY_DESCRIPTION, RUN_READ_QUERY_TYPES } from "../../helpers/run-read-query";
 import { registerStatementTools } from "@/lib/mcp/tools/run-statement";
 import { mcpStatementEngines } from "@/lib/mcp/tools/served-engines";
@@ -77,7 +73,12 @@ const statementLanguage = legacyStatementLanguageTable();
 const BUNDLED_ARMS = mcpStatementSurface().arms;
 const ARMS = Object.values(BUNDLED_ARMS).flatMap((arm) => (arm === null ? [] : [arm]));
 const RUN_READ_QUERY_ARM = mcpStatementArm("run_read_query");
-const RUN_LIBREDB_READ_ARM = mcpStatementArm("run_libredb_read");
+/**
+ * An arm that serves no engine, under a language and a tool no registry holds: SQL's arm with its engines taken away.
+ * With nothing installed SQL's is the one arm since LibreDB's libredbkv, the last module language besides SQL, became
+ * its provider package's data (#3182).
+ */
+const IDLE_ARM = Object.freeze({ ...RUN_READ_QUERY_ARM, tool: "run_acmeidle_read", language: "acmeidle", types: [] });
 const RunReadQueryInputSchema = RUN_READ_QUERY_ARM.inputSchema;
 
 /**
@@ -86,6 +87,8 @@ const RunReadQueryInputSchema = RUN_READ_QUERY_ARM.inputSchema;
  * cases of an arm that serves an engine read this one.
  */
 const SERVING_POSTGRES = servingCommittedPackages("provider-postgres");
+/** The catalog serving PostgreSQL's provider package and LibreDB's: two engines, each read with an arm of its own. */
+const SERVING_POSTGRES_AND_LIBREDB = servingCommittedPackages("provider-postgres", "provider-libredb");
 const SERVED_SQL_ARM = (() => {
   installServerCatalog(SERVING_POSTGRES);
   try {
@@ -96,7 +99,6 @@ const SERVED_SQL_ARM = (() => {
     forgetServerCatalog();
   }
 })();
-const RunLibredbReadInputSchema = RUN_LIBREDB_READ_ARM.inputSchema;
 
 /** True only when `A` and `B` are the same union, member for member. */
 type SameUnion<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
@@ -201,7 +203,7 @@ describe("the statement arms", () => {
     });
   });
 
-  test("leaves a connection's database setting out of list_connections where its facet says it is a stored value, or its engine is granted no statement language", () => {
+  test("leaves a connection's database setting out of list_connections where its facet says it is a stored value, or its engine is granted no statement language", async () => {
     for (const arm of ARMS) {
       const facet = agentLanguageMcpFacets()[arm.language] as AgentLanguageMcpFacet;
       expect(arm.withholdsDatabase).toBe(facet.withholdsDatabase === true);
@@ -212,7 +214,8 @@ describe("the statement arms", () => {
       shippedEngines().filter(({ declaration }) => declaration.statementLanguageData?.agent?.mcp?.withholdsDatabase)
         .length,
     ).toBeGreaterThan(0);
-    expect(mcpWithholdsDatabase("libredb")).toBe(false);
+    // LibreDB's record is its committed package's since it moved into it (#3182).
+    expect(await withCatalog(SERVING_POSTGRES_AND_LIBREDB, () => mcpWithholdsDatabase("libredb"))).toBe(false);
     // Every legacy record grants a statement language since Snowflake's move, so no legacy engine withholds its database
     // for want of a reviewed facet (backlog PP392).
   });
@@ -442,11 +445,10 @@ describe("the tool each engine is read with", () => {
   });
 
   test("an arm that serves no engine is neither listed nor registered", () => {
-    const idle = Object.freeze({ ...RUN_LIBREDB_READ_ARM, types: [] });
     const arms = {
       ...Object.fromEntries(Object.keys(BUNDLED_ARMS).map((language) => [language, null])),
       sql: SERVED_SQL_ARM,
-      libredbkv: idle,
+      [IDLE_ARM.language]: IDLE_ARM,
     } as unknown as McpStatementSurface["arms"];
     expect(servingStatementArms(arms)).toEqual([SERVED_SQL_ARM]);
     const registerTool = mock<(name: string) => undefined>(() => undefined);
@@ -456,7 +458,7 @@ describe("the tool each engine is read with", () => {
     registerStatementTools(
       { registerTool: reachGraph } as unknown as McpServer,
       {} as McpConnectionContext,
-      new Set(["libredb"]),
+      new Set(["druid"]),
       arms,
     );
     expect(reachGraph.mock.calls).toEqual([]);
@@ -591,17 +593,23 @@ describe("listedStatementArms", () => {
     expect(listedStatementArms(new Set())).toEqual([]);
   });
 
-  test("lists the arm that serves a reached engine", () => {
-    expect(listedStatementArms(new Set(["libredb"]))).toEqual([RUN_LIBREDB_READ_ARM]);
-  });
+  test("lists the arm that serves a reached engine", () =>
+    // Under the catalog serving PostgreSQL's package, whose SQL arm serves it; LibreDB's arm, a module language's,
+    // served it with nothing installed before LibreDB moved into its provider package (#3182).
+    withCatalog(SERVING_POSTGRES, () => {
+      const sql = mcpStatementSurface().arms.sql;
+      if (sql === null) throw new Error("the catalog serving PostgreSQL serves no SQL arm");
+      expect(listedStatementArms(new Set(["postgres"]))).toEqual([sql]);
+    }));
 
   test("lists nothing for an engine no statement tool serves", () => {
     expect(listedStatementArms(new Set(["druid", "databend"]))).toEqual([]);
   });
 
   test("lists each arm once, in record order, however many of its engines are reached", () =>
-    // Under the catalog serving PostgreSQL's package, whose SQL arm serves it (#3177).
-    withCatalog(SERVING_POSTGRES, () => {
+    // Under the catalog serving PostgreSQL's package, whose SQL arm serves it (#3177), and LibreDB's, whose language's
+    // arm is its package's data (#3182).
+    withCatalog(SERVING_POSTGRES_AND_LIBREDB, () => {
       const sql = mcpStatementSurface().arms.sql;
       // The second arm is read at run time: the first serving arm other than the SQL arm, reached by its first type.
       const other = servingStatementArms().find((arm) => arm !== sql);
@@ -615,11 +623,10 @@ describe("listedStatementArms", () => {
     }));
 
   test("never lists an arm that serves nothing, whatever the reach", () => {
-    const idle = Object.freeze({ ...RUN_LIBREDB_READ_ARM, types: [] });
     const arms = {
       ...Object.fromEntries(Object.keys(BUNDLED_ARMS).map((language) => [language, null])),
       sql: SERVED_SQL_ARM,
-      libredbkv: idle,
+      [IDLE_ARM.language]: IDLE_ARM,
     } as unknown as McpStatementSurface["arms"];
     expect(listedStatementArms(new Set(["libredb", "postgres"]), arms)).toEqual([SERVED_SQL_ARM]);
   });
@@ -634,107 +641,8 @@ describe("listedStatementArms", () => {
   });
 });
 
-describe("the libredbkv arm", () => {
-  const server = languageServer("libredbkv");
-
-  test("takes one command, no offset and no database, and sends it as written", () => {
-    expect(RUN_LIBREDB_READ_ARM.title).toBe("Run a read-only LibreDB command");
-    expect(RUN_LIBREDB_READ_ARM.argument).toBe("statement");
-    expect(RUN_LIBREDB_READ_ARM.paging).toBe("none");
-    expect<readonly string[]>(RUN_LIBREDB_READ_ARM.types).toEqual(["libredb"]);
-    expect(RUN_LIBREDB_READ_ARM.inputSchema.shape).not.toHaveProperty("offset");
-    // A LibreDB connection's database is its file's path, which the seed names: a client never names another file.
-    expect(RUN_LIBREDB_READ_ARM.inputSchema.shape).not.toHaveProperty("database");
-    for (const extra of [{ offset: 5 }, { database: "/tmp/other.libredb" }, { sql: "SELECT 1" }]) {
-      expect(
-        RunLibredbReadInputSchema.safeParse({ connection_id: "seed:kv", statement: "get users:1", ...extra }).success,
-      ).toBe(false);
-    }
-    const empty = RunLibredbReadInputSchema.safeParse({ connection_id: "seed:kv", statement: "" });
-    expect(empty.error?.issues.map((issue) => issue.message)).toEqual(["statement cannot be empty"]);
-  });
-
-  test("reads its argument with the agent's canonicalize", () => {
-    expect(RUN_LIBREDB_READ_ARM.canonicalize("prefix users:")).toBe(server.canonicalize("prefix users:"));
-    expect(RUN_LIBREDB_READ_ARM.canonicalize({ get: "users:1" })).toBeNull();
-  });
-
-  test.each([
-    ["a put", "put users:1 x"],
-    ["a delete", "delete users:1"],
-    ["a quoted write", '"put" users:1 x'],
-    ["a second line", "get users:1\nput users:1 x"],
-    ["text that is no command", "SELECT 1"],
-    ["a command longer than the agent takes", `get ${"k".repeat(4_100)}`],
-  ])("fences %s with the agent's admission and quotes its sentence", (_what, statement) => {
-    const refusal = server.admit?.(statement);
-    expect(refusal).not.toBeNull();
-    expect(RUN_LIBREDB_READ_ARM.fence(statement, "libredb")).toBe(
-      `The command was refused before it reached the file (${refusal?.code}). ${refusal?.message}`,
-    );
-  });
-
-  test("admits each read", () => {
-    for (const statement of ["get users:1", "prefix users:", "range users:1 users:9", 'get "a key"']) {
-      expect(RUN_LIBREDB_READ_ARM.fence(statement, "libredb")).toBeNull();
-    }
-  });
-
-  test("names no SQL clause or MongoDB stage where more rows exist, and reads on with a range", () => {
-    const hint = RUN_LIBREDB_READ_ARM.moreRows("prefix users:", "libredb", {
-      maxRows: 100,
-      shown: 100,
-      cut: "max_rows",
-    });
-    expect(hint).toBe(
-      `More rows exist than this result holds, and this tool does not page with offset. ${server.rowCapAdvice("prefix users:", "100")} To read past the 100 rows returned, read on with range <the last key returned> <end>: a range includes its start, so its first row is the last one returned again.`,
-    );
-    const bytes = RUN_LIBREDB_READ_ARM.moreRows("prefix users:", "libredb", {
-      maxRows: 100,
-      shown: 40,
-      cut: "result_bytes",
-    });
-    expect(bytes).toBe(
-      "More rows exist than the 32 KiB result limit holds, and 40 of them fitted; this tool does not page with offset. Read keys whose values are smaller to fit more rows, and to read past the 40 rows returned, read on with range <the last key returned> <end>: a range includes its start, so its first row is the last one returned again.",
-    );
-    for (const text of [hint, bytes, RUN_LIBREDB_READ_ARM.rowOverCap]) {
-      expect(text).not.toContain("$skip");
-      expect(text).not.toContain("LIMIT");
-    }
-    expect(RUN_LIBREDB_READ_ARM.rowOverCap).toBe(
-      "One row of this result is larger than the 32 KiB result limit: a key's value is answered whole, never cut. Read keys whose values are smaller.",
-    );
-  });
-
-  test("answers a row refusal with the command's own row-cap advice", () => {
-    const rows = classifyReadQueryFailure(
-      new RowBudgetRefusal("Read-only execution exceeded the row budget: 1001 rows > 1000 allowed"),
-      1,
-      2,
-      RUN_LIBREDB_READ_ARM.tooLarge("range a b", "libredb"),
-    );
-    expect(rows).toEqual({
-      kind: "too-large",
-      text: `The result has more than 1000 rows, the most this server reads for one call. ${server.rowCapAdvice("range a b", "1000")}`,
-    });
-  });
-
-  test("describes the commands it takes, the handle it reads through, the refusals and its engine", () => {
-    const description = RUN_LIBREDB_READ_ARM.description;
-    expect(description.startsWith("Run one read-only LibreDB command")).toBe(true);
-    expect(description).toContain("Runs on LibreDB; other engines refuse it.");
-    expect(description).toContain("get <key>");
-    expect(description).toContain("prefix <p>");
-    expect(description).toContain("range <start> <end>");
-    expect(description).toContain("put, delete and anything else are refused before the file is opened");
-    expect(description).toContain(
-      "opens the connection's file read-only, on a handle of its own that takes no lock and cannot write",
-    );
-    expect(description).toContain(
-      "this tool takes no offset, so narrow the read with a longer prefix or a closer range",
-    );
-  });
-});
+// The libredbkv arm's input, fence, hints and description are LibreDB's provider package's data since #3182: its
+// package's tests hold them, and a package language's arm is held below ("a provider package's own language").
 
 /**
  * An engine that holds no object inspect_schema lists is refused there by name, rather than answered an empty page,
@@ -742,10 +650,8 @@ describe("the libredbkv arm", () => {
  * to its provider's own declaration: no relation kind where the arm says none, at least one where it does not.
  */
 describe("the arms whose engines hold no table", () => {
-  test("SQL and libredbkv do not declare it", () => {
+  test("SQL does not declare it", () => {
     expect(RUN_READ_QUERY_ARM.holdsNoTables).toBe(false);
-    // A LibreDB table, collection and keyspace are relations, so inspect_schema lists them.
-    expect(RUN_LIBREDB_READ_ARM.holdsNoTables).toBe(false);
   });
 
   test.each(ARMS.flatMap((arm) => arm.types.map((type) => [arm.tool, type, arm] as const)))(

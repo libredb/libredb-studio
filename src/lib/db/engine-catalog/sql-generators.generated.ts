@@ -4,6 +4,4 @@ import type { BundledEngineId } from "./catalog.generated";
 import type { SqlGeneratorsEntry } from "./projection";
 
 /** Each engine's SQL generator forms, null where it writes the shared ones, held in its client facts (M-81). */
-export const BUNDLED_SQL_GENERATORS: Readonly<Record<BundledEngineId, SqlGeneratorsEntry>> = Object.freeze({
-  libredb: null,
-});
+export const BUNDLED_SQL_GENERATORS: Readonly<Record<BundledEngineId, SqlGeneratorsEntry>> = Object.freeze({});

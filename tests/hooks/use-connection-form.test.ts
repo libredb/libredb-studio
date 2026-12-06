@@ -267,26 +267,28 @@ mock.module("@/lib/db-ui-config", () => ({
 import { CONNECTION_FORM_DEFAULTS, readOnlyControl, useConnectionForm } from "@/hooks/use-connection-form";
 import { resolveAgentRunConnectionId } from "@/hooks/use-connection-payload";
 import { ENVIRONMENT_LABELS, type DatabaseConnection, type DatabaseType } from "@/lib/types";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { providerCacheKey } from "@/lib/db/provider-cache-key";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { CONNECTION_FORM } from "@/lib/db/connection-form";
 import { inPickerOrder } from "@/lib/catalog/engine-order";
 import { pasteFormatsText } from "@/lib/connection-paste-formats";
 import { BODY_CONNECTION_FIELDS, initialFieldValues } from "@/lib/db/connection-fields";
-import { legacyRegisterTable } from "../helpers/legacy-register";
-
-const writeReach = legacyRegisterTable("writeReach");
 
 /** The published catalog with postgres granted a guarded write reach: the crafted stand-in for a guarded engine. */
 const guardedPostgres = (): ClientCatalog => withGrants(defaultClientCatalog(), "postgres", { writeReach: "guarded" });
 
+/** The engines the published catalog grants `reach`, read at run time. */
+const grantedReach = (reach: string): DatabaseType[] =>
+  defaultClientCatalog()
+    .engines.filter(({ grants }) => grants.writeReach === reach)
+    .map(({ id }) => id as DatabaseType);
+
 /**
- * The stand-in whose granted write reach is open, read at run time: LibreDB, the one legacy engine besides PostgreSQL
- * the bundled catalog serves, whose dialog saves on its defaults.
+ * The stand-in whose granted write reach is open, read at run time: LibreDB, served by its provider package in the
+ * published catalog (#3182), whose dialog saves on its defaults.
  */
 const OPEN_OTHER_THAN_POSTGRES: DatabaseType = (() => {
-  const type = (["libredb"] as const).find((candidate) => writeReach[candidate] === "open");
+  const type = grantedReach("open").find((candidate) => candidate === "libredb");
   if (type === undefined) throw new Error("the stand-in has no open write reach");
   return type;
 })();
@@ -2756,7 +2758,7 @@ describe("useConnectionForm", () => {
 
   test("draws the fixed Read-only label on every engine Studio has no write path on, and the toggle on every guarded one", () => {
     const { result } = renderHook(() => useConnectionForm(defaultProps));
-    const none = SHIPPED_DATABASE_TYPES.filter((type) => writeReach[type] === "none");
+    const none = grantedReach("none");
     for (const type of none) {
       act(() => result.current.setType(type));
       expect({ type, control: result.current.readOnlyControl }).toEqual({ type, control: "fixed" });
@@ -2781,7 +2783,7 @@ describe("useConnectionForm", () => {
       () => useConnectionForm({ ...defaultProps, onConnect, onTestConnection: async () => ({ success: true }) }),
       { catalog: guardedPostgres() },
     );
-    const none = SHIPPED_DATABASE_TYPES.filter((type) => writeReach[type] === "none");
+    const none = grantedReach("none");
     for (const type of none) {
       act(() => result.current.setType("postgres"));
       expect(result.current.readOnlyControl).toBe("toggle");

@@ -82,10 +82,7 @@ describe("readQueryFormsOf", () => {
     const record = { id: "acmeformed" as EngineId, readQueryForms: forms };
 
     expect(readQueryFormsOf(record)).toBe(forms as NonNullable<typeof forms>);
-    // A legacy record whose row of core's table is null.
-    expect(() => readQueryFormsOf(servedEngineRecord("libredb"))).toThrow(
-      "run_read_query has no read query forms for libredb",
-    );
+    // A legacy record whose row of core's table is null had LibreDB's as its last subject (#3182).
     // A planted package engine that states no forms.
     const { server } = plantedClientCatalog(["acmereads"]);
     const planted = server.engines.get("acmereads");

@@ -23,8 +23,8 @@ describe("vscodeLanguageOf", () => {
   }
 
   it("maps a console a package states as data to plaintext, as every bundled console", () => {
-    // A package's console id is a string Studio's types do not list: it arrives in the engine's catalog entry.
+    // A package's console id is a string Studio's types do not list: it arrives in the engine's catalog entry. Since
+    // LibreDB moved into its package (#3182) every bundled language is sql or json, so `others` may be empty.
     assert.equal(vscodeLanguageOf("acme-console" as EditorLanguage), "plaintext");
-    assert.ok(others.length > 0);
   });
 });

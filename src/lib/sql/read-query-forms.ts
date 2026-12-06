@@ -82,9 +82,9 @@ const OFFSET_LIMIT = "OFFSET m LIMIT n";
  * once per legacy record (src/lib/provider-host/legacy-adapter/records.ts), which holds each row by reference, so every
  * row is frozen to its leaves (`frozenRows`), as every record is; every other reader reads the record.
  */
-export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms | null>> = frozenRows({
-  libredb: null,
-} satisfies Record<BundledEngineId, ReadQueryForms | null>);
+export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms | null>> = frozenRows(
+  {} satisfies Record<BundledEngineId, ReadQueryForms | null>,
+);
 
 /** `rows` with each row, its row limit and the table itself frozen, answered by reference. */
 function frozenRows<T extends Record<string, ReadQueryForms | null>>(rows: T): Readonly<T> {

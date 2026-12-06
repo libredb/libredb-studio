@@ -6,6 +6,7 @@ import type { DatabaseType } from "@/lib/types";
 import { CENSUS_CONNECTION } from "../../helpers/census-connection";
 import { censusOf } from "../../helpers/engine-census";
 import { legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
+import { legacyRows } from "../../helpers/legacy-rows";
 
 /**
  * The two connection-string records of Spec A section 7, each held equal to its source of truth.
@@ -29,7 +30,7 @@ describe("CONNECTION_FORM_URI_MODE against the connection form (Spec A section 7
   });
 
   test.each([...SHIPPED_DATABASE_TYPES])("%s: the record answers what the form's toggle declares", (type) => {
-    expect(CONNECTION_FORM_URI_MODE[type]).toBe(DB_UI_CONFIG[type].showConnectionStringToggle);
+    expect(legacyRows(CONNECTION_FORM_URI_MODE)[type]).toBe(legacyRows(DB_UI_CONFIG)[type].showConnectionStringToggle);
   });
 
   test("offers a URI mode exactly where the legacy declaration states dialogOffersUri", () => {
@@ -40,9 +41,9 @@ describe("CONNECTION_FORM_URI_MODE against the connection form (Spec A section 7
     );
     expect(offering.length).toBeGreaterThan(0);
     expect(offering.length).toBeLessThan(shippedEngines().length);
-    expect<readonly string[]>(SHIPPED_DATABASE_TYPES.filter((type) => CONNECTION_FORM_URI_MODE[type])).toEqual(
-      offering.filter(({ layout }) => layout === "legacy").map(({ id }) => id),
-    );
+    expect<readonly string[]>(
+      SHIPPED_DATABASE_TYPES.filter((type) => legacyRows(CONNECTION_FORM_URI_MODE)[type]),
+    ).toEqual(offering.filter(({ layout }) => layout === "legacy").map(({ id }) => id));
   });
 });
 
@@ -69,19 +70,22 @@ describe("CONNECTION_STRING_ACCEPTED against each provider's own declaration (Sp
   test.each(SHIPPED_DATABASE_TYPES.filter((type) => !CENSUS_EXCEPTIONS.includes(type)))(
     "%s: the record answers what its provider declares",
     async (type) => {
-      const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
-      expect(CONNECTION_STRING_ACCEPTED[type]).toBe(provider.getCapabilities().supportsConnectionString === true);
+      const provider = await createDatabaseProvider(legacyRows(CENSUS_CONNECTION)[type]);
+      expect(legacyRows(CONNECTION_STRING_ACCEPTED)[type]).toBe(
+        provider.getCapabilities().supportsConnectionString === true,
+      );
     },
   );
 
   test("the record and the flag disagree on exactly the census exceptions", async () => {
     // Measured, not restated: a third disagreement, or a flag corrected to match its provider, fails here.
     const providers = await Promise.all(
-      SHIPPED_DATABASE_TYPES.map((type) => createDatabaseProvider(CENSUS_CONNECTION[type])),
+      SHIPPED_DATABASE_TYPES.map((type) => createDatabaseProvider(legacyRows(CENSUS_CONNECTION)[type])),
     );
     const disagreeing = SHIPPED_DATABASE_TYPES.filter(
       (type, index) =>
-        CONNECTION_STRING_ACCEPTED[type] !== (providers[index].getCapabilities().supportsConnectionString === true),
+        legacyRows(CONNECTION_STRING_ACCEPTED)[type] !==
+        (providers[index].getCapabilities().supportsConnectionString === true),
     );
     expect<readonly string[]>([...disagreeing].sort()).toEqual([...CENSUS_EXCEPTIONS].sort());
   });
@@ -89,7 +93,7 @@ describe("CONNECTION_STRING_ACCEPTED against each provider's own declaration (Sp
   test.each([...SHIPPED_DATABASE_TYPES])("%s declares supportsConnectionString as a boolean", async (type) => {
     // The comparison above reads anything but `true` as not accepting, so only this can tell a provider that
     // declared the flag some other way from one that declared false.
-    const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
+    const provider = await createDatabaseProvider(legacyRows(CENSUS_CONNECTION)[type]);
     expect(typeof provider.getCapabilities().supportsConnectionString).toBe("boolean");
   });
 
@@ -99,17 +103,17 @@ describe("CONNECTION_STRING_ACCEPTED against each provider's own declaration (Sp
     expect(accepting.length).toBeGreaterThan(0);
     expect(accepting.length).toBeLessThan(shippedEngines().length);
     const legacyAccepting = accepting.filter(({ layout }) => layout === "legacy").map(({ id }) => id);
-    expect<readonly string[]>(SHIPPED_DATABASE_TYPES.filter((type) => CONNECTION_STRING_ACCEPTED[type])).toEqual(
-      legacyAccepting,
-    );
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => !CONNECTION_STRING_ACCEPTED[type])).toEqual(
+    expect<readonly string[]>(
+      SHIPPED_DATABASE_TYPES.filter((type) => legacyRows(CONNECTION_STRING_ACCEPTED)[type]),
+    ).toEqual(legacyAccepting);
+    expect(SHIPPED_DATABASE_TYPES.filter((type) => !legacyRows(CONNECTION_STRING_ACCEPTED)[type])).toEqual(
       SHIPPED_DATABASE_TYPES.filter((type) => !legacyAccepting.includes(type)),
     );
   });
 
   test("every type whose form offers a URI mode also has a provider that reads the string", () => {
     const formOnly = SHIPPED_DATABASE_TYPES.filter(
-      (type) => CONNECTION_FORM_URI_MODE[type] && !CONNECTION_STRING_ACCEPTED[type],
+      (type) => legacyRows(CONNECTION_FORM_URI_MODE)[type] && !legacyRows(CONNECTION_STRING_ACCEPTED)[type],
     );
     expect(formOnly).toEqual([]);
   });

@@ -396,17 +396,14 @@ describe("the claim record readers", () => {
     const files = [...sourceFiles("src"), ...sourceFiles("vscode-extension/src")];
 
     expect(agentReadingsReaders(files)).toEqual([]);
-    // Vacuity: each listed reader reads the member, and the generated claim requests module declares it.
+    // Vacuity: each listed reader reads the member. The generated claim requests module declared it too until LibreDB,
+    // the last engine with a declaration, moved into its provider package (#3182): it declares no engine's request
+    // since, and goes with the legacy machinery in M18a (backlog PP398).
     for (const reader of Object.keys(AGENT_READINGS_READERS)) {
       const file = files.find((candidate) => candidate.path === reader);
       if (file === undefined) throw new Error(`${reader} is not in the source read`);
       expect(memberReads(file, AGENT_READINGS)).toEqual([`${reader} reads ${AGENT_READINGS}`]);
     }
-    expect(
-      files
-        .find((file) => file.path === "src/lib/db/engine-catalog/claims.generated.ts")
-        ?.text.includes(AGENT_READINGS),
-    ).toBe(true);
 
     const planted = (text: string) => agentReadingsReaders([{ path: "src/lib/agent/a.ts", text }]);
     const read = [`src/lib/agent/a.ts reads ${AGENT_READINGS}`];

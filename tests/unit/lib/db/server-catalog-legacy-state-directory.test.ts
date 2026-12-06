@@ -2,9 +2,10 @@
  * The set rule over state directories (`catalogConflicts` in src/lib/db/server-catalog-compose.ts) counts a legacy
  * record's declaration among the claimants: a package stating its name, or its variable, is refused as
  * state-directory. The legacy record is planted: this file replaces the legacy records module
- * (src/lib/provider-host/legacy-adapter/records.ts) with one whose first record states a planted state directory, so the
- * rule is held whether or not a shipped legacy record declares one. The package claimants of the same rule are held in
- * tests/unit/lib/db/server-catalog.test.ts, "the set rules".
+ * (src/lib/provider-host/legacy-adapter/records.ts) with one holding a planted record, LibreDB's published record under
+ * an id of its own stating a planted state directory, since no shipped engine is served by a legacy record after
+ * LibreDB's move, the last legacy engine's (the legacy machinery goes with backlog PP398). The package claimants of the
+ * same rule are held in tests/unit/lib/db/server-catalog.test.ts, "the set rules".
  *
  * The replacement names the module's exports explicitly, `LEGACY_OFFERS` and `LEGACY_ENGINES`, so it must follow that
  * module's export list: bun fails this file at load when a module it loads imports a name the list lacks. The real
@@ -17,12 +18,15 @@ import { describe, expect, mock, test } from "bun:test";
 const records = await import("@/lib/provider-host/legacy-adapter/records");
 const REAL_OFFERS = records.LEGACY_OFFERS;
 const REAL_ENGINES = records.LEGACY_ENGINES;
+const { publishedServerCatalog } = await import("../../../helpers/planted-client-catalog");
 
-/** The state directory planted on the first legacy record: a name and a variable no shipped engine states. */
+/** The state directory planted on the legacy record: a name and a variable no shipped engine states. */
 const PLANTED = Object.freeze({ name: "acme-legacy-state", environment: "ACME_LEGACY_STATE_ROOT" });
-const [firstId, firstRecord] = [...REAL_ENGINES][0] as [string, object];
+const PLANTED_ID = "acmelegacystate";
+const libredb = publishedServerCatalog().engines.get("libredb");
+if (libredb === undefined) throw new Error("the published catalog serves no libredb");
 const ENGINES = new Map(REAL_ENGINES);
-ENGINES.set(firstId, Object.freeze({ ...firstRecord, stateDirectory: PLANTED }) as never);
+ENGINES.set(PLANTED_ID, Object.freeze({ ...libredb, id: PLANTED_ID, stateDirectory: PLANTED }) as never);
 mock.module("@/lib/provider-host/legacy-adapter/records", () => ({
   LEGACY_OFFERS: REAL_OFFERS,
   LEGACY_ENGINES: ENGINES,

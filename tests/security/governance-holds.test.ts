@@ -6,8 +6,8 @@
  * model are all set after boot.
  *
  * Every route under src/app/api/agent/ is found on disk, so a route added later is held here without editing this
- * file. A provider is counted where it is built: a database provider by the connect of the fake legacy provider the
- * seed's engine is mounted on (tests/helpers/fake-legacy-provider.ts), which every path to that database reaches, and a model by the agent's one model factory. The control at the
+ * file. A provider is counted where it is built: a database session by the connect of the fake package session the
+ * seed's engine is served with (tests/helpers/fake-package-provider.ts), which every path to that database reaches, and a model by the agent's one model factory. The control at the
  * end builds each of them with governance off, so a count of zero is the hold's and not a request that could reach
  * nothing.
  *
@@ -15,6 +15,7 @@
  * every answer here is the hold's and never an identity refusal.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, mock, spyOn, test, beforeAll } from "bun:test";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -33,23 +34,24 @@ import { mcpRequest } from "./helpers/mcp-requests";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import {
-  builtLegacyStandIn,
-  FakeLegacyProvider,
-  fakeLegacyModule,
-  LEGACY_STAND_IN,
-  resetFakeLegacy,
-} from "../helpers/fake-legacy-provider";
+  openedPackageStandIn,
+  FakePackageProvider,
+  fakePackageCatalog,
+  PACKAGE_STAND_IN,
+  resetFakePackage,
+} from "../helpers/fake-package-provider";
 
-mock.module(LEGACY_STAND_IN.module, fakeLegacyModule);
+beforeAll(async () => installServerCatalog(await fakePackageCatalog()));
+afterAll(forgetServerCatalog);
 
 /** The fake's read answers one row; a case that reads rows reads these. */
 beforeEach(() => {
-  FakeLegacyProvider.answer = () => ({ rows: [{ id: 1 }], fields: ["id"], rowCount: 1, executionTime: 1 });
+  FakePackageProvider.answer = () => ({ rows: [{ id: 1 }], fields: ["id"], rowCount: 1, executionTime: 1 });
 });
-afterEach(resetFakeLegacy);
+afterEach(resetFakePackage);
 
 test("the provider the factory built is the fake", async () => {
-  expect(await builtLegacyStandIn()).toBeInstanceOf(FakeLegacyProvider);
+  expect(await openedPackageStandIn()).toBeInstanceOf(FakePackageProvider);
 });
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -101,7 +103,7 @@ beforeEach(() => {
   process.env.WORKFLOW_LOCAL_DATA_DIR = ledgerDir;
   restoreChannel = useMcpChannel();
   configureAgentModel();
-  writeSeedFile(dir, [{ id: "shop", type: LEGACY_STAND_IN.type, host: "db.example.test", database: "shop" }]);
+  writeSeedFile(dir, [{ id: "shop", type: PACKAGE_STAND_IN.type, database: "shop" }]);
   spies = [
     spyOn(auth, "getSession").mockResolvedValue(SESSION),
     spyOn(auth, "readSession").mockImplementation(async () => {
@@ -132,8 +134,7 @@ afterAll(() => {
 
 /**
  * A run_libredb_read call on the seeded database, the MCP request that builds a provider when it runs: the statement
- * tool of the legacy stand-in's engine, LibreDB, whose provider the fake is mounted on, since run_read_query serves no
- * legacy engine left on the legacy path after PostgreSQL's move into its provider package (#3177).
+ * tool of the package stand-in's engine, LibreDB, whose package the fake session serves, as its package declares it.
  */
 function runReadQuery(token: string): Request {
   return legacyPost(
@@ -149,7 +150,7 @@ function runReadQuery(token: string): Request {
 
 /** Counts the database providers and the models built while `action` runs. Every model build is refused. */
 async function countBuilds(action: () => Promise<void>): Promise<{ connects: number; models: number }> {
-  const connects = countMethod(FakeLegacyProvider.prototype, "connect");
+  const connects = countMethod(FakePackageProvider.prototype, "connect");
   const models = spyOn(modelAdapter, "createAgentModel").mockImplementation(async () => {
     throw new Error("this suite builds no model");
   });

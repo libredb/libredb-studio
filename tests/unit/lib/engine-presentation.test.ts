@@ -17,6 +17,7 @@ import {
 import { bundledClientCatalog } from "../../helpers/engine-catalog";
 import { plantedPresentation } from "../../helpers/package-catalog";
 import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
+import { type LegacyRowOf, legacyRows } from "../../helpers/legacy-rows";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 
@@ -54,7 +55,7 @@ describe("enginePresentation", () => {
     // Vacuity, by name: the bundled catalog serves every row of the table, and only those.
     expect(engines.map((engine) => engine.id).sort()).toEqual(Object.keys(DB_UI_CONFIG).sort());
     for (const engine of engines) {
-      const row = typeIdRow(DB_UI_CONFIG, engine.id);
+      const row = typeIdRow(DB_UI_CONFIG, engine.id) as LegacyRowOf<typeof DB_UI_CONFIG>;
       const look = enginePresentation(engine);
       expect({ id: engine.id, label: look.label, color: look.color }).toEqual({
         id: engine.id,
@@ -92,7 +93,7 @@ describe("enginePresentation", () => {
 
   test("the neutral icon and colour are no bundled engine's, the colour a token Studio's theme declares, and the package icon is not the unavailable one", () => {
     expect(PACKAGE_ENGINE_ICON).not.toBe(UNAVAILABLE_CONNECTION_ICON);
-    for (const [id, row] of Object.entries(DB_UI_CONFIG)) {
+    for (const [id, row] of Object.entries(legacyRows(DB_UI_CONFIG))) {
       expect({ id, package: row.icon === PACKAGE_ENGINE_ICON }).toEqual({ id, package: false });
       expect({ id, unavailable: row.icon === UNAVAILABLE_CONNECTION_ICON }).toEqual({ id, unavailable: false });
       expect({ id, color: row.color === PACKAGE_ENGINE_COLOR }).toEqual({ id, color: false });

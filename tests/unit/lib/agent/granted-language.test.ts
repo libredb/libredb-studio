@@ -5,8 +5,9 @@ import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catal
 import { servingCommittedPackages, withCatalogInPlaceOf } from "../../../helpers/committed-package-catalog";
 
 // PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
-// package's committed manifest, and a crafted catalog is a crafted record of it.
-const served = () => servingCommittedPackages("provider-postgres");
+// package's committed manifest, and a crafted catalog is a crafted record of it. LibreDB's package is served beside it
+// (#3182), so the language its data declares, libredbkv, is one agent mode holds a pack for.
+const served = () => servingCommittedPackages("provider-postgres", "provider-libredb");
 beforeAll(() => installServerCatalog(served()));
 afterAll(forgetServerCatalog);
 
@@ -25,7 +26,7 @@ describe("grantedAgentLanguage", () => {
       () => grantedAgentLanguage("postgres"),
     );
 
-    expect(language).toBe("libredbkv");
+    expect<string | null>(language).toBe("libredbkv");
     expect(grantedAgentLanguage("postgres")).toBe("sql");
   });
 

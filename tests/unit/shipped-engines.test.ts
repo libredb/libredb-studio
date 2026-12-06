@@ -112,14 +112,13 @@ describe("the list refuses by name", () => {
     return { ...first!.declaration, id, grants: { grants: first!.grants } };
   }
 
-  test("the list refuses by name an id in both layouts, a stale catalog, a manifest it cannot read and an engine with no id", () => {
+  test("the list refuses by name a stale catalog, a manifest it cannot read and an engine with no id", () => {
     // A planted engine reads as the last package engine.
     expect(packageEngineIds(plantedRoot([plantedEngine("acmeplanted")]))).toEqual(["acmeplanted"]);
 
-    const legacyId = SHIPPED_DATABASE_TYPES[0] as string;
-    expect(() => shippedEngines(plantedRoot([plantedEngine(legacyId)]))).toThrow(
-      `${legacyId} is shipped twice: an engine lives in exactly one layout`,
-    );
+    // An id in both layouts, a stale catalog's row with no declaration and a legacy engine with no register row were
+    // refused on a legacy id until LibreDB, the last legacy engine, moved into its provider package (#3182): no legacy
+    // id is left to plant them on (backlog PP398).
 
     const missing = plantedRoot(undefined);
     expect(() => shippedEngines(missing)).toThrow(
@@ -138,30 +137,12 @@ describe("the list refuses by name", () => {
     const noGrants = plantedRoot([{ ...plantedEngine("acmeplanted"), grants: undefined }]);
     expect(() => shippedEngines(noGrants)).toThrow("states no grants for acmeplanted");
 
-    // A declaration file the generated catalog holds no row for, and a catalog row with no file: a stale catalog.
+    // A declaration file the generated catalog holds no row for: a stale catalog.
     const extra = plantedRoot([]);
     const declarations = path.join(extra, "src", "lib", "db", "engine-declarations");
     writeFileSync(path.join(declarations, "acmestale.json"), JSON.stringify({ id: "acmestale" }));
     expect(() => shippedEngines(extra)).toThrow("declares acmestale, which the generated engine catalog holds no row");
-    const gone = plantedRoot([]);
-    rmSync(path.join(gone, "src", "lib", "db", "engine-declarations", `${legacyId}.json`));
-    expect(() => shippedEngines(gone)).toThrow(`the generated engine catalog holds a row for ${legacyId}`);
 
-    // A legacy engine with no register row.
-    const unregistered = plantedRoot([]);
-    const registerFile = path.join(unregistered, "packages", "grant-register", "src", "register.json");
-    const rows = JSON.parse(readFileSync(registerFile, "utf8")) as { engine: string }[];
-    writeFileSync(registerFile, JSON.stringify(rows.filter(({ engine }) => engine !== legacyId)));
-    expect(() => shippedEngines(unregistered)).toThrow(`${legacyId} is a legacy engine with no row in`);
-
-    // A register row with no grants member.
-    const grantless = plantedRoot([]);
-    const grantlessFile = path.join(grantless, "packages", "grant-register", "src", "register.json");
-    const grantlessRows = JSON.parse(readFileSync(grantlessFile, "utf8")) as { engine: string; grants?: unknown }[];
-    writeFileSync(
-      grantlessFile,
-      JSON.stringify(grantlessRows.map((row) => (row.engine === legacyId ? { ...row, grants: undefined } : row))),
-    );
-    expect(() => shippedEngines(grantless)).toThrow(`${legacyId} has a register row with no grants member in`);
+    // A legacy register row with no grants member was refused the same way, until no legacy row was left (#3182).
   });
 });

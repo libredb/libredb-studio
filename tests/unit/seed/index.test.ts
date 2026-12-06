@@ -24,7 +24,11 @@ import {
   PLANTED_SAMPLE_PATH,
   PLANTED_SAMPLE_SEED_ID,
   plantDeclaredSample,
+  plantSecondDeclaredSample,
   type PlantedDeclaredSample,
+  SECOND_SAMPLE_FILE,
+  SECOND_SAMPLE_PATH,
+  SECOND_SAMPLE_SEED_ID,
 } from "../../helpers/planted-declared-sample";
 import { seedSamples } from "../../helpers/sample-seeding";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
@@ -36,10 +40,9 @@ beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres
 afterAll(forgetServerCatalog);
 
 const FIXTURES = path.resolve(__dirname, "../../fixtures/seed-connections");
-const SAMPLE_SEED_ID = "libredb-embedded-sample";
 /**
- * A bundled package's declared sample, listed before the sample table's LibreDB row
- * (tests/helpers/planted-declared-sample.ts), written into the case's scratch directory.
+ * A bundled package's declared sample (tests/helpers/planted-declared-sample.ts), written into the case's scratch
+ * directory; the governance cases plant the second beside it, as a default deployment ships two.
  */
 let planted: PlantedDeclaredSample;
 
@@ -185,7 +188,6 @@ describe("seed/index with discovered connections", () => {
     const sample = path.join(scratch, PLANTED_SAMPLE_FILE);
     writeFileSync(sample, "");
     process.env[PLANTED_SAMPLE_PATH] = sample;
-    process.env.LIBREDB_EMBEDDED_SAMPLE = "false";
     await seedSamples(planted.packages, PLANTED_FIRST_ORDER);
     discovery = writeDiscoveryExport([postgresService("pg", "discovered-secret")]);
     process.env.SEED_DISCOVERY_PATH = discovery.path;
@@ -198,7 +200,6 @@ describe("seed/index with discovered connections", () => {
     delete process.env.SHARED_PG_PASS;
     delete process.env.BOTH_PG_PASS;
     delete process.env[PLANTED_SAMPLE_PATH];
-    delete process.env.LIBREDB_EMBEDDED_SAMPLE;
     delete process.env.SEED_DISCOVERY_PATH;
     resetCache();
     resetDiscoveryCache();
@@ -469,11 +470,14 @@ describe("seed/index under governance", () => {
     "SEED_CONFIG_PATH",
     "SEED_DISCOVERY_PATH",
     PLANTED_SAMPLE_PATH,
-    "LIBREDB_EMBEDDED_SAMPLE_PATH",
+    SECOND_SAMPLE_PATH,
   ];
   const savedEnv: Record<string, string | undefined> = {};
   const realReadFile = fsPromises.readFile;
   let scratch: string;
+  let second: PlantedDeclaredSample;
+  /** Both planted samples, as a default deployment's bundled packages declare two. */
+  const both = () => ({ declared: [planted.declared, second.declared], refused: new Map() });
 
   beforeEach(() => {
     for (const key of ENV_KEYS) {
@@ -485,6 +489,7 @@ describe("seed/index under governance", () => {
     resetSampleSeedStates();
     scratch = mkdtempSync(path.join(tmpdir(), "libredb-seed-index-governance-"));
     planted = plantDeclaredSample(path.join(scratch, "artifact"));
+    second = plantSecondDeclaredSample(path.join(scratch, "second-artifact"));
   });
 
   afterEach(() => {
@@ -528,14 +533,14 @@ describe("seed/index under governance", () => {
     process.env.SEED_CONFIG_PATH = path.join(scratch, "no-seed-file.yaml");
     // Both samples are listed once their file exists; their content is never read here.
     const plantedSample = path.join(scratch, PLANTED_SAMPLE_FILE);
-    const libredbSample = path.join(scratch, "sample.libredb");
+    const secondSample = path.join(scratch, SECOND_SAMPLE_FILE);
     writeFileSync(plantedSample, "");
-    writeFileSync(libredbSample, "");
+    writeFileSync(secondSample, "");
     process.env[PLANTED_SAMPLE_PATH] = plantedSample;
-    process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = libredbSample;
+    process.env[SECOND_SAMPLE_PATH] = secondSample;
     const discovery = writeDiscoveryExport([postgresService("pg", "discovered-secret")]);
     process.env.SEED_DISCOVERY_PATH = discovery.path;
-    await seedSamples(planted.packages, PLANTED_FIRST_ORDER);
+    await seedSamples(both(), PLANTED_FIRST_ORDER);
     setSampleSeedState(PLANTED_SAMPLE_SEED_ID, { phase: "seeding" });
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
     const open = spyOn(fsPromises, "open");
@@ -546,10 +551,10 @@ describe("seed/index under governance", () => {
       expect((await getManagedConnections(["admin"])).map((c) => c.seedId)).toEqual([
         "caprover-pg",
         PLANTED_SAMPLE_SEED_ID,
-        SAMPLE_SEED_ID,
+        SECOND_SAMPLE_SEED_ID,
       ]);
       expect(open.mock.calls.map((call) => call[0])).toEqual([discovery.path]);
-      expect(statSync.mock.calls.map((call) => call[0])).toEqual([plantedSample, libredbSample]);
+      expect(statSync.mock.calls.map((call) => call[0])).toEqual([plantedSample, secondSample]);
       expect(getPendingSeeds()).toEqual([PLANTED_SAMPLE_SEED_ID]);
       resetCache();
       resetDiscoveryCache();
@@ -558,7 +563,7 @@ describe("seed/index under governance", () => {
 
       process.env.GOVERNANCE_SOURCE = "postgres";
       // A governance boot enables no sample, so even a sample set seeding is not pending.
-      await seedSamples(planted.packages, PLANTED_FIRST_ORDER);
+      await seedSamples(both(), PLANTED_FIRST_ORDER);
       setSampleSeedState(PLANTED_SAMPLE_SEED_ID, { phase: "seeding" });
 
       expect(await getManagedConnections(["admin"])).toEqual([]);

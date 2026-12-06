@@ -1253,7 +1253,8 @@ export interface ProviderCapabilities {
    * untouched; LibreDB inherits `BaseDatabaseProvider.prepareQuery`, which echoes the
    * offset back while applying nothing — the silent case the refusals exist to prevent.
    * The other twelve emit a real offset clause. Pinned as a behaviour, not as a
-   * declaration, in `tests/unit/db/result-pagination-capability.test.ts`.
+   * declaration, over the legacy providers until LibreDB, the last, moved into its provider
+   * package (#3182); a package's paging is its record's, which Studio writes.
    *
    * Optional for the same published-interface reason as `supportsInlineRowEdit`
    * (`src/exports/types.ts`): a required field added after the fact stops every external
@@ -1455,7 +1456,8 @@ export interface ProviderCapabilities {
    * opening the file takes an exclusive lock: a second open of a file this process
    * already holds does not return a second handle, it throws.
    *
-   * `libredb` is one of the engines that declare it. `lib.open({ path })` takes an
+   * `libredb` declared it while a legacy provider served it, and its provider package's grant states it now; its
+   * package keeps one writer per file in its own handle registry. `lib.open({ path })` takes an
    * exclusive `<path>.lock` sidecar and a second open of the same path throws
    * `LibreDbError` with `code: "LOCKED"` - measured 2026-08-25 against
    * `@libredb/libredb` 0.2.2, in one process. SQLite is the engine a reader would
@@ -1534,9 +1536,9 @@ export interface ProviderCapabilities {
   /**
    * The object kinds whose names this provider masks in `queryReadOnly` output, the agent's read path, by kind id.
    * Absent: it masks none. A kind declared `machineNames: "withheld"` keeps that promise on a provider with
-   * `queryReadOnly` only when it is listed here, and the census in `tests/isolated/object-source-declarations.test.ts`
-   * refuses one that is not; the masking itself is the provider's own, proved by its redaction test. Kubernetes
-   * declares `["secrets"]`.
+   * `queryReadOnly` only when it is listed here, which the legacy fleet's source census held until LibreDB, the last
+   * legacy engine, moved into its provider package (#3182); the masking itself is the provider's own, proved by its
+   * redaction test. Kubernetes declares `["secrets"]`.
    *
    * Optional for the same published-interface reason as `supportsInlineRowEdit`.
    */
@@ -2361,7 +2363,8 @@ export interface DatabaseProvider {
    * or a busy entry would be kept for the life of the process.
    *
    * A method and not a capability flag, because its answer changes from moment to moment while `getCapabilities()` is
-   * a declaration the censuses read once. `tests/unit/db/runs-in-flight-census.test.ts` pins who declares it.
+   * a declaration the censuses read once. The legacy fleet's census of who declares it left with LibreDB, the last
+   * legacy engine (#3182).
    */
   hasRunsInFlight?(): boolean;
 
@@ -3485,8 +3488,9 @@ export interface ObjectKindSpec {
    *
    * Read through `enumerableKinds()` and `keyBrowserKind()` in `src/lib/db/object-kinds.ts`, never
    * inline. A provider that declares it leaves the kind out of `countObjects` and refuses it by
-   * name in `listObjects`, and `tests/isolated/object-source-declarations.test.ts` refuses a second
-   * such kind, one without `hasSource` and one on capabilities without `keyScan`.
+   * name in `listObjects`, and the legacy fleet's source census refused a second such kind, one without `hasSource`
+   * and one on capabilities without `keyScan`, until LibreDB, the last legacy engine, moved into its provider package
+   * (#3182).
    */
   readonly enumeratedBy?: "key-browser";
   /**
@@ -3516,9 +3520,9 @@ export interface ObjectKindSpec {
    * schema read list relations, and `relationKindIds` refuses a withheld one), and every MCP statement tool reads
    * through `queryReadOnly`, so an engine offered to MCP keeps it too (Kubernetes, offered only machine-redacted).
    * The kind's names are withheld from grounding, and masked in `queryReadOnly` output where the provider has one,
-   * which the provider declares in `ProviderCapabilities.machineRedaction.maskedNameKinds`; the census in
-   * `tests/isolated/object-source-declarations.test.ts` holds that declaration static, and the behaviour is the
-   * provider's own redaction test.
+   * which the provider declares in `ProviderCapabilities.machineRedaction.maskedNameKinds`; the legacy fleet's source
+   * census held that declaration static until LibreDB, the last legacy engine, moved into its provider package
+   * (#3182), and the behaviour is the provider's own redaction test.
    */
   readonly machineNames?: "withheld";
   /**

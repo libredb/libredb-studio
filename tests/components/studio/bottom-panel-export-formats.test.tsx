@@ -25,7 +25,7 @@ import { BottomPanel } from "@/components/studio/BottomPanel";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import type { DatabaseConnection } from "@/lib/types";
-import { craftedCatalog, engineIn, plantedEditorEngine } from "../../helpers/planted-editor-engine";
+import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
 
 const ALL_ITEMS = [
   "Export as CSV",
@@ -121,10 +121,7 @@ async function exportMenuItems(
  * The engines R46 C4 probed, but those whose rows live in their own tests, each by the language and dialect its provider
  * declares.
  */
-const PROBED: readonly (readonly [string, Partial<ProviderCapabilities>])[] = [
-  ["postgres", { queryLanguage: "sql" }],
-  ["libredb", { queryLanguage: "json", queryDialect: "libredb" }],
-];
+const PROBED: readonly (readonly [string, Partial<ProviderCapabilities>])[] = [["postgres", { queryLanguage: "sql" }]];
 
 afterEach(() => cleanup());
 
@@ -145,22 +142,9 @@ describe("the result export menu offers the SQL formats where the engine's diale
     expect(await exportMenuItems(null, declining.engine.id, declining.catalog)).toEqual(WITHOUT_SQL);
   });
 
-  test("the SQL formats follow the active engine's catalog entry", async () => {
-    // A bundled engine found by what its entry states, its entry crafted to say the opposite: the menu answers the copy,
-    // whatever the capabilities say. Kubernetes' move took the last bundled row declining them, so the row states
-    // whichever offer it holds; the next case holds both answers on planted package engines.
-    const bundled = bundledClientCatalog();
-    const engine = bundled.engines.find(({ client }) => client.editor.dialect !== null);
-    if (engine === undefined) throw new Error("no bundled engine states a dialect row");
-    const offers = engine.client.editor.dialect?.offersSqlExport === true;
-    const crafted = craftedCatalog(bundled, (copy) => {
-      const dialect = engineIn(copy, engine.id).client.editor.dialect;
-      if (dialect === null) throw new Error("the crafted copy lost its dialect row");
-      dialect.offersSqlExport = !offers;
-    });
-    const json = capabilitiesOf({});
-    expect(await exportMenuItems(json, engine.id, crafted)).toEqual(offers ? WITHOUT_SQL : ALL_ITEMS);
-  });
+  // A bundled engine's dialect row, crafted to say the opposite, had LibreDB's as its last subject: no bundled engine
+  // states one since its move into its provider package (#3182), and the next case holds both answers on planted
+  // package engines.
 
   test("a package engine's SQL export formats follow its own dialect row", async () => {
     const declining = plantedEditorEngine();

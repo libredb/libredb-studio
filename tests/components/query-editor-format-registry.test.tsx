@@ -2,8 +2,8 @@
  * `QueryEditor` formats through the editor language registry and through nothing else (vector-family spec 3.8):
  * whether a tab has a Format button, and what Format writes, are its language row's formatter.
  *
- * The registry is replaced by a stand-in that gives LibreDB's language a formatter and takes SQL's away, which no
- * real record does, so an editor that still branched on its language could not draw these buttons. A module mock is
+ * The registry is replaced by a stand-in that gives JSON a formatter of its own and takes SQL's away, which no real
+ * record does, so an editor that still branched on its language could not draw these buttons. A module mock is
  * process-wide, so the real formatters are pinned in `tests/unit/editor/editor-language-registry.test.ts` and the real
  * toolbar in `QueryEditor.test.tsx`. The Monaco double here is the smallest that mounts the editor.
  */
@@ -22,7 +22,7 @@ const contextKeys = new Map<string, unknown>();
 mock.module("@/lib/db/editor-language", () => ({
   EDITOR_LANGUAGES: {},
   formatterForLanguage: (language: string) =>
-    language === "libredb"
+    language === "json"
       ? (text: string) => {
           formatted.push(text);
           return text.toUpperCase();
@@ -98,7 +98,7 @@ describe("QueryEditor's Format control follows the tab language's registry forma
   test("a language whose record has a formatter draws Format, and Format writes the formatter's text", () => {
     const onChange = mock(() => {});
     const { getByTestId, queryByText } = render(
-      React.createElement(QueryEditor, { value: "up == 0", language: "libredb", onChange }),
+      React.createElement(QueryEditor, { value: "up == 0", language: "json", onChange }),
     );
     const button = queryByText("Format");
     expect(button).not.toBeNull();

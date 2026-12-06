@@ -319,7 +319,7 @@ export default defineConfig({
       //
       // STORAGE_SQLITE_PATH is its own concern: getDataDir() (src/lib/data-dir.ts) derives the
       // sample-seed directory from it regardless of STORAGE_PROVIDER, and the embedded LibreDB
-      // sample takes an exclusive single-writer file lock (src/lib/db/providers/embedded/libredb.ts)
+      // sample takes an exclusive single-writer file lock (packages/provider-libredb/src/handles.ts)
       // that a second process cannot also hold - pointing this server at a separate data dir avoids
       // fighting the primary server for that file (and for the SQLite sample file alongside it).
       //

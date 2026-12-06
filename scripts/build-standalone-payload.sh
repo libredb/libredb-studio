@@ -16,7 +16,6 @@
 #   - node_modules/better-sqlite3   -> native binding for server storage
 #                                      (self-contained since v13: N-API
 #                                      prebuilds live inside the package)
-#   - node_modules/@libredb/libredb -> lazy-imported, not seen by file tracing
 #   - THIRD_PARTY_NOTICES.txt       -> notices for the crates compiled into
 #                                      db2-node's addons, which the Db2
 #                                      provider package under providers/
@@ -208,14 +207,6 @@ fi
 rm -rf "${PAYLOAD_DIR:?}/node_modules/better-sqlite3"
 cp -R "node_modules/better-sqlite3" "$PAYLOAD_DIR/node_modules/better-sqlite3"
 
-if [ ! -d node_modules/@libredb/libredb ]; then
-  echo "node_modules/@libredb/libredb not found - run 'bun install --frozen-lockfile' first" >&2
-  exit 1
-fi
-mkdir -p "$PAYLOAD_DIR/node_modules/@libredb"
-rm -rf "$PAYLOAD_DIR/node_modules/@libredb/libredb"
-cp -R node_modules/@libredb/libredb "$PAYLOAD_DIR/node_modules/@libredb/libredb"
-
 # The npm tarball of db2-node, whose files the Db2 provider package carries under
 # providers/, ships no LICENSE and no notices for the Rust crates linked into
 # its addons, so the generated notices travel at the payload root, next to
@@ -405,10 +396,10 @@ if [ "$RUN_SMOKE" = "true" ]; then
   echo "==> Smoke: /api/db/health returned 200"
 
   # Both built-in samples are copied asynchronously after boot: their assets
-  # must have shipped in the payload and both copies must land in the data dir.
-  # This catches a payload missing seed-assets/ on every platform without
-  # needing a browser (the full Playwright gate is
-  # scripts/channel-embedded-sample-e2e.sh).
+  # must have shipped in the payload, inside their provider packages under
+  # providers/, and both copies must land in the data dir. This catches a
+  # payload missing a sample's asset on every platform without needing a
+  # browser (the full Playwright gate is scripts/channel-embedded-sample-e2e.sh).
   SAMPLE_SEEDED=false
   for _ in $(seq 1 30); do
     if [ -f "$STORAGE_DIR/sample-employees.db" ] && [ -f "$STORAGE_DIR/sample.libredb" ]; then

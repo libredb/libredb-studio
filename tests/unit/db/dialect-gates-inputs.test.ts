@@ -1,13 +1,12 @@
 /**
  * The row-menu gates over the inputs the dialect registry did not exist for (vector-family spec 3.8): a dialect declared
  * beside SQL, a dialect name in a host's own declaration that is not its engine's row, and capabilities that have not
- * arrived. Each gate reads the engine's dialect row its reader passes from the catalog entry, here the shipped row as the
- * generated registry holds it, a planted row, or null for an engine that states none; the dialect the capabilities name
- * is not read.
+ * arrived. Each gate reads the engine's dialect row its reader passes from the catalog entry, here a planted row, or null
+ * for an engine that states none; the dialect the capabilities name is not read. The generated registry holds no
+ * shipped row since LibreDB's, the last, moved into its provider package (#3182).
  */
 import { randomUUID } from "node:crypto";
 import { describe, expect, test } from "bun:test";
-import { QUERY_DIALECTS } from "@/lib/db/query-dialects";
 import {
   type DialectOffers,
   offersCodeGeneration,
@@ -58,12 +57,17 @@ const PLANTED_UNTEMPLATED_ROW: DialectOffers = {
   generators: null,
 };
 
-/** The first dialect name the bundled registry holds, read at run time: a name an own-key lookup would find. */
-function firstBundledDialect(): string {
-  const [first] = Object.keys(QUERY_DIALECTS);
-  if (first === undefined) throw new Error("the bundled dialect registry holds no dialect");
-  return first;
-}
+/**
+ * A planted dialect row stating no request templates that offers the code generator and SQL export and withholds column
+ * profiling and the count: the row LibreDB's dialect stated before its move.
+ */
+const PLANTED_GENERATING_ROW: DialectOffers = {
+  offersColumnProfiling: false,
+  offersCodeGeneration: true,
+  offersCountQuery: false,
+  offersSqlExport: true,
+  generators: null,
+};
 
 const gates = (caps: ProviderCapabilities | undefined, row: DialectOffers | null) => ({
   profile: offersColumnProfiling(caps, row),
@@ -74,14 +78,12 @@ const gates = (caps: ProviderCapabilities | undefined, row: DialectOffers | null
 describe("a dialect declared beside SQL", () => {
   test("is offered Profile and the code generator but withheld its count, the asymmetry kept on purpose", () => {
     // offersColumnProfiling reads a dialect only beside "json"; offersCountQuery reads any declared dialect.
-    for (const dialect of ["libredb"] as const) {
-      expect(gates(makeCaps({ queryLanguage: "sql", queryDialect: dialect }), QUERY_DIALECTS[dialect])).toEqual({
-        profile: true,
-        code: true,
-        count: false,
-      });
-    }
     const planted = `x${randomUUID().replaceAll("-", "").slice(0, 24)}` as ProviderCapabilities["queryDialect"];
+    expect(gates(makeCaps({ queryLanguage: "sql", queryDialect: planted }), PLANTED_GENERATING_ROW)).toEqual({
+      profile: true,
+      code: true,
+      count: false,
+    });
     expect(gates(makeCaps({ queryLanguage: "sql", queryDialect: planted }), PLANTED_UNTEMPLATED_ROW)).toEqual({
       profile: true,
       code: false,
@@ -95,7 +97,7 @@ describe("a host declaring a dialect its engine's row is not", () => {
     for (const dialect of ["a-later-engine", "constructor", "toString", "__proto__"]) {
       const caps = makeCaps({ queryDialect: dialect as ProviderCapabilities["queryDialect"] });
       expect(gates(caps, null)).toEqual({ profile: false, code: true, count: true });
-      expect(gates(caps, QUERY_DIALECTS.libredb)).toEqual(gates(makeCaps(), QUERY_DIALECTS.libredb));
+      expect(gates(caps, PLANTED_GENERATING_ROW)).toEqual(gates(makeCaps(), PLANTED_GENERATING_ROW));
       expect(gates({ ...caps, queryLanguage: "promql" }, null)).toEqual({ profile: false, code: false, count: false });
       expect(gates({ ...caps, queryLanguage: "influxql" }, null)).toEqual({
         profile: false,
@@ -109,7 +111,7 @@ describe("a host declaring a dialect its engine's row is not", () => {
 describe("a host declaring a dialect that is not a string", () => {
   test("never throws, and is offered what its engine's row says", () => {
     const generated = `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
-    for (const dialect of [{ toString: 0 }, [generated], [firstBundledDialect()], 42, true] as const) {
+    for (const dialect of [{ toString: 0 }, [generated], 42, true] as const) {
       const caps = makeCaps({ queryDialect: dialect as unknown as ProviderCapabilities["queryDialect"] });
       expect(gates(caps, null)).toEqual({ profile: false, code: true, count: true });
       expect(gates(caps, PLANTED_TEMPLATED_ROW)).toEqual({ profile: false, code: false, count: false });

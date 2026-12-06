@@ -44,7 +44,7 @@ import { declaredObjectModel } from "@/lib/provider-host/legacy-object-model";
 import type { DatabaseType } from "@/lib/types";
 import { readCensusCapabilities, readCensusSessionCalls } from "../../helpers/census-capabilities";
 import {
-  heldDialect,
+  plantedDialect,
   PLANTED_BARE_MODEL,
   PLANTED_MAINTENANCE,
   PLANTED_CAPABILITY_ENGINES,
@@ -350,44 +350,9 @@ function statingNoGeneratorForms(engine: EditableEngine): void {
 const wordsOf = (text: string) => new Set(text.split(/[^A-Za-z0-9_-]+/));
 
 describe("record capabilities", () => {
-  test("the composed capabilities of each legacy record equal its provider's declared capabilities on every composed member", () => {
-    expect(Object.keys(CENSUS).sort()).toEqual([...LEGACY_ENGINES.keys()].sort());
-    expect(Object.keys(CENSUS_CALLS).sort()).toEqual([...LEGACY_ENGINES.keys()].sort());
-    const differing: string[] = [];
-    for (const [id, engine, provider, session] of legacyEngines()) {
-      const composed = recordCapabilities(engine, declaredObjectModel(provider), session);
-      // What provider-meta answers a legacy engine: its provider's capabilities, cancel stamped from its surface.
-      const expected = {
-        ...clientCapabilities(id as DatabaseType, provider),
-        supportsQueryCancel: CENSUS_CALLS[id as DatabaseType].supportsQueryCancel,
-      };
-      for (const member of COMPARED_MEMBERS) {
-        const same =
-          Object.hasOwn(composed, member) === Object.hasOwn(expected, member) &&
-          Bun.deepEquals(composed[member], expected[member], true);
-        if (!same) differing.push(`${id}: ${member}`);
-      }
-      if (!Bun.deepEquals(declaredObjectModel(composed), declaredObjectModel(provider), true)) {
-        differing.push(`${id}: object model`);
-      }
-    }
-    expect(differing).toEqual([]);
-    // LibreDB is the one legacy record left since PostgreSQL's and DuckDB's moves into their provider packages (#3177), so
-    // each composed fact is read on its one side: a dialect, no explain, no container level, no cancel, no transaction
-    // and no maintenance; the other sides are package records', held below (backlog PP398).
-    const answers = Object.values(CENSUS);
-    expect(answers.length).toBeGreaterThan(0);
-    expect(answers.every((caps) => caps.queryDialect !== undefined)).toBe(true);
-    expect(answers.some((caps) => caps.supportsExplain)).toBe(false);
-    expect(answers.every((caps) => (caps.containerLevels ?? []).length === 0)).toBe(true);
-    // No legacy provider declares a grounding walk scope since Snowflake's move (backlog PP392).
-    expect(Object.values(CENSUS_CALLS).some((read) => !read.supportsQueryCancel)).toBe(true);
-    expect(answers.some((caps) => caps.supportsTransactions !== true)).toBe(true);
-    expect(answers.some((caps) => caps.supportsMaintenance === true)).toBe(false);
-    // No legacy provider states a maintenance specification with more than its label and placement since Db2, whose
-    // specifications named their kinds, moved into its provider package, so the card fields are compared above without
-    // a legacy engine that holds one.
-  });
+  // The composed capabilities of each legacy record had LibreDB's as their last subject: no engine is served by the
+  // legacy path since LibreDB's move into its provider package (#3182), and the legacy rows go with the legacy
+  // machinery (backlog PP398).
 
   test("a package engine's capabilities leave the column profile to the language rule exactly where its record offers it, and withhold it otherwise, so no menu offers what the route refuses", () => {
     const json = (row: boolean) => (engine: EditableEngine) => {
@@ -596,7 +561,7 @@ describe("record capabilities", () => {
     expect(answerOf(ids.dialect)).toStrictEqual({
       ...json,
       queryLanguage: "json",
-      queryDialect: heldDialect().name,
+      queryDialect: plantedDialect().name as string,
     } as ProviderCapabilities);
     expect(answerOf(ids.tree)).toStrictEqual({
       ...sql,
@@ -978,10 +943,8 @@ describe("record capabilities", () => {
       const composed = recordCapabilities(engine, null, session);
       expect([id, Object.hasOwn(composed, "supportsResultPagination")]).toEqual([id, false]);
     }
-    // Provider-meta's legacy answer holds the member on one side only: LibreDB's provider does not page, and the paging
-    // ones left with PostgreSQL's and DuckDB's moves (#3177; backlog PP398).
-    expect(Object.values(CENSUS).some((caps) => caps.supportsResultPagination === true)).toBe(false);
-    expect(Object.values(CENSUS).some((caps) => caps.supportsResultPagination !== true)).toBe(true);
+    // Provider-meta's legacy answer held the member on one side only until LibreDB's provider, the last legacy one, moved
+    // into its provider package (#3182): no legacy provider is left to answer it (backlog PP398).
   });
 
   test("a limit clause offers no next page", () => {

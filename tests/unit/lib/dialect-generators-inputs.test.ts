@@ -36,9 +36,8 @@ const COLUMNS: ColumnSchema[] = [{ name: "id", type: "int", nullable: false, isP
 /**
  * Every bundled engine whose catalog entry states a dialect Studio's own generator functions write: a dialect row
  * stating no request templates and naming no request functions, under a name Studio holds generators for. Read at run
- * time from the browser's copy of the bundled catalog, so no engine is named here.
- *
- * @throws {Error} Where the bundled catalog serves no such engine, so a row over the list never passes vacuously.
+ * time from the browser's copy of the bundled catalog, so no engine is named here. None is served since LibreDB's, the
+ * last, moved into its provider package (#3182), so the cases below read the planted editor engine beside the list.
  */
 function studioWrittenDialectEngines(): readonly { readonly engine: ClientEngine; readonly dialect: string }[] {
   const written = bundledGeneratorCatalog().engines.flatMap((engine) => {
@@ -47,7 +46,6 @@ function studioWrittenDialectEngines(): readonly { readonly engine: ClientEngine
     if (dialect.generators !== null || dialect.requestFunctions !== undefined) return [];
     return dialectGeneratorRefusal(engine) === null ? [{ engine, dialect: queryDialect }] : [];
   });
-  if (written.length === 0) throw new Error("the bundled catalog serves no engine whose dialect Studio writes");
   return written;
 }
 
@@ -93,8 +91,9 @@ describe("a host declaring a dialect that is not a string", () => {
     // The dialect is read from the engine's catalog entry, never from these capabilities. A generator that read the
     // declared dialect by an own-key lookup would coerce a one-name array to that dialect and write its read where
     // PostgreSQL's statement stands, which this row turns red.
-    const [firstWritten] = studioWrittenDialectEngines();
-    for (const dialect of [{ toString: 0 }, [firstWritten?.dialect], 42, true]) {
+    // A one-name array of a dialect Studio writes, the first case, has no bundled subject since LibreDB's move (#3182).
+    const written = studioWrittenDialectEngines().map(({ dialect }) => [dialect]);
+    for (const dialect of [{ toString: 0 }, ...written, 42, true]) {
       const caps = makeCaps({
         queryLanguage: "sql",
         defaultPort: 5432,

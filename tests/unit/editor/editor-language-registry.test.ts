@@ -94,7 +94,7 @@ describe("EDITOR_LANGUAGES", () => {
   });
 
   test("holds sql, json and the language each engine's census states, each keyed by its own Monaco id", () => {
-    expect(STATED_LANGUAGES.length).toBeGreaterThan(0);
+    // No census states a language since LibreDB's, the last, moved into its provider package (#3182).
     expect(Object.keys(EDITOR_LANGUAGES).sort()).toEqual(["sql", "json", ...statedIds()].sort());
     for (const [key, language] of Object.entries(EDITOR_LANGUAGES)) expect(language.monacoId).toBe(key);
   });
@@ -157,14 +157,14 @@ describe("composeEditorLanguages", () => {
     for (const row of Object.values(composed)) expect(Object.isFrozen(row)).toBe(true);
     expect(composed.beta).not.toBe(code.beta);
     // The registry is Studio's code composed with the held record, the generated one and Studio's own languages: each
-    // accent the held one, in the code's order, which is not the record's ascending one.
+    // accent the held one, in the code's order. The two orders agree since LibreDB's language, which the record held
+    // between them, moved into its provider package (#3182), so the planted composition above holds the order.
     const held: Readonly<Record<string, { readonly accent: string; readonly console: boolean }>> =
       HELD_EDITOR_LANGUAGES;
     for (const [key, row] of Object.entries(EDITOR_LANGUAGES)) {
       expect(row.accent, key).toBe(held[key].accent);
       expect(row.console !== undefined, key).toBe(held[key].console);
     }
-    expect(Object.keys(EDITOR_LANGUAGES)).not.toEqual(Object.keys(HELD_EDITOR_LANGUAGES));
     expect(sortedKeys(EDITOR_LANGUAGES)).toEqual(sortedKeys(HELD_EDITOR_LANGUAGES));
   });
 
@@ -523,7 +523,7 @@ describe("a tokenizer stated as data", () => {
 
     // A language Studio's registry holds answers from its own row alone, never from a declared row under its id.
     const held = recordingMonaco();
-    const heldId = "libredb" as const;
+    const heldId = "json" as const;
     expect(
       registerEditorCompletions(held.monaco, heldId, EMPTY_CONTEXT, { [heldId]: completing[monacoId] as never }),
     ).toBeUndefined();
@@ -639,7 +639,9 @@ describe("the formatters", () => {
   test("the SQL formatter refuses, by name, a formatter language sql-formatter does not format", () => {
     const sql = formatterForLanguage("sql");
     const typed = "select a from t";
-    const grammar = resolveSqlGrammar("libredb");
+    // The grammar under the overridden language is the compatibility one: LibreDB's legacy row, read here until its move
+    // into its provider package (#3182), has no by-type reading left (backlog PP398).
+    const grammar = resolveSqlGrammar(undefined);
 
     for (const language of ["exampleformat", "constructor"]) {
       expect(() => sql?.(typed, { ...grammar, formatterLanguage: language })).toThrow(
@@ -712,10 +714,9 @@ describe("the formatters", () => {
     ).toBeUndefined();
   });
 
-  test("answers none for a language without one, and for an id that is no key", () => {
-    for (const language of ["libredb"] as const) {
-      expect(formatterForLanguage(language)).toBeUndefined();
-    }
+  // Every language Studio's registry holds has a formatter since LibreDB's language, the last without one, moved into
+  // its provider package (#3182); a declared language without one is held above.
+  test("answers none for an id that is no key", () => {
     expect(formatterForLanguage("not-a-language" as EditorLanguage)).toBeUndefined();
     expect(formatterForLanguage("toString" as EditorLanguage)).toBeUndefined();
   });
@@ -835,7 +836,7 @@ describe("registerEditorCompletions", () => {
 
   test("registers nothing for a language without a source, nor for an id that is no key", () => {
     const { monaco, completions } = recordingMonaco();
-    for (const language of ["libredb"] as const) {
+    for (const language of ["json"] as const) {
       expect(registerEditorCompletions(monaco, language, EMPTY_CONTEXT)).toBeUndefined();
     }
     expect(registerEditorCompletions(monaco, "toString" as EditorLanguage, EMPTY_CONTEXT)).toBeUndefined();

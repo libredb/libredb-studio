@@ -252,9 +252,7 @@ import React from "react";
 
 import { mockRouterPush } from "../../helpers/mock-navigation";
 import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
-import { ENGINE_FACETS } from "@/lib/db/engine-facets";
 import type { MonitoringPanel, MonitoringPanelOffer } from "@/lib/db/engine-facets/types";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 
 // Dynamic import AFTER the mock.module() calls above: a static import would be
@@ -262,7 +260,7 @@ import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 // records for files this test never exercises.
 const { MonitoringDashboard } = await import("@/components/monitoring/MonitoringDashboard");
 const { packageEngineCapabilities } = await import("../../helpers/package-engine-capabilities");
-const { plantedClientCatalog, publishedEngine, publishedPlantedClientCatalog } = await import(
+const { plantedClientCatalog, publishedClientCatalog, publishedEngine, publishedPlantedClientCatalog } = await import(
   "../../helpers/planted-client-catalog"
 );
 const { maintenanceControl, offersSessionTermination } = await import("@/lib/db/types");
@@ -846,10 +844,12 @@ describe("MonitoringDashboard draws only the panels an engine offers", () => {
     ["Storage", "storage"],
   ];
 
-  test.each(Object.keys(ENGINE_FACETS) as BundledEngineId[])(
+  // Every engine the published catalog serves, each offer as its provider package declares it: the bundled engines'
+  // facets rows stood here before LibreDB, the last bundled engine, moved into its provider package (#3182).
+  test.each(publishedClientCatalog().engines.map((engine) => engine.id))(
     "a %s connection draws a tab for exactly the panels its engine offers",
     async (type) => {
-      const offer = ENGINE_FACETS[type].monitoring;
+      const offer = publishedEngine(type).record.client.monitoring;
       const offered = PANEL_OF_TAB.filter(([, panel]) => offer[panel] === "offered").map(([title]) => title);
       const view = await openOn([ofType("e1", type)], "e1");
 
@@ -858,10 +858,10 @@ describe("MonitoringDashboard draws only the panels an engine offers", () => {
   );
 
   test("LibreDB's offer and PostgreSQL's tell the tabs apart", () => {
-    // LibreDB's row of the bundled facets, and PostgreSQL's offer as its package declares it in the published catalog.
+    // LibreDB's offer and PostgreSQL's, each as its package declares it in the published catalog.
     const titles = (offer: MonitoringPanelOffer) =>
       PANEL_OF_TAB.filter(([, panel]) => offer[panel] === "offered").map(([title]) => title);
-    expect(titles(ENGINE_FACETS.libredb.monitoring)).toEqual(["Overview", "Tables", "Storage"]);
+    expect(titles(publishedEngine("libredb").record.client.monitoring)).toEqual(["Overview", "Tables", "Storage"]);
     expect(titles(publishedEngine("postgres").record.client.monitoring)).toEqual([
       "Overview",
       "Performance",

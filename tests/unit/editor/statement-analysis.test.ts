@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createDatabaseProvider } from "@/lib/db/factory";
 import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
 import { confirmationReadByServer } from "@/lib/db/destructive-commands";
 import type { ProviderCapabilities, TypedConfirmationAsk } from "@/lib/db/types";
@@ -28,7 +27,6 @@ import {
   statementAsks,
   unreadableRun,
 } from "@/lib/sql/dangerous-query";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { cursorTarget, RunTargetRangeError, selectionTarget } from "@/lib/sql/run-target";
 import { countCodeStatements } from "@/lib/sql/statement-splitter";
 import type { DatabaseType } from "@/lib/types";
@@ -44,10 +42,8 @@ import {
 } from "../../helpers/browser-gate-by-type";
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { grammarFromFacts } from "@/lib/db/sql-grammar";
-import { censusConnection } from "../../helpers/census-connection";
 import { recordCapabilities } from "@/lib/db/client-capabilities";
 import { declaredSessionModel, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
-import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
 import { PLANTED_GATE_IDS, plantedGateCatalog } from "../../helpers/planted-gate-catalog";
 import { admittedManifest } from "../../helpers/package-catalog";
 import {
@@ -60,7 +56,7 @@ import { plantedSqlEngine, type PlantedSqlEngineOptions } from "../../helpers/pl
 import { confirmationCatalog, DROP_CONFIRMATION, namingDrop } from "../../helpers/planted-confirmation-readers";
 import { answering } from "../../helpers/planted-redaction-readers";
 import { counting } from "../../helpers/planted-request-readers";
-import { installStandInVocabulary, STAND_IN_TYPE } from "../../helpers/stand-in-vocabulary";
+import { installStandInVocabulary, STAND_IN_TYPE, standInCatalog } from "../../helpers/stand-in-vocabulary";
 
 /**
  * One row per acceptance case of #2204, section 5 (the HTTP rows aside), with its expected answer as the issue states
@@ -263,29 +259,16 @@ const CASES: readonly Case[] = [
     expected: confirm("SELECT 1; DROP TABLE x", 0, 22, { route: "multi-query" }),
   },
 
-  // 5.4 Engines whose text is not SQL.
-  {
-    id: "C15",
-    type: "libredb",
-    text: "SELECT 1; DELETE FROM t",
-    ...at(22),
-    expected: confirm("SELECT 1; DELETE FROM t", 0, 23),
-  },
+  // 5.4 Engines whose text is not SQL: C15 had LibreDB as its last bundled subject, served by its provider package since
+  // #3182, whose gate is its package's confirmation reader.
 ];
 
 /**
- * Cases section 5 does not list, pinned beside it: what the review of the first pull request for #2204 measured. The
- * embedded store reads its text as SQL, so its gate asks about an unclosed literal as a SQL engine's does, and a caret
- * target that is an unclosed block comment holds no code.
+ * Cases section 5 does not list, pinned beside it: what the review of the first pull request for #2204 measured. A caret
+ * target that is an unclosed block comment holds no code. M1, the embedded store reading its text as SQL, had LibreDB as
+ * its subject, served by its provider package since #3182.
  */
 const MORE_CASES: readonly Case[] = [
-  {
-    id: "M1",
-    type: "libredb",
-    text: "SELECT 'abc",
-    ...at(11),
-    expected: confirm("SELECT 'abc", 0, 11, { unreadable: true }),
-  },
   { id: "M2", type: "postgres", text: "SELECT 1;\n/* open", ...at(17), expected: NOTHING },
   { id: "M3", type: "postgres", text: "SELECT 1;\n/* a /* b */ DELETE FROM t", ...at(36), expected: NOTHING },
 ];
@@ -365,22 +348,25 @@ function installFileStandIn(): void {
 beforeAll(installFileStandIn);
 afterAll(() => removeStandIn());
 /**
- * PostgreSQL's record as the server serves it from its provider package's committed manifest (#3177): its cases read
- * the record's reading and the capabilities `POST /api/db/provider-meta` answers from it, where a legacy engine's read
- * its provider's.
+ * PostgreSQL's record as the server serves it from its provider package's committed manifest (#3177), and the stand-in's
+ * as the stand-in's catalog serves it (tests/helpers/stand-in-vocabulary.ts): each case reads its record's reading and
+ * grammar and the capabilities `POST /api/db/provider-meta` answers from it, since no legacy engine is left (#3182).
  */
-const POSTGRES_RECORD = publishedServerCatalog().engines.get("postgres") as EngineRecord;
-/** The grammar of `type`: PostgreSQL's record's, else the bundled row's. */
-const grammarOf = (type: DatabaseType) =>
-  type === "postgres" ? (POSTGRES_RECORD.statementGrammar as SqlGrammar) : resolveSqlGrammar(type);
-beforeAll(async () => {
-  const types = [...new Set(ALL_CASES.map((c) => c.type))].filter((type) => type !== "postgres");
-  const providers = await Promise.all(types.map((type) => createDatabaseProvider(censusConnection(type))));
-  types.forEach((type, index) => capabilitiesOf.set(type, providers[index].getCapabilities()));
-  capabilitiesOf.set(
-    "postgres",
-    recordCapabilities(POSTGRES_RECORD, declaredSessionModel(POSTGRES_RECORD), servedPackage(POSTGRES_RECORD).session),
-  );
+const SERVED = standInCatalog().server;
+const POSTGRES_RECORD = SERVED.engines.get("postgres") as EngineRecord;
+/** The record of `type` in the stand-in's catalog. */
+const recordOf = (type: DatabaseType): EngineRecord => {
+  const record = SERVED.engines.get(type);
+  if (record === undefined) throw new Error(`the stand-in's catalog serves no ${type}`);
+  return record;
+};
+/** The grammar of `type`'s record. */
+const grammarOf = (type: DatabaseType) => recordOf(type).statementGrammar as SqlGrammar;
+beforeAll(() => {
+  for (const type of new Set(ALL_CASES.map((c) => c.type))) {
+    const record = recordOf(type);
+    capabilitiesOf.set(type, recordCapabilities(record, declaredSessionModel(record), servedPackage(record).session));
+  }
 });
 
 function inputOf(c: Case): StatementAnalysisInput {
@@ -517,13 +503,13 @@ const HASH_COMMENT_CASES: readonly Omit<Case, "type">[] = [
 ];
 
 describe("analyzeStatement", () => {
-  test("the table holds the 47 cases of section 5 that are not about HTTP and not one engine's own, each id once", () => {
+  test("the table holds the 46 cases of section 5 that are not about HTTP and not one engine's own, each id once", () => {
     // W15, a trigger body, the batch cases (`BATCH_CASES`), the `#` comment cases (`HASH_COMMENT_CASES`) and the
     // procedural cases (`PROCEDURAL_CASES`) run on a package engine whose grammar reads one (the
     // describe "analyzeStatement of a package engine's reading"). The thirteen cases that are one engine's own (N7, C1 to C5, and C8 to C14) run in that
     // engine's own statement-analysis test under tests/unit/db/, which its switch removes with it; the rules C8 to C14
     // stated are held here on the stand-in row (S1 to S3). C6 and C7, MongoDB's commands, left with MongoDB's move into
-    // its provider package, whose confirmation tests hold its verdicts.
+    // its provider package, whose confirmation tests hold its verdicts. C15, LibreDB's, left with LibreDB's move (#3182).
     const ids = [
       ...CASES.map((c) => c.id),
       ...BATCH_CASES.map((c) => c.id),
@@ -531,8 +517,8 @@ describe("analyzeStatement", () => {
       ...PROCEDURAL_CASES.map((c) => c.id),
       "W15",
     ];
-    expect(ids.length).toBe(47);
-    expect(new Set(ids).size).toBe(47);
+    expect(ids.length).toBe(46);
+    expect(new Set(ids).size).toBe(46);
   });
 
   test.each(ALL_CASES.map((c) => [c.id, c] as const))("%s", (_id, c) => {
@@ -702,7 +688,6 @@ describe("runsAsScript", () => {
   });
 
   test("a text in a query language other than SQL never runs as a script", () => {
-    expect(runsAsScript("SELECT 1; SELECT 2", "libredb", "json")).toBe(false);
     expect(runsAsScript("SELECT 1; SELECT 2", "postgres", "json")).toBe(false);
   });
 
@@ -1425,9 +1410,9 @@ describe("the browser's reading of an engine whose confirmation reader is its pa
   test("no engine but one whose reader is its package's takes its verdict from the server", () => {
     expect(confirmationReadByServer(undefined)).toBe(false);
     const planted = plantedGateCatalog();
-    // Every bundled engine and every planted engine stating another reader, or no language at all.
+    // Every planted engine stating another reader, or no language at all; no bundled engine is left (#3182).
     expect(planted.client.engines.map((engine) => engine.id)).toEqual(
-      expect.arrayContaining([...Object.values(PLANTED_GATE_IDS), "libredb"]),
+      expect.arrayContaining(Object.values(PLANTED_GATE_IDS)),
     );
     for (const engine of planted.client.engines)
       expect([engine.id, confirmationReadByServer(engine)]).toEqual([engine.id, false]);

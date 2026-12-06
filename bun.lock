@@ -7,7 +7,6 @@
       "dependencies": {
         "@google/generative-ai": "^0.24.1",
         "@grpc/grpc-js": "1.14.7",
-        "@libredb/libredb": "^0.2.2",
         "@monaco-editor/react": "^4.7.0",
         "@radix-ui/react-accordion": "^1.2.20",
         "@radix-ui/react-alert-dialog": "^1.1.23",
@@ -257,6 +256,17 @@
         "esbuild": "0.28.2",
         "typescript": "^6.0.3",
         "yaml": "2.9.1",
+      },
+    },
+    "packages/provider-libredb": {
+      "name": "@libredb/provider-libredb",
+      "version": "0.1.0",
+      "dependencies": {
+        "@libredb/libredb": "0.2.2",
+      },
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
       },
     },
     "packages/provider-libsql": {
@@ -932,6 +942,8 @@
     "@libredb/provider-kafka": ["@libredb/provider-kafka@workspace:packages/provider-kafka"],
 
     "@libredb/provider-kubernetes": ["@libredb/provider-kubernetes@workspace:packages/provider-kubernetes"],
+
+    "@libredb/provider-libredb": ["@libredb/provider-libredb@workspace:packages/provider-libredb"],
 
     "@libredb/provider-libsql": ["@libredb/provider-libsql@workspace:packages/provider-libsql"],
 

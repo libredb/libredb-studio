@@ -8311,6 +8311,150 @@
       "why": "An ES module has no require, and a bundled read of it through esbuild's shim is a load Studio's lock on package code refuses."
     },
     {
+      "id": "libredb/secondSession",
+      "engine": "libredb",
+      "surface": "secondSession",
+      "openedBy": "#3182",
+      "legacy": "A second session of an open LibreDB file was served the provider already holding it, found by findOpenSingleWriterProvider in src/lib/db/factory.ts@1689df5c3.",
+      "now": "Every session of a file in the process is served the one handle the package's registry holds for it (src/handles.ts in packages/provider-libredb), and core's single-writer borrow serves no LibreDB session.",
+      "why": "A provider package's sessions are the package's own, so the package keeps the one handle per file the engine requires."
+    },
+    {
+      "id": "libredb/driverAbsence",
+      "engine": "libredb",
+      "surface": "driverAbsence",
+      "openedBy": "#3182",
+      "legacy": "Without the @libredb/libredb driver installed, an open was refused: LibreDB package (@libredb/libredb) is not available in this environment. Install it with: bun add @libredb/libredb (src/lib/db/providers/embedded/libredb.ts@1689df5c3).",
+      "now": "The driver is bundled inside the provider package's artifact, so no environment lacks it and the sentence is never answered.",
+      "why": "A bundled provider package carries its driver, pinned and noticed by its build."
+    },
+    {
+      "id": "libredb/sampleAssetDirectory",
+      "engine": "libredb",
+      "surface": "sampleAssetDirectory",
+      "openedBy": "#3182",
+      "legacy": "With SEED_ASSETS_DIR unset or blank, the built-in LibreDB sample was listed unavailable as asset-directory-unset and not copied (the libredb row of SAMPLES in src/lib/seed/samples.ts@1689df5c3).",
+      "now": "The sample is copied from the provider package that declares it, whatever SEED_ASSETS_DIR says, and is listed and opened as when the variable is set.",
+      "why": "A sample a bundled provider package declares rides inside the package's artifact under its digest, so it needs no assets directory."
+    },
+    {
+      "id": "libredb/governance",
+      "engine": "libredb",
+      "surface": "governance",
+      "openedBy": "#3182",
+      "legacy": "The row admission in src/lib/governance/admission.ts@1689df5c3 skipped a governed LibreDB connection as ENGINE_UNSUPPORTED, since its engine record granted opensLocalFile.",
+      "now": "Governance mode admits no provider package engine: a governed LibreDB row is skipped as PROVIDER_UNKNOWN.",
+      "why": "The type id check runs before the record is read, and governance admits no provider package engine."
+    },
+    {
+      "id": "libredb/agentRefusalSentence",
+      "engine": "libredb",
+      "surface": "agentRefusalSentence",
+      "openedBy": "#3182",
+      "legacy": "The agent reader's refusals of a write command, an unknown command and a wrong argument count quoted the verb or name the request held (src/lib/agent/languages/libredbkv/@1689df5c3), and a read that failed carried no code of its own.",
+      "now": "The three are answered by the manifest's declared sentences, which quote nothing of the request (one sentence for the three verbs' arities), and a failed read carries code unreadable; a request too long keeps the legacy sentence and code agent-too-large.",
+      "why": "A declared refusal is data the package states once per code, so it cannot hold the request's own text."
+    },
+    {
+      "id": "libredb/rowCapAdvice",
+      "engine": "libredb",
+      "surface": "rowCapAdvice",
+      "openedBy": "#3182",
+      "legacy": "The advice on a read past the row cap was chosen per verb, prefix or range, with a fallback (src/lib/agent/languages/libredbkv/@1689df5c3).",
+      "now": "One declared text answers every verb: Ask for at most {allowed} keys: lengthen the prefix to a narrower one, or bring the start and the end of the range closer together, and run it again.",
+      "why": "The SDK's advice form is one text per engine, filled with the allowed count."
+    },
+    {
+      "id": "libredb/requestUnwritableKey",
+      "engine": "libredb",
+      "surface": "requestUnwritableKey",
+      "openedBy": "#3182",
+      "legacy": "A key whose name holds a character a request cannot hold was written raw into the generated command (src/lib/db/providers/embedded/libredb-generators.ts@1689df5c3).",
+      "now": "The generator writes the note # This key's name holds a character a request cannot hold, so no generated line can address it. and no command; a line break keeps the legacy note.",
+      "why": "The host refuses a request holding such a character, so a raw command would be refused when run."
+    },
+    {
+      "id": "libredb/closeFailure",
+      "engine": "libredb",
+      "surface": "closeFailure",
+      "openedBy": "#3182",
+      "legacy": "A close that failed during disconnect was swallowed and the provider left disconnected (src/lib/db/providers/embedded/libredb.ts@1689df5c3).",
+      "now": "The session raises the failed close, and still leaves itself closed and the file free.",
+      "why": "Errors are raised explicitly, and the caller learns the close failed."
+    },
+    {
+      "id": "libredb/unsupportedVersionSentence",
+      "engine": "libredb",
+      "surface": "unsupportedVersionSentence",
+      "openedBy": "#3182",
+      "legacy": "A file written by a newer LibreDB was refused: The file was written by a newer version of LibreDB than this Studio supports. Upgrade the @libredb/libredb package. (src/lib/db/providers/embedded/libredb.ts@1689df5c3).",
+      "now": "The sentence ends: Upgrade the LibreDB provider package (@libredb/provider-libredb), which carries the engine.",
+      "why": "The driver is inside the provider package, so upgrading @libredb/libredb alone changes nothing."
+    },
+    {
+      "id": "libredb/grantReasonDocPath",
+      "engine": "libredb",
+      "surface": "grantReasonDocPath",
+      "openedBy": "#3182",
+      "legacy": "The grant register's reasons for statementRead and agentExecution named Studio's read-only file adapter and docs/providers/libredb.md section 15, and singleWriterFile said every user of a connection is served the one open handle (the libredb row of packages/grant-register/src/register.json@1689df5c3).",
+      "now": "The manifest's reasons name the package's read-only file adapter (src/read-only-file.ts) and session (src/session.ts), and singleWriterFile names the package's handle registry (src/handles.ts), which serves every session of a file.",
+      "why": "The mechanisms the legacy reasons named are now the package's, so the sentences naming Studio's would be false."
+    },
+    {
+      "id": "libredb/enginesCatalog",
+      "engine": "libredb",
+      "surface": "enginesCatalog",
+      "openedBy": "#3182",
+      "legacy": "LibreDB's row of GET /api/engines from src/lib/db/engine-declarations/libredb.json@1689df5c3 and its register row.",
+      "now": "The row adds editor.dialect.requestFunctions and editor.language.tokenizerData, states languageConfirmation as package-function, objectModel and presentation; grants.readsSqlText is false (was true), decidesAlone true (was false), reviewedLanguage true (was false), and sqlText.explainReading either (was declared).",
+      "why": "The package states its dialect, grammar, confirmation and object model as manifest data, in Redis's form; explainReading is every package engine's composition, unread since readsSqlText is false."
+    },
+    {
+      "id": "libredb/mcpProvenance",
+      "engine": "libredb",
+      "surface": "mcpProvenance",
+      "openedBy": "#3182",
+      "legacy": "MCP's untrusted-data notice named the LibreDB provider, bundled with Studio, through engineAuthor in src/lib/db/operations/provider-text.ts@1689df5c3 for the legacy provider.",
+      "now": "The notice names the LibreDB provider, from the provider package @libredb/provider-libredb and its version.",
+      "why": "The answer comes from the package."
+    },
+    {
+      "id": "libredb/errorRecords",
+      "engine": "libredb",
+      "surface": "errorRecords",
+      "openedBy": "#3182",
+      "legacy": "A refused command was a QueryError and a closed or missing connection a DatabaseConfigError (src/lib/db/providers/embedded/libredb.ts@1689df5c3).",
+      "now": "Every failure crosses the host as an error record with a kind and its sentence, which Studio maps to its own classes.",
+      "why": "A provider package states what failed through the SDK's error kinds, the same for every package engine."
+    },
+    {
+      "id": "libredb/refusalLogLevel",
+      "engine": "libredb",
+      "surface": "refusalLogLevel",
+      "openedBy": "#3182",
+      "legacy": "A LibreDB command the engine refused was a QueryError, logged at WARN as Query error, and a failed open at ERROR as Connection error, by the arms of src/lib/api/error-body.ts@1689df5c3.",
+      "now": "A provider package's failed call, a refused command or a failed open included, is logged at ERROR as A provider package's <call> failed (logPackageError in src/lib/api/package-errors.ts).",
+      "why": "The host logs a provider package's failure at one level for every package engine; backlog PP111 holds the return to the legacy levels."
+    },
+    {
+      "id": "libredb/engineListOrder",
+      "engine": "libredb",
+      "surface": "engineListOrder",
+      "openedBy": "#3182",
+      "legacy": "LibreDB was listed first of 43, before BigQuery, in GET /api/engines (LEGACY_ENGINE_IDS in src/lib/provider-host/legacy-adapter/identity.ts@c0af8f8d9 ahead of the provider package engines), and so first of 39 in the posture's executing engines (agentExecutionEngineNames in src/lib/agent/posture.ts@c0af8f8d9).",
+      "now": "LibreDB is listed among the provider package engines in admission order, 17th of 43, after Kubernetes and before libSQL, in GET /api/engines, and 15th of 39, after Kubernetes and before libSQL, in the posture's executing engines (measured over the served catalog composed from the distribution's bundled packages): the connection dialog's engine list and agent mode's posture. mcpStatementEngines(\"libredbkv\") lists LibreDB alone on both sides.",
+      "why": "The served catalog lists the bundled engines first and the provider package engines after them, in admission order (distribution/bundled-providers.json), and no engine is bundled since this move."
+    },
+    {
+      "id": "libredb/providerMetaCapabilities",
+      "engine": "libredb",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#3182",
+      "legacy": "LibreDBProvider.getCapabilities in src/lib/db/providers/embedded/libredb.ts@c0af8f8d9: agentCredential none, singleWriterFile true, containerPathShapes exact, supportsInlineRowEdit, supportsResultPagination and supportsTestDataGeneration false, and no supportsColumnProfiling or supportsQueryCancel member, answered by POST /api/db/provider-meta and the library's getCapabilities().",
+      "now": "recordCapabilities in src/lib/db/client-capabilities.ts answers no agentCredential, singleWriterFile, containerPathShapes, supportsInlineRowEdit, supportsResultPagination or supportsTestDataGeneration member, and supportsColumnProfiling and supportsQueryCancel false; every other member is equal (measured on c0af8f8d9 and on this branch, the provider unconnected on the legacy side).",
+      "why": "The record still grants agentCredentialForm none and singleWriterFile true, which Studio reads from the grants, an absent containerPathShapes reads exact, and an absent offer reads as not offered, the rule the PostgreSQL, SQL Server and MySQL rows state."
+    },
+    {
       "id": "duckdb/logLines",
       "engine": "duckdb",
       "surface": "logLines",
@@ -8561,6 +8705,114 @@
       "legacy": "A PostgreSQL seed connection with a dataServers text was listed with the text copied onto the connection, and one with a number was refused at the field (SeedConfigSchema in src/lib/seed/types.ts@4e9f405c3).",
       "now": "Both are refused at the field in the words of a field PostgreSQL's provider package does not declare, so a seed file carrying the text no longer loads until the field is removed: seed files.",
       "why": "A provider package's seed entry admits only the fields its engine declares."
+    },
+    {
+      "id": "libredb/seedApiKeyPair",
+      "engine": "libredb",
+      "surface": "seedApiKeyPair",
+      "openedBy": "#3182",
+      "legacy": "An in-memory seed of a LibreDB connection carrying another engine's API key pair was refused by name by the bundled projection (projectConnection in src/lib/db/provider-connection.ts@c0af8f8d9).",
+      "now": "A package engine's projection copies its declared fields only, so the pair is not projected; the seed schema still refuses such an entry at load.",
+      "why": "A package engine's connection is projected from its manifest's declared fields, and the legacy bundled projection serves no engine."
+    },
+    {
+      "id": "libredb/batchResultSet",
+      "engine": "libredb",
+      "surface": "batchResultSet",
+      "openedBy": "#3182",
+      "legacy": "The multi-query route showed the last result set of a batch a legacy provider answered (src/app/api/db/multi-query/route.ts@c0af8f8d9, #2286).",
+      "now": "A package engine's execute answers its result sets as a list, and the route reads the first.",
+      "why": "The package execute's answer form names its result sets in order; the legacy route's batch reading was the legacy bridge's."
+    },
+    {
+      "id": "libredb/fileAdmissionSentence",
+      "engine": "libredb",
+      "surface": "fileAdmissionSentence",
+      "openedBy": "#3182",
+      "legacy": "A LibreDB file the build refused was answered naming the type and the filesystem's message, ENOTDIR, EACCES or ELOOP (the legacy build in src/lib/db/providers/embedded/libredb.ts@1689df5c3).",
+      "now": "The package form of the file admission, PATH_NOT_CHECKED with the code, names no provider and appends no filesystem text.",
+      "why": "Studio admits a package engine's file before the package opens it, in one sentence for every engine."
+    },
+    {
+      "id": "libredb/providerMetaReservedStorage",
+      "engine": "libredb",
+      "surface": "providerMetaReservedStorage",
+      "openedBy": "#3182",
+      "legacy": "POST /api/db/provider-meta built LibreDB's legacy provider, so a connection naming Studio's storage file answered RESERVED_STORAGE_PATH 400 (src/app/api/db/provider-meta/route.ts@c0af8f8d9).",
+      "now": "Provider-meta reads LibreDB's record and opens nothing, so it answers 200 with the record's declarations; nothing is read or created either way, and every route that opens refuses the path.",
+      "why": "A package engine's metadata is its record's, read without a connection."
+    },
+    {
+      "id": "libredb/keyDatabaseRefusalOrder",
+      "engine": "libredb",
+      "surface": "keyDatabaseRefusalOrder",
+      "openedBy": "#3182",
+      "legacy": "A query naming a key's database on LibreDB was refused by the file-access posture first (src/app/api/db/query/route.ts@c0af8f8d9).",
+      "now": "It is refused FACET_NOT_OFFERED before the posture is read, since LibreDB's record offers no key databases.",
+      "why": "The record's offers are read before any open, as for every package engine."
+    },
+    {
+      "id": "libredb/browserStatementReading",
+      "engine": "libredb",
+      "surface": "browserStatementReading",
+      "openedBy": "#3182",
+      "legacy": "The browser read LibreDB's statements with its legacy record's SQL half, so SELECT 1 ran without a confirmation (src/lib/sql/dangerous-query.ts@c0af8f8d9).",
+      "now": "The browser holds no package code for LibreDB's statement language row, so it asks about every text and defers to the server, which reads LibreDB's own row: SELECT 1 runs and an unclosed literal is refused 400.",
+      "why": "A statement language row a package states as code is read on the server only."
+    },
+    {
+      "id": "libredb/refusalProvider",
+      "engine": "libredb",
+      "surface": "refusalProvider",
+      "openedBy": "#3182",
+      "legacy": "A DatabaseConfigError raised from LibreDB's claims, field rules, tunnel decision or read-only time budget named the provider type (assertClaimsGranted in src/lib/db/claim-grants.ts@c0af8f8d9).",
+      "now": "A package record's refusal names no provider: legacyProviderType answers undefined for it.",
+      "why": "A package engine has no legacy provider type to name."
+    },
+    {
+      "id": "libredb/lateCancelLog",
+      "engine": "libredb",
+      "surface": "lateCancelLog",
+      "openedBy": "#3182",
+      "legacy": "A script unit whose call failed after the run's cancel was sent was logged by nothing (the legacy bridge in src/lib/provider-host/legacy-bridge.ts@c0af8f8d9).",
+      "now": "It is logged once as a statement Studio stopped waiting for that failed afterwards, kind cancelled, code QUERY_CANCELLED.",
+      "why": "The host core logs every package call that settles after Studio stopped waiting for it."
+    },
+    {
+      "id": "libredb/scriptUnitOverPage",
+      "engine": "libredb",
+      "surface": "scriptUnitOverPage",
+      "openedBy": "#3182",
+      "legacy": "A script unit whose rows filled more than one page was answered with every row by the legacy bridge (src/lib/api/editor-script.ts@c0af8f8d9).",
+      "now": "It is the unit's failure on a package session, UNIT_OVER_PAGE_SENTENCE.",
+      "why": "A package session's execute answers one page under the host's page budget."
+    },
+    {
+      "id": "libredb/openFailureClass",
+      "engine": "libredb",
+      "surface": "openFailureClass",
+      "openedBy": "#3182",
+      "legacy": "An unclassed error raised while LibreDB's legacy provider connected was answered 500 INTERNAL_ERROR by the monitoring and Test Connection routes (src/lib/api/test-connection.ts@c0af8f8d9).",
+      "now": "A package's open that fails is answered 503 CONNECTION_ERROR, not-sent, with its words where its record grants them.",
+      "why": "A failed package open is a connection that could not be opened, answered by the host core's open record."
+    },
+    {
+      "id": "libredb/joinedPanelFailures",
+      "engine": "libredb",
+      "surface": "joinedPanelFailures",
+      "openedBy": "#3182",
+      "legacy": "Several failed monitoring panels of LibreDB joined into one error that the legacy provider's driver rules mapped to DATABASE_ERROR (readDashboard in src/lib/api/provider-monitoring.ts@c0af8f8d9).",
+      "now": "A package's panel failures are each already answered by kind, so the joined one is Studio's INTERNAL_ERROR naming each sentence.",
+      "why": "A package engine has no legacy driver rules to map a joined text by."
+    },
+    {
+      "id": "libredb/governanceAllowedEngines",
+      "engine": "libredb",
+      "surface": "governanceAllowedEngines",
+      "openedBy": "#3182",
+      "legacy": "GOVERNANCE_ALLOWED_ENGINES=libredb passed the boot preflight, naming a bundled engine (verifyGovernanceEnvAtBoot in src/lib/governance/preflight.ts@c0af8f8d9).",
+      "now": "The preflight refuses it as a type id that names no provider governance can admit, and the boot stops naming it.",
+      "why": "Governance admits no provider package engine (PP123), and no engine is bundled since LibreDB's move."
     }
   ]
 }

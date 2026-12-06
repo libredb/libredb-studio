@@ -22,11 +22,12 @@ import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { engineModulePath } from "../../../helpers/engine-module-path";
+import { legacyRows } from "../../../helpers/legacy-rows";
 
 const ROOT = path.join(import.meta.dir, "..", "..", "..", "..");
 const PROVIDERS = "src/lib/db/providers/";
 
-const ALL: readonly BundledEngineId[] = [...EXTERNAL_DATABASE_TYPES, "libredb"];
+const ALL: readonly BundledEngineId[] = [...EXTERNAL_DATABASE_TYPES];
 const sorted = (values: Iterable<string>) => [...values].sort();
 const idsWhere = (has: (id: BundledEngineId) => boolean) => ALL.filter(has).sort();
 const ADMITTED: readonly EngineDeclaration[] = admittedDeclarations();
@@ -84,9 +85,9 @@ describe("connection string registry census", () => {
   test("each row is its declaration's connection string composed with Studio's function table", () => {
     for (const id of ALL) {
       const { scheme, urlTls, paste, seedCheck } = declared(id).connection.connectionString;
-      const row = CONNECTION_STRING[id];
+      const row = legacyRows(CONNECTION_STRING)[id];
       const exported = moduleOf(id);
-      const prefix = id.toUpperCase();
+      const prefix = (id as string).toUpperCase();
 
       expect(Object.keys(row)).toEqual(["scheme", "readTls", "paste", "validateSeed"]);
       expect(Object.isFrozen(row)).toBe(true);
@@ -133,8 +134,10 @@ describe("connection string registry census", () => {
   });
 
   test("rows are pairwise distinct objects", () => {
-    expect(new Set(Object.values(CONNECTION_STRING)).size).toBe(ALL.length);
-    const pastes = Object.values(CONNECTION_STRING).flatMap((row) => (row.paste === null ? [] : [row.paste]));
+    expect(new Set(Object.values(legacyRows(CONNECTION_STRING))).size).toBe(ALL.length);
+    const pastes = Object.values(legacyRows(CONNECTION_STRING)).flatMap((row) =>
+      row.paste === null ? [] : [row.paste],
+    );
     expect(new Set(pastes).size).toBe(pastes.length);
   });
 
@@ -149,21 +152,22 @@ describe("connection string registry census", () => {
       // (#3177), the last that did.
       const declaring = stating(member);
       expect({ member, declaring }).toEqual({ member, declaring: [] });
-      expect(idsWhere((id) => CONNECTION_STRING[id][row] !== null)).toEqual(declaring);
+      expect(idsWhere((id) => legacyRows(CONNECTION_STRING)[id][row] !== null)).toEqual(declaring);
     }
     // No committed declaration states a seed check since the last that did moved into its package, and no row holds one.
     expect(stating("seedCheck")).toEqual([]);
-    expect(idsWhere((id) => CONNECTION_STRING[id].validateSeed !== null)).toEqual([]);
+    expect(idsWhere((id) => legacyRows(CONNECTION_STRING)[id].validateSeed !== null)).toEqual([]);
     for (const id of ALL) {
-      const scheme = CONNECTION_STRING[id].scheme;
+      const scheme = legacyRows(CONNECTION_STRING)[id].scheme;
       if (scheme !== null) expect(scheme).toBe(id);
     }
   });
 
-  test("connectionStringFor answers no connection with its own spec and a type id with its row", () => {
+  test("connectionStringFor answers no connection with its own spec", () => {
     expect(connectionStringFor(undefined)).toBe(NO_CONNECTION_CONNECTION_STRING);
     expect(NO_CONNECTION_CONNECTION_STRING).toEqual({ scheme: null, readTls: null, paste: null, validateSeed: null });
-    expect(connectionStringFor("libredb")).toBe(CONNECTION_STRING.libredb);
+    // A type id's own row had LibreDB's legacy engine as its last subject: its provider package serves it since #3182,
+    // and the by-type table goes with the legacy machinery (backlog PP398).
   });
 
   test.each(OUTSIDE_THE_UNION)("connectionStringFor refuses %s by name", (_label, value) => {
@@ -172,7 +176,7 @@ describe("connection string registry census", () => {
 
   test("the scheme map is derived inside the registry, and the parser re-exports that same object", () => {
     expect(PARSER_ENGINE_URI_SCHEMES).toBe(ENGINE_URI_SCHEMES);
-    const withScheme = Object.entries(CONNECTION_STRING).filter(([, spec]) => spec.scheme !== null);
+    const withScheme = Object.entries(legacyRows(CONNECTION_STRING)).filter(([, spec]) => spec.scheme !== null);
     expect(Object.fromEntries(withScheme.map(([type, spec]) => [type, spec.scheme]))).toEqual(
       ENGINE_URI_SCHEMES as Record<string, string>,
     );

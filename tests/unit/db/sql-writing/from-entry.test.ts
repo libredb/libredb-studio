@@ -85,13 +85,14 @@ describe("an engine's SQL writing from its catalog entry", () => {
       ...structuredClone(statedWriting(libredb)),
       quoteIdentifier: "identifierBacktickDoubled",
     });
-    expect(sqlWritingOf(backticked)?.quoteIdentifier).not.toBe(SQL_WRITING.libredb.quoteIdentifier);
+    expect(sqlWritingOf(backticked)?.quoteIdentifier).not.toBe(sqlWritingOf(libredb)?.quoteIdentifier);
     expect(sqlWritingOf(backticked)?.quoteIdentifier("a")).toBe("`a`");
   });
 
   test("an entry's SQL writing is composed once", () => {
-    const { engines } = bundledGeneratorCatalog();
-    const engine = engines[0];
+    // LibreDB's entry of the published catalog: a bundled entry stood here until it moved into its provider package
+    // (#3182).
+    const engine = generatorEngine("libredb");
     const first = sqlWritingOf(engine);
     expect(sqlWritingOf(engine)).toBe(first);
     expect(sqlWritingOf({ ...engine })).toBe(first);

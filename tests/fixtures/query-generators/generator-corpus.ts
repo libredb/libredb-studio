@@ -9,9 +9,10 @@
  *
  *   bun tests/fixtures/query-generators/generator-corpus.ts > tests/fixtures/query-generators/generator-corpus.json
  *
- * The declarations are every shipped provider's own, built unconnected through the real factory, and synthetic ones
- * that reach each SQL engine row, language and declared-quoting arm alone and in combination, as a host's own
- * declaration to `StudioWorkspace` may.
+ * The declarations are every shipped legacy provider's own, built unconnected through the real factory (none is left
+ * since LibreDB, the last legacy engine, moved into its provider package, #3182), and synthetic ones that reach each
+ * SQL engine row, language and declared-quoting arm alone and in combination, as a host's own declaration to
+ * `StudioWorkspace` may.
  * Each provider's declaration is read under its own type id.
  * Each synthetic one is read under `TYPE_OF_PORT[port]`, the type whose SQL engine row its port selected when the
  * generators still keyed those rows by port, so the committed digests hold across the move to type ids.

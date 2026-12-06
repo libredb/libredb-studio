@@ -391,9 +391,14 @@ export function renderLegacyEngineFacets(index: LegacyModuleIndex): string {
     ...importLines(index.engineFacets),
     "",
     "/** Each legacy engine's facets row, imported from the module beside its provider, read by `ENGINE_FACETS`. */",
-    "export const LEGACY_ENGINE_FACETS: Readonly<Record<BundledEngineId, EngineFacets>> = Object.freeze({",
-    ...memberLines(index.engineFacets, "  "),
-    "});",
+    // An empty table is written on one line, as the formatter lays it out.
+    ...(index.engineFacets.length === 0
+      ? ["export const LEGACY_ENGINE_FACETS: Readonly<Record<BundledEngineId, EngineFacets>> = Object.freeze({});"]
+      : [
+          "export const LEGACY_ENGINE_FACETS: Readonly<Record<BundledEngineId, EngineFacets>> = Object.freeze({",
+          ...memberLines(index.engineFacets, "  "),
+          "});",
+        ]),
     "",
   ].join("\n");
 }
@@ -500,9 +505,18 @@ export function renderLegacyProviders(rows: readonly LegacyModuleExport[]): stri
     'import type { BundledEngineId } from "./catalog.generated";',
     "",
     "/** Each legacy engine's provider build, loaded from its entry module on demand, read by `openLegacyEngine`. */",
-    "export const LEGACY_PROVIDERS: Readonly<Record<BundledEngineId, () => Promise<LegacyProviderBuild>>> = Object.freeze({",
-    ...rows.flatMap(providerRowLines),
-    "});",
+    // An empty table is written as the formatter lays it out: its one line is past the line width.
+    ...(rows.length === 0
+      ? [
+          "export const LEGACY_PROVIDERS: Readonly<Record<BundledEngineId, () => Promise<LegacyProviderBuild>>> = Object.freeze(",
+          "  {},",
+          ");",
+        ]
+      : [
+          "export const LEGACY_PROVIDERS: Readonly<Record<BundledEngineId, () => Promise<LegacyProviderBuild>>> = Object.freeze({",
+          ...rows.flatMap(providerRowLines),
+          "});",
+        ]),
     "",
   ].join("\n");
 }
@@ -606,9 +620,14 @@ export function renderLegacyServerOverlays(index: LegacyAgentOverlayIndex): stri
     ...importLines(index.server),
     "",
     "/** Each legacy engine's agent server overlay, imported from its agent leg, read by `engines/server.ts`. */",
-    "export const LEGACY_SERVER_OVERLAYS = Object.freeze({",
-    ...index.server.map(({ id, exportName }) => `  ${id}: Object.freeze({ ...${exportName} }),`),
-    "} satisfies AgentEngineServerOverlays);",
+    // An empty registry is written on one line, as the formatter lays it out.
+    ...(index.server.length === 0
+      ? ["export const LEGACY_SERVER_OVERLAYS = Object.freeze({} satisfies AgentEngineServerOverlays);"]
+      : [
+          "export const LEGACY_SERVER_OVERLAYS = Object.freeze({",
+          ...index.server.map(({ id, exportName }) => `  ${id}: Object.freeze({ ...${exportName} }),`),
+          "} satisfies AgentEngineServerOverlays);",
+        ]),
     "",
   ].join("\n");
 }
@@ -642,9 +661,14 @@ export function renderLegacyClientOverlays(index: LegacyAgentOverlayIndex): stri
     'import type { AgentEngineClientOverlays } from "@/lib/agent/languages/pack";',
     "",
     "/** Each legacy engine's family and client dialect, projected from its declaration, read by `engines/client.ts`. */",
-    "export const LEGACY_CLIENT_OVERLAYS = Object.freeze({",
-    ...index.client.flatMap(clientRowLines),
-    "} satisfies AgentEngineClientOverlays);",
+    // An empty registry is written on one line, as the formatter lays it out.
+    ...(index.client.length === 0
+      ? ["export const LEGACY_CLIENT_OVERLAYS = Object.freeze({} satisfies AgentEngineClientOverlays);"]
+      : [
+          "export const LEGACY_CLIENT_OVERLAYS = Object.freeze({",
+          ...index.client.flatMap(clientRowLines),
+          "} satisfies AgentEngineClientOverlays);",
+        ]),
     "",
   ].join("\n");
 }
@@ -769,24 +793,32 @@ function typeImportLines(bindings: readonly LegacyModuleExport[]): string[] {
 /** The type import of the families index's language id, which every value module of the language index reads. */
 const LANGUAGE_ID_IMPORT = 'import type { LegacyModuleLanguageId } from "./legacy-language-families.generated";';
 
-/** The text of one frozen record of the language index, `satisfies` the record of `valueType` over the languages. */
+/**
+ * The text of one frozen record of the language index, `satisfies` the record of `valueType` over the languages. With
+ * no row the record is `{}`, laid out as the formatter lays out an empty record whose line passes its width.
+ */
 function languageRecord(
   name: string,
   doc: string,
   valueType: string,
   rows: readonly { readonly id: string; readonly value: string }[],
 ): string[] {
+  const type = `Readonly<Record<LegacyModuleLanguageId, ${valueType}>>`;
+  if (rows.length === 0) {
+    return [`/** ${doc} */`, `export const ${name} = Object.freeze(`, `  {} satisfies ${type},`, ");"];
+  }
   return [
     `/** ${doc} */`,
     `export const ${name} = Object.freeze({`,
     ...rows.map(({ id, value }) => `  ${id}: ${value},`),
-    `} satisfies Readonly<Record<LegacyModuleLanguageId, ${valueType}>>);`,
+    `} satisfies ${type});`,
   ];
 }
 
 /**
  * The text of the generated families module: a header, type imports only, and the interface of every module language's
- * family types, its own `family.ts`'s or `ModuleLanguageFamily<L>`, whose keys are the module languages.
+ * family types, its own `family.ts`'s or `ModuleLanguageFamily<L>`, whose keys are the module languages; with no module
+ * language, a record with no key, since the linter refuses an empty interface.
  */
 export function renderLegacyLanguageFamilies(index: LegacyLanguageIndex): string {
   const own = index.languages.flatMap(({ id, family }) =>
@@ -802,11 +834,17 @@ export function renderLegacyLanguageFamilies(index: LegacyLanguageIndex): string
     " * Each module language's family types: its own `family.ts`'s, or `ModuleLanguageFamily`, its one read and nothing",
     " * else. Read by `languages/pack.ts`, whose family maps are keyed by it, and by `agent-manifest.ts`.",
     " */",
-    "export interface LegacyLanguageFamilies {",
-    ...index.languages.map(({ id, family }) =>
-      family === null ? `  readonly ${id}: ModuleLanguageFamily<"${id}">;` : `  readonly ${id}: ${family.typeName};`,
-    ),
-    "}",
+    ...(index.languages.length === 0
+      ? ["export type LegacyLanguageFamilies = Record<never, never>;"]
+      : [
+          "export interface LegacyLanguageFamilies {",
+          ...index.languages.map(({ id, family }) =>
+            family === null
+              ? `  readonly ${id}: ModuleLanguageFamily<"${id}">;`
+              : `  readonly ${id}: ${family.typeName};`,
+          ),
+          "}",
+        ]),
     "",
     "/** The module languages besides Studio's reference language, one directory each under src/lib/agent/languages. */",
     "export type LegacyModuleLanguageId = keyof LegacyLanguageFamilies;",
@@ -883,9 +921,11 @@ export function renderLegacyLanguageMcpFacets(index: LegacyLanguageIndex): strin
 }
 
 /**
- * The text of the generated execution facets module: a header, its types, the shared facet with no tool arm and no
- * evidence tool, one import per module language's execution module in ascending id order, and one frozen record of each
- * language's execution facet, the shared one where it has no execution module, typed over the languages.
+ * The text of the generated execution facets module: a header, its types, one import per module language's execution
+ * module in ascending id order, the facet with no tool arm and no evidence tool where some language has no execution
+ * module, and one frozen record of each language's execution facet, that facet where it has no execution module, typed
+ * over the languages. The facet is written here rather than imported, so no module of Studio's holds it while no module
+ * language takes it.
  */
 export function renderLegacyLanguageExecutions(index: LegacyLanguageIndex): string {
   const bindings = index.languages.flatMap(({ execution }) => (execution === null ? [] : [execution]));
@@ -894,9 +934,15 @@ export function renderLegacyLanguageExecutions(index: LegacyLanguageIndex): stri
     ...header(AGENT_LANGUAGES_DIRECTORY),
     'import type { AgentLanguageExecutionPack } from "@/lib/agent/languages/pack";',
     LANGUAGE_ID_IMPORT,
-    ...(defaulted ? ['import { NO_TOOL_EXECUTION } from "@/lib/agent/languages/shared";'] : []),
     ...importLines(bindings),
     "",
+    ...(defaulted
+      ? [
+          "/** The facet of a module language with no `execution.ts`: no tool arm, the read and the report only. */",
+          "const NO_TOOL_EXECUTION = Object.freeze({ arms: Object.freeze({}) });",
+          "",
+        ]
+      : []),
     ...languageRecord(
       "LEGACY_LANGUAGE_EXECUTIONS",
       "Each module language's execution facet, or the shared one with no tool, read by `languages/index.ts`.",

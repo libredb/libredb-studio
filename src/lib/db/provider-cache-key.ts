@@ -13,9 +13,9 @@ import { LITERAL_SEED_FILE, type WithLiteralSeedFile, type WithTunnelFarEnd } fr
  * Naming an id another session had open returned THAT session's provider, already authenticated
  * as them, with the sent credentials never compared; a `seed:` id is an operator-chosen slug and
  * is guessable, and the role filter that guards the `connectionId` path is not on the inline one.
- * Reproduced against the real sqlite driver before this existed; the cases now run on the fake
- * legacy provider in `tests/isolated/factory-legacy-provider.test.ts`
- * ("getOrCreateProvider cache isolation").
+ * Reproduced against the real sqlite driver before this existed; the cases ran on a legacy engine
+ * until LibreDB's move into its provider package (#3182), and the key is held by
+ * tests/unit/lib/db/provider-cache-key.test.ts.
  *
  * So the key still carries the id, but the id is no longer the WHOLE of it. Four parts, framed
  * together so none can be forged on its own:

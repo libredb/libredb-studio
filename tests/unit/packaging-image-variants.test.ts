@@ -194,6 +194,21 @@ function runnerCarries(dockerfile: string, name: string): boolean {
   return !deletedBeforeRunner(dockerfile).some((path) => traced === path || traced.startsWith(`${path}/`));
 }
 
+/**
+ * The drivers the bundled provider packages declare: the `dependencies` of each package
+ * `distribution/bundled-providers.json` lists. A bundled package's build carries its driver inside its own output, which
+ * the bundled step packs into `providers/`, so no image has a reason to copy one into `node_modules` by hand.
+ */
+function bundledPackageDrivers(): string[] {
+  const listed = JSON.parse(readRepoFile("distribution/bundled-providers.json")) as { packages: string[] };
+  return listed.packages.flatMap((directory) =>
+    Object.keys(
+      (JSON.parse(readRepoFile(`${directory}/package.json`)) as { dependencies?: Record<string, string> })
+        .dependencies ?? {},
+    ),
+  );
+}
+
 /** The local packages in serverExternalPackages that the server's boot reaches. */
 function bootExternals(): string[] {
   const reached = packagesReachedFromInstrumentation();
@@ -647,6 +662,21 @@ describe("published image variants", () => {
     },
   );
 
+  test.each(VARIANTS)(
+    "%s names no driver a bundled provider package declares, since that package's build carries its driver",
+    (variant) => {
+      // A hand copy of such a driver would ship a second copy no code loads, and a prune of its traced copy would name
+      // a path the standalone tree no longer holds, since no core module imports the driver.
+      const drivers = bundledPackageDrivers();
+      expect(drivers.length).toBeGreaterThan(0);
+      const lines = instructions(readRepoFile(variant));
+
+      expect(
+        drivers.filter((name) => lines.some((line) => new RegExp(`node_modules/${name}(?:[\\s/"']|$)`).test(line))),
+      ).toEqual([]);
+    },
+  );
+
   test("the runner check names a package whose traced copy a builder prune deletes", () => {
     const planted = [
       "FROM node AS builder",
@@ -657,11 +687,11 @@ describe("published image variants", () => {
       "    rm -rf .next/standalone/node_modules/better-sqlite3 .next/standalone/node_modules/@libredb",
       "FROM alpine AS runner",
       "COPY --from=builder /usr/src/app/.next/standalone ./",
-      "COPY --from=builder /usr/src/app/node_modules/@libredb/libredb ./node_modules/@libredb/libredb",
+      "COPY --from=builder /usr/src/app/node_modules/better-sqlite3 ./node_modules/better-sqlite3",
     ].join("\n");
 
     expect(runnerCarries(planted, "@libredb/provider-loader")).toBe(false);
-    expect(runnerCarries(planted, "@libredb/libredb")).toBe(true);
+    expect(runnerCarries(planted, "better-sqlite3")).toBe(true);
     expect(runnerCarries(planted, "@duckdb/node-api")).toBe(false);
     expect(runnerCarries(planted, "pg")).toBe(true);
     expect(

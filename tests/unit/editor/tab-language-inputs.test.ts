@@ -158,42 +158,7 @@ function editorFactDifferences(
   );
 }
 
-describe("every bundled engine's editor facts", () => {
-  test(
-    "every bundled engine's editor facts from its entry equal the generated records",
-    async () => {
-      const capabilities = await readCensusCapabilities();
-      const catalog = bundledClientCatalog();
-      expect(catalog.engines.map(({ id }) => id).sort()).toEqual(Object.keys(capabilities).sort());
-      expect(editorFactDifferences(catalog, capabilities)).toEqual([]);
-
-      // The key sets: the tab types the engines state are the tab types Studio's editors hold, and their Monaco ids
-      // the languages Studio's code holds but those Studio holds of its own whatever engine speaks them: `sql`, which no
-      // bundled declaration states since PostgreSQL's and DuckDB's moves (#3177), and `json`.
-      expect(new Set(catalog.engines.map((engine) => engine.client.editor.tabType))).toEqual(
-        new Set(Object.keys(DIALECT_EDITORS)),
-      );
-      expect(new Set(catalog.engines.map((engine) => engine.client.editor.tabEditor.monacoId))).toEqual(
-        new Set(Object.keys(BUNDLED_EDITOR_LANGUAGES)),
-      );
-      expect(
-        Object.keys(EDITOR_LANGUAGES).filter((monacoId) => !Object.hasOwn(BUNDLED_EDITOR_LANGUAGES, monacoId)),
-      ).toEqual(["sql", "json"]);
-
-      // The comparison is not vacuous: one fact changed for one engine in a crafted copy fails by that engine and fact.
-      const [first] = catalog.engines;
-      if (first === undefined) throw new Error("the bundled catalog serves no engine");
-      const crafted = craftedCatalog(catalog, (copy) => {
-        engineIn(copy, first.id).client.editor.executionUi.commitKeyword = `K${randomUUID().replaceAll("-", "")}`;
-      });
-      expect(editorFactDifferences(crafted, capabilities)).toEqual([`${first.id}: execution UI`]);
-
-      // The stated dialect name is compared as stated, not inferred from the dialect row and the tab type.
-      const renamed = craftedCatalog(catalog, (copy) => {
-        engineIn(copy, first.id).client.editor.queryDialect = `acme-dialect-${randomUUID()}`;
-      });
-      expect(editorFactDifferences(renamed, capabilities)).toEqual([`${first.id}: query dialect`]);
-    },
-    { timeout: 120_000 },
-  );
-});
+// "every bundled engine's editor facts from its entry equal the generated records" compared the bundled entries with the
+// generated editor records: neither holds an engine since LibreDB, the last bundled engine, moved into its provider
+// package (#3182), so the comparison and its crafted plant have no subject; a package engine's editor facts are its
+// entry's, held by the cases above, and the generated records go with the legacy machinery in M18a (backlog PP398).

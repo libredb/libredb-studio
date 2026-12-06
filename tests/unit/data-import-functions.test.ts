@@ -13,7 +13,7 @@ import {
   type ParsedData,
 } from "@/components/DataImportModal";
 import type { ProviderCapabilities } from "@/lib/db/types";
-import { sqlWritingFor, sqlWritingOf } from "@/lib/db/sql-writing";
+import { sqlWritingOf } from "@/lib/db/sql-writing";
 import { NO_CONNECTION_SQL_WRITING } from "@/lib/db/sql-writing/no-connection";
 import { TEST_CREATE_TABLE_SPEC } from "../helpers/mock-provider";
 import { generatorEngine } from "../helpers/generator-engine";
@@ -283,7 +283,6 @@ describe("escapeSQL", () => {
     const backtick = sqlWritingOf(BACKTICK);
     if (backtick === null) throw new Error("the planted engine serves no SQL writing");
     expect(escapeSQL("a\\b", backtick)).toBe("'a\\\\b'");
-    expect(escapeSQL("a\\b", sqlWritingFor("libredb"))).toBe("'a\\b'");
     expect(escapeSQL("a\\b", NO_CONNECTION_SQL_WRITING)).toBe("'a\\b'");
   });
 
