@@ -420,9 +420,7 @@
           "decline": "-- Apache Cassandra: Cannot drop a foreign key. CQL never declared one."
         },
         "addColumn": "cassandraAddColumn",
-        "dropColumn": {
-          "decline": "-- Apache Cassandra: Cannot drop column \"{name}\". CQL writes ALTER TABLE ... DROP <column> with no COLUMN keyword; write the column change by hand."
-        },
+        "dropColumn": "cassandraDropColumn",
         "modifyColumn": {
           "decline": "-- Apache Cassandra: Cannot alter column \"{name}\". Cassandra no longer supports altering a column's type; add a new column and migrate the values, or recreate the table."
         },
@@ -431,8 +429,7 @@
           "A CQL primary key splits into a partition key and clustering columns, and a schema diff records neither role, so the partitioning cannot be derived; write the CREATE TABLE by hand.",
           "Cassandra no longer supports altering a column's type; add a new column and migrate the values, or recreate the table.",
           "The clause is not in CQL's grammar; enforce the relationship in the application.",
-          "CQL never declared one.",
-          "CQL writes ALTER TABLE ... DROP <column> with no COLUMN keyword; write the column change by hand."
+          "CQL never declared one."
         ]
       },
       "sqlGenerators": null,

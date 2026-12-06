@@ -1,6 +1,6 @@
 /**
  * Apache Cassandra's own migration DDL functions (src/migration-ddl.ts), the functions its manifest names at
- * `migrationDdl.columnDef` and `migrationDdl.addColumn`, called as Studio's server calls them, with names quoted as Cassandra's `identifierDoubleQuoted` quotes them. Each text is the one the legacy writers
+ * `migrationDdl.columnDef`, `migrationDdl.addColumn` and `migrationDdl.dropColumn`, called as Studio's server calls them, with names quoted as Cassandra's `identifierDoubleQuoted` quotes them. Each text is the one the legacy writers
  * wrote for the golden diff (tests/unit/db/migration-ddl/golden/cassandra.txt at a3e79b594).
  */
 import { describe, expect, test } from "bun:test";
@@ -8,7 +8,7 @@ import { checkFunctionAnswer, readFunctionSlots } from "@libredb/provider-sdk/ca
 import type { MigrationColumn } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import record from "../../src/index";
-import { cassandraAddColumn, cassandraColumnDef } from "../../src/migration-ddl";
+import { cassandraAddColumn, cassandraColumnDef, cassandraDropColumn } from "../../src/migration-ddl";
 
 const [engine] = manifestJson.engines;
 
@@ -103,12 +103,26 @@ describe("Apache Cassandra's migration DDL", () => {
     held("/migrationDdl/addColumn", cassandraAddColumn('"bare2" TEXT', TABLE), ['"bare2" TEXT', TABLE]);
   });
 
-  test("the manifest names the two functions, keeps its other declines, and the function table serves them", () => {
-    expect(engine.migrationDdl).toMatchObject({ columnDef: "cassandraColumnDef", addColumn: "cassandraAddColumn" });
+  test("drops a column with no COLUMN keyword, as the legacy writer did", () => {
+    // Measured on 5.0.9 by the legacy writer: `DROP COLUMN extra` is "mismatched input 'extra' expecting EOF", while
+    // `DROP extra` succeeds.
+    const args = [COLUMNS.old, '"old"', TABLE] as const;
+    expect(cassandraDropColumn(...args)).toBe('ALTER TABLE "app"."orders" DROP "old";');
+    held("/migrationDdl/dropColumn", cassandraDropColumn(...args), args);
+  });
+
+  test("the manifest names the three functions, keeps its other declines, and the function table serves them", () => {
+    expect(engine.migrationDdl).toMatchObject({
+      columnDef: "cassandraColumnDef",
+      addColumn: "cassandraAddColumn",
+      dropColumn: "cassandraDropColumn",
+    });
     const names = readFunctionSlots(engine).names;
     expect(names).toContainEqual({ slot: "/migrationDdl/columnDef", name: "cassandraColumnDef" });
     expect(names).toContainEqual({ slot: "/migrationDdl/addColumn", name: "cassandraAddColumn" });
+    expect(names).toContainEqual({ slot: "/migrationDdl/dropColumn", name: "cassandraDropColumn" });
     expect(record.functions?.cassandra?.cassandraColumnDef).toBe(cassandraColumnDef);
     expect(record.functions?.cassandra?.cassandraAddColumn).toBe(cassandraAddColumn);
+    expect(record.functions?.cassandra?.cassandraDropColumn).toBe(cassandraDropColumn);
   });
 });

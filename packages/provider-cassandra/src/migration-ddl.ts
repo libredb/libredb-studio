@@ -1,12 +1,10 @@
 /**
- * Apache Cassandra's own migration DDL functions, which its manifest names at `migrationDdl.columnDef` and
- * `migrationDdl.addColumn` and the record's function table serves: a CQL column is a name and a type, and CQL adds one
- * with no COLUMN keyword. Studio calls each on its server only, handed names its engine's `sqlWriting.quoteIdentifier`
- * already quoted. Ported from Studio's legacy writers (`CASSANDRA_COLUMN_DEF` and `CASSANDRA_ADD_COLUMN` in
- * src/lib/db/providers/sql/cassandra/migration-ddl.ts at a3e79b594) with their statements unchanged; each was measured
- * against a live server. A dropped column is still declined in one line (`migrationDdl.dropColumn`): restoring the
- * legacy `ALTER TABLE <table> DROP <column>;` leaves that decline form stated by one engine alone, which the isolation
- * ratchet's single-consumer gate refuses until the lead decides it.
+ * Apache Cassandra's own migration DDL functions, which its manifest names at `migrationDdl.columnDef`,
+ * `migrationDdl.addColumn` and `migrationDdl.dropColumn` and the record's function table serves: a CQL column is a name
+ * and a type, and CQL adds and drops one with no COLUMN keyword. Studio calls each on its server only, handed names its
+ * engine's `sqlWriting.quoteIdentifier` already quoted. Ported from Studio's legacy writers (`CASSANDRA_COLUMN_DEF`,
+ * `CASSANDRA_ADD_COLUMN` and `CASSANDRA_DROP_COLUMN` in src/lib/db/providers/sql/cassandra/migration-ddl.ts at
+ * a3e79b594) with their statements unchanged; each was measured against a live server.
  */
 import type { MigrationColumn } from "@libredb/provider-sdk/sql";
 
@@ -24,3 +22,10 @@ export const cassandraColumnDef = (column: MigrationColumn, quoted: string): str
  */
 export const cassandraAddColumn = (definition: string, table: string): string =>
   `ALTER TABLE ${table} ADD ${definition};`;
+
+/**
+ * The statement dropping `column`, named `quoted`: `ALTER TABLE <table> DROP <column>;`. Measured on 5.0.9: `DROP COLUMN
+ * extra` is "mismatched input 'extra' expecting EOF" while `DROP extra` succeeds.
+ */
+export const cassandraDropColumn = (_column: MigrationColumn, quoted: string, table: string): string =>
+  `ALTER TABLE ${table} DROP ${quoted};`;

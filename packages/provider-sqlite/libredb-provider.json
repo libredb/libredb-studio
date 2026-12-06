@@ -537,9 +537,7 @@
           "decline": "-- SQLite: Cannot drop foreign key directly. Requires table recreation."
         },
         "addColumn": "addColumnStandard",
-        "dropColumn": {
-          "decline": "-- SQLite: Cannot drop column \"{name}\" directly. Requires table recreation."
-        },
+        "dropColumn": "dropColumnStandard",
         "modifyColumn": {
           "decline": "-- SQLite: Cannot alter column \"{name}\" type directly. Requires table recreation."
         },
