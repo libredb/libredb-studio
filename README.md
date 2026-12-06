@@ -110,7 +110,7 @@ npx @libredb/studio
 
 Then open **http://localhost:3000**. On first run, the admin password is printed to the log (zero-config).
 
-> Use HTTPS when accessing Studio over the network. For a trusted HTTP-only deployment (for example, `http://192.168.x.x:3000` on a LAN), set `AUTH_COOKIE_SECURE=false`. The health check can pass even when the browser rejects the session cookie. Password sign-in shows an error if the browser cannot establish a session over that HTTP connection.
+> If the browser reaches Studio at anything other than localhost or HTTPS (`http://192.168.x.x:3000` on a LAN, for example), serve Studio over HTTPS, or set `AUTH_COOKIE_SECURE=false` on a trusted network. Without either, the browser drops the session cookie: the health check passes, but password sign-in stops with an error that says so.
 
 > Need Helm, Homebrew, Snap, winget, or deb/rpm? See [all install options](#getting-started).
 

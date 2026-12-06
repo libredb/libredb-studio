@@ -21,7 +21,6 @@ import { OPENSHIFT_LOGIN_PATH } from "@/lib/openshift-auth/config";
 import type { PasskeySignInOffer } from "@/lib/passkey/api-types";
 import { passkeysUsableHere, signInWithPasskey } from "@/lib/passkey/client";
 import { RETURN_PATH_PARAM, safeReturnPath } from "@/lib/api/session-ended";
-import { isLoopbackHost } from "@/lib/auth-cookies";
 
 /**
  * One fixed sentence per failure class, keyed by the `?error=` code the OIDC routes redirect with.
@@ -175,10 +174,10 @@ export default function LoginForm({ authProvider, passkey, catalog }: LoginFormP
       const data = await response.json();
 
       if (data.success) {
-        // On remote HTTP a browser can discard a Secure cookie even though the login POST succeeds.
-        // Use the browser's URL so HTTPS terminated at a reverse proxy bypasses this check.
-        const { protocol, host } = window.location;
-        if (protocol === "http:" && !isLoopbackHost(host)) {
+        // A browser keeps a Secure cookie only on a secure context, so over plain HTTP on a host that is not
+        // loopback it can discard the session cookie of a login POST that succeeded. The page's own context
+        // decides, so HTTPS terminated at a reverse proxy skips the check (as passkeyPageBlocker does).
+        if (window.isSecureContext === false) {
           const session = await appFetch("/api/auth/me", { cache: "no-store" });
           if (!session.ok) {
             toast.error(

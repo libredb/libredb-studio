@@ -128,15 +128,16 @@ describe("LoginPage", () => {
     expect(mockToastSuccess).toHaveBeenCalledWith("Welcome back, admin!");
   });
 
+  // A browser keeps a Secure cookie only on a secure context (HTTPS, or a loopback host over HTTP), so the
+  // session is checked only on a page that is not one.
   test.each([
-    { origin: "http://192.168.1.3:3000", status: 401, checksSession: true, signsIn: false },
-    { origin: "http://192.168.1.3:3000", status: 200, checksSession: true, signsIn: true },
-    { origin: "http://192.168.1.3:3000", status: 503, checksSession: true, signsIn: false },
-    { origin: "https://studio.example.com", status: 401, checksSession: false, signsIn: true },
-    { origin: "http://localhost:3000", status: 401, checksSession: false, signsIn: true },
-  ])("handles password sign-in from $origin with session status $status", async (scenario) => {
-    const previousUrl = window.location.href;
-    window.location.href = scenario.origin;
+    { isSecureContext: false, status: 401, checksSession: true, signsIn: false },
+    { isSecureContext: false, status: 200, checksSession: true, signsIn: true },
+    { isSecureContext: false, status: 503, checksSession: true, signsIn: false },
+    { isSecureContext: true, status: 401, checksSession: false, signsIn: true },
+  ])("handles password sign-in with isSecureContext $isSecureContext and session status $status", async (scenario) => {
+    const previous = Object.getOwnPropertyDescriptor(window, "isSecureContext");
+    Object.defineProperty(window, "isSecureContext", { configurable: true, value: scenario.isSecureContext });
     const mockFetch = mock<(path: string, options?: RequestInit) => Promise<Response>>(async (path) =>
       path === "/api/auth/me"
         ? Response.json({ authenticated: scenario.status === 200 }, { status: scenario.status })
@@ -166,7 +167,8 @@ describe("LoginPage", () => {
         expect(mockFetch).toHaveBeenCalledTimes(1);
       }
     } finally {
-      window.location.href = previousUrl;
+      if (previous) Object.defineProperty(window, "isSecureContext", previous);
+      else delete (window as { isSecureContext?: boolean }).isSecureContext;
     }
   });
 

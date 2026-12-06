@@ -110,7 +110,7 @@ npx @libredb/studio
 
 然后打开 **http://localhost:3000**。首次启动时，管理员密码会打印到日志里（零配置）。
 
-> 如果浏览器不是通过 localhost 或 HTTPS 访问 Studio（例如局域网里的 `http://192.168.x.x:3000`），还需要设置 `AUTH_COOKIE_SECURE=false`。否则健康检查一切正常，登录却会静默失败，把你送回登录页。
+> 如果浏览器不是通过 localhost 或 HTTPS 访问 Studio（例如局域网里的 `http://192.168.x.x:3000`），请通过 HTTPS 提供 Studio，或在可信网络中设置 `AUTH_COOKIE_SECURE=false`。两者都没有时，浏览器会丢弃会话 cookie：健康检查一切正常，但密码登录会停下并显示说明原因的错误。
 
 > 需要 Helm、Homebrew、Snap、winget 或 deb/rpm？见[全部安装方式](#安装方式)。
 

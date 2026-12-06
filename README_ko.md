@@ -110,7 +110,7 @@ npx @libredb/studio
 
 그런 다음 [http://localhost:3000](http://localhost:3000)을 엽니다. 처음 실행하면 관리자 비밀번호가 로그에 출력되므로 별도의 설정이 필요하지 않습니다.
 
-> localhost 또는 HTTPS가 아닌 주소로 Studio에 접속하는 경우(예: 로컬 네트워크의 `http://192.168.x.x:3000`)에는 `AUTH_COOKIE_SECURE=false`를 설정해야 합니다. 설정하지 않으면 상태 확인에는 문제가 없더라도 로그인이 실패하여 다시 로그인 페이지로 이동할 수 있습니다.
+> localhost 또는 HTTPS가 아닌 주소로 Studio에 접속하는 경우(예: 로컬 네트워크의 `http://192.168.x.x:3000`)에는 Studio를 HTTPS로 제공하거나, 신뢰할 수 있는 네트워크라면 `AUTH_COOKIE_SECURE=false`를 설정해야 합니다. 둘 다 없으면 브라우저가 세션 cookie를 버리므로, 상태 확인은 통과하지만 비밀번호 로그인은 원인을 알려 주는 오류와 함께 멈춥니다.
 
 > Helm, Homebrew, Snap, winget 또는 deb/rpm을 사용하려면 [전체 설치 방법](#설치-방법)을 참고하세요.
 
