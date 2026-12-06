@@ -338,7 +338,8 @@
           "extraQueryOpeners": [],
           "extraSetOperators": [
             "MINUS"
-          ]
+          ],
+          "selectListHeads": []
         },
         "completion": {
           "formatSegment": {

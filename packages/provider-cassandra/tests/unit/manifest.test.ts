@@ -85,6 +85,7 @@ describe("the manifest", () => {
       "/presentation (added)",
       "/sqlStatements (added)",
       "/sqlText/readQueryForms (added)",
+      "/sqlText/updateTarget/selectListHeads (added)",
       "/sqlWriting/export/createTableKey/clause",
       "/sqlWriting/export/declareFromSample",
       "/sqlWriting/export/rewriteDeclared",

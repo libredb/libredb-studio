@@ -41,9 +41,12 @@ import {
   quoteTypedName,
 } from "@/lib/query-generators";
 import type { ColumnSchema } from "@/lib/types";
+import { servedEngine } from "@/lib/catalog/client-catalog";
+import { sqlTextOf } from "@/lib/db/sql-grammar";
+import { resolveUpdateTarget, selectsPlainColumn } from "@/lib/sql/update-target";
 import { composedCapabilities, plantedSqlEngines } from "../../helpers/generator-engine";
 import { withSqlStatements } from "../../helpers/package-catalog";
-import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
+import { publishedClientCatalog, publishedServerCatalog } from "../../helpers/planted-client-catalog";
 import { plantedSqlEngine } from "../../helpers/planted-sql-engine";
 import {
   PLANTED_REQUEST_FUNCTIONS,
@@ -565,6 +568,26 @@ describe("a package SQL engine's stated statement facts", () => {
         record.id,
         true,
         false,
+      ]);
+    }
+  });
+
+  test("Generate Query's TOP statement keeps its rows editable: the update target reader steps past the head the engine's grammar states", () => {
+    // #2265: SQL Server's Generate Query wrote `SELECT TOP 100`, whose first item the reader read as `TOP 100 Id`, so
+    // an inline edit of its rows was refused. Each engine stating a TOP row bound states the head its reader steps past.
+    const topped = [...publishedServerCatalog().engines.values()].filter(
+      (record) => record.source.package !== null && record.sqlStatements?.selectRowBound === "top",
+    );
+    expect(topped.length).toBeGreaterThan(0);
+    // The row the inline edit reads with, which the browser's catalog entry composes (use-inline-editing.ts).
+    const browser = publishedClientCatalog();
+    for (const record of topped) {
+      const written = generateSelectQuery(["c0", "orders"], [ID], record, composedCapabilities(record));
+      const row = sqlTextOf(servedEngine(browser, record.id));
+      expect([record.id, resolveUpdateTarget(written, row).kind, selectsPlainColumn(written, ID.name, row)]).toEqual([
+        record.id,
+        "table",
+        true,
       ]);
     }
   });

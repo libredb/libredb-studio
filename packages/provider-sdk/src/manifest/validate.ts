@@ -136,6 +136,7 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "sql-requests-beside-dialect",
   "function-name-shared",
   "sql-statements-empty",
+  "select-row-bound-unread",
   "temporal-literal-empty",
   "completion-quoting-unread",
   "char-range-inverted",
@@ -831,8 +832,10 @@ function readQueryFormsRefusals(engine: EngineDeclaration, at: string): SchemaRe
  * for an engine whose query language is SQL, since only an SQL engine's statements are written by Studio's SQL
  * generators; the written-in words of an engine stating statement language data are that data's agent text
  * `writtenIn`, their one home; request functions are named beside a dialect row naming none, since an object's
- * requests have one writer; and a member stating every fact at its none value says what the member left out says,
- * so "states none" has one spelling.
+ * requests have one writer; a row bound at the head is stated beside the TOP clause the engine's update target reader
+ * steps past (`sqlText.updateTarget.selectListHeads`), since otherwise every Generate Query statement Studio writes for
+ * the engine would read as a list whose first item is `TOP 100 ...`, and its rows could never be edited inline; and a
+ * member stating every fact at its none value says what the member left out says, so "states none" has one spelling.
  */
 function sqlStatementsRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
   const facts = engine.sqlStatements;
@@ -844,6 +847,9 @@ function sqlStatementsRefusals(engine: EngineDeclaration, at: string): SchemaRef
   }
   if (facts.requestFunctions !== null && engine.editor.dialect?.requestFunctions !== undefined) {
     return [schemaRefusal("sql-requests-beside-dialect", `${pointer}/requestFunctions`)];
+  }
+  if (facts.selectRowBound === "top" && engine.sqlText?.updateTarget.selectListHeads.includes("top") !== true) {
+    return [schemaRefusal("select-row-bound-unread", `${pointer}/selectRowBound`)];
   }
   const statesNone =
     facts.identifierQuoting === null &&
@@ -3769,6 +3775,8 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The function name at ${at} is a shared function of another slot, so Studio could not tell the package's own function from it: name the package's function apart from every shared name.`;
     case "sql-statements-empty":
       return `The SQL statement facts at ${at} state nothing: an engine that states none leaves the member out.`;
+    case "select-row-bound-unread":
+      return `The row bound at ${at} writes TOP at the head of Generate Query's SELECT, which the engine's update target reader does not step past, so no row of that statement could be edited inline: state top in sqlText.updateTarget.selectListHeads.`;
     case "completion-quoting-unread":
       return `The completion at ${at} reads no quoted qualifier back, though its completions offer quoted names: state the quote it reads.`;
     case "temporal-literal-empty":

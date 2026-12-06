@@ -372,7 +372,8 @@
             "DESCRIBE",
             "SHOW"
           ],
-          "extraSetOperators": []
+          "extraSetOperators": [],
+          "selectListHeads": []
         },
         "completion": {
           "formatSegment": null,

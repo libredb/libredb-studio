@@ -61,6 +61,7 @@ describe("the manifest", () => {
       "/presentation (added)",
       "/sqlText/paging (added)",
       "/sqlText/readQueryForms (added)",
+      "/sqlText/updateTarget/selectListHeads (added)",
       "/sqlWriting/export/compositeLiterals (added)",
       "/sqlWriting/export/typedLiteral",
       "/sqlWriting/forms (added)",

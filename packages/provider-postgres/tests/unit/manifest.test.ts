@@ -75,6 +75,7 @@ describe("the manifest", () => {
       "/sqlText/completion/readQuotedQualifier",
       "/sqlText/paging (added)",
       "/sqlText/readQueryForms (added)",
+      "/sqlText/updateTarget/selectListHeads (added)",
       "/sqlWriting/export/typedLiteral",
       "/sqlWriting/forms (added)",
     ]);

@@ -42,6 +42,7 @@
  * no statement is read, the target is refused by name and no column is vouched for.
  */
 
+import type { SelectListHead } from "@libredb/provider-sdk/manifest";
 import type { SqlGrammarSpec } from "@/lib/db/sql-grammar/types";
 import { isBareIdentifier } from "./identifier";
 import { IDENTIFIER_PART, IDENTIFIER_START, readSqlSpan } from "./spans";
@@ -360,6 +361,58 @@ function opensASubquery(pieces: Piece[], fromOffset: number, sqlText: SqlGrammar
  * by name before anything is read.
  */
 /**
+ * Where the select list starts past a TOP clause after `SELECT [ALL | DISTINCT]`, or null where `TOP` stands there in
+ * no form this reader can tell the end of.
+ *
+ * The clause is `TOP <n>` or `TOP (<expression>)`, then an optional `PERCENT`, then an optional `WITH TIES`, and it
+ * says how many rows come back, not where a field comes from: Generate Query writes `SELECT TOP 100` for an engine whose
+ * statement facts bound the rows at the head, and reading `TOP 100` as part of the first item refused every edit of
+ * its rows (#2265). It is read only where the engine's grammar states it (`selectListHeads`), and a manifest states it
+ * only where its grammar reserves the word, a rule of the schema's description that no validator can check:
+ * PostgreSQL reserves no `TOP`, and its `SELECT top(x) id FROM t` is a function's value under the alias `id`, which
+ * stepping past as a row count would vouch for as the table's own.
+ *
+ * `<n>` is one unbroken run of digits and points, the reader holding a number as one piece per character. A run
+ * straight into a name (`TOP 1e2 id`, `TOP 5id`) is not a count whose end this reader can tell, so it refuses, as it
+ * does a `TOP` followed by anything else, and a `WITH` not followed by `TIES`.
+ */
+function pastTopClause(top: readonly Piece[], start: number): number | null {
+  if (!isWord(top[start], "TOP")) return start;
+  const isChar = (piece: Piece | undefined, text: string) => piece?.kind === "other" && piece.text === text;
+  let at = start + 1;
+  if (isChar(top[at], "(")) {
+    // The parenthesised count is one `(` and one `)` at this level; its contents are deeper.
+    if (!isChar(top[at + 1], ")")) return null;
+    at += 2;
+  } else {
+    const numeric = (piece: Piece | undefined) => piece?.kind === "other" && /^[0-9.]$/.test(piece.text);
+    let digits = 0;
+    while (numeric(top[at]) && (at === start + 1 || top[at].start === top[at - 1].end)) {
+      if (top[at].text !== ".") digits++;
+      at++;
+    }
+    if (digits === 0) return null;
+    const next = top[at];
+    if (next !== undefined && next.kind !== "other" && next.start === top[at - 1].end) return null;
+  }
+  if (isWord(top[at], "PERCENT")) at++;
+  if (isWord(top[at], "WITH")) {
+    if (!isWord(top[at + 1], "TIES")) return null;
+    at += 2;
+  }
+  return at;
+}
+
+/**
+ * How the reader steps past each clause an engine's grammar states at the head of a select list
+ * (`updateTarget.selectListHeads`): where the list starts past it, the start unchanged where the clause is absent, or
+ * null where the clause stands there in no form the reader can tell the end of.
+ */
+const SELECT_LIST_HEADS: Readonly<Record<SelectListHead, (top: readonly Piece[], start: number) => number | null>> = {
+  top: pastTopClause,
+};
+
+/**
  * Whether `column` reaches the grid straight off the base table, rather than through an
  * expression or a rename.
  *
@@ -405,6 +458,13 @@ export function selectsPlainColumn(sql: string, column: string, sqlText: SqlGram
         start++;
       }
     }
+  }
+  // A clause the engine's grammar states at the list's head, such as SQL Server's `TOP`, says how many rows come back
+  // as well; one this reader cannot read to its end is refused, like every shape it cannot take apart.
+  for (const head of sqlText.updateTarget.selectListHeads) {
+    const past = SELECT_LIST_HEADS[head](top, start);
+    if (past === null) return false;
+    start = past;
   }
 
   // The select list, split on its own commas. A comma inside parens belongs to a function's

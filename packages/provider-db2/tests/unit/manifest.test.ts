@@ -70,6 +70,7 @@ describe("the manifest", () => {
       "/presentation (added)",
       "/sqlStatements (added)",
       "/sqlText/readQueryForms (added)",
+      "/sqlText/updateTarget/selectListHeads (added)",
       "/sqlWriting/forms (added)",
     ]);
   });

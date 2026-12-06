@@ -50,6 +50,20 @@ const DUCKDB_ROW = (() => {
   return row;
 })();
 
+/** SQL Server's row as its provider package's catalog entry composes it (packages/provider-mssql). */
+const MSSQL_ROW = (() => {
+  const row = sqlTextOf(committedPackageEngine("provider-mssql", "mssql").engine);
+  if (row === null) throw new Error("SQL Server's package serves no SQL text");
+  return row;
+})();
+
+/** PostgreSQL's row as its provider package's catalog entry composes it (packages/provider-postgres). */
+const POSTGRES_ROW = (() => {
+  const row = sqlTextOf(committedPackageEngine("provider-postgres", "postgres").engine);
+  if (row === null) throw new Error("PostgreSQL's package serves no SQL text");
+  return row;
+})();
+
 /**
  * A planted engine's SQL text whose grammar reads `#` as code and `[...]` as a subscript: the readings PostgreSQL's
  * cases here stood for until it moved into its provider package (#3177).
@@ -732,6 +746,73 @@ describe("selectsPlainColumn", () => {
     expect(selectsPlainColumn("SELECT DISTINCT product_id, sku FROM products", "product_id")).toBe(true);
     expect(selectsPlainColumn("SELECT ALL product_id, sku FROM products", "product_id")).toBe(true);
     expect(selectsPlainColumn("SELECT DISTINCT ON (sku) product_id, sku FROM products", "product_id")).toBe(true);
+  });
+
+  // SQL Server takes `TOP <n>` or `TOP (<expression>)`, each with an optional `PERCENT`, then an optional
+  // `WITH TIES`, after `SELECT [ALL | DISTINCT]`, and Generate Query writes `SELECT TOP 100` for it (#2265). The
+  // clause says how many rows come back, not where a field comes from, so the reader steps past it where the
+  // engine's grammar states it (`updateTarget.selectListHeads`). Cases after #2295, by its author.
+  test("a TOP clause the engine's grammar states is not part of the list", () => {
+    const plain = (sql: string, column = "id") => selectsPlainColumn(sql, column, MSSQL_ROW);
+    expect(plain("SELECT TOP 50 * FROM dbo.users;")).toBe(true);
+    expect(plain("SELECT TOP 100\n  id,\n  name\nFROM dbo.users\nWHERE 1=1;")).toBe(true);
+    expect(plain("SELECT TOP 100 [id], [name] FROM [dbo].[users]")).toBe(true);
+    expect(plain("SELECT TOP (50) * FROM dbo.users")).toBe(true);
+    expect(plain("SELECT TOP (@limit) id, name FROM dbo.users")).toBe(true);
+    expect(plain("SELECT TOP (SELECT COUNT(*) FROM dbo.orders) id FROM dbo.users")).toBe(true);
+    expect(plain("SELECT top 5 id FROM dbo.users")).toBe(true);
+    expect(plain("SELECT DISTINCT TOP 50 id, name FROM dbo.users")).toBe(true);
+    expect(plain("SELECT ALL TOP 50 id FROM dbo.users")).toBe(true);
+    expect(plain("SELECT TOP 10 PERCENT id FROM dbo.users")).toBe(true);
+    expect(plain("SELECT TOP 10.5 PERCENT id FROM dbo.users")).toBe(true);
+    expect(plain("SELECT TOP (10) PERCENT WITH TIES id FROM dbo.users ORDER BY id")).toBe(true);
+    expect(plain("SELECT TOP 5 WITH TIES id FROM dbo.users ORDER BY id")).toBe(true);
+    // A list with no TOP at its head is read as under any other row.
+    expect(plain("SELECT id, name FROM dbo.users")).toBe(true);
+    expect(plain("SELECT * FROM dbo.users")).toBe(true);
+    expect(plain("SELECT DISTINCT id FROM dbo.users")).toBe(true);
+    expect(plain("SELECT sku AS id FROM dbo.users")).toBe(false);
+  });
+
+  test("past a TOP clause, the list is read by the same rules", () => {
+    const plain = (sql: string, column = "id") => selectsPlainColumn(sql, column, MSSQL_ROW);
+    expect(plain("SELECT TOP 50 sku AS id FROM dbo.users")).toBe(false);
+    expect(plain("SELECT TOP 50 sku id FROM dbo.users")).toBe(false);
+    expect(plain("SELECT TOP (5) ROW_NUMBER() OVER (ORDER BY name) AS id, name FROM dbo.users")).toBe(false);
+    expect(plain("SELECT TOP 5 name FROM dbo.users")).toBe(false);
+    expect(plain("SELECT TOP 5 u.*, 1 AS id FROM dbo.users u")).toBe(false);
+  });
+
+  test("a TOP clause read in no form the grammar states refuses rather than guesses where the list starts", () => {
+    const plain = (sql: string) => selectsPlainColumn(sql, "id", MSSQL_ROW);
+    // A variable count takes the parentheses; a bare one is a syntax error, and so is a sign or a name.
+    expect(plain("SELECT TOP @n id FROM dbo.users")).toBe(false);
+    expect(plain("SELECT TOP -5 id FROM dbo.users")).toBe(false);
+    // Read one piece too far, each of these would leave a list whose last item is the plain id.
+    expect(plain("SELECT TOP @n, id FROM dbo.users")).toBe(false);
+    expect(plain("SELECT TOP -5, id FROM dbo.users")).toBe(false);
+    // A parenthesis closed by a stray `]` is no parenthesised count.
+    expect(plain("SELECT TOP (5] id FROM dbo.users")).toBe(false);
+    expect(plain("SELECT TOP id FROM dbo.users")).toBe(false);
+    expect(plain("SELECT TOP FROM dbo.users")).toBe(false);
+    // A count run straight into a name is no count this reader can tell the end of.
+    expect(plain("SELECT TOP 1e2 id FROM dbo.users")).toBe(false);
+    expect(plain("SELECT TOP 5id FROM dbo.users")).toBe(false);
+    // `WITH` not followed by `TIES` is not the clause's tail.
+    expect(plain("SELECT TOP 5 WITH id FROM dbo.users")).toBe(false);
+  });
+
+  test("an engine whose grammar states no TOP clause reads TOP as an item of the list", () => {
+    // PostgreSQL reserves no TOP: `top(x) id` is a function's value under the alias id, and stepping past it as a
+    // row count would vouch for a column the grid never shows. So is the no-connection row's reading.
+    for (const row of [POSTGRES_ROW, undefined]) {
+      expect(selectsPlainColumn("SELECT top(x) id FROM users", "id", row)).toBe(false);
+      expect(selectsPlainColumn("SELECT top (x) id FROM users", "id", row)).toBe(false);
+      expect(selectsPlainColumn("SELECT TOP 50 * FROM users", "id", row)).toBe(false);
+      // And a column named top is a column.
+      expect(selectsPlainColumn("SELECT top FROM boxes", "top", row)).toBe(true);
+      expect(selectsPlainColumn("SELECT top, id FROM boxes", "id", row)).toBe(true);
+    }
   });
 
   test("a reference can carry its schema as well as its table", () => {

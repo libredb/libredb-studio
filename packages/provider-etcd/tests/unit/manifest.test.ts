@@ -69,6 +69,7 @@ describe("the manifest", () => {
       "/safeguards/writePaths/editor/gate/module",
       "/safeguards/writePaths/maintenance/gate/module",
       "/safeguards/writePaths/objectEdit/gate/module",
+      "/sqlText/updateTarget/selectListHeads (added)",
       "/statementLanguageData",
     ]);
     expect(legacyDeclaration.statementLanguageData).toBeNull();

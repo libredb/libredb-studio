@@ -67,6 +67,7 @@ describe("the manifest", () => {
       "/sqlGenerators",
       "/sqlStatements (added)",
       "/sqlText/readQueryForms (added)",
+      "/sqlText/updateTarget/selectListHeads (added)",
       "/sqlWriting/export/typedLiteral",
       "/sqlWriting/forms (added)",
       "/sqlWriting/inlineEdit/boundEdit",

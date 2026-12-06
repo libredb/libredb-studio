@@ -61,6 +61,7 @@ describe("the manifest", () => {
       "/presentation (added)",
       "/sample (added)",
       "/sqlText/readsSqlText",
+      "/sqlText/updateTarget/selectListHeads (added)",
       "/statementLanguageData",
     ]);
     expect(engine?.sqlText?.readsSqlText).toBe(false);

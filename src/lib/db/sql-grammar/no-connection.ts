@@ -10,6 +10,7 @@ export const NO_CONNECTION_SQL_GRAMMAR: SqlGrammarSpec = {
     dashCommentNeedsSeparator: false,
     extraQueryOpeners: NO_EXTRA_WORDS,
     extraSetOperators: NO_EXTRA_WORDS,
+    selectListHeads: new Set(),
   },
   completion: { formatSegment: null, readQuotedQualifier: null },
 };
