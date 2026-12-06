@@ -102,21 +102,30 @@ const AGENT_ARTIFACT_TTL_MS =
  */
 export const AGENT_MAX_ARTIFACTS = 180;
 
-/**
- * The process-wide pair. Lazily built so that merely importing this module — which
- * a route does at build time — allocates nothing while the runtime is off.
- */
-let processResources: { tracker: ExecutionBudgetTracker; artifacts: ExecutionArtifactStore<QueryResult> } | null = null;
+const RESOURCES_KEY = Symbol.for("libredb-studio.agent-process-resources");
 
-function runResources(): { tracker: ExecutionBudgetTracker; artifacts: ExecutionArtifactStore<QueryResult> } {
-  processResources ??= {
+type ProcessResources = { tracker: ExecutionBudgetTracker; artifacts: ExecutionArtifactStore<QueryResult> };
+type ProcessResourcesHolder = { [RESOURCES_KEY]?: ProcessResources };
+
+/**
+ * The process-wide pair, on a global under a registered symbol. Next.js bundles
+ * instrumentation, whose resume sweep drives runs through this module
+ * (src/lib/agent/resume-sweep.ts), apart from the route handlers, so a
+ * module-level variable would hold one pair per bundle: a route would neither
+ * read a swept run's results nor see its executions in flight. Built on first
+ * use, so merely importing this module, which a route does at build time,
+ * allocates nothing while the runtime is off.
+ */
+function runResources(): ProcessResources {
+  const holder = globalThis as ProcessResourcesHolder;
+  holder[RESOURCES_KEY] ??= {
     tracker: new ExecutionBudgetTracker(),
     artifacts: new ExecutionArtifactStore<QueryResult>({
       ttlMs: AGENT_ARTIFACT_TTL_MS,
       maxArtifacts: AGENT_MAX_ARTIFACTS,
     }),
   };
-  return processResources;
+  return holder[RESOURCES_KEY];
 }
 
 /**

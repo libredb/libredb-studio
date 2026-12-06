@@ -778,6 +778,34 @@ describe("readAgentArtifact", () => {
     expect(readAgentArtifact("corr_read", 1_000 + LONGEST_DEADLINE_MS * 4)).toBeUndefined();
   });
 
+  test("a copy of the runtime another bundle loads drives against the same results and executions", async () => {
+    const runId = "arun_cross_bundle";
+    const correlationId = "corr_cross_bundle";
+    await openRun(runId);
+    await driveAgentRun(runId);
+    const { artifacts, tracker } = investigationCalls[0].resources;
+    const artifact = { correlationId, runId, operationId: "sql.query.read", createdAtMs: 1_000, value: RESULT };
+    artifacts.put(artifact, 1_000);
+
+    try {
+      // Bun caches the query-suffixed import as a module of its own, as Next.js bundles instrumentation, whose
+      // resume sweep imports this runtime (src/lib/agent/resume-sweep.ts), apart from the route handlers.
+      const otherBundle = "../../src/lib/agent/runtime.ts?other-bundle";
+      const otherRuntime = (await import(otherBundle)) as typeof import("@/lib/agent/runtime");
+      expect(otherRuntime.readAgentArtifact).not.toBe(readAgentArtifact);
+      expect(otherRuntime.readAgentArtifact(correlationId, 1_500)).toEqual(artifact);
+
+      await openRun("arun_cross_bundle_driven");
+      await otherRuntime.driveAgentRun("arun_cross_bundle_driven");
+      const driven = investigationCalls[investigationCalls.length - 1];
+      expect(driven.runId).toBe("arun_cross_bundle_driven");
+      expect(driven.resources.artifacts).toBe(artifacts);
+      expect(driven.resources.tracker).toBe(tracker);
+    } finally {
+      artifacts.releaseRun(runId);
+    }
+  });
+
   /**
    * The TTL is derived from the LONGEST workflow deadline, and it has to be: the store
    * is process-wide, so a TTL taken from a shorter row would expire a
