@@ -1237,7 +1237,7 @@ describe("schema refusals", () => {
           member,
         ] as const,
     ),
-    ...["dashCommentNeedsSeparator", "extraQueryOpeners", "extraSetOperators"].map(
+    ...["dashCommentNeedsSeparator", "extraQueryOpeners", "extraSetOperators", "selectListHeads"].map(
       (member) =>
         [
           `sqlText.updateTarget.${member}`,
@@ -2142,6 +2142,7 @@ describe("schema refusals", () => {
         dashCommentNeedsSeparator: true,
         extraQueryOpeners: ["PIVOT", "FROM"],
         extraSetOperators: ["MINUS"],
+        selectListHeads: ["top"],
       };
     });
     const quoted = ['"', "`", "[", null].map((nameQuote) =>
@@ -2455,6 +2456,9 @@ describe("schema refusals", () => {
     const stating = (facts: unknown, change: (draft: Json) => void = () => {}) =>
       manifest((m) => {
         m.engines[0].sqlStatements = facts;
+        // A row bound at the head is stated beside the TOP clause the update target reader steps past
+        // (select-row-bound-unread), which the case below leaves out on purpose.
+        if ((facts as Json | null)?.selectRowBound === "top") sqlTextOf(m).updateTarget.selectListHeads = ["top"];
         change(m);
       });
 
@@ -2559,6 +2563,31 @@ describe("schema refusals", () => {
       ).toEqual([]);
       expect(refusalSentence(refusal("sql-requests-beside-dialect", REQUESTS))).toBe(
         `The request functions at ${REQUESTS} are named beside a dialect row that names request functions, and an object's requests have one writer.`,
+      );
+    });
+
+    test("a TOP row bound is stated beside the TOP clause the engine's update target reader steps past", () => {
+      const BOUND = `${STATEMENTS}/selectRowBound`;
+      const unread = (facts: Json) => stating(facts, (m) => (sqlTextOf(m).updateTarget.selectListHeads = []));
+      // Generate Query writes SELECT TOP 100, and a reader that does not step past TOP refuses every edit of its rows.
+      expect(refusalsFor(unread({ ...none(), selectRowBound: "top" }))).toEqual([
+        refusal("select-row-bound-unread", BOUND),
+      ]);
+      expect(refusalsFor(unread(every()))).toEqual([refusal("select-row-bound-unread", BOUND)]);
+      expect(validator.validateEngine(unread(every()).engines[0])).toEqual({
+        admitted: false,
+        refusals: [refusal("select-row-bound-unread", "/sqlStatements/selectRowBound")],
+      });
+      // An engine with no SQL text has no reader to step past it either.
+      expect(refusalsFor(stating(every(), (m) => (m.engines[0].sqlText = null)))).toEqual([
+        refusal("select-row-bound-unread", BOUND),
+      ]);
+      // Beside the clause it is admitted; the clause is a fact of the grammar, stated with any bound or none.
+      expect(refusalsFor(stating(every()))).toEqual([]);
+      expect(refusalsFor(stating({ ...every(), selectRowBound: "limit" }))).toEqual([]);
+      expect(refusalsFor(manifest((m) => (sqlTextOf(m).updateTarget.selectListHeads = ["top"])))).toEqual([]);
+      expect(refusalSentence(refusal("select-row-bound-unread", BOUND))).toBe(
+        `The row bound at ${BOUND} writes TOP at the head of Generate Query's SELECT, which the engine's update target reader does not step past, so no row of that statement could be edited inline: state top in sqlText.updateTarget.selectListHeads.`,
       );
     });
 
@@ -3060,6 +3089,15 @@ describe("schema refusals", () => {
     );
 
     expect(refusalsFor(twice)).toEqual([refusal("duplicate", `${SQL_TEXT}/updateTarget/extraSetOperators/2`)]);
+    expect(refusalsFor(manifest((m) => (sqlTextOf(m).updateTarget.selectListHeads = ["top", "top"])))).toEqual([
+      refusal("duplicate", `${SQL_TEXT}/updateTarget/selectListHeads/1`),
+    ]);
+    // A head is one of the forms Studio reads, named as the schema names it.
+    for (const head of ["TOP", "first", "limit"]) {
+      expect(refusalsFor(manifest((m) => (sqlTextOf(m).updateTarget.selectListHeads = [head])))).toEqual([
+        refusal("value-not-allowed", `${SQL_TEXT}/updateTarget/selectListHeads/0`),
+      ]);
+    }
     expect(refusalsFor(twiceForm)).toEqual([refusal("duplicate", `${SQL_TEXT}/grammar/confirmForms/1`)]);
     expect(refusalsFor(twiceKey)).toEqual([refusal("duplicate", `${SQL_TEXT}/grammar/confirmConfigKeys/1`)]);
     expect(refusalsFor(badKey)).toEqual([refusal("pattern-mismatch", `${SQL_TEXT}/grammar/confirmConfigKeys/0`)]);

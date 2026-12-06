@@ -61,6 +61,7 @@ describe("the manifest", () => {
       "/sqlGenerators",
       "/sqlStatements (added)",
       "/sqlText/paging (added)",
+      "/sqlText/updateTarget/selectListHeads (added)",
     ]);
     // The generator forms the legacy declaration named were Studio's defaults but the quote, which sqlStatements states.
     expect(legacyDeclaration.sqlGenerators).toEqual({

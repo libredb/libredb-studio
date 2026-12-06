@@ -159,6 +159,7 @@ describe("the manifest", () => {
       "/presentation (added)",
       "/sqlStatements (added)",
       "/sqlText/paging (added)",
+      "/sqlText/updateTarget/selectListHeads (added)",
       "/sqlWriting/export/typedLiteral",
     ]);
   });

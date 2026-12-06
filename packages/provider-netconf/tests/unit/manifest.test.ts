@@ -66,6 +66,7 @@ describe("the manifest", () => {
       "/presentation (added)",
       "/safeguards/metadataOnly",
       "/safeguards/writePaths/editor/proof/module",
+      "/sqlText/updateTarget/selectListHeads (added)",
       "/statementLanguageData",
     ]);
     expect(legacyDeclaration.statementLanguageData).toBeNull();

@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "2f3f8df51bd9ddda6ab90e760714953440dec6ebea8b3da241bff70e2da1bbb7";
+export const MANIFEST_SCHEMA_SHA256 = "d202eb49b25bdb22347895690ef5ceeab8111b9769aecd487f2fd99823e838a6";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -2114,12 +2114,16 @@ export interface NoRedaction {
 /** The character that opens the engine's quoted identifier, whose closed names redaction keeps; null where the engine has none. */
 export type NameQuote = '"' | "`" | "[" | null;
 
-/** The facts the update target reader needs beyond the grammar. dashCommentNeedsSeparator: whether -- opens a comment only when a space or a control character follows it. extraQueryOpeners: the words beside the shared set that open a query. extraSetOperators: the words beside the shared set that join two queries. Each word list is empty where the engine adds none. */
+/** The facts the update target reader needs beyond the grammar. dashCommentNeedsSeparator: whether -- opens a comment only when a space or a control character follows it. extraQueryOpeners: the words beside the shared set that open a query. extraSetOperators: the words beside the shared set that join two queries. selectListHeads: the clauses beside ALL and DISTINCT that the engine's grammar takes after SELECT, before the select list's first item, each of which says how many rows come back rather than where a field comes from, so the reader steps past it to read the list. Each list is empty where the engine adds none. */
 export interface UpdateTargetWords {
   readonly dashCommentNeedsSeparator: boolean;
   readonly extraQueryOpeners: readonly SqlKeyword[];
   readonly extraSetOperators: readonly SqlKeyword[];
+  readonly selectListHeads: readonly SelectListHead[];
 }
+
+/** A clause at the head of a select list, in the form Studio reads it. top: TOP followed by an unsigned number or a parenthesised expression, then an optional PERCENT, then an optional WITH TIES, after SELECT and any ALL or DISTINCT; stated only by an engine whose grammar reserves TOP, so the word there can be nothing else, and the reader refuses a TOP it reads in no such form. */
+export type SelectListHead = "top";
 
 /** How completion quotes and reads qualified names. A provider package's engine names no function here: it states its quoting as data (completionQuoting, quotedQualifierReading) or null. */
 export interface CompletionReaders {

@@ -678,6 +678,52 @@ describe("useInlineEditing", () => {
       ]);
     });
 
+    test("a package SQL engine whose grammar states a TOP clause applies an edit of its Generate Query rows, and one stating none refuses it", async () => {
+      // #2265: SQL Server's Generate Query writes SELECT TOP 100, and the key check read TOP 100 as the first item.
+      const generated = "SELECT TOP 100\n  id,\n  name\nFROM users\nWHERE 1=1;";
+      const applying = async (heads: readonly string[]) => {
+        const { catalog, engine } = plantedSqlEngine({
+          edit: (planted) => {
+            declaring("placeholderQuestion")(planted as Record<string, Record<string, unknown>>);
+            (planted.sqlText as { updateTarget: { selectListHeads: readonly string[] } }).updateTarget.selectListHeads =
+              heads;
+          },
+        });
+        const { result } = renderHook(
+          () =>
+            useInlineEditing({
+              activeConnection: makeConnection({ type: engine.id as DatabaseConnection["type"] }),
+              currentTab: makeTab({
+                query: generated,
+                result: makeResult({ columnTypes: { id: "INTEGER", name: "TEXT" } }),
+              }),
+              executeQuery: mockExecuteQuery as (sql: string) => void,
+            }),
+          { catalog },
+        );
+        act(() => {
+          result.current.handleCellChange(makeChange({ newValue: "Alice Updated" }));
+        });
+        await act(async () => {
+          await result.current.handleApplyChanges();
+        });
+      };
+
+      await applying(["top"]);
+      expect(mockToastError).not.toHaveBeenCalled();
+      expect(updateCalls().map((call) => [call[0], (call[3] as { params?: unknown[] } | undefined)?.params])).toEqual([
+        ["UPDATE users SET `name` = ? WHERE `id` = ?", ["Alice Updated", 1]],
+      ]);
+
+      mockExecuteQuery.mockClear();
+      await applying([]);
+      expect(updateCalls()).toEqual([]);
+      expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
+        description:
+          "id is not read straight from the table here, so it cannot identify a row to write to. Edit the SQL manually.",
+      });
+    });
+
     test("an engine whose package writes its bound edits applies the values and binds Studio's server answered, before its key", async () => {
       const { catalog, engine } = plantedSqlEngine({
         functions: { acmeBound: () => null },

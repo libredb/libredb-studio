@@ -303,7 +303,8 @@
         "updateTarget": {
           "dashCommentNeedsSeparator": false,
           "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "extraSetOperators": [],
+          "selectListHeads": ["top"]
         },
         "completion": {
           "formatSegment": null,

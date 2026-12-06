@@ -8,6 +8,7 @@
  * (`dollarTags`, `rawStrings`, `confirmForms` and others), which its readers default when a grammar leaves them out,
  * and the composition leaves out each fact a declaration states at the reading its absence has.
  */
+import type { SelectListHead } from "@libredb/provider-sdk/manifest";
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 
 /** How a statement is redacted before it reaches the query event log. */
@@ -27,6 +28,8 @@ export interface UpdateTargetGrammar {
   readonly extraQueryOpeners: ReadonlySet<string>;
   /** Words besides the shared set that join two queries. */
   readonly extraSetOperators: ReadonlySet<string>;
+  /** Clauses besides `ALL` and `DISTINCT` the grammar takes before a select list's first item. */
+  readonly selectListHeads: ReadonlySet<SelectListHead>;
 }
 
 /** How completion quotes and reads qualified names. */

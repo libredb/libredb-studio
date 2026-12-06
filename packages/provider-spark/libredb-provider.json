@@ -385,7 +385,8 @@
         "updateTarget": {
           "dashCommentNeedsSeparator": false,
           "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "extraSetOperators": [],
+          "selectListHeads": []
         },
         "completion": {
           "formatSegment": null,

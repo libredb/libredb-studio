@@ -73,6 +73,7 @@ describe("the manifest", () => {
       "/grants (added)",
       "/objects (added)",
       "/presentation (added)",
+      "/sqlText/updateTarget/selectListHeads (added)",
       "/statementLanguageData",
     ]);
     expect(legacyDeclaration.statementLanguageData).toBeNull();

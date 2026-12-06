@@ -73,6 +73,7 @@ describe("the manifest", () => {
       "/sample (added)",
       "/sqlText/paging (added)",
       "/sqlText/readQueryForms (added)",
+      "/sqlText/updateTarget/selectListHeads (added)",
       "/sqlWriting/forms (added)",
     ]);
     expect(engine?.agent.overlay?.dialect?.catalogCapture).toEqual(

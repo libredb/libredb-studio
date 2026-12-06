@@ -100,6 +100,7 @@ describe("the manifest", () => {
       "/objects (added)",
       "/presentation (added)",
       "/safeguards/writePaths/editor/proof/module",
+      "/sqlText/updateTarget/selectListHeads (added)",
       "/statementLanguageData",
     ]);
     expect(differences(LEGACY.influxdb3.declaration, engineOf("influxdb3"))).toEqual([
@@ -112,6 +113,7 @@ describe("the manifest", () => {
       "/sqlStatements (added)",
       "/sqlText/paging (added)",
       "/sqlText/readQueryForms (added)",
+      "/sqlText/updateTarget/selectListHeads (added)",
     ]);
     // InfluxQL's language data, its dialect row, its tokenizer and its completions are stated (language.test,
     // confirmation.test, influxql-generators.test, grammar.test, editor-language.test and completions.test hold them to
