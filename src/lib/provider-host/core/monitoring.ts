@@ -11,7 +11,7 @@
  * both fresh for each call.
  *
  * The call is waited for with `awaitWithin` until the context's signal. An answer is read once with the SDK's check of
- * its call (clause C-112), whatever session answered it, a package's or the bridge's: `checkPanelAnswer` against the
+ * its call (clause C-112), whichever package's session answered it: `checkPanelAnswer` against the
  * form of the panel its request names, `checkPoolStatsAnswer` and `checkHealthAnswer`. One outside the SDK's types is
  * refused as a record, `called` true, each refusal naming its call's rule and its pointer, never a value. Past the
  * check the answer is the session's own, by reference, typed as the check answers it, and the caller reads the member

@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { sqlGrammarFor, sqlTextOf } from "@/lib/db/sql-grammar";
 import type { SqlGrammarSpec } from "@/lib/db/sql-grammar/types";
 import { resolveUpdateTarget as resolveWithRow, selectsPlainColumn as plainWithRow } from "@/lib/sql/update-target";
-import type { DatabaseType } from "@/lib/types";
 import { committedPackageEngine } from "../../helpers/committed-package-catalog";
 import { plantedSqlEngine } from "../../helpers/planted-sql-engine";
 import { withHashComment } from "../../helpers/planted-sql-grammar";
@@ -69,13 +68,11 @@ const SUBSCRIPTING = (() => {
   return row;
 })();
 
-// Each case reads the statement under a type's row of Studio's grammar table, the no-connection row where it names
-// none, or a planted row, as a browser caller hands the reader the row its engine's catalog entry composes
-// (`sqlTextOf`).
-const rowOf = (type?: DatabaseType | SqlGrammarSpec) => (typeof type === "object" ? type : sqlGrammarFor(type));
-const resolveUpdateTarget = (sql: string, type?: DatabaseType | SqlGrammarSpec) => resolveWithRow(sql, rowOf(type));
-const selectsPlainColumn = (sql: string, column: string, type?: DatabaseType | SqlGrammarSpec) =>
-  plainWithRow(sql, column, rowOf(type));
+// Each case reads the statement under the no-connection row where it names none, or under a planted row, as a browser
+// caller hands the reader the row its engine's catalog entry composes (`sqlTextOf`).
+const rowOf = (row?: SqlGrammarSpec) => row ?? sqlGrammarFor();
+const resolveUpdateTarget = (sql: string, row?: SqlGrammarSpec) => resolveWithRow(sql, rowOf(row));
+const selectsPlainColumn = (sql: string, column: string, row?: SqlGrammarSpec) => plainWithRow(sql, column, rowOf(row));
 
 // Inline grid editing writes `UPDATE <table> SET ...`, and this decides what `<table>`
 // may be. It used to be the tab's title, which is free text and outlives the query it was
@@ -761,7 +758,7 @@ describe("with no grammar", () => {
       expect([sql, plainWithRow(sql, "id", null)]).toEqual([sql, false]);
     }
     // The same statement, read under a grammar, names its table and vouches for its column.
-    expect(resolveWithRow("SELECT * FROM users", sqlGrammarFor(undefined))).toEqual({ kind: "table", table: "users" });
-    expect(plainWithRow("SELECT id FROM users", "id", sqlGrammarFor(undefined))).toBe(true);
+    expect(resolveWithRow("SELECT * FROM users", sqlGrammarFor())).toEqual({ kind: "table", table: "users" });
+    expect(plainWithRow("SELECT id FROM users", "id", sqlGrammarFor())).toBe(true);
   });
 });

@@ -2785,7 +2785,7 @@ export type AgentObjectInventoryRead =
  * Whether a run's object-inventory grounding is taken under the execution profile its statements are sent under: an
  * agent-mode run of a workflow that sends statements, on an engine whose statement language is its own (`kubectl`,
  * `mongo`). Such a run is refused at its grounding exactly where its first statement would be. A run on an engine whose
- * dialect states a catalog capture, a bundled overlay's or a provider package's, grounds through the composed catalog
+ * dialect states a catalog capture, a provider package's, grounds through the composed catalog
  * (its dialect's `catalogCapture`), under the read-only profile already; the other SQL
  * engines ground through `readObjectInventoryForGrounding` under the operations profile, which refuses only what their
  * own read-only open refuses, such as SQL Server's privileged principal (#1744's D345). Plan mode and the operations
@@ -2798,7 +2798,7 @@ export function groundsUnderExecutionProfile(context: AgentToolContext): boolean
 /**
  * Whether this run's grounding STATEMENTS are sent under the execution profile: its object inventory is
  * (`groundsUnderExecutionProfile`), or its dialect grounds through the composed catalog (its dialect's
- * `catalogCapture`, a bundled overlay's or a provider package's), whose statements are sent under the read-only profile
+ * `catalogCapture`, a provider package's), whose statements are sent under the read-only profile
  * in every mode. The statistics read follows
  * it (`readStatisticsForGrounding`), so a run that grounds under the operations profile never acquires the read-only
  * one: that acquisition runs the engine's own read-only open, which refuses a login that can write and may send a

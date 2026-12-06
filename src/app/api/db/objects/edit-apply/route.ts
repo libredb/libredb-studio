@@ -177,7 +177,7 @@ async function packageApply(
   const target = await open();
   requireEditableKind(sourceModel(target.session), plan.kind, {
     displayName: engine.displayName,
-    // A package's engine has no bundled type for the refusal to name its provider by.
+    // A package's engine names no provider type for the refusal.
     type: undefined,
   });
 

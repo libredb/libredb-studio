@@ -77,7 +77,6 @@
  *   declaration (`projectClientFacts`). It holds no grant, claim request, grammar, SQL text or language agent part;
  * - `relatives`: the compatible products the engine's package declares as its relatives (`DeclaredRelative`), the
  *   entries of its manifest's `compatibility` for the engine whose product is not its display name, in manifest order;
- *   Studio's own rows (`WIRE_COMPATIBLE_ENGINES` in ./compatibility) hold none;
  * - `presentation`: how the engine's package declares Studio draws it, its labels, icon and colour
  *   (docs/providers/CONTRACT.md, clause M-92), or null where it declares none;
  * - `offers`: what the engine offers each server path that reads an offer, one member per path (`EngineOffers`).

@@ -1001,7 +1001,7 @@ function defaultMockExecute(sql: string): Promise<[unknown[], unknown[]]> {
 /**
  * MariaDB answers `SELECT VERSION()` with its own build string. Measured on
  * `mariadb:12.3` (`12.3.2-MariaDB-ubu2404`), which is the version
- * `WIRE_COMPATIBLE_ENGINES` records for MariaDB.
+ * this package's manifest records for MariaDB (`compatibility`).
  */
 function mariaDBMockExecute(sql: string): Promise<[unknown[], unknown[]]> {
   if (sql.trim().toLowerCase().includes("version()")) {
@@ -2817,7 +2817,7 @@ describe("MySQLProvider", () => {
     });
 
     test("leaves every measured self-identifying version string as the server gave it", async () => {
-      // The exact strings WIRE_COMPATIBLE_ENGINES recorded from a live probe.
+      // The exact strings this package's manifest records from a live probe (`compatibility`).
       const probed = ["12.3.2-MariaDB-ubu2404", "8.0.11-TiDB-v8.5.1", "8.0.43-Vitess", "5.7.25-OceanBase_CE-v4.4.2.1"];
 
       for (const version of probed) {

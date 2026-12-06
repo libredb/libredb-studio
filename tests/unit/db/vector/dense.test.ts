@@ -11,7 +11,7 @@ import {
   type VectorRefusal,
   type VectorTarget,
   vectorNumbers,
-} from "@/lib/db/vector/dense";
+} from "@libredb/provider-sdk/vector";
 import { VECTOR_DTYPES, type VectorDType } from "@/lib/db/vector/types";
 import { tagged } from "../../../helpers/vector-fixtures";
 

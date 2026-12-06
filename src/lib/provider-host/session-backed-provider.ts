@@ -139,7 +139,7 @@
  * session is held; no member acquires by itself. `validate()` runs the cached open's check.
  * `queryReadOnly`, where the record offers `readOnlyStatements`, answers Studio's `QueryError` sentence, not-sent, since the cached session is no read-only statement session. `ProviderOptions` are not read.
  *
- * Like the factory's entry points, the providers hold no Studio session, listing or review: the embedder's code is the
+ * Like the factory's one-shot tunnel, the providers hold no Studio session, listing or review: the embedder's code is the
  * caller. `createDatabaseProvider`'s is in no cache, so no profile, owner removal or idle sweep applies to it. Nothing
  * in Studio's server imports this module.
  */

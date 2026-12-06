@@ -20,6 +20,9 @@ import {
   errorRecord,
   PROVIDER_TEXT_WITHHELD,
   providerTextScrub,
+  readObjectEditOutcome,
+  readObjectEditPlan,
+  readObjectEditRefusal,
   recordedProviderCode,
   scrubKeyScanPage,
   scrubKindCounts,
@@ -27,10 +30,6 @@ import {
   scrubMaintenanceResult,
   scrubMonitoringData,
   scrubObjectDetail,
-  scrubObjectEditOutcome,
-  scrubObjectEditPlan,
-  scrubObjectEditPreimage,
-  scrubObjectEditRefusal,
   scrubSourceDocument,
   withholdProviderError,
 } from "@/lib/db/operations/provider-text";
@@ -348,7 +347,8 @@ describe("on every route that resolves the calling connection", () => {
           readOutcome: { scope: "incomplete", endReason: `ended for ${form}`, provenLoss: [`lost for ${form}`] },
         },
       );
-      const refusal = scrubObjectEditRefusal(scrub, {
+      const words = { scrub, ownWords: "scrubbed", route: "provider-text" } as const;
+      const refusal = readObjectEditRefusal(words, {
         refusal: "privilege",
         sentence: `denied ${form}`,
         code: `E${form}`,
@@ -360,16 +360,11 @@ describe("on every route that resolves the calling connection", () => {
         PROVIDER_TEXT_WITHHELD,
         PROVIDER_TEXT_WITHHELD,
       ]);
-      const plan = scrubObjectEditPlan(scrub, {
+      const plan = readObjectEditPlan(words, {
         ...EDIT_PLAN,
         revision: { check: "unavailable", reason: `unreadable for ${form}` },
       });
       expect(plan.revision).toEqual({ check: "unavailable", reason: PROVIDER_TEXT_WITHHELD });
-      const preimage = scrubObjectEditPreimage(scrub, {
-        text: "SELECT 1",
-        language: "pgsql",
-        truncated: { limit: 8, reason: `cut for ${form}` },
-      });
       const outcomes = (
         [
           {
@@ -399,11 +394,11 @@ describe("on every route that resolves the calling connection", () => {
             duration: 1,
           },
         ] satisfies ObjectEditOutcome[]
-      ).map((outcome) => scrubObjectEditOutcome(scrub, outcome));
+      ).map((outcome) => readObjectEditOutcome(words, outcome));
       expect(recordedProviderCode(scrub, form)).toBeUndefined();
       expectNoForm(
         "a success answer's sentences",
-        JSON.stringify([monitoring, result, preview, page, refusal, plan, preimage, outcomes]),
+        JSON.stringify([monitoring, result, preview, page, refusal, plan, outcomes]),
       );
     }
   });

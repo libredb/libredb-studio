@@ -1,9 +1,9 @@
 /**
  * The query generators read an engine's catalog entry, never its type (#2677, part c1): a dialect engine's tree click
  * and Generate Query write its dialect's request templates, a package's included, and its SQL forms are never read; an
- * SQL engine's forms are composed once per entry from Studio's SQL generator function table under the engine's id,
- * which holds no package's functions, so an entry whose forms name one is refused by Studio's sentence where a request
- * needs them (docs/providers/CONTRACT.md, clauses C-106 and S-22); and an entry stating no forms writes the shared ones.
+ * SQL engine's forms name its package's own functions, which Studio does not run, so an entry stating forms is refused
+ * by Studio's sentence where a request needs them (docs/providers/CONTRACT.md, clauses C-106 and S-22); and an entry
+ * stating no forms writes the shared ones.
  *
  * Every engine is read from a browser's copy of a catalog (tests/helpers/generator-engine.ts), the bundled one or one
  * serving planted package engines whose ids are generated at run time, so this file names no engine.

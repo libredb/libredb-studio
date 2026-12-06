@@ -8,8 +8,7 @@
  * the pass core runs after it, over every error, warning and notice text a provider hands core on those paths, and over
  * the sentences an object read answers in a provider's words (`scrubKindCounts`, `scrubObjectDetail` and `scrubSourceDocument`, which read
  * them under the record's grant of a package's own words, `providerSentence`) and a success answer writes in them (`scrubMonitoringData`, `scrubMaintenanceResult`,
- * `scrubMaintenancePreview`, `scrubKeyScanPage`, and an object edit's `scrubObjectEditRefusal`, `scrubObjectEditPlan`,
- * `scrubObjectEditPreimage` and `scrubObjectEditOutcome`, or a provider package's `readObjectEditRefusal`,
+ * `scrubMaintenancePreview`, `scrubKeyScanPage`, and a provider package's object edit `readObjectEditRefusal`,
  * `readObjectEditPlan` and `readObjectEditOutcome`), before any fence, prompt, ledger row, response or log line.
  * A code a record keeps goes through `recordedProviderCode`. It reads the secret-class values
  * of the calling connection that its providers receive (`ScrubbedProviders`) through the central walk
@@ -19,7 +18,7 @@
  * What it does not catch, stated in docs/AGENT_DATA_FLOW.md: a secret that is part of a field's value rather than
  * the whole of it, an echo in a different case, and database content, which is never scrubbed.
  *
- * It also says who wrote a refusal: `providerAuthor` names the provider for a fence or a notice, and
+ * It also says who wrote a refusal: `engineAuthor` names the provider for a fence or a notice, and
  * `isStudioRefusal` tells Studio's own refusals apart by class, never by text or code. And it is the only builder of
  * an error's full record (`errorRecord`), whose string fields therefore never hold a form, and which keeps the
  * error's own kind, code and outcome when its text is withheld.
@@ -63,7 +62,6 @@ import type {
   ObjectDetail,
   ObjectEditOutcome,
   ObjectEditPlan,
-  ObjectEditPreimage,
   ObjectEditRefusal,
   ObjectEditRevision,
   ObjectSourceDocument,
@@ -352,18 +350,12 @@ export function scrubKeyScanPage(words: ProviderWords, page: KeyScanPage): KeySc
 
 /**
  * How an object edit's provider text reaches the client: each sentence, and each engine code, which the client shows
- * apart from the sentences, or undefined where the code is left out. One walk of each shape below serves both readings,
- * the connection's scrub (`scrubObjectEdit*`) and the record's words grant for a provider
+ * apart from the sentences, or undefined where the code is left out, under the record's words grant for a provider
  * package (`readObjectEdit*`).
  */
 interface EditTextReading {
   sentence(text: string): string;
   code(text: string): string | undefined;
-}
-
-/** The scrub reading: every sentence and code through core's scrub of the connection. */
-function scrubReading(scrub: ProviderTextScrub): EditTextReading {
-  return { sentence: (text) => scrubProviderText(scrub, text), code: (text) => scrubProviderText(scrub, text) };
 }
 
 /**
@@ -445,36 +437,6 @@ function readOutcome(reading: EditTextReading, outcome: ObjectEditOutcome): Obje
     case "applied-elsewhere":
       return outcome;
   }
-}
-
-/**
- * An object edit refusal with its `sentence`, and its `code` and `hint` when present, scrubbed: the engine's own words
- * and identifier. A string code is scrubbed whole, as a warning's is. The refusal class and the position are kept.
- */
-export function scrubObjectEditRefusal(scrub: ProviderTextScrub, refusal: ObjectEditRefusal): ObjectEditRefusal {
-  return readRefusal(scrubReading(scrub), refusal);
-}
-
-/**
- * A plan with the `reason` of a revision of check `"unavailable"` scrubbed; any other plan is answered as given. Its
- * unit, session pins, revision token and basis and its consequences are database facts, never scrubbed.
- */
-export function scrubObjectEditPlan(scrub: ProviderTextScrub, plan: ObjectEditPlan): ObjectEditPlan {
-  return readPlan(scrubReading(scrub), plan);
-}
-
-/** A build's pre-image with its `truncated.reason` scrubbed; its text is database content, kept as given. */
-export function scrubObjectEditPreimage(scrub: ProviderTextScrub, preimage: ObjectEditPreimage): ObjectEditPreimage {
-  return readTruncation(scrubReading(scrub), preimage);
-}
-
-/**
- * An apply outcome with each sentence and engine code the provider wrote scrubbed: a refusal's, an engine's concurrent
- * refusal's sentence and code, an interruption's sentence, the current text's truncation reason and an unavailable
- * revision's reason. What was written and lost, the current text, the commit disposition and the duration are kept.
- */
-export function scrubObjectEditOutcome(scrub: ProviderTextScrub, outcome: ObjectEditOutcome): ObjectEditOutcome {
-  return readOutcome(scrubReading(scrub), outcome);
 }
 
 /**

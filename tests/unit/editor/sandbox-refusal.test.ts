@@ -66,7 +66,7 @@ describe("sandboxRefusal", () => {
     );
     // Read under no dialect's grammar: LibreDB's legacy row, the other engine here, left with its move into its provider
     // package (#3182), and a bundled engine's by-type grammar goes with the legacy machinery (backlog PP398).
-    expect(sandboxRefusal("COMMIT", resolveSqlGrammar(undefined), undefined, undefined)).toContain("cannot run COMMIT");
+    expect(sandboxRefusal("COMMIT", resolveSqlGrammar(), undefined, undefined)).toContain("cannot run COMMIT");
   });
 
   test("refuses ROLLBACK and ABORT, which would end the transaction early", () => {

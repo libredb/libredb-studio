@@ -8,8 +8,10 @@
  * bridge answers for a connected provider (clause C-50).
  *
  * A provider is built from the connection's fields and from the marks core sets beside them under symbol keys: the
- * tunnel's far end and the literal seed-file mark (`WithTunnelFarEnd` and `WithLiteralSeedFile` in src/lib/types.ts), and the files core admitted (`admittedFileConnection` and `admittedHostPathConnection` in
- * src/lib/db/provider-files.ts). The connection census covers the fields and the mark census covers the marks.
+ * tunnel's far end and the literal seed-file mark (`WithTunnelFarEnd` and `WithLiteralSeedFile` in src/lib/types.ts).
+ * The connection census covers the fields and the mark census covers the marks. The files core admitted reach a
+ * package's open as members of its context (`admittedFile` and `admittedHostPaths` in src/lib/db/provider-files.ts),
+ * never as marks.
  *
  * The census is exhaustive by type. Each record below is a `Record` over the keys of a Studio type, so a new key fails
  * `bun run typecheck` here until it is placed, and every placement names its contract member as a key of the SDK's own
@@ -193,13 +195,11 @@ import type {
   SSLConfig,
   SSLMode,
   TunnelFarEnd,
-  WithAdmittedFile,
-  WithAdmittedHostPaths,
   WithLiteralSeedFile,
   WithTunnelFarEnd,
 } from "@/lib/types";
 import type { getAppVersion } from "@/lib/app-version";
-import { ADMITTED_FILE, ADMITTED_HOST_PATHS, LITERAL_SEED_FILE, TUNNEL_FAR_END } from "@/lib/types";
+import { LITERAL_SEED_FILE, TUNNEL_FAR_END } from "@/lib/types";
 import { nonEmptySubjects } from "../../helpers/served-subjects";
 import { shippedEngines } from "../../helpers/shipped-engines";
 
@@ -393,15 +393,13 @@ const CONNECTION_CENSUS = {
 
 /** The marks core sets on the connection a provider is built from, beside its fields: its symbol keys. */
 type ConnectionMark = Exclude<
-  keyof (DatabaseConnection & WithTunnelFarEnd & WithLiteralSeedFile & WithAdmittedFile & WithAdmittedHostPaths),
+  keyof (DatabaseConnection & WithTunnelFarEnd & WithLiteralSeedFile),
   keyof DatabaseConnection
 >;
 
 const MARK_CENSUS = {
   [TUNNEL_FAR_END]: { where: "open-context", member: "tunnelFarEnd" },
   [LITERAL_SEED_FILE]: { where: "policy", member: "literalSeedFile" },
-  [ADMITTED_FILE]: { where: "open-context", member: "admittedFile" },
-  [ADMITTED_HOST_PATHS]: { where: "open-context", member: "admittedHostPaths" },
 } as const satisfies { readonly [K in ConnectionMark]: InputPlacement };
 
 const OPTIONS_CENSUS = {
@@ -989,13 +987,8 @@ describe("the call surface census", () => {
     expect([...fieldNames].filter((name) => !connectionFields.includes(name))).toEqual([]);
     expect(Object.keys(BUILD_CONTEXT_CENSUS)).toContain("egress");
     expect(Object.keys(OPTIONS_CENSUS)).toEqual(["pool", "queryTimeout", "ssl", "timezone"]);
-    expect(Reflect.ownKeys(MARK_CENSUS)).toEqual([
-      TUNNEL_FAR_END,
-      LITERAL_SEED_FILE,
-      ADMITTED_FILE,
-      ADMITTED_HOST_PATHS,
-    ]);
-    expect(placements().filter(([census]) => census === "connection marks")).toHaveLength(4);
+    expect(Reflect.ownKeys(MARK_CENSUS)).toEqual([TUNNEL_FAR_END, LITERAL_SEED_FILE]);
+    expect(placements().filter(([census]) => census === "connection marks")).toHaveLength(2);
   });
 
   test("every member of today's console answer and request has a place in the console calls", () => {
@@ -1723,17 +1716,13 @@ describe("the call surface census", () => {
       Mutual<SdkTrustMaterial, TrustMaterial>,
       Mutual<PoolSettings, PoolConfig>,
       Mutual<SdkTunnelFarEnd, TunnelFarEnd>,
-      Mutual<
-        NonNullable<OpenContext["admittedHostPaths"]>,
-        NonNullable<WithAdmittedHostPaths[typeof ADMITTED_HOST_PATHS]>
-      >,
       Mutual<Warning, QueryWarning>,
       Mutual<VectorColumnShape, VectorColumn>,
       Mutual<EndScopeAnswer["openTransaction"], OpenQueryTransactionOutcome>,
       Mutual<CancelAnswer["cancelled"], Awaited<ReturnType<QueryCancelProvider["cancelQuery"]>>>,
       Mutual<NonNullable<TransactionAnswer["stateReported"]>, BeginTransactionResult["stateReported"]>,
       Mutual<NonNullable<CallContext["studioVersion"]>, NonNullable<ReturnType<typeof getAppVersion>>>,
-    ] = [true, true, true, true, true, true, true, true, true, true, true, true];
+    ] = [true, true, true, true, true, true, true, true, true, true, true];
 
     // A sample of each shape crosses both ways, so the types above are not only declared but used.
     const tls: SSLConfig = { mode: "verify-full", caCert: "ca", rejectUnauthorized: true };
@@ -1750,7 +1739,7 @@ describe("the call surface census", () => {
     const sdkFarEnd: SdkTunnelFarEnd = farEnd;
     const farEndBack: TunnelFarEnd = sdkFarEnd;
 
-    expect(parity).toEqual([true, true, true, true, true, true, true, true, true, true, true, true]);
+    expect(parity).toEqual([true, true, true, true, true, true, true, true, true, true, true]);
     expect(back).toEqual([tls, egress, trust, pool]);
     expect(farEndBack).toEqual(farEnd);
   });

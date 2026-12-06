@@ -231,8 +231,9 @@ export function declaredConsoleLanguages(catalog: ClientCatalog): Readonly<Recor
  * `registerDeclaredCompletions` over the editor's schema objects, and no completion source where it states none. It has
  * no formatter, so the tab has no Format button, and no console. A tokenizer stated under an id `EDITOR_LANGUAGES`
  * holds is no row here: Studio's language keeps drawing the tabs, and the tokenizer completes that engine's editors
- * alone (`declaredEngineCompletions`). No bundled declaration states a tokenizer as data: `composeEditorLanguages`
- * refuses one at load as a language Studio holds no code for.
+ * alone (`declaredEngineCompletions`). Studio's held editor languages (`HELD_EDITOR_LANGUAGES`, which
+ * `composeEditorLanguages` composes at load) state no tokenizer as data, so a tokenizer reaches the editor only from a
+ * served engine's entry.
  *
  * @throws {Error} Naming the id and both engines, where two served engines state one tokenizer id with different
  * facts, which the server's catalog refuses before it serves them (its `editor-language` set rule), so a host defect.

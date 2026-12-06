@@ -64,7 +64,8 @@ export class EngineIcons {
 
   /**
    * The display name the current backend's engines/list answer carries for a type it lists (a package engine's
-   * declared one included), else the index's label of an indexed type (a bundled engine before any backend answered),
+   * declared one included), else the index's label of an indexed type (an engine of a bundled package that declares an
+   * icon, before any backend answered),
    * else the type itself.
    */
   label(type: string): string {

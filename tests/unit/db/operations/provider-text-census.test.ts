@@ -150,8 +150,7 @@ const PROVIDER_SENTENCE_MEMBERS = new Set(["unavailable", "sampledFrom", "needsC
  * Each provider method whose answer carries sentences in the provider's words, and the core scrubs a declaration that
  * reads it calls to answer them: the object reads', a monitoring answer's panel errors, whether read from the provider
  * or through the monitoring facade's dashboard read, a maintenance answer's message,
- * a maintenance preview's sentences, a key page's skipped reason and read outcome, and an object edit's refusal, plan,
- * pre-image and outcome sentences.
+ * a maintenance preview's sentences, and a key page's skipped reason and read outcome.
  */
 const SENTENCE_ANSWERS: Readonly<Record<string, readonly string[]>> = {
   countObjects: ["scrubKindCounts"],
@@ -163,8 +162,6 @@ const SENTENCE_ANSWERS: Readonly<Record<string, readonly string[]>> = {
   runMaintenance: ["scrubMaintenanceResult"],
   previewMaintenance: ["scrubMaintenancePreview"],
   scanKeysPage: ["scrubKeyScanPage"],
-  buildObjectEdit: ["scrubObjectEditRefusal", "scrubObjectEditPlan", "scrubObjectEditPreimage"],
-  applyObjectEdit: ["scrubObjectEditOutcome"],
 };
 
 /** What the tests ask of one source file, read from its syntax tree in one walk; the tree itself is not kept. */

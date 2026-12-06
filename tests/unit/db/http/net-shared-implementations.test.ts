@@ -15,7 +15,6 @@ import path from "node:path";
 import ts from "typescript";
 import * as net from "@libredb/provider-sdk/net";
 import { DatabaseConfigError } from "@/lib/db/errors";
-import * as fetchFailure from "@/lib/db/http/fetch-failure";
 import { endpointUrl, httpOrigin } from "@/lib/db/http/endpoint";
 import * as nodeTransport from "@/lib/db/http/node-transport";
 import { ALLOWS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
@@ -79,9 +78,7 @@ afterEach(async () => {
 });
 
 describe("core's HTTP modules and the SDK's request", () => {
-  test("core's fetch failure wording, TLS failure code test, idle socket bound, TLS connect options and TLS identity options are the SDK's, by identity", () => {
-    expect(fetchFailure.describeFetchFailure).toBe(net.describeFetchFailure);
-    expect(fetchFailure.networkFailureKind).toBe(net.networkFailureKind);
+  test("core's TLS failure code test, idle socket bound, TLS connect options and TLS identity options are the SDK's, by identity", () => {
     expect(nodeTransport.isTlsFailureCode).toBe(net.isTlsFailureCode);
     expect(nodeTransport.IDLE_SOCKET_MS).toBe(net.IDLE_SOCKET_MS);
     expect(nodeTransport.nodeTlsConnectOptions).toBe(net.tlsConnectOptions);

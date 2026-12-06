@@ -72,7 +72,7 @@ export function tunnelRoute(tunnel: SSHTunnelConfig | undefined): string {
  *   `host`/`port`/`user`/`database` branch below it. URI handling is also in
  *   `mysqlPoolConfig()` in MySQL's provider package (`uri`),
  *   `connectString()` in Oracle's provider package (`packages/provider-oracle/src/connection.ts`),
- *   `admittedFileConnection()` in `src/lib/db/provider-files.ts` (SQLite's file),
+ *   `admittedFile()` in `src/lib/db/provider-files.ts` (SQLite's file),
  *   `buildConnectionString()` in MongoDB's provider package,
  *   `resolveConnection()` in libSQL's provider package,
  *   ClickHouse's provider's connection resolution, and

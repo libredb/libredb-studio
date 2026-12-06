@@ -30,11 +30,10 @@
  *    implied. Never read one dialect's rule off another's behaviour.
  *
  * The facts' type, `SqlGrammar`, and the compatibility default, `DEFAULT_SQL_GRAMMAR`, are the SDK's
- * (`@libredb/provider-sdk/sql`), so this module holds only the two readers of the no-connection row.
+ * (`@libredb/provider-sdk/sql`), so this module holds only the one reader of the no-connection row.
  */
 
 import { sqlGrammarFor } from "@/lib/db/sql-grammar";
-import type { DatabaseType } from "@/lib/types";
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 
 export type { SqlGrammar };
@@ -42,36 +41,8 @@ export type { SqlGrammar };
 /**
  * The grammar to read a statement under when no engine is named: the compatibility default, `DEFAULT_SQL_GRAMMAR`. A
  * reader holding an engine reads the grammar its catalog entry serves (`sqlTextOf`, or the engine record's
- * `statementGrammar`); Studio holds no grammar by type id, so a defined type is refused with `UnknownProviderError`
- * (`sqlGrammarFor`).
- *
- * @throws {UnknownProviderError} When `type` is defined.
+ * `statementGrammar`); Studio holds no grammar by type id.
  */
-export function resolveSqlGrammar(type?: DatabaseType): SqlGrammar {
-  return sqlGrammarFor(type).grammar;
-}
-
-/**
- * Whether this dialect's query text is SQL - the question BEFORE which SQL grammar
- * to read it under. Each engine's module states it as `readsSqlText`, with the reason.
- *
- * `resolveSqlGrammar` has an answer for every type id, so without this a Mongo
- * document or a Redis command is simply read as SQL under the compatibility
- * grammar. For a reader that only ever declines to act, that costs nothing. For the
- * confirmation gate it cost a false prompt on ordinary reads: the escaped quote in
- * `{"filter":{"msg":"say \"hi\""}}` or in `GETRANGE k "a\"b" 0 1` is an unresolvable
- * literal to a SQL span reader and a perfectly closed one in the grammar the text is
- * actually written in - and the dialog then said the statement could not be read
- * about text that reads fine. An operator who learns to click the confirmation away
- * is the one thing that gate cannot survive.
- *
- * An absent type gets the compatibility default and reads as SQL, which keeps every
- * existing caller that names no dialect on today's reading. Any defined value is
- * refused with `UnknownProviderError` (`sqlGrammarFor`), since Studio holds no
- * grammar by type id.
- *
- * @throws {UnknownProviderError} When `type` is defined.
- */
-export function readsSqlText(type?: DatabaseType): boolean {
-  return sqlGrammarFor(type).readsSqlText;
+export function resolveSqlGrammar(): SqlGrammar {
+  return sqlGrammarFor().grammar;
 }

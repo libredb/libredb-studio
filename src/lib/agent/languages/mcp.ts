@@ -141,9 +141,9 @@ const SERVED_MCP_FACETS = new WeakMap<
  * Each statement language's MCP facet, or null where the language has no MCP tool: the module languages' facets, then
  * each language the installed catalog serves as data, its facet composed from its data, or null where its data states
  * no MCP statement tool; composed once per installed catalog. Boot refuses a package granted a language whose tool a
- * module language, a bundled declared language or another granted language holds (C-106 `mcp-tool`), so a declared
- * tool a module language's tool holds, or one two declared languages state, fails here by name only for a catalog
- * composed past the boot or a bundled declaration (`declaredMcpFacets`).
+ * module language or another granted language holds (C-106 `mcp-tool`), so a declared tool a module language's tool
+ * holds, or one two declared languages state, fails here by name only for a catalog composed past the boot
+ * (`declaredMcpFacets`).
  *
  * @throws {AgentLanguageCompositionOrderError} While boot has begun and not yet installed the server's engine catalog.
  * @throws {AgentLanguageCatalogBootUnfinishedError} After a boot that ended by an error before it installed the

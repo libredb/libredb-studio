@@ -341,7 +341,7 @@ describe("an entry naming an engine the installed catalog serves", () => {
     const error = read.kind === "refused" ? read.error : undefined;
     expect(error).toBeInstanceOf(DatabaseConfigError);
     expect(error?.message).toBe(
-      'LIBREDB_ENABLED_PROVIDERS names "acmenone", which names no engine this LibreDB Studio knows, bundled, from an admitted provider package or from a refused one. List engine ids such as postgres, separated by commas.',
+      'LIBREDB_ENABLED_PROVIDERS names "acmenone", which names no engine this LibreDB Studio knows, from an admitted provider package or from a refused one. List engine ids such as postgres, separated by commas.',
     );
     expect(() => enabledProviderTypes()).toThrow(error as DatabaseConfigError);
   });

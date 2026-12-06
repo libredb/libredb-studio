@@ -3,8 +3,12 @@
  * repeated or unnamed column keeps its own value.
  */
 import { describe, expect, test } from "bun:test";
-import { QueryError } from "@/lib/db/errors";
-import { keyRowsByPosition } from "@/lib/db/utils/positional-rows";
+import { keyRowsByPosition } from "@libredb/provider-sdk/rows";
+
+/** No case here has a row to refuse. */
+const unreached = (message: string): Error => {
+  throw new Error(`no row was expected to be refused: ${message}`);
+};
 
 describe("keyRowsByPosition", () => {
   test("each value lands under the name at its own position", () => {
@@ -15,27 +19,19 @@ describe("keyRowsByPosition", () => {
           [1, 2],
           [3, 4],
         ],
-        "sqlite",
-        "SELECT 1 AS a, 2 AS a",
+        unreached,
       ),
     ).toEqual([
       { a: 1, "a (2)": 2 },
       { a: 3, "a (2)": 4 },
     ]);
-    expect(keyRowsByPosition(["a"], [], "sqlite", "SELECT 1 AS a WHERE 0")).toEqual([]);
+    expect(keyRowsByPosition(["a"], [], unreached)).toEqual([]);
   });
 
   test("a column named __proto__ is an own key, not the row's prototype", () => {
-    const [row] = keyRowsByPosition(["__proto__"], [[{ polluted: true }]], "sqlite", "SELECT 1");
+    const [row] = keyRowsByPosition(["__proto__"], [[{ polluted: true }]], unreached);
 
     expect(Object.hasOwn(row, "__proto__")).toBe(true);
     expect((row as { polluted?: boolean }).polluted).toBeUndefined();
-  });
-
-  test("a row whose value count differs from the column count is refused, never padded or cut", () => {
-    const read = () => keyRowsByPosition(["a", "b"], [[1, 2], [3]], "duckdb", "SELECT a, b FROM t");
-
-    expect(read).toThrow(QueryError);
-    expect(read).toThrow("Row 2 carries 1 values for 2 result columns");
   });
 });

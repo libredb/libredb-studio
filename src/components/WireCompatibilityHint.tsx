@@ -2,13 +2,10 @@
 
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { engineOf } from "@/lib/catalog/client-catalog";
-import { compatibleEnginesFor, type WireCompatibleEngine } from "@/lib/db/compatibility";
 
 interface WireCompatibilityHintProps {
   /** The chosen engine's id: any engine the page's catalog serves, a provider package's included. */
   type: string;
-  /** Injectable for tests; defaults to the registry's bundled rows. */
-  engines?: readonly WireCompatibleEngine[];
 }
 
 /**
@@ -17,27 +14,18 @@ interface WireCompatibilityHintProps {
  * button per engine and none of them says "MariaDB", so a MariaDB user has no way to
  * know that MySQL is the right button.
  *
- * It names two kinds of product. A bundled engine's relatives are Studio's rows
- * (`WIRE_COMPATIBLE_ENGINES`), each with the version it was verified on and its tier.
- * A provider package's engine's relatives are the ones its manifest declares, read
+ * It names the relatives the chosen engine's provider package declares in its manifest, read
  * from the page's catalog (`ClientEngine.relatives`), each with its tested versions
- * and its notes, shown as declared and with no tier, since a package states none.
+ * and its notes, shown as declared. Studio holds no relative of its own.
  *
- * A bundled row's caveats are ANNOUNCED here, not listed. Every verified engine
- * diverges from its driver somewhere in the introspection surface, and printing every
- * caveat line would turn a hint into a wall; the per-engine detail lives in the docs
- * compatibility table, which is scannable and has room for it. What the dialog must
- * not do is publish a bare name and imply parity we never measured - hence the
- * notice. A declared relative's notes are listed, since the package has no docs
- * table of Studio's to point at and the contract bounds them to eight short sentences.
+ * A declared relative's notes are listed, since the package has no docs table of Studio's
+ * to point at and the contract bounds them to eight short sentences. What the dialog must
+ * not do is publish a bare name and imply parity we never measured.
  */
-export function WireCompatibilityHint({ type, engines }: WireCompatibilityHintProps) {
+export function WireCompatibilityHint({ type }: WireCompatibilityHintProps) {
   const catalog = useEngineCatalog();
-  const verified = engines ?? compatibleEnginesFor(type);
   const declared = engineOf(catalog, type)?.relatives ?? [];
-  if (verified.length === 0 && declared.length === 0) return null;
-
-  const hasCaveats = verified.some((engine) => engine.caveats.length > 0);
+  if (declared.length === 0) return null;
 
   return (
     <div
@@ -46,21 +34,9 @@ export function WireCompatibilityHint({ type, engines }: WireCompatibilityHintPr
     >
       <p>
         This driver also serves{" "}
-        {verified.map((engine, index) => (
-          <span key={engine.name}>
-            {index > 0 && ", "}
-            <span className="text-fg">{engine.name}</span>{" "}
-            <span className="text-fg-subtle">(verified on {engine.probedVersion})</span>
-            {engine.tier !== "full" && (
-              <span className="text-fg-subtle" data-testid={`wire-compat-tier-${engine.name}`}>
-                {engine.tier === "query-only" ? " - query editor only" : " - partial support"}
-              </span>
-            )}
-          </span>
-        ))}
         {declared.map((relative, index) => (
           <span key={relative.product}>
-            {verified.length + index > 0 && ", "}
+            {index > 0 && ", "}
             <span className="text-fg">{relative.product}</span>{" "}
             <span className="text-fg-subtle">(tested on {relative.tested.join(", ")})</span>
           </span>
@@ -82,12 +58,6 @@ export function WireCompatibilityHint({ type, engines }: WireCompatibilityHintPr
             ))}
           </ul>
         ))}
-      {hasCaveats && (
-        <p className="mt-1 text-fg-subtle" data-testid="wire-compat-caveat-notice">
-          Some of these expose fewer monitoring and statistics views than the driver&apos;s own engine. The
-          compatibility table in the docs lists what each one is missing.
-        </p>
-      )}
     </div>
   );
 }

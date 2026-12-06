@@ -47,14 +47,14 @@ import { mcpStatementEngines } from "./served-engines";
  *
  * The arms are read through one accessor, `mcpStatementSurface`, after boot: it composes them, with the statement tools'
  * names and input schemas, from the served records (`servedEngines`), once per installed catalog, keyed by its Map, so a
- * process with no installed catalog composes the bundled set and a set composed before the catalog's install is never
+ * process with no installed catalog composes over no engine and a set composed before the catalog's install is never
  * served after it. Nothing is composed when this module loads. The composition holds zod schemas and closures, not
  * plain data, so it is not shared through a global the way the catalog's frozen data is: each module instance of the
  * process composes its own from the one installed catalog. A read while boot has begun and not yet installed the
  * catalog (`serverCatalogBooting`) is refused as `McpCompositionOrderError`, a defect of Studio's own composition order,
  * since the server serves no request before the install; a read after a boot that ended by an error before its install
  * (`serverCatalogBootUnfinished`) is refused as `McpCatalogBootUnfinishedError`, which names that boot, so no statement
- * tool is served from the bundled set. The arms' languages are the facets the installed catalog composes
+ * tool is served without the catalog. The arms' languages are the facets the installed catalog composes
  * (`agentLanguageMcpFacets`), read inside the same composition, so they are the served records' languages too.
  *
  * An arm whose facet pages with offset keeps `checkReadOnlyStatement` as its fence and the shared refusal texts, so a
@@ -254,7 +254,7 @@ export interface McpStatementSurface {
 
 /**
  * A read of MCP's statement tools while boot has begun and not yet installed the server's engine catalog: a defect of
- * Studio's own composition order, never an answer composed from the bundled set.
+ * Studio's own composition order, never an answer composed without the catalog.
  */
 export class McpCompositionOrderError extends Error {
   constructor() {
@@ -267,7 +267,7 @@ export class McpCompositionOrderError extends Error {
 
 /**
  * A read of MCP's statement tools after the server's engine catalog's boot ended by an error before it installed the
- * catalog: the boot's failure, never an answer composed from the bundled set.
+ * catalog: the boot's failure, never an answer composed without the catalog.
  */
 export class McpCatalogBootUnfinishedError extends Error {
   constructor() {
@@ -302,8 +302,8 @@ function composeStatementSurface(served: ReadonlyMap<string, EngineRecord>): Mcp
 const COMPOSED = new WeakMap<ReadonlyMap<string, EngineRecord>, McpStatementSurface>();
 
 /**
- * MCP's statement tools as the served records compose them: the installed catalog's, or the bundled set with nothing
- * installed, composed once per catalog.
+ * MCP's statement tools as the served records compose them: the installed catalog's, or a composition over no engine
+ * with nothing installed, composed once per catalog.
  *
  * @throws {McpCompositionOrderError} While boot has begun and not yet installed the server's engine catalog.
  * @throws {McpCatalogBootUnfinishedError} After a boot that ended by an error before it installed the server's engine

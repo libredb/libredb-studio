@@ -853,11 +853,9 @@ export interface EditorBindingEntry {
 }
 
 /**
- * A declaration as the client facts projection reads it: its authored members, its `editor.explainFormat`, which the
- * declaration generator writes for a bundled engine, its `objects`, which no bundled declaration states, its
- * `facets.monitoring`, the panels the dashboard draws, and its SQL statement facts' `requestFunctions`, which no
- * bundled declaration states. An admitted `EngineDeclaration` is one, and so is a committed
- * declaration file read whole.
+ * A declaration as the client facts projection reads it: its authored members, its `editor.explainFormat`, its
+ * `objects`, its `facets.monitoring`, the panels the dashboard draws, and its SQL statement facts'
+ * `requestFunctions`. An admitted `EngineDeclaration` is one.
  */
 export type ClientDeclaration = AuthoredDeclaration & {
   readonly editor: { readonly explainFormat: Editor["explainFormat"] };
@@ -937,9 +935,9 @@ export interface ClientDeclaredField {
  *   row or null for each, the tab type its tabs open under (the dialect's name, else its query language's tab type,
  *   `QUERY_LANGUAGE_TAB_TYPES`), that tab type's editor and that editor's language;
  * - `sqlGenerators`: the SQL generator forms its declaration states, each function as its name, null where it writes
- *   Studio's shared forms. The browser binds each name in Studio's SQL generator function table under the engine's id
- *   (`sqlFormsOf`, src/lib/db/query-generators/index.ts), which holds no package's functions, so a package naming one
- *   is refused by name where a request needs its forms (docs/providers/CONTRACT.md, clauses C-106 and S-22);
+ *   Studio's shared forms. Studio runs no package's generator function, so an entry stating forms is refused by name
+ *   where a request needs them (`sqlFormsOf`, src/lib/db/query-generators/index.ts, docs/providers/CONTRACT.md, clauses
+ *   C-106 and S-22);
  * - `sqlRequestFunctions`: the names of the package's own functions its SQL statement facts state for its tree click
  *   and Generate Query, each written on Studio's server (src/lib/provider-host/dialect-requests.ts), null where the
  *   engine names none;

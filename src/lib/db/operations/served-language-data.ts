@@ -33,8 +33,7 @@
  * A read while boot has begun and not yet installed the catalog (`serverCatalogBooting`) is refused as
  * `AgentLanguageCompositionOrderError`, a defect of Studio's own composition order, since the server serves no request
  * before the install; a read after a boot that ended by an error before its install (`serverCatalogBootUnfinished`) is
- * refused as `AgentLanguageCatalogBootUnfinishedError`, which names that boot, so no registry is composed from the
- * bundled set then.
+ * refused as `AgentLanguageCatalogBootUnfinishedError`, which names that boot, so no registry is composed then.
  */
 import type { InventoryCheckInventory } from "@libredb/provider-sdk/calls";
 import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
@@ -53,7 +52,7 @@ import { composeDeclaredAdmission, type DeclaredAdmission } from "./declared-lan
 
 /**
  * A read of agent mode's statement languages while boot has begun and not yet installed the server's engine catalog: a
- * defect of Studio's own composition order, never an answer composed from the bundled set.
+ * defect of Studio's own composition order, never an answer composed without the catalog.
  */
 export class AgentLanguageCompositionOrderError extends Error {
   constructor() {
@@ -66,7 +65,7 @@ export class AgentLanguageCompositionOrderError extends Error {
 
 /**
  * A read of agent mode's statement languages after the server's engine catalog's boot ended by an error before it
- * installed the catalog: the boot's failure, never an answer composed from the bundled set.
+ * installed the catalog: the boot's failure, never an answer composed without the catalog.
  */
 export class AgentLanguageCatalogBootUnfinishedError extends Error {
   constructor() {

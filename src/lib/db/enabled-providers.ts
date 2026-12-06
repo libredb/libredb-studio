@@ -44,7 +44,7 @@ export type EnabledProviders =
 
 /**
  * A read of `LIBREDB_ENABLED_PROVIDERS` while boot has begun and not yet installed the server's engine catalog: a defect
- * of Studio's own composition order, never an answer from the bundled set.
+ * of Studio's own composition order, never an answer composed without the catalog.
  */
 export class EnabledProvidersOrderError extends Error {
   constructor() {
@@ -57,7 +57,7 @@ export class EnabledProvidersOrderError extends Error {
 
 /**
  * A read of `LIBREDB_ENABLED_PROVIDERS` after the server's engine catalog's boot ended by an error before it installed
- * the catalog: the boot's failure, never an answer from the bundled set.
+ * the catalog: the boot's failure, never an answer composed without the catalog.
  */
 export class EnabledProvidersBootUnfinishedError extends Error {
   constructor() {
@@ -115,7 +115,8 @@ export function forgetEnabledProviders(): void {
  * neither the in-process set nor any catalog, so an id no engine serves is listed as written. Besides
  * `readEnabledProviders`, its one caller is the published library's open guard (`libraryAdmission` in
  * src/lib/provider-host/library-admission.ts), which admits the library's provider packages first when the list names
- * an engine the bundled records do not serve, since only the catalog their admission installs knows it.
+ * an id no engine is served under, which with no catalog installed is every id, since only the catalog their admission
+ * installs knows it.
  */
 export function enabledProvidersListed(): readonly string[] | null {
   const raw = process.env.LIBREDB_ENABLED_PROVIDERS;
@@ -162,7 +163,7 @@ export function readEnabledProviders(): EnabledProviders {
     return {
       kind: "refused",
       error: new DatabaseConfigError(
-        `LIBREDB_ENABLED_PROVIDERS names ${JSON.stringify(unknown)}, which names no engine this LibreDB Studio knows, bundled, from an admitted provider package or from a refused one. List engine ids such as postgres, separated by commas.`,
+        `LIBREDB_ENABLED_PROVIDERS names ${JSON.stringify(unknown)}, which names no engine this LibreDB Studio knows, from an admitted provider package or from a refused one. List engine ids such as postgres, separated by commas.`,
       ),
     };
   }

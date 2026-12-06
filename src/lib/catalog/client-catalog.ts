@@ -182,8 +182,7 @@ export interface ClientEngine {
   readonly sqlText: ClientSqlText | null;
   /**
    * The compatible products the engine's package declares as its relatives, as its record holds them (declared data):
-   * each product, its tested versions and its notes. Empty for a bundled engine, whose relatives are Studio's rows
-   * (`WIRE_COMPATIBLE_ENGINES` in src/lib/db/compatibility.ts) until it moves into its package.
+   * each product, its tested versions and its notes. Empty for an engine whose package declares none.
    */
   readonly relatives: EngineRecord["relatives"];
   /**
@@ -224,10 +223,7 @@ export interface LoginCatalogFacts {
   readonly databaseEngines: number;
   /** The served engines on which Studio grants agent execution. */
   readonly agentExecutionEngines: number;
-  /**
-   * The wire-compatible products' names: Studio's bundled rows in their list's order, then each served engine's declared
-   * relatives in catalog order.
-   */
+  /** The wire-compatible products' names: each served engine's declared relatives in catalog order. */
   readonly wireCompatibleNames: readonly string[];
   /**
    * Every served engine the login page's showcase draws, in the order distribution/showcase-order.json states, then
@@ -352,7 +348,7 @@ export function servedEngine(catalog: ClientCatalog, value: unknown): ClientEngi
  * The names of the connection fields the engine `value` names in `catalog` declares for itself
  * (`client.connection.declaredFields`), in declaration order: what a connection of that engine holds beside core's
  * fields that decides where it reaches, so the payload's resolution key reads them (`connectionResolutionKey` in
- * src/hooks/use-connection-payload.ts). Empty for an engine that declares none, every bundled engine among them, and
+ * src/hooks/use-connection-payload.ts). Empty for an engine that declares none, and
  * for a value `catalog` does not serve, whose connection is read by core's fields alone.
  */
 export function declaredFieldNames(catalog: ClientCatalog, value: unknown): readonly string[] {

@@ -238,8 +238,8 @@ export function packageFingerprint(connection: EngineConnection, engine: EngineR
  * a fresh id, the time `clock` reads, `engine`'s id, the address the REQUEST named, never one a package answered, and
  * `fingerprint`, the server the plan request resolved.
  *
- * The plan's `type` holds the engine's id. `ObjectEditPlan.type` is typed as a bundled engine's id, which a package's
- * engine id is not; every reader of a plan reads it as a filled string (`isObjectEditPlanShape` in ./object-edit-wire)
+ * The plan's `type` holds the engine's id. `ObjectEditPlan.type` is typed as the published `DatabaseType` union, which
+ * a package's engine id need not be; every reader of a plan reads it as a filled string (`isObjectEditPlanShape` in ./object-edit-wire)
  * and the seal's digest covers it, so a plan stamped for one engine never verifies for another.
  */
 export function stampPackagePlan(

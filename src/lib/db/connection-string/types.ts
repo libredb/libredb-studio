@@ -109,9 +109,8 @@ export interface ParsedConnection {
 }
 
 /**
- * How one engine reads a pasted connection string. The parser walks the rows that have one in the order the registry
- * keeps (`CONNECTION_STRING_PASTE_ORDER` for the bundled rows, `servedPasteRows` for a served catalog's) and hands the
- * text to the first row that claims it, so a row claims only its own engine's spellings, and a test holds every fixture
+ * How one engine reads a pasted connection string. The parser walks the rows that have one in the order
+ * `servedPasteRows` keeps for a served catalog's rows and hands the text to the first row that claims it, so a row claims only its own engine's spellings, and a test holds every fixture
  * text to exactly one claimant or a declared overlap. Its three operations are a named reader's, or those of Studio's
  * own reader over a declared URL form (./url-form).
  */

@@ -15,10 +15,8 @@ import {
  *
  * An engine whose paste no reader reads adds none, so the box never names a format it would refuse: a provider
  * package's engine names its formats, whether its paste states a URL form, which Studio's own reader reads (clause
- * M-95), or names a reader, which its package exports and Studio's server runs; a bundled engine whose row reads no
- * paste names none: Elasticsearch, OpenSearch and Trino are addressed by host and port like Druid, and `http(s)://`
- * already resolves to ClickHouse; DuckDB, SQLite and the embedded store are file-based, and the Paste URL control is
- * never drawn for them.
+ * M-95), or names a reader, which its package exports and Studio's server runs; an engine whose package states no
+ * paste names none.
  */
 export function pasteFormatsText(engines: Iterable<PickerOrdered & PasteSource>): string {
   return inPickerOrder(engines)

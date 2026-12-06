@@ -8,12 +8,11 @@ import type * as Monaco from "monaco-editor";
 import { sqlGrammarFor } from "@/lib/db/sql-grammar";
 import { registerSQLCompletionProvider, type SchemaCompletionCache } from "@/lib/editor/sql-completions";
 import { maskCredentials, redactStatement } from "@/lib/query-events/redact";
-import { readsSqlText, resolveSqlGrammar } from "@/lib/sql/grammar";
+import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { hashRunIsAmbiguous } from "@libredb/provider-sdk/sql";
 import { readSqlSpan } from "@/lib/sql/spans";
 import { splitStatements } from "@/lib/sql/statement-splitter";
 import { resolveUpdateTarget, selectsPlainColumn } from "@/lib/sql/update-target";
-import type { DatabaseType } from "@/lib/types";
 
 /**
  * Every engine id, then the one lookup that is not one: no connection. Every other value outside the type-id union is
@@ -164,9 +163,9 @@ const COMPLETION_CACHES: readonly [string, SchemaCompletionCache][] = [
 ];
 
 /** `[label, insertText]` of every table (Class) and column (Field) suggestion at the end of `line`, sorted. */
-function completionRows(cache: SchemaCompletionCache, type: DatabaseType | undefined, line: string): string[][] {
+function completionRows(cache: SchemaCompletionCache, line: string): string[][] {
   const monaco = createMockMonaco();
-  const disposable = registerSQLCompletionProvider(monaco, cache, sqlGrammarFor(type));
+  const disposable = registerSQLCompletionProvider(monaco, cache, sqlGrammarFor());
   const provider = monaco._getProvider();
   if (provider === null) throw new Error("registerSQLCompletionProvider registered no provider");
   const position = { lineNumber: 1, column: line.length + 1 } as Monaco.Position;
@@ -180,15 +179,18 @@ function completionRows(cache: SchemaCompletionCache, type: DatabaseType | undef
 
 /**
  * The golden text of one key: one line per public call, `fn(args) => result`. `undefined` and
- * `"no-connection"` are the call without a connection; any other string goes in as it is.
+ * `"no-connection"` are the call without a connection, the one key Studio holds a grammar for; any other key is
+ * refused by name, since an engine's grammar is its package's.
  */
 export function renderGolden(key: string | undefined): string {
-  const type = (key === "no-connection" ? undefined : key) as DatabaseType | undefined;
-  const grammar = resolveSqlGrammar(type);
+  if (key !== undefined && key !== "no-connection") {
+    throw new Error(`The SQL grammar golden renders the call without a connection alone, not "${key}"`);
+  }
+  const type = undefined;
+  const grammar = resolveSqlGrammar();
   const lines: string[] = [
-    `resolveSqlGrammar(${stringify(type)}) => ${stringify(grammar)}`,
-    `readsSqlText(${stringify(type)}) => ${stringify(readsSqlText(type))}`,
-    `hashRunIsAmbiguous(resolveSqlGrammar(${stringify(type)})) => ${stringify(hashRunIsAmbiguous(grammar))}`,
+    `resolveSqlGrammar() => ${stringify(grammar)}`,
+    `hashRunIsAmbiguous(resolveSqlGrammar()) => ${stringify(hashRunIsAmbiguous(grammar))}`,
   ];
   for (const s of SPAN_STATEMENTS) {
     lines.push(`readSqlSpan walk(${stringify(s)}) => ${stringify(walkSpans(s, grammar))}`);
@@ -196,21 +198,20 @@ export function renderGolden(key: string | undefined): string {
   }
   for (const s of UPDATE_TARGET_STATEMENTS) {
     lines.push(
-      `resolveUpdateTarget(${stringify(s)}, ${stringify(type)}) => ${stringify(resolveUpdateTarget(s, sqlGrammarFor(type)))}`,
+      `resolveUpdateTarget(${stringify(s)}, ${stringify(type)}) => ${stringify(resolveUpdateTarget(s, sqlGrammarFor()))}`,
     );
   }
   const plain = "SELECT id, note FROM products";
   lines.push(
-    `selectsPlainColumn(${stringify(plain)}, "note", ${stringify(type)}) => ${stringify(selectsPlainColumn(plain, "note", sqlGrammarFor(type)))}`,
+    `selectsPlainColumn(${stringify(plain)}, "note", ${stringify(type)}) => ${stringify(selectsPlainColumn(plain, "note", sqlGrammarFor()))}`,
   );
   for (const s of REDACTION_STATEMENTS) {
-    const engine = type as DatabaseType;
-    lines.push(`redactStatement(${stringify(s)}, ${stringify(type)}) => ${stringify(redactStatement(s, engine))}`);
-    lines.push(`maskCredentials(${stringify(s)}, ${stringify(type)}) => ${stringify(maskCredentials(s, engine))}`);
+    lines.push(`redactStatement(${stringify(s)}, ${stringify(type)}) => ${stringify(redactStatement(s, type))}`);
+    lines.push(`maskCredentials(${stringify(s)}, ${stringify(type)}) => ${stringify(maskCredentials(s, type))}`);
   }
   for (const [name, cache] of COMPLETION_CACHES) {
     for (const line of COMPLETION_LINES) {
-      lines.push(`completions[${name}](${stringify(line)}) => ${stringify(completionRows(cache, type, line))}`);
+      lines.push(`completions[${name}](${stringify(line)}) => ${stringify(completionRows(cache, line))}`);
     }
   }
   return `${lines.join("\n")}\n`;

@@ -9,7 +9,6 @@ import {
   statementAsks,
   unreadableRun,
 } from "@/lib/sql/dangerous-query";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { findCodeWord } from "@/lib/sql/words";
 import type { DatabaseType } from "@/lib/types";
 import { hasUnreadableRun, isDangerousQuery } from "../../helpers/browser-gate-by-type";
@@ -273,7 +272,7 @@ describe("isDangerousQuery's cost grows with its text and no faster", () => {
    * reads each of them, which costs a few walks, and about a dozen for a script of short statements or a run of quoted
    * names, whose own walk is cheap.
    */
-  const WALKED: readonly [string, DatabaseType | ClientEngine, string][] = [
+  const WALKED: readonly [string, ClientEngine, string][] = [
     ["a block of BEGIN words", STAGED, "BEGIN ".repeat(16_000)],
     ["a block of CREATE words", STAGED, `BEGIN ${"CREATE ".repeat(14_000)}`],
   ];
@@ -281,7 +280,7 @@ describe("isDangerousQuery's cost grows with its text and no faster", () => {
   test.each(WALKED.map(([label, type, text]) => [label, nameOf(type), type, text] as const))(
     `%s (%s): the gate costs less than ${BOUND} walks of the text`,
     (_label, _name, type, text) => {
-      const grammar = typeof type === "string" ? resolveSqlGrammar(type) : readingOfEngine(type).grammar;
+      const grammar = readingOfEngine(type).grammar;
       if (grammar === null) throw new Error(`${nameOf(type)} reads no SQL grammar`);
       expect(asks(text, type)).toBe(false);
       const { cost: walks, rounds } = costInRuns(

@@ -265,7 +265,6 @@ const EXPORTS: Readonly<Record<string, readonly string[]>> = {
     "taggedNumber",
     "toJsonText",
   ],
-  "src/lib/db/console/bounds.ts": ["exceedsUtf8Bytes", "utf8ByteLength"],
   "src/lib/db/console/completion.ts": ["RouteCompletion", "routeCompletions", "routeListText"],
   "src/lib/db/console/dialect.ts": [
     "ConsoleDialectSpec",
@@ -293,7 +292,6 @@ const EXPORTS: Readonly<Record<string, readonly string[]>> = {
     "parseConsole",
     "readConsoleBody",
   ],
-  "src/lib/db/console/route-pattern.ts": ["RefusedRouteClass", "refusedRouteSentenceFor", "routePatternMatches"],
   "src/lib/db/console/tagged-json.ts": [
     "IntRange",
     "TaggedFloat",
@@ -306,20 +304,6 @@ const EXPORTS: Readonly<Record<string, readonly string[]>> = {
     "taggedNumber",
     "toJsonText",
   ],
-  "src/lib/db/console/tagged-readers.ts": ["hasValue", "isTaggedObject", "kindOf", "shownText", "taggedReaders"],
-  "src/lib/db/vector/count.ts": ["countLabel"],
-  "src/lib/db/vector/dense.ts": [
-    "DTYPE_RANGES",
-    "DTypeRange",
-    "VectorRefusal",
-    "VectorTarget",
-    "checkDenseElements",
-    "checkMultiVector",
-    "vectorNumbers",
-  ],
-  "src/lib/db/vector/float32.ts": ["isFiniteFloat32"],
-  "src/lib/db/vector/probe.ts": ["ProbeVector", "probeVector"],
-  "src/lib/db/vector/score.ts": ["ScoreCell", "nonFiniteScoreWarning", "scoreCell", "scoreColumnType"],
   "src/lib/db/vector/sparse.ts": [
     "SparseVector",
     "checkSparse",

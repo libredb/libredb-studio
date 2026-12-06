@@ -52,10 +52,6 @@ import {
   scrubMaintenanceResult,
   scrubMonitoringData,
   scrubObjectDetail,
-  scrubObjectEditOutcome,
-  scrubObjectEditPlan,
-  scrubObjectEditPreimage,
-  scrubObjectEditRefusal,
   scrubProviderText,
   scrubProviderWarnings,
   scrubSourceDocument,
@@ -78,7 +74,6 @@ import type {
   ObjectDetail,
   ObjectEditOutcome,
   ObjectEditPlan,
-  ObjectEditPreimage,
   ObjectEditRefusal,
   ObjectSourceDocument,
   ObjectSourcePart,
@@ -957,7 +952,7 @@ describe("the success sentences of a provider's answers", () => {
     ...fields,
   });
 
-  test("scrubObjectEditRefusal withholds a sentence, code or hint that holds the connection's credential and keeps the class and the position", () => {
+  test("a package's edit refusal under a scrubbed words grant withholds a sentence, code or hint that holds the connection's credential and keeps the class and the position", () => {
     const refusal: ObjectEditRefusal = {
       refusal: "privilege",
       sentence: `must be owner of ${password}`,
@@ -965,7 +960,7 @@ describe("the success sentences of a provider's answers", () => {
       hint: `Use DROP FUNCTION ${password} first.`,
       at: { within: "user", line: 3, column: 7 },
     };
-    expect(scrubObjectEditRefusal(scrub, refusal)).toEqual({
+    expect(readObjectEditRefusal(scrubbed(scrub), refusal)).toEqual({
       refusal: "privilege",
       sentence: PROVIDER_TEXT_WITHHELD,
       code: PROVIDER_TEXT_WITHHELD,
@@ -977,23 +972,23 @@ describe("the success sentences of a provider's answers", () => {
       sentence: "syntax error at end of input",
       at: { within: "none" },
     };
-    const answered = scrubObjectEditRefusal(scrub, bare);
+    const answered = readObjectEditRefusal(scrubbed(scrub), bare);
     expect(answered).toEqual(bare);
     expect(Object.keys(answered).sort()).toEqual(["at", "refusal", "sentence"]);
   });
 
-  test("scrubObjectEditPlan withholds an unavailable revision's reason and answers any other plan as given", () => {
+  test("a package's edit plan under a scrubbed words grant withholds an unavailable revision's reason and answers any other plan as given", () => {
     const unavailable = editPlan({
       revision: { check: "unavailable", reason: `pg_proc is not readable by ${password}` },
     });
-    expect(scrubObjectEditPlan(scrub, unavailable)).toEqual({
+    expect(readObjectEditPlan(scrubbed(scrub), unavailable)).toEqual({
       ...unavailable,
       revision: { check: "unavailable", reason: PROVIDER_TEXT_WITHHELD },
     });
     const clean = editPlan({ revision: { check: "unavailable", reason: "pg_proc is not readable" } });
-    expect(scrubObjectEditPlan(scrub, clean)).toEqual(clean);
+    expect(readObjectEditPlan(scrubbed(scrub), clean)).toEqual(clean);
     const guarded = editPlan();
-    expect(scrubObjectEditPlan(scrub, guarded)).toBe(guarded);
+    expect(readObjectEditPlan(scrubbed(scrub), guarded)).toBe(guarded);
   });
 
   test("a package's edit refusal, plan and outcome sentences are read under the record's words grant", () => {
@@ -1022,12 +1017,14 @@ describe("the success sentences of a provider's answers", () => {
     ];
     const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
     try {
-      // Granted: through core's scrub, as a legacy record's are answered, the code included.
-      expect(readObjectEditRefusal(scrubbed(scrub), refusal)).toEqual(scrubObjectEditRefusal(scrub, refusal));
-      expect(readObjectEditPlan(scrubbed(scrub), unavailable)).toEqual(scrubObjectEditPlan(scrub, unavailable));
-      expect(outcomes.map((outcome) => readObjectEditOutcome(scrubbed(scrub), outcome))).toEqual(
-        outcomes.map((outcome) => scrubObjectEditOutcome(scrub, outcome)),
-      );
+      // Granted: through core's scrub, the code included, so only the hint that holds the credential is withheld.
+      const granted: ObjectEditRefusal = { ...refusal, hint: PROVIDER_TEXT_WITHHELD };
+      expect(readObjectEditRefusal(scrubbed(scrub), refusal)).toEqual(granted);
+      expect(readObjectEditPlan(scrubbed(scrub), unavailable)).toEqual(unavailable);
+      expect(outcomes.map((outcome) => readObjectEditOutcome(scrubbed(scrub), outcome))).toEqual([
+        { outcome: "refused", refusal: granted, duration: 1 },
+        ...outcomes.slice(1),
+      ]);
       expect(warn).not.toHaveBeenCalled();
 
       // Code-only: each sentence is Studio's and each engine code is left out, every one logged once through core's
@@ -1090,21 +1087,7 @@ describe("the success sentences of a provider's answers", () => {
     }
   });
 
-  test("scrubObjectEditPreimage withholds a truncation reason and keeps the text", () => {
-    const preimage: ObjectEditPreimage = {
-      text: "CREATE FUNCTION f() RETURNS integer",
-      language: "pgsql",
-      truncated: { limit: 1000, reason: `cut for ${password}` },
-    };
-    expect(scrubObjectEditPreimage(scrub, preimage)).toEqual({
-      ...preimage,
-      truncated: { limit: 1000, reason: PROVIDER_TEXT_WITHHELD },
-    });
-    const whole: ObjectEditPreimage = { text: "CREATE FUNCTION f() RETURNS integer", language: "pgsql" };
-    expect(scrubObjectEditPreimage(scrub, whole)).toBe(whole);
-  });
-
-  test("scrubObjectEditOutcome withholds every sentence and engine code of each outcome arm that holds the connection's credential, and keeps what was written and lost", () => {
+  test("a package's edit outcome under a scrubbed words grant withholds every sentence and engine code of each outcome arm that holds the connection's credential, and keeps what was written and lost", () => {
     const lost = [
       { loses: "replaces-whole-container", fact: { source: "FUNCTION LIST", observed: "order_tax" } },
     ] as const;
@@ -1198,7 +1181,7 @@ describe("the success sentences of a provider's answers", () => {
         { outcome: "applied-elsewhere", undone: false, wrote: password, duration: 10 },
       ],
     ];
-    for (const [given, answered] of arms) expect(scrubObjectEditOutcome(scrub, given)).toEqual(answered);
+    for (const [given, answered] of arms) expect(readObjectEditOutcome(scrubbed(scrub), given)).toEqual(answered);
 
     const changedWhole: ObjectEditOutcome = {
       outcome: "conflict",
@@ -1206,14 +1189,14 @@ describe("the success sentences of a provider's answers", () => {
       current: { text: "SELECT 2", language: "pgsql" },
       duration: 1,
     };
-    expect(scrubObjectEditOutcome(scrub, changedWhole)).toBe(changedWhole);
+    expect(readObjectEditOutcome(scrubbed(scrub), changedWhole)).toBe(changedWhole);
     const concurrentBare: ObjectEditOutcome = {
       outcome: "conflict",
       conflict: "engine-refused-concurrent",
       sentence: "tuple concurrently updated",
       duration: 1,
     };
-    const concurrentAnswered = scrubObjectEditOutcome(scrub, concurrentBare);
+    const concurrentAnswered = readObjectEditOutcome(scrubbed(scrub), concurrentBare);
     expect(concurrentAnswered).toEqual(concurrentBare);
     expect("code" in concurrentAnswered).toBe(false);
     const guarded: ObjectEditOutcome = {
@@ -1221,7 +1204,7 @@ describe("the success sentences of a provider's answers", () => {
       revision: { check: "guarded", token: password, basis: password, scope: "server" },
       duration: 1,
     };
-    expect(scrubObjectEditOutcome(scrub, guarded)).toBe(guarded);
+    expect(readObjectEditOutcome(scrubbed(scrub), guarded)).toBe(guarded);
   });
 
   test("recordedProviderCode keeps a clean code and records none for a code that holds the connection's credential", () => {
@@ -1264,18 +1247,16 @@ describe("the success sentences of a provider's answers", () => {
       revision: { check: "compared", token: password, basis: password, scope: "connection" },
       consequences: [{ loses: "destroys-comment", fact: { source: password, observed: password } }],
     });
-    expect(scrubObjectEditPlan(scrub, plan)).toEqual(plan);
-    const preimage: ObjectEditPreimage = { text: password, language: "pgsql", truncated: { limit: 1, reason: "cut" } };
-    expect(scrubObjectEditPreimage(scrub, preimage)).toEqual(preimage);
+    expect(readObjectEditPlan(scrubbed(scrub), plan)).toEqual(plan);
     const changed: ObjectEditOutcome = {
       outcome: "conflict",
       conflict: "object-changed",
       current: { text: password, language: "pgsql" },
       duration: 1,
     };
-    expect(scrubObjectEditOutcome(scrub, changed)).toEqual(changed);
+    expect(readObjectEditOutcome(scrubbed(scrub), changed)).toEqual(changed);
     const elsewhere: ObjectEditOutcome = { outcome: "applied-elsewhere", undone: true, wrote: password, duration: 1 };
-    expect(scrubObjectEditOutcome(scrub, elsewhere)).toEqual(elsewhere);
+    expect(readObjectEditOutcome(scrubbed(scrub), elsewhere)).toEqual(elsewhere);
   });
 
   test("an answer none of whose sentences holds a form answers deep-equal to the answer given, and the answer given is not changed", () => {
@@ -1307,11 +1288,6 @@ describe("the success sentences of a provider's answers", () => {
       at: { within: "none" },
     };
     const plan = editPlan({ revision: { check: "unavailable", reason: `unreadable for ${password}` } });
-    const preimage: ObjectEditPreimage = {
-      text: "SELECT 1",
-      language: "pgsql",
-      truncated: { limit: 8, reason: `cut for ${password}` },
-    };
     const outcomes: ObjectEditOutcome[] = [
       { outcome: "refused", refusal, duration: 1 },
       {
@@ -1330,26 +1306,24 @@ describe("the success sentences of a provider's answers", () => {
       { outcome: "interrupted", committed: "unknown", sentence: `lost ${password}`, duration: 1 },
       { outcome: "applied", revision: { check: "unavailable", reason: `unreadable ${password}` }, duration: 1 },
     ];
-    const before = structuredClone({ data, result, preview, page, refusal, plan, preimage, outcomes });
+    const before = structuredClone({ data, result, preview, page, refusal, plan, outcomes });
     scrubMonitoringData(scrubbed(scrub), data);
     scrubMaintenanceResult(scrubbed(scrub), result);
     scrubMaintenancePreview(scrubbed(scrub), preview);
     scrubKeyScanPage(scrubbed(scrub), page);
-    scrubObjectEditRefusal(scrub, refusal);
-    scrubObjectEditPlan(scrub, plan);
-    scrubObjectEditPreimage(scrub, preimage);
-    for (const outcome of outcomes) scrubObjectEditOutcome(scrub, outcome);
-    expect({ data, result, preview, page, refusal, plan, preimage, outcomes }).toEqual(before);
+    readObjectEditRefusal(scrubbed(scrub), refusal);
+    readObjectEditPlan(scrubbed(scrub), plan);
+    for (const outcome of outcomes) readObjectEditOutcome(scrubbed(scrub), outcome);
+    expect({ data, result, preview, page, refusal, plan, outcomes }).toEqual(before);
 
     const clean = providerTextScrub(connectionWith({ password: generated() }), "any");
     expect(scrubMonitoringData(scrubbed(clean), data)).toEqual(data);
     expect(scrubMaintenanceResult(scrubbed(clean), result)).toEqual(result);
     expect(scrubMaintenancePreview(scrubbed(clean), preview)).toEqual(preview);
     expect(scrubKeyScanPage(scrubbed(clean), page)).toEqual(page);
-    expect(scrubObjectEditRefusal(clean, refusal)).toEqual(refusal);
-    expect(scrubObjectEditPlan(clean, plan)).toEqual(plan);
-    expect(scrubObjectEditPreimage(clean, preimage)).toEqual(preimage);
-    for (const outcome of outcomes) expect(scrubObjectEditOutcome(clean, outcome)).toEqual(outcome);
+    expect(readObjectEditRefusal(scrubbed(clean), refusal)).toEqual(refusal);
+    expect(readObjectEditPlan(scrubbed(clean), plan)).toEqual(plan);
+    for (const outcome of outcomes) expect(readObjectEditOutcome(scrubbed(clean), outcome)).toEqual(outcome);
     expect(recordedProviderCode(clean, refusal.code)).toBe(refusal.code);
   });
 });

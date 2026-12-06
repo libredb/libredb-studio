@@ -20,8 +20,6 @@
 import { grammarFromFacts } from "@libredb/provider-sdk/sql";
 import type { SqlTextEntry } from "@/lib/db/engine-catalog/projection";
 import { boundFunction, type FunctionTable } from "@/lib/db/function-table";
-import { UnknownProviderError } from "@/lib/db/errors";
-import { typeIdRefusal } from "@/lib/db/type-id";
 import { NO_CONNECTION_SQL_GRAMMAR } from "./no-connection";
 import type { CommandRedactionReader, QuotedQualifierReader, SegmentFormatter, SqlGrammarSpec } from "./types";
 
@@ -150,14 +148,10 @@ export function byCodeUnit(a: string, b: string): number {
 
 /**
  * The grammar facts of a call that names no engine, `NO_CONNECTION_SQL_GRAMMAR`. Studio holds no grammar row by type
- * id, so every defined value, a type id of a served engine included, is refused by name: a reader holding an engine
- * reads its row from the engine's catalog entry with `sqlTextOf`.
- *
- * @throws {UnknownProviderError} When `type` is defined: a string, `""`, `null`, or a value that is not text.
+ * id: a reader holding an engine reads its row from the engine's catalog entry with `sqlTextOf`.
  */
-export function sqlGrammarFor(type: string | undefined): SqlGrammarSpec {
-  if (type === undefined) return NO_CONNECTION_SQL_GRAMMAR;
-  throw new UnknownProviderError(typeIdRefusal(type));
+export function sqlGrammarFor(): SqlGrammarSpec {
+  return NO_CONNECTION_SQL_GRAMMAR;
 }
 
 /**

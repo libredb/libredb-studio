@@ -1,6 +1,0 @@
-/**
- * The vector family's probe vector (vector-family spec 3.3): the SDK's vector entry (`@libredb/provider-sdk/vector`),
- * re-exported here so Studio's readers keep one import path
- * and compute the answer a provider package built on the same SDK version computes.
- */
-export { type ProbeVector, probeVector } from "@libredb/provider-sdk/vector";

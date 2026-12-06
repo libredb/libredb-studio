@@ -307,6 +307,13 @@ describe("the accessor", () => {
     expect(others).toHaveLength(CALL_REFUSAL_RULES.length - 9);
   });
 
+  test("a host defect's message opens with the host's sentence, which names no bridge", () => {
+    const refusal: CallRefusal = { rule: "call-signal-aborted", pointer: "/x" };
+    expect(new HostDefectError([refusal]).message).toBe(
+      `The provider host refused a call to a provider or its answer, a defect of Studio or of the provider package: ${callRefusalSentence(refusal)}`,
+    );
+  });
+
   test("a budget view's stop or refused start is QueryCancelledError when the caller left, and otherwise the caller's own time refusal", () => {
     const reason = new Error(randomUUID());
     const timeout = new DOMException(randomUUID(), "TimeoutError");

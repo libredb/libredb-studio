@@ -256,10 +256,10 @@ function quoteTarget(quoteIdentifier: (name: string) => string, segments: readon
 
 /**
  * The identifier writer of engine `dialect`'s record (`EngineRecord.sqlWriting`, docs/providers/CONTRACT.md, clause
- * S-16): a bundled engine's row of Studio's SQL writing by reference, a provider package's composed from its declaration.
+ * S-16), composed from its provider package's declaration.
  *
  * @throws {Error} A host defect, for an engine with a profile composition and no SQL writing, which the SDK's validator
- *   refuses for a package (clause M-68) and no bundled overlay states.
+ *   refuses for a package (clause M-68).
  */
 function identifierWriter(dialect: string): (name: string) => string {
   const writing = servedEngineRecord(dialect).sqlWriting;

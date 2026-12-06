@@ -17,7 +17,7 @@
  *
  * It reads a `ContainerSource`: the object model of the session it walks, for the depth and whether
  * containers name their kinds, and that session's container listing. The object tree's caller
- * facade (`objectTree` in src/lib/api/object-tree.ts) is one, its model the one its bridged session
+ * facade (`objectTree` in src/lib/api/object-tree.ts) is one, its model the one its package session
  * states, through which the object routes read each listing as a host core tree call under a
  * deadline of its own; a caller holding a provider builds one from its capabilities and its listing.
  */

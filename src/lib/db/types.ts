@@ -1193,8 +1193,8 @@ export interface ProviderCapabilities {
    * IP rule, so an exemption written for one column of one engine crosses into a second rule.
    * Studio reads it from the engine record's `maskingExemptColumns` grant, its grant against the
    * engine's row of the grant register, never from the
-   * provider: its producers of client capabilities answer that grant (`clientCapabilities` and
-   * `recordCapabilities`, docs/providers/CONTRACT.md clauses M-54 and M-57), and `tests/unit/db/masking-exemption-guard.test.ts`
+   * provider: its producer of client capabilities answers that grant (`recordCapabilities`,
+   * docs/providers/CONTRACT.md clauses M-54 and M-57), and `tests/unit/db/masking-exemption-guard.test.ts`
    * holds the review rows equal to this declaration and measures the protected names each row reaches.
    * The embedded workspace and the published grid components take it from their embedder instead,
    * as the record's own docblock says, so the record does not bind them.
@@ -2288,12 +2288,7 @@ export interface DatabaseProvider {
   /** Database type identifier */
   readonly type: DatabaseType;
 
-  /**
-   * The connection this provider was built from. A connection to an engine
-   * whose record grants `opensLocalFile` also carries `ADMITTED_FILE` (@/lib/types), the file the factory admitted, and
-   * one to an engine whose record's `hostPathFields` grant names fields carries `ADMITTED_HOST_PATHS`, the files it
-   * admitted for them.
-   */
+  /** The connection this provider was built from. */
   readonly config: DatabaseConnection;
 
   /**

@@ -53,10 +53,9 @@ const AllowedRoleSchema = z
 
 /**
  * The seed-only rows of every engine the server serves (`servedEngines` in src/lib/db/server-catalog.ts), in
- * ascending code-unit order of the engine ids, the order the bundled table is keyed in: each record's
- * `connection.seedOnly`, a bundled engine's from its declaration and a provider package engine's from its manifest.
- * While no catalog is installed, a unit test, the library or a read while boot runs, that is the bundled engines' rows
- * alone, since no package is served.
+ * ascending code-unit order of the engine ids: each record's `connection.seedOnly`, from its provider package's
+ * manifest. While no catalog is installed, a unit test, the library or a read while boot runs, there are none, since no
+ * package is served.
  */
 function servedSeedOnlyRows(): readonly (readonly [string, NonNullable<EngineRecord["connection"]["seedOnly"]>])[] {
   return [...servedEngines()]
@@ -97,7 +96,7 @@ function refuseSeedOnlyFields(conn: { readonly type: DatabaseType }, ctx: z.Refi
 /**
  * A reader of grant `M` of the engine a connection's type `T` names: in `SeedConnectionSchema` and a provider package
  * engine's seed schema `servedGrants`, the grants of the engine's record; in a test, a reader of the test's choosing.
- * `T` is a bundled type id unless the reader takes any engine id, as `servedGrants` does.
+ * `T` is the published `DatabaseType` union unless the reader takes any engine id, as `servedGrants` does.
  */
 type GrantReader<M extends keyof EngineGrants, T extends string = DatabaseType> = (type: T) => Pick<EngineGrants, M>;
 
@@ -640,8 +639,8 @@ export const UnavailableSeedEntrySchema = z.object({
 export type UnavailableSeedEntry = z.infer<typeof UnavailableSeedEntrySchema>;
 
 /**
- * A seed file was read while boot had begun and not yet installed the server's engine catalog, and named a type that is
- * not a bundled type id, so its entry could be parsed only by a catalog that does not exist yet: a defect of Studio's own
+ * A seed file was read while boot had begun and not yet installed the server's engine catalog, and named a type, so
+ * its entry could be parsed only by a catalog that does not exist yet: a defect of Studio's own
  * composition order, never an entry set apart as unavailable.
  */
 export class SeedCompositionOrderError extends Error {
@@ -654,8 +653,8 @@ export class SeedCompositionOrderError extends Error {
 }
 
 /**
- * A seed file naming a type that is not a bundled type id was read after the server's engine catalog's boot ended by an
- * error before it installed the catalog: the boot's failure, never an entry set apart as unavailable.
+ * A seed file naming a type was read after the server's engine catalog's boot ended by an error before it installed
+ * the catalog: the boot's failure, never an entry set apart as unavailable.
  */
 export class SeedCatalogBootUnfinishedError extends Error {
   constructor() {
@@ -706,8 +705,8 @@ const COMMON_SEED_MEMBERS: readonly string[] = [
 /**
  * A seed entry of a provider package's engine with each member at its `SeedConnectionSchema` schema and its type as
  * text. Which members an entry may write is its engine's (`packageSeedSchema`): a field name of the contract's
- * vocabulary is a member here, so a field the engine declares is checked as a bundled entry's is and never stripped
- * unread, and `projectPackageSeedConnection` (src/lib/seed/connection-filter.ts) reads each declared field by its
+ * vocabulary is a member here, so a field the engine declares is checked at its `SeedConnectionSchema` schema and
+ * never stripped unread, and `projectPackageSeedConnection` (src/lib/seed/connection-filter.ts) reads each declared field by its
  * name, so tsc refuses a vocabulary name this schema lacks.
  */
 const PackageSeedFieldsSchema = z.object({ ...SeedConnectionSchema.shape, type: z.string() });
@@ -715,7 +714,7 @@ const PackageSeedFieldsSchema = z.object({ ...SeedConnectionSchema.shape, type: 
 /** A parsed seed entry of a provider package's engine: a seed connection whose type is that engine's id. */
 export type PackageSeedConnection = z.infer<typeof PackageSeedFieldsSchema>;
 
-/** A parsed seed connection of a bundled engine or of a provider package's engine, as a seed file's `connections` holds. */
+/** A parsed seed connection of a provider package's engine, as a seed file's `connections` holds. */
 export type SeedFileConnection = SeedConnection | PackageSeedConnection;
 
 /**
@@ -795,7 +794,7 @@ function deepFrozenCopy<T>(value: T): T {
  * - `unjudged`: each member the entry writes that is not judged whole, a credential reference Studio resolves after
  *   the load, by name, its text never handed;
  * - `nonBlankSecrets`: each member of the secret class the entry writes as a text that is not blank, read as the
- *   bundled engines' seed checks read a secret (absent or only white space is blank), a reference among them, by name,
+ *   Studio's seed schema reads a secret (absent or only white space is blank), a reference among them, by name,
  *   its value never handed.
  */
 function seedCheckEntry(
@@ -1031,8 +1030,8 @@ function undeclaredMemberRefusal(id: string, type: string, key: string): string 
 type SeedEntry = SeedFileConnection | UnavailableSeedEntry;
 
 /**
- * Whether a parsed entry is a connection, a bundled engine's or a provider package engine's, rather than an entry whose
- * type names no provider.
+ * Whether a parsed entry is a connection of a provider package's engine, rather than an entry whose type names no
+ * provider.
  */
 export const isSeedConnection = (entry: SeedEntry): entry is SeedFileConnection =>
   servedSeedEngine(entry.type) !== undefined;
@@ -1166,8 +1165,8 @@ const seedConfigSchema = (literalValues: boolean) =>
         });
       });
     })
-    // The parsed entries, split: `connections` holds every entry whose type is a bundled type id or an engine an admitted
-    // provider package serves, in file order, and `unavailable` every entry whose type names no provider (FND-1), in file
+    // The parsed entries, split: `connections` holds every entry whose type is an engine an admitted provider package
+    // serves, in file order, and `unavailable` every entry whose type names no provider (FND-1), in file
     // order, so no consumer of `connections` meets an entry it cannot open.
     .transform(({ connections, ...config }) => ({
       ...config,

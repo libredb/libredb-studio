@@ -106,10 +106,10 @@ describe("the generator registry", () => {
   test("holds no dialect row, since every dialect is a package's, and one row per language Studio writes itself", () => {
     expect(DIALECT_GENERATORS).toEqual({});
     expect(Object.isFrozen(DIALECT_GENERATORS)).toBe(true);
-    // The value imports that are not a row: the template writer a package dialect's request templates are composed
-    // through, and the function table helpers the SQL engine rows are composed through from an engine's catalog entry.
+    // The value import that is not a row: the template writer a package dialect's request templates are composed
+    // through.
     const imports = importsOf(REGISTRY, { valuesOnly: true });
-    const core = ["@/lib/db/function-table", "@/lib/db/query-generators/request-template"];
+    const core = ["@/lib/db/query-generators/request-template"];
     expect(imports.filter((specifier) => core.includes(specifier)).sort()).toEqual(core);
     const rows = imports.filter((specifier) => !core.includes(specifier));
     expect(rows.length).toBe(Object.keys(LANGUAGE_GENERATORS).length);

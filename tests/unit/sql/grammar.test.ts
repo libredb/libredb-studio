@@ -1,5 +1,5 @@
 import { describe, test, expect } from "bun:test";
-import { readsSqlText, resolveSqlGrammar } from "@/lib/sql/grammar";
+import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import {
   type BlockCommentGrammar,
   type BracketGrammar,
@@ -7,9 +7,7 @@ import {
   hashRunIsAmbiguous,
   type SqlGrammar,
 } from "@libredb/provider-sdk/sql";
-import type { DatabaseType } from "@/lib/types";
 import { committedPackageGrammar } from "../../helpers/committed-package-catalog";
-import { refusalOf, refusalThrownBy } from "../../helpers/outside-the-union";
 import { plantedSqlGrammar, withProceduralScript } from "../../helpers/planted-sql-grammar";
 
 /**
@@ -23,7 +21,7 @@ import { plantedSqlGrammar, withProceduralScript } from "../../helpers/planted-s
  */
 /**
  * PostgreSQL's grammar as its provider package's catalog entry composes it (#3177): its facts below are read from the
- * package's declaration, beside the legacy rows `resolveSqlGrammar` reads.
+ * package's declaration, beside the no-connection grammar `resolveSqlGrammar` reads.
  */
 const POSTGRES = committedPackageGrammar("provider-postgres", "postgres");
 
@@ -47,23 +45,8 @@ describe("resolveSqlGrammar", () => {
   // its provider package serves it since #3182.
 
   test("a call that names no dialect gets the compatibility default", () => {
-    expect(resolveSqlGrammar(undefined)).toBe(DEFAULT_SQL_GRAMMAR);
+    expect(resolveSqlGrammar()).toBe(DEFAULT_SQL_GRAMMAR);
   });
-
-  /**
-   * A string that is not a database type at all is refused by name, prototype keys
-   * included (FND-1). A bare index would answer `Object.prototype.constructor` for one
-   * of these - not a grammar - and the compatibility default would read the text under
-   * rules no engine of the connection declared. The packaged confirmation dialog takes
-   * its type from a host as a plain string (#297) and refuses such a value at its own
-   * boundary before it reads a grammar.
-   */
-  test.each(["constructor", "toString", "hasOwnProperty", "not-a-database"])(
-    "refuses %p by name rather than answering a prototype value or the default",
-    (key) => {
-      expect(refusalThrownBy(() => resolveSqlGrammar(key as DatabaseType))).toEqual(refusalOf(key));
-    },
-  );
 
   test("the compatibility default is today's reading, not one of the honest two", () => {
     expect(DEFAULT_SQL_GRAMMAR.hash).toBe("comment-unless-operator");
@@ -176,8 +159,8 @@ describe("resolveSqlGrammar", () => {
 });
 
 describe("the grammar module", () => {
-  test("the module that resolves a grammar by engine id exports only its two readers", async () => {
-    expect(Object.keys(await import("@/lib/sql/grammar")).sort()).toEqual(["readsSqlText", "resolveSqlGrammar"]);
+  test("the module that answers the no-connection grammar exports only its one reader", async () => {
+    expect(Object.keys(await import("@/lib/sql/grammar")).sort()).toEqual(["resolveSqlGrammar"]);
   });
 });
 
@@ -188,21 +171,6 @@ describe("hashRunIsAmbiguous", () => {
   });
 });
 
-/**
- * Whether the query text is SQL at all - the question that comes BEFORE which SQL
- * grammar to read it under.
- *
- * `resolveSqlGrammar` answers the second question and has an answer for every
- * type id, so a MongoDB document or a command language's statement gets the compatibility grammar
- * and is then read as SQL. That is what the readers under `src/lib/sql/` do to
- * text no dialect here describes, and for the confirmation gate it produced a
- * prompt on ordinary reads: the escaped quote in a Mongo filter or a command's value
- * is an unresolvable literal to a SQL span reader and a perfectly closed one in
- * the grammar the text is actually written in.
- *
- * Same shape as the grammar table and for the same reason: ONE place maps a
- * database type to the answer, so no reader grows a type test of its own.
- */
 /**
  * How a script is cut (#1312). Each non-default row was measured in the end-to-end pass of
  * 2026-10-03/04 before the fact existed, the cost quoted beside it.
@@ -261,32 +229,5 @@ describe("the reader facts of raw strings, hints and line comments", () => {
     expect(DEFAULT_SQL_GRAMMAR.hintsAreCode).toBeUndefined();
     expect(DEFAULT_SQL_GRAMMAR.lineCommentBackslashContinues).toBeUndefined();
     expect(DEFAULT_SQL_GRAMMAR.lineCommentEndsAtCarriageReturn).toBeUndefined();
-  });
-});
-
-describe("readsSqlText", () => {
-  // The legacy engines that write SQL text had LibreDB as their last subject: no engine is served by the legacy path
-  // since LibreDB's move into its provider package (#3182), and the legacy rows go with the legacy machinery (backlog
-  // PP398).
-
-  test("a call that names no dialect is read as SQL", () => {
-    // The compatibility default once more. A caller that named nothing was reading
-    // SQL before this question existed. An unrecognised type is not "nothing": it is
-    // refused by name (FND-1) rather than read as SQL or not.
-    expect(readsSqlText()).toBe(true);
-    expect(refusalThrownBy(() => readsSqlText("not-a-database" as DatabaseType))).toEqual(refusalOf("not-a-database"));
-  });
-
-  // A host calling from plain JavaScript can pass a value that is not a string but converts to a non-SQL type id.
-  // Such a value is not text, so it is refused as malformed (FND-1) rather than read under the row its property key
-  // names or as SQL.
-  test.each<[string, unknown]>([
-    ["a String object", new String("neo4j")],
-    ["an array", ["neo4j"]],
-    ["an object with toString", { toString: () => "neo4j" }],
-  ])("%s naming a non-SQL type is refused as not text", (_label, value) => {
-    const refusal = refusalThrownBy(() => readsSqlText(value as DatabaseType));
-    expect(refusal).toEqual(refusalOf(value));
-    expect(refusal).toMatchObject({ reason: "malformed" });
   });
 });

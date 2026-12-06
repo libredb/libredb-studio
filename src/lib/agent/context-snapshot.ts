@@ -1454,7 +1454,7 @@ const SAMPLED_FIELDS_NOTE =
  * Table and column names are DATABASE CONTENT and are therefore fenced as untrusted
  * input, exactly like rows: a column comment or a table name is writable by whoever
  * can write to the database. The fence names `relayedBy`, the provider that relayed the
- * inventory (`providerAuthor` of the run's connection type); the snapshot carries no type.
+ * inventory (`engineAuthor` of the run's engine); the snapshot carries no type.
  *
  * A `preface` is the SERVER's own sentence, placed ahead of the fence — a caller that
  * needs to say something about the inventory (how to cite it, say) cannot say it

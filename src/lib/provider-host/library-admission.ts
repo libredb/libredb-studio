@@ -16,20 +16,16 @@
  *   composition of the process, or a boot has begun or ended unfinished) and installs the catalog. So no reader of the
  *   process ever sees the library's boot pending, and a rejected admission, a list that cannot be read or a manifest
  *   grant the register refuses among them, leaves the boot's state as it found it: the rejection is the instance's own
- *   answer, not the process's, and the readers of the enabled set and the other compositions keep answering from the
- *   bundled records. An install that throws after the boot began ends it unfinished and is thrown on, as the server's
+ *   answer, not the process's, and the readers of the enabled set and the other compositions keep answering as with
+ *   no catalog installed, when no engine is served. An install that throws after the boot began ends it unfinished and is thrown on, as the server's
  *   boot does. The first call's promise answers every later call, a rejection included. Both formats of the library
  *   loaded in one process share the one catalog slot, so the second format's admission rejects at
  *   `beginServerCatalogBoot`.
- * - `createDatabaseProvider`, `getOrCreateProvider` and `withOneShotTunnel` are the provider factory's own
- *   (src/lib/db/factory.ts), but `createDatabaseProvider` and `getOrCreateProvider` for a package's engine, which answer
- *   the session-backed providers (./session-backed-provider). Each is called after the admission when no catalog is
- *   installed and the connection's type names no engine the bundled records serve, or `LIBREDB_ENABLED_PROVIDERS`
- *   names an id they serve no engine of, since only the catalog the admission installs knows a package's engine. Any
- *   other open of a bundled engine never admits, so a host that opens only bundled engines reads no composed list and
- *   imports no package; it waits for an admission already in flight to settle, whatever its outcome, so the factory
- *   reads the enabled set against the catalog the admission leaves (one that names a package's engine is known only to
- *   that catalog), never mid-admission. After the admission a package's engine is served: `createDatabaseProvider` and
+ * - `createDatabaseProvider` and `getOrCreateProvider` are the library's own, answering the session-backed providers
+ *   (./session-backed-provider), and `withOneShotTunnel` is the provider factory's own (src/lib/db/factory.ts). Each is
+ *   called after the admission when no catalog is installed: with none installed no engine is served, so every open
+ *   admits first, and with one installed none does, since only the catalog the admission installs knows a package's
+ *   engine. After the admission a package's engine is served: `createDatabaseProvider` and
  *   `getOrCreateProvider` read the engine's record (`servedEngineRecord`, its refusals marked not-sent as the
  *   factory's build marks them) and answer a session-backed provider, an object of the same published shape: `createDatabaseProvider`'s over
  *   a session of its own, `getOrCreateProvider`'s over the factory's cached session of the connection
@@ -118,7 +114,7 @@ export interface LibraryAdmissionSummary {
 }
 
 /**
- * The providers entry's admission and the factory's entry points it guards, each with the factory's own signature
+ * The providers entry's admission and the opens it guards, each with the factory's own signature
  * (src/lib/db/factory.ts); see the module's docblock.
  */
 export interface LibraryAdmission {
@@ -275,10 +271,11 @@ export function libraryAdmission(composed: () => Promise<readonly ComposedPackag
     return admission;
   };
   /**
-   * Admits before an open of `type` when no catalog is installed and the bundled records serve no engine of it, or
-   * `LIBREDB_ENABLED_PROVIDERS` lists an id they serve no engine of (`enabledProvidersListed`), whose open then answers
-   * the admission's rejection; before any other open of a bundled engine, waits for an admission in flight to settle,
-   * its outcome answered by the package opens and the explicit call, not this one.
+   * Admits before an open of `type` when no catalog is installed and no engine of `type` is served, or
+   * `LIBREDB_ENABLED_PROVIDERS` lists an id no engine is served under (`enabledProvidersListed`), whose open then
+   * answers the admission's rejection. With no catalog installed no engine is served, so every open before the install
+   * admits; the wait for an admission in flight that ends it is for an open of an engine served without a catalog, of
+   * which there is none.
    */
   const admitFor = async (type: unknown): Promise<void> => {
     if (serverCatalogInstalled()) return;
@@ -359,7 +356,7 @@ const LIBRARY_ADMISSION = libraryAdmission(
 
 /**
  * Admits the packages the published library's build composed once and answers what it admitted and refused; the first
- * open of an engine the bundled records do not serve calls it too.
+ * open before the catalog is installed calls it too.
  *
  * @throws {Error} Naming the package, when the grant register refuses a grant a composed package's manifest states.
  */

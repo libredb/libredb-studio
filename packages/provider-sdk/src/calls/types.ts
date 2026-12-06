@@ -7,7 +7,7 @@
  * package's own and which the host never reads.
  *
  * The SDK declares each shape the contexts and the object tree share with Studio's own source (`TlsSettings`,
- * `EgressDecision`, `TrustMaterial`, `PoolSettings`, `TunnelFarEnd`, `AdmittedHostPaths`, and the tree's `Container`,
+ * `EgressDecision`, `TrustMaterial`, `PoolSettings`, `TunnelFarEnd`, and the tree's `Container`,
  * `DatabaseObject`, `KindCount`, `ObjectDetail` and the shapes they hold, the source document `ObjectSourceDocument`
  * and the shapes it holds, the maintenance run's answer and the
  * maintenance preview, the monitoring panels' answers and the pool statistics, the health answer, and the object edit's

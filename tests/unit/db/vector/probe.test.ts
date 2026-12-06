@@ -3,7 +3,7 @@
  * own shape, or null where its dimension is unknown. Each engine's captured fields are held by its own unit tests.
  */
 import { describe, expect, test } from "bun:test";
-import { probeVector } from "@/lib/db/vector/probe";
+import { probeVector } from "@libredb/provider-sdk/vector";
 
 describe("probeVector", () => {
   test("a float probe is a unit vector of float32 elements", () => {

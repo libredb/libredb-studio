@@ -11,8 +11,7 @@
  * builds both fresh for each call.
  *
  * The call is waited for with `awaitWithin` until the context's signal. An answer is read once with `checkTreeAnswer`
- * against the form its request's action answers (clause C-62), whatever session answered it, a package's or the
- * bridge's: one that is not that form is refused as a record, `called` true, each refusal naming the rule
+ * against the form its request's action answers (clause C-62), whichever package's session answered it: one that is not that form is refused as a record, `called` true, each refusal naming the rule
  * `tree-answer-unreadable` and its pointer, never a value. On a session that withholds its inventory (clause C-62, an
  * engine whose object model states an agent walk scope of `none`, opened under a read-only policy), a well-formed answer
  * that lists a container or an object, or counts one, is refused the same way at its first entry, `withheldEntry`.

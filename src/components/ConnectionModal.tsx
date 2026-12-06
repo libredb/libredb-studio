@@ -462,8 +462,7 @@ export function ConnectionModal({
                     <button
                       key={db.value}
                       onClick={() => {
-                        // The chosen engine's form, from its entry in the page's catalog, for a bundled engine and a
-                        // provider package's engine alike.
+                        // The chosen engine's form, from its entry in the page's catalog, for every served engine.
                         const chosen = db.value;
                         const cfg = engineConnectionForm(engineCatalog, chosen);
                         setType(chosen);

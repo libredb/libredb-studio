@@ -34,7 +34,7 @@ export const dynamic = "force-dynamic";
  * public paths.
  *
  * A read while boot composes the catalog, or after a boot that did not finish, is refused by name and answered as a
- * server error through `createErrorResponse`, never with the bundled set.
+ * server error through `createErrorResponse`, never with an answer composed without the catalog.
  */
 export async function GET(request: NextRequest) {
   const session = await getSession();

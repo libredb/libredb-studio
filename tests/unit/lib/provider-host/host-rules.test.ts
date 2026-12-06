@@ -17,7 +17,7 @@ import { cancelEditorRun, runEditorQuery } from "@/lib/api/editor-query";
 import { beginInTransaction, runInTransaction } from "@/lib/api/editor-transaction";
 import { databaseErrorBody } from "@/lib/api/error-body";
 import { errorOutcome } from "@/lib/db/error-record";
-import { checkoutPhase, ConnectionError, connectPhase, QueryCancelledError } from "@/lib/db/errors";
+import { ConnectionError, connectPhase, markNotSent, QueryCancelledError } from "@/lib/db/errors";
 import { providerTextScrub } from "@/lib/db/operations/provider-text";
 import type { DatabaseProvider } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
@@ -289,13 +289,10 @@ describe("E23-K1: what a lost or failed connection answers", () => {
 
   test("a checkout failure inside execute answers not-sent", async () => {
     const refused = new ConnectionError("connect ECONNREFUSED 127.0.0.1:5432", "postgres");
+    // The session marks the failure of its checkout before the send not-sent, as a package's pooled session does.
+    markNotSent(refused);
     const provider = Object.assign(createMockProvider({ config: connection }), {
-      query: mock(() =>
-        checkoutPhase(
-          () => Promise.reject(new Error("connect ECONNREFUSED 127.0.0.1:5432")),
-          () => refused,
-        ),
-      ),
+      query: mock(() => Promise.reject(refused)),
     });
 
     const caught = await runEditorQuery(await sessions.console(provider), runOf(new AbortController().signal)).catch(
@@ -332,14 +329,11 @@ describe("E23-K1: what a lost or failed connection answers", () => {
 
   test("a begin whose checkout failed answers not-sent, and holds no transaction", async () => {
     const refused = new ConnectionError("connect ECONNREFUSED 127.0.0.1:5432", "postgres");
+    // The session takes its connection before it sends BEGIN, and marks that checkout's failure not-sent, as a
+    // package's pooled session does.
+    markNotSent(refused);
     const { provider, session } = transactionProvider({
-      // The provider takes its connection through `checkoutPhase` before it sends BEGIN, as the pooled providers do.
-      beginTransaction: mock(() =>
-        checkoutPhase(
-          () => Promise.reject(new Error("connect ECONNREFUSED 127.0.0.1:5432")),
-          () => refused,
-        ),
-      ),
+      beginTransaction: mock(() => Promise.reject(refused)),
     });
 
     const outcome = await beginInTransaction(await sessions.console(provider), false, {

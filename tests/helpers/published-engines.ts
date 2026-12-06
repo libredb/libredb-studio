@@ -12,7 +12,6 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { RegisterPackageRow } from "@libredb/grant-register";
 import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
-import { WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
 import { manifestGrantRows } from "@/lib/provider-host/manifest-grants";
 import { bundledProviderPackages } from "../../scripts/bundled-providers";
 
@@ -70,16 +69,13 @@ function packageRelatives(root: string, directory: string): string[] {
 }
 
 /**
- * The published wire-compatible products' names: Studio's bundled rows (`WIRE_COMPATIBLE_ENGINES`), then each listed
- * package's declared relatives, in the list's order, the names the login line shows a served Studio.
+ * The published wire-compatible products' names: each listed package's declared relatives, in the list's order, the
+ * names the login line shows a served Studio.
  */
 export function publishedWireCompatibleNames(root: string = REPOSITORY_ROOT): readonly string[] {
   const listed = bundledProviderPackages(root);
   if (!listed.ok) throw new Error(listed.refusal);
-  return [
-    ...WIRE_COMPATIBLE_ENGINES.map(({ name }) => name),
-    ...listed.packages.flatMap((directory) => packageRelatives(root, directory)),
-  ];
+  return listed.packages.flatMap((directory) => packageRelatives(root, directory));
 }
 
 /** The published connectable product count: the published external engines plus the wire-compatible products. */

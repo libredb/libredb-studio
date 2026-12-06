@@ -4,8 +4,8 @@
  * language, its Monaco language, unless it states that language's console or tokenizer as data, and, where it states SQL
  * text, its formatter language (docs/providers/CONTRACT.md, M-48, S-4 and S-23). The SDK's schema admits each by its form alone,
  * so the schema names no engine; Studio holds the membership rule here, on its own side. A query dialect is no held
- * name: an engine names its own (M-50), and the catalog's set rules keep it from shadowing a bundled one
- * (`catalogConflicts`, C-106).
+ * name: an engine names its own (M-50), and the catalog's set rules refuse one another package states or Studio's held
+ * editor tables hold (`catalogConflicts`, C-106).
  *
  * `unheldNamePointers` is pure and engine-neutral: it reads the tables it is handed (`HeldNames`), never one of
  * Studio's, so admission's import closure stays free of every table keyed by engine id. Boot hands admission Studio's
@@ -21,7 +21,7 @@ export interface HeldNames {
   readonly explainFormats: readonly string[];
   /** The query languages Studio holds a tab type for. */
   readonly queryLanguages: readonly string[];
-  /** The Monaco languages Studio holds, by its own editor code or by a bundled declaration's console data. */
+  /** The Monaco languages Studio holds by its own editor code. */
   readonly monacoLanguages: readonly string[];
   /**
    * The Monaco languages the installed editor registers itself, which a language stated as data may not take: Monaco's
