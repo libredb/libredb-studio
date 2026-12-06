@@ -188,8 +188,9 @@ const USAGE = "Usage: heavy bun scripts/out-of-tree-acceptance.ts [--standalone 
  * refusal and answer codes, the session cookie, the admin's sign-in, the routes, the line the confirmation gate logs
  * for each statement it lets run unconfirmed, what the agent leg starts and reads (the run modes, the workflow, the
  * refusal of an engine not reviewed, the drive's failure line and the model provider the stand-in endpoint is served
- * as), and what the MCP leg sends and reads (the protocol version and accepted types, the tools it calls, the SDK's
- * unknown-tool code and the audit lines). The predicates beside it (`refusalLines`,
+ * as), what the MCP leg sends and reads (the protocol version and accepted types, the tools it calls, the SDK's
+ * unknown-tool code and the audit lines), and what the browser driver looks for on the page (`browser`, each name by
+ * the component that renders it). The predicates beside it (`refusalLines`,
  * `unavailableProblems`, `notOfferedProblems`, `rowsProblems`, `unconfirmedProblems`, `saveProblems`,
  * `textBoundProblems`, `gateLineProblems`, `planRunProblems`, `notReviewedProblems`, `agentRunLineProblems`,
  * `toolListProblems`, `listedConnectionProblems`, `toolRefusalProblems`, `unknownToolProblems`, `mcpAuditProblems`)
@@ -238,6 +239,31 @@ export const STUDIO = Object.freeze({
     auditSchema: "libredb.audit.v1",
     auditEvent: "mcp_operation",
   }),
+  /*
+    The names the browser driver (scripts/out-of-tree-browser.mjs) finds Studio's page by, each an accessible name of a
+    role: the sidebar header's New connection button (src/components/sidebar/Sidebar.tsx, its aria-label), the
+    connection dialog's name box by its label and its Establish Connection button (src/components/ConnectionModal.tsx),
+    the query toolbar's RUN button (src/components/studio/QueryToolbar.tsx), the object tree (aria-label of its tree in
+    src/components/object-tree/ObjectTree.tsx) and the Query Safety Check's proceed button for a statement with no risk
+    level (src/components/QuerySafetyDialog.tsx). The driver holds none of them: the run passes them in.
+  */
+  browser: Object.freeze({
+    newConnection: "New connection",
+    nameField: "Connection Name",
+    establishConnection: "Establish Connection",
+    run: "RUN",
+    tree: "Database objects",
+    proceed: "Execute Query",
+  }),
+});
+
+/**
+ * The browser driver the browser step runs under Node.js, and the variable its session cookie reaches it in, so the
+ * cookie never stands on a command line a process listing shows.
+ */
+export const BROWSER_DRIVER = Object.freeze({
+  script: "scripts/out-of-tree-browser.mjs",
+  cookieVariable: "ACCEPTANCE_SESSION_COOKIE",
 });
 
 /** How long each kind of child, and each wait on the server, may take. */
@@ -263,6 +289,12 @@ export const CHILD_TIMEOUTS_MS = Object.freeze({
     line's, room for a loaded runner that still fails a line never logged within seconds.
   */
   agentRunLine: 15_000,
+  /*
+    The browser driver's whole run: Chrome's launch, the page's load, the connection's save, the tree's read and the
+    statement's run, each of its waits bounded at 30 s by the driver, so a stage that never comes fails by its name
+    well inside this deadline, which stops a driver that hangs anywhere else.
+  */
+  browser: 3 * 60_000,
 });
 
 /** How long a child's process group has between SIGTERM and SIGKILL once its timeout passed. */
@@ -474,10 +506,14 @@ export async function runSteps(steps: readonly Step[], io: RunIo): Promise<numbe
 // ---------------------------------------------------------------------------------------------------------------------
 // The fixture.
 
-/** One statement the run sends, and the columns and rows it must answer, in order. */
+/**
+ * One statement the run sends, and the columns and rows it must answer, in order, with the type the fixture's execute
+ * declares for each column, which the result grid's header shows after the column's name.
+ */
 export interface Expectation {
   readonly statement: string;
   readonly columns: readonly string[];
+  readonly columnTypes: readonly string[];
   readonly rows: readonly (readonly unknown[])[];
 }
 
@@ -523,6 +559,10 @@ export interface Fixture {
   readonly language: { readonly name: string; readonly maxTextBytes: number; readonly mcpTool: string };
   /** The id of the engine's one object kind, which its tree lists every name the store holds as. */
   readonly objectKind: string;
+  /** The object kind's `labelPlural`, the name of the folder its tree lists the names under. */
+  readonly objectKindLabel: string;
+  /** The engine's `editor.language.monacoId`, the language Studio's editor runs in on its connection. */
+  readonly editorLanguage: string;
   /** The manifest's `runtime.entry`, where the bundle is written. */
   readonly entry: string;
   readonly acceptance: {
@@ -559,12 +599,21 @@ function jsonObject(text: string, file: string): Record<string, unknown> {
   return value;
 }
 
-/** One statement of acceptance.json, `where` naming it, with at least one row of its columns' length. */
+/**
+ * One statement of acceptance.json, `where` naming it, with at least one row of its columns' length and one column
+ * type for each column.
+ */
 function expectation(item: unknown, where: string): Expectation {
   if (!isRecord(item) || !isText(item.statement)) throw new Error(`${where} has no statement text`);
-  const { columns, rows } = item;
+  const { columns, columnTypes, rows } = item;
   if (!Array.isArray(columns) || columns.length === 0 || !columns.every(isText)) {
     throw new Error(`${where} names no columns`);
+  }
+  if (!Array.isArray(columnTypes) || !columnTypes.every(isText)) throw new Error(`${where} names no columnTypes`);
+  if (columnTypes.length !== columns.length) {
+    throw new Error(
+      `${where} names ${columnTypes.length} columnTypes, not one for each of its ${columns.length} columns`,
+    );
   }
   if (!Array.isArray(rows) || rows.length === 0) throw new Error(`${where} expects no row`);
   rows.forEach((row, rowIndex) => {
@@ -572,10 +621,10 @@ function expectation(item: unknown, where: string): Expectation {
       throw new Error(`${where} row ${rowIndex + 1} does not hold one value for each of its ${columns.length} columns`);
     }
   });
-  return { statement: item.statement, columns, rows };
+  return { statement: item.statement, columns, columnTypes, rows };
 }
 
-/** The statements of acceptance.json, each with at least one row of its columns' length. */
+/** The statements of acceptance.json, each with at least one row of its columns' length and its columns' types. */
 function expectations(value: unknown, file: string): Expectation[] {
   if (!Array.isArray(value) || value.length === 0) throw new Error(`${file} holds no statement`);
   return value.map((item, index) => expectation(item, `${file} statement ${index + 1}`));
@@ -671,15 +720,16 @@ function agentLeg(value: unknown, displayName: string, file: string): AgentLeg {
 }
 
 /**
- * The engine's one object kind, refused when a tree could show none of the store's names by it: a manifest that does
- * not offer `objects.tree`, an engine with no object model, with a container level or with not exactly one object
- * kind, or a kind only the key browser enumerates or whose names are withheld.
+ * The engine's one object kind, its id and its `labelPlural`, refused when a tree could show none of the store's names
+ * by it: a manifest that does not offer `objects.tree`, an engine with no object model, with a container level or with
+ * not exactly one object kind, a kind only the key browser enumerates or whose names are withheld, or a kind with no
+ * `labelPlural`, the folder the browser step finds the names under.
  */
 function objectKindOf(
   manifest: Record<string, unknown>,
   engine: Record<string, unknown>,
   manifestFile: string,
-): string {
+): { readonly id: string; readonly labelPlural: string } {
   const calls = manifest.calls;
   const objects = isRecord(calls) ? calls.objects : undefined;
   if (!isRecord(objects) || objects.tree !== "offered") throw new Error(`${manifestFile} does not offer objects.tree`);
@@ -700,7 +750,20 @@ function objectKindOf(
   if (kind.machineNames !== null) {
     throw new Error(`${manifestFile}'s object kind ${kind.id} has its names withheld from a machine reader`);
   }
-  return kind.id;
+  return { id: kind.id, labelPlural: textMember(kind, "labelPlural", `${manifestFile}'s object kind ${kind.id}`) };
+}
+
+/** The engine's `editor.language.monacoId`, refused by name when it states none, since the browser step asserts it. */
+function editorLanguageOf(engine: Record<string, unknown>, manifestFile: string): string {
+  const editor = engine.editor;
+  const language = isRecord(editor) ? editor.language : undefined;
+  const monacoId = isRecord(language) ? language.monacoId : undefined;
+  if (!isText(monacoId)) {
+    throw new Error(
+      `${manifestFile} states no editor.language.monacoId for its engine, so the browser step proves nothing`,
+    );
+  }
+  return monacoId;
 }
 
 /**
@@ -783,6 +846,7 @@ export function readFixture(directory: string, read: (file: string) => string): 
   if (!isRecord(runtime) || !isText(runtime.entry)) throw new Error(`${manifestFile} names no runtime.entry`);
   const language = languageOf(engine, manifestFile);
   const objectKind = objectKindOf(manifest, engine, manifestFile);
+  const editorLanguage = editorLanguageOf(engine, manifestFile);
 
   const acceptanceFile = path.join(directory, "acceptance.json");
   const acceptance = jsonObject(read(acceptanceFile), acceptanceFile);
@@ -795,7 +859,9 @@ export function readFixture(directory: string, read: (file: string) => string): 
     version: pkg.version,
     engines: [{ id: engine.id, displayName: engine.displayName }],
     language,
-    objectKind,
+    objectKind: objectKind.id,
+    objectKindLabel: objectKind.labelPlural,
+    editorLanguage,
     entry: runtime.entry,
     acceptance: {
       entrySource: acceptance.entrySource,
@@ -1580,6 +1646,194 @@ export function mcpAuditProblems(output: string, seedId: string, tools: AuditedT
   return problems;
 }
 
+/** What the browser step must see on the page, every value read from the fixture's files. */
+export interface BrowserExpectation {
+  /** The engine's display name, which the connection dialog's picker offers. */
+  readonly displayName: string;
+  /** acceptance.json's `connection.name`, the one field the dialog is given, which the sidebar lists. */
+  readonly connectionName: string;
+  /** The object kind's `labelPlural`, the tree's folder the names are listed under. */
+  readonly folder: string;
+  /** acceptance.json's `tree.names`, in the order the tree lists them. */
+  readonly names: readonly string[];
+  /** The manifest's `editor.language.monacoId`. */
+  readonly editorLanguage: string;
+  /**
+   * acceptance.json's first statement, which the step runs, with the columns, their types and the rows the grid must
+   * show.
+   */
+  readonly statement: Expectation;
+}
+
+/** The browser step's expectation of `fixture`, refused by name when acceptance.json's connection has no name. */
+export function browserExpectation(fixture: Fixture): BrowserExpectation {
+  const connectionName = fixture.acceptance.connection.name;
+  if (!isText(connectionName)) {
+    throw new Error("acceptance.json's connection.name is no text, so the browser step cannot find its connection");
+  }
+  const [engine] = fixture.engines;
+  const [statement] = fixture.acceptance.statements;
+  if (engine === undefined || statement === undefined) throw new Error("the fixture states no engine or no statement");
+  return {
+    displayName: engine.displayName,
+    connectionName,
+    folder: fixture.objectKindLabel,
+    names: fixture.acceptance.tree.names,
+    editorLanguage: fixture.editorLanguage,
+    statement,
+  };
+}
+
+/**
+ * What the browser driver saw, the one JSON line it prints: Chrome's version, the run's elapsed milliseconds, the
+ * accessible names of the connection dialog picker's buttons, of the sidebar's rows naming the connection and of the
+ * tree's first level, the tree's second level under the folder with each item's `aria-posinset`, the editor's language
+ * once the connection was active, whether running the statement opened the Query Safety Check, and the result grid's
+ * column headers, each as the list of its non-empty texts in document order, and rows, each cell as its text.
+ */
+export interface BrowserObservation {
+  readonly browser: string;
+  readonly elapsedMs: number;
+  readonly picker: readonly string[];
+  readonly sidebar: readonly string[];
+  readonly folders: readonly string[];
+  readonly tree: readonly { readonly name: string; readonly position: number }[];
+  readonly editorLanguage: string;
+  readonly confirmationAsked: boolean;
+  readonly grid: {
+    readonly columns: readonly (readonly string[])[];
+    readonly rows: readonly (readonly string[])[];
+  };
+}
+
+/** The first characters of a child's output, as a refusal of it prints them. */
+const cut = (text: string): string => (text.length > 500 ? `${text.slice(0, 500)}...` : text);
+
+const isTextList = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+
+/**
+ * The browser driver's observation: its standard output must be exactly one line, a JSON object with every member of
+ * `BrowserObservation` of its type. Anything else is refused by name, with the output cut.
+ */
+export function browserObservation(stdout: string): BrowserObservation {
+  const lines = outputLines(stdout);
+  if (lines.length === 0) throw new Error("the browser driver printed no line, not its observation");
+  if (lines.length > 1) throw new Error(`the browser driver printed ${lines.length} lines, not one: ${cut(stdout)}`);
+  const line = lines[0] as string;
+  let value: unknown;
+  try {
+    value = JSON.parse(line);
+  } catch {
+    throw new Error(`the browser driver's line is not JSON: ${cut(line)}`);
+  }
+  if (!isRecord(value)) throw new Error(`the browser driver's line is not a JSON object: ${cut(line)}`);
+  const refuse = (member: string, what: string): never => {
+    throw new Error(`the browser driver's observation has no ${member} ${what}: ${cut(line)}`);
+  };
+  if (typeof value.browser !== "string") refuse("browser", "text");
+  if (typeof value.elapsedMs !== "number" || !Number.isFinite(value.elapsedMs)) refuse("elapsedMs", "number");
+  for (const member of ["picker", "sidebar", "folders"]) {
+    if (!isTextList(value[member])) refuse(member, "list of names");
+  }
+  const tree = value.tree;
+  const isItem = (item: unknown): boolean =>
+    isRecord(item) && typeof item.name === "string" && Number.isInteger(item.position);
+  if (!Array.isArray(tree) || !tree.every(isItem)) refuse("tree", "list of names with their positions");
+  if (typeof value.editorLanguage !== "string") refuse("editorLanguage", "text");
+  if (typeof value.confirmationAsked !== "boolean") refuse("confirmationAsked", "true or false");
+  const grid = value.grid;
+  const isTextLists = (lists: unknown): boolean => Array.isArray(lists) && lists.every(isTextList);
+  if (!isRecord(grid) || !isTextLists(grid.columns) || !isTextLists(grid.rows)) {
+    refuse("grid", "of column headers' texts and rows of cell texts");
+  }
+  return value as unknown as BrowserObservation;
+}
+
+/**
+ * The problems with what the browser driver saw, judged against `expected`, the fixture's files: the picker must offer
+ * the display name; the sidebar must list the connection once; the tree's first level must hold the folder, named by
+ * its label and then, when the tree counted its names, the count; its second level must list acceptance.json's names
+ * in their order at positions 1 to n; the editor must run in the manifest's language; the statement's run must have
+ * asked for a confirmation, since no register row reviews the engine; and the grid must show the statement's columns,
+ * each header's texts the column's name and then the type acceptance.json names for it, and its rows, each cell the
+ * text of its value (a value that is no text is refused by name, since a cell's text cannot be
+ * compared with it). `serverExit`, how the step's server ended when it had ended before the driver did, is a problem
+ * too: the server holds the port the page loads from while it runs, so a page is proven served by the payload's
+ * server only while that server is still running.
+ */
+export function browserProblems(
+  observed: BrowserObservation,
+  expected: BrowserExpectation,
+  serverExit: string | null,
+): string[] {
+  const problems: string[] = [];
+  if (!observed.picker.includes(expected.displayName)) {
+    problems.push(
+      `the connection dialog's picker does not offer ${expected.displayName}: it offered ${observed.picker.join(", ") || "nothing"}`,
+    );
+  }
+  const rows = observed.sidebar.filter((name) => name.includes(expected.connectionName)).length;
+  if (rows !== 1) problems.push(`the sidebar lists the connection ${expected.connectionName} ${rows} times, not once`);
+  const folder = (name: string) => name === expected.folder || name.startsWith(`${expected.folder} `);
+  if (!observed.folders.some(folder)) {
+    problems.push(
+      `the object tree shows no ${expected.folder} folder: its first level is ${JSON.stringify(observed.folders)}`,
+    );
+  }
+  const items = [...observed.tree].sort((a, b) => a.position - b.position);
+  const names = items.map((item) => item.name);
+  if (!isDeepStrictEqual(names, expected.names)) {
+    problems.push(
+      `the object tree lists ${JSON.stringify(names)} under ${expected.folder}, not acceptance.json's ${JSON.stringify(expected.names)}`,
+    );
+  }
+  const positions = items.map((item) => item.position);
+  if (
+    !isDeepStrictEqual(
+      positions,
+      positions.map((_, index) => index + 1),
+    )
+  ) {
+    problems.push(
+      `the object tree's ${expected.folder} items stand at positions ${positions.join(", ")}, not 1 to ${positions.length}`,
+    );
+  }
+  if (observed.editorLanguage !== expected.editorLanguage) {
+    problems.push(`the editor runs in ${observed.editorLanguage}, not the manifest's ${expected.editorLanguage}`);
+  }
+  if (!observed.confirmationAsked) {
+    problems.push(
+      "running acceptance.json's first statement asked no confirmation, though no register row reviews the engine's statements",
+    );
+  }
+  const { columns, columnTypes, rows: expectedRows } = expected.statement;
+  const headers = columns.map((column, index) => [column, columnTypes[index]]);
+  if (!isDeepStrictEqual(observed.grid.columns, headers)) {
+    problems.push(
+      `the result grid's column headers read ${JSON.stringify(observed.grid.columns)}, not ${JSON.stringify(headers)}: each header's texts are its column's name and then the type the result declares for it`,
+    );
+  }
+  const nonText = expectedRows.flatMap((row, r) =>
+    row.flatMap((value, c) => (typeof value === "string" ? [] : [`row ${r + 1} column ${c + 1}`])),
+  );
+  if (nonText.length > 0) {
+    problems.push(
+      `acceptance.json's first statement's ${nonText.join(", ")} is no text, so the result grid's text cannot be compared with it`,
+    );
+  } else if (!isDeepStrictEqual(observed.grid.rows, expectedRows)) {
+    problems.push(
+      `the result grid's rows are ${JSON.stringify(observed.grid.rows)}, not ${JSON.stringify(expectedRows)}`,
+    );
+  }
+  if (serverExit !== null) {
+    problems.push(
+      `the step's server had exited (${serverExit}) before the driver ended, so no page is proven served by the payload's server`,
+    );
+  }
+  return problems;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Children.
 
@@ -1722,6 +1976,43 @@ export function buildCheckSpec(input: {
     REPO_ROOT,
     { PATH: input.callerPath, HOME: input.home },
     CHILD_TIMEOUTS_MS.buildCheck,
+  );
+}
+
+/**
+ * The browser step's driver: scripts/out-of-tree-browser.mjs run by `node` from the repository, so it resolves
+ * `@playwright/test` from Studio's install, given one JSON argument (the page's base URL, where to write a failure's
+ * screenshot, `STUDIO.browser` and the fixture's values it acts on) and an environment of PATH, HOME and the session
+ * cookie (`name=value`) in `BROWSER_DRIVER.cookieVariable`, never on its command line.
+ */
+export function browserSpec(input: {
+  readonly node: string;
+  readonly baseUrl: string;
+  readonly home: string;
+  readonly screenshot: string;
+  readonly callerPath: string;
+  readonly cookie: string;
+  readonly expected: BrowserExpectation;
+}): ChildSpec {
+  if (!isText(input.cookie)) throw new Error("the browser driver is given no session cookie");
+  const { expected } = input;
+  const driverInput = {
+    baseUrl: input.baseUrl,
+    screenshot: input.screenshot,
+    studio: STUDIO.browser,
+    fixture: {
+      displayName: expected.displayName,
+      connectionName: expected.connectionName,
+      folder: expected.folder,
+      statement: expected.statement.statement,
+    },
+  };
+  return childSpec(
+    "the browser driver",
+    [input.node, path.join(REPO_ROOT, BROWSER_DRIVER.script), JSON.stringify(driverInput)],
+    REPO_ROOT,
+    { PATH: input.callerPath, HOME: input.home, [BROWSER_DRIVER.cookieVariable]: input.cookie },
+    CHILD_TIMEOUTS_MS.browser,
   );
 }
 
