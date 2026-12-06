@@ -19,7 +19,9 @@
  * descriptor (`present_answer` is Studio's own definition); where the language states a recommendation card, the
  * workflow of the reading the card names also overrides `recommend_change` with the card's definition, and the facet's
  * `recommendationCard` is the card that reads a call of it, both composed by `./declared-card.ts` and handed in by its
- * caller, so this composer reaches no provider host and no tool layer; a plan or a profile is
+ * caller, so this composer reaches no provider host and no tool layer; where the language's text request form states
+ * an inventory check, its adapter's `inventoryProblem` and `planDraftIdentifiers` are that check's, composed by
+ * `./declared-inventory-check.ts` and handed in by its caller, and otherwise it has neither; a plan or a profile is
  * answered with Studio's `ANSWER_NOT_A_DATA_READ`, which its caller hands in; its grounding draws no relation, joins
  * the reason a run is ungrounded and the declared text with a newline, and carries the declared ungrounded planning
  * sentences, a frozen copy, only where the text states them, which a statement plan with no inventory on an engine that
@@ -41,6 +43,7 @@ import type { AgentDeclaredReadingOperation, AgentDeclaredToolName, AgentToolDef
 import { filledAnalysisText, filledText, offeredDeclaredReadings } from "./declared-client";
 import { fillAgentText } from "./declared-words";
 import type { DeclaredCardComposition } from "./declared-card";
+import type { DeclaredInventoryCheck } from "./declared-inventory-check";
 import type { AgentDeclaredReadOperation, AgentLanguageServerPack, AgentRecommendationCard } from "./pack";
 import { canonicalText, DATA_ANALYSIS_REPORT_RULE, OPERATIONS_TOOL_RULE } from "./shared";
 
@@ -56,10 +59,13 @@ const DECLARED_STATEMENT_INPUT = z.strictObject({
  * `answerContract` (Studio's `AGENT_ANSWER_CONTRACT`, which its caller hands in, so this composer imports nothing of
  * the tool layer, whose closure reaches module languages' refusals) and `DATA_ANALYSIS_REPORT_RULE`, and carrying the
  * text's `writtenIn` and its grounding's `ungroundedPlanning` each only where the text states it; `card` is the
- * composition of the language's recommendation card (`composeDeclaredCard`), handed in exactly where it states one.
+ * composition of the language's recommendation card (`composeDeclaredCard`), handed in exactly where it states one;
+ * `inventoryCheck` is the composition of its inventory check (`composeDeclaredInventoryCheck`), handed in exactly where
+ * its request form states one.
  *
  * @throws {Error} Naming the language, where `card` is handed in and the language states no card, or is left out and
- *   it states one: a host defect.
+ *   it states one; or where `inventoryCheck` is handed in and its request form states no check, or is left out and it
+ *   states one: a host defect.
  */
 export function composeDeclaredServerPack(
   name: string,
@@ -68,10 +74,17 @@ export function composeDeclaredServerPack(
   answerContract: string,
   admission: DeclaredAdmission,
   card?: DeclaredCardComposition,
+  inventoryCheck?: DeclaredInventoryCheck,
 ): AgentLanguageServerPack {
   if ((agent.card === undefined) !== (card === undefined)) {
     throw new Error(
       `The statement language ${JSON.stringify(name)} ${agent.card === undefined ? "states no recommendation card and was handed one" : "states a recommendation card and was handed none"}: a host defect.`,
+    );
+  }
+  const statesCheck = agent.request.kind === "text" && agent.request.inventoryCheck !== undefined;
+  if (statesCheck !== (inventoryCheck !== undefined)) {
+    throw new Error(
+      `The statement language ${JSON.stringify(name)} ${statesCheck ? "states an inventory check and was handed none" : "states no inventory check and was handed one"}: a host defect.`,
     );
   }
   const { text } = agent;
@@ -114,6 +127,12 @@ export function composeDeclaredServerPack(
       rowCapAdvice: (_statement: string, allowed: string) => filledText(text, "advice", "rowCap", { allowed }),
       admit: (statement: string) => admission.admit(statement),
       shapeAdvice: filledText(text, "advice", "shape", {}),
+      ...(inventoryCheck === undefined
+        ? {}
+        : {
+            inventoryProblem: inventoryCheck.inventoryProblem,
+            planDraftIdentifiers: inventoryCheck.planDraftIdentifiers,
+          }),
     }),
     toolOverrides: Object.freeze({
       investigation: readOverride,

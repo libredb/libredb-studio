@@ -67,6 +67,12 @@ declare const declaredRead: unique symbol;
  */
 export type AgentDeclaredReadOperation = `${string}.query.read` & { readonly [declaredRead]: true };
 
+/** A mistake the run's inventory shows in an admitted statement: the sentence the model is told, and who wrote it. */
+export interface AgentInventoryProblem {
+  readonly author: "studio" | "package";
+  readonly sentence: string;
+}
+
 export interface AgentLanguageServerAdapter {
   /** The descriptor this language's model-written reads are evaluated under. */
   readonly readOperation: AgentFamilyReadOperation | AgentDeclaredReadOperation;
@@ -86,15 +92,19 @@ export interface AgentLanguageServerAdapter {
   readonly shapeAdvice?: string;
   /**
    * The check of an admitted statement against the run's captured inventory, for a language whose engine answers a
-   * mistake the inventory already shows with an empty result instead of an error: the model's sentence, or null when
-   * the inventory sees nothing wrong or cannot tell. Absent for SQL and kubectl, whose engines refuse such a statement
-   * themselves. No module language states one now: the legacy MongoDB pack's was the one there was.
+   * mistake the inventory already shows with an empty result instead of an error: the sentence the model is told and
+   * who wrote it, or null when the inventory sees nothing wrong or cannot tell. A declared language whose text request
+   * form states an inventory check (`statementLanguageData.agent.request.inventoryCheck`) has one, composed by
+   * `./declared-inventory-check.ts`: its package's sentence (`package`), which the caller fences as the provider's
+   * text, or Studio's own where the check failed (`studio`). Absent for SQL, whose engines refuse such a statement
+   * themselves, and for every declared language whose form states no check.
    */
-  readonly inventoryProblem?: (text: string, inventory: AgentInventory | null) => string | null;
+  readonly inventoryProblem?: (text: string, inventory: AgentInventory | null) => AgentInventoryProblem | null;
   /**
    * The names a plan-mode draft in this language uses, read against the inventory, for a language whose drafts this
-   * server can read for names although the SQL guard cannot read them. Absent for SQL, whose drafts the SQL reader in
-   * `plan-statement.ts` checks, and for kubectl.
+   * server can read for names although the SQL guard cannot read them: a declared language whose form states an
+   * inventory check, whose package reads them. Absent for SQL, whose drafts the SQL reader in `plan-statement.ts`
+   * checks, and for every declared language whose form states no check.
    */
   readonly planDraftIdentifiers?: (text: string, inventory: AgentInventory | null) => PlanStatementIdentifiers;
 }

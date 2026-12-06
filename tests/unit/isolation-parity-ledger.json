@@ -892,11 +892,14 @@
       "openedBy": "#3142",
       "foundIn": null,
       "legacy": "Before a MongoDB command was sent, agent mode checked its collections against the run's captured inventory and refused one the inventory did not list (mongoInventoryProblem in src/lib/agent/languages/mongo/inventory-check.ts@99045ca7a), and a plan draft's identifiers were the collections it named.",
-      "now": "The declared agent pack states no inventory check, so a MongoDB command naming a collection the inventory does not list is sent and answered by the server, and a plan draft carries no drafted identifiers: agent mode and statement plans.",
+      "now": "MongoDB's manifest states the inventory check at /statementLanguageData/agent/request/inventoryCheck, which Studio calls through the provider host's one entry with the run's addressable objects and whether the inventory claims completeness: a command naming a collection a complete inventory does not list is refused before anything is sent, in the package's sentence fenced as the provider's text, a check that throws or answers outside its form refuses the request in Studio's own sentence, and a plan draft's identifiers are the collections the check names; explain_command's reading is not checked: agent mode and statement plans.",
       "closingItem": "m18a inventory check (#3193)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3193",
+      "heldBy": {
+        "file": "tests/unit/lib/agent/declared-inventory-check.test.ts",
+        "test": "an agent request naming a collection the complete inventory does not list is refused before it is sent, in the package's fenced sentence"
+      }
     },
     {
       "id": "mongodb/storedAgentRuns",
@@ -9032,6 +9035,15 @@
       "legacy": "SQLITE_DROP_COLUMN in src/lib/db/providers/sql/sqlite-migration-ddl.ts@f4b581dfe declined a dropped column in one comment line, -- SQLite: Cannot drop column \"<column>\" directly. Requires table recreation.",
       "now": "SQLite's manifest names Studio's shared dropColumnStandard, as libSQL's does: ALTER TABLE <table> DROP COLUMN <column>;, after the migration's index drops: the schema diff's migration view.",
       "why": "SQLite takes ALTER TABLE ... DROP COLUMN since 3.35.0, and every runtime the package opens through node:sqlite carries a later SQLite (measured on 3.53.4), which refuses a column it cannot drop with its own error; and restoring Cassandra's drop would otherwise leave the decline form at dropColumn stated by SQLite alone."
+    },
+    {
+      "id": "firestore/agentInventoryCheck",
+      "engine": "firestore",
+      "surface": "agentInventoryCheck",
+      "openedBy": "#3193",
+      "legacy": "FSQUERY_ADAPTER in src/lib/agent/languages/fsquery/adapter.ts@6e6609655 stated no inventory check, so a count of a root collection the inventory did not list was sent and answered 0.",
+      "now": "Firestore's manifest states the inventory check at /statementLanguageData/agent/request/inventoryCheck: a query, vector or aggregate statement over a root collection a complete inventory does not list is refused before anything is sent, in a sentence naming the case variant the inventory holds where there is one; a collection group, a nested collection, a document read and a listing are not judged, and an incomplete inventory refuses nothing: agent mode and statement plans.",
+      "why": "Firestore keeps no empty collection, so a count of a collection id that holds no document answers 0 and a query answers no document: a misspelled collection id was a silent zero the run reported as an answer, the same need MongoDB's check meets."
     }
   ]
 }

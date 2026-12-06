@@ -311,6 +311,8 @@ export const UNAVAILABLE_TEXT: Readonly<Record<AgentToolUnavailableCode, string>
     "That chart type does not fit the columns named: a pie takes exactly one y column, and a scatter needs a numeric x as well as a numeric y. Choose a type that fits the columns, or present the answer as a table.",
   STATEMENT_NOT_ADMITTED:
     "This statement was refused before anything was sent, for the reason in parentheses; write a read inside the read-only subset.",
+  INVENTORY_CHECK_REFUSED:
+    "This request was refused before anything was sent: the engine's check of it against the inventory this run read found the mistake its provider describes below. Correct the request and send it again.",
   /*
     Both of these name `compose_report`, and that is the whole correction.
 
@@ -369,6 +371,20 @@ export function unavailable(
     reasonCode,
     modelText: detail === undefined ? base : `${base} (${detail})`,
     ...(detail === undefined ? {} : { detail }),
+  };
+}
+
+/**
+ * The refusal of a request a provider package's inventory check found a mistake in, before anything was sent: the model
+ * is told Studio's sentence, a newline and `fenced`, the package's sentence its caller scrubbed and fenced as the
+ * provider's text (`fenceProviderText`); `detail` is that sentence, scrubbed and unfenced, for the ledger.
+ */
+export function inventoryCheckRefusal(detail: string, fenced: string): AgentToolOutcome & { kind: "unavailable" } {
+  return {
+    kind: "unavailable",
+    reasonCode: "INVENTORY_CHECK_REFUSED",
+    modelText: `${UNAVAILABLE_TEXT.INVENTORY_CHECK_REFUSED}\n${fenced}`,
+    detail,
   };
 }
 

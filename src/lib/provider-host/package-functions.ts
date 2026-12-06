@@ -121,6 +121,17 @@
  * when the connection opens. It runs on Studio's server only, for CapRover service discovery
  * (src/lib/seed/discovery-fingerprint.ts).
  *
+ * A statement language's inventory check is called through `readPackageInventoryCheck`, never `callPackageFunction`:
+ * its failure ends no call but answers failed, and its caller refuses the request it was checking in Studio's own
+ * sentence, or leaves the plan draft unchecked. It is handed the request's or the draft's text and Studio's deep-frozen
+ * copy of the run's addressable inventory (`InventoryCheckInventory`), and answers the names the text reads that the
+ * inventory does not list and the problem it can decide from the inventory, held to the slot's form; any failure, a
+ * throw of any value, a composed SQL reason code among them, or an answer the check refuses, answers failed, logged
+ * once by engine, slot and kind, nothing the package wrote, the text or the inventory held among them. Its problem is
+ * the package's text, which its caller fences as the provider's. It is read only for an engine whose grant names its
+ * language, as the request reader is: agent mode's run_read_query and plan drafts call it
+ * (src/lib/agent/languages/declared-inventory-check.ts).
+ *
  * A slot the engine states no name at, an engine no package serves, or a function admission did not copy is a host
  * defect, thrown as a `TypeError` before anything is called. A synchronous function that never returns blocks the
  * process, as any in-process package code can (clause C-37): Studio runs no worker and sets no timeout around a call.
@@ -152,6 +163,8 @@ import {
   type DiscoveredContainer,
   type FunctionAnswer,
   type FunctionAnswerRefusal,
+  type InventoryCheckAnswer,
+  type InventoryCheckInventory,
   type PasteReading,
   readFunctionSlots,
   type SeedCheckEntry,
@@ -229,6 +242,10 @@ export interface PackageFunctionArguments {
   readonly "/migrationDdl/modifyColumn": PackageFunctionArguments["/migrationDdl/dropColumn"];
   readonly "/sqlWriting/export/createTableKey/clause": readonly [quotedColumns: readonly string[]];
   readonly "/discovery/connection": readonly [container: DiscoveredContainer];
+  readonly "/statementLanguageData/agent/request/inventoryCheck": readonly [
+    text: string,
+    inventory: InventoryCheckInventory,
+  ];
 }
 
 /** The slot of a statement language's request reader, read through `readPackageRequest` alone. */
@@ -255,10 +272,13 @@ const PASTE_SLOT = "/connection/connectionString/paste/reader";
 /** The slot of a container discovery's function, read through `readPackageDiscoveredConnection` alone. */
 const DISCOVERY_SLOT = "/discovery/connection";
 
+/** The slot of a statement language's inventory check, read through `readPackageInventoryCheck` alone. */
+const INVENTORY_CHECK_SLOT = "/statementLanguageData/agent/request/inventoryCheck";
+
 /**
  * A slot `callPackageFunction` binds: every bound slot but the request reader's, the seed check's, the command
- * redaction reader's, the confirmation reader's, the connection import reader's, the card check's, the paste reader's
- * and the container discovery's.
+ * redaction reader's, the confirmation reader's, the connection import reader's, the card check's, the paste reader's,
+ * the container discovery's and the inventory check's.
  */
 export type ComposingFunctionSlot = Exclude<
   AnsweredFunctionSlot,
@@ -270,6 +290,7 @@ export type ComposingFunctionSlot = Exclude<
   | typeof CARD_CHECK_SLOT
   | typeof PASTE_SLOT
   | typeof DISCOVERY_SLOT
+  | typeof INVENTORY_CHECK_SLOT
 >;
 
 /** How a package's function failed: it threw, or its answer was refused. */
@@ -353,6 +374,10 @@ const CARD_CHECK_FAILURE_LINE =
 const DISCOVERY_FAILURE_LINE =
   "[discovery] A provider package's discovery function failed, so Studio skipped the service.";
 
+/** The line an inventory check's failure is logged under. */
+const INVENTORY_CHECK_FAILURE_LINE =
+  "[agent] A provider package's inventory check failed, so Studio refused the request it was checking, or left the plan draft unchecked.";
+
 /** What each bound slot is for, in Studio's words. */
 const SLOT_WORDS: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/columns": "its catalog read of columns",
@@ -391,6 +416,7 @@ const SLOT_WORDS: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze
   "/migrationDdl/modifyColumn": "its migration's changed column",
   "/sqlWriting/export/createTableKey/clause": "its result export's CREATE TABLE key clause",
   "/discovery/connection": "its container discovery's connection",
+  "/statementLanguageData/agent/request/inventoryCheck": "its inventory check",
 });
 
 /** How a function failed, in Studio's words. */
@@ -410,8 +436,8 @@ const FAILURE_WORDS: Readonly<Record<PackageFunctionFailure, string>> = Object.f
  * with the refusal Studio answered in its place, the seed check under the seed load's, the command redaction reader
  * under the query event log's, the confirmation reader under the confirmation gate's, the connection import's reader
  * under the connection import's, the recommendation card check under the agent's with the refusal Studio answered
- * in its place, the paste reader under the connection paste's, and the container discovery's function under
- * discovery's.
+ * in its place, the paste reader under the connection paste's, the container discovery's function under
+ * discovery's, and the inventory check under the agent's with what Studio did in its place.
  */
 const FAILURE_LINES: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/columns": AGENT_FAILURE_LINE,
@@ -450,6 +476,7 @@ const FAILURE_LINES: Readonly<Record<AnsweredFunctionSlot, string>> = Object.fre
   "/migrationDdl/modifyColumn": SQL_WRITING_FAILURE_LINE,
   "/sqlWriting/export/createTableKey/clause": SQL_WRITING_FAILURE_LINE,
   "/discovery/connection": DISCOVERY_FAILURE_LINE,
+  "/statementLanguageData/agent/request/inventoryCheck": INVENTORY_CHECK_FAILURE_LINE,
 });
 
 /** A composed SQL refusal a package's function raised, in Studio's words. */
@@ -1022,6 +1049,49 @@ export function readPackageDiscoveredConnection(
     kind = invoked.kind === "threw" ? "threw" : invoked.refusal;
   }
   logFailure(engine.id, DISCOVERY_SLOT, kind);
+  return { kind: "failed" };
+}
+
+/** What an inventory check came to: its answer, as Studio's frozen copy, or its failure. */
+export type PackageInventoryCheck =
+  | { readonly kind: "answered"; readonly answer: InventoryCheckAnswer }
+  | { readonly kind: "failed" };
+
+/**
+ * Checks `text`, a request the run's language admitted or a plan draft, against `inventory`, Studio's deep-frozen copy
+ * of the run's addressable inventory, with the inventory check the package serving `engine` exports, the function its
+ * granted language's text request form names (`statementLanguageData.agent.request.inventoryCheck`), through the same
+ * entry as `callPackageFunction`: the check is called synchronously in Studio's process, with `this` undefined and the
+ * text and the inventory as its two arguments, and its answer is held to the slot's form and bounds. An answer the
+ * check holds is answered as Studio's frozen copy; every failure, a throw of any value, a composed SQL reason code
+ * among them, or an answer the check refuses, answers failed, logged once by engine, slot and kind and nothing the
+ * check wrote, the text or the inventory held. The thrown value is never read.
+ *
+ * No worker runs it and no timeout bounds it: a check that never returns blocks the process, as any in-process package
+ * code can.
+ *
+ * @throws {TypeError} A host defect: its grant names no statement language its data
+ * states, its granted request form states no inventory check, or, as `callPackageFunction`'s, admission copied no
+ * function by that name.
+ */
+export function readPackageInventoryCheck(
+  engine: EngineRecord,
+  text: string,
+  inventory: InventoryCheckInventory,
+): PackageInventoryCheck {
+  const data = engine.statementLanguageData;
+  if (data === null || data.agent === null || engine.grants.statementLanguage !== data.name) {
+    throw new TypeError(
+      `readPackageInventoryCheck: the engine ${engine.id} is granted no statement language it declares`,
+    );
+  }
+  const form = data.agent.request;
+  if (form.kind !== "text" || form.inventoryCheck === undefined) {
+    throw new TypeError(`readPackageInventoryCheck: the engine ${engine.id}'s request form states no inventory check`);
+  }
+  const invoked = invokePackageFunction(engine, INVENTORY_CHECK_SLOT, [text, inventory]);
+  if (invoked.kind === "read") return { kind: "answered", answer: invoked.answer };
+  logFailure(engine.id, INVENTORY_CHECK_SLOT, invoked.kind === "threw" ? "threw" : invoked.refusal);
   return { kind: "failed" };
 }
 

@@ -37,6 +37,10 @@
  * copy, and every failure, a field its engine's connection does not take or a missing key it does not declare among
  * them, answers failed, logged once by engine, slot and kind.
  *
+ * `readPackageInventoryCheck` runs a statement language's inventory check through the same entry: the check is handed
+ * the text and Studio's frozen inventory, its answer is passed through as Studio's frozen copy, and every failure, a
+ * throw of any value or an answer outside its form, answers failed, logged once by engine, slot and kind.
+ *
  * Engines are planted (`acme<case>` ids), built from the SDK's minimal manifest with an SQL overlay naming eight of the
  * ten overlay functions, and the capture builder where a case states one, or with a text language read by its
  * package's reader (tests/helpers/declared-agent-language.ts, `acmetextData`) and granted under its digest, served
@@ -45,7 +49,13 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { CatalogRows, ComposedKindResolver } from "@libredb/provider-sdk/agent";
-import type { ConfirmationReading, ConnectionImportEntry, ProviderFunction } from "@libredb/provider-sdk/calls";
+import type {
+  ConfirmationReading,
+  ConnectionImportEntry,
+  InventoryCheckInventory,
+  ProviderFunction,
+} from "@libredb/provider-sdk/calls";
+import type { AgentRequestTextForm } from "@libredb/provider-sdk/manifest";
 import { AgentComposedSqlError } from "@/lib/agent/composed-sql-primitives";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import type { EngineRecord } from "@/lib/db/server-catalog";
@@ -60,11 +70,12 @@ import {
   readPackageConfirmation,
   readPackageConnectionImport,
   readPackageCardCheck,
+  readPackageInventoryCheck,
   readPackageKeptStatement,
   readPackageRequest,
 } from "@/lib/provider-host/package-functions";
 import { mcpPackageLanguageCatalog, offByOneByte } from "../../../helpers/agent-package-catalog";
-import { acmereadCardData, acmetextData } from "../../../helpers/declared-agent-language";
+import { acmecheckData, acmereadCardData, acmetextData } from "../../../helpers/declared-agent-language";
 import { admittedFor, admittedManifest, type EditableEngine, withDialogFacts } from "../../../helpers/package-catalog";
 import {
   answering as answeringImport,
@@ -1501,5 +1512,160 @@ describe("readPackageDiscoveredConnection", () => {
       logged.mockRestore();
       process.off("unhandledRejection", onUnhandled);
     }
+  });
+});
+
+const INVENTORY_CHECK = "/statementLanguageData/agent/request/inventoryCheck";
+
+/** The line an inventory check's failure is logged under. */
+const INVENTORY_CHECK_FAILURE_LINE =
+  "[agent] A provider package's inventory check failed, so Studio refused the request it was checking, or left the plan draft unchecked.";
+
+/**
+ * A planted package engine speaking the text language of `acmecheckData`, read by `readAcmeText` and checked against
+ * the inventory by `check`, granted under the digest of its data, or under a digest one byte off where `granted` is
+ * false.
+ */
+function inventoryCheckEngine(check: ProviderFunction, granted = true): EngineRecord {
+  counter += 1;
+  const id = `acmecheck${counter}`;
+  const catalog = mcpPackageLanguageCatalog({
+    id,
+    data: acmecheckData(`acmecheck${counter}`, `run_acmecheck${counter}_read`),
+    functions: { readAcmeText: readAcmeText as ProviderFunction, checkAcmeInventory: check },
+    ...(granted ? {} : { row: { languageSha256: offByOneByte("0".repeat(64)) } }),
+  });
+  return catalog.engines.get(id) as EngineRecord;
+}
+
+/** An inventory as Studio hands it: deep-frozen, complete, listing `orders` with one column. */
+const CHECKED_INVENTORY: InventoryCheckInventory = Object.freeze({
+  complete: true,
+  objects: Object.freeze([
+    Object.freeze({
+      name: "orders",
+      path: Object.freeze(["orders"]),
+      kind: null,
+      columns: Object.freeze([Object.freeze({ name: "id", type: "int" })]),
+    }),
+  ]),
+});
+
+describe("readPackageInventoryCheck", () => {
+  test("an inventory check is handed the text and a frozen inventory and answers its checked form", () => {
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const problem = `No collection orderz ${randomUUID()}. Nothing was sent.`;
+      const counted = counting((() => ({ kind: "checked", notListed: ["orderz"], problem })) as ProviderFunction);
+      const engine = inventoryCheckEngine(counted.reader as ProviderFunction);
+      const answer = readPackageInventoryCheck(engine, "get orderz", CHECKED_INVENTORY);
+      expect(answer).toEqual({ kind: "answered", answer: { kind: "checked", notListed: ["orderz"], problem } });
+      // The answer is Studio's frozen copy.
+      if (answer.kind !== "answered" || answer.answer.kind !== "checked") throw new Error("not a checked answer");
+      expect([Object.isFrozen(answer.answer), Object.isFrozen(answer.answer.notListed)]).toEqual([true, true]);
+      // The check is handed the text and the inventory, with this undefined; the inventory is a frozen copy.
+      expect(counted.calls).toEqual([{ self: undefined, args: ["get orderz", CHECKED_INVENTORY] }]);
+      const handed = counted.calls[0]?.args[1] as InventoryCheckInventory;
+      expect(Object.isFrozen(handed)).toBe(true);
+      expect(Object.isFrozen(handed.objects[0]?.columns)).toBe(true);
+
+      // A check that reads nothing of the text is answered unread.
+      const unread = inventoryCheckEngine((() => ({ kind: "unread" })) as ProviderFunction);
+      expect(readPackageInventoryCheck(unread, "get orders", CHECKED_INVENTORY)).toEqual({
+        kind: "answered",
+        answer: { kind: "unread" },
+      });
+      expect(logged).not.toHaveBeenCalled();
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("an inventory check that throws, answers a promise or answers outside its form is failed, logged once by engine, slot and kind, with nothing it wrote", async () => {
+    const marker = `marker-${randomUUID()}`;
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    let getterCalls = 0;
+    const getter = { kind: "checked", problem: null };
+    Object.defineProperty(getter, "notListed", {
+      enumerable: true,
+      get() {
+        getterCalls += 1;
+        return [marker];
+      },
+    });
+    try {
+      const cases: [string, ProviderFunction, string][] = [
+        [
+          "an Error",
+          (() => {
+            throw new Error(marker);
+          }) as ProviderFunction,
+          "threw",
+        ],
+        [
+          "a composed SQL reason code",
+          (() => {
+            throw Object.assign(new Error(marker), { reasonCode: "INVALID_SELECTOR" });
+          }) as ProviderFunction,
+          "threw",
+        ],
+        ["a promise", (() => Promise.reject(new Error(marker))) as ProviderFunction, "thenable"],
+        ["a text", (() => marker) as ProviderFunction, "wrong-form"],
+        ["a proxy", (() => new Proxy({ kind: "unread" }, {})) as ProviderFunction, "wrong-form"],
+        ["a getter", (() => getter) as ProviderFunction, "wrong-form"],
+        ["another kind", (() => ({ kind: marker })) as ProviderFunction, "wrong-form"],
+        [
+          "a problem past the bound",
+          (() => ({ kind: "checked", notListed: [], problem: `${marker}${"x".repeat(4_096)}` })) as ProviderFunction,
+          "over-bound",
+        ],
+        ["an empty name", (() => ({ kind: "checked", notListed: [""], problem: null })) as ProviderFunction, "empty"],
+      ];
+      for (const [name, check, kind] of cases) {
+        logged.mockClear();
+        const engine = inventoryCheckEngine(check);
+        const answer = readPackageInventoryCheck(engine, `get ${marker.replaceAll("-", "")}`, CHECKED_INVENTORY);
+        expect({ name, answer }).toEqual({ name, answer: { kind: "failed" } });
+        expect({ name, line: logged.mock.calls[0]?.[0], named: logged.mock.calls[0]?.[1] }).toEqual({
+          name,
+          line: INVENTORY_CHECK_FAILURE_LINE,
+          named: { engine: engine.id, slot: INVENTORY_CHECK, kind },
+        });
+        expect({ name, calls: logged.mock.calls.length }).toEqual({ name, calls: 1 });
+        // Nothing the check wrote, the text or the inventory held.
+        const log = JSON.stringify(logged.mock.calls);
+        for (const held of [marker, marker.replaceAll("-", ""), "orders"]) expect(log).not.toContain(held);
+      }
+      expect(getterCalls).toBe(0);
+      // A settled rejection that went unhandled is reported once the microtasks that follow it have run.
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(unhandled).toEqual([]);
+    } finally {
+      logged.mockRestore();
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  test("a host defect is thrown by name before the inventory check is called", () => {
+    const counted = counting((() => ({ kind: "unread" })) as ProviderFunction);
+    const engine = inventoryCheckEngine(counted.reader as ProviderFunction);
+    // A language its grant did not review, and a granted language whose request form states no inventory check.
+    const unreviewed = inventoryCheckEngine(counted.reader as ProviderFunction, false);
+    expect(unreviewed.grants.statementLanguage).toBeNull();
+    expect(() => readPackageInventoryCheck(unreviewed, "get orders", CHECKED_INVENTORY)).toThrow(
+      "is granted no statement language it declares",
+    );
+    const data = engine.statementLanguageData as NonNullable<EngineRecord["statementLanguageData"]>;
+    const agent = data.agent as NonNullable<typeof data.agent>;
+    const { inventoryCheck: _check, ...form } = agent.request as AgentRequestTextForm;
+    const unchecked = { ...engine, statementLanguageData: { ...data, agent: { ...agent, request: form } } };
+    expect(() => readPackageInventoryCheck(unchecked as EngineRecord, "get orders", CHECKED_INVENTORY)).toThrow(
+      "request form states no inventory check",
+    );
+    expect(counted.calls).toEqual([]);
   });
 });

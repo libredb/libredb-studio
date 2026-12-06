@@ -14,9 +14,12 @@
  * where the form names a package's reader, that reader read through Studio's one entry into a package's function table
  * (`readPackageRequest`). It is read from the same served record `servedLanguageData()` lists, so a reader is bound
  * only for a language its engine's grant reviewed by digest, and the reader of a language no grant names is never
- * looked up. It memoizes nothing: its callers compose once per installed catalog. `servedLanguageByPackage(name)` answers,
- * from the same record, whether a provider package serves it, which the curated readings
- * (src/lib/agent/languages/declared-readings.ts) read, since a reading is answered by its package's call alone.
+ * looked up. It memoizes nothing: its callers compose once per installed catalog. `servedLanguageInventoryCheck(name)`
+ * answers, from the same record, the read of the inventory check the language's text request form names, through
+ * `readPackageInventoryCheck`, or null where the form names none, so a check is read only for a language its engine's
+ * grant reviewed. `servedLanguageByPackage(name)` answers, from the same record, whether a provider package serves it,
+ * which the curated readings (src/lib/agent/languages/declared-readings.ts) read, since a reading is answered by its
+ * package's call alone.
  *
  * `servedLanguageData()` answers, over the served records in catalog order (`servedEngines`), the statement language
  * data of every record whose data is stated and whose `grants.statementLanguage` names it, each by reference. A record
@@ -34,6 +37,7 @@
  * refused as `AgentLanguageCatalogBootUnfinishedError`, which names that boot, so no registry is composed from the
  * bundled set then.
  */
+import type { InventoryCheckInventory } from "@libredb/provider-sdk/calls";
 import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import {
   type EngineRecord,
@@ -41,7 +45,11 @@ import {
   serverCatalogBooting,
   serverCatalogBootUnfinished,
 } from "@/lib/db/server-catalog";
-import { readPackageRequest } from "@/lib/provider-host/package-functions";
+import {
+  type PackageInventoryCheck,
+  readPackageInventoryCheck,
+  readPackageRequest,
+} from "@/lib/provider-host/package-functions";
 import { composeDeclaredAdmission, type DeclaredAdmission } from "./declared-language-read";
 
 /**
@@ -136,4 +144,27 @@ export function servedLanguageAdmission(name: string): DeclaredAdmission {
   const form = agent.request;
   if (form.reader === undefined) return composeDeclaredAdmission(form, null);
   return composeDeclaredAdmission(form, (text) => readPackageRequest(record, text));
+}
+
+/**
+ * The read of the inventory check of the served language `name`, the function its text request form names
+ * (`inventoryCheck`), through the provider host's one entry (`readPackageInventoryCheck`), from the served record
+ * whose data states `name` and whose grant names it; null where its request form names no inventory check.
+ *
+ * @throws {AgentLanguageCompositionOrderError} While boot has begun and not yet installed the server's engine catalog.
+ * @throws {AgentLanguageCatalogBootUnfinishedError} After a boot that ended by an error before it installed the
+ *   server's engine catalog.
+ * @throws {Error} Naming the language, where no served record grants it or its granted data states no agent part.
+ */
+export function servedLanguageInventoryCheck(
+  name: string,
+): ((text: string, inventory: InventoryCheckInventory) => PackageInventoryCheck) | null {
+  const record = grantedRecordOf(name);
+  const agent = record?.statementLanguageData?.agent;
+  if (record === undefined || agent === undefined || agent === null) {
+    throw new Error(`No served engine is granted the statement language ${JSON.stringify(name)} with an agent part.`);
+  }
+  const form = agent.request;
+  if (form.kind !== "text" || form.inventoryCheck === undefined) return null;
+  return (text, inventory) => readPackageInventoryCheck(record, text, inventory);
 }

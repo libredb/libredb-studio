@@ -8090,6 +8090,27 @@ describe("rules the schema cannot state", () => {
     }
   });
 
+  test("a text form may name an inventory check at the function table, and an object form states none", () => {
+    const checking = agentManifest(
+      (agent) => (agent.request = { ...textForm(), inventoryCheck: "checkAcmeInventory" }),
+    );
+    expect(refusalsFor(checking)).toEqual([]);
+    expect(validator.validateEngine(checking.engines[0]).admitted).toBe(true);
+
+    // The name is a function name, so a name of another form leaves the text form with neither shape.
+    for (const inventoryCheck of ["CheckAcme", "", 5, null]) {
+      const misnamed = agentManifest((agent) => (agent.request = { ...textForm(), inventoryCheck }));
+      expect({ inventoryCheck, refusals: refusalsFor(misnamed) }).toEqual({
+        inventoryCheck,
+        refusals: [refusal("no-variant", REQUEST)],
+      });
+    }
+    // An object form's request is checked by its rules and its reader alone: the member is none of its own.
+    expect(refusalsFor(requestManifest((r) => (r.inventoryCheck = "checkAcmeInventory")))).toEqual([
+      refusal("no-variant", REQUEST),
+    ]);
+  });
+
   test("a request form with a reader pairs it with its refusals, repeats no reader code, and may leave a key to its reader", () => {
     const readerRefusals = (): Json => ({
       failed: requestRefusal("unreadable"),

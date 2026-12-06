@@ -1,6 +1,7 @@
 /**
  * The tree click, Generate Query and Generate Count Query for a Firestore collection: the dialect row's three request
- * functions, which the manifest names at `editor.dialect.requestFunctions` and the function table serves.
+ * functions, which the manifest names at `editor.dialect.requestFunctions` and the function table serves; and the name
+ * the table serves the inventory check under (`src/inventory-check.ts`, whose answers its own test holds).
  *
  * The titles of Studio's tests/unit/lib/firestore-query-generators.test.ts at the parent of the move (e2f35740b) are
  * ported here over the package's functions, called as Studio's host calls them (`dialectRequestArguments`). tests/fixtures/legacy-generators.json is
@@ -27,6 +28,7 @@ import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import { firestoreCountQuery, firestoreSelectQuery, firestoreTableQuery } from "../../src/console/generators";
 import { parseStatement } from "../../src/console/parser";
 import record from "../../src/index";
+import { fsqueryInventoryCheck } from "../../src/inventory-check";
 import legacyGenerators from "../fixtures/legacy-generators.json" with { type: "json" };
 
 const [engine] = (manifestJson as unknown as ProviderManifest).engines;
@@ -94,6 +96,18 @@ describe("the dialect row's request functions", () => {
     expect(record.functions?.firestore?.firestoreTableQuery).toBe(firestoreTableQuery);
     expect(record.functions?.firestore?.firestoreSelectQuery).toBe(firestoreSelectQuery);
     expect(record.functions?.firestore?.firestoreCountQuery).toBe(firestoreCountQuery);
+  });
+
+  test("the manifest names the inventory check at its slot of the text request form, and the table serves it", () => {
+    expect(engine.statementLanguageData?.agent?.request).toMatchObject({
+      kind: "text",
+      inventoryCheck: "inventoryCheck",
+    });
+    expect(readFunctionSlots(engine).names).toContainEqual({
+      slot: "/statementLanguageData/agent/request/inventoryCheck",
+      name: "inventoryCheck",
+    });
+    expect(record.functions?.firestore?.inventoryCheck).toBe(fsqueryInventoryCheck);
   });
 
   test("Generate Count Query is offered through the count function, and no generator row is stated", () => {

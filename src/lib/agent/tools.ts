@@ -247,6 +247,7 @@ import {
   describeFindings,
   evidenceSchema,
   handoverText,
+  inventoryCheckRefusal,
   presentAnswerSchema,
   profileSelectorSchema,
   unavailable,
@@ -586,6 +587,13 @@ export type AgentToolUnavailableCode =
    * only that its read had the wrong shape. SQL has no such reader and never meets it.
    */
   | "STATEMENT_NOT_ADMITTED"
+  /**
+   * A provider package's inventory check found, from the inventory the run read, that the admitted request would answer
+   * nothing (an unknown collection, a case-variant spelling), and its sentence is the detail, fenced as the provider's
+   * text. Split from `STATEMENT_NOT_ADMITTED` because that one is Studio's or the language's own sentence, told
+   * unfenced, and this one is the package's.
+   */
+  | "INVENTORY_CHECK_REFUSED"
   | AgentDeadlineDenyCode
   | AgentRepairDenyCode;
 
@@ -3661,9 +3669,22 @@ export async function runReadQueryTool(
   const refusal = server.admit?.(statement) ?? null;
   if (refusal !== null) return unavailable("STATEMENT_NOT_ADMITTED", refusal.message);
   // After the reader, so a malformed command meets the reader's sentence first; before the pipeline, because what it
-  // catches the engine would answer with an empty result rather than an error.
+  // catches the engine would answer with an empty result rather than an error. Studio's own sentence (the check failed)
+  // is told as Studio's; the package's is its provider's text, scrubbed of the connection's secrets and fenced.
   const problem = server.inventoryProblem?.(statement, snapshot) ?? null;
-  if (problem !== null) return unavailable("STATEMENT_NOT_ADMITTED", problem);
+  if (problem?.author === "studio") return unavailable("STATEMENT_NOT_ADMITTED", problem.sentence);
+  if (problem?.author === "package") {
+    const sentence = scrubProviderText(runTextScrub(context), problem.sentence);
+    return inventoryCheckRefusal(
+      sentence,
+      fenceProviderText(sentence, {
+        label: "refusal before sending",
+        operationId: server.readOperation,
+        reference: server.fingerprint(statement),
+        author: runAuthor(context),
+      }),
+    );
+  }
   return executeAgentOperation(context, {
     operationId: server.readOperation,
     sql: statement,
