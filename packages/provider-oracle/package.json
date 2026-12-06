@@ -14,7 +14,7 @@
     "live:zoneless": "bun tests/live/oracle-zoneless-values.ts"
   },
   "dependencies": {
-    "oracledb": "26.0.0"
+    "oracledb": "26.1.0"
   },
   "devDependencies": {
     "esbuild": "0.28.2",
