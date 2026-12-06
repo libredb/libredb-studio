@@ -15,6 +15,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createServer, Socket, type Server } from "node:net";
 import type { OpenPolicy } from "@libredb/provider-sdk/calls";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import {
   AGENT_METADATA,
   AGENT_STATEMENTS,
@@ -465,11 +466,9 @@ describe("connect answers for the device, not only for the map", () => {
    * does not exist. The record's open dials, as the legacy connect came to.
    */
   test("a closed port is refused, and the refusal names the address", async () => {
-    const dev = await bankDevice([230]);
-    dev.close();
-    const error = await rejection(openedServed({ port: dev.port, registerMap: WIRED_MAP }));
+    const error = await rejection(openedServed({ port: REFUSED_LOOPBACK_PORT, registerMap: WIRED_MAP }));
     expect(refusalOf(error).kind).toBe("connection");
-    expect(refusalOf(error).message).toMatch(new RegExp(`127\\.0\\.0\\.1:${dev.port}`));
+    expect(refusalOf(error).message).toMatch(new RegExp(`127\\.0\\.0\\.1:${REFUSED_LOOPBACK_PORT}`));
   });
 
   test("an address that answers is accepted, and the map check is still done first", async () => {

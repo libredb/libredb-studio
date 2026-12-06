@@ -32,6 +32,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { makeCertificates } from "../helpers/listeners";
 import { HOSTILE_DEADLINE_MS, HOSTILE_PEERS, type HostileOutcome, runHostileSet } from "../helpers/fake-peer";
 
@@ -72,7 +73,7 @@ beforeAll(async () => {
   process.on("uncaughtException", count);
   process.on("unhandledRejection", count);
   try {
-    const outcomes = await runHostileSet(certificate);
+    const outcomes = await runHostileSet(certificate, REFUSED_LOOPBACK_PORT);
     underBun = { runtime: `bun ${Bun.version}`, outcomes, uncaught };
   } finally {
     process.off("uncaughtException", count);
@@ -90,7 +91,7 @@ beforeAll(async () => {
         'process.on("uncaughtException", () => { uncaught += 1; });',
         'process.on("unhandledRejection", () => { uncaught += 1; });',
         'const certificate = JSON.parse(readFileSync(process.argv[2], "utf8"));',
-        "const outcomes = await runHostileSet(certificate);",
+        `const outcomes = await runHostileSet(certificate, ${REFUSED_LOOPBACK_PORT});`,
         'process.stdout.write(JSON.stringify({ runtime: process.version, outcomes, uncaught }) + "\\n");',
         "process.exit(0);",
         "",

@@ -13,9 +13,9 @@
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { generateKeyPairSync } from "node:crypto";
-import { type AddressInfo, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 // The guard before the library, as the driver chunk's entry (wire.ts) installs it, since this file imports the bridge
 // directly.
 import "../../src/hostname-guard";
@@ -474,15 +474,6 @@ describe("what the library is handed", () => {
  * to connect, is answered as the identity's fault, naming the fields and neither the path nor the library's text.
  */
 describe("a supplied client identity", () => {
-  /** A loopback port nothing listens on: the operating system's choice, released before it is dialled. */
-  async function closedPort(): Promise<number> {
-    const listener = createServer();
-    await new Promise<void>((resolve) => listener.listen(0, "127.0.0.1", resolve));
-    const { port } = listener.address() as AddressInfo;
-    await new Promise<void>((resolve) => listener.close(() => resolve()));
-    return port;
-  }
-
   function scratchDirectory(prefix: string): string {
     const made = mkdtempSync(path.join(tmpdir(), prefix));
     scratch.push(made);
@@ -490,7 +481,7 @@ describe("a supplied client identity", () => {
   }
 
   async function opened(identity: { clientCertificatePath: string; clientPrivateKeyPath: string }) {
-    const port = await closedPort();
+    const port = REFUSED_LOOPBACK_PORT;
     const egress = loopbackEgress();
     const refused = await openLibrarySession({
       endpointUrl: `opc.tcp://plc.example.invalid:${port}/`,
@@ -628,15 +619,12 @@ describe("a supplied client identity", () => {
 
 /**
  * A server that was never reached is a connection failure, decided on the dial's record of its socket: the library's
- * own dial to a loopback port the operating system chose and released before it, which the three CI runners refuse
- * alike, so the socket fails before it connects.
+ * own dial to the SDK's refused loopback port, which the three CI runners refuse alike, so the socket fails before it
+ * connects.
  */
 describe("a dial that reaches no server", () => {
   test("a dial whose socket meets a closed port answers a connection failure, in the words a dead endpoint has", async () => {
-    const listener = createServer();
-    await new Promise<void>((resolve) => listener.listen(0, "127.0.0.1", resolve));
-    const { port } = listener.address() as AddressInfo;
-    await new Promise<void>((resolve) => listener.close(() => resolve()));
+    const port = REFUSED_LOOPBACK_PORT;
     const pkiRoot = mkdtempSync(path.join(tmpdir(), "opcua-unreached-pki-"));
     scratch.push(pkiRoot);
     const refused = await openLibrarySession({

@@ -46,6 +46,7 @@ import tls from "node:tls";
 import * as grpc from "@grpc/grpc-js";
 import { fromJSON } from "@grpc/proto-loader";
 import type { SocketEgress } from "@libredb/provider-sdk/calls";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import type { EtcdErrorCategory, EtcdTlsFailure } from "../../src/client";
 import { buildEtcdConnectionOptions, etcdErrorConnection } from "../../src/connection-options";
 import { toProviderError } from "../../src/errors";
@@ -459,15 +460,6 @@ const forwardTo = (port: number) => (socket: net.Socket) => {
   socket.pipe(upstream).pipe(socket);
 };
 
-/** A port nothing listens on: one a listener held a moment ago. */
-async function closedPort(): Promise<number> {
-  const listener = net.createServer();
-  await new Promise<void>((resolve) => listener.listen(0, "127.0.0.1", resolve));
-  const { port } = listener.address() as AddressInfo;
-  await new Promise<void>((resolve) => listener.close(() => resolve()));
-  return port;
-}
-
 /** Every listener's port, by the name the cases use. */
 interface Listeners {
   /** TLS gRPC servers, by certificate. */
@@ -487,7 +479,7 @@ interface Listeners {
   readonly plaintext: number;
   /** TCP on `::1`, forwarding to a plaintext gRPC server and counting accepts (spec E1). */
   readonly loopback6: number;
-  /** A TCP port no case dials, and the name of the Unix socket in the working directory (spec E1). */
+  /** The refused loopback port, which no case dials over TCP, and the name of the Unix socket in the working directory (spec E1). */
   readonly unixName: number;
   /** TCP that reads and never answers, so a plaintext HTTP/2 session never receives SETTINGS (spec E16). */
   readonly silent: number;
@@ -521,7 +513,7 @@ beforeAll(async () => {
   certificate("other-client", "reader", CLIENT_EXTENSIONS, "other-ca");
 
   const upstream = await gRpcServer("upstream", grpc.ServerCredentials.createInsecure());
-  const unixName = await closedPort();
+  const unixName = REFUSED_LOOPBACK_PORT;
   await socketListener("unix", { path: at(String(unixName)) }, forwardTo(upstream));
   listeners = {
     selfSigned: await tlsServer("selfSigned", "self-signed"),
@@ -541,7 +533,7 @@ beforeAll(async () => {
     settingsless: await settingslessListener("settingsless", "self-signed"),
     silentTls: await socketListener("silentTls", { host: "127.0.0.1" }, (socket) => hold("silentTls", socket)),
     resetting: await socketListener("resetting", { host: "127.0.0.1" }, (socket) => socket.resetAndDestroy()),
-    closed: await closedPort(),
+    closed: REFUSED_LOOPBACK_PORT,
   };
   // The three hooks' timeouts add up to less than the runner's 300 s per file, so a hook that times out still reaches
   // afterAll, which stops s_server and removes the temporary directory.

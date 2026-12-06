@@ -18,8 +18,6 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import type { TlsSettings } from "@libredb/provider-sdk/calls";
 import {
   type HttpOrigin,
@@ -28,6 +26,7 @@ import {
   redirectSentence,
   type TlsMaterial,
 } from "@libredb/provider-sdk/net";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { prometheusConnection } from "../../src/connection-options";
 import { ConnectionError, DatabaseConfigError } from "../../src/kinds";
 import { createRequestSender, type OutboundRequest, type RequestSender } from "../../src/send";
@@ -119,15 +118,6 @@ async function refusalOf(sending: Promise<unknown>): Promise<ConnectionError> {
   const outcome = await rejectionOf(sending);
   expect(outcome).toBeInstanceOf(ConnectionError);
   return outcome as ConnectionError;
-}
-
-/** The origin of a port that was listening a moment ago and no longer is. */
-async function refusingPort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as AddressInfo;
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  return port;
 }
 
 /**
@@ -302,7 +292,7 @@ describe.each(PATHS)("$name: a request and its answer", (path) => {
   });
 
   test("a refused connection is a network failure carrying the runtime's code, and nothing else", async () => {
-    const port = await refusingPort();
+    const port = REFUSED_LOOPBACK_PORT;
     const origin = httpOrigin(path.scheme, "127.0.0.1", port, refuse);
     const sender = senderTo(origin, path.scheme === "https" ? verifying("127.0.0.1") : null);
 

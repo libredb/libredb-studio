@@ -22,6 +22,7 @@ import { randomUUID } from "node:crypto";
 import { lookup as dnsLookup } from "node:dns";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo, LookupFunction } from "node:net";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { LibSQLConfigError } from "../../src/errors";
 import { type HranaEndpoint, LibSQLHranaTransport } from "../../src/hrana-transport";
 import { LibSQLBodyLimitError, LibSQLDeadlineError, LibSQLTransportError } from "../../src/transport";
@@ -168,15 +169,6 @@ async function captureError(run: () => Promise<unknown>): Promise<Error> {
     return error as Error;
   }
   throw new Error("expected a rejection");
-}
-
-/** A port nothing listens on: a listener opened, read and closed. */
-async function closedPort(): Promise<number> {
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
-  const free = (probe.address() as AddressInfo).port;
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
-  return free;
 }
 
 // ============================================================================
@@ -650,12 +642,12 @@ describe("LibSQLHranaTransport failures", () => {
   });
 
   test("a refused connection names the refusal and the address, with status 0", async () => {
-    const free = await closedPort();
-
-    const error = await captureError(() => transport({ port: free }).execute("SELECT 1", { signal: signal() }));
+    const error = await captureError(() =>
+      transport({ port: REFUSED_LOOPBACK_PORT }).execute("SELECT 1", { signal: signal() }),
+    );
 
     expect(error).toMatchObject({ status: 0 });
-    expect(error.message).toBe(`libSQL request failed: connection refused at 127.0.0.1:${free}`);
+    expect(error.message).toBe(`libSQL request failed: connection refused at 127.0.0.1:${REFUSED_LOOPBACK_PORT}`);
   });
 });
 
@@ -683,7 +675,7 @@ describe("LibSQLHranaTransport serverVersion", () => {
   });
 
   test("answers null when the version route cannot be reached at all", async () => {
-    expect(await transport({ port: await closedPort() }).serverVersion(signal())).toBeNull();
+    expect(await transport({ port: REFUSED_LOOPBACK_PORT }).serverVersion(signal())).toBeNull();
   });
 
   test("answers null rather than an empty string when the route answers nothing", async () => {
@@ -1044,10 +1036,10 @@ describe("LibSQLHranaTransport executeBatch", () => {
   });
 
   test("a transport failure fails the whole batch, because no statement ran", async () => {
-    const free = await closedPort();
-
     expect(
-      await captureError(() => transport({ port: free }).executeBatch([{ sql: "SELECT 1" }], { signal: signal() })),
+      await captureError(() =>
+        transport({ port: REFUSED_LOOPBACK_PORT }).executeBatch([{ sql: "SELECT 1" }], { signal: signal() }),
+      ),
     ).toMatchObject({ status: 0 });
   });
 
@@ -1192,10 +1184,8 @@ describe("LibSQLHranaTransport deadline", () => {
   });
 
   test("a refused connection within the deadline is not a deadline error", async () => {
-    const free = await closedPort();
-
     const error = await captureError(() =>
-      transport({ port: free }).execute("SELECT 1", { signal: AbortSignal.timeout(60_000) }),
+      transport({ port: REFUSED_LOOPBACK_PORT }).execute("SELECT 1", { signal: AbortSignal.timeout(60_000) }),
     );
 
     expect(error).not.toBeInstanceOf(LibSQLDeadlineError);

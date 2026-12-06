@@ -1,4 +1,4 @@
-import net from "node:net";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { ApiErrorCode } from "../src/lib/api/error-codes";
 import { plaintextSecretRefusal } from "../src/lib/db/http/endpoint";
@@ -105,15 +105,6 @@ function versionRefusalResponse() {
   };
 }
 
-/** A port on 127.0.0.1 this spec bound and released, so nothing listens on it. */
-async function releasedPort(): Promise<number> {
-  const server = net.createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as net.AddressInfo;
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  return port;
-}
-
 test.describe("Apache Spark in the connection dialog", () => {
   test("1. is selectable with its fields in order, their labels and hints, Port 15002, no User and no Read-only", async ({
     page,
@@ -182,12 +173,11 @@ test.describe("Apache Spark in the connection dialog", () => {
   });
 
   test("6. a port nothing listens on answers the not-connected sentence from the real route", async ({ page }) => {
-    const port = await releasedPort();
     const dialog = await chooseSpark(page);
     await dialog.locator("#host").fill("127.0.0.1");
-    await dialog.locator("#port").fill(String(port));
+    await dialog.locator("#port").fill(String(REFUSED_LOOPBACK_PORT));
     await dialog.getByRole("button", { name: "Test Connection" }).click();
-    await expect(dialog.getByText(SPARK_ERROR_SENTENCES.notConnected("127.0.0.1", port))).toBeVisible({
+    await expect(dialog.getByText(SPARK_ERROR_SENTENCES.notConnected("127.0.0.1", REFUSED_LOOPBACK_PORT))).toBeVisible({
       timeout: 15000,
     });
   });

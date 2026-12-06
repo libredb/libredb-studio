@@ -21,8 +21,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { KUBERNETES_CONTRACT, mapKubernetesDatabase } from "@/lib/seed/kubernetes-discovery-contract";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { servingCommittedPackages } from "../helpers/committed-package-catalog";
@@ -207,15 +207,6 @@ function logs() {
     stderr: (chunk: string) => err.push(chunk),
     all: () => [...out, ...err].join(""),
   };
-}
-
-/** A port nothing listens on: bound, then closed. */
-async function closedPort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
-  const { port } = server.address() as { port: number };
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  return port;
 }
 
 /*
@@ -1337,9 +1328,12 @@ describe("scanOnce", () => {
   });
 
   test("fails the scan when the API server cannot be reached", async () => {
-    const port = await closedPort();
     const result = await scan({
-      client: createApiClient({ apiUrl: `https://127.0.0.1:${port}`, tokenPath: api.tokenPath, caPath: api.caPath }),
+      client: createApiClient({
+        apiUrl: `https://127.0.0.1:${REFUSED_LOOPBACK_PORT}`,
+        tokenPath: api.tokenPath,
+        caPath: api.caPath,
+      }),
       config: config(),
     });
     expect(result).toMatchObject({ ok: false, status: { code: "api_unreachable" } });

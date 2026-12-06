@@ -7,6 +7,7 @@
  * the fake AMQP peer on 127.0.0.1.
  */
 import { afterEach, describe, expect, test } from "bun:test";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { QueryCancelledError, QueryError, TimeoutError } from "../../src/errors";
 import { type AmqpDial, type AmqpSocket, DialAborted, dialAmqp } from "../../src/amqp/dial";
 import { readConnectionOptions } from "../../src/connection-options";
@@ -710,10 +711,7 @@ describe("the broker's answers to the consume (R-S2, R-S12, R-S17)", () => {
     expect(result.rows).toHaveLength(0);
     expect(h.realDials()).toBe(1);
 
-    const gone = await peer([]);
-    const port = gone.port;
-    await gone.stop();
-    const refused = harness({}, { amqpPort: String(port) });
+    const refused = harness({}, { amqpPort: String(REFUSED_LOOPBACK_PORT) });
     let dials = 0;
     const counted: ReadDependencies = {
       ...refused.deps,

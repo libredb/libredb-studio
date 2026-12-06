@@ -16,6 +16,7 @@ import type { ServerResponse } from "node:http";
 import { type AddressInfo, createServer as createNetServer, type Socket } from "node:net";
 import type { TlsSettings } from "@libredb/provider-sdk/calls";
 import type { TextRequest, TextResponse, TextTransportOptions } from "@libredb/provider-sdk/net";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { CouchbaseConfigError } from "../../src/errors";
 import {
   COUCHBASE_RESPONSE_CAP_BYTES,
@@ -25,7 +26,6 @@ import {
 import { type CouchbaseEndpoint, CouchbaseError } from "../../src/transport";
 import { loopbackEgress, lookupRefusingEgress, type RecordingEgress, stallingEgress } from "../helpers/egress";
 import {
-  closedPort,
   NODE_SERVICES_PATH,
   QUERY_PATH,
   type ScriptedServer,
@@ -853,15 +853,15 @@ describe("CouchbaseHttpTransport error mapping", () => {
 
   // #1431: the reason the runtime keeps in `cause` reaches the message.
   test("a refused connection names the refusal and the address, as a retriable network failure", async () => {
-    const port = await closedPort();
-
-    const error = (await failureOf(makeTransport({ port }).manage("/pools/default", call()))) as CouchbaseError;
+    const error = (await failureOf(
+      makeTransport({ port: REFUSED_LOOPBACK_PORT }).manage("/pools/default", call()),
+    )) as CouchbaseError;
 
     expect(error).toBeInstanceOf(CouchbaseError);
     expect(error.code).toBe(0);
     expect(error.retriable).toBe(true);
     expect(error.failure).toBe("network");
-    expect(error.message).toBe(`Couchbase request failed: connection refused at 127.0.0.1:${port}`);
+    expect(error.message).toBe(`Couchbase request failed: connection refused at 127.0.0.1:${REFUSED_LOOPBACK_PORT}`);
   });
 
   test("a deadline while the socket is still connecting names the address, as a retriable connection failure", async () => {

@@ -33,7 +33,7 @@ import {
 import { PROVIDER_ERROR_KEY, type ProviderErrorRecord } from "@libredb/provider-sdk/errors";
 import type { ObjectKind, ObjectModel } from "@libredb/provider-sdk/manifest";
 import { createTextTransport, type TextRequest } from "@libredb/provider-sdk/net";
-import { serve } from "@libredb/provider-sdk/testing";
+import { REFUSED_LOOPBACK_PORT, serve } from "@libredb/provider-sdk/testing";
 import manifest from "../../libredb-provider.json" with { type: "json" };
 import record from "../../src/index";
 import { COUCHBASE_RESPONSE_CAP_BYTES, CouchbaseHttpTransport, openHttpTransport } from "../../src/http-transport";
@@ -53,7 +53,6 @@ import {
 import type { OpenCouchbaseTransport } from "../../src/transport";
 import { loopbackEgress } from "../helpers/egress";
 import {
-  closedPort,
   QUERY_PATH,
   type ScriptedAnswer,
   type ScriptedRequest,
@@ -692,9 +691,9 @@ describe("Couchbase session lifecycle", () => {
   });
 
   test("the open maps an unreachable cluster to a connection error", async () => {
-    const port = await closedPort();
-
-    const failure = await failureOf(impl.open(openContext({ connection: connection({ port }) })));
+    const failure = await failureOf(
+      impl.open(openContext({ connection: connection({ port: REFUSED_LOOPBACK_PORT }) })),
+    );
 
     expect(failure.kind).toBe("connection");
     expect(failure.message).toStartWith("Failed to connect to Couchbase: Couchbase request failed: ");

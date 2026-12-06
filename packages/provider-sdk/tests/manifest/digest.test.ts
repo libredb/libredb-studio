@@ -133,6 +133,7 @@ describe("the manifest schema digest", () => {
       "FRAME_PARTS",
       "FRAME_REFUSAL_RULES",
       "FrameRefusalError",
+      "REFUSED_LOOPBACK_PORT",
       "REQUEST_READER_BUDGET_FLOOR_MS",
       "REQUEST_READER_BUDGET_MS_PER_KIB",
       "SERVED_CALLS",

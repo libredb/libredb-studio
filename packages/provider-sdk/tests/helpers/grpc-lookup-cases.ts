@@ -28,6 +28,7 @@ import {
   grpcChannelOptions,
   openGrpcChannel,
 } from "@libredb/provider-sdk/grpc";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 
 const identity = (value: Buffer): Buffer => value;
 
@@ -70,10 +71,14 @@ async function settle(pending: Promise<object>): Promise<Settled> {
   }
 }
 
-/** `text` with every `port` written as `<port>` and grpc-js's timestamps removed, so runtimes and runs compare. */
+/**
+ * `text` with every `:port` written as `:<port>` and grpc-js's timestamps removed, so runtimes and runs compare. The
+ * port is matched after its colon and before a non-digit, since the refused port is one digit that other numbers and a
+ * random UUID's text also hold.
+ */
 const portless = (text: string, ...ports: number[]): string =>
   ports
-    .reduce((written, port) => written.split(String(port)).join("<port>"), text)
+    .reduce((written, port) => written.replace(new RegExp(`:${port}(?!\\d)`, "g"), ":<port>"), text)
     .replace(/\(\d{4}-\d\d-\d\dT[^)]*\)/g, "(time)");
 
 interface Served {
@@ -168,14 +173,6 @@ async function counter(
   });
   await new Promise<void>((resolve) => listener.listen(0, "127.0.0.1", resolve));
   return { port: (listener.address() as AddressInfo).port, accepted: () => accepted, close: () => listener.close() };
-}
-
-async function closedPort(): Promise<number> {
-  const listener = net.createServer();
-  await new Promise<void>((resolve) => listener.listen(0, "127.0.0.1", resolve));
-  const { port } = listener.address() as AddressInfo;
-  await new Promise<void>((resolve) => listener.close(() => resolve()));
-  return port;
 }
 
 /** A lookup that answers `address` for every name, in a later turn, for `all` and for one answer alike. */
@@ -646,7 +643,7 @@ async function tlsIdentity(material: LookupTlsMaterial): Promise<Facts> {
 
 /** R5: a name that does not resolve and a port nothing listens on fail in grpc-js's own words, as the base fails. */
 async function failureTexts(): Promise<Facts> {
-  const port = await closedPort();
+  const port = REFUSED_LOOPBACK_PORT;
   const name = `${randomUUID()}.invalid`;
   const facts: Record<string, unknown> = {};
   for (const [label, target] of [

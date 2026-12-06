@@ -11,6 +11,7 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { mapDruidError } from "../../src/errors";
 import { openHttpTransport } from "../../src/http-transport";
 import {
@@ -21,7 +22,6 @@ import {
   DruidTransportError,
 } from "../../src/transport";
 import {
-  closedPort,
   type FetchRoute,
   fetchHandlerServer,
   type HttpServer,
@@ -179,7 +179,7 @@ describe("the agent statement's request", () => {
   });
 
   test("a failure to reach the server leaves as the stand-in category", async () => {
-    const error = await makeTransport({ port: await closedPort() })
+    const error = await makeTransport({ port: REFUSED_LOOPBACK_PORT })
       .agentQuery("SELECT 1", options())
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(DruidTransportError);

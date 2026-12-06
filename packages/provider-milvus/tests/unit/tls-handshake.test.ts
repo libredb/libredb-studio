@@ -12,6 +12,7 @@ import net, { type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as grpc from "@grpc/grpc-js";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { allowlistedService } from "../../src/grpc-client";
 import { type HandshakeCase, type HandshakeOutcome, runHandshakeCases } from "../helpers/handshake-cases";
 import { makeMilvusTlsMaterial, type MilvusTlsMaterial } from "../helpers/tls-material";
@@ -126,21 +127,13 @@ const forwardTo = (port: number) => (socket: net.Socket) => {
   socket.pipe(upstream).pipe(socket);
 };
 
-async function closedPort(): Promise<number> {
-  const listener = net.createServer();
-  await new Promise<void>((resolve) => listener.listen(0, "127.0.0.1", resolve));
-  const { port } = listener.address() as AddressInfo;
-  await new Promise<void>((resolve) => listener.close(() => resolve()));
-  return port;
-}
-
 let ports: Record<string, number>;
 
 beforeAll(async () => {
   material = makeMilvusTlsMaterial();
   work = mkdtempSync(join(tmpdir(), "milvus-handshake-"));
   const upstream = await gRpcServer(grpc.ServerCredentials.createInsecure());
-  const unixName = await closedPort();
+  const unixName = REFUSED_LOOPBACK_PORT;
   await socketListener("unix", { path: join(work, String(unixName)) }, forwardTo(upstream));
   ports = {
     localhost: await tlsServer("localhost"),

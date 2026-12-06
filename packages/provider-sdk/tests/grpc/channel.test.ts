@@ -20,6 +20,7 @@ import {
 } from "@grpc/grpc-js";
 import { fromJSON, type MethodDefinition } from "@grpc/proto-loader";
 import { ClosingCredentials, type GrpcCall, grpcChannelOptions, openGrpcChannel } from "@libredb/provider-sdk/grpc";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { LOOKUP_CASES, LOOKUP_FACTS, TLS_CASE, TLS_FACTS } from "../helpers/grpc-lookup-cases";
 import { ADDRESS_IDENTITY, makeNetTlsMaterial, NAME_IDENTITY } from "../helpers/tls-material";
 
@@ -37,14 +38,6 @@ async function failure(call: Promise<unknown>): Promise<unknown> {
 async function eventually(condition: () => boolean): Promise<void> {
   // oxlint-disable-next-line no-await-in-loop -- a poll: each check waits for the one before it.
   for (let waited = 0; waited < 2000 && !condition(); waited += 20) await Bun.sleep(20);
-}
-
-async function closedPort(): Promise<number> {
-  const listener = net.createServer();
-  await new Promise<void>((resolve) => listener.listen(0, "127.0.0.1", resolve));
-  const { port } = listener.address() as AddressInfo;
-  await new Promise<void>((resolve) => listener.close(() => resolve()));
-  return port;
 }
 
 const DEFINITION = fromJSON(
@@ -235,7 +228,7 @@ describe("over grpc-js: one channel, its calls and its close", () => {
     const statuses: Array<{ readonly code: number }> = [];
     const unsent = new Error("never sent");
     const channel = openGrpcChannel({
-      target: `dns:127.0.0.1:${await closedPort()}`,
+      target: `dns:127.0.0.1:${REFUSED_LOOPBACK_PORT}`,
       receiveCapBytes: 1024,
       retries: "none",
       unsent: (status) => {
@@ -419,7 +412,7 @@ describe("over grpc-js: one channel, its calls and its close", () => {
 
   test("a stream cancelled before close() is no longer the channel's", async () => {
     const channel = openGrpcChannel({
-      target: `dns:127.0.0.1:${await closedPort()}`,
+      target: `dns:127.0.0.1:${REFUSED_LOOPBACK_PORT}`,
       receiveCapBytes: 1024,
       retries: "none",
       unsent: unsentNever,

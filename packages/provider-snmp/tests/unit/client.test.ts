@@ -14,6 +14,7 @@ import { randomUUID } from "node:crypto";
 import { createSocket, type Socket } from "node:dgram";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { QueryError } from "../../src/kinds";
 import { openExchange, resolveTarget, SnmpTransportError, SnmpUnresolvedError } from "../../src/client";
 import { writeInteger, writeOctetString, writeOid, writeSequence } from "../../src/ber";
@@ -938,14 +939,10 @@ describe("a socket error rather than silence", () => {
   test("a port with nothing behind it answers the read with the socket's own code", async () => {
     // On loopback a closed UDP port is refused by the kernel rather than ignored, so this is the
     // one path where the client is told something instead of waiting. The failure carries the
-    // code, which is what tells a reader this is not the agent being slow.
-    const dead = createSocket("udp4");
-    await new Promise<void>((resolve) => dead.bind(0, "127.0.0.1", () => resolve()));
-    const port = (dead.address() as { port: number }).port;
-    await new Promise<void>((resolve) => dead.close(() => resolve()));
-
+    // code, which is what tells a reader this is not the agent being slow. The port is the SDK's
+    // REFUSED_LOOPBACK_PORT, which lies outside the UDP ephemeral range too.
     const exchange = await openExchange({
-      target: await resolveTarget("127.0.0.1", port, SERVICE),
+      target: await resolveTarget("127.0.0.1", REFUSED_LOOPBACK_PORT, SERVICE),
       community: "public",
       deadlineMs: 400,
     });
