@@ -136,7 +136,7 @@ export interface BackendRuntime {
 /** The route label a test connection is logged under. */
 export const TEST_ROUTE = "vscode/connection/test";
 /** The route label a failed cancel of a run is logged under. */
-const RUN_ROUTE = "vscode/query/run";
+export const RUN_ROUTE = "vscode/query/run";
 /** The route label a cancel's failures, and a failure after a cancel stopped waiting, are logged under. */
 const CANCEL_ROUTE = "vscode/query/cancel";
 /** The route label a failure of connection/open's open is logged under. */
@@ -145,7 +145,7 @@ const OPEN_ROUTE = "vscode/connection/open";
 const TARGET_ROUTE = "vscode/query/target";
 
 /** The user the run gate's advisory warning names for this child: it serves one VS Code window and has no login. */
-const RUN_CONFIRMATION_USER = "vscode-extension";
+export const RUN_CONFIRMATION_USER = "vscode-extension";
 
 /** Params the child cannot read: InvalidParams, naming the field, with no data. */
 export function invalidParams(message: string): ResponseError<void> {
