@@ -29,6 +29,7 @@ const ISSUER = `${SERVER_URL}/oidc`;
 const DISCOVERY_URL = `${ISSUER}/.well-known/openid-configuration`;
 const JWKS_URL = `${ISSUER}/.well-known/jwks.json`;
 const TOKEN_URL = `${ISSUER}/token`;
+const END_SESSION_URL = `${ISSUER}/end-session`;
 const CLIENT_ID = "client-libredb-studio";
 const CLIENT_SECRET = "not-a-real-client-secret";
 const STUDIO = "https://studio.example.com";
@@ -112,7 +113,7 @@ const discoveryDocument = {
 type Line = "2.15" | "2.14";
 
 /** What the next token request answers with, and the challenge it must match; set by each sign-in. */
-const next = { idToken: "", codeChallenge: "", tokenRequests: [] as URLSearchParams[] };
+const next = { idToken: "", codeChallenge: "", tokenRequests: [] as URLSearchParams[], endSession: false };
 
 /**
  * Rancher's token handler (`pkg/oidc/provider/token.go`): the client secret comes from a Basic header first and the form
@@ -169,6 +170,8 @@ const ENV_KEYS = [
   "OIDC_ROLE_PREFIX",
   "OIDC_PROMPT",
   "OIDC_LOGOUT_HINT",
+  "OIDC_PUBLIC_URL",
+  "NEXT_PUBLIC_BASE_PATH",
 ] as const;
 const savedEnv: Record<string, string | undefined> = {};
 
@@ -185,7 +188,11 @@ beforeAll(() => {
     init?: RequestInit,
   ) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (url === DISCOVERY_URL) return Response.json(discoveryDocument);
+    if (url === DISCOVERY_URL) {
+      return Response.json(
+        next.endSession ? { ...discoveryDocument, end_session_endpoint: END_SESSION_URL } : discoveryDocument,
+      );
+    }
     if (url === TOKEN_URL) {
       const form = new URLSearchParams(String(init?.body ?? ""));
       next.tokenRequests.push(form);
@@ -234,6 +241,8 @@ function useRancherEnv(overrides: Partial<Record<(typeof ENV_KEYS)[number], stri
     OIDC_ROLE_PREFIX: undefined,
     OIDC_PROMPT: "omit",
     OIDC_LOGOUT_HINT: undefined,
+    OIDC_PUBLIC_URL: undefined,
+    NEXT_PUBLIC_BASE_PATH: undefined,
     ...overrides,
   };
   for (const [key, value] of Object.entries(env)) {
@@ -248,6 +257,7 @@ beforeEach(() => {
   cookieDeletes.length = 0;
   storageCalls.length = 0;
   printed.length = 0;
+  next.endSession = false;
   next.idToken = "";
   next.codeChallenge = "";
   next.tokenRequests.length = 0;
@@ -275,7 +285,7 @@ async function signIn(line: Line, groups: string[] | null) {
   const state = authorize.searchParams.get("state") as string;
   const res = await callback(new Request(`${STUDIO}/api/auth/oidc/callback?code=not-a-real-code&state=${state}`));
   const token = jar.get("auth-token");
-  return { res, session: token === undefined ? null : await verifyJWT(token) };
+  return { authorize, res, session: token === undefined ? null : await verifyJWT(token) };
 }
 
 describe("Rancher as the OIDC identity provider", () => {
@@ -414,5 +424,51 @@ describe("Rancher as the OIDC identity provider", () => {
     for (const secret of [ACCESS_TOKEN, REFRESH_TOKEN, RANCHER_SESSION, CLIENT_SECRET]) {
       expect(everything).not.toContain(secret);
     }
+  });
+});
+
+describe("OIDC_PUBLIC_URL", () => {
+  test.each(["", "/tools"])("uses the configured URL for all redirects with base path %j", async (basePath) => {
+    const publicUrl = `https://public.example.com:8443${basePath}`;
+    useRancherEnv({ OIDC_PUBLIC_URL: `${publicUrl}/`, NEXT_PUBLIC_BASE_PATH: basePath });
+    next.endSession = true;
+
+    const { authorize, res, session } = await signIn("2.15", null);
+    const callbackUrl = `${publicUrl}/api/auth/oidc/callback`;
+    expect(authorize.searchParams.get("redirect_uri")).toBe(callbackUrl);
+    expect(next.tokenRequests).toHaveLength(1);
+    expect(next.tokenRequests[0].get("redirect_uri")).toBe(callbackUrl);
+    expect(res.headers.get("location")).toBe(`${publicUrl}/`);
+    expect(session).not.toBeNull();
+
+    const logoutRes = await logout(new NextRequest(`${STUDIO}/api/auth/logout`, { method: "POST" }));
+    expect(logoutRes.status).toBe(200);
+    const { redirectUrl } = await logoutRes.json();
+    const endSession = new URL(redirectUrl);
+    expect(`${endSession.origin}${endSession.pathname}`).toBe(END_SESSION_URL);
+    expect(endSession.searchParams.get("post_logout_redirect_uri")).toBe(`${publicUrl}/login`);
+  });
+
+  test.each([
+    "https://user@public.example.com",
+    "https://public.example.com?query=1",
+    "https://public.example.com#fragment",
+    "https://public.example.com/wrong-path",
+  ])("refuses %s", async (value) => {
+    useRancherEnv({ OIDC_PUBLIC_URL: value });
+    next.endSession = true;
+
+    const loginRes = await login(new Request(`${STUDIO}/api/auth/oidc/login`));
+    const callbackRes = await callback(new Request(`${STUDIO}/api/auth/oidc/callback?code=not-a-real-code`));
+    for (const res of [loginRes, callbackRes]) {
+      expect(res.status).toBe(307);
+      expect(res.headers.get("location")).toBe(`${STUDIO}/login?error=oidc_config`);
+    }
+    expect(next.tokenRequests).toHaveLength(0);
+
+    const logoutRes = await logout(new NextRequest(`${STUDIO}/api/auth/logout`, { method: "POST" }));
+    expect(logoutRes.status).toBe(200);
+    expect(await logoutRes.json()).toEqual({ success: true });
+    expect(printed.some((line) => line.includes("OIDC_PUBLIC_URL must be"))).toBe(true);
   });
 });

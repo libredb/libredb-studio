@@ -1,7 +1,14 @@
 import { getBasePath, withBasePath } from "@/lib/config/base-path";
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { getOIDCConfig, discoverProvider, generateAuthUrl, encryptState, getPublicOrigin } from "@/lib/oidc";
+import {
+  getOIDCConfig,
+  discoverProvider,
+  generateAuthUrl,
+  encryptState,
+  getPublicOrigin,
+  readOidcPublicOrigin,
+} from "@/lib/oidc";
 import { OIDC_STATE_COOKIE, cookieDeletion } from "@/lib/auth-cookies";
 import { studioCookie } from "@/lib/studio-cookie";
 import { logger } from "@/lib/logger";
@@ -32,7 +39,7 @@ function auditFailure(reason: AuditReason, ip: string): void {
 }
 
 export async function GET(request: Request) {
-  const origin = getPublicOrigin(request);
+  let origin: string | undefined;
   const ip = clientAddress(request);
 
   // Set once discovery has answered, so the catch below can tell a failure on the way to the
@@ -40,6 +47,7 @@ export async function GET(request: Request) {
   // is still built in exactly one place.
   let discovered = false;
   try {
+    origin = readOidcPublicOrigin() ?? getPublicOrigin(request);
     const cookieStore = await cookies();
     const marker = await studioCookie(ACCESS_REVIEW_RETRY_COOKIE, getBasePath() || "/");
 
@@ -88,6 +96,6 @@ export async function GET(request: Request) {
     // advice.
     const errorCode = error instanceof AuthConfigError ? "oidc_config" : discovered ? "oidc_failed" : "oidc_discovery";
     auditFailure(errorCode, ip);
-    return NextResponse.redirect(`${origin}${withBasePath("/login")}?error=${errorCode}`);
+    return NextResponse.redirect(`${origin ?? getPublicOrigin(request)}${withBasePath("/login")}?error=${errorCode}`);
   }
 }
