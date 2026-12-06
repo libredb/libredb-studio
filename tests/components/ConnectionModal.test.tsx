@@ -393,7 +393,6 @@ interface MockFieldCopy {
   readonly fieldOptions?: Readonly<Record<string, readonly { readonly value: string; readonly label: string }[]>>;
   readonly showSslPanel?: false;
   readonly fieldShownWhen?: Readonly<Record<string, { readonly field: string; readonly equals: string }>>;
-  readonly hostHint?: (host: string) => string | undefined;
   readonly declaredFields?: Readonly<Record<string, unknown>>;
   readonly fieldClasses?: Readonly<Record<string, "secret" | "public" | "identity">>;
 }
@@ -632,7 +631,7 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
 
 /**
  * The planted sign-in engine's copy: a select of two sign-in methods, each showing its own secret fields, a host row with
- * no port, and a derived host hint planted here as a function of the typed account.
+ * no port, and no hint under the Account box.
  */
 const MOCK_SIGNIN_COPY: MockFieldCopy = {
   fieldLabels: {
@@ -672,8 +671,6 @@ const MOCK_SIGNIN_COPY: MockFieldCopy = {
     privateKeyPassphrase: { field: "authMethod", equals: "keypair" },
     password: { field: "authMethod", equals: "pat" },
   },
-  hostHint: (host: string) =>
-    /^[a-z][a-z0-9-]*$/i.test(host.trim()) ? `Studio connects to ${host.trim()}.acme.invalid.` : undefined,
   showSslPanel: false,
 };
 (MOCK_FIELD_COPY as Record<string, MockFieldCopy>).acmesignin = MOCK_SIGNIN_COPY;
@@ -2593,27 +2590,16 @@ describe("ConnectionModal: a sign-in select's fields, the account-only host row 
     expect(mockSetRole).toHaveBeenCalledWith("STUDIO_RO");
   });
 
-  test("draws no Port box, lets the Account span the row, and shows the host Studio connects to", () => {
-    mockFormOverrides = { type: "acmesignin", host: "" };
-    const { container, rerender } = render(React.createElement(ConnectionModal, createDefaultProps()));
+  test("draws no Port box and lets the Account span the row", () => {
+    mockFormOverrides = { type: "acmesignin", host: "myorg-myacct" };
+    const { container } = render(React.createElement(ConnectionModal, createDefaultProps()));
     const account = container.querySelector("#host") as HTMLInputElement;
     expect(container.querySelector("#port")).toBeNull();
     expect(account.className).toContain("md:col-span-4");
     expect(account.placeholder).toBe("an account name or its URL");
-    // Nothing typed, no derived host.
+    // The engine declares no Host hint, so none is drawn and the box names none.
     expect(container.querySelector('[data-testid="host-hint"]')).toBeNull();
-
-    mockFormOverrides = { type: "acmesignin", host: "myorg-myacct" };
-    rerender(React.createElement(ConnectionModal, createDefaultProps()));
-    expect(container.querySelector('[data-testid="host-hint"]')?.textContent).toBe(
-      "Studio connects to myorg-myacct.acme.invalid.",
-    );
-    expect(container.querySelector("#host")?.getAttribute("aria-describedby")).toBe("host-hint");
-
-    // A text the hint function answers nothing for derives nothing.
-    mockFormOverrides = { type: "acmesignin", host: "jdbc:acme://x" };
-    rerender(React.createElement(ConnectionModal, createDefaultProps()));
-    expect(container.querySelector('[data-testid="host-hint"]')).toBeNull();
+    expect(account.getAttribute("aria-describedby")).toBeNull();
   });
 
   test("an engine with a port keeps host and port side by side, the localhost example and the static hint", () => {
@@ -2625,7 +2611,7 @@ describe("ConnectionModal: a sign-in select's fields, the account-only host row 
     expect(container.querySelector("#port")).not.toBeNull();
     expect(host.parentElement).toBe(container.querySelector("#port")?.parentElement ?? null);
 
-    // A declared static host hint is drawn where no derived hint is declared.
+    // A declared static host hint is drawn under the Host box.
     mockFormOverrides = { type: "databend" };
     rerender(React.createElement(ConnectionModal, createDefaultProps()));
     expect(container.querySelector('[data-testid="host-hint"]')?.textContent).toBe(

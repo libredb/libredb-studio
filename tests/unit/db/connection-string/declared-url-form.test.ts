@@ -1,6 +1,6 @@
 /**
  * A paste read from a served engine's declared URL form (docs/providers/CONTRACT.md, clauses M-40, M-41 and M-95):
- * Studio's own URL reader reads the form as data, so a provider package's engine reads a pasted URL with no package
+ * Studio's URL reader reads the form as data, so a provider package's engine reads a pasted URL with no package
  * code, and the served walk offers each paste to the declared forms, then to every catch-all.
  *
  * Every engine here is a planted `acme<case>` engine whose manifest the SDK's validator admitted, every host a reserved
@@ -9,12 +9,7 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { parsePaste } from "@/lib/connection-string-parser";
-import {
-  CONNECTION_STRING_FUNCTIONS,
-  composeServedPaste,
-  type PasteSource,
-  servedPasteRows,
-} from "@/lib/db/connection-string";
+import { composeServedPaste, type PasteSource, servedPasteRows } from "@/lib/db/connection-string";
 import type { ConnectionStringPaste } from "@/lib/db/connection-string/types";
 import { admittedManifest, type PlantedUrlForm, withUrlForm } from "../../../helpers/package-catalog";
 
@@ -44,7 +39,7 @@ const pasted = (text: string, ...sources: PasteSource[]) => parsePaste(text, ser
 
 /** The composed paste of `source`, which must read one. */
 function pasteOf(source: PasteSource): ConnectionStringPaste {
-  const paste = composeServedPaste(source, CONNECTION_STRING_FUNCTIONS);
+  const paste = composeServedPaste(source);
   if (paste === null) throw new Error(`${source.id} composes no paste`);
   return paste;
 }

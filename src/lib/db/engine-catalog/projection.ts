@@ -19,11 +19,15 @@
  * The connection forms answer, per engine, what its connection dialog draws: its `displayName`, and of its
  * `connection` the `defaults`, the `tls` offer, the `dialog`, the `hostUriSchemes`, the `fieldRules`, the `hostHint`,
  * the `hostIdentity` and the `import`, each as the declaration states it: a pattern as its source and flags, and a
- * function as the name the declaration gives it, which src/lib/db/connection-form.ts binds to Studio's own function.
+ * function as the name the declaration gives it, which src/lib/db/connection-form.ts binds to no function, since no
+ * package function runs in a browser: a named check refuses its field by name, a named Host hint and Host identity are
+ * read by nothing, and an import is read on Studio's server by the importer the engine's package exports.
  *
  * The connection strings answer, per engine, the scheme shown for it and the functions that read its connection string,
  * the `scheme`, `urlTls`, `paste` and `seedCheck` of its `connection.connectionString`, each as the declaration states
- * it: a function as its name, which src/lib/db/connection-string/index.ts binds to Studio's own function.
+ * it: a function as its name, which nothing in the browser binds. A paste that states a URL form is read by Studio's
+ * reader (src/lib/db/connection-string/index.ts), and a named paste reader and seed check are the package's own
+ * functions, called on Studio's server; a named `urlTls` is read by nothing.
  *
  * The editor facts answer, per engine, its execution UI, the keyword the rolled-back notice names and the consent card's
  * deadline (`editor.commitKeyword` and `editor.consentDeadline`), and, per alias, the engine each of its

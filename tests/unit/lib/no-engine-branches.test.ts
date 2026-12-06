@@ -74,13 +74,6 @@ const DISPLAY_ORDER = "display order only";
 /** The registries of spec 5.6, which stay. */
 export const REGISTRIES: readonly Listed[] = [
   {
-    path: "src/lib/db/function-table.ts",
-    declaration: "FunctionTable",
-    count: 1,
-    reason:
-      "the type of Studio's function tables, which bind each function a declaration names to Studio's own, per engine",
-  },
-  {
     path: "src/components/admin/tabs/OverviewTab.tsx",
     declaration: "DB_TYPES_PREVIEW",
     count: 1,

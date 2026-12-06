@@ -1,9 +1,8 @@
 /**
  * The connection form hook over a provider package's engine, with no module mock: the form is composed from the
  * engine's entry in the page's engine catalog by the real composer (src/lib/db/connection-form.ts), so what is held
- * here is what a browser runs. The planted engine (`withDialogFacts` in tests/helpers/package-catalog.ts) names, by the
- * very names Studio's form table binds for its own engines, a check, a Host hint, a Host identity, an import and a
- * paste reader, and Studio binds none of them for it in the browser (docs/providers/CONTRACT.md, clause M-32): its
+ * here is what a browser runs. The planted engine (`withDialogFacts` in tests/helpers/package-catalog.ts) names a check,
+ * a Host hint, a Host identity, an import and a paste reader, and Studio binds none of them for it in the browser (docs/providers/CONTRACT.md, clause M-32): its
  * import and its paste are read on Studio's server by the functions its package exports.
  */
 import "../setup-dom";
@@ -111,8 +110,8 @@ function renderForm(catalog = CATALOG, editConnection: DatabaseConnection | null
 describe("a provider package's engine in the connection form hook", () => {
   test("a package engine's dialog binds no named function, and its import is read on the server", () => {
     const form = engineConnectionForm(CATALOG, PACKAGE_ENGINE);
-    expect(form.hostHint).toBeUndefined();
-    expect(form.hostIdentity).toBeUndefined();
+    expect(Object.hasOwn(form, "hostHint")).toBe(false);
+    expect(Object.hasOwn(form, "hostIdentity")).toBe(false);
     expect(form.connectionImport).toEqual({ label: "Import Acme profile", runs: "server" });
     const check = form.fieldRules?.password?.check;
     expect(check?.(randomUUID())).toBe(UNBOUND_PASSWORD_CHECK);

@@ -57,7 +57,7 @@ const BOX_CLASS = "h-10 bg-panel border-hairline focus:border-brand-tint/50 tran
  * The id a declared field hint carries, which the field's input names in `aria-describedby`:
  * `<field>-hint`, the shape `queryTimeout-hint` already has in the dialog.
  */
-export function fieldHintId(field: DialogField): string {
+function fieldHintId(field: DialogField): string {
   return `${field}-hint`;
 }
 

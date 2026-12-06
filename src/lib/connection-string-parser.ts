@@ -86,8 +86,8 @@ export type ServerPasteReader = (type: string, text: string) => ServerPasteAnswe
  * Parse `input`, a pasted connection string, over `rows`, the paste rows of the catalog a surface serves
  * (`servedPasteRows` in src/lib/db/connection-string), into its components, or null when no row reads it.
  *
- * Each engine that reads a paste declares the texts it claims and how it reads them, a reader of Studio's own, a URL
- * form Studio's own reader reads, or a reader its provider package exports, which runs on Studio's server; this
+ * Each engine that reads a paste declares the texts it claims and how it reads them, a URL form Studio's reader reads,
+ * or a reader its provider package exports, which runs on Studio's server; this
  * function names no engine. It offers the text to the rows in their order: the first row that claims it and reads in
  * the browser parses it, which may be a refusal naming what to paste instead, and a row that reads on the server hands
  * it to `readOnServer`, whose unclaimed answer hands it on to the next row that claims it (`parsedFromServerAnswer`).
