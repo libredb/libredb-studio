@@ -25,7 +25,7 @@ import {
   requestFunctionNamed,
   requestWrittenOnServer,
   SQL_GENERATORS_REFUSED_SENTENCE,
-  sqlFormsOf,
+  refuseSqlForms,
   sqlGeneratorRefusal,
 } from "@/lib/db/query-generators";
 import { writtenRequest } from "@/lib/db/query-generators/request-template";
@@ -221,7 +221,7 @@ describe("the generators read the engine's catalog entry", () => {
     // An entry stating no forms writes the shared ones with Studio's default quoting, and is refused nothing.
     expect(sqlGeneratorRefusal(shared.engine)).toBeNull();
     expect(generatorRefusalFor(shared.engine, shared.capabilities)).toBeNull();
-    expect(sqlFormsOf(shared.engine)).toBeUndefined();
+    expect(refuseSqlForms(shared.engine)).toBeUndefined();
     expect(generateTableQuery(["Orders"], shared.engine, shared.capabilities)).toBe('SELECT * FROM "Orders";');
     expect(generateSelectQuery(["Orders"], [ID], shared.engine, shared.capabilities)).toBe(
       'SELECT\n  "Id"\nFROM "Orders"\nWHERE 1=1\nLIMIT 100;',

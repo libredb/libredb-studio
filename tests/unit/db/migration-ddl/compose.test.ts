@@ -1,7 +1,8 @@
 /**
  * Studio's migration DDL composition (docs/providers/CONTRACT.md, clause M-80): an engine's row from the migration DDL
- * its declaration authors and Studio's migration DDL function table, `MIGRATION_DDL_FUNCTIONS`, which binds each
- * function name the declaration gives.
+ * its declaration authors and Studio's shared migration DDL functions, `MIGRATION_DDL_FUNCTIONS`, which bind each
+ * function name the declaration gives by its vocabulary name, beside the package's own functions Studio's server hands
+ * a composition at the slots a package may name one at.
  *
  * The golden files hold what the schema diff writes from the rows; this file holds the composition itself: a refused
  * form as its line, no wrapper and its reasons, naming no function; a written form with its wrapper, its CREATE TABLE
@@ -12,7 +13,11 @@
 import { describe, expect, test } from "bun:test";
 import { SHARED_MIGRATION_DDL_FUNCTIONS } from "@libredb/provider-sdk/sql";
 import type { MigrationDdlEntry } from "@/lib/db/engine-catalog/projection";
-import { composeMigrationDdl, MIGRATION_DDL_FUNCTIONS, type MigrationDdlFunctions } from "@/lib/db/migration-ddl";
+import {
+  composeMigrationDdl,
+  MIGRATION_DDL_FUNCTIONS,
+  type PackageMigrationDdlFunctions,
+} from "@/lib/db/migration-ddl";
 import {
   insideCreateTableForeignKey,
   standardAddColumn,
@@ -54,47 +59,6 @@ function frozenThrough(value: unknown): boolean {
   return Object.isFrozen(value) && Object.values(value).every(frozenThrough);
 }
 
-/** The entry's written form, or null where it refuses table DDL. */
-const written = (entry: MigrationDdlEntry) => (entry.tableDdl === "written" ? entry : null);
-
-/** An engine's own slot kinds of the table, every member but the shared functions. */
-type OwnKind = Exclude<keyof MigrationDdlFunctions, "shared">;
-
-/**
- * The name a committed declaration gives at a slot: each names a function there, never a declined change or the data
- * of a column statement.
- */
-function nameAt(value: string | object | undefined): string | null {
-  if (value === undefined) return null;
-  if (typeof value !== "string") throw new Error(`a committed declaration states no name: ${JSON.stringify(value)}`);
-  return value;
-}
-
-/** Each slot kind of the table, with the name an entry gives at that slot, or null where it fills none. */
-const SLOT_NAMES: Readonly<Record<OwnKind, (entry: MigrationDdlEntry) => string | null>> = {
-  createTablePrimaryKeys: (entry) => {
-    const createTable = written(entry)?.createTable;
-    return createTable?.kind === "written" ? nameAt(createTable.primaryKey) : null;
-  },
-  createTableForeignKeys: (entry) => {
-    const createTable = written(entry)?.createTable;
-    return createTable?.kind === "written" ? nameAt(createTable.foreignKey) : null;
-  },
-  createTableRefusals: (entry) => {
-    const createTable = written(entry)?.createTable;
-    return createTable?.kind === "refused" ? nameAt(createTable.createTableRefusal) : null;
-  },
-  columnDefs: (entry) => nameAt(written(entry)?.columnDef),
-  createIndexes: (entry) => nameAt(written(entry)?.createIndex),
-  dropIndexes: (entry) => nameAt(written(entry)?.dropIndex),
-  addForeignKeys: (entry) => nameAt(written(entry)?.addForeignKey),
-  dropForeignKeys: (entry) => nameAt(written(entry)?.dropForeignKey),
-  addColumns: (entry) => nameAt(written(entry)?.addColumn),
-  dropColumns: (entry) => nameAt(written(entry)?.dropColumn),
-  modifyColumns: (entry) => nameAt(written(entry)?.modifyColumn),
-  dropTables: (entry) => nameAt(written(entry)?.dropTable),
-};
-
 /**
  * PostgreSQL's migration DDL entry as its provider package's committed manifest states it and the browser's catalog
  * serves it: a written declaration naming only shared functions by their vocabulary names, which Studio composes under
@@ -108,8 +72,8 @@ const POSTGRES_ENTRY = (() => {
   return entry;
 })();
 
-/** PostgreSQL's row, composed from {@link POSTGRES_ENTRY} with Studio's migration DDL function table. */
-const POSTGRES_ROW = composeMigrationDdl("postgres", POSTGRES_ENTRY, MIGRATION_DDL_FUNCTIONS);
+/** PostgreSQL's row, composed from {@link POSTGRES_ENTRY} with Studio's shared migration DDL functions. */
+const POSTGRES_ROW = composeMigrationDdl("postgres", POSTGRES_ENTRY, {});
 
 describe("Studio's migration DDL, composed from the declarations", () => {
   test("a written row holds every member in the contract's order", () => {
@@ -135,12 +99,7 @@ describe("Studio's migration DDL, composed from the declarations", () => {
 
   test("a refused declaration composes to its refusal line, no wrapper and its reasons, naming no function", () => {
     const { id, entry } = REFUSED;
-    // A refused entry composes with no function table at all: it names no function.
-    const empty = {
-      ...Object.fromEntries(Object.keys(MIGRATION_DDL_FUNCTIONS).map((kind) => [kind, {}])),
-      shared: Object.fromEntries(Object.keys(MIGRATION_DDL_FUNCTIONS.shared).map((slot) => [slot, {}])),
-    } as unknown as MigrationDdlFunctions;
-    const composed = composeMigrationDdl(id, entry, empty);
+    const composed = composeMigrationDdl(id, entry, {});
     expect(composed).toEqual({
       tableDdl: "refused",
       refusal: entry.refusal,
@@ -148,10 +107,6 @@ describe("Studio's migration DDL, composed from the declarations", () => {
       reasons: [...entry.reasons],
     });
     expect(Object.keys(composed)).toEqual(["tableDdl", "refusal", "transactionWrapper", "reasons"]);
-    // A written entry does not, even one naming only shared functions by their vocabulary names.
-    expect(() => composeMigrationDdl("postgres", POSTGRES_ENTRY, empty)).toThrow(
-      'postgres names the function "createTablePrimaryKeyStandard", which Studio holds no function for.',
-    );
   });
 
   test("a written declaration's CREATE TABLE is written with its key writers or refused with its line writer", () => {
@@ -162,7 +117,7 @@ describe("Studio's migration DDL, composed from the declarations", () => {
         ...POSTGRES_ENTRY,
         createTable: { kind: "refused", createTableRefusal: { decline: "-- No table." } },
       },
-      MIGRATION_DDL_FUNCTIONS,
+      {},
     );
     if (refused.tableDdl !== "written") throw new Error("the refused form's migration DDL writes no table DDL");
     if (refused.createTable.kind !== "refused") throw new Error("the refused form wrote its CREATE TABLE");
@@ -181,7 +136,7 @@ describe("Studio's migration DDL, composed from the declarations", () => {
   test("the rows and their records are frozen", () => {
     // A composition answers a copy: the reasons and the wrapper are its own, not the entry's.
     const entry = POSTGRES_ENTRY;
-    const composed = composeMigrationDdl("postgres", entry, MIGRATION_DDL_FUNCTIONS);
+    const composed = composeMigrationDdl("postgres", entry, {});
     expect(composed.reasons).not.toBe(entry.reasons);
     expect(composed.tableDdl === "written" && composed.transactionWrapper).not.toBe(entry.transactionWrapper);
     expect(frozenThrough(composed)).toBe(true);
@@ -189,21 +144,21 @@ describe("Studio's migration DDL, composed from the declarations", () => {
 
   test("a function name Studio holds none for is refused by name at its slot, a name it holds only at another slot included", () => {
     const postgres = POSTGRES_ENTRY;
-    expect(() =>
-      composeMigrationDdl("postgres", { ...postgres, dropIndex: "createIndex" }, MIGRATION_DDL_FUNCTIONS),
-    ).toThrow('postgres names the function "createIndex", which Studio holds no function for.');
-    expect(() =>
-      composeMigrationDdl("postgres", { ...postgres, columnDef: "dropTable" }, MIGRATION_DDL_FUNCTIONS),
-    ).toThrow('postgres names the function "dropTable", which Studio holds no function for.');
-    expect(() =>
-      composeMigrationDdl("postgres", { ...postgres, dropTable: "toString" }, MIGRATION_DDL_FUNCTIONS),
-    ).toThrow('postgres names the function "toString", which Studio holds no function for.');
+    expect(() => composeMigrationDdl("postgres", { ...postgres, dropIndex: "createIndex" }, {})).toThrow(
+      'postgres names the function "createIndex", which Studio holds no function for.',
+    );
+    expect(() => composeMigrationDdl("postgres", { ...postgres, columnDef: "dropTable" }, {})).toThrow(
+      'postgres names the function "dropTable", which Studio holds no function for.',
+    );
+    expect(() => composeMigrationDdl("postgres", { ...postgres, dropTable: "toString" }, {})).toThrow(
+      'postgres names the function "toString", which Studio holds no function for.',
+    );
     // A CREATE TABLE form an engine does not hold: postgres writes its CREATE TABLE, so it holds no refusal writer.
     expect(() =>
       composeMigrationDdl(
         "postgres",
         { ...postgres, createTable: { kind: "refused", createTableRefusal: "createTableRefusal" } },
-        MIGRATION_DDL_FUNCTIONS,
+        {},
       ),
     ).toThrow('postgres names the function "createTableRefusal", which Studio holds no function for.');
     expect(() =>
@@ -213,7 +168,7 @@ describe("Studio's migration DDL, composed from the declarations", () => {
           ...postgres,
           createTable: { kind: "written", primaryKey: "createTablePrimaryKey", foreignKey: "createTableForeignKey" },
         },
-        MIGRATION_DDL_FUNCTIONS,
+        {},
       ),
     ).toThrow('postgres names the function "createTablePrimaryKey", which Studio holds no function for.');
     // A refused engine holds no function of its own at any slot: a written entry's own name, its CREATE TABLE foreign
@@ -227,20 +182,14 @@ describe("Studio's migration DDL, composed from the declarations", () => {
       },
       reasons: REFUSED.entry.reasons,
     } as const;
-    expect(() => composeMigrationDdl(REFUSED.id, ownForeignKey, MIGRATION_DDL_FUNCTIONS)).toThrow(
+    expect(() => composeMigrationDdl(REFUSED.id, ownForeignKey, {})).toThrow(
       `${REFUSED.id} names the function "createTableForeignKey", which Studio holds no function for.`,
     );
   });
 
-  test("Studio's migration DDL function table binds no engine's own function", () => {
-    expect(Object.keys(MIGRATION_DDL_FUNCTIONS)).toEqual(["shared", ...Object.keys(SLOT_NAMES)]);
-    // DuckDB's, the last function of an engine's own, left with its move into its provider package (backlog PP398).
-    const bindings = (Object.keys(SLOT_NAMES) as OwnKind[]).flatMap((kind) =>
-      Object.keys(MIGRATION_DDL_FUNCTIONS[kind]),
-    );
-    expect(bindings).toEqual([]);
-    // An engine naming only shared functions has no row: its row binds them by their vocabulary names.
-    expect(Object.hasOwn(MIGRATION_DDL_FUNCTIONS.dropTables, "postgres")).toBe(false);
+  test("Studio's migration DDL functions are the shared ones alone, one table per slot, keyed by no engine", () => {
+    expect(Object.keys(MIGRATION_DDL_FUNCTIONS).sort()).toEqual(Object.keys(SHARED_MIGRATION_DDL_FUNCTIONS).sort());
+    // An engine naming only shared functions binds them by their vocabulary names.
     expect(POSTGRES_ROW.tableDdl === "written" && POSTGRES_ROW.dropTable).toBe(standardDropTable);
     expect(frozenThrough(MIGRATION_DDL_FUNCTIONS)).toBe(true);
   });
@@ -281,9 +230,9 @@ function sharedEntry(): Extract<MigrationDdlEntry, { readonly tableDdl: "written
   };
 }
 
-/** The written row composed for planted engine `id` from `entry`. */
-function writtenComposed(id: string, entry: MigrationDdlEntry) {
-  const row = composeMigrationDdl(id, entry, MIGRATION_DDL_FUNCTIONS);
+/** The written row composed for planted engine `id` from `entry`, handed `own`, a package's functions. */
+function writtenComposed(id: string, entry: MigrationDdlEntry, own: PackageMigrationDdlFunctions = {}) {
+  const row = composeMigrationDdl(id, entry, own);
   if (row.tableDdl !== "written") throw new Error(`${id}'s composed row writes no table DDL`);
   return row;
 }
@@ -292,9 +241,7 @@ describe("a package engine's migration DDL, composed from shared names and decli
   test("a shared function is bound by its vocabulary name, never by an engine", () => {
     // The shared table holds exactly the SDK's vocabulary, slot by slot.
     expect(
-      Object.fromEntries(
-        Object.entries(MIGRATION_DDL_FUNCTIONS.shared).map(([slot, table]) => [slot, Object.keys(table)]),
-      ),
+      Object.fromEntries(Object.entries(MIGRATION_DDL_FUNCTIONS).map(([slot, table]) => [slot, Object.keys(table)])),
     ).toEqual(
       Object.fromEntries(
         Object.entries(SHARED_MIGRATION_DDL_FUNCTIONS).map(([slot, names]) => [slot, [...names].sort()]),
@@ -416,12 +363,12 @@ describe("a package engine's migration DDL, composed from shared names and decli
     expect(standard.dropForeignKey('"fk_t_c"', '"t"')).toBe('ALTER TABLE "t" DROP CONSTRAINT IF EXISTS "fk_t_c";');
     expect(standard.dropTable('"t"')).toBe('DROP TABLE IF EXISTS "t";');
     // A bare form binds at its own slot only.
-    expect(() =>
-      composeMigrationDdl(plantedEngineId(), { ...sharedEntry(), dropTable: "dropIndexBare" }, MIGRATION_DDL_FUNCTIONS),
-    ).toThrow('names the function "dropIndexBare", which Studio holds no function for.');
+    expect(() => composeMigrationDdl(plantedEngineId(), { ...sharedEntry(), dropTable: "dropIndexBare" }, {})).toThrow(
+      'names the function "dropIndexBare", which Studio holds no function for.',
+    );
   });
 
-  test("a name that is neither shared at its slot nor the engine's own is refused by name", () => {
+  test("a name that is neither shared at its slot nor a package function handed there is refused by name", () => {
     const id = plantedEngineId();
     for (const [change, name] of [
       [{ columnDef: "columnDef" }, "columnDef"],
@@ -439,9 +386,22 @@ describe("a package engine's migration DDL, composed from shared names and decli
       ],
       [{ createTable: { kind: "refused", createTableRefusal: "createTableRefusal" } }, "createTableRefusal"],
     ] as const) {
-      expect(() =>
-        composeMigrationDdl(id, { ...sharedEntry(), ...change } as MigrationDdlEntry, MIGRATION_DDL_FUNCTIONS),
-      ).toThrow(`${id} names the function ${JSON.stringify(name)}, which Studio holds no function for.`);
+      expect(() => composeMigrationDdl(id, { ...sharedEntry(), ...change } as MigrationDdlEntry, {})).toThrow(
+        `${id} names the function ${JSON.stringify(name)}, which Studio holds no function for.`,
+      );
     }
+  });
+
+  test("a package's own function at a slot it may name one at binds what Studio's server hands, and is refused by name with none", () => {
+    const id = plantedEngineId();
+    const name = `acme${crypto.randomUUID().replaceAll("-", "")}`;
+    const dropIndex = (index: IndexDdl) => `-- dropped ${index.name}`;
+    const entry = { ...sharedEntry(), dropIndex: name };
+    expect(writtenComposed(id, entry, { dropIndex }).dropIndex).toBe(dropIndex);
+    expect(() => composeMigrationDdl(id, entry, {})).toThrow(
+      `${id} names the function ${JSON.stringify(name)}, which Studio holds no function for.`,
+    );
+    // A shared name binds the shared function, whatever the server hands at that slot.
+    expect(writtenComposed(id, sharedEntry(), { dropIndex }).dropIndex).toBe(standardDropIndex);
   });
 });

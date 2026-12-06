@@ -11,8 +11,7 @@ import { openConnectionDialog } from "./helpers/connection-dialog";
  *
  * MySQL and PostgreSQL are served from their provider packages, so their relatives
  * are the `compatibility` rows each manifest declares, rendered with "(tested on
- * <version>)" and the relative's notes as a list, and with no tier, since a package
- * states none. The notes list is now the overclaim guard of #424: a relative with
+ * <version>)" and the relative's notes as a list. The notes list is now the overclaim guard of #424: a relative with
  * reduced support (StarRocks, CockroachDB, Materialize, RisingWave) must never be
  * presented as though it worked fully, so the spec asserts that each one's notes
  * list is visible with the limitation sentence its manifest states. The words are
@@ -53,8 +52,6 @@ test.describe("Wire compatibility hint", () => {
     // The version is what makes the claim dated rather than open-ended.
     await expect(hint).toContainText("MariaDB (tested on 12.3.2-MariaDB-ubu2404)");
     await expect(hint).toContainText("Apache Doris (tested on 4.1.3-rc02-7126cf65d96)");
-    // A package states no tier, so no relative renders a tier suffix.
-    await expect(hint.locator('[data-testid^="wire-compat-tier-"]')).toHaveCount(0);
     // StarRocks has reduced support, so its notes list must say what is missing beside its name:
     // a bare name beside a fully working one would read as parity.
     await expectLimitation(
@@ -74,7 +71,6 @@ test.describe("Wire compatibility hint", () => {
 
     const hint = dialog.getByTestId("wire-compat-hint");
     await expect(hint).toBeVisible();
-    await expect(hint.locator('[data-testid^="wire-compat-tier-"]')).toHaveCount(0);
     await expectLimitation(
       hint,
       "CockroachDB",
@@ -111,10 +107,7 @@ test.describe("Wire compatibility hint", () => {
     const hint = dialog.getByTestId("wire-compat-hint");
     await expect(hint).toBeVisible();
     await expect(hint).toContainText("Garnet");
-    // Redis is served from its provider package too, which states no tier, so no tier suffix is
-    // rendered for any relative - asserting the absence keeps this test honest about which claim is made.
     await expect(hint).toContainText("Valkey");
-    await expect(hint.getByTestId("wire-compat-tier-Garnet")).toHaveCount(0);
   });
 
   test("SQLite shows no hint at all: it has no wire protocol to be compatible with", async ({ page }) => {

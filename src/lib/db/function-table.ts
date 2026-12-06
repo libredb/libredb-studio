@@ -1,14 +1,13 @@
 /**
  * The one lookup that binds a function name an engine declaration gives to the function Studio's own source holds for
- * that engine at that slot. A declaration names a function and never carries one, so each table that binds such names,
- * the connection form's (src/lib/db/connection-form.ts, `CONNECTION_FORM_FUNCTIONS`), the connection string's
- * (src/lib/db/connection-string/index.ts, `CONNECTION_STRING_FUNCTIONS`), the SQL grammar's
- * (src/lib/db/sql-grammar/index.ts, `SQL_GRAMMAR_FUNCTIONS`), the SQL writing's (src/lib/db/sql-writing/index.ts,
- * `SQL_WRITING_FUNCTIONS`) and the migration DDL's (src/lib/db/migration-ddl/index.ts,
- * `MIGRATION_DDL_FUNCTIONS`), looks every name up here: an
- * own property of the table for the engine, and an own property of that engine's slots for the name, so a name
- * `Object.prototype` holds, such as `toString`, binds nothing. A name the table holds no function for is refused by
- * name, with no default.
+ * that engine at that slot. A declaration names a function and never carries one, so each engine-keyed table that binds
+ * such names, the connection form's (src/lib/db/connection-form.ts, `CONNECTION_FORM_FUNCTIONS`), the connection
+ * string's (src/lib/db/connection-string/index.ts, `CONNECTION_STRING_FUNCTIONS`) and the SQL grammar's
+ * (src/lib/db/sql-grammar/index.ts, `SQL_GRAMMAR_FUNCTIONS`), looks every name up here: an own property of the table
+ * for the engine, and an own property of that engine's slots for the name, so a name `Object.prototype` holds, such as
+ * `toString`, binds nothing. A name the table holds no function for is refused by name, with no default. The SQL
+ * writing and migration DDL functions are Studio's shared ones alone, bound by vocabulary name for every engine
+ * (src/lib/db/sql-writing/index.ts, src/lib/db/migration-ddl/index.ts), so they read no table here.
  *
  * UI-free and import-free apart from the type-id union, so the dialog, the parser, the seed loader and the generators
  * all load it.
@@ -26,12 +25,6 @@ function slotsOf<Bound>(table: FunctionTable<Bound>, id: string): Readonly<Recor
   return Object.hasOwn(table, id)
     ? (table as Readonly<Record<string, Readonly<Record<string, Bound>>>>)[id]
     : undefined;
-}
-
-/** Whether `table` holds a function for engine `id` under `name`, as `boundFunction` reads it. */
-export function holdsFunction(table: FunctionTable<unknown>, id: string, name: string): boolean {
-  const slots = slotsOf(table, id);
-  return slots !== undefined && Object.hasOwn(slots, name);
 }
 
 /**
@@ -58,24 +51,4 @@ export function boundFunction<Bound>(id: string, table: FunctionTable<Bound>, na
  */
 export function heldRowFunction<Bound>(id: string, table: FunctionTable<Bound>, name: string): Bound | undefined {
   return Object.hasOwn(table, id) ? boundFunction(id, table, name) : undefined;
-}
-
-/**
- * The table of one slot kind whose every function is named by the slot's own `name`: each engine of `functions` mapped
- * to its function, held under `name` alone, both levels frozen.
- *
- * A declaration names each SQL writing and migration DDL function an engine holds of its own by the slot it fills
- * (docs/providers/CONTRACT.md, clauses M-31 and S-16), so those two tables build each of their slot kinds here from the
- * engines that fill the slot; a shared SQL writing or migration DDL function is named by its vocabulary name instead and
- * bound in its table's `shared` member. The helper invents no binding: the compose tests of each,
- * tests/unit/db/sql-writing/compose.test.ts and tests/unit/db/migration-ddl/compose.test.ts, hold each table to the
- * names Studio binds.
- */
-export function slotFunctionTable<Bound>(
-  name: string,
-  functions: Readonly<Partial<Record<DatabaseType, Bound>>>,
-): FunctionTable<Bound> {
-  return Object.freeze(
-    Object.fromEntries(Object.entries(functions).map(([id, bound]) => [id, Object.freeze({ [name]: bound as Bound })])),
-  ) as FunctionTable<Bound>;
 }

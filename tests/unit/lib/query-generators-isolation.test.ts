@@ -12,9 +12,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import { DIALECT_GENERATORS, LANGUAGE_GENERATORS, sqlFormsOf } from "@/lib/db/query-generators";
+import { LANGUAGE_GENERATORS } from "@/lib/db/query-generators";
 
-import { bundledGeneratorCatalog } from "../../helpers/generator-engine";
 import { shippedEngines } from "../../helpers/shipped-engines";
 import { publishedEngineIds } from "../../helpers/served-subjects";
 
@@ -104,8 +103,6 @@ describe("the query generators' dispatcher", () => {
 
 describe("the generator registry", () => {
   test("holds no dialect row, since every dialect is a package's, and one row per language Studio writes itself", () => {
-    expect(DIALECT_GENERATORS).toEqual({});
-    expect(Object.isFrozen(DIALECT_GENERATORS)).toBe(true);
     // The value import that is not a row: the template writer a package dialect's request templates are composed
     // through.
     const imports = importsOf(REGISTRY, { valuesOnly: true });
@@ -134,17 +131,5 @@ describe("the generator registry", () => {
     expect(languages.size).toBeGreaterThan(0);
     expect(Object.keys(LANGUAGE_GENERATORS).sort()).toEqual([...languages].sort());
     expect(Object.isFrozen(LANGUAGE_GENERATORS)).toBe(true);
-  });
-
-  test("holds a row for each SQL engine that writes forms of its own, read from its catalog entry", () => {
-    const rows = Object.fromEntries(
-      bundledGeneratorCatalog().engines.flatMap((engine) => {
-        const row = sqlFormsOf(engine);
-        return row === undefined ? [] : [[engine.id, row]];
-      }),
-    );
-    // No legacy SQL engine writes forms of its own since MySQL's and Oracle's moves into their provider packages
-    // (backlog PP395).
-    expect(rows).toEqual({});
   });
 });

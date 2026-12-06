@@ -34,12 +34,10 @@ import {
   SHARED_MIGRATION_DDL_FUNCTIONS,
   SHARED_SQL_WRITING_FUNCTIONS,
 } from "@libredb/provider-sdk/sql";
-import type { FunctionTable } from "@/lib/db/function-table";
 import {
   composeMigrationDdl,
-  MIGRATION_DDL_FUNCTIONS,
-  type MigrationDdlFunctions,
   migrationWrittenOnServer,
+  type PackageMigrationDdlFunctions,
 } from "@/lib/db/migration-ddl";
 import type { ColumnDiff, IndexDdl, MigrationDdlSpec, TableDdlWritten } from "@/lib/db/migration-ddl/types";
 import type { EngineRecord } from "@/lib/db/server-catalog";
@@ -47,9 +45,8 @@ import { servesSqlText } from "@/lib/catalog/client-catalog-of";
 import type { SqlTextEngine } from "@/lib/db/sql-grammar";
 import {
   composeSqlWriting,
-  SQL_WRITING_FUNCTIONS,
+  type PackageSqlWritingFunctions,
   type SqlWritingEngine,
-  type SqlWritingFunctions,
   sqlWrittenOnServer,
 } from "@/lib/db/sql-writing";
 import { UnwritableValue } from "@/lib/db/sql-writing/export-shared";
@@ -293,17 +290,6 @@ function ownSqlWritingName(slot: (typeof PACKAGE_SQL_WRITING_SLOTS)[number], nam
   return name === null || shared.includes(name) ? undefined : name;
 }
 
-/** `table` with `fn` held under `name` for engine `id` beside what it holds; `table` itself where `name` is undefined. */
-function withOwn<Bound>(
-  table: FunctionTable<Bound>,
-  id: string,
-  name: string | undefined,
-  fn: Bound,
-): FunctionTable<Bound> {
-  if (name === undefined) return table;
-  return Object.freeze({ ...table, [id]: Object.freeze({ [name]: fn }) }) as FunctionTable<Bound>;
-}
-
 /** The slots of the SDK's function table each SQL writing slot a package names its own function at is called through. */
 const TYPED_LITERAL_SLOT = "/sqlWriting/export/typedLiteral";
 const DECLARE_FROM_SAMPLE_SLOT = "/sqlWriting/export/declareFromSample";
@@ -357,41 +343,29 @@ function packageBoundEdit(engine: EngineRecord): NonNullable<InlineEditSpec["bou
 
 /**
  * `engine`'s SQL writing row with its package's own functions bound in the slots it names them at: composed by
- * `composeSqlWriting` over a copy of Studio's SQL writing function table that holds each under the engine's id.
+ * `composeSqlWriting`, handed the package's function at each slot whose name the entry gives is no shared one.
  *
  * @throws {Error} A host defect, where the engine states no SQL writing, which every caller asks first.
  */
 function serverSqlWriting(engine: EngineRecord): SqlWritingSpec {
   const entry = engine.client.sqlWriting;
   if (entry === null) throw new Error(`serverSqlWriting: the engine ${engine.id} states no SQL writing`);
-  const functions: SqlWritingFunctions = Object.freeze({
-    ...SQL_WRITING_FUNCTIONS,
-    typedLiterals: withOwn(
-      SQL_WRITING_FUNCTIONS.typedLiterals,
-      engine.id,
-      ownSqlWritingName("typedLiteral", entry.export.typedLiteral),
-      packageTypedLiteral(engine),
-    ),
-    declareFromSamples: withOwn(
-      SQL_WRITING_FUNCTIONS.declareFromSamples,
-      engine.id,
-      ownSqlWritingName("declareFromSample", entry.export.declareFromSample),
-      packageDeclareFromSample(engine),
-    ),
-    boundEdits: withOwn(
-      SQL_WRITING_FUNCTIONS.boundEdits,
-      engine.id,
-      ownSqlWritingName("boundEdit", entry.inlineEdit.boundEdit),
-      packageBoundEdit(engine),
-    ),
-    createTableKeyClauses: withOwn(
-      SQL_WRITING_FUNCTIONS.createTableKeyClauses,
-      engine.id,
-      ownSqlWritingName("createTableKeyClause", entry.export.createTableKey?.clause ?? null),
-      packageCreateTableKeyClause(engine),
-    ),
+  const { typedLiteral, declareFromSample, createTableKey } = entry.export;
+  const own: PackageSqlWritingFunctions = Object.freeze({
+    ...(ownSqlWritingName("typedLiteral", typedLiteral) === undefined
+      ? {}
+      : { typedLiteral: packageTypedLiteral(engine) }),
+    ...(ownSqlWritingName("declareFromSample", declareFromSample) === undefined
+      ? {}
+      : { declareFromSample: packageDeclareFromSample(engine) }),
+    ...(ownSqlWritingName("boundEdit", entry.inlineEdit.boundEdit) === undefined
+      ? {}
+      : { boundEdit: packageBoundEdit(engine) }),
+    ...(ownSqlWritingName("createTableKeyClause", createTableKey?.clause ?? null) === undefined
+      ? {}
+      : { createTableKeyClause: packageCreateTableKeyClause(engine) }),
   });
-  return composeSqlWriting(engine.id, entry, functions);
+  return composeSqlWriting(engine.id, entry, own);
 }
 
 /** A frozen copy of `column`, the members `MigrationColumn` states alone, as a package's migration function is handed it. */
@@ -462,36 +436,23 @@ function packageMigrationWriters(engine: EngineRecord) {
   };
 }
 
-/** The table of Studio's migration DDL functions each slot a package may name its own function at binds a name in. */
-const MIGRATION_OWN_TABLES = {
-  columnDef: "columnDefs",
-  dropIndex: "dropIndexes",
-  dropForeignKey: "dropForeignKeys",
-  addColumn: "addColumns",
-  dropColumn: "dropColumns",
-  modifyColumn: "modifyColumns",
-} as const satisfies Record<(typeof PACKAGE_MIGRATION_DDL_SLOTS)[number], keyof MigrationDdlFunctions>;
-
 /**
  * `engine`'s migration DDL row with its package's own functions bound in the slots it names them at: composed by
- * `composeMigrationDdl` over a copy of Studio's migration DDL function table that holds each under the engine's id;
- * null where the engine states no migration DDL.
+ * `composeMigrationDdl`, handed the package's writer at each slot whose name the entry gives is no shared one; null
+ * where the engine states no migration DDL.
  */
 function serverMigrationDdl(engine: EngineRecord): MigrationDdlSpec | null {
   const entry = engine.client.migrationDdl;
   if (entry === null) return null;
-  if (entry.tableDdl === "refused") return composeMigrationDdl(engine.id, entry, MIGRATION_DDL_FUNCTIONS);
+  if (entry.tableDdl === "refused") return composeMigrationDdl(engine.id, entry, {});
   const writers = packageMigrationWriters(engine);
-  const tables: Record<string, unknown> = {};
+  const own: Record<string, unknown> = {};
   for (const slot of PACKAGE_MIGRATION_DDL_SLOTS) {
     const value: unknown = entry[slot];
     const shared: readonly string[] = SHARED_MIGRATION_DDL_FUNCTIONS[slot];
-    const own = typeof value === "string" && !shared.includes(value) ? value : undefined;
-    const key = MIGRATION_OWN_TABLES[slot];
-    tables[key] = withOwn(MIGRATION_DDL_FUNCTIONS[key] as FunctionTable<unknown>, engine.id, own, writers[slot]);
+    if (typeof value === "string" && !shared.includes(value)) own[slot] = writers[slot];
   }
-  const functions = Object.freeze({ ...MIGRATION_DDL_FUNCTIONS, ...tables }) as MigrationDdlFunctions;
-  return composeMigrationDdl(engine.id, entry, functions);
+  return composeMigrationDdl(engine.id, entry, Object.freeze(own) as PackageMigrationDdlFunctions);
 }
 
 /**

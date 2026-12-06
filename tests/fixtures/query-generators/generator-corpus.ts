@@ -79,7 +79,7 @@ export const COLUMN_SETS: readonly (readonly ColumnSchema[])[] = [
   ],
 ];
 
-export const SCOPES = [undefined, { namesKey: true }, { kind: "Pod" }] as const;
+export const SCOPES = [undefined, { namesKey: true }, {}] as const;
 
 function base(overrides: Partial<ProviderCapabilities>): ProviderCapabilities {
   return {

@@ -3,13 +3,12 @@
  * inline edit and export type name sets and type readers more than one engine reads.
  *
  * The forms are the SDK's shared SQL writing functions (`@libredb/provider-sdk/sql`),
- * re-exported here by name. Studio's SQL writing function table (./index.ts,
- * `SQL_WRITING_FUNCTIONS`) binds each by its export name, its vocabulary name in the SDK's
- * `SHARED_SQL_WRITING_FUNCTIONS`, for every engine whose declaration names it, and an
- * engine's own SQL writing function imports the one it reads, so a change to one shows in the
- * golden output of every engine bound to it, and nowhere else. This module is a leaf: it takes
- * values from the SDK's SQL entry alone, which imports nothing of Studio, and types beside
- * them, so any engine's own SQL writing module can import it first in a fresh process.
+ * re-exported here by name. Studio's shared SQL writing functions (./index.ts,
+ * `SQL_WRITING_FUNCTIONS`) bind each by its export name, its vocabulary name in the SDK's
+ * `SHARED_SQL_WRITING_FUNCTIONS`, for every engine whose declaration names it, so a change to
+ * one shows in the golden output of every engine bound to it, and nowhere else. This module is a
+ * leaf: it takes values from the SDK's SQL entry alone, which imports nothing of Studio, and
+ * types beside them, so any module can import it first in a fresh process.
  */
 import type { NonFiniteWord } from "@/lib/non-finite";
 import type { ExportTypeVocabulary, InferredKind } from "./types";

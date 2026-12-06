@@ -279,7 +279,7 @@ function packagePlanOffer(
  * `editorStatements`, its execute serving the editor's session, which the route runs its reads on (clause C-118),
  * `generatorForms`, the SQL generator forms its declaration states, is null, so the route writes its names with
  * Studio's own forms: a stated forms object always names a quote function of the package's, which Studio does not run
- * for a package (`sqlFormsOf` in ./query-generators refuses it), and `withholds`, its declaration's
+ * for a package (`refuseSqlForms` in ./query-generators refuses it), and `withholds`, its declaration's
  * `editor.withholdsColumnProfile`, is absent, so an engine whose profile's full-column scans cost what a click should
  * not keeps the profile off its tables. An engine whose `dialect` row offers the profile and names its package's
  * request functions with a count among them is offered it too, under the same execute and withholding: the route then

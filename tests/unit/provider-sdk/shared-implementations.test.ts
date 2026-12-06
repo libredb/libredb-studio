@@ -52,9 +52,7 @@ describe("core's shared helpers are the SDK's", () => {
 
   test("each shared SQL writing function Studio binds and exports is the SDK's function of its vocabulary name, and so is the binary text", () => {
     const exported: Readonly<Record<string, unknown>> = { ...shared, ...exportShared };
-    const bound = SQL_WRITING_FUNCTIONS.shared as unknown as Readonly<
-      Record<string, Readonly<Record<string, unknown>>>
-    >;
+    const bound = SQL_WRITING_FUNCTIONS as unknown as Readonly<Record<string, Readonly<Record<string, unknown>>>>;
     let checked = 0;
     for (const [slot, names] of Object.entries(SHARED_SQL_WRITING_FUNCTIONS) as [string, readonly string[]][]) {
       for (const name of names) {

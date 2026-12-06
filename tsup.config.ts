@@ -117,7 +117,7 @@ export default defineConfig({
     // Database drivers — consumers install what they need
     "pg",
     "better-sqlite3",
-    // gRPC, which core's binding of the SDK's gRPC entry (src/lib/db/grpc/) loads.
+    // gRPC, which the SDK's gRPC entry loads for the provider packages that dial gRPC.
     "@grpc/grpc-js",
     // SSH and crypto
     "ssh2",

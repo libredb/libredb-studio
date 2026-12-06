@@ -1316,8 +1316,8 @@ interface ChildReport {
 }
 
 /**
- * The first line a child writes that is its JSON report, or undefined when its output ends before one: the egress
- * decision core's gRPC binding reads is logged once before it.
+ * The first line a child writes that is its JSON report, or undefined when its output ends before one, so a line
+ * logged before it is not read.
  */
 async function firstLine(output: ReadableStream<Uint8Array>): Promise<string | undefined> {
   const reader = output.getReader();

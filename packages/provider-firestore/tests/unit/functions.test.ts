@@ -116,7 +116,7 @@ describe("the dialect row's request functions", () => {
   });
 });
 
-describe("the firestore record of DIALECT_GENERATORS (Firestore spec 3.2, 5.4)", () => {
+describe("the firestore request functions (Firestore spec 3.2, 5.4)", () => {
   test("a tree click and Generate Query write the 100-document preview of the clicked collection", () => {
     expect(click(["users"])).toBe('db.collection("users").limit(100)');
     expect(generate(["users"])).toBe('db.collection("users").limit(100)');

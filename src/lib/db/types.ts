@@ -1918,8 +1918,9 @@ export interface ProviderCapabilities {
    * The row actions this engine offers on objects of named kinds, in menu order. See `KindRowAction`.
    *
    * Absent: no row offers one, which is every engine declared before this field existed. Read through
-   * `rowActionsForKind()` in `src/lib/db/object-kinds.ts`. Present implies the engine's query dialect
-   * writes each one through `DialectGenerators.rowAction`.
+   * `rowActionsForKind()` in `src/lib/db/object-kinds.ts`. Present implies the engine's dialect row names
+   * the row action function its provider package writes each one with on Studio's server, which admission
+   * holds (`row-actions-unwritten`).
    */
   rowActions?: readonly KindRowAction[];
   /**

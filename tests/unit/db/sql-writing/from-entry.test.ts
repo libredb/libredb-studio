@@ -105,16 +105,16 @@ describe("an engine's SQL writing from its catalog entry", () => {
     const { client } = plantedClientCatalog([id]);
     const engine = servedOf(client.engines, id);
     const writing = statedWriting(engine);
-    // An engine's own function name, the slot's own name, which Studio binds only under the legacy engines that hold
-    // one there: none under a planted engine's id. At a slot a package may name its own function at it composes, the
-    // function Studio's refusal, since Studio's server writes that SQL.
+    // An engine's own function name at a slot no package may name its own function at, the slot's own name, is none
+    // of Studio's shared functions. At a slot a package may name its own function at it composes, the function
+    // Studio's refusal, since Studio's server writes that SQL.
     const ownName = "columnWriters";
     const ownNamed = withSqlWriting(engine, {
       ...structuredClone(writing),
       export: { ...structuredClone(writing.export), columnWriters: ownName },
     });
     expect(() => sqlWritingOf(ownNamed)).toThrow(
-      `${id} names the function ${JSON.stringify(ownName)}, which Studio holds no function for.`,
+      `${id} names the SQL writing function ${JSON.stringify(ownName)} at sqlWriting.export.columnWriters, which is none of Studio's shared SQL writing functions.`,
     );
     const packageNamed = withSqlWriting(engine, {
       ...structuredClone(writing),
@@ -124,7 +124,7 @@ describe("an engine's SQL writing from its catalog entry", () => {
     const unknownName = `acme${randomUUID().replaceAll("-", "")}`;
     const unknown = withSqlWriting(engine, { ...structuredClone(writing), escapeLiteral: unknownName });
     expect(() => sqlWritingOf(unknown)).toThrow(
-      `${id} names the function ${JSON.stringify(unknownName)}, which Studio holds no function for.`,
+      `${id} names the SQL writing function ${JSON.stringify(unknownName)} at sqlWriting.escapeLiteral, which is none of Studio's shared SQL writing functions.`,
     );
   });
 });
