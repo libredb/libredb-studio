@@ -129,6 +129,20 @@ describe("checkExecuteRequest", () => {
     );
   });
 
+  test("a plan request is sent only to a session whose execute honours plan", () => {
+    const planned: ExecuteRequest = { ...unlimited, plan: true };
+    const PLAN: CallRefusal = { rule: "request-field-not-honoured", pointer: "/plan", name: "plan" };
+    const honoursPlan: Calls = { ...NOTHING, console: { ...NOTHING.console, execute: { honours: ["plan"] } } };
+
+    expect(checkExecuteRequest(NOTHING, planned)).toEqual([PLAN]);
+    expect(checkExecuteRequest(NOTHING, { ...planned, params: [1] })).toEqual([PARAMS, PLAN]);
+    expect(checkExecuteRequest(honoursPlan, planned)).toEqual([]);
+    expect(checkExecuteRequest(EVERYTHING, planned)).toEqual([PLAN]);
+    expect(callRefusalSentence(PLAN)).toBe(
+      'The request carries the field "plan" at "/plan", which the session\'s execute does not honour, so the call was not made.',
+    );
+  });
+
   test("a session that honours every field and offers endScope takes each", () => {
     for (const request of [firstPage, withParams, withEmptyParams, laterPage, scoped, unlimited, allThree, readOnly]) {
       expect(checkExecuteRequest(EVERYTHING, request)).toEqual([]);

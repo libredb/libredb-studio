@@ -2,16 +2,19 @@
  * The vocabulary of Studio's shared migration DDL functions, `SHARED_MIGRATION_DDL_FUNCTIONS`, the values Studio
  * fills into a declined change's line, `MIGRATION_DECLINE_FILLS` (docs/providers/CONTRACT.md, clause S-19), and those it
  * fills into the line of a dropped default a column restatement cannot remove, `MIGRATION_REMOVAL_FILLS`. The
- * functions themselves are Studio's: the schema diff writes a migration in the browser from the engine's catalog entry,
- * and no package code runs for it, so the SDK carries only their names.
+ * functions themselves are Studio's: the schema diff writes a migration from the engine's catalog entry, so the SDK
+ * carries only their names. At the slots of `PACKAGE_MIGRATION_DDL_SLOTS` a package's engine may name a function of its
+ * own instead, which Studio calls on its server through the package's function table, handed the parts
+ * `MigrationColumn` and `MigrationIndex` state; the migration of such an engine is written by Studio's server.
  * The module imports nothing.
  */
 
 /**
  * The vocabulary of Studio's shared migration DDL functions: for each function slot of an engine declaration's
  * `migrationDdl`, the names of the functions Studio holds for every engine alike, which a declaration names at that slot
- * and Studio binds with no engine. A package's engine names only these, or states a declined change; the validator
- * refuses any other name by its slot.
+ * and Studio binds with no engine. A package's engine names only these, or states a declined change, but at the slots
+ * of `PACKAGE_MIGRATION_DDL_SLOTS`, where it may also name a function of its own; the validator refuses any other name
+ * by its slot.
  *
  * Each slot is keyed by its own name, a slot under `createTable` by `createTable` and its member's name in camel case
  * (`createTablePrimaryKey`, `createTableForeignKey`, `createTableRefusal`). A slot Studio holds no shared function for
@@ -57,6 +60,70 @@ export const SHARED_MIGRATION_DDL_FUNCTIONS = Object.freeze({
 /** A function slot of `migrationDdl`, by the key `SHARED_MIGRATION_DDL_FUNCTIONS` states it under. */
 export type MigrationDdlSlot = keyof typeof SHARED_MIGRATION_DDL_FUNCTIONS;
 
+/**
+ * The migration DDL slots at which a package's engine may name a function of its own besides a shared one or a
+ * declined change: a column's definition, an index's and a foreign key's drop, and a column added, dropped or changed.
+ * Studio calls such a function on its server only, through the package's function table (its slots under
+ * `/migrationDdl` in the SDK's `FUNCTION_TABLE_SLOTS`), since the browser never runs package code, so the migration of
+ * such an engine is written by Studio's server. A name at one of these slots that is a shared name at it binds the
+ * shared function; any other name is the package's own, which its function table exports, and may not equal a shared
+ * name of another slot. Each function is handed what Studio's own function at the slot is handed, every name already
+ * quoted by the engine's `sqlWriting.quoteIdentifier`:
+ *
+ * - `columnDef(column, quotedName)`: the column's definition, `<name> <type> ...`, from a `MigrationColumn` and its
+ *   quoted name.
+ * - `dropIndex(index, table)`: the index's drop statement, from a `MigrationIndex` and the quoted table.
+ * - `dropForeignKey(constraint, table)`: the foreign key's drop statement, from its quoted constraint and table.
+ * - `addColumn(definition, table)`: the statement adding the column `definition`, the engine's `columnDef` answer.
+ * - `dropColumn(column, quotedName, table)`: the column's drop statement.
+ * - `modifyColumn(column, quotedName, table)`: the statements changing the column, a list of one or more.
+ *
+ * Frozen.
+ */
+export const PACKAGE_MIGRATION_DDL_SLOTS = Object.freeze([
+  "columnDef",
+  "dropIndex",
+  "dropForeignKey",
+  "addColumn",
+  "dropColumn",
+  "modifyColumn",
+] as const);
+
+/** A slot of `migrationDdl` at which a package's engine may name a function of its own. */
+export type PackageMigrationDdlSlot = (typeof PACKAGE_MIGRATION_DDL_SLOTS)[number];
+
+/**
+ * One column of a schema diff as a package's migration function is handed it: whether it was added, removed or
+ * modified, its name as the schema read it, unquoted, its type, nullability, default and primary key flag on the source
+ * side and on the target side where the diff states them, the SQL text of the target default where the reading carried
+ * one, and the names of the facets that changed. A frozen copy of Studio's own.
+ */
+export interface MigrationColumn {
+  readonly action: "added" | "removed" | "modified";
+  readonly columnName: string;
+  readonly sourceType?: string;
+  readonly targetType?: string;
+  readonly sourceNullable?: boolean;
+  readonly targetNullable?: boolean;
+  readonly sourceDefault?: string;
+  readonly targetDefault?: string;
+  readonly targetDefaultSql?: string;
+  readonly sourceIsPrimary?: boolean;
+  readonly targetIsPrimary?: boolean;
+  readonly changes: readonly string[];
+}
+
+/**
+ * One index as a package's migration function is handed it: its quoted name, its quoted name in the table's container,
+ * whether it is unique and its quoted columns. A frozen copy of Studio's own.
+ */
+export interface MigrationIndex {
+  readonly name: string;
+  readonly qualifiedName: string;
+  readonly unique: boolean;
+  readonly columns: readonly string[];
+}
+
 /** The names of Studio's shared migration DDL functions at slot `S`; `never` for a slot that lists none. */
 export type SharedMigrationDdlFunction<S extends MigrationDdlSlot> = (typeof SHARED_MIGRATION_DDL_FUNCTIONS)[S][number];
 
@@ -66,6 +133,7 @@ export type SharedMigrationDdlFunction<S extends MigrationDdlSlot> = (typeof SHA
  * a fill, `{name}`, and names only its slot's fills; Studio replaces each fill in one pass, each value with every line
  * break made a space, so the line stays one line whatever a name the schema read holds.
  *
+ * - `createTableRefusal`: `table`, the refused table as the migration quotes it.
  * - `addForeignKey`: `column`, the foreign key's column as the migration quotes it.
  * - `dropColumn` and `modifyColumn`: `name`, the column's name as the schema read it, unquoted.
  * - Every other slot: none.
@@ -75,7 +143,7 @@ export type SharedMigrationDdlFunction<S extends MigrationDdlSlot> = (typeof SHA
 export const MIGRATION_DECLINE_FILLS = Object.freeze({
   createTablePrimaryKey: Object.freeze([] as const),
   createTableForeignKey: Object.freeze([] as const),
-  createTableRefusal: Object.freeze([] as const),
+  createTableRefusal: Object.freeze(["table"] as const),
   createIndex: Object.freeze([] as const),
   dropIndex: Object.freeze([] as const),
   addForeignKey: Object.freeze(["column"] as const),

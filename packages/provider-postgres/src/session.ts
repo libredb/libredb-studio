@@ -11,9 +11,9 @@
  *
  * What of the legacy provider is not here, each the record's or the manifest's now:
  * - Its capabilities and labels are the manifest's facts. What the session measures at connect for them is answered
- *   by `routineGuard()`, `measuredMaintenance()` and `connectWarnings()`, and the object model the tree reads is
+ *   by `routineGuard()`, `measuredMaintenance()`, `explainFormat()` and `connectWarnings()`, and the object model the
+ *   tree reads is
  *   `POSTGRES_OBJECT_MODEL`.
- * - Its EXPLAIN grammar probe: the manifest states `postgres-json`, and a session has no member to answer another.
  * - Its server-level catalog sessions (#1530, `forCatalog`): a connection that names no database opens the maintenance
  *   database (`postgres`, then `template1`) and serves that database's schemas, as one database, and refuses a
  *   statement, a read-only statement, a transaction and a maintenance run there as the legacy provider did
@@ -2824,6 +2824,69 @@ function assertAgentRoleIsUnprivileged(rows: unknown[]): void {
   }
 }
 
+/** The plan grammars a PostgreSQL-wire server may accept, as the manifest names them. */
+export type PostgresExplainFormat = "postgres-json" | "postgres-text-analyze" | "postgres-text";
+
+/**
+ * The EXPLAIN grammars this provider can ask for, most specific first, each paired
+ * with the strategy id that reads what the statement answers.
+ *
+ * `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` is PostgreSQL's own grammar and the rest
+ * of the wire family does not share it. Measured 2026-09-06 through `pg`, one
+ * connection per engine:
+ *
+ * - PostgreSQL 18, TimescaleDB (PG 17.11), YugabyteDB 2.25.2, Apache Cloudberry 2.1.0
+ *   and AlloyDB Omni (PG 17.9): accepted, so nothing about those five changes.
+ * - CockroachDB v26.2.5: `at or near "analyze": syntax error`, and `at or near
+ *   "json": syntax error` for a bare `(FORMAT JSON)` - its parenthesised options are
+ *   its own vocabulary, and `JSON` is legal there only beside `DISTSQL`, where it
+ *   answers a processor diagram rather than a plan. Its `EXPLAIN ANALYZE` needs no
+ *   parentheses and reports what the query really did.
+ * - Materialize v26.40.0: `Expected SELECT, VALUES, or a subquery in the query body,
+ *   found ANALYZE`, the same refusal for `(FORMAT JSON)` naming `FORMAT` - the
+ *   PARENTHESES are what the grammar has no rule for - and `Expected one of CPU or
+ *   MEMORY, found SELECT` for `EXPLAIN ANALYZE`, which is a different statement
+ *   there. The plain `EXPLAIN` is the only plan grammar it publishes.
+ *
+ * Each probe is the statement its strategy sends for the Explain button (`analyze`),
+ * so a grammar that answers here is one the panel can use. The background plan asks
+ * for the `estimate`, which `postgres-json` builds as `EXPLAIN (FORMAT JSON)` (#1311);
+ * that form is not probed, because a server accepting the parenthesised ANALYZE form
+ * accepts it too. `SELECT 1` is what they run: the first two forms execute what they
+ * explain, and this one has nothing to execute.
+ */
+const EXPLAIN_PROBES: readonly (readonly [sql: string, format: PostgresExplainFormat])[] = [
+  ["EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT 1", "postgres-json"],
+  ["EXPLAIN ANALYZE SELECT 1", "postgres-text-analyze"],
+  ["EXPLAIN SELECT 1", "postgres-text"],
+];
+
+/**
+ * Which of those grammars this server accepts, or null when it accepts none.
+ * Run once per `connect()`, on the client that connect already borrowed.
+ *
+ * It reads SUCCESS OR FAILURE and never the message, because the family does not
+ * share one for a grammar refusal - Materialize names the token its parser stopped
+ * at, CockroachDB names a position - and keying on wording would have to enumerate
+ * engines, which is the branch `src/lib/db` does not take. Asking the server what its
+ * grammar accepts is the same answer without the enumeration.
+ *
+ * Nothing here rejects. A grammar the server does not have is a fact about the
+ * Explain panel, not about the connection, and `connect()` must not fail for it.
+ */
+export async function probeExplainFormat(client: PoolClient): Promise<PostgresExplainFormat | null> {
+  for (const [sql, format] of EXPLAIN_PROBES) {
+    try {
+      await client.query(sql);
+      return format;
+    } catch {
+      // Refused, so try the next grammar. The reason is the engine's own and there is
+      // nothing to report: the capability this produces IS the report.
+    }
+  }
+  return null;
+}
+
 /**
  * The smallest statement that needs what the guard around a routine edit needs (#1437).
  *
@@ -3208,6 +3271,13 @@ export class PostgresSession {
   private maintenanceMeasured: Partial<Record<MeasuredMaintenanceOperation, MeasuredMaintenancePlacements>> | undefined;
 
   /**
+   * The EXPLAIN grammar this server accepts, measured by `probeExplainFormat()` at connect: null where it accepts none.
+   * Undefined is "not measured", for an unconnected session and under the read-only profile, which asks nothing at
+   * connect, so the manifest's declared format stands.
+   */
+  private measuredExplainFormat: PostgresExplainFormat | null | undefined;
+
+  /**
    * A connection on discrete fields that names no database (#1530): its pool opens the maintenance database, and that
    * database's schemas are what the session serves. A connection string never does.
    */
@@ -3248,6 +3318,11 @@ export class PostgresSession {
   /** Whether the connected server runs the guard a routine edit is applied under (#1437). */
   public routineGuard(): boolean {
     return this.measuredRoutineGuard;
+  }
+
+  /** The EXPLAIN grammar the connected server accepts, null where it accepts none, or undefined when unmeasured. */
+  public explainFormat(): PostgresExplainFormat | null | undefined {
+    return this.measuredExplainFormat;
   }
 
   /** The placements of VACUUM, ANALYZE and REINDEX the connected server accepts, or undefined when unmeasured. */
@@ -3315,8 +3390,10 @@ export class PostgresSession {
         // statement it runs arrives inside a `BEGIN READ ONLY` envelope, and a bare probe
         // at connect would be the first statement to leave it. The maintenance probe is
         // skipped under the profile for that envelope reason, and the agent runs no
-        // maintenance. So is the routine-guard probe, and the agent edits no routine.
+        // maintenance. So is the routine-guard probe, and the agent edits no routine, and the explain grammar probe:
+        // the agent composes its own plan statement, so the profile keeps the declared format.
         if (!this.readOnlyProfile) {
+          this.measuredExplainFormat = await probeExplainFormat(client);
           this.measuredRoutineGuard = await probeRoutineGuard(client);
           // The pool's `connect` listener turns it on for every session opened from here on; this
           // session is already open, so it is turned on here.

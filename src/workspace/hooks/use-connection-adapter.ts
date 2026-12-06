@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useMemo } from "react";
 import type { DatabaseConnection } from "@/lib/types";
-import type { ObjectRequestInput } from "@/lib/db/types";
+import type { ObjectRequestInput, SqlWritingAnswer, SqlWritingInput } from "@/lib/db/types";
 import { schemaContextOf, type DetailedObject } from "@/lib/db/detailed-object";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
 import type { ObjectSource } from "@/components/object-tree";
@@ -79,6 +79,19 @@ const UNREADABLE_REQUEST_ANSWER = "This host answered no request this workspace 
 
 /** OURS: the host's request writer rejected with no `Error` sentence of its own to draw. */
 const REQUEST_WRITER_FAILED = "This host's request writer failed without a sentence.";
+
+/** OURS: the host answered SQL of neither form a `SqlWritingAnswer` takes, so nothing is written and nothing quoted. */
+const UNREADABLE_SQL_ANSWER = "This host answered no SQL this workspace can read.";
+
+/** OURS: the host's SQL writer rejected with no `Error` sentence of its own to draw. */
+const SQL_WRITER_FAILED = "This host's SQL writer failed without a sentence.";
+
+/**
+ * Asks the host for the SQL Studio's server writes with a provider package engine's own functions: what its
+ * `writeEngineSql` answered for `connection` and `input`. Always rejects with an `Error` whose message is a sentence the
+ * user reads.
+ */
+type EngineSqlWriter = (connection: DatabaseConnection, input: SqlWritingInput) => Promise<SqlWritingAnswer>;
 
 /**
  * Asks the host for the request of a provider package engine's object: the text its `writeObjectRequest` answered for
@@ -594,6 +607,39 @@ export function useConnectionAdapter({
   }, [onObjectsFetch]);
 
   /**
+   * The SQL WRITING seam, built beside `requestWriter` and for its reasons: what the shell asks for the SQL Studio's
+   * server writes with a provider package engine's own SQL writing functions (`WorkspaceObjectReader`'s
+   * `writeEngineSql`), an export's chunks among them.
+   *
+   * `undefined` when the host declared no `writeEngineSql`, which is B76's answer: the shell then refuses those forms
+   * with its own sentence and writes nothing (src/lib/export/sql-export-chunks.ts).
+   *
+   * BOUND, and `async`, for `requestWriter`'s reasons. The answer is copied as its form: a text, or values and binds,
+   * each a list of texts; anything else rejects with `UNREADABLE_SQL_ANSWER`, quoting nothing. A rejection is the host's
+   * own `Error` where it carries a sentence, else `SQL_WRITER_FAILED`.
+   */
+  const sqlWriter = useMemo<EngineSqlWriter | undefined>(() => {
+    const write = onObjectsFetch.writeEngineSql;
+    if (write === undefined) return undefined;
+    return async (connection, input) => {
+      let answer: unknown;
+      try {
+        answer = await write.call(onObjectsFetch, connection.id, input);
+      } catch (error) {
+        throw error instanceof Error && error.message !== "" ? error : new Error(SQL_WRITER_FAILED);
+      }
+      const record = typeof answer === "object" && answer !== null ? (answer as Record<string, unknown>) : {};
+      if (typeof record.text === "string") return Object.freeze({ text: record.text });
+      const texts = (value: unknown): value is string[] =>
+        Array.isArray(value) && value.every((item) => typeof item === "string");
+      if (texts(record.values) && texts(record.binds)) {
+        return Object.freeze({ values: Object.freeze([...record.values]), binds: Object.freeze([...record.binds]) });
+      }
+      throw new Error(UNREADABLE_SQL_ANSWER);
+    };
+  }, [onObjectsFetch]);
+
+  /**
    * The APPLY seam, built beside `sourceReader` and for all of its reasons (#789 Phase 3).
    *
    * `undefined` when the host declared no `objectEditor`, which is what withholds `onApply` from
@@ -681,6 +727,8 @@ export function useConnectionAdapter({
     sourceApplier,
     /** The host's own request writer, held to the request form, or `undefined` where it declared none. */
     requestWriter,
+    /** The host's own SQL writer, its answer held to its form, or `undefined` where it declared none. */
+    sqlWriter,
     schemaContext,
     clearSchema,
     /**

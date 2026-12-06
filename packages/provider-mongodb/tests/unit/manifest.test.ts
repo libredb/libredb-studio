@@ -53,6 +53,8 @@ describe("the manifest", () => {
     // - the dialect, named as the tab type MongoDB's tabs are stored under, whose request functions are Studio's own
     //   generator row's `table` and `select` for JSON, which wrote MongoDB's find envelopes; a dialect stated with
     //   request functions offers no count query, and Profile was Studio's own aggregate, which no package states;
+    // - the tokenizer and completion table stated beside Studio's json language, which read the cursor's position in a
+    //   request for the collections and fields Studio's own MongoDB completion offered (tests/unit/completions.test.ts);
     // - the schema refresh pattern of the legacy capabilities, its grants, its object model and its presentation;
     // - `insertDocuments`, Studio's own writer of Generate Test Data's insertMany command, which no package states;
     // - the statement language data, the mongo language Studio's module leg spoke, stated with the package's readers
@@ -60,6 +62,8 @@ describe("the manifest", () => {
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/connection/connectionString/paste/claims (added)",
       "/editor/dialect",
+      "/editor/language/completionData (added)",
+      "/editor/language/tokenizerData (added)",
       "/editor/schemaRefresh (added)",
       "/grants (added)",
       "/objects (added)",
@@ -71,23 +75,26 @@ describe("the manifest", () => {
     expect(legacyDeclaration.editor.dialect).toBeNull();
     expect(engine?.editor.dialect).toEqual({
       name: "mongodb",
-      offersColumnProfiling: false,
+      offersColumnProfiling: true,
       offersCodeGeneration: true,
-      offersCountQuery: false,
+      offersCountQuery: true,
       offersSqlExport: true,
       historyMask: null,
       generators: null,
-      requestFunctions: { table: "mongodbTable", select: "mongodbSelect" },
+      requestFunctions: { table: "mongodbTable", select: "mongodbSelect", count: "mongodbCount" },
     });
     expect([legacyDeclaration.sqlWriting.insertDocuments, engine?.sqlWriting?.insertDocuments]).toEqual([
       "insertDocuments",
       null,
     ]);
     // The legacy declaration stated no language data, since Studio's module leg spoke mongo; the package states it,
-    // named as that leg was, and the editor's language stays JSON.
+    // named as that leg was, and the editor's language stays JSON, the tokenizer and completion table stated beside it.
     expect(legacyDeclaration.statementLanguageData).toBeNull();
     expect(engine?.statementLanguageData?.name).toBe(legacyDeclaration.agent.statementLanguage);
-    expect(engine?.editor.language).toEqual(legacyDeclaration.editor.language as never);
+    const { tokenizerData, completionData, ...drawn } = engine?.editor.language ?? {};
+    expect(drawn).toEqual(legacyDeclaration.editor.language as never);
+    expect(tokenizerData).toBeDefined();
+    expect(completionData).toBeDefined();
     // The schema refresh is the legacy capabilities' pattern, read without regard to case as Studio read it.
     expect(engine?.editor.schemaRefresh).toEqual({
       source: legacyCapabilities.capabilities.schemaRefreshPattern,

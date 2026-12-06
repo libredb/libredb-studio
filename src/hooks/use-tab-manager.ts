@@ -15,7 +15,12 @@ import {
   objectSegment,
 } from "@/lib/query-generators";
 import { rowActionsForKind } from "@/lib/db/object-kinds";
-import { GeneratorRefusedError, requestWrittenOnServer } from "@/lib/db/query-generators";
+import {
+  GeneratorRefusedError,
+  requestFunctionNamed,
+  requestWrittenOnServer,
+  type ServerRequestForm,
+} from "@/lib/db/query-generators";
 import { objectPathLabel, pathKey } from "@/lib/db/object-path";
 import { servedEngine } from "@/lib/catalog/client-catalog";
 import { tabTypeOf } from "@/lib/catalog/editor-facts";
@@ -60,13 +65,13 @@ export type ServerRequestScope = Omit<DialectRequestScope, "readOnly">;
 
 /**
  * Fetches the request an engine's provider package writes for the object at `path` on a server: the tree click's
- * (`table`) or Generate Query's (`select`), written from the path, `columns`, the object's columns as the tree holds
+ * (`table`), Generate Query's (`select`) or Generate Count Query's (`count`), written from the path, `columns`, the object's columns as the tree holds
  * them (the key browser's own for a key, an empty list where the tree holds none), of which only each column's name and
  * type reach the package, and `scope`, whether the path names one key the key browser opened and the object's readable
  * pieces where the tree listed some. Rejects with a sentence the user reads where it was refused.
  */
 export type ServerRequestWriter = (
-  form: "table" | "select",
+  form: ServerRequestForm,
   path: readonly string[],
   columns: readonly DialectRequestColumn[],
   scope: ServerRequestScope,
@@ -260,7 +265,8 @@ interface UseTabManagerParams {
    * text its provider package writes on a server: the standalone shell's fetch of `POST /api/db/objects/request` for the
    * active connection, and the embedded workspace's ask of its host's `writeObjectRequest` (src/workspace/types.ts),
    * which the host's server answers with the library's providers entry. Absent where the shell reaches no such server,
-   * and then a tree click and Generate Query on such an engine are refused with `SERVER_REQUEST_UNAVAILABLE_SENTENCE`. Every other engine's text is written in
+   * and then a tree click, Generate Query and Generate Count Query on such an engine are refused with
+   * `SERVER_REQUEST_UNAVAILABLE_SENTENCE`. Every other engine's text is written in
    * the browser and never asks it.
    */
   writeServerRequest?: ServerRequestWriter;
@@ -317,7 +323,7 @@ export function useTabManager({
    */
   const fetchServerRequest = useCallback(
     (
-      form: "table" | "select",
+      form: ServerRequestForm,
       path: readonly string[],
       columns: readonly DialectRequestColumn[],
       scopes: readonly ServerRequestScope[],
@@ -765,7 +771,7 @@ export function useTabManager({
         ]);
         setActiveTabId(newId);
       };
-      if (requestWrittenOnServer(activeEngine ?? undefined)) {
+      if (requestFunctionNamed(activeEngine ?? undefined, "select")) {
         fetchServerRequest("select", path, columns, [withReadRanges(NO_KEY, table)], ([text]) =>
           openTab(text as string),
         );
@@ -783,27 +789,43 @@ export function useTabManager({
     [activeEngine, fetchServerRequest, metadata, schema],
   );
 
+  /**
+   * Generate Count Query: a tab holding the count statement for the object at `path`, not run. An engine whose
+   * provider package names a count function (`requestFunctionNamed`) has it written on a server, fetched as Generate
+   * Query's is, from the path and the object's columns as the tree holds them; every other engine's is written in the
+   * browser (`generateCountQuery`), which also answers whether one is offered at all.
+   */
   const handleGenerateCount = useCallback(
     (path: readonly string[]) => {
       const capabilities = metadata?.capabilities;
       if (capabilities === undefined) return;
+      const openTab = (query: string) => {
+        const id = newLocalId();
+        setTabs((prev) => [
+          ...prev,
+          {
+            id,
+            name: `Count: ${objectSegment(path)}`,
+            query,
+            result: null,
+            isExecuting: false,
+            type: tabTypeOf(activeEngine),
+          },
+        ]);
+        setActiveTabId(id);
+      };
+      if (requestFunctionNamed(activeEngine ?? undefined, "count")) {
+        const table = schema.find((t) => pathKey(t.path) === pathKey(path));
+        fetchServerRequest("count", path, table?.columns ?? [], [withReadRanges(NO_KEY, table)], ([text]) =>
+          openTab(text as string),
+        );
+        return;
+      }
       const query = generatedOrRefused(() => generateCountQuery(path, activeEngine ?? undefined, capabilities));
       if (query === undefined || query === null) return;
-      const id = newLocalId();
-      setTabs((prev) => [
-        ...prev,
-        {
-          id,
-          name: `Count: ${objectSegment(path)}`,
-          query,
-          result: null,
-          isExecuting: false,
-          type: tabTypeOf(activeEngine),
-        },
-      ]);
-      setActiveTabId(id);
+      openTab(query);
     },
-    [activeEngine, metadata],
+    [activeEngine, fetchServerRequest, metadata, schema],
   );
 
   /**

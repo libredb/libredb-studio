@@ -865,6 +865,39 @@ describe("a session opened on a provider package", () => {
     expect(getter).toMatchObject({ kind: "refused", called: true, refusals: [{ rule: "refinement-unreadable" }] });
   });
 
+  test("an opened session keeps the explain format its open stated among its engine's, and a format its engine does not declare is refused", async () => {
+    const handle = { session: randomUUID() };
+    const formats = Object.freeze(["acme-json", "acme-text"]);
+    const opened = async (refine: unknown, explainFormats?: readonly string[]) =>
+      openContractSession(
+        implOf(async () => ({ handle, ...(refine === undefined ? {} : { refine }) }), []),
+        contextOf(),
+        { ...declared(callsOf()), ...(explainFormats === undefined ? {} : { explainFormats }) },
+        onLate,
+      );
+
+    const measured = await opened({ explain: "acme-text" }, formats);
+    const withdrawn = await opened({ explain: null }, formats);
+    const plain = await opened(undefined, formats);
+    if (measured.kind !== "opened" || withdrawn.kind !== "opened" || plain.kind !== "opened") {
+      throw new Error("an open that states a declared format, or none, was refused");
+    }
+    expect(measured.session.explainFormat).toBe("acme-text");
+    expect(withdrawn.session.explainFormat).toBeNull();
+    expect(Object.hasOwn(plain.session, "explainFormat")).toBe(false);
+
+    for (const [refine, explainFormats] of [
+      [{ explain: "acme-tree" }, formats],
+      [{ explain: "acme-json" }, undefined],
+    ] as const) {
+      expect(await opened(refine, explainFormats)).toEqual({
+        kind: "refused",
+        called: true,
+        refusals: [{ rule: "refinement-widens", pointer: "/explain" }],
+      });
+    }
+  });
+
   test("an opened session keeps the claim its open stated, and a value outside the form is the open's defect", async () => {
     const handle = { session: randomUUID() };
     const offersCancel = callsOf(["console.cancel"]);

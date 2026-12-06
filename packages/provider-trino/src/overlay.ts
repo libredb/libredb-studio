@@ -19,6 +19,7 @@ import {
   AgentComposedSqlError,
   equalsClause,
 } from "@libredb/provider-sdk/agent";
+import { trinoLiteral } from "./sql-writing";
 
 /** The schema Trino keeps for its own catalog views, excluded from the column read. */
 const TRINO_SCHEMA_EXCLUSION = "table_schema <> 'information_schema'";
@@ -65,9 +66,13 @@ export const catalogStatistics: AgentCatalogComposer = refusing(
   "row count a SELECT can read, only the SHOW STATS answer, which is not read here",
 );
 
-/** The record's function table: the four names the manifest's overlay states, for the one engine it declares. */
+/**
+ * The record's function table: the four names the manifest's overlay states and its export's typed literal
+ * (./sql-writing), for the one engine it declares.
+ */
 export const TRINO_FUNCTIONS = {
   trino: {
+    trinoLiteral,
     catalogColumns,
     catalogRelations,
     catalogIndexes,

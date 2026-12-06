@@ -70,6 +70,21 @@ describe("the row-menu gates take a dialect's answers from the row their reader 
     expect(offersCountQuery(caps, OFFERS_EVERYTHING)).toBe(true);
   });
 
+  test("a row whose package writes its requests is offered the profile beside JSON exactly where it offers one and names its count function", () => {
+    const caps = makeCaps();
+    const counting = { count: "countRequest" };
+    expect(offersColumnProfiling(caps, { ...OFFERS_EVERYTHING, requestFunctions: counting })).toBe(true);
+    expect(offersColumnProfiling(caps, { ...OFFERS_NOTHING, requestFunctions: counting })).toBe(false);
+    expect(offersColumnProfiling(caps, { ...OFFERS_EVERYTHING, requestFunctions: {} })).toBe(false);
+    // An engine that declines the profiler is refused it whatever its row offers.
+    expect(
+      offersColumnProfiling(
+        { ...caps, supportsColumnProfiling: false },
+        { ...OFFERS_EVERYTHING, requestFunctions: counting },
+      ),
+    ).toBe(false);
+  });
+
   test("a record that offers nothing is offered nothing, LibreDB's dialect included", () => {
     const caps = makeCaps({ queryDialect: "libredb" });
     expect(offersColumnProfiling(caps, OFFERS_NOTHING)).toBe(false);

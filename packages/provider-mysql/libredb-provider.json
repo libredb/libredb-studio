@@ -220,6 +220,9 @@
           "mariadb"
         ],
         "explainFormat": "mysql-json",
+        "explainFormatAlternatives": [
+          "mysql-text"
+        ],
         "dialect": null,
         "language": {
           "queryLanguage": "sql",
@@ -558,13 +561,9 @@
         },
         "columnDef": "columnDefStandard",
         "createIndex": "createIndexStandard",
-        "dropIndex": {
-          "decline": "-- MySQL: Cannot drop this index. MySQL names the table in DROP INDEX <index> ON <table>; write the index change by hand."
-        },
+        "dropIndex": "mysqlDropIndex",
         "addForeignKey": "addForeignKeyStandard",
-        "dropForeignKey": {
-          "decline": "-- MySQL: Cannot drop this foreign key. MySQL drops one with ALTER TABLE ... DROP FOREIGN KEY; write the change by hand."
-        },
+        "dropForeignKey": "mysqlDropForeignKey",
         "addColumn": "addColumnStandard",
         "dropColumn": "dropColumnStandard",
         "modifyColumn": {
@@ -575,10 +574,7 @@
           }
         },
         "dropTable": "dropTableStandard",
-        "reasons": [
-          "MySQL names the table in DROP INDEX <index> ON <table>; write the index change by hand.",
-          "MySQL drops one with ALTER TABLE ... DROP FOREIGN KEY; write the change by hand."
-        ]
+        "reasons": []
       },
       "sqlGenerators": null,
       "sqlStatements": {
@@ -588,7 +584,9 @@
         "writtenIn": null,
         "selectRowBound": "limit",
         "constantPredicate": true,
-        "multiRowInsert": true
+        "multiRowInsert": true,
+        "countExpression": "COUNT(*)",
+        "requestFunctions": null
       },
       "policy": {
         "writeReach": "open",

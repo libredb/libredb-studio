@@ -38,7 +38,8 @@
     "console": {
       "execute": {
         "honours": [
-          "readOnly"
+          "readOnly",
+          "plan"
         ]
       },
       "cancel": "offered",
@@ -319,18 +320,19 @@
         "fenceAliases": [
           "fsquery"
         ],
-        "explainFormat": null,
+        "explainFormat": "plan-rows",
         "dialect": {
           "name": "firestore",
           "offersColumnProfiling": false,
           "offersCodeGeneration": false,
-          "offersCountQuery": false,
+          "offersCountQuery": true,
           "offersSqlExport": false,
           "historyMask": null,
           "generators": null,
           "requestFunctions": {
             "table": "firestoreTableQuery",
-            "select": "firestoreSelectQuery"
+            "select": "firestoreSelectQuery",
+            "count": "firestoreCountQuery"
           }
         },
         "language": {

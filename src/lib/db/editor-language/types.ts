@@ -32,7 +32,9 @@ export interface EditorCompletionContext {
   readonly schemaObjects: readonly EditorSchemaObject[];
   /**
    * The connection's type as the editor was handed it. No completion source reads it: the SQL source reads `sqlText`.
-   * It stays a member of this published type until the library's next major (tests/unit/exports-database-type.test.ts).
+   * The registry reads it to pick the completion table an engine states beside one of Studio's languages
+   * (`registerEditorCompletions`). It stays a member of this published type until the library's next major
+   * (tests/unit/exports-database-type.test.ts).
    */
   readonly databaseType?: DatabaseType;
   /**
@@ -67,7 +69,8 @@ export interface EditorLanguageContribution {
    * Registers this language's completion source for an editor of it, or answers undefined where the context gives it
    * nothing to complete. The editor disposes the answer when the language or the context changes. A tokenizer stated
    * as data with a completion table stated as data beside it completes through `registerDeclaredCompletions`
-   * (src/lib/editor/declared-completions.ts), one stated with none has no completion source.
+   * (src/lib/editor/declared-completions.ts), one stated with none has no completion source; so does a tokenizer and
+   * table an engine states beside one of Studio's languages, for that engine's editors alone.
    */
   readonly completions?: (monaco: typeof Monaco, context: EditorCompletionContext) => Monaco.IDisposable | undefined;
   /**

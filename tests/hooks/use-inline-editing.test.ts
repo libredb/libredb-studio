@@ -3,6 +3,7 @@ import { mockToastSuccess, mockToastError } from "../helpers/mock-sonner";
 import "../helpers/mock-navigation";
 
 import { describe, test, expect, beforeEach, afterEach, mock } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { act } from "@testing-library/react";
 import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 import { type EditableEngine, withWritingForms } from "../helpers/package-catalog";
@@ -674,6 +675,60 @@ describe("useInlineEditing", () => {
       ]);
       expect(updateCalls().map((call) => [call[0], (call[3] as { params?: unknown[] } | undefined)?.params])).toEqual([
         ["UPDATE users SET `name` = ? WHERE `id` = ?", ["it's", 1]],
+      ]);
+    });
+
+    test("an engine whose package writes its bound edits applies the values and binds Studio's server answered, before its key", async () => {
+      const { catalog, engine } = plantedSqlEngine({
+        functions: { acmeBound: () => null },
+        edit: (planted) => {
+          declaring("placeholderQuestion")(planted as Record<string, Record<string, unknown>>);
+          (
+            (planted.sqlWriting as Record<string, Record<string, unknown>>).inlineEdit as Record<string, unknown>
+          ).boundEdit = "acmeBound";
+        },
+      });
+      const marker = randomUUID();
+      const key = globalThis.fetch;
+      const posted: Record<string, unknown>[] = [];
+      globalThis.fetch = mock(async (url: string, init?: RequestInit) => {
+        if (!String(url).endsWith("/api/db/sql-writing")) return key(url, init);
+        posted.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return new Response(JSON.stringify({ values: ["ACME(?)", "?"], binds: [marker, "b@new.test"] }), {
+          status: 200,
+        });
+      }) as unknown as typeof fetch;
+      const { result } = renderHook(
+        () =>
+          useInlineEditing({
+            activeConnection: makeConnection({ type: engine.id as DatabaseConnection["type"] }),
+            currentTab: makeTab({ result: makeResult({ columnTypes: { id: "INTEGER", name: "DATE" } }) }),
+            executeQuery: mockExecuteQuery as (sql: string) => void,
+          }),
+        { catalog },
+      );
+      act(() => {
+        result.current.handleCellChange(makeChange({ newValue: marker }));
+        result.current.handleCellChange(
+          makeChange({ columnId: "email", originalValue: "alice@test.com", newValue: "b@new.test" }),
+        );
+      });
+      await act(async () => {
+        await result.current.handleApplyChanges();
+      });
+
+      // One ask per row: its edits that are not NULL, in order, each with its declared type or null.
+      expect(posted.map(({ form, edits }) => ({ form, edits }))).toEqual([
+        {
+          form: "bound-edit",
+          edits: [
+            { text: marker, declaredType: "DATE" },
+            { text: "b@new.test", declaredType: null },
+          ],
+        },
+      ]);
+      expect(updateCalls().map((call) => [call[0], (call[3] as { params?: unknown[] } | undefined)?.params])).toEqual([
+        ["UPDATE users SET `name` = ACME(?), `email` = ? WHERE `id` = ?", [marker, "b@new.test", 1]],
       ]);
     });
 

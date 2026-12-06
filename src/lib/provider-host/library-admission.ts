@@ -42,9 +42,14 @@
  *   `ObjectRequestInput` before it admits anything, reads the engine's record as the opens read it, and refuses an
  *   engine whose requests Studio writes in the browser, and a row action its model does not declare for the kind, with
  *   the route's own sentences.
+ * - `writeEngineSql` admits as the opens do, then answers the SQL Studio's server writes for an engine whose package
+ *   names a function of its own at an SQL writing or migration DDL slot (`writeEngineSql`, ./server-sql-writing): the
+ *   result export's SQL forms, the migration or one row's inline edit bound values, for a host's server to answer its
+ *   browser's workspace with. It holds its input to `SqlWritingInput` before it admits anything, and refuses a form the
+ *   engine's package names no function for with the route's own sentence.
  *
- * This module's own `admitBundledProviders`, `createDatabaseProvider`, `getOrCreateProvider`, `withOneShotTunnel` and
- * `writeObjectRequest`, which the providers entry exports (src/exports/providers.ts), are those of the instance over
+ * This module's own `admitBundledProviders`, `createDatabaseProvider`, `getOrCreateProvider`, `withOneShotTunnel`,
+ * `writeObjectRequest` and `writeEngineSql`, which the providers entry exports (src/exports/providers.ts), are those of the instance over
  * `LIBRARY_BUNDLED_PACKAGES`, read on the first admission by a literal import of ./library-bundled-packages, the
  * module the library's build resolves to the list its stage step wrote. `libraryAdmission` itself is not exported by
  * the providers entry, so the list a package's manifest grants are read from has that one source. The library reserves
@@ -70,7 +75,7 @@ import {
   serverEngine,
 } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { requestWrittenOnServer } from "@/lib/db/query-generators";
+import { requestFunctionNamed, requestWrittenOnServer } from "@/lib/db/query-generators";
 import type {
   DatabaseConnection,
   DatabaseProvider,
@@ -79,6 +84,8 @@ import type {
   ObjectRequestInput,
   ProviderExecutionContext,
   ProviderOptions,
+  SqlWritingAnswer,
+  SqlWritingInput,
 } from "@/lib/db/types";
 import type { OpenWait } from "@/lib/provider-host/core/open-once";
 import { logLateSettle } from "./admission-log";
@@ -92,11 +99,13 @@ import {
   NAMES_KEY_SENTENCE,
   NOT_WRITTEN_ON_SERVER_SENTENCE,
   REQUEST_COLUMNS_SENTENCE,
+  REQUEST_FORM_UNNAMED_SENTENCE,
   REQUEST_READ_RANGES_SENTENCE,
   UNDECLARED_ROW_ACTION_SENTENCE,
   writePackageRequest,
   writePackageRowAction,
 } from "./dialect-requests";
+import { sqlWritingInput, writeEngineSql as writeServerSql } from "./server-sql-writing";
 import { cachedSessionBackedProvider, sessionBackedProvider } from "./session-backed-provider";
 
 /** The route the library's admission logs a late settle under, as the composed admission logs its other lines. */
@@ -139,6 +148,8 @@ export interface LibraryAdmission {
   ) => Promise<T>;
   /** The request a package engine's own function writes for an object or a row action; see `writeObjectRequest`. */
   readonly writeObjectRequest: (connection: DatabaseConnection, input: ObjectRequestInput) => Promise<string>;
+  /** The SQL Studio's server writes with a package engine's own functions; see `writeEngineSql`. */
+  readonly writeEngineSql: (connection: DatabaseConnection, input: SqlWritingInput) => Promise<SqlWritingAnswer>;
 }
 
 /**
@@ -149,12 +160,13 @@ export interface LibraryAdmission {
 const OBJECT_REQUEST_MEMBERS: Readonly<Record<ObjectRequestInput["form"], readonly string[]>> = Object.freeze({
   table: Object.freeze(["form", "path", "columns", "namesKey", "readRanges"]),
   select: Object.freeze(["form", "path", "columns", "namesKey", "readRanges"]),
+  count: Object.freeze(["form", "path", "columns", "namesKey", "readRanges"]),
   rowAction: Object.freeze(["form", "path", "action", "kind"]),
 });
 
 /**
  * `input` held to `ObjectRequestInput` as a host's value, not trusted by its type, since a host's server passes on what
- * its browser sent: a plain record holding `form`, one of the two request forms or `rowAction`, `path`, a list of one
+ * its browser sent: a plain record holding `form`, one of the three request forms or `rowAction`, `path`, a list of one
  * or more texts, and the members of its form (`OBJECT_REQUEST_MEMBERS`) and no other member:
  * - for a request form, `columns`, a list of records each holding a name and a type, both texts, and nothing else
  *   (`isRequestColumnList`), where the path names one key the key browser opened `namesKey`, the literal true, which
@@ -178,7 +190,7 @@ function objectRequestInput(input: unknown): ObjectRequestInput {
   const record = input as Record<PropertyKey, unknown>;
   const forms: readonly unknown[] = [...DIALECT_REQUEST_FORMS, "rowAction"];
   if (!forms.includes(record.form)) {
-    throw new TypeError('The object request input\'s "form" must be "table", "select" or "rowAction".');
+    throw new TypeError('The object request input\'s "form" must be "table", "select", "count" or "rowAction".');
   }
   const form = record.form as ObjectRequestInput["form"];
   for (const key of Reflect.ownKeys(record)) {
@@ -326,6 +338,9 @@ export function libraryAdmission(composed: () => Promise<readonly ComposedPackag
       await admitFor(connection.type);
       const engine = await buildPhase(async () => servedEngineRecord(connection.type));
       if (!requestWrittenOnServer(engine)) throw new Error(NOT_WRITTEN_ON_SERVER_SENTENCE);
+      if (request.form !== "rowAction" && !requestFunctionNamed(engine, request.form)) {
+        throw new Error(REQUEST_FORM_UNNAMED_SENTENCE);
+      }
       // The read-only mode is the connection's the host's server passes, never a member of the input.
       const readOnly = connection.readOnly === true;
       if (request.form === "rowAction") {
@@ -338,6 +353,13 @@ export function libraryAdmission(composed: () => Promise<readonly ComposedPackag
         ...(request.readRanges === undefined ? {} : { readRanges: request.readRanges }),
         readOnly,
       });
+    },
+    writeEngineSql: async (connection: DatabaseConnection, input: SqlWritingInput): Promise<SqlWritingAnswer> => {
+      // Validate, then admit, then call: a malformed input admits nothing and calls no package.
+      const held = sqlWritingInput(input);
+      await admitFor(connection.type);
+      const engine = await buildPhase(async () => servedEngineRecord(connection.type));
+      return writeServerSql(engine, held);
     },
   });
 }
@@ -372,8 +394,8 @@ export const withOneShotTunnel = LIBRARY_ADMISSION.withOneShotTunnel;
 
 /**
  * The request a provider package engine's own function writes for the object at `input.path` and its `input.columns`,
- * in `input.form`: the text a tree click runs (`table`) or Generate Query writes (`select`), for an engine whose dialect row names request
- * functions. It is what a host's server answers its browser's `WorkspaceObjectReader.writeObjectRequest` with
+ * in `input.form`: the text a tree click runs (`table`), Generate Query writes (`select`) or Generate Count Query writes
+ * (`count`), for an engine whose dialect row names request functions. It is what a host's server answers its browser's `WorkspaceObjectReader.writeObjectRequest` with
  * (src/workspace/types.ts): the workspace never runs a package's code, so its host asks here. The function is called as
  * Studio's own server calls it (`writePackageRequest`, ./dialect-requests), after the library's admission when the type
  * asks for it. Only `connection.type` is read; the whole connection is taken, as the other entry points take it.
@@ -386,9 +408,33 @@ export const withOneShotTunnel = LIBRARY_ADMISSION.withOneShotTunnel;
  * is admitted or called.
  * @throws {UnknownProviderError} For a type that names no engine, and `ProviderUnavailableError` for one that is
  * unavailable, by name and not-sent.
- * @throws {Error} With `NOT_WRITTEN_ON_SERVER_SENTENCE`, for an engine whose requests Studio writes in the browser.
+ * @throws {Error} With `NOT_WRITTEN_ON_SERVER_SENTENCE`, for an engine whose requests Studio writes in the browser, and
+ * with `REQUEST_FORM_UNNAMED_SENTENCE`, for a form its package names no function for.
  * @throws {GeneratorRefusedError} With `PACKAGE_REQUEST_DECLINED_SENTENCE`, where the function writes none for the
  * object.
  * @throws {PackageFunctionError} Where the function threw or its answer was refused, logged once where it was raised.
  */
 export const writeObjectRequest = LIBRARY_ADMISSION.writeObjectRequest;
+
+/**
+ * The SQL Studio's server writes for an engine whose provider package names a function of its own at an SQL writing or
+ * migration DDL slot, for `input`: the result export's SQL forms or the migration's text, or one row's inline edit bound
+ * values (`SqlWritingAnswer`). It is what a host's server answers its browser's `WorkspaceObjectReader.writeEngineSql`
+ * with (src/workspace/types.ts): the workspace never runs a package's code, so its host asks here. Written as Studio's
+ * own server writes it (`writeEngineSql`, ./server-sql-writing), after the library's admission when the type asks for
+ * it. Only `connection.type` is read; the whole connection is taken, as the other entry points take it. The rows of an
+ * export are the ones `input` carries: a host that masks its rows sends them masked.
+ *
+ * Every refusal is an `Error` whose message is Studio's own sentence, quoting nothing a package function wrote or was
+ * handed, which a host may relay to its browser.
+ *
+ * @throws {SqlWritingInputError} A `TypeError` naming the member, for an input that is not a `SqlWritingInput`, before
+ * anything is admitted or called.
+ * @throws {UnknownProviderError} For a type that names no engine, and `ProviderUnavailableError` for one that is
+ * unavailable, by name and not-sent.
+ * @throws {SqlWrittenInBrowserError} With `SQL_WRITTEN_IN_BROWSER_SENTENCE`, for a form the engine's package names no
+ * function of its own for.
+ * @throws {PackageFunctionError} Where a package function threw or its answer was refused, logged once where it was
+ * raised.
+ */
+export const writeEngineSql = LIBRARY_ADMISSION.writeEngineSql;

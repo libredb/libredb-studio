@@ -8,7 +8,11 @@
  * function Studio calls answered to its slot's form and bound (clause M-32), `dialectRequestArguments`, the arguments
  * Studio hands a dialect's request function (`DialectRequestFunction`): the object's path, its columns' names and
  * types (`DialectRequestColumn`) and its scope (`DialectRequestScope`): whether the path names one key, the object's
- * readable pieces and the connection's read-only mode, `dialectRowActionArguments`, the arguments Studio hands a
+ * readable pieces and the connection's read-only mode, the forms of the SQL writing functions of its own a package's
+ * engine may name (`TypedLiteralFunction` answering a `TypedLiteralAnswer`, `DeclareFromSampleFunction`,
+ * `BoundEditFunction`, `CreateTableKeyClauseFunction`) and the bounds of their answers and of a migration function's (`SQL_LITERAL_MAX_BYTES`,
+ * `SQL_UNWRITABLE_MAX_CHARACTERS`, `SQL_DECLARED_TYPE_MAX_CHARACTERS`, `SQL_DDL_TEXT_MAX_BYTES`,
+ * `SQL_DDL_STATEMENTS_MAX`), `dialectRowActionArguments`, the arguments Studio hands a
  * dialect's row action function (`DialectRowActionFunction`): the object's path, the action's id and its scope
  * (`DialectRowActionScope`): the object's kind and the connection's read-only mode, `envReader`, the declared
  * environment behind `ctx.env`, `SocketEgress`, the host's socket egress service behind `ctx.socketEgress` and an open's `ctx.metadataEgress`,
@@ -43,7 +47,8 @@
  * `boundSourceAnswer`, the host's cut of a source answer, `checkRefinement` and `sessionCalls`, which narrow a session's
  * calls by the refinement `open` answers, `sessionMaintenance`, which narrows a session's maintenance by the placements its
  * server accepts, `runsStatementsOnHostThread`, which reads whether the refinement states that the session's statements
- * run on the host's own thread, and `freezeContext` and `freezeData`, which deep-freeze the contexts and requests the host passes;
+ * run on the host's own thread, `sessionExplainFormat`, which reads the explain format the refinement states against the
+ * ones its engine declares (`declaredExplainFormats`), and `freezeContext` and `freezeData`, which deep-freeze the contexts and requests the host passes;
  * and the byte budgets of a result, `BATCH_MAX_BYTES` and `PAGE_MAX_BYTES`, with `encodedRowBytes`, the row measure,
  * `rowsSource`, a batch holder for rows already in memory, and `sparseRowsSource`, its twin for a result that states
  * sparse rows, whose absent cell is a member a row lacks, and `pumpPage`, the host's pump that cuts a page by size and
@@ -169,6 +174,9 @@ export {
   CONNECTION_PASTE_TEXT_MAX_BYTES,
   CONNECTION_PASTE_VALUE_MAX_CHARACTERS,
   type ConnectionPasteReader,
+  type BoundEditFunction,
+  type CreateTableKeyClauseFunction,
+  type DeclareFromSampleFunction,
   DIALECT_REQUEST_MAX_BYTES,
   type DialectRequestColumn,
   type DialectRequestFunction,
@@ -196,7 +204,14 @@ export {
   type SeedCheckEntry,
   type SeedRefusal,
   SHAPE_TEST_MAX_BYTES,
+  SQL_DDL_STATEMENTS_MAX,
+  SQL_DDL_TEXT_MAX_BYTES,
+  SQL_DECLARED_TYPE_MAX_CHARACTERS,
+  SQL_LITERAL_MAX_BYTES,
+  SQL_UNWRITABLE_MAX_CHARACTERS,
   type StatedFunctionName,
+  type TypedLiteralAnswer,
+  type TypedLiteralFunction,
   type UnreadSlot,
 } from "./functions";
 export { freezeContext, freezeData } from "./freeze";
@@ -257,6 +272,8 @@ export {
   fieldValueFault,
   runsStatementsOnHostThread,
   sessionCalls,
+  declaredExplainFormats,
+  sessionExplainFormat,
   sessionMaintenance,
 } from "./session";
 export {

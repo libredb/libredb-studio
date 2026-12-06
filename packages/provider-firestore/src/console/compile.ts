@@ -257,7 +257,7 @@ export interface CompiledStatement {
   readonly shape: ResultShape;
   readonly warnings: readonly string[];
 }
-/** `explainButton`: the Explain button's marker was present, so the statement is planned, never run. */
+/** `explainButton`: the statement was sent with the execute request field plan, so it is planned, never run. */
 export interface CompileOptions {
   readonly target: FirestoreTarget;
   readonly explainButton: boolean;

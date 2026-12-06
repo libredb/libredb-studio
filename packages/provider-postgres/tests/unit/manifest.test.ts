@@ -49,11 +49,13 @@ describe("the manifest", () => {
   test("the engine entry equals PostgreSQL's legacy declaration but the rows this package states as data", () => {
     // Each difference is a row the move states as data in place of a function Studio held under the engine's id, or a
     // fact it cannot serve: the paste's claims for the package's own paste reader and its formats naming
-    // postgresql:// beside postgres://, with no URL TLS reader, no completion quoting (gap postgres/completionOffers), no typed literal in the INSERT
-    // export (gap postgres/exportTypedLiterals), a connection with no database opening the maintenance database rather
+    // postgresql:// beside postgres://, with no URL TLS reader, the completion quoting stated as data in place of its
+    // two functions, the INSERT export's typed literal the package's own (src/sql-writing.ts), a connection with no
+    // database opening the maintenance database rather
     // than reaching the whole server (gap postgres/serverLevelCatalogs); the host paging and the read query forms that
     // serve run_read_query, the schema refresh pattern, the implicit commit lists and the writing forms the legacy
-    // provider answered in code; and the object model, the grants and the presentation it stated in code and in the
+    // provider answered in code, and the explain grammars it measured at connect, which a session now states among the
+    // formats the manifest declares; and the object model, the grants and the presentation it stated in code and in the
     // register. The connection string joins the fields: the legacy provider read it off the whole connection, and the
     // host hands a package only the fields its declaration names.
     expect(differences(legacyDeclaration, engine)).toEqual([
@@ -62,6 +64,7 @@ describe("the manifest", () => {
       "/connection/connectionString/urlTls",
       "/connection/fields",
       "/connection/serverLevelWithoutDatabase",
+      "/editor/explainFormatAlternatives (added)",
       "/editor/implicitCommit (added)",
       "/editor/schemaRefresh (added)",
       "/grants (added)",
@@ -106,9 +109,21 @@ describe("the manifest", () => {
     expect(engine).not.toHaveProperty("sqlStatements");
   });
 
-  test("completions name no quoting function, and the export writes no typed literal", () => {
-    expect(engine?.sqlText?.completion).toEqual({ formatSegment: null, readQuotedQualifier: null });
-    expect(engine?.sqlWriting?.export.typedLiteral).toBeNull();
+  test("completions state quote_ident's rule and the quoted qualifier reading as data, and the export's typed literal is the package's own", () => {
+    // POSTGRES_FORMAT_SEGMENT and POSTGRES_READ_QUOTED_QUALIFIER in src/lib/db/providers/sql/postgres-sql-grammar.ts at
+    // 704cd08d5, as data: bare only when lower case and no keyword but an unreserved one (its QUOTED_KEYWORDS, from
+    // PostgreSQL 18's kwlist.h), and a qualifier read back from double quotes.
+    const legacyQuotedWords = readFileSync(
+      Bun.resolveSync("../fixtures/legacy-quoted-words.txt", import.meta.dir),
+      "utf8",
+    )
+      .split(/\s+/)
+      .filter((word) => word !== "");
+    expect(engine?.sqlText?.completion).toEqual({
+      formatSegment: { quote: '"', bareName: "^[a-z_][a-z0-9_]*$", quotedWords: legacyQuotedWords },
+      readQuotedQualifier: { quote: '"' },
+    });
+    expect(engine?.sqlWriting?.export.typedLiteral).toBe("postgresLiteral");
     // The rest of the writing facts are the declaration's own shared functions.
     expect(engine?.sqlWriting?.escapeLiteral).toBe("literalStandard");
     expect(engine?.sqlWriting?.unescapeLiteral).toBe("unquoteStandard");
@@ -119,7 +134,8 @@ describe("the manifest", () => {
 
   test("the capability answers the legacy provider gave are stated as data: the refresh pattern, Create Table, inline edit and test data", () => {
     // `schemaRefreshPattern` of the legacy base provider and `getCapabilities()` of PostgresProvider at 704cd08d5, with
-    // the Create Table grammar of src/lib/db/providers/sql/postgres-create-table.ts.
+    // the Create Table grammar of src/lib/db/providers/sql/postgres-create-table.ts and its `maxIdentifierBytes: 63`,
+    // NAMEDATALEN-1, the bytes PostgreSQL truncates a longer name to with only a NOTICE.
     expect(engine?.editor.schemaRefresh).toEqual({ source: "(CREATE|DROP|ALTER|TRUNCATE)\\b", flags: "i" });
     expect(engine?.sqlWriting?.forms).toEqual({
       createTable: {
@@ -138,6 +154,7 @@ describe("the manifest", () => {
           "UUID",
           "DECIMAL(10,2)",
         ],
+        maxIdentifierBytes: 63,
       },
       inlineRowEdit: "offered",
       testData: "offered",

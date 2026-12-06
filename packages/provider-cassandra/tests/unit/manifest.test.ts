@@ -84,7 +84,8 @@ describe("the manifest", () => {
       "/presentation (added)",
       "/sqlStatements (added)",
       "/sqlText/readQueryForms (added)",
-      "/sqlWriting/export/createTableKey",
+      "/sqlWriting/export/createTableKey/clause",
+      "/sqlWriting/export/declareFromSample",
       "/sqlWriting/export/rewriteDeclared",
       "/sqlWriting/export/typedLiteral",
       "/sqlWriting/forms (added)",
@@ -117,12 +118,16 @@ describe("the manifest", () => {
       selectRowBound: "limit",
       constantPredicate: false,
       multiRowInsert: false,
+      countExpression: "COUNT(*)",
+      requestFunctions: null,
     });
     expect(engine?.sqlGenerators).toBeNull();
   });
 
-  test("the export names no typed literal, declared-type rewrite or CREATE TABLE key, and Create Table, inline row edit and test data are not offered", () => {
-    // The legacy declaration named three Cassandra functions there, which no shared list of the SDK holds.
+  test("the export names the package's own typed literal, frozen declaration and CREATE TABLE key clause, and Create Table, inline row edit and test data are not offered", () => {
+    // The legacy declaration named three Cassandra functions there, which no shared list of the SDK holds: the package
+    // names its own typed literal and CREATE TABLE key clause, states the legacy declared-type rewrite as a declaration
+    // from a sample that reads no sample (src/sql-writing.ts), and keeps the legacy key's note.
     expect(legacyDeclaration.sqlWriting.export).toMatchObject({
       rewriteDeclared: "rewriteDeclared",
       typedLiteral: "typedLiteral",
@@ -130,8 +135,12 @@ describe("the manifest", () => {
     });
     expect(engine?.sqlWriting?.export).toMatchObject({
       rewriteDeclared: null,
-      typedLiteral: null,
-      createTableKey: null,
+      declareFromSample: "cassandraFrozenDeclaration",
+      typedLiteral: "cassandraLiteral",
+      createTableKey: {
+        note: legacyDeclaration.sqlWriting.export.createTableKey.note,
+        clause: "cassandraCreateTableKeyClause",
+      },
     });
     expect(engine?.sqlWriting?.forms).toEqual({
       createTable: null,
@@ -145,16 +154,17 @@ describe("the manifest", () => {
     expect(engine?.sqlWriting?.inlineEdit.boundEdit).toBeNull();
   });
 
-  test("the migration refuses CREATE TABLE and declines foreign keys and every column change, each sentence listed once", () => {
+  test("the migration refuses CREATE TABLE, declines foreign keys, a dropped column and a column's change, and adds a column with the package's own functions", () => {
     const ddl = engine?.migrationDdl;
     if (ddl?.tableDdl !== "written") throw new Error("The manifest writes no table DDL.");
-    const addColumn =
-      "CQL writes ALTER TABLE ... ADD <column> with no COLUMN keyword; write the column change by hand.";
     const dropColumn =
       "CQL writes ALTER TABLE ... DROP <column> with no COLUMN keyword; write the column change by hand.";
     expect(ddl.createTable).toEqual({
       kind: "refused",
-      createTableRefusal: { decline: `-- Apache Cassandra: Cannot generate CREATE TABLE. ${NO_CREATE_TABLE}` },
+      // The legacy line, the quoted table filled by Studio as the legacy writer filled it.
+      createTableRefusal: {
+        decline: `-- Apache Cassandra: Cannot generate CREATE TABLE for {table}. ${NO_CREATE_TABLE}`,
+      },
     });
     expect(ddl.addForeignKey).toEqual({
       decline: `-- Apache Cassandra: Cannot add a foreign key on {column}. ${NO_FOREIGN_KEY_CLAUSE}`,
@@ -165,7 +175,9 @@ describe("the manifest", () => {
     expect(ddl.modifyColumn).toEqual({
       decline: `-- Apache Cassandra: Cannot alter column "{name}". ${NO_COLUMN_MODIFICATION}`,
     });
-    expect(ddl.addColumn).toEqual({ decline: `-- Apache Cassandra: Cannot add this column. ${addColumn}` });
+    // The legacy writers' statements, ported into src/migration-ddl.ts, which Studio's server calls.
+    expect(ddl.addColumn).toBe("cassandraAddColumn");
+    expect(ddl.columnDef).toBe("cassandraColumnDef");
     expect(ddl.dropColumn).toEqual({ decline: `-- Apache Cassandra: Cannot drop column "{name}". ${dropColumn}` });
     expect(legacyDeclaration.migrationDdl.reasons).toEqual([
       NO_CREATE_TABLE,
@@ -173,11 +185,9 @@ describe("the manifest", () => {
       NO_FOREIGN_KEY_CLAUSE,
       NO_FOREIGN_KEY_TO_DROP,
     ]);
-    expect(ddl.reasons).toEqual([...legacyDeclaration.migrationDdl.reasons, addColumn, dropColumn]);
-    // The slots the shared functions write as CQL takes them stay the declaration's; the column definition is the
-    // shared one, read by no statement here, since CREATE TABLE is refused and every column change declined.
+    expect(ddl.reasons).toEqual([...legacyDeclaration.migrationDdl.reasons, dropColumn]);
+    // The slots the shared functions write as CQL takes them stay the declaration's.
     expect(ddl.transactionWrapper).toBeNull();
-    expect(ddl.columnDef).toBe("columnDefStandard");
     expect(ddl.createIndex).toBe("createIndexStandard");
     expect(ddl.dropIndex).toBe("dropIndexStandard");
     expect(ddl.dropTable).toBe("dropTableStandard");

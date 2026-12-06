@@ -124,6 +124,8 @@ export function serverError(message: string, code: string): Error {
 /** The statements of the session's own connect probes, which the fake answers as a stock PostgreSQL 18 answers them. */
 function probeAnswer(sql: string): FakeAnswer | undefined {
   if (sql.includes("AS executes_programs")) return { rows: [fake.principal] };
+  // The explain probe's first form, which PostgreSQL answers, so the session asks no other (probeExplainFormat).
+  if (sql === "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT 1") return EMPTY;
   if (sql.startsWith("DO $probe$")) {
     return fake.routineGuard ? EMPTY : { fails: serverError('at or near ";": syntax error', "42601") };
   }

@@ -21,6 +21,7 @@
  */
 import { type AgentCatalogComposer, type AgentCatalogSelector, equalsClause } from "@libredb/provider-sdk/agent";
 import { pasteReader } from "./paste";
+import { db2Select, db2Table } from "./requests";
 
 /** The table `schema`.`table` is not the system's own, the condition every catalog read below holds its rows to. */
 function db2UserTable(schema: string, table: string): string {
@@ -118,8 +119,8 @@ export const catalogStatistics: AgentCatalogComposer = (selector, quoteLiteral) 
 };
 
 /**
- * The record's function table: Db2's four overlay functions and its paste reader (`paste.ts`), under the names its
- * manifest states.
+ * The record's function table: Db2's four overlay functions, its paste reader (`paste.ts`) and the tree click and
+ * Generate Query its SQL statement facts name (`requests.ts`), under the names its manifest states.
  */
 export const DB2_FUNCTIONS = {
   db2: {
@@ -128,5 +129,7 @@ export const DB2_FUNCTIONS = {
     catalogIndexes,
     catalogStatistics,
     pasteReader,
+    db2Table,
+    db2Select,
   },
 };

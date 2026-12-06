@@ -5,10 +5,10 @@
  * extension's backend (`declarationsOf` in vscode-extension/src/backend/handlers.ts) read them through the same
  * `sessionRunControls`.
  */
-import { sessionRunControls } from "@/lib/db/client-capabilities";
+import { type SessionRunControls, sessionRunControls } from "@/lib/db/client-capabilities";
 import { editorCacheKey, findCachedEditorEntry } from "@/lib/db/factory";
 import type { EngineConnection } from "@/lib/db/server-catalog";
-import type { EditorExecutionContext, ProviderCapabilities } from "@/lib/db/types";
+import type { EditorExecutionContext } from "@/lib/db/types";
 import { entryConsoleTarget } from "./session-target";
 
 /**
@@ -19,14 +19,15 @@ import { entryConsoleTarget } from "./session-target";
  *
  * It opens nothing, waits for no open in flight and leaves the entry's idle clock alone (`findCachedEditorEntry`), so
  * asking never keeps a session alive; the session is read through `entryConsoleTarget`, which calls nothing on it.
- * The answer holds the two members `sessionRunControls` answers and nothing else of the session.
+ * The answer holds the members `sessionRunControls` answers, read against the entry's engine record, and nothing else of
+ * the session.
  */
 export async function cachedSessionRunControls(
   connection: EngineConnection,
   execution: EditorExecutionContext,
-): Promise<Pick<ProviderCapabilities, "supportsQueryCancel" | "blocksServerWhileRunning"> | null> {
+): Promise<SessionRunControls | null> {
   if (!connection.id) return null;
   const entry = findCachedEditorEntry(connection.id, await editorCacheKey(connection, execution));
   if (entry === null) return null;
-  return sessionRunControls(entryConsoleTarget(entry, connection).session);
+  return sessionRunControls(entryConsoleTarget(entry, connection).session, entry.engine);
 }

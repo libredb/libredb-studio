@@ -19,6 +19,7 @@ import {
   legacyProviderType,
 } from "@/lib/db/server-catalog";
 import { packageConnectBudget } from "@/lib/provider-host/open-context";
+import { recordExplainSupport } from "@/lib/db/client-capabilities";
 import { ObjectRouteError, objectRouteErrorBody, optionalDatabase } from "@/lib/api/object-route";
 import { containerDepth } from "@/lib/db/object-kinds";
 import { getExplainStrategy, type ExplainMode } from "@/lib/explain";
@@ -83,6 +84,18 @@ function planGrammar(engine: EngineRecord): SqlGrammar {
     throw new Error(`The engine record ${engine.id} offers a plan and holds no statement grammar`);
   }
   return engine.statementGrammar;
+}
+
+/**
+ * How a plan of `engine`'s statement is asked, as the gate reads it: by sending the statement itself with the execute
+ * request field `plan` where the explain format its record declares is planned by request (`planByRequest`), and with
+ * a statement the route builds otherwise. Composition withholds the plan of an engine whose declared formats are planned
+ * both ways (`packagePlanOffer`), so the declared format answers for every format a session may state.
+ */
+function planKind(engine: EngineRecord): "built" | "by-request" {
+  return getExplainStrategy(recordExplainSupport(engine).explainFormat)?.planByRequest === true
+    ? "by-request"
+    : "built";
 }
 
 export async function POST(req: NextRequest) {
@@ -187,14 +200,15 @@ export async function POST(req: NextRequest) {
     // is counted, as the record's grants read it, never as a declaration states it: an engine
     // whose text Studio reads as not SQL enforces one statement in its own parser (Firestore's
     // provider refuses a second statement), and the SQL counter would read a `;` in its comment
-    // as a boundary; a provider package's engine is offered a plan only where Studio reads its
-    // text as SQL, so its text is always counted. Read only where the engine's record offers a
-    // plan: any other engine's explain is refused by name below.
-    if (explain.explain && engine.offers.explain) {
+    // as a boundary; a provider package's engine whose plan Studio builds is offered one only
+    // where Studio reads its text as SQL, so its text is always counted, and one whose plan is
+    // asked by request may read as not SQL, its own parser then holding it to one statement.
+    // Read only where the engine's record offers a plan: any other engine's explain is refused
+    // by name below.
+    if (explain.explain && engine.offers.explain && engine.grants.readsSqlText) {
       const explainGrammar = planGrammar(engine);
       if (
         typeof sql === "string" &&
-        engine.grants.readsSqlText &&
         (countCodeStatements(sql, explainGrammar) > 1 ||
           hasUnterminatedSpan(sql, explainGrammar) ||
           hasLoneCarriageReturnInLineComment(sql, explainGrammar))
@@ -312,7 +326,7 @@ export async function POST(req: NextRequest) {
       sql,
       params: bound.params,
       confirmation: body.confirmation,
-      explain: explain.explain !== undefined,
+      explain: explain.explain === undefined ? false : planKind(engine),
     });
     if (gate.kind === "answer") return NextResponse.json(gate.body, { status: gate.status });
 
@@ -339,7 +353,11 @@ export async function POST(req: NextRequest) {
     // strategy of the format the console target supports builds under the engine record's
     // grammar, never the caller's own SQL: falling back to that would execute e.g. an UPDATE
     // the user only asked to see (#201). It is marked as a statement Studio composed, so a
-    // provider package's session is sent it as built, every row as its page.
+    // provider package's session is sent it as built, every row as its page. A format planned
+    // by request is the one exception: the caller's own statement is sent with the execute
+    // request field `plan`, as written and every row as its page, to a session whose execute
+    // honours `plan` (`packagePlanOffer`), and only once the gate above found that it runs
+    // without asking (`PLAN_BY_REQUEST_REFUSAL`).
     //
     // Bound `params` may come with it and are bound to the BUILT statement: every
     // strategy only prefixes the statement, so the placeholders are the same ones
@@ -348,10 +366,11 @@ export async function POST(req: NextRequest) {
     // statement that sends its values separately (#290).
     let statement = sql;
     let explainFormat: ExplainFormat | undefined;
+    let planned = false;
     if (explain.explain) {
       // Only an engine whose record offers a plan reaches here (`assertEditorFieldsOffered`): a legacy provider's
-      // capabilities, which its console target reads when asked, or a provider package's record's, the format
-      // provider-meta named.
+      // capabilities, which its console target reads when asked, or a provider package's session's, the format its
+      // open stated or else its record's, the format provider-meta names for the same session.
       const capabilities = target.explainSupport();
       // `getExplainStrategy` indexes a Record, so a format outside this build's union
       // (an external implementer of the published interface can declare anything)
@@ -361,7 +380,13 @@ export async function POST(req: NextRequest) {
       if (!strategy) {
         return NextResponse.json({ error: "This server does not support EXPLAIN" }, { status: 400 });
       }
-      const built = strategy.buildSql(sql, explain.explain.mode, planGrammar(engine));
+      planned = strategy.planByRequest === true;
+      if (planned !== (planKind(engine) === "by-request")) {
+        throw new Error(
+          `The engine record ${engine.id} answered an explain format planned otherwise than the one its record declares, which composition withholds`,
+        );
+      }
+      const built = planned ? sql : strategy.buildSql(sql, explain.explain.mode, planGrammar(engine));
       if (built === null) {
         return NextResponse.json({ error: "Only SELECT statements can be explained" }, { status: 400 });
       }
@@ -375,7 +400,8 @@ export async function POST(req: NextRequest) {
     // (`src/lib/api/editor-query.ts`), on what the open answered.
     const { body: answered } = await runEditorQuery(target, {
       statement,
-      ...(explainFormat !== undefined && { composed: true as const }),
+      ...(explainFormat !== undefined && !planned && { composed: true as const }),
+      ...(planned && { plan: true as const }),
       options,
       params: bound.params,
       queryId,

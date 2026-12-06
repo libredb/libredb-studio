@@ -36,6 +36,7 @@ import {
   truthy,
 } from "@libredb/provider-sdk/agent";
 import { pasteReader } from "./paste";
+import { postgresLiteral } from "./sql-writing";
 
 /** `LIKE` for the email shape (B26, `PROFILE_SHAPES`). */
 export const emailShapeTest: AgentEmailShapeTest = (quoted, likePattern) => `${quoted} LIKE '${likePattern}'`;
@@ -566,11 +567,12 @@ export const captureBuild: AgentCaptureBuilder = (rows, kindOf) => {
 };
 
 /**
- * The record's function table: postgres's ten overlay functions and its paste reader (`paste.ts`), under the names its
- * manifest states.
+ * The record's function table: postgres's ten overlay functions, its export's typed literal (./sql-writing) and its
+ * paste reader (`paste.ts`), under the names its manifest states.
  */
 export const POSTGRES_FUNCTIONS = {
   postgres: {
+    postgresLiteral,
     captureBuild,
     catalogColumns,
     catalogRelations,

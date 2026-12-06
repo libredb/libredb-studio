@@ -16,14 +16,22 @@
  *
  * The path must be `[database, measurement]`: a path of another length throws a `RangeError`, a host defect Studio
  * answers with its own sentence and logs. A name the quoter cannot write, a database, measurement, field or tag name
- * holding a control character the scanner has no escape for (`InfluxqlQuoteError`), is the server's data and no defect:
- * the function answers null, the SDK's form for writing no request for the object, and Studio says so.
+ * holding a control character the scanner has no escape for, or a database name holding a character the editor cannot
+ * show (`InfluxqlQuoteError`), is the server's data and no defect: the function answers null, the SDK's form for
+ * writing no request for the object, and Studio says so. A measurement holding a character the editor cannot show is
+ * named by an anchored regular expression of visible characters (`influxqlMeasurement`), wherever the text names it.
  *
  * Ported from Studio's legacy influxql-generators.ts, its `ColumnSchema` columns read as the `{ name, type }` records
  * Studio hands a request function.
  */
 import type { DialectRequestColumn } from "@libredb/provider-sdk/calls";
-import { InfluxqlQuoteError, influxqlSource, quoteInfluxqlIdentifier } from "./influxql-quote";
+import {
+  InfluxqlQuoteError,
+  influxqlDatabase,
+  influxqlMeasurement,
+  influxqlSource,
+  quoteInfluxqlIdentifier,
+} from "./influxql-quote";
 
 /** Studio's shell preview page size, held equal to the value the legacy generators were held to by a test. */
 export const INFLUXQL_PREVIEW_LIMIT = 50;
@@ -84,8 +92,8 @@ function selectText(database: string, measurement: string, columns: readonly Dia
     columns.find((column) => NUMERIC_FIELD_TYPES.has(column.type))?.name ?? "value",
   );
   const tag = quoteInfluxqlIdentifier(columns.find((column) => column.type === "tag")?.name ?? "tag");
-  const quotedDatabase = quoteInfluxqlIdentifier(database);
-  const quotedMeasurement = quoteInfluxqlIdentifier(measurement);
+  const quotedDatabase = influxqlDatabase(database);
+  const quotedMeasurement = influxqlMeasurement(measurement);
   return [
     previewText(database, measurement),
     "-- A wider window: WHERE time > now() - 1d",

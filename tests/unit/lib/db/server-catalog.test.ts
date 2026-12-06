@@ -104,7 +104,7 @@ import { CONSOLE_ROUTE_DATA } from "../../../helpers/console-route-engine";
 import { grammarFromFacts } from "@/lib/db/sql-grammar";
 import { SHARED_SQL_WRITING_FUNCTIONS } from "@libredb/provider-sdk/sql";
 import { BUNDLED_SQL_WRITING } from "@/lib/db/engine-catalog/sql-writing.generated";
-import { sqlWritingFor } from "@/lib/db/sql-writing";
+import { SqlWrittenOnServerError, sqlWritingFor } from "@/lib/db/sql-writing";
 import type { SqlWritingSpec } from "@/lib/db/sql-writing/types";
 import ts from "typescript";
 import {
@@ -136,7 +136,7 @@ import {
   withSchemaRefresh,
   withStateDirectory,
   withPlan,
-  providerMarkerPlanFormat,
+  planByRequestFormat,
   withStatementLanguageData,
   withUrlForm,
 } from "../../../helpers/package-catalog";
@@ -1598,7 +1598,7 @@ describe("what the catalog composes", () => {
         "escapeLiteral",
         "sqlWriting.escapeLiteral",
       ],
-      [(w) => ((w.export as Record<string, unknown>).typedLiteral = own), own, "sqlWriting.export.typedLiteral"],
+      [(w) => ((w.export as Record<string, unknown>).columnWriters = own), own, "sqlWriting.export.columnWriters"],
       [
         (w) => ((w as Record<string, unknown>).quoteIdentifier = "binaryStandardHex"),
         "binaryStandardHex",
@@ -1615,6 +1615,16 @@ describe("what the catalog composes", () => {
         `acmeunshared names the SQL writing function ${JSON.stringify(name)} at ${slot}, which is none of Studio's shared SQL writing functions.`,
       );
     }
+    // A name of the package's own at its typed literal composes: the record's row binds Studio's refusal there, since
+    // Studio's server writes that SQL with the package's function (src/lib/provider-host/server-sql-writing.ts).
+    const typed = admittedManifest("acmeownliteral", (engine) => {
+      const writing = structuredClone(engine.sqlWriting) as Record<string, Record<string, unknown>>;
+      writing.export.typedLiteral = own;
+      engine.sqlWriting = writing;
+    });
+    const composed = composeServerCatalog([admittedFor("acme-own-literal", typed)], [], STUDIO_GRANT_REGISTER);
+    const row = composed.engines.get("acmeownliteral")?.sqlWriting;
+    expect(() => row?.export.typedLiteral?.(1, "INT", String)).toThrow(SqlWrittenOnServerError);
   });
 
   test("a package engine's statement grammar is its declaration's facts, composed once, each trailing clause compiled once", () => {
@@ -1925,6 +1935,31 @@ describe("the set rules", () => {
 
     expect(named([first, second])).toEqual(["acme-first 1.0.0 editor-language", "acme-second 1.0.0 editor-language"]);
     expect(named([first, alike])).toEqual([]);
+  });
+
+  test("two engines stating different completion tables beside one of Studio's editor languages are both served, each with its own table", () => {
+    const table = statementCompletion();
+    const other: EditorCompletion = {
+      ...table,
+      wordLists: table.wordLists.map((list) => ({ ...list, words: list.words.slice(0, -1) })),
+    };
+    const besideJson = (completionData: EditorCompletion) => (engine: EditableEngine) => {
+      completingIn("json", completionData)(engine);
+      ((engine.editor as Record<string, unknown>).language as Record<string, unknown>).accent =
+        HELD_EDITOR_LANGUAGES.json.accent;
+    };
+    const first = admittedFor("acme-first", admittedManifest("acmefirst", besideJson(table), [], offeringTree));
+    const second = admittedFor("acme-second", admittedManifest("acmesecond", besideJson(other), [], offeringTree));
+
+    expect(named([first, second])).toEqual([]);
+    const served = composeServerCatalog([first, second], [], STUDIO_GRANT_REGISTER).engines;
+    expect(served.get("acmefirst")?.client.editor.language).toEqual({
+      ...HELD_EDITOR_LANGUAGES.json,
+      tokenizerData: statementTokenizer(),
+      completionData: table,
+    });
+    expect(served.get("acmesecond")?.client.editor.language.completionData).toEqual(other);
+    expect(served.get("acmesecond")?.client.editor.tabEditor).toEqual({ monacoId: "json" });
   });
 
   test("a dialect's request templates are part of its row: packages stating one dialect with other templates or none are refused as query-dialect", () => {
@@ -3309,12 +3344,13 @@ describe("a package engine's register row", () => {
     id: string,
     edits: readonly ((engine: EditableEngine) => void)[],
     sessions?: readonly string[],
+    honours: readonly string[] = [],
   ) => {
     const raw = rawManifest(id);
     for (const edit of edits) edit(raw.engines[0] as EditableEngine);
     // A read-only statement session is served only by an execute that honours readOnly.
     ((raw.calls as Record<string, Record<string, unknown>>).console as Record<string, unknown>).execute = {
-      honours: sessions?.includes("readOnly") ? ["readOnly"] : [],
+      honours: [...(sessions?.includes("readOnly") ? ["readOnly"] : []), ...honours],
       ...(sessions === undefined ? {} : { sessions: [...sessions] }),
     };
     const verdict = VALIDATOR.validate(raw);
@@ -3392,7 +3428,7 @@ describe("a package engine's register row", () => {
     for (const id of SHIPPED_DATABASE_TYPES) expect([id, servedRecord(id).offers.explain]).toEqual([id, true]);
   });
 
-  test("a package engine is offered the column profile exactly where it speaks SQL, its execute serves the editor's session, it states no SQL generator forms of its own and it withholds no profile", () => {
+  test("a package engine is offered the column profile exactly where it speaks SQL, its execute serves the editor's session, it states no SQL generator forms of its own and it withholds no profile, or its dialect row offers the profile and names its count function", () => {
     // Studio writes the profile's names only with its own forms, so an engine whose forms name a function of its own
     // is offered none; the SDK's minimal manifest states such forms.
     const noForms = (engine: EditableEngine) => {
@@ -3400,52 +3436,70 @@ describe("a package engine's register row", () => {
     };
     // A JSON engine under Studio's held JSON editor language, with no dialect row or with a row of its own naming
     // that offers the profiler to the menus' language rule.
-    const json = (row: boolean) => (engine: EditableEngine) => {
-      noForms(engine);
-      const held = HELD_EDITOR_LANGUAGES.json;
-      (engine.editor as Record<string, unknown>).language = {
-        queryLanguage: "json",
-        monacoId: "json",
-        accent: held.accent,
-        console: held.console,
-      };
-      if (row) {
-        (engine.editor as Record<string, unknown>).dialect = {
-          name: "acmeprofilerow",
-          offersColumnProfiling: true,
-          offersCodeGeneration: false,
-          offersCountQuery: false,
-          offersSqlExport: false,
-          historyMask: null,
-          generators: null,
+    const json =
+      (row: boolean, counted = false) =>
+      (engine: EditableEngine) => {
+        noForms(engine);
+        const held = HELD_EDITOR_LANGUAGES.json;
+        (engine.editor as Record<string, unknown>).language = {
+          queryLanguage: "json",
+          monacoId: "json",
+          accent: held.accent,
+          console: held.console,
         };
-      }
-    };
+        if (row) {
+          (engine.editor as Record<string, unknown>).dialect = {
+            name: counted ? "acmeprofilecounted" : "acmeprofilerow",
+            offersColumnProfiling: true,
+            offersCodeGeneration: false,
+            offersCountQuery: counted,
+            offersSqlExport: false,
+            historyMask: null,
+            generators: null,
+            // A row whose package writes its requests, a count among them, is profiled over the documents they read.
+            ...(counted
+              ? {
+                  requestFunctions: {
+                    table: "treeClickRequest",
+                    select: "generateQueryRequest",
+                    count: "countRequest",
+                  },
+                }
+              : {}),
+          };
+        }
+      };
     const offered = planPackage("acme-profile-offered", "acmeprofileoffered", [noForms]);
     const offeredToo = planPackage("acme-profile-too", "acmeprofiletoo", [noForms]);
     const ownForms = planPackage("acme-profile-forms", "acmeprofileforms", []);
     const readOnly = planPackage("acme-profile-ro", "acmeprofilero", [noForms], ["readOnly"]);
     const jsonBare = planPackage("acme-profile-json", "acmeprofilejson", [json(false)]);
     const jsonRow = planPackage("acme-profile-jsonrow", "acmeprofilejsonrow", [json(true)]);
+    const jsonCounted = planPackage("acme-profile-jsoncounted", "acmeprofilejsoncounted", [json(true, true)]);
     installServerCatalog(
       composeServerCatalog(
-        [offered, offeredToo, ownForms, readOnly, jsonBare, jsonRow].map(({ pkg }) => pkg),
+        [offered, offeredToo, ownForms, readOnly, jsonBare, jsonRow, jsonCounted].map(({ pkg }) => pkg),
         [],
         STUDIO_GRANT_REGISTER,
       ),
     );
     const profiled = (id: string) => servedRecord(id).offers.columnProfile;
     expect(
-      ["acmeprofileoffered", "acmeprofileforms", "acmeprofilero", "acmeprofilejson", "acmeprofilejsonrow"].map((id) => [
-        id,
-        profiled(id),
-      ]),
+      [
+        "acmeprofileoffered",
+        "acmeprofileforms",
+        "acmeprofilero",
+        "acmeprofilejson",
+        "acmeprofilejsonrow",
+        "acmeprofilejsoncounted",
+      ].map((id) => [id, profiled(id)]),
     ).toEqual([
       ["acmeprofileoffered", true],
       ["acmeprofileforms", false],
       ["acmeprofilero", false],
       ["acmeprofilejson", false],
       ["acmeprofilejsonrow", false],
+      ["acmeprofilejsoncounted", true],
     ]);
     // Two engines with the same facets share one frozen offers object.
     expect(servedRecord("acmeprofileoffered").offers).toBe(servedRecord("acmeprofiletoo").offers);
@@ -3481,33 +3535,67 @@ describe("a package engine's register row", () => {
     );
   });
 
-  test("a format whose statement only its own bundled provider reads is offered to no package engine", () => {
-    const marker = planPackage("acme-plan-marker", "acmeplanmarker", [withPlan(providerMarkerPlanFormat())]);
-    const own = planPackage("acme-plan-own", "acmeplanown", [withPlan()]);
+  test("a plan-by-request format is offered where the execute honours plan and a register row reviewed what the gate reads, whatever Studio reads of its text", () => {
+    const byRequest = withPlan(planByRequestFormat());
+    const honoured = planPackage("acme-plan-request", "acmeplanrequest", [byRequest], undefined, ["plan"]);
+    const notSql = planPackage("acme-plan-request-ns", "acmeplanrequestns", [byRequest, textNotSql], undefined, [
+      "plan",
+    ]);
+    const unhonoured = planPackage("acme-plan-request-un", "acmeplanrequestun", [byRequest]);
+    const unreviewed = planPackage("acme-plan-request-ur", "acmeplanrequestur", [byRequest], undefined, ["plan"]);
+    const mixed = planPackage(
+      "acme-plan-request-mx",
+      "acmeplanrequestmx",
+      [
+        withPlan(),
+        (engine) => ((engine.editor as Record<string, unknown>).explainFormatAlternatives = [planByRequestFormat()]),
+      ],
+      undefined,
+      ["plan"],
+    );
+    const own = planPackage("acme-plan-own", "acmeplanown", [withPlan()], undefined, ["plan"]);
     installServerCatalog(
       composeServerCatalog(
-        [marker.pkg, own.pkg],
+        [honoured.pkg, notSql.pkg, unhonoured.pkg, unreviewed.pkg, mixed.pkg, own.pkg],
         [],
         registerOf(
-          packageRow(marker.pkg, "acmeplanmarker", { grammarSha256: marker.digest }),
+          packageRow(honoured.pkg, "acmeplanrequest", { grammarSha256: honoured.digest }),
+          packageRow(notSql.pkg, "acmeplanrequestns", {
+            grammarSha256: notSql.digest,
+            languageSha256: languageDataSha256(ACME_LANGUAGE_DATA),
+            readsSqlText: false,
+          }),
+          packageRow(unhonoured.pkg, "acmeplanrequestun", { grammarSha256: unhonoured.digest }),
+          packageRow(mixed.pkg, "acmeplanrequestmx", { grammarSha256: mixed.digest }),
           packageRow(own.pkg, "acmeplanown", { grammarSha256: own.digest }),
         ),
       ),
     );
-    expect(servedRecord("acmeplanmarker").offers.explain).toBe(false);
+    expect(
+      ["acmeplanrequest", "acmeplanrequestns", "acmeplanrequestun", "acmeplanrequestur", "acmeplanrequestmx"].map(
+        (id) => [id, servedRecord(id).offers.explain],
+      ),
+    ).toEqual([
+      ["acmeplanrequest", true],
+      ["acmeplanrequestns", true],
+      ["acmeplanrequestun", false],
+      ["acmeplanrequestur", false],
+      ["acmeplanrequestmx", false],
+    ]);
+    // A format Studio builds is offered as before, whatever the execute honours.
     expect(servedRecord("acmeplanown").offers.explain).toBe(true);
   });
 
   test("a package engine that declares an explain format Studio offers no plan for is logged once when its record is composed, with the reason, and an offered one is not", () => {
     const unreviewed = planPackage("acme-plan-log-unreviewed", "acmeplanlogunreviewed", [withPlan()]);
     const notSql = planPackage("acme-plan-log-notsql", "acmeplanlognotsql", [withPlan(), textNotSql]);
-    const marker = planPackage("acme-plan-log-marker", "acmeplanlogmarker", [withPlan(providerMarkerPlanFormat())]);
+    const unhonoured = planPackage("acme-plan-log-un", "acmeplanlogun", [withPlan(planByRequestFormat())]);
     const readOnly = planPackage("acme-plan-log-ro", "acmeplanlogro", [withPlan()], ["readOnly"]);
     const own = planPackage("acme-plan-log-own", "acmeplanlogown", [withPlan()]);
     const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
     try {
       composeServerCatalog(
-        [unreviewed, notSql, marker, readOnly, own].map(({ pkg }) => pkg),
+        [unreviewed, notSql, unhonoured, readOnly, own].map(({ pkg }) => pkg),
         [],
         registerOf(
           packageRow(notSql.pkg, "acmeplanlognotsql", {
@@ -3515,7 +3603,7 @@ describe("a package engine's register row", () => {
             languageSha256: languageDataSha256(ACME_LANGUAGE_DATA),
             readsSqlText: false,
           }),
-          packageRow(marker.pkg, "acmeplanlogmarker", { grammarSha256: marker.digest }),
+          packageRow(unhonoured.pkg, "acmeplanlogun", { grammarSha256: unhonoured.digest }),
           packageRow(readOnly.pkg, "acmeplanlogro", { grammarSha256: readOnly.digest }),
           packageRow(own.pkg, "acmeplanlogown", { grammarSha256: own.digest }),
         ),
@@ -3528,10 +3616,14 @@ describe("a package engine's register row", () => {
       expect(lines).toEqual([
         line(unreviewed.pkg, "acmeplanlogunreviewed", "no register row reviewed the grammar it declares"),
         line(notSql.pkg, "acmeplanlognotsql", "Studio reads its text as not SQL"),
-        line(marker.pkg, "acmeplanlogmarker", "the format's statement is read only by a provider bundled with Studio"),
+        line(
+          unhonoured.pkg,
+          "acmeplanlogun",
+          "its format is planned by request and its console execute does not honour plan",
+        ),
       ]);
       // No package text: no format, no grammar.
-      expect(JSON.stringify(lines)).not.toContain(providerMarkerPlanFormat());
+      expect(JSON.stringify(lines)).not.toContain(planByRequestFormat());
     } finally {
       warn.mockRestore();
     }

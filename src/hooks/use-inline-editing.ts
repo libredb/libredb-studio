@@ -9,7 +9,9 @@ import { resolveUpdateTarget, selectsPlainColumn } from "@/lib/sql/update-target
 import { appFetch } from "@/lib/config/base-path";
 import { buildConnectionPayload } from "@/hooks/use-connection-payload";
 import { asBytes } from "@/lib/export/binary";
-import { sqlWritingOf } from "@/lib/db/sql-writing";
+import { sqlWritingOf, sqlWrittenOnServer } from "@/lib/db/sql-writing";
+import type { SqlWritingAnswer } from "@/lib/db/types";
+import { httpSqlWriter } from "@/hooks/server-request";
 import type { SqlWritingSpec } from "@/lib/db/sql-writing/types";
 import { firstWord, unwrappedType } from "@/lib/db/sql-writing/shared";
 import { generatedFieldNames } from "@/components/results-grid/utils";
@@ -722,11 +724,49 @@ export function useInlineEditing({
 
     // Generate UPDATE statements
     const result = currentTab.result;
+    // An engine whose provider package names its own bound edit has each row's bound values written by Studio's server
+    // (`sqlWrittenOnServer`): one ask per row, of its edits that are not NULL in their order, answered as each edit's
+    // right-hand side and the values those bind, numbered from one, so they are bound first and the key after them.
+    const serverBoundEdits = sqlWrittenOnServer(engine).boundEdit;
     const statements: Array<{ sql: string; params: unknown[]; rowIndex: number }> = [];
     for (const [rowIndex, changes] of changesByRow) {
       const row = currentTab.result.rows[rowIndex];
       const pkValue = row[pkColumn];
       const params: unknown[] = [];
+      const isNullEdit = (change: CellChange) => change.newValue === "" || change.newValue.toUpperCase() === "NULL";
+      let serverValues: readonly string[] | undefined;
+      if (serverBoundEdits) {
+        const written = changes.filter((change) => !isNullEdit(change));
+        let answer: SqlWritingAnswer;
+        try {
+          // oxlint-disable-next-line no-await-in-loop -- each row's values are asked after the row before, in order.
+          answer = await httpSqlWriter(activeConnection).write({
+            form: "bound-edit",
+            edits: written.map((change) => ({
+              text: change.newValue,
+              declaredType: declaredTypeOf(result, change.columnId) ?? null,
+            })),
+          });
+        } catch (error) {
+          toast({
+            title: "Cannot Apply Changes",
+            description: `${error instanceof Error ? error.message : String(error)} Edit the SQL manually.`,
+            variant: "destructive",
+          });
+          return;
+        }
+        if (!("values" in answer) || answer.values.length !== written.length) {
+          toast({
+            title: "Cannot Apply Changes",
+            description: "Studio's server answered values that do not match these edits. Edit the SQL manually.",
+            variant: "destructive",
+          });
+          return;
+        }
+        params.push(...answer.binds);
+        serverValues = answer.values;
+      }
+      let served = 0;
       // A value is arbitrary text — pasted, imported, or read back from the table —
       // so it is bound rather than written into the statement. Interpolating it and
       // doubling the quote is only enough where a backslash is data: MySQL reads
@@ -743,14 +783,17 @@ export function useInlineEditing({
         return typeof value === "number" ? String(value) : writing.escapeLiteral(value);
       };
       const setClauses = changes.map((c) => {
-        const isNull = c.newValue === "" || c.newValue.toUpperCase() === "NULL";
+        const isNull = isNullEdit(c);
         // Column names come from the result's own field list, so they are exactly
         // what the engine reports and can be quoted: that keeps a name holding a
         // space or a reserved word legal, and keeps one that spells SQL inert.
         // NULL stays a keyword: it is not a value, so it takes no parameter.
         const value = isNull
           ? "NULL"
-          : (writing.inlineEdit.boundEdit?.(c.newValue, declaredTypeOf(result, c.columnId), emit) ?? emit(c.newValue));
+          : serverValues !== undefined
+            ? (serverValues[served++] as string)
+            : (writing.inlineEdit.boundEdit?.(c.newValue, declaredTypeOf(result, c.columnId), emit) ??
+              emit(c.newValue));
         return `${quote(c.columnId)} = ${value}`;
       });
       // The key keeps the number/text split it always had — a number goes to the

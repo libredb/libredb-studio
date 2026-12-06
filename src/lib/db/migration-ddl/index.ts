@@ -20,19 +20,24 @@
  * composes the entry's declared migration DDL once per entry under the engine's id, so a bundled engine and a provider
  * package's engine, whose entry names only Studio's shared functions or states declined changes
  * (docs/providers/CONTRACT.md, clause S-19), or at `columnDef` and `modifyColumn` the data Studio writes the statement
- * from (./column-statements), are written by the same path.
+ * from (./column-statements), are written by the same path. A package's engine may also name a function of its own at
+ * the column and drop slots of the SDK's `PACKAGE_MIGRATION_DDL_SLOTS`; such an engine's migration is written by
+ * Studio's server, which composes its row with the package's functions bound under its id
+ * (src/lib/provider-host/server-sql-writing.ts), and the browser never composes it (`migrationWrittenOnServer`).
  */
-import type {
-  MigrationDdlSlot,
-  MigrationDeclineFill,
-  MigrationDeclineSlot,
-  SharedMigrationDdlFunction,
+import {
+  type MigrationDdlSlot,
+  type MigrationDeclineFill,
+  type MigrationDeclineSlot,
+  PACKAGE_MIGRATION_DDL_SLOTS,
+  SHARED_MIGRATION_DDL_FUNCTIONS,
+  type SharedMigrationDdlFunction,
 } from "@libredb/provider-sdk/sql";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { LEGACY_MIGRATION_DDL_FUNCTIONS } from "@/lib/db/engine-catalog/legacy-migration-ddl.generated";
 import { BUNDLED_MIGRATION_DDL } from "@/lib/db/engine-catalog/migration-ddl.generated";
 import type { MigrationDdlEntry } from "@/lib/db/engine-catalog/projection";
-import { boundFunction, type FunctionTable, slotFunctionTable } from "@/lib/db/function-table";
+import { boundFunction, type FunctionTable, holdsFunction, slotFunctionTable } from "@/lib/db/function-table";
 import { declaredColumnDef, restatedModifyColumn } from "./column-statements";
 import {
   bareDropForeignKey,
@@ -137,10 +142,11 @@ function frozenSlots<T extends object>(table: T): T {
  * tests/unit/db/migration-ddl/compose.test.ts holds the shared table to the SDK's vocabulary and the engine tables to
  * exactly the own names the committed declarations give.
  *
- * Every migration DDL function runs in the browser, in the schema diff panel, so only Studio's own functions are bound
- * here (clause S-19): a package's engine names shared functions only, which the manifest validator holds it to, or
- * states a declined change, or at `columnDef` and `modifyColumn` the data a column statement is written from, and a
- * name this table does not hold is refused when the row is composed.
+ * A migration DDL function runs in the browser, in the schema diff panel, so only Studio's own functions are bound here
+ * (clause S-19): a package's engine names shared functions, states a declined change, or at `columnDef` and
+ * `modifyColumn` the data a column statement is written from, and a name this table does not hold is refused when the
+ * row is composed. A package's own function at a slot of `PACKAGE_MIGRATION_DDL_SLOTS` is bound only on Studio's
+ * server, in a copy of this table holding it under the engine's id (src/lib/provider-host/server-sql-writing.ts).
  */
 export const MIGRATION_DDL_FUNCTIONS: MigrationDdlFunctions = Object.freeze({
   shared: frozenSlots({
@@ -235,7 +241,7 @@ function filled<S extends MigrationDeclineSlot>(
 const DECLINE_WRITERS: { readonly [S in MigrationDeclineSlot]: (line: string) => SlotFunction<S> } = {
   createTablePrimaryKey: (line) => () => ({ after: filled<"createTablePrimaryKey">(line, {}) }),
   createTableForeignKey: (line) => () => ({ after: filled<"createTableForeignKey">(line, {}) }),
-  createTableRefusal: (line) => () => filled<"createTableRefusal">(line, {}),
+  createTableRefusal: (line) => (table) => filled<"createTableRefusal">(line, { table }),
   createIndex: (line) => () => filled<"createIndex">(line, {}),
   dropIndex: (line) => () => filled<"dropIndex">(line, {}),
   addForeignKey: (line) => (fk) => filled<"addForeignKey">(line, { column: fk.column }),
@@ -390,9 +396,10 @@ const COMPOSED_MIGRATION_DDL = new WeakMap<object, Map<string, MigrationDdlSpec>
 /**
  * `engine`'s migration DDL row: null where its catalog entry states none, and otherwise its row composed by
  * `composeMigrationDdl` from its entry under its id and Studio's migration DDL function table, once per entry. A
- * bundled engine's row is its row of `MIGRATION_DDL`, and a package's entry names only Studio's shared functions,
- * states declined changes (docs/providers/CONTRACT.md, clause S-19) or states the data its column statements are
- * written from, so it composes with no package code.
+ * bundled engine's row is its row of `MIGRATION_DDL`, and a package's entry names Studio's shared functions, states
+ * declined changes (docs/providers/CONTRACT.md, clause S-19) or states the data its column statements are written from,
+ * so it composes with no package code, but where it names a function of its own (`migrationWrittenOnServer`), whose
+ * migration Studio's server writes and which this refuses by name, as any name it holds no function for.
  *
  * @throws {Error} `composeMigrationDdl`'s sentence naming the engine and the name, for a name Studio holds no function
  * for under the engine's id: a host defect, since the manifest validator refuses it first.
@@ -407,6 +414,23 @@ export function migrationDdlOf(engine: MigrationDdlEngine): MigrationDdlSpec | n
   composed.set(engine.id, row);
   COMPOSED_MIGRATION_DDL.set(entry, composed);
   return row;
+}
+
+/**
+ * Whether Studio's server writes `engine`'s migration: its catalog entry states a written migration DDL that names, at
+ * a slot of the SDK's `PACKAGE_MIGRATION_DDL_SLOTS`, a function that is no shared one and that Studio's own table holds
+ * none of under the engine's id, its provider package's own function, which Studio calls on its server only. The
+ * schema diff then asks the server for the migration, since `migrationDdlOf` refuses that name in the browser.
+ */
+export function migrationWrittenOnServer(engine: MigrationDdlEngine | undefined): boolean {
+  const entry = engine?.client.migrationDdl ?? null;
+  if (engine === undefined || entry === null || entry.tableDdl === "refused") return false;
+  return PACKAGE_MIGRATION_DDL_SLOTS.some((slot) => {
+    const value: unknown = entry[slot];
+    if (typeof value !== "string") return false;
+    const shared: readonly string[] = SHARED_MIGRATION_DDL_FUNCTIONS[slot];
+    return !shared.includes(value) && !holdsFunction(OWN_TABLES[slot](MIGRATION_DDL_FUNCTIONS), engine.id, value);
+  });
 }
 
 /**

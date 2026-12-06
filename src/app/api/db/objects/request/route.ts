@@ -1,7 +1,7 @@
 import type { DialectRequestColumn, DialectRequestScope } from "@libredb/provider-sdk/calls";
 import { NextRequest } from "next/server";
 import { handleObjectRequest, ObjectRouteError, requireObjectPath, requireString } from "@/lib/api/object-route";
-import { GeneratorRefusedError, requestWrittenOnServer } from "@/lib/db/query-generators";
+import { GeneratorRefusedError, requestFunctionNamed, requestWrittenOnServer } from "@/lib/db/query-generators";
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import {
   DIALECT_REQUEST_FORMS,
@@ -12,6 +12,7 @@ import {
   NAMES_KEY_SENTENCE,
   NOT_WRITTEN_ON_SERVER_SENTENCE,
   REQUEST_COLUMNS_SENTENCE,
+  REQUEST_FORM_UNNAMED_SENTENCE,
   REQUEST_READ_RANGES_SENTENCE,
   UNDECLARED_ROW_ACTION_SENTENCE,
   writePackageRequest,
@@ -22,13 +23,15 @@ import { PackageFunctionError } from "@/lib/provider-host/package-functions";
 export const dynamic = "force-dynamic";
 
 /**
- * The body's `form`: one of the two request forms a dialect writes for an object, or `rowAction`, the request of a row
- * action the engine's object model declares.
+ * The body's `form`: one of the three request forms a dialect writes for an object, or `rowAction`, the request of a
+ * row action the engine's object model declares.
  */
 function requireRequestForm(body: Record<string, unknown>): DialectRequestForm | "rowAction" {
   if (body.form === "rowAction") return "rowAction";
   const forms: readonly unknown[] = DIALECT_REQUEST_FORMS;
-  if (!forms.includes(body.form)) throw new ObjectRouteError('"form" must be "table", "select" or "rowAction"', 400);
+  if (!forms.includes(body.form)) {
+    throw new ObjectRouteError('"form" must be "table", "select", "count" or "rowAction"', 400);
+  }
   return body.form as DialectRequestForm;
 }
 
@@ -100,8 +103,8 @@ function requestScope(body: Record<string, unknown>, connection: EngineConnectio
 }
 
 /**
- * The request a provider package engine's tree click runs (`form: "table"`) or Generate Query writes (`form: "select"`)
- * for the object at `path`, or a row action its object model declares opens (`form: "rowAction"`, `writtenRowAction`:
+ * The request a provider package engine's tree click runs (`form: "table"`), Generate Query writes (`form: "select"`)
+ * or Generate Count Query writes (`form: "count"`) for the object at `path`, or a row action its object model declares opens (`form: "rowAction"`, `writtenRowAction`:
  * the function its row names for row actions, handed the path, the body's `action` and `kind` and the read-only mode),
  * answered as `{ text }`: the text the function the engine's dialect row names for that form answered, called on this
  * server with the object's path, the `columns` the body carries, each column's name and type alone, and the scope
@@ -117,8 +120,10 @@ function requestScope(body: Record<string, unknown>, connection: EngineConnectio
  * the body beside the connection is read for it: for a connection the operator serves (a `seed:` id, named or claimed)
  * the caller's copy is discarded and the operator's entry's mode holds; for a caller's own connection it is that
  * connection's own field, the caller's own setting and no grant. The mode only shapes the request's text: what a
- * statement may do is still decided when it runs. An engine whose row names no request functions is
- * refused at 400 before any call, since Studio writes its requests in the browser. A function that declines the object
+ * statement may do is still decided when it runs. An engine whose dialect row and SQL statement facts name no request
+ * functions is refused at 400 before any call, since Studio writes its requests in the browser, and so is a form its
+ * package names no function for (`REQUEST_FORM_UNNAMED_SENTENCE`): a count asked of a row that offers none, or of an
+ * SQL engine, whose count Studio writes. A function that declines the object
  * answers 422 with Studio's fixed sentence; one that threw or answered a refused value answers 502 with
  * `PackageFunctionError`'s sentence, which quotes nothing the function wrote and was logged once where it was raised.
  */
@@ -133,6 +138,7 @@ export async function POST(req: NextRequest) {
       const columns = requireRequestColumns(body);
       const scope = requestScope(body, connection);
       if (!requestWrittenOnServer(engine)) throw new ObjectRouteError(NOT_WRITTEN_ON_SERVER_SENTENCE, 400);
+      if (!requestFunctionNamed(engine, form)) throw new ObjectRouteError(REQUEST_FORM_UNNAMED_SENTENCE, 400);
       return { text: answeredRequest(() => writePackageRequest(engine, form, path, columns, scope)) };
     },
     { resolves: "engine" },

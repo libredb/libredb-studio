@@ -203,7 +203,11 @@ function legacyRecord(id: BundledEngineId): EngineRecord {
     fenceAliases: fenceAliasesOf(id),
     binding: facets.editor,
     queryEditor: BUNDLED_QUERY_EDITOR,
+    // No bundled declaration states a tokenizer beside one of Studio's editor languages.
+    besideCompletion: null,
     sqlGenerators: BUNDLED_SQL_GENERATORS[id],
+    // A legacy engine writes its requests in the browser.
+    sqlRequestFunctions: null,
     sqlWriting: BUNDLED_SQL_WRITING[id],
     migrationDdl: BUNDLED_MIGRATION_DDL[id],
     statementLanguageData: BUNDLED_STATEMENT_LANGUAGE_DATA[id],

@@ -356,15 +356,15 @@ describe("each projection of the admitted declarations, built with and without a
     expect(entry.export.standsAlone).toEqual(["acmetext"]);
     expect(Object.values(shipped)).not.toContainEqual(entry);
     expect(Object.keys(withFixture)).toHaveLength(ADMITTED.length + 1);
-    // Its shared functions bind by their vocabulary names, with no engine, and its own typed literal is named by its
+    // Its shared functions bind by their vocabulary names, with no engine, and its own column writers are named by their
     // slot's own name, which Studio's SQL writing function table holds for no fixture engine, so composing its row is
     // refused by name there.
-    // Its base names no typed literal since PostgreSQL's declaration, which did, moved into its provider package
-    // (#3177), so the name is planted on a copy, as the fixture's docblock says a test that needs one does.
+    // Its base names no column writers since Oracle's declaration, which did, moved into its provider package, so the
+    // name is planted on a copy, as the fixture's docblock says a test that needs one does.
     expect(entry.escapeLiteral).toBe("literalStandard");
-    const naming = { ...entry, export: { ...entry.export, typedLiteral: "typedLiteral" } };
+    const naming = { ...entry, export: { ...entry.export, columnWriters: "columnWriters" } };
     expect(() => composeSqlWriting(FIXTURE.id, naming, SQL_WRITING_FUNCTIONS)).toThrow(
-      'acmefoo names the function "typedLiteral", which Studio holds no function for.',
+      'acmefoo names the function "columnWriters", which Studio holds no function for.',
     );
 
     const removed = projectSqlWriting([...ADMITTED, FIXTURE].filter((d) => d.id !== FIXTURE.id));
@@ -572,7 +572,10 @@ describe("each projection of the admitted declarations, built with and without a
     // so it is refused by name before any form is read, and its stated forms are refused where they would be read.
     expect(() => servedEngine(bundledClientCatalog(), FIXTURE.id)).toThrow(unknownTypeSentence(FIXTURE.id));
     expect(() =>
-      sqlFormsOf({ id: FIXTURE.id, client: { sqlGenerators: entry, editor: { queryDialect: null, dialect: null } } }),
+      sqlFormsOf({
+        id: FIXTURE.id,
+        client: { sqlGenerators: entry, sqlRequestFunctions: null, editor: { queryDialect: null, dialect: null } },
+      }),
     ).toThrow(GeneratorRefusedError);
   });
 

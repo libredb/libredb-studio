@@ -104,11 +104,11 @@ describe("the manifest", () => {
     expect(host).toEndWith("Paste an sc:// address with Paste URL.");
   });
 
-  test("the SQL INSERT export writes no typed literal and no composite literal", () => {
-    // The legacy typed literal writer was Studio's own function for the engine, which no SDK vocabulary states: the
-    // move's export typed literal gap.
+  test("the SQL INSERT export writes the package's own typed literal and no composite literal", () => {
+    // The legacy typed literal writer was Studio's own function for the engine; the package names its port
+    // (src/sql-writing.ts), which Studio's server calls.
     expect(legacyDeclaration.sqlWriting.export.typedLiteral).toBe("typedLiteral");
-    expect(engineRecord().sqlWriting.export.typedLiteral).toBeNull();
+    expect(engineRecord().sqlWriting.export.typedLiteral).toBe("sparkLiteral");
     expect(engineRecord().sqlWriting.export.compositeLiterals).toBeUndefined();
     expect(engineRecord().sqlWriting.forms).toEqual({
       createTable: null,
@@ -175,6 +175,8 @@ describe("the manifest", () => {
       // carried several rows.
       constantPredicate: true,
       multiRowInsert: true,
+      countExpression: "COUNT(*)",
+      requestFunctions: null,
     });
     expect(engine?.sqlStatements?.writtenIn).toBe("Spark SQL");
     expect(engine?.connection.defaults.port).toBe(legacy.defaultPort);

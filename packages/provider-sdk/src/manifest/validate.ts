@@ -22,8 +22,10 @@ import {
   MIGRATION_DECLINE_FILLS,
   MIGRATION_REMOVAL_FILLS,
   type MigrationDdlSlot,
+  PACKAGE_MIGRATION_DDL_SLOTS,
   SHARED_MIGRATION_DDL_FUNCTIONS,
 } from "../sql/migration-ddl";
+import { SHARED_SQL_WRITING_FUNCTIONS } from "../sql/sql-writing";
 import { completionRefusals } from "../completion/refusals";
 import { tokenizerRefusals } from "../tokenizer/tokenize";
 import {
@@ -131,7 +133,11 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "mcp-read-past-fill-unknown",
   "sql-statements-without-sql",
   "written-in-beside-language-data",
+  "sql-requests-beside-dialect",
+  "function-name-shared",
   "sql-statements-empty",
+  "temporal-literal-empty",
+  "completion-quoting-unread",
   "char-range-inverted",
   "host-reader-without-host",
   "scheme-without-paste",
@@ -150,9 +156,10 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "fence-alias-duplicate",
   "fence-alias-generic",
   "engine-id-generic",
+  "explain-alternatives-without-format",
+  "explain-alternative-declared",
   "wrapper-group-count",
   "type-name-duplicate",
-  "composite-literals-beside-typed-literal",
   "composite-literals-empty",
   "composite-name-duplicate",
   "composite-map-arrays-without-array",
@@ -770,6 +777,27 @@ function clausePatternRefusals(engine: EngineDeclaration, at: string): SchemaRef
 }
 
 /**
+ * The rules of an engine's completion quoting stated as data the schema cannot state, at pointers under `at`: the bare
+ * name pattern compiles with no flag, holds no group `portablePattern` refuses and closes with an unescaped `$`
+ * (`endingPatternRefusal`), and an engine that offers names quoted by data reads a quoted qualifier back by data
+ * (`completion-quoting-unread`), so a name it offers quoted completes its columns after the dot. An engine whose
+ * `sqlText` is null, or whose segment quoting is a name or null, states none of these, so none is refused.
+ */
+function completionQuotingRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
+  const completion = engine.sqlText?.completion;
+  if (completion === undefined || completion.formatSegment === null || typeof completion.formatSegment === "string") {
+    return [];
+  }
+  const pointer = `${at}/sqlText/completion`;
+  const refusals = endingPatternRefusal(completion.formatSegment.bareName, "", `${pointer}/formatSegment/bareName`);
+  const reading = completion.readQuotedQualifier;
+  if (reading === null || typeof reading === "string") {
+    refusals.push(schemaRefusal("completion-quoting-unread", `${pointer}/readQuotedQualifier`));
+  }
+  return refusals;
+}
+
+/**
  * The rules of an engine's read query forms the schema cannot state (docs/providers/CONTRACT.md, clause S-27), at their
  * pointers under `at`: `run_read_query` takes its paging words from exactly one place, the clause of `sqlText.paging`
  * or the forms' own `sessionPaging`, for an engine whose session writes its own page. Forms that state neither could
@@ -790,7 +818,8 @@ function readQueryFormsRefusals(engine: EngineDeclaration, at: string): SchemaRe
  * The rules of an engine's SQL statement facts the schema cannot state, at their pointer under `at`: they are read only
  * for an engine whose query language is SQL, since only an SQL engine's statements are written by Studio's SQL
  * generators; the written-in words of an engine stating statement language data are that data's agent text
- * `writtenIn`, their one home; and a member stating every fact at its none value says what the member left out says,
+ * `writtenIn`, their one home; request functions are named beside a dialect row naming none, since an object's
+ * requests have one writer; and a member stating every fact at its none value says what the member left out says,
  * so "states none" has one spelling.
  */
 function sqlStatementsRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
@@ -801,6 +830,9 @@ function sqlStatementsRefusals(engine: EngineDeclaration, at: string): SchemaRef
   if (facts.writtenIn !== null && engine.statementLanguageData !== null) {
     return [schemaRefusal("written-in-beside-language-data", `${pointer}/writtenIn`)];
   }
+  if (facts.requestFunctions !== null && engine.editor.dialect?.requestFunctions !== undefined) {
+    return [schemaRefusal("sql-requests-beside-dialect", `${pointer}/requestFunctions`)];
+  }
   const statesNone =
     facts.identifierQuoting === null &&
     facts.terminator === "semicolon" &&
@@ -808,7 +840,9 @@ function sqlStatementsRefusals(engine: EngineDeclaration, at: string): SchemaRef
     facts.writtenIn === null &&
     facts.selectRowBound === "limit" &&
     facts.constantPredicate &&
-    facts.multiRowInsert;
+    facts.multiRowInsert &&
+    facts.countExpression === "COUNT(*)" &&
+    facts.requestFunctions === null;
   return statesNone ? [schemaRefusal("sql-statements-empty", pointer)] : [];
 }
 
@@ -829,8 +863,9 @@ function capturingGroups(pattern: RegExp): number {
  * with its flags, the wrapper pattern captures exactly one group, the type it wraps, and no type name is named twice in
  * one table, either under two bare type families, the later kind in the schema's order refused, or by two bare
  * spellings, the later refused. The kinds are read in the schema's order, whatever order the declaration writes them in.
- * Its composite literal forms are held by `compositeLiteralRefusals`. An engine whose `sqlWriting` is null states none
- * of these facts, so none is refused.
+ * Its composite literal forms are held by `compositeLiteralRefusals`. A temporal literal stated as data states a
+ * template for at least one kind, since data stating neither says what null says, so "writes every date and timestamp
+ * as quoted text" has one spelling. An engine whose `sqlWriting` is null states none of these facts, so none is refused.
  */
 function sqlWritingRuleRefusals(
   engine: EngineDeclaration,
@@ -839,6 +874,12 @@ function sqlWritingRuleRefusals(
 ): SchemaRefusal[] {
   if (engine.sqlWriting === null) return [];
   const refusals: SchemaRefusal[] = [];
+  const { temporalLiteral } = engine.sqlWriting;
+  if (typeof temporalLiteral === "object" && temporalLiteral !== null) {
+    if (temporalLiteral.date === null && temporalLiteral.timestamp === null) {
+      refusals.push(schemaRefusal("temporal-literal-empty", `${at}/sqlWriting/temporalLiteral`));
+    }
+  }
   const base = `${at}/sqlWriting/export`;
   const { bareSpelling, typeVocabulary } = engine.sqlWriting.export;
   for (const member of ["floatType", "exactNumericType", "numericWrapper"] as const) {
@@ -864,23 +905,23 @@ function sqlWritingRuleRefusals(
     if (spelled.has(name)) refusals.push(schemaRefusal("type-name-duplicate", `${base}/bareSpelling/${index}/name`));
     spelled.add(name);
   });
-  const { compositeLiterals, typedLiteral } = engine.sqlWriting.export;
+  const { compositeLiterals } = engine.sqlWriting.export;
   if (compositeLiterals !== undefined) {
-    refusals.push(...compositeLiteralRefusals(compositeLiterals, typedLiteral, `${base}/compositeLiterals`));
+    refusals.push(...compositeLiteralRefusals(compositeLiterals, `${base}/compositeLiterals`));
   }
   return refusals;
 }
 
 /**
- * The rules of an engine's composite literal forms the schema cannot state, at pointers under `at`: the forms stand only
- * beside a null `typedLiteral`, so one cell has one writer; at least one container is stated, since leaving the member
- * out is the one way to state none; no two containers share a call name without regard to ASCII case, the later
- * refused, since a declared type is recognised by its name alone; a map spelled as two arrays stands only beside an
- * array container, whose text writes each array; and the bare number pattern compiles with its flags.
+ * The rules of an engine's composite literal forms the schema cannot state, at pointers under `at`: at least one
+ * container is stated, since leaving the member out is the one way to state none; no two containers share a call name
+ * without regard to ASCII case, the later refused, since a declared type is recognised by its name alone; a map spelled
+ * as two arrays stands only beside an array container, whose text writes each array; and the bare number pattern
+ * compiles with its flags. The forms may stand beside a typed literal of the package's own, which Studio asks first for
+ * a cell and for each element inside a container, the forms writing a container it answers null for.
  */
-function compositeLiteralRefusals(forms: CompositeLiterals, typedLiteral: string | null, at: string): SchemaRefusal[] {
+function compositeLiteralRefusals(forms: CompositeLiterals, at: string): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
-  if (typedLiteral !== null) refusals.push(schemaRefusal("composite-literals-beside-typed-literal", at));
   const { array, map, row, numberType } = forms;
   if (array === null && map === null && row === null) refusals.push(schemaRefusal("composite-literals-empty", at));
   const named = new Set<string>();
@@ -1111,13 +1152,33 @@ function addressNameListRefusals(engine: EngineDeclaration, at: string): SchemaR
 }
 
 /**
+ * The refusals of `editor`'s other explain formats, at pointers under `at`: a list stated beside a null explain format
+ * is refused at the list, since a session of an engine that offers no explain states no format it measured, and an
+ * item equal to the declared format at the item, since the declared format is already one a session may state.
+ */
+function explainAlternativeRefusals(editor: EngineDeclaration["editor"], at: string): SchemaRefusal[] {
+  const alternatives = editor.explainFormatAlternatives;
+  if (alternatives === undefined) return [];
+  const pointer = `${at}/explainFormatAlternatives`;
+  if (editor.explainFormat === null) return [schemaRefusal("explain-alternatives-without-format", pointer)];
+  const refusals: SchemaRefusal[] = [];
+  alternatives.forEach((format, index) => {
+    if (format === editor.explainFormat)
+      refusals.push(schemaRefusal("explain-alternative-declared", `${pointer}/${index}`));
+  });
+  return refusals;
+}
+
+/**
  * The rules of one engine's editor the schema cannot state, at pointers under `at`: the engine's id, always a fence tag
  * naming it, is never a generic fence tag, which names no engine; a fence alias is never the engine's own id and never
  * a generic fence tag; and a request template of its dialect names no member twice across its object member, its
  * segments and its members, in that order, since the object it writes would hold one member where the template lists
  * two, and names an object member or states segments, since a template with neither writes no member from the clicked
- * object. A dialect row naming request functions states no request templates, since a dialect's requests have one
- * writer, and offers no count, since a request function writes none; a console its language states as data keeps
+ * object. The other explain formats a session may state stand only beside a declared explain format and never repeat
+ * it (`explainAlternativeRefusals`). A dialect row naming request functions states no request templates, since a dialect's requests have one
+ * writer, and offers Generate Count Query exactly where it names a count function, since no other writer writes a
+ * count for it and a function no offer calls is never called; a console its language states as data keeps
  * the rules of `consoleDataRuleRefusals`; a tokenizer its language states as data keeps the rules of
  * `tokenizerDataRuleRefusals`; and a completion table its language states as data keeps the rules of
  * `completionDataRuleRefusals`.
@@ -1130,12 +1191,15 @@ function editorRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
     if (alias === engine.id) refusals.push(schemaRefusal("fence-alias-engine-id", pointer));
     if (vocabularies.genericFenceTags.has(alias)) refusals.push(schemaRefusal("fence-alias-generic", pointer));
   });
+  refusals.push(...explainAlternativeRefusals(engine.editor, `${at}/editor`));
   const { dialect } = engine.editor;
   const generators = dialect === null ? null : dialect.generators;
   if (dialect !== null && dialect.requestFunctions !== undefined) {
     const pointer = `${at}/editor/dialect/requestFunctions`;
     if (generators !== null) refusals.push(schemaRefusal("dialect-requests-twice", pointer));
-    if (dialect.offersCountQuery) refusals.push(schemaRefusal("dialect-request-count", pointer));
+    if (dialect.offersCountQuery !== (dialect.requestFunctions.count !== undefined)) {
+      refusals.push(schemaRefusal("dialect-request-count", pointer));
+    }
   }
   if (generators !== null) {
     for (const form of ["table", "select"] as const) {
@@ -2883,6 +2947,29 @@ function migrationDdlSlots(engine: EngineDeclaration): MigrationDdlSlotValue[] {
   return [...createSlots, ...statementSlots.map((slot) => ({ slot, path: slot, value: ddl[slot] }))];
 }
 
+/** Every name of Studio's shared migration DDL functions, at any slot. */
+const MIGRATION_DDL_VOCABULARY: readonly string[] = Object.freeze(Object.values(SHARED_MIGRATION_DDL_FUNCTIONS).flat());
+
+/** Every name of Studio's shared SQL writing functions, at any slot. */
+const SQL_WRITING_VOCABULARY: readonly string[] = Object.freeze(Object.values(SHARED_SQL_WRITING_FUNCTIONS).flat());
+
+/**
+ * The names `engine` states at the SQL writing slots a package's engine may name a function of its own at (the SDK's
+ * `PACKAGE_SQL_WRITING_SLOTS`), each with its path under `sqlWriting`; none where its SQL writing is null or a slot is
+ * null. No shared name is listed at any of those slots, so every name there is the package's own.
+ */
+function packageSqlWritingNames(engine: EngineDeclaration): (readonly [string, string])[] {
+  const writing = engine.sqlWriting;
+  if (writing === null) return [];
+  const named: (readonly [string, string | null])[] = [
+    ["export/typedLiteral", writing.export.typedLiteral],
+    ["export/declareFromSample", writing.export.declareFromSample],
+    ["inlineEdit/boundEdit", writing.inlineEdit.boundEdit],
+    ["export/createTableKey/clause", writing.export.createTableKey?.clause ?? null],
+  ];
+  return named.filter((entry): entry is readonly [string, string] => entry[1] !== null);
+}
+
 /**
  * The rules of an engine's migration DDL the schema cannot state (docs/providers/CONTRACT.md, clauses S-17 and S-19), at
  * pointers under `at`: a written form stands only beside an `sqlWriting`, whose identifier quoting quotes every name the
@@ -3040,6 +3127,7 @@ function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
   refusals.push(...editorRuleRefusals(engine, at, vocabularies));
   refusals.push(...addressNameListRefusals(engine, at));
   refusals.push(...clausePatternRefusals(engine, at));
+  refusals.push(...completionQuotingRefusals(engine, at));
   refusals.push(...readQueryFormsRefusals(engine, at));
   refusals.push(...sqlStatementsRefusals(engine, at));
   refusals.push(...sqlWritingRuleRefusals(engine, at, vocabularies));
@@ -3200,8 +3288,11 @@ const PROXY_VARIABLES: readonly string[] = Object.freeze(["HTTP_PROXY", "HTTPS_P
  * engine that states no model, since no model states that kind, and statement sessions of execute, where stated, that
  * list readOnly exactly where execute honours it, so the read-only statement session is one fact stated twice alike,
  * no completion reader named by a package's engine (S-9), since a completion reader runs in the browser and no
- * package function runs there (M-32), and no migration DDL function a package's engine names but one of Studio's shared
- * functions for its slot (`SHARED_MIGRATION_DDL_FUNCTIONS`, S-19), for the same reason, and a row action function its
+ * package function runs there (M-32), so a package states its completion quoting as data or none, no migration DDL function a package's engine names but one of Studio's shared
+ * functions for its slot (`SHARED_MIGRATION_DDL_FUNCTIONS`, S-19), for the same reason, but at the slots of
+ * `PACKAGE_MIGRATION_DDL_SLOTS`, where its own function is called on Studio's server, no name of its own, at those slots
+ * or at the SQL writing slots of `PACKAGE_SQL_WRITING_SLOTS`, that is a shared function of another slot
+ * (`function-name-shared`), since Studio reads a shared name as the shared function, and a row action function its
  * dialect row names exactly where its object model declares at least one row action, since a package engine's row
  * action request is written by that function alone and Studio never calls one named for an engine that declares none.
  * Those last three rules are the manifest's and not the engine's: a bundled engine's declaration, read alone by
@@ -3279,15 +3370,24 @@ function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVoc
     refusals.push(...engineRuleRefusals(engine, `/engines/${index}`, vocabularies));
     if (engine.sqlText !== null) {
       for (const slot of ["formatSegment", "readQuotedQualifier"] as const) {
-        if (engine.sqlText.completion[slot] !== null) {
+        if (typeof engine.sqlText.completion[slot] === "string") {
           refusals.push(schemaRefusal("value-not-allowed", `/engines/${index}/sqlText/completion/${slot}`));
         }
       }
     }
     for (const { slot, path, value } of migrationDdlSlots(engine)) {
       const shared: readonly string[] = SHARED_MIGRATION_DDL_FUNCTIONS[slot];
-      if (typeof value === "string" && !shared.includes(value)) {
+      if (typeof value !== "string" || shared.includes(value)) continue;
+      const ownAdmitted: readonly string[] = PACKAGE_MIGRATION_DDL_SLOTS;
+      if (!ownAdmitted.includes(slot)) {
         refusals.push(schemaRefusal("value-not-allowed", `/engines/${index}/migrationDdl/${path}`));
+      } else if (MIGRATION_DDL_VOCABULARY.includes(value)) {
+        refusals.push(schemaRefusal("function-name-shared", `/engines/${index}/migrationDdl/${path}`));
+      }
+    }
+    for (const [path, value] of packageSqlWritingNames(engine)) {
+      if (SQL_WRITING_VOCABULARY.includes(value)) {
+        refusals.push(schemaRefusal("function-name-shared", `/engines/${index}/sqlWriting/${path}`));
       }
     }
     const declaresRowActions = (engine.objects?.rowActions.length ?? 0) > 0;
@@ -3529,8 +3629,16 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The SQL statement facts at ${at} are stated for an engine whose query language is not SQL, which no reader reads them for.`;
     case "written-in-beside-language-data":
       return `The written-in words at ${at} are stated beside statement language data, whose agent text states them.`;
+    case "sql-requests-beside-dialect":
+      return `The request functions at ${at} are named beside a dialect row that names request functions, and an object's requests have one writer.`;
+    case "function-name-shared":
+      return `The function name at ${at} is a shared function of another slot, so Studio could not tell the package's own function from it: name the package's function apart from every shared name.`;
     case "sql-statements-empty":
       return `The SQL statement facts at ${at} state nothing: an engine that states none leaves the member out.`;
+    case "completion-quoting-unread":
+      return `The completion at ${at} reads no quoted qualifier back, though its completions offer quoted names: state the quote it reads.`;
+    case "temporal-literal-empty":
+      return `The temporal literal at ${at} states no template for either kind: an engine that writes every date and timestamp as quoted text states null.`;
     case "char-range-inverted":
       return `The character range at ${at} has a minimum greater than its maximum.`;
     case "host-reader-without-host":
@@ -3567,6 +3675,10 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The fence alias at ${at} is a generic fence tag, which names a language several engines speak and no engine.`;
     case "engine-id-generic":
       return `The engine id at ${at} is a generic fence tag, which names a language several engines speak and no engine, while an engine's id is always a fence tag naming it.`;
+    case "explain-alternatives-without-format":
+      return `The other explain formats at ${at} are stated for an engine whose explain format is null, which offers no explain.`;
+    case "explain-alternative-declared":
+      return `The other explain format at ${at} is the engine's declared explain format, which a session may already state.`;
     case "wrapper-group-count":
       return `The wrapper pattern at ${at} does not capture exactly one group, the wrapped type.`;
     case "type-name-duplicate":
@@ -3792,7 +3904,7 @@ export function refusalSentence(refusal: ManifestRefusal): string {
     case "dialect-requests-twice":
       return `The request functions at ${at} are named beside request templates, and a dialect's requests have one writer.`;
     case "dialect-request-count":
-      return `The request functions at ${at} are named on a row that offers Generate Count Query, and a request function writes no count.`;
+      return `The request functions at ${at} name a count function where the row does not offer Generate Count Query, or offer it where they name none: a dialect whose package writes its requests offers the count exactly where it names the function that writes it.`;
     case "row-actions-unwritten":
       return `The row actions at ${at} are declared for an engine whose dialect row names no row action function, and a package engine's row action request is written only by that function.`;
     case "row-action-function-unused":
@@ -3875,8 +3987,6 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The one-count sentence at ${at} has no slot for its caution's one value.`;
     case "migration-decline-fill-unknown":
       return `The declined change at ${at} names a fill Studio does not fill into a line at that slot.`;
-    case "composite-literals-beside-typed-literal":
-      return `The composite literal forms at ${at} stand beside a typedLiteral that is not null, and one cell has one writer.`;
     case "composite-literals-empty":
       return `The composite literal forms at ${at} state no container: leave the member out where the engine has none.`;
     case "composite-name-duplicate":

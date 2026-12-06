@@ -9,6 +9,8 @@ import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
   CORE_ERROR_KINDS,
+  FIX_STATEMENT_MAX_CHARS,
+  isFixStatement,
   PROVIDER_ERROR_KEY,
   PROVIDER_ERROR_KINDS,
   PROVIDER_NOT_SENT_KINDS,
@@ -149,5 +151,51 @@ describe("providerError", () => {
         "PROFILE_PRIVILEGES_TOO_BROAD",
       );
     }
+  });
+
+  test("a fix statement is stated only on an authentication refusal", () => {
+    // A statement the person copies and runs to fix the refusal, its lines kept: it rides in the frozen record.
+    const fixStatement = `ALTER USER <name> ADD KEY PAIR k\n  PUBLIC_KEY = '${randomUUID()}'`;
+    const error = providerError("authentication", { message: randomUUID(), fixStatement });
+    expect(Object.getOwnPropertyDescriptor(error, PROVIDER_ERROR_KEY)?.value).toEqual({
+      kind: "authentication",
+      fixStatement,
+    });
+    expect(root.isFixStatement).toBe(isFixStatement);
+    expect(FIX_STATEMENT_MAX_CHARS).toBe(4096);
+    expect(isFixStatement("x".repeat(FIX_STATEMENT_MAX_CHARS))).toBe(true);
+    const longest = providerError("authentication", {
+      message: "m",
+      fixStatement: "x".repeat(FIX_STATEMENT_MAX_CHARS),
+    });
+    expect(Object.getOwnPropertyDescriptor(longest, PROVIDER_ERROR_KEY)?.value).toMatchObject({
+      kind: "authentication",
+    });
+
+    // On any other kind it is refused as the member, never echoed.
+    for (const kind of PROVIDER_ERROR_KINDS.filter((each) => each !== "authentication")) {
+      refusal(() => providerError(kind, { message: "m", fixStatement }), "fixStatement", fixStatement);
+    }
+    // Empty, over the bound, no string, or holding a control character other than a line feed, a format character
+    // (a bidirectional override among them) or a line or paragraph separator, each written as an escape here.
+    const value = randomUUID();
+    for (const bad of [
+      "",
+      `${value}${"x".repeat(FIX_STATEMENT_MAX_CHARS)}`,
+      `${value}\r\n`,
+      `${value}\t`,
+      `${value}\u0000`,
+      `${value}\u001b[2J`,
+      `${value}\u007f`,
+      `${value}\u0085`,
+      `${value}\u202e`,
+      `${value}\u200b`,
+      `${value}\u2028`,
+      `${value}\u2029`,
+    ]) {
+      expect([JSON.stringify(bad.slice(-6)), isFixStatement(bad)]).toEqual([JSON.stringify(bad.slice(-6)), false]);
+      refusal(() => providerError("authentication", { message: "m", fixStatement: bad }), "fixStatement", value);
+    }
+    refusal(() => providerError("authentication", { message: "m", fixStatement: 7 } as never), "fixStatement");
   });
 });

@@ -31,6 +31,7 @@ mock.module("@/lib/db/editor-language", () => ({
   // The stand-in registry carries no language of its own to register, no console or tokenizer stated as data, and no
   // completion source.
   declaredConsoleLanguages: () => ({}),
+  declaredEngineCompletions: () => ({}),
   declaredTokenizerLanguages: () => ({}),
   registerEditorLanguages: () => {},
   registerEditorCompletions: () => undefined,

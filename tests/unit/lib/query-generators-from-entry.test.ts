@@ -27,6 +27,7 @@ import {
   LANGUAGE_GENERATORS_REFUSED_SENTENCE,
   languageGeneratorRefusal,
   languageWriters,
+  requestFunctionNamed,
   requestWrittenOnServer,
   SQL_GENERATOR_FUNCTIONS,
   SQL_GENERATORS_REFUSED_SENTENCE,
@@ -363,6 +364,8 @@ describe("a package SQL engine's stated statement facts", () => {
     selectRowBound: "limit",
     constantPredicate: true,
     multiRowInsert: true,
+    countExpression: "COUNT(*)",
+    requestFunctions: null,
   };
   /** The paths a preview is written for: a bare lower-case name, an upper-case one and one holding a `$`. */
   const PREVIEW_PATHS: readonly (readonly string[])[] = [["cpu"], ["CPU"], ["a$b"]];
@@ -404,6 +407,48 @@ describe("a package SQL engine's stated statement facts", () => {
         `SELECT COUNT(*) AS row_count\nFROM ${table}`,
       );
     }
+  });
+
+  test("an SQL engine whose statement facts name request functions is written on the server", () => {
+    const browserRan = () => {
+      throw new Error("a package's function ran in the browser");
+    };
+    const both = plantedSqlEngine({
+      edit: withSqlStatements({
+        ...NONE,
+        requestFunctions: { table: "acmeTreeClick", select: "acmeGenerateQuery" },
+      }),
+      functions: { acmeTreeClick: browserRan, acmeGenerateQuery: browserRan },
+    });
+    expect(both.engine.client.sqlRequestFunctions).toEqual({ table: "acmeTreeClick", select: "acmeGenerateQuery" });
+    expect(requestWrittenOnServer(both.engine)).toBe(true);
+    expect((["table", "select", "count"] as const).map((form) => requestFunctionNamed(both.engine, form))).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    // The browser's writers refuse a form the package writes as a caller's defect, never a refusal the user reads.
+    const calls: readonly (readonly [string, () => unknown])[] = [
+      ["generateTableQuery", () => generateTableQuery(["orders"], both.engine, both.capabilities)],
+      ["generateSelectQuery", () => generateSelectQuery(["orders"], [ID], both.engine, both.capabilities)],
+    ];
+    for (const [name, call] of calls) {
+      const error = raisedBy(call);
+      expect([name, error instanceof Error, error instanceof GeneratorRefusedError]).toEqual([name, true, false]);
+      expect([name, (error as Error).message]).toEqual([
+        name,
+        `The SQL engine ${both.engine.id} has this request written by its provider package on Studio's server: ask requestWrittenOnServer first.`,
+      ]);
+    }
+    // Generate Count Query stays Studio's, from the count expression.
+    expect(generateCountQuery(["orders"], both.engine, both.capabilities)).toBe(
+      "SELECT COUNT(*) AS row_count\nFROM orders;",
+    );
+
+    // An engine whose facts name none is written in the browser.
+    const none = plantedSqlEngine({ edit: withSqlStatements({ ...NONE, terminator: "none" }) });
+    expect(none.engine.client.sqlRequestFunctions).toBeNull();
+    expect(requestWrittenOnServer(none.engine)).toBe(false);
   });
 
   test("a package SQL engine stating each quoting quotes a name as a declaration stating it does", () => {
@@ -526,7 +571,8 @@ describe("a package SQL engine's stated statement facts", () => {
 
   test("every served package SQL engine that states its statement facts has its preview written in them", () => {
     // The packages this build serves, read from their published manifests: each that states SQL statement facts is
-    // written as a declaration stating the same facts is, through the record and the capabilities the route composes.
+    // written as a declaration stating the same facts is, through the record and the capabilities the route composes,
+    // but a request its facts name a function for, which its package writes on Studio's server.
     const stating = [...publishedServerCatalog().engines.values()].filter(
       (record) => record.source.package !== null && record.sqlStatements !== null,
     );
@@ -542,15 +588,20 @@ describe("a package SQL engine's stated statement facts", () => {
         ...(facts.selectRowBound === "limit" ? {} : { selectRowBound: facts.selectRowBound }),
         ...(facts.constantPredicate ? {} : { supportsConstantPredicate: false }),
         ...(facts.multiRowInsert ? {} : { supportsMultiRowInsert: false }),
+        ...(facts.countExpression === "COUNT(*)" ? {} : { countExpression: facts.countExpression }),
       });
       for (const at of PREVIEW_PATHS) {
-        const preview = generateTableQuery(at, record, capabilities);
-        expect([record.id, at, preview]).toEqual([record.id, at, generateTableQuery(at, undefined, declared)]);
-        expect([record.id, preview.endsWith(";")]).toEqual([record.id, facts.terminator === "semicolon"]);
-        if (facts.previewTimeWindow !== null) expect(preview).toContain(`>= ${facts.previewTimeWindow.since}`);
-        expect(generateSelectQuery(at, columns, record, capabilities)).toBe(
-          generateSelectQuery(at, columns, undefined, declared),
-        );
+        if (!requestFunctionNamed(record, "table")) {
+          const preview = generateTableQuery(at, record, capabilities);
+          expect([record.id, at, preview]).toEqual([record.id, at, generateTableQuery(at, undefined, declared)]);
+          expect([record.id, preview.endsWith(";")]).toEqual([record.id, facts.terminator === "semicolon"]);
+          if (facts.previewTimeWindow !== null) expect(preview).toContain(`>= ${facts.previewTimeWindow.since}`);
+        }
+        if (!requestFunctionNamed(record, "select")) {
+          expect(generateSelectQuery(at, columns, record, capabilities)).toBe(
+            generateSelectQuery(at, columns, undefined, declared),
+          );
+        }
         expect(generateCountQuery(at, record, capabilities)).toBe(generateCountQuery(at, undefined, declared));
         expect(quoteIdentifier(at[0], record, capabilities)).toBe(quoteIdentifier(at[0], undefined, declared));
       }

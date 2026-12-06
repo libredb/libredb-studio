@@ -490,7 +490,6 @@ export const NON_ENGINE_PACKAGES: readonly NonEnginePackage[] = [
 
 const STORAGE_VALUE = "a STORAGE_PROVIDER value naming the storage backend, not the engine";
 const GITHUB_OWNER = "the GitHub organisation name in a repository reference, not the engine";
-const MARKER = "the product's prefix of a marker line Studio writes into a statement, not the engine";
 const MCP_SERVER = "the name of Studio's MCP server in a client configuration snippet, not the engine";
 const SOCIAL_HANDLE = "the product's social media handle, not the engine";
 const VSCODE_SECTION = "the VS Code extension's configuration section, not the engine";
@@ -584,12 +583,6 @@ export const EXCEPTIONS: readonly Exception[] = [
     ids: ["libredb"],
     line: 'return owner === "libredb" && repo === "libredb-studio" ? `#${number}` : `${owner}/${repo}#${number}`;',
     reason: GITHUB_OWNER,
-  },
-  {
-    file: "src/lib/explain/bigquery-dryrun.ts",
-    ids: ["libredb"],
-    line: 'export const BIGQUERY_DRY_RUN_MARKER = "-- libredb:bigquery-dry-run\\n";',
-    reason: MARKER,
   },
   {
     file: "src/lib/mcp/client-config.ts",

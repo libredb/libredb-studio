@@ -169,6 +169,7 @@ export const EXECUTE_REQUEST_FIELDS = Object.freeze([
   "params",
   "offset",
   "readOnly",
+  "plan",
 ] as const) satisfies readonly ExecuteRequestField[];
 
 /**
@@ -427,8 +428,8 @@ export type EngineMaintenance = Pick<Facets, "maintenance" | "maintenanceSpecs">
  * What a session answers narrower than its manifest's `calls`: a closed object at the paths of `calls`, every key
  * optional, every value a subset of the declared one. A key left out keeps the declared value. A later surface adds its
  * own top-level key: `maintenance` holds the placements the session's server accepts, one item for each operation the
- * provider measured, which only withdraw what the session's engine declares, and `runsStatements` states where the
- * session's statements run.
+ * provider measured, which only withdraw what the session's engine declares, `runsStatements` states where the
+ * session's statements run, and `explain` states the plan grammar the session's server accepts.
  */
 export interface Refinement {
   readonly calls?: {
@@ -462,6 +463,14 @@ export interface Refinement {
    * statement.
    */
   readonly runsStatements?: "on-host-thread";
+  /**
+   * The explain format the provider measured at open, where the engine's servers do not all accept one plan grammar:
+   * one of the formats the engine declares, its `editor.explainFormat` or one of its `editor.explainFormatAlternatives`,
+   * written as the manifest writes an explain format; or null where the session's server accepts none, which withdraws
+   * Explain for the session. Left out, the declared explain format stands. Studio builds the session's plans in the
+   * format it states.
+   */
+  readonly explain?: string | null;
 }
 
 /**
@@ -537,6 +546,12 @@ export interface ExecuteRequest {
    * `policy.readOnly` and `policy.sendsStatements` both true, which takes no execute without it (clause C-78).
    */
   readonly readOnly?: ReadOnlyExecute;
+  /**
+   * The statement is planned and never run: the answer is the rows of the plan the engine reports for it, or a refusal
+   * of a statement the engine cannot plan. Sent only to a package that honours `plan`, which Studio trusts never to run
+   * a statement sent with it, as it trusts one that honours `readOnly` never to write.
+   */
+  readonly plan?: true;
 }
 
 /** A notice the engine attached to a statement it completed. */

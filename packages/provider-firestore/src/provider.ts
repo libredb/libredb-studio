@@ -71,7 +71,7 @@ import {
   type FirestoreAgentSurfaceCall,
 } from "./agent-surface";
 import { firestoreTargetOf } from "./connection-options";
-import { type ConsoleRunResult, executeStatement } from "./console/execute";
+import { type ConsoleRunResult, executeStatement, planStatement } from "./console/execute";
 import { type EmulatorAddress, type FirestoreAuth, resolveFirestoreAuth } from "./credential-policy";
 import { databaseResourceRefusal, ERROR_SENTENCES, googleErrorOf } from "./errors";
 import { googleCredentialSecrets } from "./google/credentials";
@@ -327,8 +327,9 @@ function answerOf(result: Answered): ExecuteAnswer {
  * One console execute. A read-only request is the agent's read; a plain request on an agent-mode session is refused
  * before anything is sent, since the console reads documents, whose ids, fields and values are stored values; any other
  * is the editor's statement, re-parsed and compiled by `console/execute.ts` under the run registry: a cancel aborts its
- * request and the run answers the registry's cancel, whatever the aborted request raised. The manifest honours no
- * `params` and no page, so Studio's host sends a request neither, and the statement carries its own bound.
+ * request and the run answers the registry's cancel, whatever the aborted request raised; a statement sent with `plan`
+ * is planned there, never run, and answers its plan row (`planStatement`). The manifest honours no `params` and no page,
+ * so Studio's host sends a request neither, and the statement carries its own bound.
  */
 async function execute(session: FirestoreSession, request: ExecuteRequest, ctx: CallContext): Promise<ExecuteAnswer> {
   if (request.readOnly !== undefined) return readOnlyExecute(session, request.statement, request.readOnly, ctx);
@@ -337,7 +338,7 @@ async function execute(session: FirestoreSession, request: ExecuteRequest, ctx: 
     const run = session.runs.begin(request.runId, callSignal(session, ctx));
     try {
       // `...base` gives ExecuteDeps its credential and its secret forms.
-      const result = await executeStatement(request.statement, {
+      const result = await (request.plan === true ? planStatement : executeStatement)(request.statement, {
         client: session.client,
         signal: run.signal,
         now: () => session.seams.now(),

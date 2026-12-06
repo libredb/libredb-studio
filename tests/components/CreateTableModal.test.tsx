@@ -22,9 +22,8 @@ type Engine = "postgres" | "limited" | "duckdb" | "plain";
 
 /**
  * PostgreSQL's capabilities as provider-meta answers its package's served record: its create-table grammar is the form
- * its package declares. Studio composes no identifier limit for a package record (the plan's gap
- * `postgres/createTableIdentifierBytes`), so the `limited` engine of these tests is these capabilities with the 63-byte
- * limit PostgreSQL truncates at stated, which is how the form's limit is pinned apart from any served engine.
+ * its package declares, and its identifier byte bound the 63 bytes PostgreSQL truncates a name at, which its form
+ * states. The `limited` engine of these tests is these capabilities, named apart so a test about the bound says so.
  */
 const POSTGRES_CAPABILITIES = publishedEngine("postgres").capabilities;
 const POSTGRES_CREATE_TABLE = POSTGRES_CAPABILITIES.createTable as CreateTableSpec;
@@ -60,11 +59,11 @@ const PLAIN_CREATE_TABLE: CreateTableSpec = {
 /**
  * Each engine's capabilities the form reads: its create-table grammar, how it quotes, and, for `limited`, the
  * identifier limit PostgreSQL truncates at. PostgreSQL's are its served record's, DuckDB's grammar is the one its
- * package manifest states.
+ * package manifest states, with no identifier limit.
  */
 const CAPS = {
   postgres: POSTGRES_CAPABILITIES,
-  limited: { ...POSTGRES_CAPABILITIES, maxIdentifierBytes: 63 },
+  limited: POSTGRES_CAPABILITIES,
   duckdb: {
     queryLanguage: "sql",
     defaultPort: null,
@@ -304,6 +303,14 @@ describe("CreateTableModal", () => {
     expect(typeNames("postgres", "MyTable", "Order_Id").sql).toContain("CREATE TABLE MyTable (\n  Order_Id ");
     cleanup();
     expect(typeNames("postgres", "select", "id").sql).toContain("CREATE TABLE select (");
+  });
+
+  test("PostgreSQL's served Create Table form refuses a name past the 63 bytes PostgreSQL would truncate it to", () => {
+    // The bound is the one the PostgreSQL package's Create Table form states, as provider-meta answers it.
+    expect(POSTGRES_CAPABILITIES.maxIdentifierBytes).toBe(63);
+    const { baseElement, sql } = typeNames("postgres", "ü".repeat(32), "id");
+    expect(baseElement.querySelector("#tableName-error")?.textContent).toBe("Table name must be at most 63 bytes");
+    expect(sql).toBe("-- Correct the names to see SQL");
   });
 
   test("a name past the engine's identifier limit is refused under its field, not shortened by the engine", () => {

@@ -46,23 +46,24 @@ describe("the manifest", () => {
 
   test("the engine entry equals MySQL's legacy declaration but the rows this package states as data", () => {
     // Each difference is a row the move states as data in place of a function Studio held under the engine's id: the
-    // paste's claims for the package's own paste reader, with no URL TLS reader, two migration declines and the column restatement,
-    // Studio's default generators with the statement facts that quote with a backtick and bound with LIMIT, the host
-    // paging and the read query forms that serve run_read_query, and the schema refresh pattern, the implicit commit
-    // lists and the writing forms the legacy provider answered in code; and the object model, the grants and the
-    // presentation it stated in code and in the register. The connection string joins the fields: the legacy provider
+    // paste's claims for the package's own paste reader, with no URL TLS reader, two migration functions of its own
+    // and the column restatement, Studio's default generators with the statement facts that quote with a backtick and
+    // bound with LIMIT, the host paging and the read query forms that serve run_read_query, and the schema refresh
+    // pattern, the implicit commit lists and the writing forms the legacy provider answered in code, the explain grammar
+    // it measured at connect, which a session now states among the formats the manifest declares; and the object model,
+    // the grants and the presentation it stated in code and in the register. The connection string joins the fields: the legacy provider
     // read it off the whole connection, and the host hands a package only the fields its declaration names.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/connection/connectionString/paste/claims (added)",
       "/connection/connectionString/urlTls",
       "/connection/fields",
+      "/editor/explainFormatAlternatives (added)",
       "/editor/implicitCommit (added)",
       "/editor/schemaRefresh (added)",
       "/grants (added)",
       "/migrationDdl/dropForeignKey",
       "/migrationDdl/dropIndex",
       "/migrationDdl/modifyColumn",
-      "/migrationDdl/reasons",
       "/objects (added)",
       "/presentation (added)",
       "/sqlGenerators",
@@ -104,6 +105,8 @@ describe("the manifest", () => {
       // carried several rows.
       constantPredicate: true,
       multiRowInsert: true,
+      countExpression: "COUNT(*)",
+      requestFunctions: null,
     });
     expect(engine?.sqlGenerators).toBeNull();
   });
@@ -117,19 +120,16 @@ describe("the manifest", () => {
     expect(engine?.sqlWriting?.export.typedLiteral).toBeNull();
   });
 
-  test("the migration restates a column under MODIFY COLUMN and declines dropping an index or a foreign key, each reason listed once", () => {
+  test("the migration restates a column under MODIFY COLUMN and drops an index and a foreign key with the package's own functions", () => {
     const ddl = engine?.migrationDdl;
     if (ddl?.tableDdl !== "written") throw new Error("The manifest writes no table DDL.");
-    const reasons = [
-      "MySQL names the table in DROP INDEX <index> ON <table>; write the index change by hand.",
-      "MySQL drops one with ALTER TABLE ... DROP FOREIGN KEY; write the change by hand.",
-    ];
     expect(ddl.modifyColumn).toEqual({
       restate: { words: "MODIFY COLUMN", nullability: "nullOrNotNull", removeDroppedDefault: null },
     });
-    expect(ddl.dropIndex).toEqual({ decline: `-- MySQL: Cannot drop this index. ${reasons[0]}` });
-    expect(ddl.dropForeignKey).toEqual({ decline: `-- MySQL: Cannot drop this foreign key. ${reasons[1]}` });
-    expect(ddl.reasons).toEqual(reasons);
+    // The legacy writers' statements, ported into src/migration-ddl.ts, which Studio's server calls.
+    expect(ddl.dropIndex).toBe("mysqlDropIndex");
+    expect(ddl.dropForeignKey).toBe("mysqlDropForeignKey");
+    expect(ddl.reasons).toEqual([]);
     // The slots the shared functions write as MySQL takes them stay the declaration's.
     expect(ddl.transactionWrapper).toEqual({ begin: "BEGIN;", commit: "COMMIT;" });
     expect(ddl.addColumn).toBe("addColumnStandard");

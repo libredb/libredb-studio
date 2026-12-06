@@ -205,6 +205,30 @@ export const PROVIDER_PROFILE_DENY_CODES = Object.freeze([
 
 export type ProviderProfileDenyCode = (typeof PROVIDER_PROFILE_DENY_CODES)[number];
 
+/** The longest fix statement a package may state, in UTF-16 code units. */
+export const FIX_STATEMENT_MAX_CHARS = 4096;
+
+/**
+ * A character a fix statement may not hold: a control character other than a line feed, a format character (a
+ * bidirectional override among them) and a line or paragraph separator, so the statement drawn for the person to copy
+ * is the statement they read.
+ */
+const FIX_STATEMENT_REFUSED_CHARACTER = /(?!\n)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+
+/**
+ * Whether `value` is a fix statement a package may state on an `authentication` error: a string of 1 to
+ * `FIX_STATEMENT_MAX_CHARS` code units holding no control character but a line feed, no format character and no line
+ * or paragraph separator. Studio's core reads a package's record with the same rule.
+ */
+export function isFixStatement(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= FIX_STATEMENT_MAX_CHARS &&
+    !FIX_STATEMENT_REFUSED_CHARACTER.test(value)
+  );
+}
+
 /** What a package states of its error beside the kind: its words, and the members the record may carry. */
 export interface ProviderErrorDetails {
   /** The error's message, which Studio's client receives only as the engine's register row grants (clause C-112). */
@@ -220,6 +244,12 @@ export interface ProviderErrorDetails {
    * `execution-profile`. Where it is absent, Studio answers the refusal as `PROFILE_UNSUPPORTED_BY_PROVIDER`.
    */
   readonly reasonCode?: ProviderProfileDenyCode;
+  /**
+   * A statement the person can copy and run to fix the refusal, such as the one that registers a refused key, stated
+   * only on kind `authentication` and matching `isFixStatement`. Studio answers it beside the message where the
+   * engine's register row grants the package's words, through core's scrub, and Test Connection draws it to copy.
+   */
+  readonly fixStatement?: string;
 }
 
 /** The record a provider error carries under `PROVIDER_ERROR_KEY`, frozen, each absent member left out. */
@@ -230,9 +260,18 @@ export interface ProviderErrorRecord {
   readonly sqlState?: string;
   /** The stated deny code, only on kind `execution-profile`. */
   readonly reasonCode?: ProviderProfileDenyCode;
+  /** The stated fix statement, only on kind `authentication`. */
+  readonly fixStatement?: string;
 }
 
-const DETAIL_MEMBERS: readonly string[] = ["message", "outcome", "engineCode", "sqlState", "reasonCode"];
+const DETAIL_MEMBERS: readonly string[] = [
+  "message",
+  "outcome",
+  "engineCode",
+  "sqlState",
+  "reasonCode",
+  "fixStatement",
+];
 
 /** A refusal of `providerError`'s input naming `member`, never its value. */
 function refused(member: string, rule: string): TypeError {
@@ -253,8 +292,9 @@ function isPlainObject(value: unknown): value is Record<PropertyKey, unknown> {
  * @throws {TypeError} Naming the member, never its value or a key the caller chose, for a kind outside
  * `PROVIDER_ERROR_KINDS`, details that are not a plain object or hold a member the record does not define, a message
  * that is no string, an outcome other than `not-sent` or on a kind outside `PROVIDER_NOT_SENT_KINDS`, an engine code
- * outside `ENGINE_CODE_PATTERN`, a SQLSTATE outside `SQLSTATE_PATTERN`, and a reason code outside
- * `PROVIDER_PROFILE_DENY_CODES` or on a kind other than `execution-profile`.
+ * outside `ENGINE_CODE_PATTERN`, a SQLSTATE outside `SQLSTATE_PATTERN`, a reason code outside
+ * `PROVIDER_PROFILE_DENY_CODES` or on a kind other than `execution-profile`, and a fix statement `isFixStatement` refuses
+ * or on a kind other than `authentication`.
  */
 export function providerError(kind: ProviderErrorKind, details: ProviderErrorDetails): Error {
   if (!(PROVIDER_ERROR_KINDS as readonly unknown[]).includes(kind)) {
@@ -262,9 +302,12 @@ export function providerError(kind: ProviderErrorKind, details: ProviderErrorDet
   }
   if (!isPlainObject(details)) throw refused("details", "is not a plain object");
   if (Reflect.ownKeys(details).some((key) => typeof key !== "string" || !DETAIL_MEMBERS.includes(key))) {
-    throw refused("details", "hold a member other than message, outcome, engineCode, sqlState and reasonCode");
+    throw refused(
+      "details",
+      "hold a member other than message, outcome, engineCode, sqlState, reasonCode and fixStatement",
+    );
   }
-  const { message, outcome, engineCode, sqlState, reasonCode } = details;
+  const { message, outcome, engineCode, sqlState, reasonCode, fixStatement } = details;
   if (typeof message !== "string") throw refused("message", "is not a string");
   if (outcome !== undefined) {
     if (outcome !== "not-sent") throw refused("outcome", "is not not-sent");
@@ -284,12 +327,22 @@ export function providerError(kind: ProviderErrorKind, details: ProviderErrorDet
     }
     if (kind !== "execution-profile") throw refused("reasonCode", "is stated on a kind other than execution-profile");
   }
+  if (fixStatement !== undefined) {
+    if (!isFixStatement(fixStatement)) {
+      throw refused(
+        "fixStatement",
+        `is not a string of 1 to ${FIX_STATEMENT_MAX_CHARS} characters free of control characters but a line feed, format characters and line or paragraph separators`,
+      );
+    }
+    if (kind !== "authentication") throw refused("fixStatement", "is stated on a kind other than authentication");
+  }
   const record: ProviderErrorRecord = Object.freeze({
     kind,
     ...(outcome === undefined ? {} : { outcome }),
     ...(engineCode === undefined ? {} : { engineCode }),
     ...(sqlState === undefined ? {} : { sqlState }),
     ...(reasonCode === undefined ? {} : { reasonCode }),
+    ...(fixStatement === undefined ? {} : { fixStatement }),
   });
   const error = new Error(message);
   Object.defineProperty(error, PROVIDER_ERROR_KEY, {

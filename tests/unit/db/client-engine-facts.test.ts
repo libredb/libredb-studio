@@ -61,6 +61,7 @@ const CLIENT_KEYS = [
   "monitoring",
   "objectModel",
   "sqlGenerators",
+  "sqlRequestFunctions",
   "sqlWriting",
 ];
 
@@ -417,7 +418,9 @@ describe("client engine facts", () => {
       fenceAliases: [],
       binding: { queryLanguage: "sql", queryDialect: null, explainFormat: null },
       queryEditor,
+      besideCompletion: null,
       sqlGenerators: null,
+      sqlRequestFunctions: null,
       sqlWriting: null,
       migrationDdl: null,
       statementLanguageData: null,

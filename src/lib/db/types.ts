@@ -31,6 +31,7 @@ import type { DialectRequests } from "@libredb/provider-sdk/manifest";
 import type { MonitoringPanel } from "./engine-facets/types";
 import type { RunReadAllowance } from "./read-allowance";
 import type { DialectRequestColumn, MetadataOnlyDeclaration } from "@libredb/provider-sdk/calls";
+import type { SchemaDiff } from "../schema-diff/types";
 
 // ============================================================================
 // Pool Configuration
@@ -497,8 +498,9 @@ export type TypedConfirmationAsk =
  * The answers of an engine's dialect row that decide what the row menus and the result export offer: its catalog
  * entry's `client.editor.dialect` (docs/providers/CONTRACT.md, clause M-50), or null where the engine states no
  * dialect. A served engine's entry and a server record both carry it, and each reader passes its engine's; no reader
- * looks a dialect up by name. The four offers, and the row's request templates, which `offersCountQuery` reads because
- * a template writes no count.
+ * looks a dialect up by name. The four offers, the row's request templates, which `offersCountQuery` reads because
+ * a template writes no count, and its request functions where it names them, whose count function `offersColumnProfiling`
+ * reads, since a profile beside a language other than SQL is read over the documents those functions' requests read.
  */
 export interface DialectOffers {
   readonly offersColumnProfiling: boolean;
@@ -506,6 +508,7 @@ export interface DialectOffers {
   readonly offersCountQuery: boolean;
   readonly offersSqlExport: boolean;
   readonly generators: DialectRequests;
+  readonly requestFunctions?: { readonly count?: string };
 }
 
 /**
@@ -514,10 +517,13 @@ export interface DialectOffers {
  * `src/components/schema-explorer/TableItem.tsx`) and `POST /api/db/profile` ask, so that no
  * menu offers an action the route refuses.
  *
- * The route writes SQL aggregates alone, so profiling is offered for `"sql"` and for no other language: a
- * language's own grammar, JSON's dialects included, is never sent an SQL aggregate (#1085). The engine's dialect row,
- * `dialect`, is not read: a dialect declared beside `"sql"` is offered profiling, while `offersCountQuery` below
- * withholds its count, and a row's `offersColumnProfiling` beside any other language offers nothing the route writes.
+ * The route writes SQL aggregates for `"sql"`, so profiling is offered for it whatever the engine's dialect row says: a
+ * dialect declared beside `"sql"` is offered profiling, while `offersCountQuery` below withholds its count. Beside any
+ * other language a language's own grammar is never sent an SQL aggregate (#1085): it is offered only where its dialect
+ * row, `dialect`, offers the profile (`offersColumnProfiling`) and names its package's request functions with a count
+ * among them, and the route then reads the documents the row's Generate Query request reads and the total its count
+ * request answers, both written on Studio's server. A row's `offersColumnProfiling` beside such a language offers
+ * nothing where the row names no count function.
  *
  * An engine declaring `supportsColumnProfiling: false` is refused before the language rule, whatever it speaks.
  *
@@ -530,7 +536,8 @@ export function offersColumnProfiling(
 ): boolean {
   if (capabilities === undefined) return false;
   if (capabilities.supportsColumnProfiling === false) return false;
-  return capabilities.queryLanguage === "sql";
+  if (capabilities.queryLanguage === "sql") return true;
+  return dialect !== null && dialect.offersColumnProfiling && dialect.requestFunctions?.count !== undefined;
 }
 
 /**
@@ -577,9 +584,11 @@ export function offersCodeGeneration(
  * PromQL counts series at an instant, which is not the row count this action promises.
  *
  * An engine with a dialect row is offered it only where its row's `offersCountQuery` (`dialect`, from the engine's
- * catalog entry) says so, which no row states today, and its row states no request templates: a template writes a
- * tree click's request and Generate Query's, never a count (docs/providers/CONTRACT.md, clause M-50), so a row stating
- * templates is offered no count whatever its `offersCountQuery` states, and no menu draws a count its writer refuses.
+ * catalog entry) says so, and its row states no request templates: a template writes a tree click's request and
+ * Generate Query's, never a count (docs/providers/CONTRACT.md, clause M-50), so a row stating templates is offered no
+ * count whatever its `offersCountQuery` states, and no menu draws a count its writer refuses. A row naming request
+ * functions offers the count exactly where it names a count function, which admission holds, and that count is written
+ * on Studio's server (`requestFunctionNamed`, src/lib/db/query-generators/index.ts).
  *
  * A derived grouping is refused on top of the language, because a Redis `user:*` row is a
  * summary this server built and there is no object to address (#427).
@@ -671,7 +680,8 @@ export type ExplainFormat =
   | "databend-text"
   | "bigquery-dryrun"
   | "snowflake-json"
-  | "spark-text";
+  | "spark-text"
+  | "plan-rows";
 
 /**
  * How deep an engine's container chain is, in the TYPE rather than only in a derivation.
@@ -1707,6 +1717,14 @@ export interface ProviderCapabilities {
    * read by the import builder and the Test Data Generator, never by a type-id.
    */
   supportsMultiRowInsert?: boolean;
+  /**
+   * The count Generate Count Query writes, for an SQL engine whose count is not `COUNT(*)`.
+   *
+   * Absent means `COUNT(*)`. An engine whose `COUNT(*)` answers a 32-bit int, which overflows past 2,147,483,647 rows,
+   * states its 64-bit count, such as `COUNT_BIG(*)`. A package states it as its SQL statement facts' `countExpression`
+   * (`sqlStatementMembers` in src/lib/db/client-capabilities.ts), read by `generateCountQuery`, never by a type-id.
+   */
+  countExpression?: string;
   /**
    * How a preview reads each column, for an engine whose driver misreads some column types
    * when they are selected as they are (#786).
@@ -3943,11 +3961,12 @@ export interface ObjectSourceDocument {
 
 /**
  * Which request is asked for, of an engine whose provider package writes its own requests: the one an object's
- * activation runs (`table`), the one Generate Query writes into a tab (`select`), or the one a row action the engine's
- * object model declares for the object's kind runs (`rowAction`). The words are the forms a package's dialect row names
+ * activation runs (`table`), the one Generate Query writes into a tab (`select`), the one Generate Count Query writes
+ * into a tab (`count`), or the one a row action the engine's object model declares for the object's kind runs
+ * (`rowAction`). The words are the forms a package's dialect row names
  * its request functions under (`editor.dialect.requestFunctions`).
  */
-export type ObjectRequestForm = "table" | "select" | "rowAction";
+export type ObjectRequestForm = "table" | "select" | "count" | "rowAction";
 
 /**
  * One of the object's columns as a request is written from it: its name and the type its column reader answered, and
@@ -3957,7 +3976,7 @@ export type ObjectRequestColumn = DialectRequestColumn;
 
 /**
  * What a request is written from, one record per form:
- * - a tree click's (`table`) and Generate Query's (`select`): the object's path, its columns as the tree holds them (an
+ * - a tree click's (`table`), Generate Query's (`select`) and Generate Count Query's (`count`): the object's path, its columns as the tree holds them (an
  *   empty list where it holds none), each a record of a name and a type alone, `namesKey`, true where the path names
  *   one key the key browser opened and left out otherwise, and `readRanges`, the object's readable pieces as the tree
  *   listed them (`DatabaseObject.readRanges`), left out where it listed none;
@@ -3970,7 +3989,7 @@ export type ObjectRequestColumn = DialectRequestColumn;
  */
 export type ObjectRequestInput =
   | {
-      readonly form: "table" | "select";
+      readonly form: "table" | "select" | "count";
       readonly path: readonly string[];
       readonly columns: readonly ObjectRequestColumn[];
       readonly namesKey?: true;
@@ -3982,6 +4001,49 @@ export type ObjectRequestInput =
       readonly action: string;
       readonly kind: string;
     };
+
+/**
+ * What Studio's server writes an engine's SQL from, for an engine whose provider package names a function of its own
+ * at an SQL writing or migration DDL slot (the SDK's `PACKAGE_SQL_WRITING_SLOTS` and `PACKAGE_MIGRATION_DDL_SLOTS`),
+ * one record per form:
+ * - the result export's SQL forms (`export`): `format`, `sql-insert` or `sql-ddl`; the columns the rows are written by,
+ *   `fields`, resolved over every row exported; the rows themselves, as the person sees them, so masked where the page
+ *   masks; `firstRow`, the index among every row exported of `rows[0]`, which a skipped row's comment numbers from, so
+ *   an export sent in row chunks names each row as one sent whole does; the tab's title, `tabName`, and the statement
+ *   that read the rows, `query`, where the rows are the tab's own, which name the table; and the declared column types,
+ *   `columnTypes`, where the result declared them;
+ * - the schema diff's migration (`migration`): the diff;
+ * - the inline edit's bound values (`bound-edit`): the edits of one row that are not NULL, in their order, each the text
+ *   it writes and its column's declared type, null where the result declared none.
+ *
+ * None holds a connection, which the route or the host's server passes beside it. A record rather than arguments, as
+ * `ObjectRequestInput` is.
+ */
+export type SqlWritingInput =
+  | {
+      readonly form: "export";
+      readonly format: "sql-insert" | "sql-ddl";
+      readonly fields: readonly string[];
+      readonly rows: readonly Readonly<Record<string, unknown>>[];
+      readonly firstRow: number;
+      readonly tabName: string;
+      readonly query?: string;
+      readonly columnTypes?: Readonly<Record<string, string>>;
+    }
+  | { readonly form: "migration"; readonly diff: SchemaDiff }
+  | {
+      readonly form: "bound-edit";
+      readonly edits: readonly { readonly text: string; readonly declaredType: string | null }[];
+    };
+
+/**
+ * What Studio's server answers for a `SqlWritingInput`: the export's or the migration's text (`{ text }`), or for the
+ * bound edits each edit's SET right-hand side in their order and the values those bind (`{ values, binds }`), the
+ * placeholders numbered from one in the order the binds are listed, so the browser binds them first, before its key.
+ */
+export type SqlWritingAnswer =
+  | { readonly text: string }
+  | { readonly values: readonly string[]; readonly binds: readonly string[] };
 
 export type ObjectPartEdit = { readonly offered: true } | { readonly offered: false; readonly reason: string };
 

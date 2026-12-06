@@ -44,7 +44,7 @@ describe("the call vocabularies", () => {
       (SCHEMA.$defs.executeRequestField?.enum ?? []).map(String),
     );
     expect(Object.isFrozen(CONSOLE_FACETS)).toBe(true);
-    expect<readonly string[]>([...EXECUTE_REQUEST_FIELDS]).toEqual(["params", "offset", "readOnly"]);
+    expect<readonly string[]>([...EXECUTE_REQUEST_FIELDS]).toEqual(["params", "offset", "readOnly", "plan"]);
     expect(Object.isFrozen(EXECUTE_REQUEST_FIELDS)).toBe(true);
   });
 

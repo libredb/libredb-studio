@@ -1,10 +1,10 @@
 /**
  * The package's function table: by engine id, then by the name the manifest states at a function slot. Firestore's one
  * engine names the two readers of fsquery's language data (`language.ts`), the agent's request reader and the
- * confirmation reader, and its dialect's two request functions (`console/generators.ts`), the tree click's and
- * Generate Query's. Studio's host calls a function of the table on its server, never through the record.
+ * confirmation reader, and its dialect's three request functions (`console/generators.ts`), the tree click's,
+ * Generate Query's and Generate Count Query's. Studio's host calls a function of the table on its server, never through the record.
  */
-import { firestoreSelectQuery, firestoreTableQuery } from "./console/generators";
+import { firestoreCountQuery, firestoreSelectQuery, firestoreTableQuery } from "./console/generators";
 import { fsqueryConfirmation, readFsqueryAgentRequest } from "./language";
 
 export const FIRESTORE_FUNCTIONS = Object.freeze({
@@ -13,5 +13,6 @@ export const FIRESTORE_FUNCTIONS = Object.freeze({
     fsqueryConfirmation,
     firestoreTableQuery,
     firestoreSelectQuery,
+    firestoreCountQuery,
   }),
 });

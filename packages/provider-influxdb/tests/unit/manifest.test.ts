@@ -376,6 +376,8 @@ describe("the manifest", () => {
       // carried several rows.
       constantPredicate: true,
       multiRowInsert: true,
+      countExpression: "COUNT(*)",
+      requestFunctions: null,
     } as never);
     // Each also as written, so a stale capture cannot pass on both sides of the comparison above.
     expect(facts?.identifierQuoting).toBe("double-always");

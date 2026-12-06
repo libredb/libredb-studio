@@ -18,6 +18,8 @@ import type {
   ObjectSourceDocument,
   ProviderCapabilities,
   ProviderLabels,
+  SqlWritingAnswer,
+  SqlWritingInput,
 } from "@/lib/db/types";
 
 // === Connection (platform → studio) ===
@@ -217,6 +219,26 @@ export interface WorkspaceObjectReader {
    * `requestWriter` in `src/workspace/hooks/use-connection-adapter.ts`.
    */
   writeObjectRequest?(connectionId: string, input: ObjectRequestInput): Promise<string>;
+  /**
+   * The SQL Studio's server writes with a provider package engine's own SQL writing and migration functions, if this
+   * host can ask its server for it: the result export's SQL forms (`export`), the schema diff's migration (`migration`)
+   * or one row's inline edit bound values (`bound-edit`).
+   *
+   * Asked only for a form of an engine whose catalog entry names its package's own function for it
+   * (`sqlWrittenOnServer`, `migrationWrittenOnServer`), never for another: the workspace writes every other engine's
+   * SQL in the browser. A package's code never runs in the browser, so the workspace asks its host, and the host's
+   * server answers with `writeEngineSql` of `@libredb/studio/providers`, which writes it as Studio's own server does.
+   * `input` is the form and what it is written from (`SqlWritingInput`): an export's rows go as the workspace holds
+   * them, in row chunks of at most 4 MiB of JSON each, which the workspace joins. Two lines are the whole of a host's
+   * part: in the browser, forward `connectionId` and `input` whole to the host's server; on the server,
+   * `writeEngineSql(connectionOf(connectionId), input)`, whose answer goes back unchanged.
+   *
+   * OPTIONAL, by B76's rule: where it is missing, the workspace refuses those forms of such an engine with its own fixed
+   * sentence and writes nothing, since it has no other writer for them.
+   *
+   * THE WORKSPACE CALLS IT BOUND, for the reason `describeObject` above states.
+   */
+  writeEngineSql?(connectionId: string, input: SqlWritingInput): Promise<SqlWritingAnswer>;
   /**
    * The host's own editor, if it has one (#789 Phase 3, from discussion #778).
    *

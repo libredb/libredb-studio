@@ -37,7 +37,7 @@ function expectSameRow(actual: SqlGrammarSpec | null, expected: SqlGrammarSpec, 
 /** `engine` with its served SQL text's completion readers replaced by `completion`, as a later catalog serves. */
 function withCompletion(
   engine: ClientEngine,
-  completion: { formatSegment: string | null; readQuotedQualifier: string | null },
+  completion: NonNullable<ClientEngine["sqlText"]>["declared"]["completion"],
 ): ClientEngine {
   const sqlText = engine.sqlText;
   if (sqlText === null) throw new Error(`${engine.id} is served no SQL text`);
@@ -104,5 +104,32 @@ describe("an engine's SQL text from its catalog entry", () => {
     expect(() =>
       sqlTextOf(withCompletion(engine, { formatSegment: null, readQuotedQualifier: "acmeReadQualifier" })),
     ).toThrow(`${engine.id} names the function "acmeReadQualifier", which Studio holds no function for.`);
+  });
+
+  test("completion quoting stated as data quotes a segment its bare name pattern or quoted words refuse, and reads a quoted qualifier back", () => {
+    const { engine } = plantedSqlEngine();
+    const row = sqlTextOf(
+      withCompletion(engine, {
+        formatSegment: { quote: '"', bareName: "^[a-z_][a-z0-9_]*$", quotedWords: ["user"] },
+        readQuotedQualifier: { quote: '"' },
+      }),
+    );
+    const format = row?.completion.formatSegment;
+    const read = row?.completion.readQuotedQualifier;
+    if (typeof format !== "function" || typeof read !== "function") throw new Error("no completion quoting composed");
+    expect(["orders", "_x1", "user", "Orders", "name$1", 'odd"name', "1st"].map(format)).toEqual([
+      "orders",
+      "_x1",
+      '"user"',
+      '"Orders"',
+      '"name$1"',
+      '"odd""name"',
+      '"1st"',
+    ]);
+    // The qualifier before the dot, when it is written in the quote, with its doubled quotes undone; none otherwise.
+    expect(read('SELECT "Odd""Name".')).toBe('Odd"Name');
+    expect(read('SELECT "public"."users".')).toBe("users");
+    expect(read("SELECT users.")).toBeUndefined();
+    expect(read('SELECT "users"')).toBeUndefined();
   });
 });

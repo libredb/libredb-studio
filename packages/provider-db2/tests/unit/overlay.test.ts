@@ -36,19 +36,23 @@ function outcome(compose: () => string): string | { reasonCode: string; message:
 }
 
 describe("Db2's agent overlay", () => {
-  test("the function table serves the four catalog composers and the paste reader under db2 alone, the names the manifest states", () => {
+  test("the function table serves the four catalog composers, the paste reader and the two request functions under db2 alone, the names the manifest states", () => {
     expect(Object.keys(DB2_FUNCTIONS)).toEqual(["db2"]);
     expect(Object.keys(DB2_FUNCTIONS.db2).sort()).toEqual([
       "catalogColumns",
       "catalogIndexes",
       "catalogRelations",
       "catalogStatistics",
+      "db2Select",
+      "db2Table",
       "pasteReader",
     ]);
     expect(
       [
         ...Object.values(manifest.engines[0].agent.overlay.dialect.catalogRead.compose),
         manifest.engines[0].connection.connectionString.paste.reader,
+        manifest.engines[0].sqlStatements.requestFunctions.table,
+        manifest.engines[0].sqlStatements.requestFunctions.select,
       ].sort(),
     ).toEqual(Object.keys(DB2_FUNCTIONS.db2).sort());
     expect(DB2_FUNCTIONS.db2.pasteReader).toBe(pasteReader);

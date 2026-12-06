@@ -357,6 +357,8 @@ describe("a package SQL engine's written-in words", () => {
           selectRowBound: "limit",
           constantPredicate: true,
           multiRowInsert: true,
+          countExpression: "COUNT(*)",
+          requestFunctions: null,
         })(engine);
       }),
     );

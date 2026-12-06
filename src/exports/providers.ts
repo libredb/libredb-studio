@@ -17,12 +17,17 @@
 // `writeObjectRequest` answers, on a host's server, the request a provider package engine's own
 // function writes for an object or a row action, which the embedded workspace asks its host for through
 // `WorkspaceObjectReader.writeObjectRequest` (../workspace/types), after the same admission.
+// `writeEngineSql` answers, on a host's server, the SQL Studio's server writes with a provider package engine's own
+// SQL writing and migration functions (the result export's SQL forms, the migration, one row's inline edit bound
+// values), which the embedded workspace asks its host for through `WorkspaceObjectReader.writeEngineSql`, after the same
+// admission.
 export {
   admitBundledProviders,
   createDatabaseProvider,
   getOrCreateProvider,
   type LibraryAdmissionSummary,
   withOneShotTunnel,
+  writeEngineSql,
   writeObjectRequest,
 } from "../lib/provider-host/library-admission";
 // `isProviderPackageOpenFailure` answers whether a failed `connect()` of a provider package's engine, or of its

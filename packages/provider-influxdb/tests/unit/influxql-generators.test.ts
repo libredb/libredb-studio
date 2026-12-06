@@ -255,23 +255,72 @@ describe("the request functions", () => {
   });
 });
 
-describe("names Studio's request check refuses", () => {
-  test("a name holding a format character, a separator or a C1 control is written as legacy wrote it, and Studio's check refuses the text", () => {
-    // A stage 3 parity row: the legacy generators wrote such a name into the editor's text; the quoter writes it as it
-    // stands, as before, and Studio's host refuses a request holding it, so the click and Generate Query on such a
-    // measurement are refused where legacy wrote the text into the editor.
-    for (const [name, refusal] of [
-      ["a\u202eb", "format-character"],
-      ["a\u200bb", "format-character"],
-      ["a\u2028b", "format-character"],
-      ["a\u0085b", "control-character"],
-    ] as const) {
-      const text = influxqlTableQuery(["home", name]);
-      expect(text).toContain(name);
-      expect(checkFunctionAnswer("/editor/dialect/requestFunctions/table", text, [["home", name], [], {}])).toEqual({
-        kind: "refused",
-        refusal,
-      });
+describe("a name the editor cannot show", () => {
+  /** The measurements of the parity row (#3136): a format character, a separator, a C1 control, each as an escape. */
+  const INVISIBLE: readonly (readonly [string, string])[] = [
+    ["a\u00adb", "^a\\x{AD}b$"],
+    ["a\u200bb", "^a\\x{200B}b$"],
+    ["a\u202eb", "^a\\x{202E}b$"],
+    ["a\u2028b", "^a\\x{2028}b$"],
+    ["a\u2029b", "^a\\x{2029}b$"],
+    ["a\u0085b", "^a\\x{85}b$"],
+    ["a\u0090b", "^a\\x{90}b$"],
+    // Every character outside [A-Za-z0-9_] is written the same way: a regular expression or InfluxQL metacharacter, a
+    // newline, a quote and a character beyond the Basic Multilingual Plane included.
+    ["x/.$*\u200b\n\"'\u{1F600}", "^x\\x{2F}\\x{2E}\\x{24}\\x{2A}\\x{200B}\\x{A}\\x{22}\\x{27}\\x{1F600}$"],
+  ];
+
+  /** The pattern RE2 reads, as JavaScript reads it: each `\x{H}` read as `\u{H}`, under the `u` flag. */
+  const asJavaScript = (pattern: string): RegExp =>
+    new RegExp(pattern.replaceAll(/\\x\{([0-9A-F]+)\}/g, "\\u{$1}"), "u");
+
+  test("a measurement the editor cannot show is written as an anchored regular expression of visible characters", () => {
+    for (const [name, pattern] of INVISIBLE) {
+      const table = influxqlTableQuery(["db", name]);
+      const select = influxqlSelectQuery(["db", name], HOME_COLUMNS);
+      expect([JSON.stringify(name), table]).toEqual([
+        JSON.stringify(name),
+        "-- Newest points of the last hour, LIMIT 50 per series. No row means no point is newer: widen 1h below.\n" +
+          `SELECT * FROM "db"../${pattern}/ WHERE time > now() - 1h ORDER BY time DESC LIMIT 50`,
+      ]);
+      // Generate Query names the measurement by the same pattern wherever it names it, and never as it stands.
+      expect(select).not.toContain(name);
+      expect(select?.split(`/${pattern}/`).length).toBe(5);
+      expect(select).toContain(`SELECT mean("co") FROM "db"../${pattern}/ WHERE`);
+      expect(select).toContain(`SELECT * FROM "db"."<rp>"./${pattern}/ (SHOW`);
+      expect(select).toContain(`SHOW TAG VALUES ON "db" FROM /${pattern}/ WITH KEY = "room"`);
+      // Studio's request check reads both texts, and the read policy admits them as one read of the database.
+      for (const [form, text] of [
+        ["table", table],
+        ["select", select],
+      ] as const) {
+        expect(checkFunctionAnswer(`/editor/dialect/requestFunctions/${form}`, text, [["db", name], [], {}])).toEqual({
+          kind: "read",
+          answer: text,
+        });
+        expect(allowedDatabases(text)).toEqual(["db"]);
+      }
+      // The pattern matches the name alone: not with a character added at either end, nor with one removed.
+      const matcher = asJavaScript(pattern);
+      expect(matcher.test(name)).toBe(true);
+      for (const other of [`${name}x`, `x${name}`, `${name}\n`, name.slice(1), [...name].slice(0, -1).join("")]) {
+        expect([JSON.stringify(other), matcher.test(other)]).toEqual([JSON.stringify(other), false]);
+      }
+    }
+  });
+
+  test("a measurement the editor shows is quoted as before", () => {
+    expect(influxqlTableQuery(["db", "a.b/c$"])).toContain('FROM "db".."a.b/c$" WHERE');
+    expect(influxqlTableQuery(["db", "caf\u00e9 \u{1F600}"])).toContain('FROM "db".."caf\u00e9 \u{1F600}" WHERE');
+  });
+
+  test("a database the editor cannot show writes no request, since InfluxQL names a database by no pattern", () => {
+    for (const database of ["a\u2028b", "a\u200bb", "a\u0085b"]) {
+      expect([JSON.stringify(database), influxqlTableQuery([database, "home"])]).toEqual([
+        JSON.stringify(database),
+        null,
+      ]);
+      expect(influxqlSelectQuery([database, "home"], HOME_COLUMNS)).toBeNull();
     }
   });
 });

@@ -122,10 +122,12 @@ import type { UserPayload } from "@/lib/auth";
  *   source target of the record's editor session (`editorSourceTarget` in ./editor-provider), which it reads through
  *   the host core's key scan call (`keyScanPage` in ./key-scan); its failures are answered as the source arm's are, the
  *   run's as a key scan, and its context is the tree arm's.
- * - `{ resolves: "engine" }`, which the request route passes: nothing is opened, and `run` is handed the resolved
- *   record, with the tree arm's context, so a route that reads the engine's record and the resolved connection's own
- *   fields alone, such as a package's request function called with an object's path and told the connection's
- *   read-only mode (src/lib/provider-host/dialect-requests.ts), reaches no session and no provider. Its failures are answered as Studio's own, an `ObjectRouteError` the run raises by its status.
+ * - `{ resolves: "engine", readBody? }`, which the request route and the SQL writing route pass: nothing is opened,
+ *   and `run` is handed the resolved record, with the tree arm's context, so a route that reads the engine's record and
+ *   the resolved connection's own fields alone, such as a package's request function called with an object's path and
+ *   told the connection's read-only mode (src/lib/provider-host/dialect-requests.ts), or a package's SQL writing
+ *   functions called with the rows the browser sent (src/lib/provider-host/server-sql-writing.ts), reaches no session
+ *   and no provider. Its failures are answered as Studio's own, an `ObjectRouteError` the run raises by its status.
  *
  * Every arm opens after the guard, the body read and the connection's resolution, with the execution context of the
  * guard's session and the resolved connection.
@@ -179,7 +181,7 @@ export async function handleObjectRequest(
   req: NextRequest,
   route: string,
   run: (engine: EngineRecord, body: Record<string, unknown>, context: TreeRequestContext) => Promise<unknown>,
-  options: { readonly resolves: "engine" },
+  options: { readonly resolves: "engine"; readonly readBody?: (req: NextRequest) => Promise<Record<string, unknown>> },
 ): Promise<NextResponse>;
 export async function handleObjectRequest(
   req: NextRequest,
@@ -187,7 +189,7 @@ export async function handleObjectRequest(
   run: TreeRun | SourceRun | ProviderRun | EngineRun,
   options:
     | { readonly reads: "tree" | "source" }
-    | { readonly resolves: "engine" }
+    | { readonly resolves: "engine"; readonly readBody?: (req: NextRequest) => Promise<Record<string, unknown>> }
     | {
         readonly request: ProviderRequest;
         readonly sessionRun?: SourceRun | EditSessionRun;

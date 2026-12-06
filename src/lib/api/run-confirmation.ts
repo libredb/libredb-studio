@@ -36,8 +36,12 @@
  * mode spares no request there: leaving the field out is a client skip, so it is answered as `"ask"` is. The typed
  * value is compared exactly, before the token is verified, so a typed refusal never spends a token; the token binds
  * the expected value through its verdict digest. A verified token that does not confirm the request is refused with
- * the sentence that says why. An explain request is not classified: the route
- * builds the EXPLAIN only for a statement its strategy accepts and never runs the caller's statement (#201).
+ * the sentence that says why. An explain request whose statement the route builds (`explain` `"built"`) is not
+ * classified: the route builds the EXPLAIN only for a statement its strategy accepts and never runs the caller's
+ * statement (#201). A plan asked by request (`explain` `"by-request"`) sends the caller's statement itself, trusting the
+ * engine's execute to plan it without running it, so it is classified, and in every mode and with any field it runs
+ * only where the verdict is `run`: a statement the verdict confirms or refuses is answered 400 with
+ * `PLAN_BY_REQUEST_REFUSAL`, no token is minted and nothing is sent.
  *
  * A reader that throws is the gate asking: the verdict is `confirm` with `classificationFailed`, asking for the
  * connection's name on a production connection (refused where it has none), and one error line names the route, the
@@ -65,6 +69,13 @@ import {
 import { logger } from "@/lib/logger";
 import { readingOfRecord } from "@/lib/sql/dangerous-query";
 import type { TypedConfirmation } from "@/lib/editor/statement-analysis";
+
+/**
+ * The refusal of a plan asked by request (`RunGateRequest.explain` `"by-request"`) of a statement the gate would confirm
+ * or refuse: the engine is sent the statement itself, so no confirmation stands in for the run gate's own verdict.
+ */
+export const PLAN_BY_REQUEST_REFUSAL =
+  "This engine plans a statement Studio sends it, so Studio asks it for a plan only of a statement its run gate runs without asking for a confirmation, and this statement is not one: nothing was sent.";
 
 /** The refusal of a `confirmation` field of any other shape, before anything is classified. */
 export const CONFIRMATION_FIELD_MESSAGE = 'confirmation must be "ask" or { "token": string, "typed"?: string }';
@@ -124,8 +135,13 @@ export interface RunGateRequest {
   readonly params: readonly unknown[] | undefined;
   /** The request body's `confirmation` field, as sent. */
   readonly confirmation: unknown;
-  /** Whether the request asks for a plan rather than a run. */
-  readonly explain: boolean;
+  /**
+   * Whether the request asks for a plan rather than a run, and how: `false` for a run; `"built"` for a plan whose
+   * statement the route builds from the submitted one with the format's strategy, never running it, which is not
+   * classified; `"by-request"` for a plan asked by sending the submitted statement itself with the execute request field
+   * `plan`, which runs only where the verdict is `run`.
+   */
+  readonly explain: false | "built" | "by-request";
 }
 
 /**
@@ -209,9 +225,13 @@ async function gate(request: GateRequest, clock: () => number): Promise<RunGateD
     return { kind: "answer", status: 400, body: { error: refusal, code: ApiErrorCode.STATEMENT_REFUSED } };
   }
   const mode = runConfirmationMode();
-  if (request.explain) return { kind: "run", unconfirmed: false };
+  if (request.explain === "built") return { kind: "run", unconfirmed: false };
 
   const verdict = classify(request);
+  if (request.explain === "by-request") {
+    if (verdict.decision === "run") return { kind: "run", unconfirmed: false };
+    return { kind: "answer", status: 400, body: { error: PLAN_BY_REQUEST_REFUSAL } };
+  }
   // Advisory mode spares a caller that sent no field, except on a production connection, where nothing skips the ask.
   const spared = mode === "advisory" && field.kind === "absent" && request.connection.environment !== "production";
 

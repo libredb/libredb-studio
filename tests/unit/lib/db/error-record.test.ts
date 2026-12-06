@@ -605,4 +605,30 @@ describe("a provider package's record", () => {
       expect({ name, read: packageErrorKind(value) }).toEqual({ name, read: { kind: "internal" } });
     expect(reads).toBe(0);
   });
+
+  test("a package's fix statement is read from an authentication record, and one the SDK would refuse, on another kind or behind an accessor is internal", () => {
+    const fixStatement = `ALTER USER <name> ADD KEY PAIR k PUBLIC_KEY = '${randomMarker()}'`;
+    expect(packageErrorKind(providerError("authentication", { message: randomMarker(), fixStatement }))).toEqual({
+      kind: "authentication",
+      fixStatement,
+    });
+    let reads = 0;
+    const spy = () => {
+      reads += 1;
+      return fixStatement;
+    };
+    const internal: [string, unknown][] = [
+      ["a statement on another kind", branded({ kind: "connection", fixStatement })],
+      ["an empty statement", branded({ kind: "authentication", fixStatement: "" })],
+      ["a statement holding a bidirectional override", branded({ kind: "authentication", fixStatement: "a\u202eb" })],
+      ["a statement that is no string", branded({ kind: "authentication", fixStatement: 7 })],
+      [
+        "a statement that is an accessor",
+        branded(Object.defineProperty({ kind: "authentication" }, "fixStatement", { get: spy, enumerable: true })),
+      ],
+    ];
+    for (const [name, value] of internal)
+      expect({ name, read: packageErrorKind(value) }).toEqual({ name, read: { kind: "internal" } });
+    expect(reads).toBe(0);
+  });
 });

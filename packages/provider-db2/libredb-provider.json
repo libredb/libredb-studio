@@ -469,13 +469,9 @@
         },
         "columnDef": "columnDefStandard",
         "createIndex": "createIndexStandard",
-        "dropIndex": {
-          "decline": "-- Db2 LUW: Cannot drop this index. Db2 drops an index with a bare DROP INDEX <index>, with no IF EXISTS; write the index change by hand."
-        },
+        "dropIndex": "dropIndexBare",
         "addForeignKey": "addForeignKeyStandard",
-        "dropForeignKey": {
-          "decline": "-- Db2 LUW: Cannot drop this foreign key. Db2 drops a foreign key with a bare ALTER TABLE ... DROP CONSTRAINT <name>, with no IF EXISTS; write the change by hand."
-        },
+        "dropForeignKey": "dropForeignKeyBare",
         "addColumn": "addColumnStandard",
         "dropColumn": "dropColumnStandard",
         "modifyColumn": {
@@ -483,8 +479,6 @@
         },
         "dropTable": "dropTableStandard",
         "reasons": [
-          "Db2 drops a foreign key with a bare ALTER TABLE ... DROP CONSTRAINT <name>, with no IF EXISTS; write the change by hand.",
-          "Db2 drops an index with a bare DROP INDEX <index>, with no IF EXISTS; write the index change by hand.",
           "Db2 changes a column with ALTER COLUMN ... SET DATA TYPE and may leave the table REORG-pending; write the change by hand."
         ]
       },
@@ -496,7 +490,12 @@
         "writtenIn": null,
         "selectRowBound": "limit",
         "constantPredicate": true,
-        "multiRowInsert": true
+        "multiRowInsert": true,
+        "countExpression": "COUNT(*)",
+        "requestFunctions": {
+          "table": "db2Table",
+          "select": "db2Select"
+        }
       },
       "policy": {
         "writeReach": "open",

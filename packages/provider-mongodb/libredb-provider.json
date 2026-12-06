@@ -661,22 +661,486 @@
         "explainFormat": null,
         "dialect": {
           "name": "mongodb",
-          "offersColumnProfiling": false,
+          "offersColumnProfiling": true,
           "offersCodeGeneration": true,
-          "offersCountQuery": false,
+          "offersCountQuery": true,
           "offersSqlExport": true,
           "historyMask": null,
           "generators": null,
           "requestFunctions": {
             "table": "mongodbTable",
-            "select": "mongodbSelect"
+            "select": "mongodbSelect",
+            "count": "mongodbCount"
           }
         },
         "language": {
           "queryLanguage": "json",
           "monacoId": "json",
           "accent": "border-hue-cyan/40",
-          "console": false
+          "console": false,
+          "tokenizerData": {
+            "ignoreCase": false,
+            "wordLists": [],
+            "states": [
+              {
+                "name": "key",
+                "rules": [
+                  {
+                    "pattern": "[ \\t]+",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "\"collection\"",
+                    "token": "string",
+                    "switchTo": "collectionKey"
+                  },
+                  {
+                    "pattern": "\"(?:[^\"\\\\]|\\\\.)*\"",
+                    "token": "string",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": "\"",
+                    "token": "string",
+                    "push": "keyText"
+                  },
+                  {
+                    "pattern": "[{,]",
+                    "token": "plain",
+                    "switchTo": "key"
+                  },
+                  {
+                    "pattern": ":",
+                    "token": "plain",
+                    "switchTo": "value"
+                  },
+                  {
+                    "pattern": "\\[",
+                    "token": "plain",
+                    "switchTo": "value"
+                  },
+                  {
+                    "pattern": "[}\\]]",
+                    "token": "plain",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": "-?\\d+(?:\\.\\d+)?(?:[eE][+\\-]?\\d+)?",
+                    "token": "number",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": "[A-Za-z_]\\w*",
+                    "token": "keyword",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": ".",
+                    "token": "invalid"
+                  }
+                ]
+              },
+              {
+                "name": "collectionKey",
+                "rules": [
+                  {
+                    "pattern": "[ \\t]+",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "\"(?:[^\"\\\\]|\\\\.)*\"",
+                    "token": "string",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": "\"",
+                    "token": "string",
+                    "push": "valueText"
+                  },
+                  {
+                    "pattern": "[{,]",
+                    "token": "plain",
+                    "switchTo": "key"
+                  },
+                  {
+                    "pattern": ":",
+                    "token": "plain",
+                    "switchTo": "collectionValue"
+                  },
+                  {
+                    "pattern": "\\[",
+                    "token": "plain",
+                    "switchTo": "value"
+                  },
+                  {
+                    "pattern": "[}\\]]",
+                    "token": "plain",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": "-?\\d+(?:\\.\\d+)?(?:[eE][+\\-]?\\d+)?",
+                    "token": "number",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": "[A-Za-z_]\\w*",
+                    "token": "keyword",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": ".",
+                    "token": "invalid"
+                  }
+                ]
+              },
+              {
+                "name": "collectionValue",
+                "rules": [
+                  {
+                    "pattern": "[ \\t]+",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "\"(?:[^\"\\\\]|\\\\.)*\"",
+                    "token": "string",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": "\"",
+                    "token": "string",
+                    "push": "collectionText"
+                  },
+                  {
+                    "pattern": "[{,]",
+                    "token": "plain",
+                    "switchTo": "key"
+                  },
+                  {
+                    "pattern": ":",
+                    "token": "plain",
+                    "switchTo": "value"
+                  },
+                  {
+                    "pattern": "\\[",
+                    "token": "plain",
+                    "switchTo": "value"
+                  },
+                  {
+                    "pattern": "[}\\]]",
+                    "token": "plain",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": "-?\\d+(?:\\.\\d+)?(?:[eE][+\\-]?\\d+)?",
+                    "token": "number",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": "[A-Za-z_]\\w*",
+                    "token": "keyword",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": ".",
+                    "token": "invalid"
+                  }
+                ]
+              },
+              {
+                "name": "value",
+                "rules": [
+                  {
+                    "pattern": "[ \\t]+",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "\"(?:[^\"\\\\]|\\\\.)*\"",
+                    "token": "string",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": "\"",
+                    "token": "string",
+                    "push": "valueText"
+                  },
+                  {
+                    "pattern": "[{,]",
+                    "token": "plain",
+                    "switchTo": "key"
+                  },
+                  {
+                    "pattern": ":",
+                    "token": "plain",
+                    "switchTo": "value"
+                  },
+                  {
+                    "pattern": "\\[",
+                    "token": "plain",
+                    "switchTo": "value"
+                  },
+                  {
+                    "pattern": "[}\\]]",
+                    "token": "plain",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": "-?\\d+(?:\\.\\d+)?(?:[eE][+\\-]?\\d+)?",
+                    "token": "number",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": "[A-Za-z_]\\w*",
+                    "token": "keyword",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": ".",
+                    "token": "invalid"
+                  }
+                ]
+              },
+              {
+                "name": "other",
+                "rules": [
+                  {
+                    "pattern": "[ \\t]+",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "\"(?:[^\"\\\\]|\\\\.)*\"",
+                    "token": "string",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": "\"",
+                    "token": "string",
+                    "push": "valueText"
+                  },
+                  {
+                    "pattern": "[{,]",
+                    "token": "plain",
+                    "switchTo": "key"
+                  },
+                  {
+                    "pattern": ":",
+                    "token": "plain",
+                    "switchTo": "value"
+                  },
+                  {
+                    "pattern": "\\[",
+                    "token": "plain",
+                    "switchTo": "value"
+                  },
+                  {
+                    "pattern": "[}\\]]",
+                    "token": "plain",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": "-?\\d+(?:\\.\\d+)?(?:[eE][+\\-]?\\d+)?",
+                    "token": "number",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": "[A-Za-z_]\\w*",
+                    "token": "keyword",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": ".",
+                    "token": "invalid"
+                  }
+                ]
+              },
+              {
+                "name": "keyText",
+                "rules": [
+                  {
+                    "pattern": "[^\"\\\\]+",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "\\\\.?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "\"",
+                    "token": "string",
+                    "pop": true
+                  }
+                ]
+              },
+              {
+                "name": "collectionText",
+                "rules": [
+                  {
+                    "pattern": "[^\"\\\\]+",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "\\\\.?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "\"",
+                    "token": "string",
+                    "pop": true
+                  }
+                ]
+              },
+              {
+                "name": "valueText",
+                "rules": [
+                  {
+                    "pattern": "[^\"\\\\]+",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "\\\\.?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "\"",
+                    "token": "string",
+                    "pop": true
+                  }
+                ]
+              }
+            ],
+            "lineComment": null,
+            "autoClosingPairs": []
+          },
+          "completionData": {
+            "triggerCharacters": [
+              "\"",
+              ":"
+            ],
+            "wordLists": [],
+            "nameLists": [
+              {
+                "name": "collections",
+                "objectKinds": [
+                  "collection",
+                  "view"
+                ],
+                "segments": "name",
+                "quote": {
+                  "open": "\"",
+                  "close": "\"",
+                  "escapes": [
+                    {
+                      "of": "\\",
+                      "as": "\\\\"
+                    },
+                    {
+                      "of": "\"",
+                      "as": "\\\""
+                    },
+                    {
+                      "of": "\n",
+                      "as": "\\n"
+                    }
+                  ]
+                },
+                "label": "plain",
+                "kind": "class",
+                "detail": "Collection"
+              }
+            ],
+            "positions": [
+              {
+                "states": [
+                  "collectionValue"
+                ],
+                "typed": {
+                  "tokens": [],
+                  "run": false,
+                  "open": [
+                    "collectionText"
+                  ]
+                },
+                "offers": [
+                  {
+                    "names": "collections"
+                  }
+                ]
+              },
+              {
+                "states": [
+                  "key"
+                ],
+                "typed": {
+                  "tokens": [],
+                  "run": false,
+                  "open": [
+                    "keyText"
+                  ]
+                },
+                "offers": [
+                  {
+                    "columns": {
+                      "of": "collections",
+                      "quote": {
+                        "open": "\"",
+                        "close": "\"",
+                        "escapes": [
+                          {
+                            "of": "\\",
+                            "as": "\\\\"
+                          },
+                          {
+                            "of": "\"",
+                            "as": "\\\""
+                          },
+                          {
+                            "of": "\n",
+                            "as": "\\n"
+                          }
+                        ]
+                      },
+                      "label": "plain",
+                      "kind": "field",
+                      "detail": "Field",
+                      "typeDetails": [
+                        {
+                          "type": "string",
+                          "detail": "Field (string)"
+                        },
+                        {
+                          "type": "number",
+                          "detail": "Field (number)"
+                        },
+                        {
+                          "type": "boolean",
+                          "detail": "Field (boolean)"
+                        },
+                        {
+                          "type": "object",
+                          "detail": "Field (object)"
+                        },
+                        {
+                          "type": "array",
+                          "detail": "Field (array)"
+                        },
+                        {
+                          "type": "date",
+                          "detail": "Field (date)"
+                        },
+                        {
+                          "type": "objectId",
+                          "detail": "Field (objectId)"
+                        },
+                        {
+                          "type": "null",
+                          "detail": "Field (null)"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          }
         },
         "schemaRefresh": {
           "source": "\"operation\"\\s*:\\s*\"(insert|delete|update)",

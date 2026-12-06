@@ -3,13 +3,15 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { diffSchemas } from "@/lib/schema-diff/diff-engine";
-import { MIGRATION_DDL, MIGRATION_DDL_NOT_STATED_REFUSAL } from "@/lib/db/migration-ddl";
+import { MIGRATION_DDL, MIGRATION_DDL_NOT_STATED_REFUSAL, migrationWrittenOnServer } from "@/lib/db/migration-ddl";
+import type { EngineRecord } from "@/lib/db/server-catalog";
+import { writeEngineSql } from "@/lib/provider-host/server-sql-writing";
 import {
   generateMigrationSQL as generateFromEngine,
   type MigrationEngine,
 } from "@/lib/schema-diff/migration-generator";
 import { generateMigrationSQL } from "../../helpers/bundled-migration";
-import { committedPackageEngine } from "../../helpers/committed-package-catalog";
+import { committedPackageEngine, servingCommittedPackagesWithFunctions } from "../../helpers/committed-package-catalog";
 import { plantedEngineId } from "../../helpers/generator-engine";
 import { plantedClientCatalog, publishedClientCatalog } from "../../helpers/planted-client-catalog";
 import { FROZEN_NOW, FULL_DIFF } from "../db/migration-ddl/fixtures";
@@ -258,8 +260,60 @@ describe("generateMigrationSQL: foreign keys in ALTER", () => {
 
   // Db2 has neither `DROP CONSTRAINT IF EXISTS` nor `DROP INDEX IF EXISTS`: measured on Db2 LUW
   // 12.1.0.0, both are SQL0104N at `EXISTS`, while the bare `ALTER TABLE "C" DROP CONSTRAINT
-  // "fk_c"` and `DROP INDEX "ix_c"` run (#786). Its provider package names no bare drop form, so its served entry
-  // declines both rather than write IF EXISTS (parity ledger row db2/migrationDdl).
+  // "fk_c"` and `DROP INDEX "ix_c"` run (#786). Its provider package names the bare drop forms.
+  test("Db2's migration drops an index and a foreign key with the bare statements Db2 runs", () => {
+    const table = (indexes: StoredObject["indexes"], foreignKeys: StoredObject["foreignKeys"]) =>
+      ({
+        name: "C",
+        path: ["S", "C"],
+        kind: "table",
+        columns: [{ name: "P_ID", type: "INTEGER", nullable: true, isPrimary: false }],
+        indexes,
+        foreignKeys,
+      }) as StoredObject;
+    const source = [
+      table(
+        [{ name: "ix_c", columns: ["P_ID"], unique: false }],
+        [{ columnName: "P_ID", referencedTable: "P", referencedColumn: "ID" }],
+      ),
+    ];
+    const db2 = committedPackageEngine("provider-db2", "db2").engine;
+
+    const sql = generateFromEngine(diffSchemas(source, [table([], [])]), db2);
+
+    expect(sql).toContain('DROP INDEX "S"."ix_c";');
+    expect(sql).toContain('ALTER TABLE "S"."C" DROP CONSTRAINT "fk_C_P_ID";');
+    expect(sql).not.toContain("IF EXISTS");
+    expect(sql).not.toContain("Cannot drop");
+  });
+});
+
+describe("generateMigrationSQL: a refused CREATE TABLE", () => {
+  test("a declined CREATE TABLE line may name the quoted table", async () => {
+    // Cassandra's package refuses a new table, since a schema diff records no partition key, in the line its legacy
+    // writer wrote, naming the table as the migration quotes it. Its package writes its column statements, so Studio's
+    // server writes its migration.
+    const cassandra = (await servingCommittedPackagesWithFunctions("provider-cassandra")).engines.get("cassandra");
+    if (cassandra === undefined) throw new Error("the provider-cassandra catalog serves no cassandra");
+    const created = {
+      name: "events",
+      path: ["shop", "events"],
+      kind: "table",
+      columns: [{ name: "id", type: "uuid", nullable: false, isPrimary: true }],
+      indexes: [],
+      foreignKeys: [],
+    } as StoredObject;
+
+    const sql = serverMigration(diffSchemas([], [created]), cassandra);
+
+    expect(sql).toContain(
+      '-- Apache Cassandra: Cannot generate CREATE TABLE for "events". A CQL primary key splits into a partition key and clustering columns, and a schema diff records neither role, so the partitioning cannot be derived; write the CREATE TABLE by hand.',
+    );
+    expect(sql).not.toContain('CREATE TABLE "');
+    // A table name holding a line break stays inside the one comment line.
+    const broken = serverMigration(diffSchemas([], [{ ...created, name: "a\nb", path: ["a\nb"] }]), cassandra);
+    expect(broken).toContain('-- Apache Cassandra: Cannot generate CREATE TABLE for "a b". A CQL');
+  });
 });
 
 // ============================================================================
@@ -1088,11 +1142,28 @@ function plantedMigrationEngine(edit?: (ddl: Record<string, unknown>, engine: Re
   return { id, engine };
 }
 
+/** The migration Studio's server writes of `diff` for `record`, an engine whose package writes migration statements. */
+function serverMigration(diff: SchemaDiff, record: EngineRecord): string {
+  const answer = writeEngineSql(record, { form: "migration", diff });
+  if (!("text" in answer)) throw new Error("Studio's server answered a migration with no text.");
+  return answer.text;
+}
+
 /** `diff`'s migration for `engine` with the clock frozen as the golden fixture freezes it. */
 function frozenMigration(diff: SchemaDiff, engine: MigrationEngine | undefined): string {
   setSystemTime(new Date(FROZEN_NOW));
   try {
     return generateFromEngine(diff, engine);
+  } finally {
+    setSystemTime();
+  }
+}
+
+/** The migration Studio's server writes of `diff` for `record`, with the clock frozen as the golden fixture freezes it. */
+function frozenServerMigration(diff: SchemaDiff, record: EngineRecord): string {
+  setSystemTime(new Date(FROZEN_NOW));
+  try {
+    return serverMigration(diff, record);
   } finally {
     setSystemTime();
   }
@@ -1244,17 +1315,27 @@ describe("generateMigrationSQL: a provider package's engine", () => {
     expect(/[\r\n\u2028\u2029]/.test(MIGRATION_DDL_NOT_STATED_REFUSAL)).toBe(false);
   });
 
-  test("every shipped package engine's migration is written from its served entry as its manifest declares it", () => {
+  test("every shipped package engine's migration is written from its served entry as its manifest declares it", async () => {
     const packaged = shippedEngines().filter(({ layout }) => layout === "package");
-    // Vacuity: Studio ships package engines, and some of them refuse table DDL.
+    // Vacuity: Studio ships package engines, some of them refuse table DDL, and some name migration functions of their
+    // own, whose migration Studio's server writes over the package's record with its function table.
     expect(packaged.length).toBeGreaterThan(0);
     expect(packaged.some(({ declaration }) => declaration.migrationDdl?.tableDdl === "refused")).toBe(true);
     const { engines } = publishedClientCatalog();
+    const onServer = packaged.filter(({ id }) => {
+      const engine = engines.find((candidate) => candidate.id === id);
+      return engine !== undefined && migrationWrittenOnServer(engine);
+    });
+    expect(onServer.length).toBeGreaterThan(0);
+    const directories = [...new Set(onServer.map(({ packageDirectory }) => path.basename(packageDirectory ?? "")))];
+    const records = (await servingCommittedPackagesWithFunctions(...directories)).engines;
     for (const { id, declaration } of packaged) {
       const engine = engines.find((candidate) => candidate.id === id);
       if (engine === undefined) throw new Error(`the published catalog serves no ${id}`);
       expect([id, engine.client.migrationDdl]).toEqual([id, declaration.migrationDdl]);
-      const sql = frozenMigration(FULL_DIFF, engine);
+      const record = migrationWrittenOnServer(engine) ? records.get(id) : undefined;
+      if (migrationWrittenOnServer(engine) && record === undefined) throw new Error(`no served record writes ${id}`);
+      const sql = record === undefined ? frozenMigration(FULL_DIFF, engine) : frozenServerMigration(FULL_DIFF, record);
       expect(sql.startsWith(`-- Migration generated at ${FROZEN_NOW}\n-- Dialect: ${id}\n`)).toBe(true);
       const ddl = declaration.migrationDdl;
       if (ddl?.tableDdl === "refused") expect([id, sql.endsWith(`\n\n${ddl.refusal}`)]).toEqual([id, true]);

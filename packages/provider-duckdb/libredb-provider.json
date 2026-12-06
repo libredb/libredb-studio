@@ -525,7 +525,7 @@
           "insertForm": "values",
           "rewriteDeclared": null,
           "declareFromSample": null,
-          "typedLiteral": null,
+          "typedLiteral": "duckdbLiteral",
           "compositeLiterals": {
             "array": {
               "declared": "suffix",

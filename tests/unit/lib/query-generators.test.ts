@@ -25,10 +25,26 @@ import {
 import { bundledGeneratorCatalog, generatorEngine, plantedSqlEngines } from "../../helpers/generator-engine";
 import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
 import { plantedSqlEngine, withBacktickSqlWriting } from "../../helpers/planted-sql-engine";
+import { committedPackageEngine } from "../../helpers/committed-package-catalog";
+import { withSqlStatements } from "../../helpers/package-catalog";
+import type { SqlStatements } from "@libredb/provider-sdk/manifest";
 
 // ============================================================================
 // Helpers
 // ============================================================================
+
+/** Every SQL statement fact at its none value, which a case changes one fact of. */
+const NO_STATEMENT_FACTS: SqlStatements = {
+  identifierQuoting: null,
+  terminator: "semicolon",
+  previewTimeWindow: null,
+  writtenIn: null,
+  selectRowBound: "limit",
+  constantPredicate: true,
+  multiRowInsert: true,
+  countExpression: "COUNT(*)",
+  requestFunctions: null,
+};
 
 function makeCaps(overrides: Partial<ProviderCapabilities> = {}): ProviderCapabilities {
   return {
@@ -724,6 +740,34 @@ describe("quoteIdentifier", () => {
     expect(result).toContain('FROM "Customer"');
     expect(result).toContain('"Id"');
     expect(result).toContain("full_name"); // lowercase stays unquoted
+  });
+});
+
+// ============================================================================
+// Generate Count Query's count expression, an SQL engine's statement fact
+// ============================================================================
+
+describe("generateCountQuery: the count expression", () => {
+  test("Generate Count Query writes the count expression the engine's statement facts state, COUNT_BIG(*) for SQL Server", () => {
+    // SQL Server's COUNT(*) is an int, which overflows past 2,147,483,647 rows; COUNT_BIG(*) is a bigint.
+    const mssql = committedPackageEngine("provider-mssql", "mssql");
+    expect(mssql.record.sqlStatements?.countExpression).toBe("COUNT_BIG(*)");
+    expect(generators.generateCountQuery(["dbo", "orders"], mssql.engine, mssql.capabilities)).toBe(
+      "SELECT COUNT_BIG(*) AS row_count\nFROM dbo.orders;",
+    );
+    // Any count the facts state is written as stated, and COUNT(*), the none value, composes no member.
+    const stating = plantedSqlEngine({
+      edit: withSqlStatements({ ...NO_STATEMENT_FACTS, countExpression: "ACME_COUNT(*)" }),
+    });
+    expect(stating.capabilities.countExpression).toBe("ACME_COUNT(*)");
+    expect(generators.generateCountQuery(["orders"], stating.engine, stating.capabilities)).toBe(
+      "SELECT ACME_COUNT(*) AS row_count\nFROM orders;",
+    );
+    const shared = plantedSqlEngine({ edit: withSqlStatements({ ...NO_STATEMENT_FACTS, multiRowInsert: false }) });
+    expect(Object.hasOwn(shared.capabilities, "countExpression")).toBe(false);
+    expect(generators.generateCountQuery(["orders"], shared.engine, shared.capabilities)).toBe(
+      "SELECT COUNT(*) AS row_count\nFROM orders;",
+    );
   });
 });
 

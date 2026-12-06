@@ -82,10 +82,10 @@ describe("the manifest", () => {
     ]);
   });
 
-  test("the dialog functions and the SQL writing functions are Studio's own, so none is stated", () => {
-    // Studio binds a host check, a host hint and a host identity only from its own function tables, and writes no typed
-    // literal or sample declaration a package names. The host rule keeps its required sentence; the open still refuses
-    // an unreadable account.
+  test("the dialog functions are Studio's own, so none is stated, and the export's SQL writing functions are the package's", () => {
+    // Studio binds a host check, a host hint and a host identity only from its own function tables. The host rule
+    // keeps its required sentence; the open still refuses an unreadable account. The export's typed literal and sample
+    // declaration are the package's own (src/sql-writing.ts), which Studio's server calls.
     expect(legacyDeclaration.connection.hostHint).toBe("hostHint");
     expect(legacyDeclaration.connection.hostIdentity).toBe("hostIdentity");
     expect(engine?.connection.hostHint).toBeNull();
@@ -98,8 +98,8 @@ describe("the manifest", () => {
     );
     expect(legacyDeclaration.sqlWriting.export.typedLiteral).toBe("typedLiteral");
     expect(legacyDeclaration.sqlWriting.export.declareFromSample).toBe("declareFromSample");
-    expect(engine?.sqlWriting?.export.typedLiteral).toBeNull();
-    expect(engine?.sqlWriting?.export.declareFromSample).toBeNull();
+    expect(engine?.sqlWriting?.export.typedLiteral).toBe("snowflakeLiteral");
+    expect(engine?.sqlWriting?.export.declareFromSample).toBe("snowflakeDeclareFromSample");
     expect(engine?.sqlWriting?.export.insertForm).toBe("select");
   });
 
@@ -201,6 +201,8 @@ describe("the manifest", () => {
       // carried several rows.
       constantPredicate: true,
       multiRowInsert: true,
+      countExpression: "COUNT(*)",
+      requestFunctions: null,
     });
     expect(engine?.editor.schemaRefresh).toEqual({
       source: "^\\s*(CREATE|DROP|ALTER|UNDROP|TRUNCATE|RENAME)\\b",

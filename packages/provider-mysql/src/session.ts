@@ -830,7 +830,7 @@ const firstExplainFormat = async (queryable: MySQLQueryable, statement: string):
  * Nothing here rejects. A grammar the server does not have is a fact about the
  * Explain panel, not about the connection, and `connect()` must not fail for it.
  */
-const probeExplainFormat = async (queryable: MySQLQueryable): Promise<ExplainFormat | undefined> => {
+export const probeExplainFormat = async (queryable: MySQLQueryable): Promise<ExplainFormat | undefined> => {
   const format = await firstExplainFormat(queryable, "SELECT 1");
   if (format !== undefined) return format;
   let table: unknown;

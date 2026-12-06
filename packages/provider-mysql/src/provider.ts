@@ -9,11 +9,13 @@
  *
  * THE OPEN. The session's connect dials every socket through the egress service the open was handed and refuses an open
  * handed none (./connection.ts); it probes the server on one connection, as the legacy provider did. Of what it
- * measures, the open answers one fact: the placements of ANALYZE, OPTIMIZE and CHECK TABLE the server accepts, as the
+ * measures, the open answers two facts: the placements of ANALYZE, OPTIMIZE and CHECK TABLE the server accepts, as the
  * refinement's `maintenance`, so a relative without a verb (TiDB, Vitess, Apache Doris) is offered none of its
- * placements. A server the probe could not read leaves the manifest's maintenance as declared. The explain grammar
- * and the MariaDB kinds the session also measures are not answered: the manifest states MySQL's JSON explain and its
- * six kinds, and the SDK has no per-session member for either. A failed open ends the pool it built.
+ * placements, and the explain grammar it accepts, as the refinement's `explain`: `mysql-json`, `mysql-text` (TiDB,
+ * Apache Doris, StarRocks and SingleStore), which the manifest declares beside it, or null where the server explains
+ * neither, which withdraws Explain. A server the maintenance probe could not read leaves the manifest's maintenance as
+ * declared. The MariaDB kinds the session also measures are not answered: the manifest states MySQL's six kinds, and
+ * the SDK has no per-session member for them. A failed open ends the pool it built.
  *
  * THE PAGE. The manifest states host paging (`sqlText.paging`, LIMIT and OFFSET), so Studio writes the bound into a
  * statement before it is sent and the package sends every statement exactly as it receives it (`pageApplied` false).
@@ -108,18 +110,20 @@ function sessionStateOf(session: MysqlSession): SessionState {
 }
 
 /**
- * The refinement of an opened session: the placements of each maintenance operation the connect probe measured, in
- * the probe's order, or none where the probe could not read the server.
+ * The refinement of an opened session: the explain grammar the connect probe measured, null where the server explains
+ * neither grammar, and the placements of each maintenance operation the probe measured, in the probe's order, left out
+ * where the probe could not read the server.
  */
-function refinementOf(session: MysqlSession): Refinement | undefined {
+export function refinementOf(session: Pick<MysqlSession, "measuredMaintenance" | "explainFormat">): Refinement {
+  const explain = session.explainFormat() ?? null;
   const measured = session.measuredMaintenance();
-  if (measured === undefined) return undefined;
+  if (measured === undefined) return { explain };
   const maintenance: MaintenanceAccepted[] = Object.entries(measured).map(([operation, placements]) => ({
     operation: operation as MaintenanceAccepted["operation"],
     perEntity: placements.perEntity,
     global: placements.global,
   }));
-  return { maintenance };
+  return { maintenance, explain };
 }
 
 async function open(ctx: OpenContext): Promise<OpenAnswer<MysqlSession>> {
@@ -127,10 +131,9 @@ async function open(ctx: OpenContext): Promise<OpenAnswer<MysqlSession>> {
     const session = new MysqlSession(ctx);
     await session.connect();
     const user = ctx.connection.user;
-    const refine = refinementOf(session);
     return {
       handle: session,
-      ...(refine === undefined ? {} : { refine }),
+      refine: refinementOf(session),
       ...(typeof user === "string" && user !== "" ? { engineUser: user } : {}),
     };
   } catch (error) {

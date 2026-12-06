@@ -1415,6 +1415,7 @@ const executeRequest = record<ExecuteRequest>({
       mode: optional(vocabulary(READ_ONLY_MODE_WORDS)),
     }),
   ),
+  plan: optional(exactlyTrue),
 });
 
 const column = record<Column>({

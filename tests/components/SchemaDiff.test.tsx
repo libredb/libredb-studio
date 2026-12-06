@@ -250,6 +250,8 @@ import { logger } from "@/lib/logger";
 import { mockSchema } from "../fixtures/schemas";
 import { mockSecondPostgresConnection, mockPostgresConnection } from "../fixtures/connections";
 import { plantedClientCatalog } from "../helpers/planted-client-catalog";
+import { plantedSqlEngine } from "../helpers/planted-sql-engine";
+import { randomUUID } from "node:crypto";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import type { DatabaseConnection } from "@/lib/types";
 import path from "node:path";
@@ -2555,6 +2557,46 @@ describe("SchemaDiff", () => {
       const engines = (mockGenerateMigrationSQL.mock.calls as unknown[][]).map((call) => call[1]);
       expect(engines.length).toBeGreaterThan(0);
       expect(engines.every((engine) => engine === served)).toBe(true);
+    });
+
+    // An engine whose provider package names its own migration function is written by Studio's server: the panel posts
+    // the diff to POST /api/db/sql-writing and shows the text it answered, and never writes it in the browser.
+    test("a package engine whose package writes its migration shows the text Studio's server wrote", async () => {
+      const planted = plantedSqlEngine({
+        functions: { acmeColumn: () => "x" },
+        edit: (engine) => {
+          (engine.migrationDdl as Record<string, unknown>).columnDef = "acmeColumn";
+        },
+      });
+      const marker = randomUUID();
+      const posted: Record<string, unknown>[] = [];
+      const orig = globalThis.fetch;
+      globalThis.fetch = mock(async (url: string, init?: RequestInit) => {
+        if (!String(url).endsWith("/api/db/sql-writing")) return orig(url, init);
+        posted.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return new Response(JSON.stringify({ text: `-- ${marker}` }), { status: 200 });
+      }) as unknown as typeof fetch;
+      try {
+        const connection = {
+          ...mockPostgresConnection,
+          id: "pkg-writes",
+          type: planted.engine.id,
+        } as unknown as DatabaseConnection;
+        const { getByText, container } = render(<SchemaDiff schema={mockSchema} connection={connection} />, {
+          catalog: planted.catalog,
+        });
+        changeTarget("snap-1");
+        fireEvent.click(getByText("SQL Migration"));
+        await waitFor(() => expect(container.querySelector("pre")?.textContent).toBe(`-- ${marker}`));
+        expect(posted).toHaveLength(1);
+        expect(posted[0]).toMatchObject({ form: "migration", diff: mockDiffWithChanges });
+        const engines = (mockGenerateMigrationSQL.mock.calls as unknown[][]).map(
+          (call) => (call[1] as ClientEngine)?.id,
+        );
+        expect(engines).not.toContain(planted.engine.id);
+      } finally {
+        globalThis.fetch = orig;
+      }
     });
 
     test("has no copy button while the diff view is showing", () => {

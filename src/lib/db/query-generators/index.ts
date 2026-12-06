@@ -14,9 +14,10 @@ import type { DialectGenerators, GeneratorEngine, LanguageGenerators, SqlEngineG
  * provider, or an SQL engine's own forms composed from the forms its catalog entry states, and
  * `src/lib/query-generators.ts` reads it here, by the engine's catalog entry for a dialect (`dialectGeneratorsOf`) and
  * an SQL engine's own forms (`sqlFormsOf`), by the declaration's query language otherwise, never by a type, and names
- * no engine itself. The one exception is a package engine whose dialect row names request functions: its tree click
- * and Generate Query are written by its package's own functions, called on Studio's server only
- * (src/lib/provider-host/dialect-requests.ts), and `requestWrittenOnServer` tells a caller so before it asks here.
+ * no engine itself. The one exception is a package engine whose dialect row or SQL statement facts name request
+ * functions: its tree click and Generate Query, and each other request they name a function for, are written by its
+ * package's own functions, called on Studio's server only (src/lib/provider-host/dialect-requests.ts), and `requestWrittenOnServer`
+ * and `requestFunctionNamed` tell a caller so before it asks here.
  *
  * Pure and browser-safe, like every row it collects: the tab manager, the row menus and the server routes all read it.
  */
@@ -259,16 +260,38 @@ export function dialectGeneratorRefusal(engine: GeneratorEngine): string | null 
 }
 
 /**
- * Whether `engine`'s tree click and Generate Query requests, and its row actions', are written on Studio's server by
- * its provider package's own functions: true exactly where its catalog entry's dialect row names request functions,
- * false for every other engine and for no engine. Pure and browser-safe: a caller asks it before `dialectGeneratorsOf`,
- * and fetches the text where it answers true (src/lib/provider-host/dialect-requests.ts writes it). A row that names
- * request functions names its row action function too wherever the engine declares row actions, which admission holds
- * (`row-actions-unwritten`).
+ * Whether `engine`'s tree click and Generate Query are written on Studio's server by its provider package's own
+ * functions, and with them, for a dialect row, its row actions and, where the row offers one, its count
+ * (`requestFunctionNamed` answers per form): true exactly where its catalog entry's dialect row names request functions or its SQL statement
+ * facts name them (`client.sqlRequestFunctions`), false for every other engine and for no engine. Pure and
+ * browser-safe: a caller asks it before `dialectGeneratorsOf` or an SQL form, and fetches the text where it answers true
+ * (src/lib/provider-host/dialect-requests.ts writes it). A row that names request functions names its row action
+ * function too wherever the engine declares row actions, which admission holds (`row-actions-unwritten`); an SQL
+ * engine's package declares none.
  */
 export function requestWrittenOnServer(engine: GeneratorEngine | undefined): boolean {
-  const dialect = engine === undefined ? null : engine.client.editor.dialect;
-  return dialect !== null && dialect.requestFunctions !== undefined;
+  if (engine === undefined) return false;
+  const dialect = engine.client.editor.dialect;
+  return (dialect !== null && dialect.requestFunctions !== undefined) || engine.client.sqlRequestFunctions !== null;
+}
+
+/** A request a package engine's own function may write on Studio's server: a tree click's, Generate Query's or Generate Count Query's. */
+export type ServerRequestForm = "table" | "select" | "count";
+
+/**
+ * Whether `engine`'s request of `form` is written on Studio's server by a function its provider package names. For a
+ * dialect row naming request functions: the tree click's and Generate Query's, since such a row names both, and Generate
+ * Count Query's only where the row names a count function too, which it does exactly where it offers the count
+ * (admission's `dialect-request-count`). For SQL statement facts naming request functions: the tree click's and
+ * Generate Query's, which they name together, and never the count, which Studio writes from the count expression.
+ * False for every form of every other engine and of no engine. Pure and browser-safe: Generate Count Query asks it before it fetches the text, and the object request route
+ * before it calls a function, so a form the package names no function for is refused without a call.
+ */
+export function requestFunctionNamed(engine: GeneratorEngine | undefined, form: ServerRequestForm): boolean {
+  if (engine === undefined) return false;
+  const dialectFunctions = engine.client.editor.dialect?.requestFunctions;
+  if (dialectFunctions !== undefined) return form !== "count" || dialectFunctions.count !== undefined;
+  return engine.client.sqlRequestFunctions !== null && form !== "count";
 }
 
 /**

@@ -205,6 +205,7 @@ export interface PlantedCreateTableForm {
   readonly columnConstraints: boolean;
   readonly keyType: string;
   readonly types: readonly string[];
+  readonly maxIdentifierBytes?: number;
 }
 
 /**
@@ -250,21 +251,21 @@ export function withSchemaRefresh(source: string): (engine: EditableEngine) => v
 
 /**
  * The first explain format Studio holds whose strategy builds a statement of the engine's own language, one that states
- * no `providerMarker`, found at run time so no case names a format.
+ * no `planByRequest`, found at run time so no case names a format.
  */
 export function ownLanguagePlanFormat(): ExplainFormat {
-  const format = EXPLAIN_FORMATS.find((name) => getExplainStrategy(name)?.providerMarker !== true);
+  const format = EXPLAIN_FORMATS.find((name) => getExplainStrategy(name)?.planByRequest !== true);
   if (format === undefined) throw new Error("Studio holds no explain format whose statement is the engine's own");
   return format;
 }
 
 /**
- * The first explain format Studio holds whose strategy states `providerMarker`, its statement read only by the engine's
- * own bundled provider, found at run time.
+ * The first explain format Studio holds whose strategy states `planByRequest`, its plan asked by sending the editor's
+ * statement with the execute request field `plan`, found at run time.
  */
-export function providerMarkerPlanFormat(): ExplainFormat {
-  const format = EXPLAIN_FORMATS.find((name) => getExplainStrategy(name)?.providerMarker === true);
-  if (format === undefined) throw new Error("Studio holds no explain format whose strategy states providerMarker");
+export function planByRequestFormat(): ExplainFormat {
+  const format = EXPLAIN_FORMATS.find((name) => getExplainStrategy(name)?.planByRequest === true);
+  if (format === undefined) throw new Error("Studio holds no explain format whose strategy states planByRequest");
   return format;
 }
 

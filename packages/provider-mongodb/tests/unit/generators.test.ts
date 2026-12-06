@@ -11,7 +11,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { checkFunctionAnswer, type DialectRequestColumn, dialectRequestArguments } from "@libredb/provider-sdk/calls";
-import { mongodbSelect, mongodbTable, outermostFieldPaths } from "../../src/generators";
+import { mongodbCount, mongodbSelect, mongodbTable, outermostFieldPaths } from "../../src/generators";
 
 /** A request function's text; MongoDB's two answer one for every path they read, never null. */
 function written(slot: string, path: readonly string[], text: string | null): string {
@@ -138,5 +138,23 @@ describe("generateSelectQuery", () => {
       filter: {},
       options: { limit: 100 },
     });
+  });
+});
+
+describe("generateCountQuery", () => {
+  test("Generate Count Query writes a count command with an empty filter", () => {
+    const path = ["shop", "users"];
+    const text = mongodbCount(...dialectRequestArguments(path, sampleColumns));
+    expect(checkFunctionAnswer("/editor/dialect/requestFunctions/count", text, [path, sampleColumns])).toEqual({
+      kind: "read",
+      answer: text,
+    });
+    // The legacy row's count, its address the same database and collection as the tree click's.
+    expect(text).toBe(
+      JSON.stringify({ database: "shop", collection: "users", operation: "count", filter: {} }, null, 2),
+    );
+    expect(() => mongodbCount(...dialectRequestArguments(["users"], []))).toThrow(
+      'Cannot generate a query: the object path is [schema, name], received ["users"].',
+    );
   });
 });

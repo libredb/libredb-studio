@@ -1064,6 +1064,29 @@ describe("serve", () => {
     expect(fx.seen.map((item) => item.call)).toEqual(["open"]);
   });
 
+  test("a plan request crosses to a module whose execute honours plan, and is refused by the field before any frame where it does not", async () => {
+    const planned = (r: Record<string, unknown>) => (r.plan = true);
+    const honouring = fixture({ honours: ["plan"] });
+    const honoured = served(honouring);
+    const opened = await honoured.impl.open(openContext());
+    await honoured.impl.console.execute(opened.handle, request(planned), callContext());
+    const sent = honouring.seen.filter((item) => item.call === "console.execute").map((item) => item.request);
+    expect(sent).toHaveLength(1);
+    expect((sent[0] as { plan?: unknown }).plan).toBe(true);
+
+    const plain = fixture();
+    const refusing = served(plain);
+    const openedPlain = await refusing.impl.open(openContext());
+    const before = refusing.frames.length;
+    const error = await failure(() =>
+      refusing.impl.console.execute(openedPlain.handle, request(planned), callContext()),
+    );
+    expect((error as CallRefusalError).refusals).toEqual([
+      { rule: "request-field-not-honoured", pointer: "/plan", name: "plan" },
+    ]);
+    expect(refusing.frames.length).toBe(before);
+  });
+
   test("a served transaction call crosses its request and answer as frames, and a statement inside the transaction carries its session state back", async () => {
     const fx = fixture();
     const { impl, frames } = served(fx);
@@ -2286,6 +2309,22 @@ describe("serve", () => {
       { rule: "session-not-open", call: "agent.reading", part: "handle", pointer: "" },
     ]);
     expect(serve(fixture().module).agent).toBeUndefined();
+  });
+
+  test("a served open stating an explain format its engine does not declare is refused, and the session it opened is closed", async () => {
+    const fx = fixture();
+    const { impl } = served(fx);
+    fx.answers.open = () => ({ handle: fx.handle, refine: { explain: "acme-json" } });
+
+    const widened = await failure(() => impl.open(openContext()));
+
+    expect(widened).toBeInstanceOf(CallRefusalError);
+    expect((widened as CallRefusalError).refusals).toEqual([{ rule: "refinement-widens", pointer: "/explain" }]);
+    expect(fx.seen.filter((item) => item.call === "close").map((item) => item.handle)).toEqual([fx.handle]);
+
+    const withdrawing = fixture();
+    withdrawing.answers.open = () => ({ handle: withdrawing.handle, refine: { explain: null } });
+    expect((await served(withdrawing).impl.open(openContext())).refine).toEqual({ explain: null });
   });
 
   test("a served open whose maintenance narrowing names an operation its engine does not list is refused, and the session it opened is closed", async () => {

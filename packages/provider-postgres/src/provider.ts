@@ -11,13 +11,15 @@
  * handed none (./connection.ts); it proves the server on one client and, under the read-only policy
  * (`policy.readOnly`), proves the role holds none of the four capabilities a read-only transaction does not stop, a
  * refusal raised as `execution-profile` with its deny code. Outside that policy it probes the server, as the legacy
- * provider did, and the open answers two of the facts it measured as its refinement: the placements of VACUUM,
+ * provider did, and the open answers three of the facts it measured as its refinement: the placements of VACUUM,
  * ANALYZE and REINDEX the server accepts (`maintenance`), so a relative without a statement (CockroachDB, YugabyteDB,
- * RisingWave) is offered none of its placements, and, on a server that cannot run the guard a routine edit is applied
- * under, the object edit withdrawn (`calls.objects.edit`), since only routines accept edits. A server the maintenance
- * probe could not read leaves the manifest's maintenance as declared. The explain grammar the legacy provider also
- * measured is not answered: the manifest states PostgreSQL's JSON explain, and the SDK has no per-session member for
- * it. A failed open ends the pool it built.
+ * RisingWave) is offered none of its placements; on a server that cannot run the guard a routine edit is applied
+ * under, the object edit withdrawn (`calls.objects.edit`), since only routines accept edits; and the explain grammar
+ * the server accepts (`explain`): `postgres-json`, `postgres-text-analyze` (CockroachDB) or `postgres-text`
+ * (Materialize, RisingWave), which the manifest declares beside it, or null where it explains none, which withdraws
+ * Explain. A server the maintenance probe could not read leaves the manifest's maintenance as declared, and a session
+ * under the read-only policy measures no explain grammar, so the declared one stands. A failed open ends the pool it
+ * built.
  *
  * THE PAGE. The manifest states host paging (`sqlText.paging`, LIMIT and OFFSET), so Studio writes the bound into a
  * statement before it is sent and the package sends every statement exactly as it receives it (`pageApplied` false).
@@ -128,11 +130,14 @@ function sessionStateOf(session: PostgresSession): SessionState {
 
 /**
  * The refinement of an opened session: the placements of each maintenance operation the connect probe measured, in
- * the probe's order, and the object edit withdrawn on a server that cannot run the edit's guard; none where neither
- * applies.
+ * the probe's order, the object edit withdrawn on a server that cannot run the edit's guard, and the explain grammar the
+ * probe measured, null where the server explains none; none where none of the three applies.
  */
-function refinementOf(session: PostgresSession): Refinement | undefined {
+export function refinementOf(
+  session: Pick<PostgresSession, "measuredMaintenance" | "routineGuard" | "explainFormat">,
+): Refinement | undefined {
   const measured = session.measuredMaintenance();
+  const explain = session.explainFormat();
   const maintenance: MaintenanceAccepted[] | undefined =
     measured === undefined
       ? undefined
@@ -142,10 +147,11 @@ function refinementOf(session: PostgresSession): Refinement | undefined {
           global: placements.global,
         }));
   const withdrawsEdit = !session.routineGuard();
-  if (maintenance === undefined && !withdrawsEdit) return undefined;
+  if (maintenance === undefined && !withdrawsEdit && explain === undefined) return undefined;
   return {
     ...(withdrawsEdit ? { calls: { objects: { edit: "not-offered" } } } : {}),
     ...(maintenance === undefined ? {} : { maintenance }),
+    ...(explain === undefined ? {} : { explain }),
   };
 }
 

@@ -11,6 +11,7 @@ import {
   EDITOR_LANGUAGES,
   type EditorLanguage,
   declaredConsoleLanguages,
+  declaredEngineCompletions,
   declaredTokenizerLanguages,
   formatterForLanguage,
   registerEditorCompletions,
@@ -200,6 +201,10 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
     // mounts and read for such a tab's completion source; a tokenizer row has no formatter, so its tab has no Format
     // button.
     const declaredTokenizers = useMemo(() => declaredTokenizerLanguages(engineCatalog), [engineCatalog]);
+    // The completion tables the served engines state beside one of Studio's languages, composed once per catalog
+    // value: each completes its own engine's tab in that language, which Studio's language keeps drawing and
+    // formatting.
+    const engineCompletions = useMemo(() => declaredEngineCompletions(engineCatalog), [engineCatalog]);
     const monaco = useMonacoInstance();
     const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
     const [hasSelection, setHasSelection] = useState(false);
@@ -607,9 +612,10 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
     };
 
     // The completion source of the tab's language, from its registry row: SQL's on the connected engine's grammar row,
-    // none where its entry serves none, each console language's own, and a package
-    // language's completion table stated as data from its tokenizer row. Registered again whenever the schema context or
-    // the connection changes, and taken down when the language does.
+    // none where its entry serves none, each console language's own, a package
+    // language's completion table stated as data from its tokenizer row, and the table the connected engine states
+    // beside one of Studio's languages. Registered again whenever the schema context or the connection changes, and
+    // taken down when the language does.
     useEffect(() => {
       if (!monaco) return;
       const disposable = registerEditorCompletions(
@@ -623,6 +629,7 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
           capabilities,
         },
         declaredTokenizers,
+        engineCompletions,
       );
       return () => disposable?.dispose();
     }, [
@@ -634,6 +641,7 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
       sqlText,
       capabilities,
       declaredTokenizers,
+      engineCompletions,
     ]);
 
     // Every model change reaches here: a keystroke, and equally the writes Format, Clear

@@ -35,6 +35,7 @@ function craftedEngine(generators: NonNullable<DialectRequests>): GeneratorEngin
     id: generatedName("acme"),
     client: {
       sqlGenerators: null,
+      sqlRequestFunctions: null,
       editor: {
         queryDialect: generatedName("x"),
         dialect: {

@@ -23,6 +23,8 @@ import {
   assertSelector,
   equalsClause,
 } from "@libredb/provider-sdk/agent";
+import { cassandraAddColumn, cassandraColumnDef } from "./migration-ddl";
+import { cassandraCreateTableKeyClause, cassandraFrozenDeclaration, cassandraLiteral } from "./sql-writing";
 
 /** The column inventory of one keyspace, or of one of its tables, in the server's own key order. */
 export const catalogColumns: AgentCatalogComposer = (selector, quoteLiteral) => {
@@ -61,9 +63,18 @@ export const catalogIndexes: AgentCatalogComposer = refusing(
 /** The statistics inventory, refused: the engine records no row count it can vouch for. */
 export const catalogStatistics: AgentCatalogComposer = refusing("row count it can vouch for");
 
-/** The record's function table: the four names the manifest's overlay states, for the one engine it declares. */
+/**
+ * The record's function table: the four names the manifest's overlay states, its export's typed literal, frozen
+ * declaration and CREATE TABLE key clause (./sql-writing), and its migration's column definition and added column
+ * (./migration-ddl), for the one engine it declares.
+ */
 export const CASSANDRA_FUNCTIONS = {
   cassandra: {
+    cassandraLiteral,
+    cassandraFrozenDeclaration,
+    cassandraCreateTableKeyClause,
+    cassandraColumnDef,
+    cassandraAddColumn,
     catalogColumns,
     catalogRelations,
     catalogIndexes,

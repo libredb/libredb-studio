@@ -1,9 +1,9 @@
 /**
- * What a tree click and Generate Query write for a MongoDB collection or view: the dialect's request functions the
- * manifest names (`editor.dialect.requestFunctions`), which Studio calls on its server with the object's path and its
+ * What a tree click, Generate Query and Generate Count Query write for a MongoDB collection or view: the dialect's
+ * request functions the manifest names (`editor.dialect.requestFunctions`), which Studio calls on its server with the object's path and its
  * columns as `{ name, type }` records. Ported from Studio's legacy generator row for the JSON language
- * (`MONGODB_JSON_GENERATORS`, src/lib/db/providers/document/mongodb/generators.ts at 99045ca7a), its `table` and
- * `select` documents kept; the declared levels it read from the provider's capabilities are the manifest's
+ * (`MONGODB_JSON_GENERATORS`, src/lib/db/providers/document/mongodb/generators.ts at 99045ca7a), its `table`,
+ * `select` and `count` documents kept; the declared levels it read from the provider's capabilities are the manifest's
  * (`objects.containerLevels`). Neither function reads the scope: a find is a read whatever the connection's mode,
  * and the path never names a key.
  *
@@ -40,7 +40,7 @@ const DATABASE_LEVEL = (() => {
  * database would otherwise read the connected database's same-named collection, which is
  * the wrong answer #843 was.
  *
- * The one reader for every statement the package writes for MongoDB: the two request functions below.
+ * The one reader for every statement the package writes for MongoDB: the three request functions below.
  */
 function jsonCommandAddress(path: readonly string[]): { database?: string; collection: string } {
   const levels = MONGODB_LEVELS;
@@ -114,3 +114,7 @@ export const mongodbTable: DialectRequestFunction = (path) =>
 
 /** Generate Query (written, not run): a find under `limit: 100`, the outermost column paths as its projection. */
 export const mongodbSelect: DialectRequestFunction = (path, columns) => selectDocument(path, columns);
+
+/** Generate Count Query (written, not run): a `count` with an empty filter, addressed as the tree click is. */
+export const mongodbCount: DialectRequestFunction = (path) =>
+  requestText({ ...jsonCommandAddress(path), operation: "count", filter: {} });

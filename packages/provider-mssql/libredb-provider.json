@@ -322,7 +322,10 @@
         "unescapeLiteral": "unquoteUnicode",
         "quoteIdentifier": "identifierBracket",
         "placeholder": "placeholderAtP",
-        "temporalLiteral": null,
+        "temporalLiteral": {
+          "date": null,
+          "timestamp": "CONVERT(DATETIME2, '{text}', 120)"
+        },
         "inlineEdit": {
           "instantTypeNames": [
             "date",
@@ -349,7 +352,7 @@
             "float64",
             "binary_double"
           ],
-          "boundEdit": null
+          "boundEdit": "mssqlBoundEdit"
         },
         "export": {
           "ddlTypes": {
@@ -450,7 +453,7 @@
           "insertForm": "values",
           "rewriteDeclared": null,
           "declareFromSample": null,
-          "typedLiteral": null,
+          "typedLiteral": "mssqlLiteral",
           "columnWriters": null,
           "createTableKey": null
         },
@@ -492,24 +495,14 @@
         },
         "columnDef": "columnDefStandard",
         "createIndex": "createIndexStandard",
-        "dropIndex": {
-          "decline": "-- SQL Server: Cannot drop this index. SQL Server names the table in DROP INDEX <index> ON <table>; write the index change by hand."
-        },
+        "dropIndex": "mssqlDropIndex",
         "addForeignKey": "addForeignKeyStandard",
         "dropForeignKey": "dropForeignKeyStandard",
-        "addColumn": {
-          "decline": "-- SQL Server: Cannot add this column. SQL Server writes ALTER TABLE ... ADD <column> with no COLUMN keyword; write the column change by hand."
-        },
+        "addColumn": "mssqlAddColumn",
         "dropColumn": "dropColumnStandard",
-        "modifyColumn": {
-          "decline": "-- SQL Server: Cannot alter column \"{name}\". SQL Server restates a column under ALTER COLUMN with no DEFAULT clause; write the ALTER TABLE ... ALTER COLUMN by hand."
-        },
+        "modifyColumn": "mssqlModifyColumn",
         "dropTable": "dropTableStandard",
-        "reasons": [
-          "SQL Server writes ALTER TABLE ... ADD <column> with no COLUMN keyword; write the column change by hand.",
-          "SQL Server names the table in DROP INDEX <index> ON <table>; write the index change by hand.",
-          "SQL Server restates a column under ALTER COLUMN with no DEFAULT clause; write the ALTER TABLE ... ALTER COLUMN by hand."
-        ]
+        "reasons": []
       },
       "sqlGenerators": null,
       "sqlStatements": {
@@ -519,7 +512,9 @@
         "writtenIn": null,
         "selectRowBound": "top",
         "constantPredicate": true,
-        "multiRowInsert": true
+        "multiRowInsert": true,
+        "countExpression": "COUNT_BIG(*)",
+        "requestFunctions": null
       },
       "policy": {
         "writeReach": "open",

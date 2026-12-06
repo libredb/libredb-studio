@@ -515,7 +515,7 @@
           "insertForm": "values",
           "rewriteDeclared": null,
           "declareFromSample": null,
-          "typedLiteral": null,
+          "typedLiteral": "sparkLiteral",
           "columnWriters": null,
           "createTableKey": null
         },
@@ -572,7 +572,9 @@
         "writtenIn": "Spark SQL",
         "selectRowBound": "limit",
         "constantPredicate": true,
-        "multiRowInsert": true
+        "multiRowInsert": true,
+        "countExpression": "COUNT(*)",
+        "requestFunctions": null
       },
       "policy": {
         "writeReach": "open",

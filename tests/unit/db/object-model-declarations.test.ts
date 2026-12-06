@@ -401,6 +401,7 @@ const NOT_THE_OBJECT_MODEL: Readonly<
   statementTerminator: "an SQL writing fact",
   supportsConstantPredicate: "an SQL writing fact",
   supportsMultiRowInsert: "an SQL writing fact",
+  countExpression: "an SQL writing fact",
   implicitCommitStatements: "a statement fact",
   implicitCommitExceptions: "a statement fact",
   supportsExternalQueryLimiting: "a console fact",

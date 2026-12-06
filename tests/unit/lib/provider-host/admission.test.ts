@@ -1383,7 +1383,7 @@ describe("the import and the record", () => {
     expect(await outcome(verified(written))).toBe("admitted");
   });
 
-  test("a package naming an SQL writing function outside Studio's shared functions is refused as value-not-allowed at that slot", async () => {
+  test("a package naming an SQL writing function outside Studio's shared functions is refused as value-not-allowed at a slot it may not name its own at", async () => {
     type Writing = Record<string, unknown> & { inlineEdit: Record<string, unknown>; export: Record<string, unknown> };
     const writingOf = (manifest: Manifest): Writing => (manifest.engines[0] as { sqlWriting: Writing }).sqlWriting;
     // A slot's own name, the name a legacy declaration gives an engine's own function, is no shared function.
@@ -1403,7 +1403,8 @@ describe("the import and the record", () => {
     });
     expect(fs.existsSync(slotOwnWritten.sentinel)).toBe(false);
 
-    // Two names of the package's own, generated so no table holds them: the first slot in member order, one more.
+    // Two names of the package's own at the slots a package may name its own function at: admitted by the names
+    // check, so the function table must export both (function-missing where it exports none).
     const two = names();
     const twoManifest = manifestFor(two.id);
     const typed = `own${randomUUID().replaceAll("-", "").slice(0, 16)}`;
@@ -1412,15 +1413,23 @@ describe("the import and the record", () => {
     writingOf(twoManifest).inlineEdit.boundEdit = edit;
     const twoWritten = write({ name: two.name, id: two.id, manifest: twoManifest });
     const twoRefusal = refusalOf(await admit(verified(twoWritten)));
-    expect([twoRefusal.code, twoRefusal.rule, twoRefusal.pointer, twoRefusal.more]).toEqual([
-      "PROVIDER_SCHEMA_INVALID",
-      "value-not-allowed",
-      "/engines/0/sqlWriting/inlineEdit/boundEdit",
-      1,
-    ]);
+    expect([twoRefusal.code, twoRefusal.rule]).toEqual(["PROVIDER_RECORD_INVALID", "function-missing"]);
     // No refusal carries a name the package states.
     expect(JSON.stringify(twoRefusal).includes(typed) || JSON.stringify(twoRefusal).includes(edit)).toBe(false);
-    expect(fs.existsSync(twoWritten.sentinel)).toBe(false);
+    const exporting = names();
+    const exportingManifest = manifestFor(exporting.id);
+    writingOf(exportingManifest).export.typedLiteral = typed;
+    writingOf(exportingManifest).inlineEdit.boundEdit = edit;
+    const exportingWritten = write({
+      ...exporting,
+      manifest: exportingManifest,
+      edit: `record.functions = { ${JSON.stringify(exporting.id)}: { ${typed}: f, ${edit}: f } };`,
+    });
+    const exportingAnswer = await admit(verified(exportingWritten));
+    expect(exportingAnswer.admitted).toBe(true);
+    if (exportingAnswer.admitted) {
+      expect(Object.keys(exportingAnswer.record.functions[exporting.id] ?? {}).sort()).toEqual([edit, typed].sort());
+    }
 
     // The SDK's minimal manifest names shared functions only, and is admitted.
     const shared = names();
@@ -1428,26 +1437,27 @@ describe("the import and the record", () => {
     expect(await outcome(verified(sharedWritten))).toBe("admitted");
   });
 
-  test("a package naming a migration DDL function outside Studio's shared functions is refused as value-not-allowed at that slot", async () => {
+  test("a package naming a migration DDL function outside Studio's shared functions is refused as value-not-allowed at a slot it may not name its own at", async () => {
     type Ddl = Record<string, unknown> & { createTable: Record<string, unknown> };
     const ddlOf = (manifest: Manifest): Ddl => (manifest.engines[0] as { migrationDdl: Ddl }).migrationDdl;
     // A slot's own name, the name a legacy declaration gives an engine's own function, is no shared function.
     const own = names();
     const ownManifest = manifestFor(own.id);
     const fresh = `own${randomUUID().replaceAll("-", "").slice(0, 16)}`;
-    ddlOf(ownManifest).columnDef = "columnDef";
+    ddlOf(ownManifest).createIndex = "createIndex";
     ddlOf(ownManifest).dropTable = fresh;
     const ownWritten = write({ name: own.name, id: own.id, manifest: ownManifest });
-    // The SDK's manifest validator, which admission runs first, refuses the names; admission answers its refusal.
+    // The SDK's manifest validator, which admission runs first, refuses the names at slots a package may not name its
+    // own function at; admission answers its refusal.
     const refusal = refusalOf(await admit(verified(ownWritten)));
     expect(refusal).toEqual({
       code: "PROVIDER_SCHEMA_INVALID",
       rule: "value-not-allowed",
       name: own.name,
       version: "1.0.0",
-      pointer: "/engines/0/migrationDdl/columnDef",
+      pointer: "/engines/0/migrationDdl/createIndex",
       more: 1,
-      sentence: `PROVIDER_SCHEMA_INVALID: ${own.name} 1.0.0: its manifest is not one the provider contract admits: value-not-allowed at /engines/0/migrationDdl/columnDef, and 1 more`,
+      sentence: `PROVIDER_SCHEMA_INVALID: ${own.name} 1.0.0: its manifest is not one the provider contract admits: value-not-allowed at /engines/0/migrationDdl/createIndex, and 1 more`,
     });
     expect(JSON.stringify(refusal).includes(fresh)).toBe(false);
     expect(fs.existsSync(ownWritten.sentinel)).toBe(false);

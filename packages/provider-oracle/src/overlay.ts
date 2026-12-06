@@ -19,6 +19,8 @@
  * `literalStandard`), which writes a `'...'` literal with its quote doubled.
  */
 import { type AgentCatalogComposer, type AgentCatalogSelector, equalsClause } from "@libredb/provider-sdk/agent";
+import { oracleAddColumn, oracleColumnDef, oracleModifyColumn } from "./migration-ddl";
+import { oracleBoundEdit, oracleLiteral } from "./sql-writing";
 
 /** The owners Oracle maintains, excluded from every catalog read below. */
 function oracleSchemaExclusion(column: string): string {
@@ -87,9 +89,18 @@ export const catalogStatistics: AgentCatalogComposer = (selector, quoteLiteral) 
   narrowing(selector, quoteLiteral, "t.OWNER", "t.TABLE_NAME") +
   " ORDER BY t.OWNER, t.TABLE_NAME";
 
-/** The record's function table: oracle's four overlay functions, under the names its manifest states. */
+/**
+ * The record's function table: oracle's four overlay functions, its export's typed literal and inline edit's bound edit
+ * (./sql-writing), and its migration's column definition, added column and column change (./migration-ddl), under the
+ * names its manifest states.
+ */
 export const ORACLE_FUNCTIONS = {
   oracle: {
+    oracleLiteral,
+    oracleBoundEdit,
+    oracleColumnDef,
+    oracleAddColumn,
+    oracleModifyColumn,
     catalogColumns,
     catalogRelations,
     catalogIndexes,

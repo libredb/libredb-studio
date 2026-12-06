@@ -26,11 +26,18 @@ const columns = (selector: Omit<AgentCatalogSelector, "kind">): string =>
   catalogColumns({ ...selector, kind: "columns" }, literalBackslash);
 
 describe("Couchbase's agent overlay", () => {
-  test("the function table serves exactly the names the manifest's overlay states, for couchbase alone", () => {
+  test("the function table serves exactly the names the manifest states, for couchbase alone", () => {
     const stated = readFunctionSlots(engine);
     expect(stated.unread).toEqual([]);
     const names = [...new Set(stated.names.map((slot) => slot.name))].sort();
-    expect(names).toEqual(["catalogColumns", "catalogIndexes", "catalogRelations", "catalogStatistics"]);
+    expect(names).toEqual([
+      "catalogColumns",
+      "catalogIndexes",
+      "catalogRelations",
+      "catalogStatistics",
+      "couchbaseSelect",
+      "couchbaseTable",
+    ]);
     expect(Object.keys(COUCHBASE_FUNCTIONS)).toEqual(["couchbase"]);
     expect(Object.keys(COUCHBASE_FUNCTIONS.couchbase).sort()).toEqual(names);
     expect(engine.sqlWriting.escapeLiteral).toBe("literalBackslash");

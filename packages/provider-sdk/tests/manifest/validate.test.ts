@@ -2173,6 +2173,44 @@ describe("schema refusals", () => {
     expect(validator.validateEngine(both.engines[0]).admitted).toBe(true);
   });
 
+  test("a package engine states its completion quoting as data: a bare name pattern and the words it quotes, and the quote it reads back", () => {
+    const COMPLETION = `${SQL_TEXT}/completion`;
+    const quoting = { quote: '"', bareName: "^[a-z_][a-z0-9_]*$", quotedWords: ["select", "user"] };
+    const stating = (completion: unknown) => manifest((m) => (sqlTextOf(m).completion = completion));
+    const both = stating({ formatSegment: quoting, readQuotedQualifier: { quote: '"' } });
+    expect(refusalsFor(both)).toEqual([]);
+    expect(validator.validateEngine(both.engines[0]).admitted).toBe(true);
+    expect(refusalsFor(stating({ formatSegment: null, readQuotedQualifier: { quote: '"' } }))).toEqual([]);
+    // Names quoted on offer are read back: a segment quoting with no quoted qualifier reading is refused.
+    expect(refusalsFor(stating({ formatSegment: quoting, readQuotedQualifier: null }))).toEqual([
+      refusal("completion-quoting-unread", `${COMPLETION}/readQuotedQualifier`),
+    ]);
+    expect(refusalSentence(refusal("completion-quoting-unread", `${COMPLETION}/readQuotedQualifier`))).toBe(
+      `The completion at ${COMPLETION}/readQuotedQualifier reads no quoted qualifier back, though its completions offer quoted names: state the quote it reads.`,
+    );
+    // The bare name pattern is a whole-name pattern that compiles and that every runtime reads alike.
+    for (const [bareName, rule] of [
+      ["[a-z]+", "pattern-mismatch"],
+      ["^[a-z+$", "pattern-invalid"],
+      ["^(?i:[a-z])+$", "pattern-not-portable"],
+    ] as const) {
+      const pointer = `${COMPLETION}/formatSegment${rule === "pattern-mismatch" ? "" : "/bareName"}`;
+      expect(
+        refusalsFor(stating({ formatSegment: { ...quoting, bareName }, readQuotedQualifier: { quote: '"' } })),
+      ).toEqual([refusal(rule === "pattern-mismatch" ? "no-variant" : rule, pointer)]);
+    }
+    // A quote other than the double quote, a word twice, and another member fit no form of the slot.
+    for (const formatSegment of [
+      { ...quoting, quote: "`" },
+      { ...quoting, quotedWords: ["user", "user"] },
+      { ...quoting, fold: "lower" },
+    ]) {
+      expect(refusalsFor(stating({ formatSegment, readQuotedQualifier: { quote: '"' } }))).toEqual([
+        refusal("no-variant", `${COMPLETION}/formatSegment`),
+      ]);
+    }
+  });
+
   test("a trailing limit clause longer than 512 characters is refused as out-of-range", () => {
     const words = (length: number) => "A".repeat(length - "\\s+\\s*$".length);
     const long = manifest((m) => (grammarOf(m).trailingLimitClauses = [clause(words(513))]));
@@ -2399,6 +2437,8 @@ describe("schema refusals", () => {
       selectRowBound: "top",
       constantPredicate: false,
       multiRowInsert: false,
+      countExpression: "ACME_COUNT(*)",
+      requestFunctions: { table: "acmeTreeClick", select: "acmeGenerateQuery" },
     });
     /** Every fact at its none value, which the member left out reads as. */
     const none = (): Json => ({
@@ -2409,6 +2449,8 @@ describe("schema refusals", () => {
       selectRowBound: "limit",
       constantPredicate: true,
       multiRowInsert: true,
+      countExpression: "COUNT(*)",
+      requestFunctions: null,
     });
     const stating = (facts: unknown, change: (draft: Json) => void = () => {}) =>
       manifest((m) => {
@@ -2460,6 +2502,64 @@ describe("schema refusals", () => {
         delete unstated[member];
         expect(refusalsFor(stating(unstated))).toEqual([refusal("missing-key", STATEMENTS, member)]);
       }
+    });
+
+    test("an SQL engine's statement facts state its count expression, COUNT(*) where it has none of its own", () => {
+      // A count of the engine's own is a fact stated alone; COUNT(*) is the none value.
+      expect(refusalsFor(stating({ ...none(), countExpression: "COUNT_BIG(*)" }))).toEqual([]);
+      expect(refusalsFor(stating({ ...every(), countExpression: "COUNT(*)" }))).toEqual([]);
+      const unstated = every();
+      delete unstated.countExpression;
+      expect(refusalsFor(stating(unstated))).toEqual([refusal("missing-key", STATEMENTS, "countExpression")]);
+      // One aggregate call over every row, so it fills one expression and never adds a clause or a statement.
+      for (const count of ["COUNT(id)", "COUNT(*) FROM t; DROP TABLE t; --", "1", "count (*)"]) {
+        expect([count, refusalsFor(stating({ ...every(), countExpression: count }))]).toEqual([
+          count,
+          [refusal("pattern-mismatch", `${STATEMENTS}/countExpression`)],
+        ]);
+      }
+      expect(refusalsFor(stating({ ...every(), countExpression: `${"C".repeat(62)}(*)` }))).toEqual([
+        refusal("out-of-range", `${STATEMENTS}/countExpression`),
+      ]);
+      expect(refusalsFor(stating({ ...every(), countExpression: null }))).toEqual([
+        refusal("wrong-type", `${STATEMENTS}/countExpression`),
+      ]);
+    });
+
+    test("an SQL engine's statement facts name its own tree request functions or none", () => {
+      const REQUESTS = `${STATEMENTS}/requestFunctions`;
+      // The package's own tree click and Generate Query are a fact stated alone, the two named together.
+      expect(refusalsFor(stating({ ...none(), requestFunctions: every().requestFunctions }))).toEqual([]);
+      expect(refusalsFor(stating({ ...every(), requestFunctions: null }))).toEqual([]);
+      const unstated = every();
+      delete unstated.requestFunctions;
+      expect(refusalsFor(stating(unstated))).toEqual([refusal("missing-key", STATEMENTS, "requestFunctions")]);
+      expect(refusalsFor(stating({ ...every(), requestFunctions: { table: "acmeTreeClick" } }))).toEqual([
+        refusal("missing-key", REQUESTS, "select"),
+      ]);
+      expect(refusalsFor(stating({ ...every(), requestFunctions: { table: "acmeTreeClick", select: null } }))).toEqual([
+        refusal("wrong-type", `${REQUESTS}/select`),
+      ]);
+      expect(
+        refusalsFor(stating({ ...every(), requestFunctions: { ...every().requestFunctions, count: "acmeCount" } })),
+      ).toEqual([refusal("unknown-key", REQUESTS, "count")]);
+      expect(
+        refusalsFor(stating({ ...every(), requestFunctions: { table: "Tree-click", select: "acmeGenerateQuery" } })),
+      ).toEqual([refusal("pattern-mismatch", `${REQUESTS}/table`)]);
+      // Beside a dialect row naming request functions, the object's requests would have two writers.
+      const besideDialect = stating(every(), (m) => {
+        editorOf(m).dialect = {
+          ...dialect(),
+          requestFunctions: { table: "dialectTreeClick", select: "dialectGenerateQuery" },
+        };
+      });
+      expect(refusalsFor(besideDialect)).toEqual([refusal("sql-requests-beside-dialect", REQUESTS)]);
+      expect(
+        refusalsFor(stating({ ...every(), requestFunctions: null }, (m) => (editorOf(m).dialect = dialect()))),
+      ).toEqual([]);
+      expect(refusalSentence(refusal("sql-requests-beside-dialect", REQUESTS))).toBe(
+        `The request functions at ${REQUESTS} are named beside a dialect row that names request functions, and an object's requests have one writer.`,
+      );
     });
 
     test("sqlStatements states a FETCH FIRST row bound", () => {
@@ -2670,6 +2770,61 @@ describe("schema refusals", () => {
       m.engines[0].migrationDdl = refusedMigrationDdl();
     });
     expect(refusalsFor(unwritten)).toEqual([]);
+  });
+
+  test("a temporal literal stated as data is a template per kind holding {text} once, which ends no statement, or null", () => {
+    const TEMPORAL = `${SQL_WRITING}/temporalLiteral`;
+    const stating = (temporal: unknown) => manifest((m) => (sqlWritingOf(m).temporalLiteral = temporal));
+    const both = {
+      date: "TO_DATE('{text}', 'YYYY-MM-DD')",
+      timestamp: "TO_TIMESTAMP('{text}', 'YYYY-MM-DD HH24:MI:SS')",
+    };
+    expect(refusalsFor(stating(both))).toEqual([]);
+    expect(validator.validateEngine(stating(both).engines[0]).admitted).toBe(true);
+    expect(refusalsFor(stating({ date: null, timestamp: "CONVERT(DATETIME2, '{text}', 120)" }))).toEqual([]);
+    // A template with no fill, two fills, a statement end, a comment opener, a line break or over 128 characters, and data
+    // missing a kind or stating another, fit no form of the member: one no-variant refusal at the member's pointer.
+    for (const template of [
+      "TO_DATE('x')",
+      "TO_DATE('{text}', '{text}')",
+      "TO_DATE('{text}'); DROP TABLE t",
+      "TO_DATE('{text}') -- x",
+      "TO_DATE('{text}') /* x */",
+      "TO_DATE(\n'{text}')",
+      "TO_DATE('{text}')\u2028",
+      `'{text}'${"x".repeat(121)}`,
+    ]) {
+      expect(refusalsFor(stating({ ...both, date: template }))).toEqual([refusal("no-variant", TEMPORAL)]);
+    }
+    expect(refusalsFor(stating({ ...both, date: `'{text}'${"x".repeat(120)}` }))).toEqual([]);
+    expect(refusalsFor(stating({ date: both.date }))).toEqual([refusal("no-variant", TEMPORAL)]);
+    expect(refusalsFor(stating({ ...both, time: both.date }))).toEqual([refusal("no-variant", TEMPORAL)]);
+    // Data stating neither kind states nothing, and is refused at its pointer: an engine that states none states null.
+    expect(refusalsFor(stating({ date: null, timestamp: null }))).toEqual([
+      refusal("temporal-literal-empty", TEMPORAL),
+    ]);
+    expect(refusalSentence(refusal("temporal-literal-empty", TEMPORAL))).toBe(
+      `The temporal literal at ${TEMPORAL} states no template for either kind: an engine that writes every date and timestamp as quoted text states null.`,
+    );
+  });
+
+  test("a Create Table form's identifier byte bound, which it may leave out, is a whole number of bytes from 1 to 1024", () => {
+    const FORM = `${SQL_WRITING}/forms/createTable`;
+    const bounded = (bound: unknown) =>
+      manifest((m) => {
+        sqlWritingOf(m).forms = {
+          createTable: { ...createTableForm(), maxIdentifierBytes: bound },
+          inlineRowEdit: "offered",
+          testData: "offered",
+        };
+      });
+    for (const bound of [1, 63, 1024]) expect(refusalsFor(bounded(bound))).toEqual([]);
+    for (const bound of [0, 1025]) {
+      expect(refusalsFor(bounded(bound))).toEqual([refusal("out-of-range", `${FORM}/maxIdentifierBytes`)]);
+    }
+    for (const bound of [63.5, "63", null]) {
+      expect(refusalsFor(bounded(bound))).toEqual([refusal("wrong-type", `${FORM}/maxIdentifierBytes`)]);
+    }
   });
 
   test("a Create Table form's types and key clause are bounded spellings, and its key type is one of its types", () => {
@@ -3309,6 +3464,7 @@ describe("schema refusals", () => {
   });
 
   test("a migration slot names a shared form or states a decline, and any other name is refused at its slot", () => {
+    const own = `acme${randomUUID().replaceAll("-", "")}`;
     const naming = manifest((m) =>
       Object.assign(migrationDdlOf(m), {
         createTable: {
@@ -3316,14 +3472,13 @@ describe("schema refusals", () => {
           primaryKey: "createTablePrimaryKeyStandard",
           foreignKey: "addForeignKeyStandard",
         },
+        // A column or drop slot a package may name its own function at admits its own names.
         columnDef: "columnDef",
-        addColumn: `acme${randomUUID().replaceAll("-", "")}`,
+        addColumn: own,
         dropTable: "toString",
       }),
     );
     expect(refusalsFor(naming)).toEqual([
-      refusal("value-not-allowed", `${MIGRATION_DDL}/addColumn`),
-      refusal("value-not-allowed", `${MIGRATION_DDL}/columnDef`),
       refusal("value-not-allowed", `${MIGRATION_DDL}/createTable/foreignKey`),
       refusal("value-not-allowed", `${MIGRATION_DDL}/dropTable`),
     ]);
@@ -3334,24 +3489,42 @@ describe("schema refusals", () => {
     expect(refusalsFor(refusalNamed)).toEqual([
       refusal("value-not-allowed", `${MIGRATION_DDL}/createTable/createTableRefusal`),
     ]);
-    // Every slot named by its own name: one refusal per slot.
+    // Every slot named by its own name: one refusal per slot a package may not name its own function at.
     const ownNamed = manifest((m) => (m.engines[0].migrationDdl = ownNamedMigrationDdl()));
     expect(refusalsFor(ownNamed)).toEqual(
-      [
-        "addColumn",
-        "addForeignKey",
-        "columnDef",
-        "createIndex",
-        "createTable/foreignKey",
-        "createTable/primaryKey",
-        "dropColumn",
-        "dropForeignKey",
-        "dropIndex",
-        "dropTable",
-        "modifyColumn",
-      ].map((slot) => refusal("value-not-allowed", `${MIGRATION_DDL}/${slot}`)),
+      ["addForeignKey", "createIndex", "createTable/foreignKey", "createTable/primaryKey", "dropTable"].map((slot) =>
+        refusal("value-not-allowed", `${MIGRATION_DDL}/${slot}`),
+      ),
     );
     expect(refusalsFor(manifest())).toEqual([]);
+  });
+
+  test("a package's own SQL writing or migration function named like a shared function of another slot is refused at its slot", () => {
+    const own = `acme${randomUUID().replaceAll("-", "")}`;
+    const colliding = manifest((m) => {
+      Object.assign(migrationDdlOf(m), {
+        columnDef: "dropColumnStandard",
+        dropIndex: "dropForeignKeyBare",
+        modifyColumn: "createTablePrimaryKeyStandard",
+        dropColumn: own,
+      });
+      Object.assign(sqlWritingOf(m).export, { typedLiteral: "literalStandard", declareFromSample: own });
+      sqlWritingOf(m).inlineEdit.boundEdit = "placeholderDollar";
+      sqlWritingOf(m).export.createTableKey = { note: "-- One key.\n", clause: "binaryZeroX" };
+    });
+    expect(refusalsFor(colliding)).toEqual([
+      refusal("function-name-shared", `${MIGRATION_DDL}/columnDef`),
+      refusal("function-name-shared", `${MIGRATION_DDL}/dropIndex`),
+      refusal("function-name-shared", `${MIGRATION_DDL}/modifyColumn`),
+      refusal("function-name-shared", `${SQL_WRITING}/export/createTableKey/clause`),
+      refusal("function-name-shared", `${SQL_WRITING}/export/typedLiteral`),
+      refusal("function-name-shared", `${SQL_WRITING}/inlineEdit/boundEdit`),
+    ]);
+    expect(refusalSentence(refusal("function-name-shared", `${MIGRATION_DDL}/columnDef`))).toBe(
+      `The function name at ${MIGRATION_DDL}/columnDef is a shared function of another slot, so Studio could not tell the package's own function from it: name the package's function apart from every shared name.`,
+    );
+    // A declared engine's own names are not a package's: the rule is the manifest's.
+    expect(validator.validateEngine(colliding.engines[0]).admitted).toBe(true);
   });
 
   test("the shared migration DDL vocabulary names the bare drops at their slots", () => {
@@ -3371,11 +3544,11 @@ describe("schema refusals", () => {
         dropTable: "dropForeignKeyBare",
       }),
     );
-    expect(refusalsFor(elsewhere)).toEqual(
-      ["dropForeignKey", "dropIndex", "dropTable"].map((slot) =>
-        refusal("value-not-allowed", `${MIGRATION_DDL}/${slot}`),
-      ),
-    );
+    expect(refusalsFor(elsewhere)).toEqual([
+      refusal("function-name-shared", `${MIGRATION_DDL}/dropForeignKey`),
+      refusal("function-name-shared", `${MIGRATION_DDL}/dropIndex`),
+      refusal("value-not-allowed", `${MIGRATION_DDL}/dropTable`),
+    ]);
   });
 
   test("a declared engine may name its own migration function, which only a package's manifest is refused", () => {
@@ -3424,6 +3597,18 @@ describe("schema refusals", () => {
     );
     expect(refusalsFor(refusedCreate)).toEqual([
       refusal("migration-decline-fill-unknown", `${MIGRATION_DDL}/createTable/createTableRefusal`),
+    ]);
+    // A refused CREATE TABLE's line may name the table, which no other slot fills.
+    const namingTable = manifest(
+      (m) =>
+        (migrationDdlOf(m).createTable = {
+          kind: "refused",
+          createTableRefusal: declined("-- ExampleDB: Cannot create {table}."),
+        }),
+    );
+    expect(refusalsFor(namingTable)).toEqual([]);
+    expect(refusalsFor(manifest((m) => (migrationDdlOf(m).dropIndex = declined("-- ExampleDB: {table}."))))).toEqual([
+      refusal("migration-decline-fill-unknown", `${MIGRATION_DDL}/dropIndex`),
     ]);
   });
 
@@ -6863,6 +7048,35 @@ describe("rules the schema cannot state", () => {
     }
   });
 
+  test("an engine's other explain formats stand beside a declared format, never repeating it", () => {
+    const admitted = manifest((m) => {
+      editorOf(m).explainFormat = "acme-json";
+      editorOf(m).explainFormatAlternatives = ["acme-text", "acme-tree"];
+    });
+    const withoutFormat = manifest((m) => (editorOf(m).explainFormatAlternatives = ["acme-text"]));
+    const repeated = manifest((m) => {
+      editorOf(m).explainFormat = "acme-json";
+      editorOf(m).explainFormatAlternatives = ["acme-text", "acme-json"];
+    });
+    const twice = manifest((m) => {
+      editorOf(m).explainFormat = "acme-json";
+      editorOf(m).explainFormatAlternatives = ["acme-text", "acme-text"];
+    });
+
+    expect(refusalsFor(admitted)).toEqual([]);
+    expect(refusalsFor(withoutFormat)).toEqual([
+      refusal("explain-alternatives-without-format", "/engines/0/editor/explainFormatAlternatives"),
+    ]);
+    expect(validator.validateEngine(withoutFormat.engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("explain-alternatives-without-format", "/editor/explainFormatAlternatives")],
+    });
+    expect(refusalsFor(repeated)).toEqual([
+      refusal("explain-alternative-declared", "/engines/0/editor/explainFormatAlternatives/1"),
+    ]);
+    expect(refusalsFor(twice).map((item) => ("rule" in item ? item.rule : item.code))).toEqual(["duplicate"]);
+  });
+
   test("an engine id that is a generic fence tag is refused as engine-id-generic", () => {
     for (const tag of ["sql", "cql"]) {
       const changed = manifest((m) => {
@@ -6967,7 +7181,7 @@ describe("rules the schema cannot state", () => {
     );
   });
 
-  test("a dialect row names its request functions only where it states no request templates and offers no count", () => {
+  test("a dialect row names its request functions only where it states no request templates", () => {
     const DIALECT = "/engines/0/editor/dialect";
     const requestFunctions = { table: "treeClickRequest", select: "generateQueryRequest" };
     const template = { objectMember: "topic", members: [{ name: "limit", value: 50 }] };
@@ -6979,16 +7193,9 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(stating({ requestFunctions, generators: { table: template, select: template } }))).toEqual([
       refusal("dialect-requests-twice", `${DIALECT}/requestFunctions`),
     ]);
-    expect(refusalsFor(stating({ requestFunctions, offersCountQuery: true }))).toEqual([
-      refusal("dialect-request-count", `${DIALECT}/requestFunctions`),
-    ]);
-    expect(validator.validateEngine(stating({ requestFunctions, offersCountQuery: true }).engines[0])).toEqual({
-      admitted: false,
-      refusals: [refusal("dialect-request-count", "/editor/dialect/requestFunctions")],
-    });
     // The schema holds the member's form: both names, of a function name's form, and nothing else.
-    expect(refusalsFor(stating({ requestFunctions: { ...requestFunctions, count: "countRequest" } }))).toEqual([
-      refusal("unknown-key", `${DIALECT}/requestFunctions`, "count"),
+    expect(refusalsFor(stating({ requestFunctions: { ...requestFunctions, total: "countRequest" } }))).toEqual([
+      refusal("unknown-key", `${DIALECT}/requestFunctions`, "total"),
     ]);
     expect(refusalsFor(stating({ requestFunctions: { table: "treeClickRequest" } }))).toEqual([
       refusal("missing-key", `${DIALECT}/requestFunctions`, "select"),
@@ -6996,11 +7203,35 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(stating({ requestFunctions: { ...requestFunctions, table: "Tree-click" } }))).toEqual([
       refusal("pattern-mismatch", `${DIALECT}/requestFunctions/table`),
     ]);
+    expect(refusalsFor(stating({ requestFunctions: { ...requestFunctions, count: "Count-request" } }))).toEqual([
+      refusal("pattern-mismatch", `${DIALECT}/requestFunctions/count`),
+    ]);
     expect(refusalSentence(refusal("dialect-requests-twice", `${DIALECT}/requestFunctions`))).toBe(
       `The request functions at ${DIALECT}/requestFunctions are named beside request templates, and a dialect's requests have one writer.`,
     );
+  });
+
+  test("a dialect whose package writes its requests offers Generate Count Query exactly where it names a count function", () => {
+    const DIALECT = "/engines/0/editor/dialect";
+    const requestFunctions = { table: "treeClickRequest", select: "generateQueryRequest" };
+    const counting = { ...requestFunctions, count: "countRequest" };
+    const stating = (row: Json) => manifest((m) => (editorOf(m).dialect = { ...dialect(), ...row }));
+
+    expect(refusalsFor(stating({ requestFunctions: counting, offersCountQuery: true }))).toEqual([]);
+    expect(refusalsFor(stating({ requestFunctions, offersCountQuery: false }))).toEqual([]);
+    // An offer no function writes, and a function no offer calls, are each refused at the row's functions.
+    expect(refusalsFor(stating({ requestFunctions, offersCountQuery: true }))).toEqual([
+      refusal("dialect-request-count", `${DIALECT}/requestFunctions`),
+    ]);
+    expect(refusalsFor(stating({ requestFunctions: counting, offersCountQuery: false }))).toEqual([
+      refusal("dialect-request-count", `${DIALECT}/requestFunctions`),
+    ]);
+    expect(validator.validateEngine(stating({ requestFunctions, offersCountQuery: true }).engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("dialect-request-count", "/editor/dialect/requestFunctions")],
+    });
     expect(refusalSentence(refusal("dialect-request-count", `${DIALECT}/requestFunctions`))).toBe(
-      `The request functions at ${DIALECT}/requestFunctions are named on a row that offers Generate Count Query, and a request function writes no count.`,
+      `The request functions at ${DIALECT}/requestFunctions name a count function where the row does not offer Generate Count Query, or offer it where they name none: a dialect whose package writes its requests offers the count exactly where it names the function that writes it.`,
     );
   });
 
@@ -11067,9 +11298,10 @@ describe("declared composite literals and column statements", () => {
     expect(refusalsFor(bent((f) => delete f.numberType))).toEqual([refusal("missing-key", COMPOSITES, "numberType")]);
 
     // The rules the schema cannot state.
+    // A typed literal of the package's own stands beside the forms: Studio asks it first, then the forms.
     const typed = composing(callForms());
     sqlWritingOf(typed).export.typedLiteral = "typedLiteral";
-    expect(refusalsFor(typed)).toEqual([refusal("composite-literals-beside-typed-literal", COMPOSITES)]);
+    expect(refusalsFor(typed)).toEqual([]);
     const empty = bent((f) => Object.assign(f, { array: null, map: null, row: null }));
     expect(refusalsFor(empty)).toEqual([refusal("composite-literals-empty", COMPOSITES)]);
     expect(refusalsFor(bent((f) => (f.row.name = "map")))).toEqual([
@@ -11085,10 +11317,7 @@ describe("declared composite literals and column statements", () => {
     ]);
     const declaration = composing(callForms()).engines[0];
     declaration.sqlWriting.export.typedLiteral = "typedLiteral";
-    expect(validator.validateEngine(declaration)).toEqual({
-      admitted: false,
-      refusals: [refusal("composite-literals-beside-typed-literal", "/sqlWriting/export/compositeLiterals")],
-    });
+    expect(validator.validateEngine(declaration).admitted).toBe(true);
   });
 
   /** A column change restated in one statement that removes a dropped default of a removable kind. */

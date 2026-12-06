@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { setupFramerMotionMock } from "../helpers/mock-monaco";
 import { plantedEditorEngine } from "../helpers/planted-editor-engine";
 import { publishedLibraryPackageEngines } from "../helpers/planted-client-catalog";
+import { plantedSqlEngine } from "../helpers/planted-sql-engine";
 
 // Setup heavy library mocks before the component is imported
 setupFramerMotionMock();
@@ -21,8 +22,16 @@ const PLANTED = (() => {
   const editor = { ...engine.client.editor, tabEditor };
   return { engine: { ...engine, client: { ...engine.client, editor } } as typeof engine, capabilities };
 })();
+// A second planted package engine, an SQL one whose package writes its typed cells (its own `export.typedLiteral`), so
+// its SQL export is written by its host's server and never in the browser.
+const WRITING = plantedSqlEngine({
+  functions: { acmeTyped: () => null },
+  edit: (engine) => {
+    (engine.sqlWriting as Record<string, Record<string, unknown>>).export.typedLiteral = "acmeTyped";
+  },
+});
 mock.module("@/workspace/library-package-engines", () => ({
-  LIBRARY_PACKAGE_ENGINES: Object.freeze([...publishedLibraryPackageEngines(), PLANTED.engine]),
+  LIBRARY_PACKAGE_ENGINES: Object.freeze([...publishedLibraryPackageEngines(), PLANTED.engine, WRITING.engine]),
 }));
 
 // ---- Module-level prop capture for child components ----
@@ -346,11 +355,14 @@ mock.module("@/components/ui/resizable", () => {
 // that no real heavy child module evaluates in this process.
 
 import { describe, test, expect, afterEach, beforeEach } from "bun:test";
-import { render, cleanup, act, fireEvent, screen, within } from "@testing-library/react";
+import { render, cleanup, act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import React from "react";
 import type { SavedQueryInput, StudioWorkspaceProps } from "@/workspace/types";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
-import type { DatabaseObject } from "@/lib/db/types";
+import type { DatabaseObject, SqlWritingInput } from "@/lib/db/types";
+import { SQL_WRITER_UNAVAILABLE_SENTENCE } from "@/lib/export/sql-export-chunks";
+import { writeEngineSql } from "@/lib/provider-host/server-sql-writing";
+import { servingCommittedPackagesWithFunctions } from "../helpers/committed-package-catalog";
 import type { QueryTab } from "@/lib/types";
 import type { TreeRowActionHandlers } from "@/components/object-tree";
 import { generateTableQuery } from "@/lib/query-generators";
@@ -358,6 +370,17 @@ import { writtenRequest } from "@/lib/db/query-generators/request-template";
 import { DEFAULT_MASKING_CONFIG } from "@/lib/data-masking";
 
 const { StudioWorkspace, IMPORT_WITHOUT_CONNECTION_SENTENCE } = await import("@/workspace/StudioWorkspace");
+
+/**
+ * The host's SQL writer for PostgreSQL, whose package writes its typed cells (its own `export.typedLiteral`), so the
+ * workspace asks its host for the SQL export: the host answers as Studio's server writes it, over the package's served
+ * record with its function table.
+ */
+const POSTGRES = (await servingCommittedPackagesWithFunctions("provider-postgres")).engines.get("postgres");
+const postgresSqlWriter = async (_connection: unknown, input: SqlWritingInput) => {
+  if (POSTGRES === undefined) throw new Error("the provider-postgres catalog serves no postgres");
+  return writeEngineSql(POSTGRES, input);
+};
 
 // =============================================================================
 // Test data + helpers
@@ -669,6 +692,13 @@ describe("StudioWorkspace", () => {
     };
   }
 
+  /** The text of the one file the workspace exports as `format`, once it is written. */
+  async function exportedText(format: string): Promise<Blob> {
+    await act(async () => (capturedBottomPanelProps.onExportResults as (f: string) => void)(format));
+    await waitFor(() => expect(mockCreateObjectURL).toHaveBeenCalledTimes(1));
+    return mockCreateObjectURL.mock.calls[0][0] as Blob;
+  }
+
   test("exportResults csv creates a text/csv blob", async () => {
     withExportResult();
     renderWorkspace();
@@ -727,10 +757,10 @@ describe("StudioWorkspace", () => {
   });
 
   test("exportResults sql-insert escapes values and emits NULL", async () => {
+    connAdapterOverride = { sqlWriter: postgresSqlWriter };
     withExportResult();
     renderWorkspace();
-    act(() => (capturedBottomPanelProps.onExportResults as (f: string) => void)("sql-insert"));
-    const blob = mockCreateObjectURL.mock.calls[0][0] as Blob;
+    const blob = await exportedText("sql-insert");
     expect(blob.type).toBe("text/sql");
     const text = await blob.text();
     expect(text).toContain("INSERT INTO users");
@@ -744,7 +774,7 @@ describe("StudioWorkspace", () => {
   // literal's quote would close its literal and have the rest of the file read as
   // statements (#290). Oracle reads a backslash as text, so only the quote is doubled.
   test("exportResults sql-insert quotes a value for the connected dialect", async () => {
-    connAdapterOverride = { activeConnection: { ...dbConn, type: "postgres" as const } };
+    connAdapterOverride = { activeConnection: { ...dbConn, type: "postgres" as const }, sqlWriter: postgresSqlWriter };
     tabMgrOverride = {
       currentTab: {
         ...baseTab,
@@ -758,9 +788,7 @@ describe("StudioWorkspace", () => {
       },
     };
     renderWorkspace();
-    act(() => (capturedBottomPanelProps.onExportResults as (f: string) => void)("sql-insert"));
-
-    const blob = mockCreateObjectURL.mock.calls[0][0] as Blob;
+    const blob = await exportedText("sql-insert");
     // The column names are quoted the way the connected dialect spells an
     // identifier, so an aliased column cannot end the list it sits in either.
     expect(await blob.text()).toBe(
@@ -768,11 +796,51 @@ describe("StudioWorkspace", () => {
     );
   });
 
-  test("exportResults sql-ddl infers column types from the first row that carries a value", async () => {
+  test("a host that declares no SQL writer is refused the SQL export of an engine whose SQL its package writes", async () => {
+    connAdapterOverride = { activeConnection: { ...dbConn, type: WRITING.engine.id as QueryTab["type"] } };
     withExportResult();
     renderWorkspace();
-    act(() => (capturedBottomPanelProps.onExportResults as (f: string) => void)("sql-ddl"));
-    const blob = mockCreateObjectURL.mock.calls[0][0] as Blob;
+    for (const format of ["sql-insert", "sql-ddl"]) {
+      mockToast.mockClear();
+      await act(async () => (capturedBottomPanelProps.onExportResults as (f: string) => void)(format));
+      await waitFor(() => expect(mockToast).toHaveBeenCalledTimes(1));
+      expect(mockToast.mock.calls[0]?.[0]).toEqual({
+        title: "SQL export refused",
+        description: SQL_WRITER_UNAVAILABLE_SENTENCE,
+        variant: "destructive",
+      });
+    }
+    // Nothing was written: no file, and no SQL of a writer other than the package's.
+    expect(mockCreateObjectURL).not.toHaveBeenCalled();
+    // Every other format of that engine is written in the browser, as before.
+    act(() => (capturedBottomPanelProps.onExportResults as (f: string) => void)("csv"));
+    expect(mockCreateObjectURL).toHaveBeenCalledTimes(1);
+  });
+
+  test("a host's SQL writer writes the SQL export of an engine whose SQL its package writes, from the rows on screen", async () => {
+    const marker = randomUUID();
+    const inputs: SqlWritingInput[] = [];
+    connAdapterOverride = {
+      activeConnection: { ...dbConn, type: WRITING.engine.id as QueryTab["type"] },
+      sqlWriter: async (_connection: unknown, input: SqlWritingInput) => {
+        inputs.push(input);
+        return { text: `-- ${marker}` };
+      },
+    };
+    withExportResult();
+    renderWorkspace();
+    await act(async () => (capturedBottomPanelProps.onExportResults as (f: string) => void)("sql-insert"));
+    await waitFor(() => expect(mockCreateObjectURL).toHaveBeenCalledTimes(1));
+    expect(await (mockCreateObjectURL.mock.calls[0][0] as Blob).text()).toBe(`-- ${marker}`);
+    expect(inputs).toHaveLength(1);
+    expect(inputs[0]).toMatchObject({ form: "export", format: "sql-insert", firstRow: 0, tabName: "Query: users" });
+  });
+
+  test("exportResults sql-ddl infers column types from the first row that carries a value", async () => {
+    connAdapterOverride = { sqlWriter: postgresSqlWriter };
+    withExportResult();
+    renderWorkspace();
+    const blob = await exportedText("sql-ddl");
     expect(blob.type).toBe("text/sql");
     const text = await blob.text();
     expect(text).toContain("CREATE TABLE users");

@@ -41,10 +41,12 @@ import {
   buildResultExport,
   FALLBACK_TABLE_NAME,
   resultExportFileName,
+  type ResultExportFile,
   type ResultExportFormat,
   type ResultExportSource,
   SqlExportRefusedError,
 } from "@/lib/export/result-export";
+import { buildResultFileWith, sqlExportWrittenOnServer, withResultFile } from "@/lib/export/sql-export-chunks";
 import { downloadText } from "@/lib/export/download";
 import { writeToClipboard } from "@/components/copy-button";
 import { newLocalId } from "@/lib/ids";
@@ -67,7 +69,7 @@ import {
   type ServerRowActionWriter,
   useTabManager,
 } from "@/hooks/use-tab-manager";
-import { httpServerRequestWriter, httpServerRowActionWriter } from "@/hooks/server-request";
+import { httpServerRequestWriter, httpServerRowActionWriter, httpSqlWriter } from "@/hooks/server-request";
 import { useTabSummaries } from "@/hooks/use-tab-summaries";
 import { useTransactionControl } from "@/hooks/use-transaction-control";
 import { useQueryExecution } from "@/hooks/use-query-execution";
@@ -1044,12 +1046,31 @@ export default function Studio() {
   /**
    * The file `format` writes of the rows on screen, or null where there is none: no result, or a SQL form of an engine
    * whose catalog entry states no SQL writing, which is refused with a toast carrying Studio's sentence so neither
-   * Export nor Copy writes anything. Any other error is raised.
+   * Export nor Copy writes anything. Any other error is raised. A SQL form of an engine whose provider package writes
+   * its typed cells or column types is written by Studio's server (`sqlExportWrittenOnServer`): the file is answered
+   * as a promise of the text the server wrote from the rows on screen, masked as they are drawn, sent in row chunks
+   * through `httpSqlWriter` (src/lib/export/sql-export-chunks.ts), and a refusal on that path is the same toast with
+   * the server's sentence.
    */
   const buildResultFile = useCallback(
-    (format: ResultExportFormat, hydrated: AgentArtifactHydration | null, csvDelimiter?: CsvDelimiter) => {
+    (
+      format: ResultExportFormat,
+      hydrated: AgentArtifactHydration | null,
+      csvDelimiter?: CsvDelimiter,
+    ): ResultExportFile | null | Promise<ResultExportFile | null> => {
       const source = buildExportSource(hydrated);
       if (source === null) return null;
+      if (sqlExportWrittenOnServer(format, source)) {
+        const writer = conn.activeConnection === null ? undefined : httpSqlWriter(conn.activeConnection);
+        return buildResultFileWith(format, { ...source, csvDelimiter }, writer).catch((error: unknown) => {
+          toast({
+            title: "SQL export refused",
+            description: error instanceof Error ? error.message : String(error),
+            variant: "destructive",
+          });
+          return null;
+        });
+      }
       try {
         return buildResultExport(format, { ...source, csvDelimiter });
       } catch (error) {
@@ -1058,15 +1079,15 @@ export default function Studio() {
         return null;
       }
     },
-    [buildExportSource, toast],
+    [buildExportSource, toast, conn.activeConnection],
   );
 
   const exportResults = useCallback(
     (format: ResultExportFormat, hydrated: AgentArtifactHydration | null = null, csvDelimiter?: CsvDelimiter) => {
       const fileName = (extension: string) => resultExportFileName(extension, hydrated?.runId);
-      const file = buildResultFile(format, hydrated, csvDelimiter);
-      if (file === null) return;
-      downloadText(file.content, file.mimeType, fileName(file.extension));
+      withResultFile(buildResultFile(format, hydrated, csvDelimiter), (file) =>
+        downloadText(file.content, file.mimeType, fileName(file.extension)),
+      );
     },
     [buildResultFile],
   );
@@ -1090,16 +1111,16 @@ export default function Studio() {
    */
   const copyResults = useCallback(
     (format: ResultExportFormat, hydrated: AgentArtifactHydration | null = null, csvDelimiter?: CsvDelimiter) => {
-      const file = buildResultFile(format, hydrated, csvDelimiter);
-      if (file === null) return;
-      void writeToClipboard(file.content).then((copied) => {
-        if (copied) toast({ title: `Copied ${file.extension.toUpperCase()} to clipboard` });
-        else
-          toast({
-            title: "Could not copy to clipboard",
-            description: "Select the text and copy it yourself, or export the result as a file.",
-            variant: "destructive",
-          });
+      withResultFile(buildResultFile(format, hydrated, csvDelimiter), (file) => {
+        void writeToClipboard(file.content).then((copied) => {
+          if (copied) toast({ title: `Copied ${file.extension.toUpperCase()} to clipboard` });
+          else
+            toast({
+              title: "Could not copy to clipboard",
+              description: "Select the text and copy it yourself, or export the result as a file.",
+              variant: "destructive",
+            });
+        });
       });
     },
     [buildResultFile, toast],

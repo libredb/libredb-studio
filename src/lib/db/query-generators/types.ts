@@ -97,6 +97,8 @@ export interface GeneratorEngine {
   readonly id: string;
   readonly client: {
     readonly sqlGenerators: SqlGenerators;
+    /** The functions its SQL statement facts name for its tree click and Generate Query, null where it names none. */
+    readonly sqlRequestFunctions: { readonly table: string; readonly select: string } | null;
     readonly editor: {
       readonly queryDialect: string | null;
       readonly dialect:
@@ -106,6 +108,7 @@ export interface GeneratorEngine {
               readonly table: string;
               readonly select: string;
               readonly rowAction?: string;
+              readonly count?: string;
             };
           })
         | null;

@@ -30,6 +30,7 @@ import {
   equalsClause,
 } from "@libredb/provider-sdk/agent";
 import { pasteReader } from "./paste";
+import { mysqlDropForeignKey, mysqlDropIndex } from "./migration-ddl";
 
 /**
  * `LIKE` for the email shape (B26, `PROFILE_SHAPES`). LIKE is spelled the same way on MySQL and MariaDB, `_` meaning
@@ -183,11 +184,13 @@ export const catalogStatistics: AgentCatalogComposer = (selector, quoteLiteral) 
   " ORDER BY table_schema, table_name";
 
 /**
- * The record's function table: mysql's six overlay functions and its paste reader (`paste.ts`), under the names its
- * manifest states.
+ * The record's function table: mysql's six overlay functions, its migration's index and foreign key drops
+ * (./migration-ddl) and its paste reader (`paste.ts`), under the names its manifest states.
  */
 export const MYSQL_FUNCTIONS = {
   mysql: {
+    mysqlDropIndex,
+    mysqlDropForeignKey,
     catalogColumns,
     catalogRelations,
     catalogIndexes,

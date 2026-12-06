@@ -3,7 +3,14 @@
  * statement re-parses to the same path for every valid id (spec 5.4, 9).
  */
 import { describe, expect, test } from "bun:test";
-import { countStatement, FIRESTORE_STATEMENT_EXAMPLES, jsString, previewStatement } from "../../src/console/generators";
+import { checkFunctionAnswer, type DialectRequestFunction, dialectRequestArguments } from "@libredb/provider-sdk/calls";
+import {
+  countStatement,
+  FIRESTORE_STATEMENT_EXAMPLES,
+  firestoreCountQuery,
+  jsString,
+  previewStatement,
+} from "../../src/console/generators";
 import { parseStatement } from "../../src/console/parser";
 import { idRefusal } from "../../src/names";
 import { seededRandom } from "../helpers/firestore-console";
@@ -38,6 +45,9 @@ const ALPHABET = [
   "\ud800",
 ];
 
+/** Generate Count Query's function, typed as Studio's host calls it. */
+const COUNT: DialectRequestFunction = firestoreCountQuery;
+
 function randomId(random: () => number, kind: "collection" | "document"): string {
   for (;;) {
     const length = 1 + Math.floor(random() * 12);
@@ -51,6 +61,23 @@ describe("generated statements", () => {
   test("the tree's preview and count", () => {
     expect(previewStatement(["users"])).toBe('db.collection("users").limit(100)');
     expect(countStatement(["users", "alice", "orders"])).toBe('db.collection("users/alice/orders").count()');
+  });
+
+  test("Generate Count Query writes db.collection(id).count() for a collection", () => {
+    // The legacy row's count, addressed as the tree click is: by the collection id the tree lists, the path's last segment.
+    for (const path of [["users"], ["users", "alice", "orders"]]) {
+      const text = COUNT(...dialectRequestArguments(path, []));
+      expect(text).toBe(countStatement([path[path.length - 1] as string]));
+      expect(checkFunctionAnswer("/editor/dialect/requestFunctions/count", text, [path, []])).toEqual({
+        kind: "read",
+        answer: text,
+      });
+    }
+    expect(COUNT(...dialectRequestArguments(["users"], []))).toBe('db.collection("users").count()');
+    expect(parseStatement(firestoreCountQuery(["a\u2028b"]))).toMatchObject({
+      kind: "aggregate",
+      source: { path: ["a\u2028b"] },
+    });
   });
 
   test("jsString escapes what a double-quoted string cannot hold and keeps the rest", () => {

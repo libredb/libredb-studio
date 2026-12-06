@@ -24,6 +24,7 @@ const READINGS: Readonly<Record<ExplainFormat, { costed: boolean } | null>> = {
   "bigquery-dryrun": null,
   "snowflake-json": null,
   "spark-text": null,
+  "plan-rows": null,
 };
 
 const FORMATS = Object.keys(READINGS) as ExplainFormat[];

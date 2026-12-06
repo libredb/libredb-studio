@@ -9,6 +9,7 @@ import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import {
   PLANTED_REFUSAL_CODE,
   plantedClientCatalog,
+  publishedEngine,
   publishedLibraryPackageEngines,
 } from "../helpers/planted-client-catalog";
 import { plantedSqlEngine, withBacktickSqlWriting, withPlantedSqlWriting } from "../helpers/planted-sql-engine";
@@ -1309,29 +1310,49 @@ describe("TestDataGenerator foreign keys and unique columns (#1400)", () => {
   });
 });
 
-// Oracle's literals (#1400): a NUMBER column written unquoted and a DATE or TIMESTAMP through TO_DATE or TO_TIMESTAMP
-// left with Oracle's move into its provider package, whose SQL writing states no temporal literal; no engine Studio
-// bundles states one, so every dialect writes a date as quoted text.
+// A date and a timestamp are written as the engine's SQL writing states a temporal literal: an engine reading quoted ISO
+// text the same way under every session setting states none and writes the quoted text; Oracle (#1400) and SQL Server
+// state the literal that reads it under none of the session's formats.
 describe("TestDataGenerator temporal literals", () => {
   afterEach(() => {
     cleanup();
   });
 
-  test("every dialect writes a date and a timestamp as quoted text", () => {
-    const events: DetailedObject = {
-      name: "events",
-      kind: "table",
-      path: ["public", "events"],
-      indexes: [],
-      columns: [
-        { name: "on_day", type: "date", nullable: true, isPrimary: false },
-        { name: "at", type: "timestamp without time zone", nullable: true, isPrimary: false },
-      ],
-    };
+  const events: DetailedObject = {
+    name: "events",
+    kind: "table",
+    path: ["APP", "EVENTS"],
+    indexes: [],
+    columns: [
+      { name: "on_day", type: "date", nullable: true, isPrimary: false },
+      { name: "at", type: "timestamp", nullable: true, isPrimary: false },
+    ],
+  };
+
+  test("an engine stating no temporal literal writes a date and a timestamp as quoted text", () => {
     const statement = executed(events, postgresCaps);
     expect(statement).not.toContain("TO_DATE");
     expect(statement).not.toContain("TO_TIMESTAMP");
     expect(statement.match(/\('\d{4}-\d{2}-\d{2}', '\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}'\)/g)).toHaveLength(10);
+  });
+
+  test("Oracle's Generate Test Data writes a date through TO_DATE and a timestamp through TO_TIMESTAMP", () => {
+    const statement = executed(events, publishedEngine("oracle").capabilities, "oracle");
+    // ORACLE_TEMPORAL_LITERAL's output at 06446c4c0, so the session's NLS_DATE_FORMAT reads nothing.
+    expect(
+      statement.match(
+        /\(TO_DATE\('\d{4}-\d{2}-\d{2}', 'YYYY-MM-DD'\), TO_TIMESTAMP\('\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}', 'YYYY-MM-DD HH24:MI:SS'\)\)/g,
+      ),
+    ).toHaveLength(10);
+  });
+
+  test("SQL Server's Generate Test Data writes a timestamp through CONVERT style 120, and a date as quoted ISO text", () => {
+    const statement = executed(events, publishedEngine("mssql").capabilities, "mssql");
+    // Style 120 reads yyyy-mm-dd hh:mi:ss under every SET LANGUAGE and SET DATEFORMAT, which quoted text read into a
+    // datetime or smalldatetime does not; a date column reads quoted yyyy-mm-dd the same way under every setting.
+    expect(
+      statement.match(/\(N?'\d{4}-\d{2}-\d{2}', CONVERT\(DATETIME2, N?'\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}', 120\)\)/g),
+    ).toHaveLength(10);
   });
 });
 

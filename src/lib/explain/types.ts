@@ -82,18 +82,19 @@ export interface ExplainStrategy {
    */
   readonly liveEstimate?: true;
   /**
-   * `true` where `buildSql` answers the caller's text behind a marker only the engine's own bundled provider reads, a
-   * protocol the provider contract does not carry, so no provider package's engine is offered a plan in this format.
-   * Absent means the statement is one of the engine's own language, built only for a text that leads with SELECT or
-   * WITH.
+   * `true` where the plan is asked by sending the editor's statement unchanged with the execute request field `plan`,
+   * which a session whose execute honours `plan` plans without running: `buildSql` answers the caller's text as written,
+   * for every statement kind, and Studio offers the format only to an engine whose execute honours `plan`. Absent means
+   * the statement is one of the engine's own language, built only for a text that leads with SELECT or WITH, and sent as
+   * an ordinary statement.
    */
-  readonly providerMarker?: true;
+  readonly planByRequest?: true;
   /**
    * Dialect EXPLAIN SQL for a SELECT statement, or null when not explainable.
    *
    * `grammar` is the statement grammar of the engine the plan is asked of: the server hands its engine record's, the
    * browser the one its catalog entry serves. A strategy reads the statement's structure under it, never under a
-   * grammar its module resolves. A strategy that reads none keeps its own reading: a marker format reads no
+   * grammar its module resolves. A strategy that reads none keeps its own reading: a format planned by request reads no
    * structure, and a strategy that reads the leading keyword with no grammar reads it under the SDK's
    * `DEFAULT_SQL_GRAMMAR`.
    */

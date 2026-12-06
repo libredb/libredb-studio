@@ -1,6 +1,6 @@
 /**
  * Statement text the package writes itself (spec 5.4): the tree's preview and count, the Source tab's subcollection
- * queries, the dialect's two request functions, and the one example the plan-mode sentence quotes. Pure and
+ * queries, the dialect's three request functions, and the one example the plan-mode sentence quotes. Pure and
  * browser-safe; every generated statement re-parses to its path.
  */
 import { LIMITS } from "../constants";
@@ -80,8 +80,7 @@ function collectionOf(path: readonly string[]): string {
 /**
  * The tree click, the request function the manifest names at `editor.dialect.requestFunctions.table`: the 100-document
  * preview of the clicked collection, addressed by the object's own segment. Neither the columns nor the scope is read.
- * Ported from Studio's Firestore row of its query generators (`FIRESTORE_GENERATORS`), whose count is not served: a
- * package engine is offered Generate Count Query only through generators, which Firestore states none of.
+ * Ported from Studio's Firestore row of its query generators (`FIRESTORE_GENERATORS`).
  */
 export function firestoreTableQuery(path: readonly string[]): string {
   return previewStatement([collectionOf(path)]);
@@ -90,4 +89,12 @@ export function firestoreTableQuery(path: readonly string[]): string {
 /** Generate Query, at `editor.dialect.requestFunctions.select`: the same preview as the tree click. */
 export function firestoreSelectQuery(path: readonly string[]): string {
   return previewStatement([collectionOf(path)]);
+}
+
+/**
+ * Generate Count Query, at `editor.dialect.requestFunctions.count`: the count() aggregation of the clicked collection,
+ * addressed as the tree click is, the legacy row's `count`.
+ */
+export function firestoreCountQuery(path: readonly string[]): string {
+  return countStatement([collectionOf(path)]);
 }

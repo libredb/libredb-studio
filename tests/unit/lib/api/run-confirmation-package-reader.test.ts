@@ -261,7 +261,7 @@ describe("a package language's confirmation reader at the server's run gate", ()
       for (const environment of [undefined, "production"] as const) {
         for (const route of ROUTES) {
           for (const confirmation of [undefined, "ask", { token }, { token, typed: "Keys" }]) {
-            for (const explain of [false, true]) {
+            for (const explain of [false, "built", "by-request"] as const) {
               const answer = await gateRun(
                 request(record, "read a\nread b", {
                   route,

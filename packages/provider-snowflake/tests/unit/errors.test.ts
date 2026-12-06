@@ -61,9 +61,9 @@ const failure = (overrides: Partial<SnowflakeFailure>): SnowflakeFailure => ({
 });
 
 const KEY_PAIR_WITH_UUID =
-  "Snowflake refused the key pair (JWT token is invalid, [019c06a4-0000-df4f-0000-00100006589e]) for MYORG-MYACCOUNT.STUDIO_SVC: no user has this login name, or the key whose fingerprint is SHA256:abc= is not registered on it. Check User; an administrator registers the key with ALTER USER <name> ADD KEY PAIR, where <name> is the user's NAME from SHOW USERS. If the key is registered, check the account and this computer's clock; an administrator can see the exact cause with SELECT SYSTEM$GET_LOGIN_FAILURE_DETAILS('019c06a4-0000-df4f-0000-00100006589e').";
+  "Snowflake refused the key pair (JWT token is invalid, [019c06a4-0000-df4f-0000-00100006589e]) for MYORG-MYACCOUNT.STUDIO_SVC: no user has this login name, or the key whose fingerprint is SHA256:abc= is not registered on it. Check User; an administrator registers the key with ALTER USER <name> ADD KEY PAIR, where <name> is the user's NAME from SHOW USERS, and Test connection shows the full statement to copy. If the key is registered, check the account and this computer's clock; an administrator can see the exact cause with SELECT SYSTEM$GET_LOGIN_FAILURE_DETAILS('019c06a4-0000-df4f-0000-00100006589e').";
 const KEY_PAIR_WITHOUT_UUID =
-  "Snowflake refused the key pair (JWT token is invalid) for MYORG-MYACCOUNT.STUDIO_SVC: no user has this login name, or the key whose fingerprint is SHA256:abc= is not registered on it. Check User; an administrator registers the key with ALTER USER <name> ADD KEY PAIR, where <name> is the user's NAME from SHOW USERS. If the key is registered, check the account and this computer's clock.";
+  "Snowflake refused the key pair (JWT token is invalid) for MYORG-MYACCOUNT.STUDIO_SVC: no user has this login name, or the key whose fingerprint is SHA256:abc= is not registered on it. Check User; an administrator registers the key with ALTER USER <name> ADD KEY PAIR, where <name> is the user's NAME from SHOW USERS, and Test connection shows the full statement to copy. If the key is registered, check the account and this computer's clock.";
 const FIX = "ALTER USER <name> ADD KEY PAIR libredb_studio_0a1b2c3d PUBLIC_KEY = 'MIIBIjANBgkq'";
 
 /** Splits a statement on `;` outside double-quoted identifiers and single-quoted strings. */
@@ -436,15 +436,26 @@ describe("failureError: the key-pair refusal", () => {
     expect(error.fixStatement?.split(body).length).toBe(2);
   });
 
-  test("the fix statement is the administrator's registration, carried on the error toThrown answers as its cause", () => {
+  test("a refused key pair is an authentication refusal carrying the ALTER USER ... ADD KEY PAIR statement and the sentence's clause promising it", () => {
     const error = failureError(
       failure({ status: 401, code: "390144", message: `JWT token is invalid. [${UUID}]` }),
       context(),
     );
     expect(error.fixStatement).toBe(FIX);
+    expect(error.message).toContain("and Test connection shows the full statement to copy.");
+    // The statement leaves the package in the SDK's record, which Studio answers on Test Connection.
     const thrown = toThrown(error) as Error;
-    expect(recordOf(thrown)?.kind).toBe("authentication");
+    expect(recordOf(thrown)).toEqual({ kind: "authentication", fixStatement: FIX });
+    expect(thrown.message).toBe(error.message);
     expect(thrown.cause).toBe(error);
+    // Every other refusal carries none.
+    const pat = toThrown(
+      failureError(
+        failure({ status: 401, code: "390303", message: "Invalid OAuth access token." }),
+        context({ authMethod: "pat", fingerprint: null, fingerprintHex8: null, publicKeyBody: null }),
+      ),
+    );
+    expect(recordOf(pat)).toEqual({ kind: "authentication" });
   });
 
   test("an upper-case uuid is accepted, and the last bracketed group is the one read", () => {

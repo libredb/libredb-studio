@@ -21,7 +21,10 @@ import {
   capabilityKeyScan,
   clientCapabilities,
   recordCapabilities,
+  recordExplainSupport,
+  sessionExplainSupport,
   sessionRunControls,
+  withSessionRunControls,
 } from "@/lib/db/client-capabilities";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
@@ -70,6 +73,7 @@ import {
   withWritingForms,
 } from "../../helpers/package-catalog";
 import { plantedSqlEngine } from "../../helpers/planted-sql-engine";
+import { EXPLAIN_FORMATS, getExplainStrategy } from "@/lib/explain";
 
 /** Every shipped engine's capabilities as its provider declares them before it connects. */
 const CENSUS = await readCensusCapabilities();
@@ -207,7 +211,9 @@ const CLASSIFICATION = {
     true,
   ),
   identifierQuoting: declared("the declared SQL statement facts' quoting; absence reads as Studio's default quoting"),
-  maxIdentifierBytes: absent("a fact of the SQL Studio writes, which a package states none of"),
+  maxIdentifierBytes: declared(
+    "the identifier byte bound the declared Create Table form states; absence sets the form no limit",
+  ),
   statementTerminator: declared("the declared SQL statement facts' terminator of none; absence reads as a ;"),
   supportsConstantPredicate: declared(
     "the declared SQL statement facts' constant predicate of false; absence reads as a grammar taking WHERE 1=1",
@@ -221,6 +227,9 @@ const CLASSIFICATION = {
   ),
   selectRowBound: declared(
     "the declared SQL statement facts' row bound of top or fetch-first; absence reads as a LIMIT bound",
+  ),
+  countExpression: declared(
+    "the declared SQL statement facts' count expression other than COUNT(*); absence reads as a COUNT(*) count",
   ),
 } as const satisfies Record<keyof ProviderCapabilities, Classification>;
 
@@ -304,7 +313,10 @@ const PLANTED_MAINTENANCE_SPECS = {
   kill: { label: "End Acme session", perEntity: false, global: false },
 };
 
-/** The SQL statement facts a planted engine states, each fact away from its none value, in neutral words. */
+/**
+ * The SQL statement facts a planted engine states, each fact away from its none value, in neutral words, but its request
+ * functions, which compose no capability and need a function table.
+ */
 const PLANTED_SQL_STATEMENTS: SqlStatements = {
   identifierQuoting: "backtick-always",
   terminator: "none",
@@ -313,6 +325,8 @@ const PLANTED_SQL_STATEMENTS: SqlStatements = {
   selectRowBound: "top",
   constantPredicate: false,
   multiRowInsert: false,
+  countExpression: "ACME_COUNT(*)",
+  requestFunctions: null,
 };
 
 /** The schema refresh pattern the planted engines declare, matched in any case. */
@@ -729,6 +743,24 @@ describe("record capabilities", () => {
     }
   });
 
+  test("a Create Table form's identifier byte bound is composed as maxIdentifierBytes, and none where the form leaves it out", () => {
+    const answerOf = (edit: (engine: EditableEngine) => void) => plantedSqlEngine({ edit }).capabilities;
+    const bounded = answerOf(
+      withWritingForms({
+        createTable: { ...PLANTED_CREATE_TABLE_FORM, maxIdentifierBytes: 40 },
+        inlineRowEdit: "offered",
+        testData: "offered",
+      }),
+    );
+    expect(bounded.maxIdentifierBytes).toBe(40);
+    // The bound is a capability of its own, never a member of the form Studio's Create Table spec carries.
+    expect(Object.hasOwn(bounded.createTable ?? {}, "maxIdentifierBytes")).toBe(false);
+    const unbounded = answerOf(
+      withWritingForms({ createTable: PLANTED_CREATE_TABLE_FORM, inlineRowEdit: "offered", testData: "offered" }),
+    );
+    expect(Object.hasOwn(unbounded, "maxIdentifierBytes")).toBe(false);
+  });
+
   test("a package engine's object tree is re-read after the statements its declared pattern matches, in any case, and after none where it states none", () => {
     const declaring = plantedSqlEngine({ edit: withSchemaRefresh(PLANTED_REFRESH) });
     expect(declaring.record.schemaRefreshPattern).toBe(PLANTED_REFRESH);
@@ -779,7 +811,7 @@ describe("record capabilities", () => {
     expect([...LEGACY_ENGINES.values()].filter((engine) => engine.implicitCommit !== null)).toEqual([]);
   });
 
-  test("a record's stated SQL statement facts are composed as the quoting, the terminator, the preview window and the row bound", () => {
+  test("a record's stated SQL statement facts are composed as the quoting, the terminator, the preview window, the row bound and the count", () => {
     const stating = plantedSqlEngine({ edit: withSqlStatements(PLANTED_SQL_STATEMENTS) });
     const facts = stating.record.sqlStatements;
     if (facts === null || facts.previewTimeWindow === null) throw new Error("the planted record states no window");
@@ -790,6 +822,7 @@ describe("record capabilities", () => {
     expect(capabilities.selectRowBound).toBe("top");
     expect(capabilities.supportsConstantPredicate).toBe(false);
     expect(capabilities.supportsMultiRowInsert).toBe(false);
+    expect(capabilities.countExpression).toBe("ACME_COUNT(*)");
     // The window by reference, frozen with the admitted manifest.
     expect(capabilities.previewTimeWindow).toBe(facts.previewTimeWindow);
     expect(Object.isFrozen(capabilities.previewTimeWindow)).toBe(true);
@@ -804,6 +837,7 @@ describe("record capabilities", () => {
         selectRowBound: "limit",
         constantPredicate: true,
         multiRowInsert: true,
+        countExpression: "COUNT(*)",
       }),
     }).capabilities;
     expect(Object.hasOwn(terminated, "statementTerminator")).toBe(false);
@@ -811,6 +845,7 @@ describe("record capabilities", () => {
     expect(Object.hasOwn(terminated, "supportsConstantPredicate")).toBe(false);
     expect(Object.hasOwn(terminated, "supportsMultiRowInsert")).toBe(false);
     expect(Object.hasOwn(terminated, "previewTimeWindow")).toBe(false);
+    expect(Object.hasOwn(terminated, "countExpression")).toBe(false);
     expect(terminated.identifierQuoting).toBe("backtick-always");
     // A FETCH FIRST row bound composes as the member it states.
     const fetchFirst = plantedSqlEngine({
@@ -827,6 +862,7 @@ describe("record capabilities", () => {
       "selectRowBound",
       "supportsConstantPredicate",
       "supportsMultiRowInsert",
+      "countExpression",
     ]);
     const rest = (answer: ProviderCapabilities) =>
       Object.fromEntries(Object.entries(answer).filter(([member]) => !composed.has(member)));
@@ -1155,8 +1191,8 @@ describe("record capabilities", () => {
   });
 
   test("an opened session answers its cancel offer and its blocking claim, and nothing else", () => {
-    const declared = servedPackage(plantedRecord(plantedCapabilitiesCatalog(), PLANTED_CAPABILITY_ENGINES.cancel))
-      .session.calls;
+    const engine = plantedRecord(plantedCapabilitiesCatalog(), PLANTED_CAPABILITY_ENGINES.cancel);
+    const declared = servedPackage(engine).session.calls;
     const withdrawn = sessionCalls(declared, { calls: { console: { cancel: "not-offered" } } });
     const cases: [Parameters<typeof sessionRunControls>[0], ReturnType<typeof sessionRunControls>][] = [
       [{ calls: sessionCalls(declared, undefined) }, { supportsQueryCancel: true }],
@@ -1171,10 +1207,57 @@ describe("record capabilities", () => {
       ],
     ];
     for (const [session, expected] of cases) {
-      const answer = sessionRunControls(session);
+      const answer = sessionRunControls(session, engine);
       expect(answer).toStrictEqual(expected);
       expect(JSON.parse(JSON.stringify(answer))).toStrictEqual(answer);
     }
+  });
+
+  test("an opened session answers the explain format its open stated over the record's, or withdraws Explain", () => {
+    const [declaredFormat, alternative] = EXPLAIN_FORMATS.filter(
+      (name) => getExplainStrategy(name)?.planByRequest !== true,
+    );
+    if (declaredFormat === undefined || alternative === undefined)
+      throw new Error("Studio holds fewer than two formats");
+    const alternatives = (engine: EditableEngine) => {
+      withPlan(declaredFormat)(engine);
+      (engine.editor as Record<string, unknown>).explainFormatAlternatives = [alternative];
+    };
+    const planned = plantedSqlEngine({ edit: alternatives });
+    const unreviewed = plantedSqlEngine({ edit: alternatives, reviewed: false });
+    const session = servedPackage(planned.record).session;
+    const { calls } = session;
+
+    expect(session.explainFormats).toEqual([declaredFormat, alternative]);
+    expect(sessionExplainSupport(planned.record, {})).toStrictEqual(recordExplainSupport(planned.record));
+    expect(sessionExplainSupport(planned.record, { explainFormat: alternative })).toStrictEqual({
+      supportsExplain: true,
+      explainFormat: alternative,
+    });
+    expect(sessionExplainSupport(planned.record, { explainFormat: null })).toStrictEqual({ supportsExplain: false });
+    // A record Studio offers no plan is offered none by what its session states.
+    expect(sessionExplainSupport(unreviewed.record, { explainFormat: declaredFormat })).toStrictEqual({
+      supportsExplain: false,
+    });
+
+    const measured = sessionRunControls({ calls, explainFormat: alternative }, planned.record);
+    expect(measured).toStrictEqual({
+      supportsQueryCancel: calls.console.cancel === "offered",
+      supportsExplain: true,
+      explainFormat: alternative,
+    });
+    expect(Object.hasOwn(sessionRunControls({ calls }, planned.record), "supportsExplain")).toBe(false);
+    expect(withSessionRunControls(planned.capabilities, measured)).toStrictEqual({
+      ...planned.capabilities,
+      explainFormat: alternative,
+    });
+    const withdrawn = withSessionRunControls(
+      planned.capabilities,
+      sessionRunControls({ calls, explainFormat: null }, planned.record),
+    );
+    expect(withdrawn.supportsExplain).toBe(false);
+    expect(Object.hasOwn(withdrawn, "explainFormat")).toBe(false);
+    expect(JSON.parse(JSON.stringify(withdrawn))).toStrictEqual(withdrawn);
   });
 
   test("a package engine's key scan shape reaches provider-meta", () => {
