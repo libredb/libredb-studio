@@ -2041,8 +2041,7 @@ function describeSettled(event: AgentSettledStepEvent, toolName: string, connect
  * A recommendation a resumed run already made, told apart by its `change`: first by the card the run's language
  * `language` declares, in the card's own words or in Studio's sentence for a card its provider package no longer
  * declares (`declaredCardPriorProgress`), then by Studio's own cards. Every name in it is the model's own argument to an
- * earlier call (a container and its owner, a collection, a statement, a declared card's values), so none of it is
- * database text.
+ * earlier call (a statement, a declared card's values), so none of it is database text.
  */
 function describePriorRecommendation(
   event: Extract<AgentRunEvent, { kind: "recommendation" }>,
@@ -2056,10 +2055,6 @@ function describePriorRecommendation(
     );
   }
   switch (event.change) {
-    case "resources":
-      return `New requests and limits for container ${event.container} of ${event.ownerKind}/${event.ownerName} were already recommended and are recorded. Do not propose them a second time.`;
-    case "document-index":
-      return `An index was already recommended and is recorded: on collection ${event.collection}. Do not propose it a second time.`;
     case "index":
     case "rewrite":
       return `A ${event.change} was already recommended and is recorded: ${event.statement}. Do not propose it a second time.`;

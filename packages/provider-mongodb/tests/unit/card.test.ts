@@ -4,7 +4,7 @@
  * `checkAgentCard`, which reads the card's values and calls the check as Studio's host does. The card is the legacy
  * mongo agent leg's document-index card (src/lib/agent/languages/mongo/definitions.ts at 99045ca7a) with its keys and
  * options written as their JSON text, since a card's fields are text; it records a new change word, collection-index,
- * so a stored document-index card keeps the legacy meaning Studio reads it by.
+ * so a stored document-index card, whose keys are an object no text field reads, is never read as this card.
  */
 import { describe, expect, test } from "bun:test";
 import type { ProviderManifest } from "@libredb/provider-sdk/manifest";

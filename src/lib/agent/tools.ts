@@ -638,7 +638,7 @@ export type AgentPlanComparisonOutcome =
 
 /**
  * Everything a `recommendation` event carries except when it happened, arm by arm: `Omit` over the union itself would
- * keep only the fields both arms share, and lose the statement of one and the container of the other.
+ * keep only the fields both arms share, and lose the statement of the statement card.
  */
 export type AgentRecommendation =
   Extract<AgentRunEvent, { kind: "recommendation" }> extends infer Arm

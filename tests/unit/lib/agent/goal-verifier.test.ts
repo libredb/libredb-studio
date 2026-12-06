@@ -523,37 +523,35 @@ describe("a query-optimization run is judged by its own artifact as well as the 
       expect(verdict.unmet).toEqual(["no-plan-comparison"]);
     });
 
-    test("a resources recommendation citing the plan is not counted as an index recommendation", () => {
-      const resources: AgentRunEvent = {
-        kind: "recommendation",
-        atMs: 28,
-        change: "resources",
-        namespace: "shop",
-        ownerKind: "Deployment",
-        ownerName: "web",
-        container: "web",
-        current: { requests: { cpu: "500m" }, limits: {} },
-        proposed: { requests: { cpu: "150m" }, limits: {} },
-        rationale: "The container uses a third of its request.",
-        evidence: [{ source: "artifact", correlationId: CORRELATION.plan }],
-      };
+    test("a card of any word but index citing the plan is not counted as an index recommendation", () => {
+      // Studio's own statement card is the one index card this rule reads; a provider package's card, one of a word an
+      // earlier Studio's own card recorded included, is counted by its own reading's cited bar, never here.
       const without = optimization([
         contextCaptured,
         planRead,
         completed(CORRELATION.full, 8),
         reportCiting(ARTIFACT(CORRELATION.full)),
       ]);
+      for (const change of ["document-index", "resources", "resize"]) {
+        const card = {
+          kind: "recommendation",
+          atMs: 28,
+          change,
+          rationale: "The plan reads the whole collection.",
+          evidence: [{ source: "artifact", correlationId: CORRELATION.plan }],
+        } as unknown as AgentRunEvent;
 
-      const verdict = optimization([
-        contextCaptured,
-        planRead,
-        completed(CORRELATION.full, 8),
-        resources,
-        reportCiting(ARTIFACT(CORRELATION.full)),
-      ]);
+        const verdict = optimization([
+          contextCaptured,
+          planRead,
+          completed(CORRELATION.full, 8),
+          card,
+          reportCiting(ARTIFACT(CORRELATION.full)),
+        ]);
 
-      expect(verdict.outcome).not.toBe("answered");
-      expect(verdict).toEqual(without);
+        expect(verdict.outcome, change).not.toBe("answered");
+        expect(verdict, change).toEqual(without);
+      }
     });
 
     test("one grounded index among several answers, and the rest do not have to be", () => {

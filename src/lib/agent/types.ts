@@ -330,23 +330,22 @@ export type AgentStudioRecommendation = Exclude<
 >;
 
 /**
- * The change words Studio's own cards record, total over the event's arms, so an arm added to the contract does not
- * compile until it is listed: the statement card's two, and the two a module language's card recorded before its
- * language moved into a provider package, kept so their stored runs still read.
+ * The change words Studio's own card records, total over the event's arms, so an arm added to the contract does not
+ * compile until it is listed: the statement card's two, the words the provider SDK reserves for Studio's card
+ * (`AGENT_STUDIO_CARD_CHANGES`, refused to a declared card as `agent-card-change-studio`), so no declared card shares
+ * one. A stored card of any other word, one an earlier Studio's own card recorded included, is read as a declared card.
  */
 const STUDIO_RECOMMENDATION_CHANGES: Readonly<Record<AgentStudioRecommendation["change"], true>> = Object.freeze({
   index: true,
   rewrite: true,
-  resources: true,
-  "document-index": true,
 });
 
 /**
  * Whether `event`, a stored recommendation, carries a change word of one of Studio's own cards. A reader asks first
  * whether the run's language declares a card of the event's word (`readDeclaredCardEvent` in
  * `languages/declared-words.ts`, with the card the installed catalog's language states on the server and the run's
- * engine's card words in the browser), so a declared word equal to one of these is read as the declared card; a word
- * that is neither is a card its provider package no longer declares, said in Studio's sentence.
+ * engine's card words in the browser); a word that is neither is a card its provider package no longer declares, said
+ * in Studio's sentence.
  */
 export function isStudioRecommendation(
   event: Extract<AgentRunEvent, { kind: "recommendation" }>,
@@ -598,18 +597,6 @@ export interface AgentArtifactReference {
 export type AgentEvidenceReference =
   | { readonly source: "artifact"; readonly correlationId: string; readonly locator?: string }
   | { readonly source: "context-snapshot"; readonly fingerprint: string; readonly locator?: string };
-
-/** CPU and memory as Kubernetes quantities, as the user would write them into a manifest. Either may be unset. */
-export interface AgentResourceQuantities {
-  readonly cpu?: string;
-  readonly memory?: string;
-}
-
-/** One container's requests and limits, the two halves a resources recommendation states before and after. */
-export interface AgentResourceSettings {
-  readonly requests: AgentResourceQuantities;
-  readonly limits: AgentResourceQuantities;
-}
 
 /**
  * One side of a before/after plan comparison (#330 T3).
@@ -1626,52 +1613,6 @@ export type AgentRunEvent =
     })
   | (AgentRunEventBase & {
       /**
-       * A change to one container's CPU and memory requests and limits, proposed and NOT made.
-       *
-       * The same event kind as an index or a rewrite, because it is the same act: the run proposes, the user decides.
-       * It carries no `statement`, since there is nothing to hand an editor: the change is to a workload's manifest,
-       * which this runtime never writes. `current` and `proposed` are Kubernetes quantities the schema validated as
-       * such, and the owner is named so the user knows which manifest to edit. Its kind is whatever owns the pod, a
-       * database operator's custom resource included, so it is any non-empty kind and not a closed list.
-       */
-      readonly kind: "recommendation";
-      readonly change: "resources";
-      readonly namespace: string;
-      readonly ownerKind: string;
-      readonly ownerName: string;
-      readonly container: string;
-      readonly current: AgentResourceSettings;
-      readonly proposed: AgentResourceSettings;
-      readonly rationale: string;
-      readonly evidence: readonly [AgentEvidenceReference, ...AgentEvidenceReference[]];
-    })
-  | (AgentRunEventBase & {
-      /**
-       * One MongoDB index, proposed and NOT created (issue #1614).
-       *
-       * The same event kind as a statement's index recommendation, because it is the same act: the run proposes, the
-       * user decides. Its own `change`, as the resources card has, so every reader tells the three cards apart by that
-       * one field. It carries no `statement`, for the reason the resources card carries none - there is nothing to
-       * hand an editor, because the editor's command envelope runs reads and writes on documents and creates no
-       * index. The change is stated as DATA the user reads and applies in their own tool: the collection, the keys
-       * in the engine's own form (`{"field": 1}`), and any options. `keys` and `options` are validated by the card's
-       * schema, not by this type, which says only that they are records - the engine's spelling of a key is its own.
-       *
-       * `database` is stamped by the server, never written by the model: the database the run's captured inventory
-       * read the collection in, or, for a spelling the inventory does not resolve, the session's database where the
-       * capture read one. It is absent when neither is known.
-       */
-      readonly kind: "recommendation";
-      readonly change: "document-index";
-      readonly collection: string;
-      readonly database?: string;
-      readonly keys: Record<string, string | number>;
-      readonly options?: Record<string, unknown>;
-      readonly rationale?: string;
-      readonly evidence: readonly [AgentEvidenceReference, ...AgentEvidenceReference[]];
-    })
-  | (AgentRunEventBase & {
-      /**
        * A change a provider package's recommendation card proposes, proposed and NOT made: the card its statement
        * language states as data (`declared-card.ts`).
        *
@@ -1679,7 +1620,9 @@ export type AgentRunEvent =
        * named as the card states it, and are read only through the SDK's reader of a card's values
        * (`readAgentCardValues`), never by a typed member, since only the card knows them. Every reader of `change` asks
        * first whether the run's language declares a card of that word, so a word that equals another card's is read
-       * as the declared card in that language's run. It carries no `statement`: nothing is handed to an editor.
+       * as the declared card in that language's run. It carries no `statement`: nothing is handed to an editor. A
+       * stored card of a word an earlier Studio's own card recorded is read as this arm: by an installed package's card
+       * of the word, else in Studio's sentence for a card no installed package declares.
        */
       readonly kind: "recommendation";
       readonly change: AgentDeclaredCardChange;

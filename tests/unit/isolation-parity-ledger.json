@@ -66,6 +66,8 @@
     "serverLevelCatalogs": "A connection that names no database: the databases it browses, the session each database's requests run in, and the editor's choice of database; legacy: the provider's getCapabilities containerLevels and catalogSessions, and its forCatalog.",
     "createTableIdentifierBytes": "The byte bound the Create Table form holds a table or column name to before it writes the statement; legacy: the provider's getCapabilities maxIdentifierBytes, answered by POST /api/db/provider-meta.",
     "agentCatalogRetry": "The agent's catalog read retried in another form when the engine refuses the first; legacy: the retry of the engine's agent overlay dialect under src/lib/agent/languages/."
+,
+    "storedAgentCards": "How a stored agent run's recommendation card reads in the timeline and in a resumed run's prior progress after an upgrade; legacy: Studio's own card arms in src/components/agent/timeline.ts and src/lib/agent/investigation.ts."
   },
   "gaps": [
     {
@@ -9056,6 +9058,24 @@
       "legacy": "A read-only handle beside a writer of the same file in Studio's process was refused on Windows with the engine's raw sentence, under Studio's generic open failure (describeOpenFailure in src/lib/db/providers/sql/duckdb/client.ts@1689df5c3).",
       "now": "The package answers that refusal of its read-only sessions beside this process's writer in a plain sentence naming the editor session that holds the file and what to do, with the engine's message appended (describeOpenFailure in packages/provider-duckdb/src/errors.ts): agent mode and the MCP tools on a DuckDB file an editor session holds, on Windows.",
       "why": "Owner decision on #3202: the read-only sessions are never lent the writer, so on Windows their refusal reaches the user as a plain sentence."
+    },
+    {
+      "id": "mongodb/storedAgentCards",
+      "engine": "mongodb",
+      "surface": "storedAgentCards",
+      "openedBy": "#3230",
+      "legacy": "A stored document-index card read as Studio's own card: the timeline headed it Index recommended and quoted the mongosh createIndex call of its keys and options (describeRecommendation in src/components/agent/timeline.ts@be78fb0d1), a resumed run's prior progress said an index was already recommended on its collection (describePriorRecommendation in src/lib/agent/investigation.ts@be78fb0d1), and a query optimization run judged by agent-query-optimization.3 counted it as an index recommendation (recommendsIndex in src/lib/agent/goal-claims.ts@be78fb0d1).",
+      "now": "A stored document-index card reads as a card no installed package declares, with every installed set: the timeline heads it Change recommended with Studio's sentence naming the word and offers nothing to apply, a resumed run's prior progress says the same in Studio's sentence, and agent-query-optimization.3 counts only Studio's index card, so a release 1.0.0 MongoDB optimization run left unfinished and driven to its end now no longer counts it: the agent timeline, resumed runs and that run's verdict.",
+      "why": "The card's meaning is the engine's, so it leaves core; MongoDB's package records a new word, collection-index, with text fields, which a stored keys object is not, so no installed card reads the old word (lead decisions W2 and W3 of the m18a-21 plan). Finished runs keep their stored verdicts."
+    },
+    {
+      "id": "kubernetes/storedAgentCards",
+      "engine": "kubernetes",
+      "surface": "storedAgentCards",
+      "openedBy": "#3230",
+      "legacy": "A stored resources card read as Studio's own card whether or not the Kubernetes package was installed: the timeline headed it Resources recommended and quoted the requests and limits it proposed (describeRecommendation in src/components/agent/timeline.ts@be78fb0d1), and a resumed run's prior progress said new requests and limits were already recommended for its container (describePriorRecommendation in src/lib/agent/investigation.ts@be78fb0d1).",
+      "now": "A stored resources card reads by the card the installed Kubernetes package declares for the word, in the same words; without the package it reads as a card no installed package declares, in Studio's sentence naming the word with nothing to apply: the agent timeline and resumed runs.",
+      "why": "The card's meaning is the engine's, so it leaves core; Kubernetes' package declares the word resources and reads the stored members as written, so only an installation without the package loses the card's words."
     }
   ]
 }
