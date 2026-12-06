@@ -16,7 +16,6 @@ import type { Calls, ObjectModel, SqlStatements } from "@libredb/provider-sdk/ma
 import { servesSqlText } from "@/lib/catalog/client-catalog-of";
 import {
   capabilityKeyScan,
-  clientCapabilities,
   recordCapabilities,
   recordExplainSupport,
   sessionExplainSupport,

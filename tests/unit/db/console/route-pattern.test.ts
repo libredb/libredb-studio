@@ -3,7 +3,7 @@
  * a fixed segment matches itself, `*` any one segment, and a trailing `**` one segment or more.
  */
 import { describe, expect, test } from "bun:test";
-import { refusedRouteSentenceFor, routePatternMatches } from "@/lib/db/console/route-pattern";
+import { refusedRouteSentenceFor, routePatternMatches } from "@libredb/provider-sdk/console";
 
 const segments = (path: string) => path.split("/");
 

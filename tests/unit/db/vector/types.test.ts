@@ -4,8 +4,7 @@
  * provider package's own unit tests.
  */
 import { describe, expect, test } from "bun:test";
-import { countLabel } from "@/lib/db/vector/count";
-import { isFiniteFloat32 } from "@/lib/db/vector/float32";
+import { countLabel, isFiniteFloat32 } from "@libredb/provider-sdk/vector";
 import {
   type CountKind,
   type ScoreKind,

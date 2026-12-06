@@ -4,7 +4,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { type TaggedJson, type TaggedObject, taggedNumber } from "@/lib/db/console/tagged-json";
-import { hasValue, isTaggedObject, kindOf, shownText, taggedReaders } from "@/lib/db/console/tagged-readers";
+import { hasValue, isTaggedObject, kindOf, shownText, taggedReaders } from "@libredb/provider-sdk/console";
 
 const object = (entries: Record<string, TaggedJson>): TaggedObject =>
   Object.freeze(Object.assign(Object.create(null) as Record<string, TaggedJson>, entries));

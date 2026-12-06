@@ -1,6 +1,6 @@
 /** The console text's size in UTF-8 bytes (vector-family spec 3.4), counted without encoding it. */
 import { describe, expect, test } from "bun:test";
-import { exceedsUtf8Bytes, utf8ByteLength } from "@/lib/db/console/bounds";
+import { exceedsUtf8Bytes, utf8ByteLength } from "@libredb/provider-sdk/console";
 
 const encoded = (text: string) => new TextEncoder().encode(text).length;
 

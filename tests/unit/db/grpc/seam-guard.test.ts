@@ -2,7 +2,7 @@
  * The shared gRPC transport's seam guard, on the shape of the etcd guard Studio's legacy etcd provider had.
  *
  * The transport is the SDK's gRPC entry, packages/provider-sdk/src/grpc/, the one place a gRPC channel is opened, and
- * src/lib/db/grpc/ is its binding: three files that re-export the entry, which no legacy gRPC engine is left to import,
+ * src/lib/db/grpc/ is its binding: two files that re-export the entry, which no legacy gRPC engine is left to import,
  * channel.ts with the entry's channel given Studio's egress rule as its lookup source. This file keeps it that way, so a
  * planted importer stands in for a provider's where a case needs one. It reads the
  * repository through git's own lists (tracked, and untracked but not ignored), parses each source file with the
@@ -10,7 +10,7 @@
  * crosses one of these lines:
  *
  * - G1: under the SDK's source, exactly the transport's channel.ts, credentials.ts and resolver.ts load @grpc/grpc-js,
- *   and no file under src/ does; under src/, exactly the binding's three files import the SDK's grpc entry;
+ *   and no file under src/ does; under src/, exactly the binding's two files import the SDK's grpc entry;
  * - G2: no file of the transport or the binding loads @grpc/proto-loader, type-only included;
  * - G3: no file of the transport or the binding imports a provider;
  * - G4: no file of the transport or the binding names an engine, comments included;
@@ -57,7 +57,6 @@ const SDK_ENTRY = "@libredb/provider-sdk/grpc";
 const BINDING = "src/lib/db/grpc";
 const BINDING_CHANNEL = `${BINDING}/channel.ts`;
 const BINDING_CREDENTIALS = `${BINDING}/credentials.ts`;
-const BINDING_TLS = `${BINDING}/tls.ts`;
 const PROVIDERS = "src/lib/db/providers";
 const TRANSPORT_TESTS = "packages/provider-sdk/tests/grpc";
 const CHANNEL_TEST = `${TRANSPORT_TESTS}/channel.test.ts`;
@@ -292,11 +291,11 @@ function exactly(
 
 /**
  * G1: under src/ and the SDK's source, exactly the transport's channel.ts, credentials.ts and resolver.ts load
- * @grpc/grpc-js; under src/, exactly the binding's three files import the SDK's grpc entry, by its name or by a path
+ * @grpc/grpc-js; under src/, exactly the binding's two files import the SDK's grpc entry, by its name or by a path
  * into it.
  */
 const GRPC_JS_SOURCES: readonly string[] = [CHANNEL, CREDENTIALS, RESOLVER];
-const BINDING_FILES: readonly string[] = [BINDING_CHANNEL, BINDING_CREDENTIALS, BINDING_TLS];
+const BINDING_FILES: readonly string[] = [BINDING_CHANNEL, BINDING_CREDENTIALS];
 const g1GrpcJsImporters: Rule = (root, env) => {
   const { files, paths } = repositoryOf(root, env);
   const holding = files
@@ -714,7 +713,6 @@ const HOLDING: Readonly<Record<string, string>> = {
   [INDEX]: 'export { open } from "./channel";\n',
   [BINDING_CHANNEL]: `export { open } from "${SDK_ENTRY}";\n`,
   [BINDING_CREDENTIALS]: `export { insecure } from "${SDK_ENTRY}";\n`,
-  [BINDING_TLS]: `export type { GrpcTlsOptions } from "${SDK_ENTRY}";\n`,
   [CHANNEL_TEST]: `import { Server } from "${GRPC_JS}";\nimport { fromJSON } from "${PROTO_LOADER}";\n`,
   [CREDENTIALS_TEST]: `import { credentials } from "${GRPC_JS}";\n`,
   [TLS_TEST]: `import type { GrpcTlsOptions } from "${SDK_ENTRY}";\n`,
@@ -759,10 +757,12 @@ describe("planted violations: each rule fails by name", () => {
       ]);
       expect(
         planted(
-          { [BINDING_TLS]: `import type { VerifyOptions } from "${GRPC_JS}";\n${HOLDING[BINDING_TLS]}` },
+          {
+            [BINDING_CREDENTIALS]: `import type { VerifyOptions } from "${GRPC_JS}";\n${HOLDING[BINDING_CREDENTIALS]}`,
+          },
           g1GrpcJsImporters,
         ),
-      ).toEqual([`grpc-js importers under src: ${BINDING_TLS} imports @grpc/grpc-js outside ${TRANSPORT}/`]);
+      ).toEqual([`grpc-js importers under src: ${BINDING_CREDENTIALS} imports @grpc/grpc-js outside ${TRANSPORT}/`]);
       expect(planted({ [TLS]: `import type { VerifyOptions } from "${GRPC_JS}";\n` }, g1GrpcJsImporters)).toEqual([
         `grpc-js importers under src: ${TLS} imports @grpc/grpc-js, and only channel.ts, credentials.ts and resolver.ts may`,
       ]);
@@ -818,9 +818,12 @@ describe("planted violations: each rule fails by name", () => {
         planted({ ...provider, [TLS]: `import type { ProviderError } from "${relative}";\n` }, g3NoProviderImport),
       ).toEqual([`no provider import: ${TLS} imports ${relative}, which is under src/lib/db/providers/`]);
       expect(
-        planted({ [BINDING_TLS]: 'export type Gone = import("../providers/gone/client").Gone;\n' }, g3NoProviderImport),
+        planted(
+          { [BINDING_CREDENTIALS]: 'export type Gone = import("../providers/gone/client").Gone;\n' },
+          g3NoProviderImport,
+        ),
       ).toEqual([
-        `no provider import: ${BINDING_TLS} imports ../providers/gone/client, which is under src/lib/db/providers/`,
+        `no provider import: ${BINDING_CREDENTIALS} imports ../providers/gone/client, which is under src/lib/db/providers/`,
       ]);
       expect(planted({ [TLS]: 'import { validateHost } from "../net/endpoint";\n' }, g3NoProviderImport)).toEqual([]);
     },
@@ -869,7 +872,7 @@ describe("planted violations: each rule fails by name", () => {
       const stray = "src/components/Stray.tsx";
       expect(
         planted(
-          { [stray]: '"use client";\nimport type { GrpcTlsOptions } from "@/lib/db/grpc/tls";\n' },
+          { [stray]: '"use client";\nimport type { GrpcChannel } from "@/lib/db/grpc/channel";\n' },
           g5TransportImporters,
         ),
       ).toEqual([`who imports the transport: ${stray} imports src/lib/db/grpc/, and no row of ${REGISTRY} names it`]);
@@ -1037,9 +1040,9 @@ describe("planted violations: each rule fails by name", () => {
       expect(check({ ...sound, second: { held: [/^tests\/live\/second-/], transportImporters: [] } })).toEqual([
         "the registry: second holds /^tests\\/live\\/second-/, which matches no file",
       ]);
-      expect(check({ ...sound, second: { held: [/^src\/lib\/db\/grpc\/tls\.ts$/], transportImporters: [] } })).toEqual([
-        `the registry: ${BINDING_TLS} is held by transport and second`,
-      ]);
+      expect(
+        check({ ...sound, second: { held: [/^src\/lib\/db\/grpc\/credentials\.ts$/], transportImporters: [] } }),
+      ).toEqual([`the registry: ${BINDING_CREDENTIALS} is held by transport and second`]);
       expect(
         check({
           ...sound,

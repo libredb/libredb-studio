@@ -14,7 +14,6 @@ import ts from "typescript";
 import * as sdkGrpc from "@libredb/provider-sdk/grpc";
 import * as channel from "@/lib/db/grpc/channel";
 import * as credentials from "@/lib/db/grpc/credentials";
-import * as tls from "@/lib/db/grpc/tls";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { BLOCKED_HOST, LINK_LOCAL_HOST } from "@/lib/db/http/egress-policy";
 import { setEgressFlag } from "../../../helpers/egress-flag";
@@ -28,7 +27,7 @@ afterEach(() => {
 const ROOT = path.resolve(import.meta.dir, "../../../..");
 const SDK = path.join(ROOT, "packages/provider-sdk");
 
-/** What each of core's three gRPC modules re-exports from the SDK's grpc entry, types included. */
+/** What each of core's two gRPC modules re-exports from the SDK's grpc entry, types included. */
 const CORE_EXPORTS: Readonly<Record<string, readonly string[]>> = {
   "channel.ts": [
     "GrpcBidiStream",
@@ -39,15 +38,6 @@ const CORE_EXPORTS: Readonly<Record<string, readonly string[]>> = {
     "grpcChannelOptions",
   ],
   "credentials.ts": ["ClosingCredentials", "grpcChannelCredentials"],
-  "tls.ts": [
-    "GrpcConfigWords",
-    "GrpcTlsMaterial",
-    "GrpcTlsOptions",
-    "grpcEndpointHost",
-    "grpcTarget",
-    "grpcTlsIdentity",
-    "readGrpcTlsPanel",
-  ],
 };
 
 /** What core's channel.ts declares itself: the SDK's channel and config with core's lookup source. */
@@ -110,11 +100,9 @@ describe("core's gRPC modules and the SDK's grpc entry", () => {
     expect(channel.openGrpcChannel).not.toBe(sdkGrpc.openGrpcChannel);
     expect(credentials.ClosingCredentials).toBe(sdkGrpc.ClosingCredentials);
     expect(credentials.grpcChannelCredentials).toBe(sdkGrpc.grpcChannelCredentials);
-    expect(tls.grpcEndpointHost).toBe(sdkGrpc.grpcEndpointHost);
-    expect(tls.grpcTarget).toBe(sdkGrpc.grpcTarget);
-    expect(tls.grpcTlsIdentity).toBe(sdkGrpc.grpcTlsIdentity);
-    expect(tls.readGrpcTlsPanel).toBe(sdkGrpc.readGrpcTlsPanel);
-    expect(Object.keys({ ...channel, ...credentials, ...tls }).sort()).toEqual(Object.keys(sdkGrpc).sort());
+    for (const name of Object.keys({ ...channel, ...credentials })) {
+      expect({ name, sdk: Object.hasOwn(sdkGrpc, name) }).toEqual({ name, sdk: true });
+    }
     // The types, held by the typecheck: each is the SDK's own.
     const sameTypes: Readonly<Record<string, true>> = {
       GrpcBidiStream: true satisfies Same<channel.GrpcBidiStream, sdkGrpc.GrpcBidiStream>,
@@ -123,9 +111,6 @@ describe("core's gRPC modules and the SDK's grpc entry", () => {
       GrpcChannelConfig: true satisfies Same<channel.GrpcChannelConfig, Omit<sdkGrpc.GrpcChannelConfig, "lookup">>,
       GrpcServerStream: true satisfies Same<channel.GrpcServerStream, sdkGrpc.GrpcServerStream>,
       GrpcServerStreamLimits: true satisfies Same<channel.GrpcServerStreamLimits, sdkGrpc.GrpcServerStreamLimits>,
-      GrpcConfigWords: true satisfies Same<tls.GrpcConfigWords, sdkGrpc.GrpcConfigWords>,
-      GrpcTlsMaterial: true satisfies Same<tls.GrpcTlsMaterial, sdkGrpc.GrpcTlsMaterial>,
-      GrpcTlsOptions: true satisfies Same<tls.GrpcTlsOptions, sdkGrpc.GrpcTlsOptions>,
     };
     const typeNames = [...Object.values(CORE_EXPORTS).flat(), ...CHANNEL_OWN].filter(
       (name) => /^[A-Z]/.test(name) && name !== "ClosingCredentials",
@@ -159,7 +144,7 @@ describe("core's gRPC modules and the SDK's grpc entry", () => {
     const port = (listener.address() as AddressInfo).port;
     const open = (host: string) =>
       channel.openGrpcChannel({
-        target: tls.grpcTarget(host, port),
+        target: sdkGrpc.grpcTarget(host, port),
         receiveCapBytes: 1024,
         retries: "none",
         unsent: () => new Error("unsent: no call here is aborted"),

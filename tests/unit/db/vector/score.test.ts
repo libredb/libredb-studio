@@ -4,7 +4,7 @@
  * by its own unit tests.
  */
 import { describe, expect, test } from "bun:test";
-import { nonFiniteScoreWarning, scoreCell, scoreColumnType } from "@/lib/db/vector/score";
+import { nonFiniteScoreWarning, scoreCell, scoreColumnType } from "@libredb/provider-sdk/vector";
 import type { ScoreSemantics } from "@/lib/db/vector/types";
 
 /**

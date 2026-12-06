@@ -4,7 +4,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { taggedNumber, type TaggedObject } from "@/lib/db/console/tagged-json";
-import type { VectorRefusal, VectorTarget } from "@/lib/db/vector/dense";
+import type { VectorRefusal, VectorTarget } from "@libredb/provider-sdk/vector";
 import {
   checkSparse,
   type SparseVector,

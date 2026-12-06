@@ -1,12 +1,9 @@
 /**
- * The capabilities Studio hands the browser, from either of its two producers, each reading the masking exemption from
- * Studio's grant on the engine's record, so a client never reads the grant itself, and a client with no answer yet
- * exempts nothing:
- *
- * - `clientCapabilities`, a built provider's own capabilities;
- * - `recordCapabilities`, composed from an engine's record, its session's declared object model and its session's
- *   declared calls and maintenance, for an engine that has no provider to build: `POST /api/db/provider-meta` answers
- *   it for a provider package's engine, read without opening a session. A package states its capabilities as
+ * The capabilities Studio hands the browser, from its one producer, `recordCapabilities`, which reads the masking
+ * exemption from Studio's grant on the engine's record, so a client never reads the grant itself, and a client with no
+ * answer yet exempts nothing. It composes them from an engine's record, its session's declared object model and its
+ * session's declared calls and maintenance: `POST /api/db/provider-meta` answers it for a provider package's engine,
+ * read without opening a session. A package states its capabilities as
  *   declarations Studio admits, never as a built provider's answer, so the composition reads only those and Studio's
  *   grants; where the connection's editor session is open, provider-meta spreads that session's own run controls
  *   (`sessionRunControls`) over it, as the published library's session-backed provider does over the session it holds.
@@ -31,7 +28,7 @@ import { studioMaintenance } from "@/lib/db/engine-facets/maintenance";
 import { QUERY_LANGUAGE_TAB_TYPES } from "@/lib/db/engine-catalog/projection";
 import { quoteTypeId } from "@/lib/db/type-id";
 import { EXPLAIN_FORMATS } from "@/lib/explain";
-import { type EngineConnection, type EngineRecord, servedEngineRecord } from "./server-catalog";
+import type { EngineConnection, EngineRecord } from "./server-catalog";
 import type {
   ContainerLevels,
   ContainerLevelSpec,
@@ -43,30 +40,6 @@ import type {
 } from "./types";
 import type { ConsoleSession } from "@/lib/provider-host/core/console";
 import type { DeclaredSession } from "@/lib/provider-host/core/contract-session";
-import type { DatabaseType } from "@/lib/types";
-
-/**
- * The capabilities Studio hands on from a built provider: the provider's own, with the masking exemption answered from
- * the `maskingExemptColumns` grant of the engine record `type` names (`servedEngineRecord` in ./server-catalog), Studio's
- * grant of it, and never from the provider's declaration (docs/providers/CONTRACT.md, clauses M-54 and M-57).
- *
- * Where the granted row is null the answer holds no `maskingExemptColumns` at all, the provider's own dropped, so JSON
- * and a strict comparison read it as exempting nothing, exactly as a provider that declares none reads. Every other
- * member is the provider's, and the provider's object is never changed, since a provider may return a frozen constant.
- *
- * Read by `readProviderDeclarations` (./factory), which `POST /api/db/provider-meta` answers the browser with for an
- * engine whose record offers connection declarations, and by the VS Code backend's `openConnection`.
- *
- * @throws {UnknownProviderError} When `type` is absent, not text, or names no engine the server knows.
- * @throws {ProviderUnavailableError} When every package naming the engine was refused at boot.
- */
-export function clientCapabilities(type: DatabaseType, capabilities: ProviderCapabilities): ProviderCapabilities {
-  const row = servedEngineRecord(type).grants.maskingExemptColumns;
-  const answered: ProviderCapabilities = { ...capabilities };
-  delete answered.maskingExemptColumns;
-  if (row !== null) answered.maskingExemptColumns = row;
-  return answered;
-}
 
 /**
  * The schema refresh pattern of an engine whose record states no refresh pattern: a pattern that matches no text, so
@@ -99,8 +72,8 @@ const NOT_OFFERED = Object.freeze({
  *   language and the explain format held to Studio's tables and the dialect the record's own name, absent where the
  *   record states none; the explain format present, with `supportsExplain` true, exactly where the record offers an
  *   explain (`offers.explain`) and states a format.
- * - `maskingExemptColumns`: Studio's grant on the record (`grants.maskingExemptColumns`), absent where it grants none,
- *   as `clientCapabilities` answers it (M-54).
+ * - `maskingExemptColumns`: Studio's grant on the record (`grants.maskingExemptColumns`), absent where it grants none
+ *   (M-54).
  * - The model members (`containerLevels` through `machineRedaction`, from `maskedNameKinds`): `model` in the capability
  *   form, each member written where the model states a value other than the one its absence reads as (an empty list,
  *   false, null, `exact`), and left out otherwise; within a level, a kind, a row action and the walk scope the same,

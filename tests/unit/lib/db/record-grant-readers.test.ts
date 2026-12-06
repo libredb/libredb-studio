@@ -1,7 +1,7 @@
 /**
  * The db and open readers of a grant read the grant of the connection's engine record (`servedEngineRecord` in
  * src/lib/db/server-catalog.ts), never a table of Studio's keyed by the connection's type: the masking exemption a
- * client is handed (`clientCapabilities`), the provider cache key's posture segment and owner (`providerCacheKey`,
+ * client is handed (`recordCapabilities` reads the record's grant), the provider cache key's posture segment and owner (`providerCacheKey`,
  * `providerOwner`), the file and host path admissions (`admittedFileConnection`, `namesInMemoryDatabase`,
  * `admittedHostPathConnection`) and the session capacity class (`sessionCapacity`). So a package engine's grant reaches
  * each of them through its register row (docs/providers/CONTRACT.md, clause M-54).
@@ -14,7 +14,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseGrantRegister, type RegisterRow } from "@libredb/grant-register";
 import { type EngineGrants, STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import { clientCapabilities } from "@/lib/db/client-capabilities";
 import { ProviderUnavailableError } from "@/lib/db/errors";
 import { providerCacheKey, providerOwner } from "@/lib/db/provider-cache-key";
 import { admittedFileConnection, admittedHostPathConnection, namesInMemoryDatabase } from "@/lib/db/provider-files";
@@ -22,11 +21,11 @@ import {
   forgetServerCatalog,
   installServerCatalog,
   type ServerCatalog,
+  servedEngineRecord,
   serverCatalogInstalled,
 } from "@/lib/db/server-catalog";
 import { type AdmittedForCatalog, composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { sessionCapacity } from "@/lib/db/session-capacity";
-import type { ProviderCapabilities } from "@/lib/db/types";
 import {
   ADMITTED_FILE,
   ADMITTED_HOST_PATHS,
@@ -41,12 +40,6 @@ import {
   withEngineRecord,
   LOOSEST_SERVER_LEVEL,
 } from "../../../helpers/package-catalog";
-
-/** Capabilities that declare catalog sessions and a masking exemption of the provider's own, which no gate reads. */
-const DECLARING = Object.freeze({
-  catalogSessions: true,
-  maskingExemptColumns: { column: ".*", reason: "Every column is said to carry no personal data." },
-}) as unknown as ProviderCapabilities;
 
 /** A connection of `type`, with `fields` beside its identity. */
 function connectionOf(type: string, fields: Partial<DatabaseConnection> = {}): DatabaseConnection {
@@ -104,7 +97,6 @@ describe("the db and open readers of a grant", () => {
     );
     const gone = connectionOf("acmegone", { database: ":memory:" });
     const reads: Readonly<Record<string, () => unknown>> = {
-      clientCapabilities: () => clientCapabilities("acmegone" as DatabaseType, DECLARING),
       providerCacheKey: () => providerCacheKey(gone, true, "owner"),
       providerOwner: () => providerOwner(gone, "owner"),
       admittedFileConnection: () => admittedFileConnection(gone),
@@ -143,7 +135,7 @@ describe("the db and open readers of a grant", () => {
 
     await withCatalog(catalog, async () => {
       // The register row's grant.
-      expect(clientCapabilities("acmerowed" as DatabaseType, DECLARING).maskingExemptColumns).toEqual(exemption);
+      expect(servedEngineRecord("acmerowed").grants.maskingExemptColumns).toEqual(exemption);
       expect(providerOwner(withRow, "owner")).toBeUndefined();
       expect(await keySplitsOnDeny(withRow)).toBe(false);
       expect(await keyFramesOwner(withRow)).toBe(false);
@@ -152,9 +144,7 @@ describe("the db and open readers of a grant", () => {
       expect(sessionCapacity(withRow, undefined)).toBe("one");
 
       // No row: each claim's restrictive value.
-      expect(Object.hasOwn(clientCapabilities("acmebare" as DatabaseType, DECLARING), "maskingExemptColumns")).toBe(
-        false,
-      );
+      expect(servedEngineRecord("acmebare").grants.maskingExemptColumns).toBeNull();
       expect(providerOwner(withoutRow, "owner")).toBe("owner");
       expect(await keySplitsOnDeny(withoutRow)).toBe(true);
       expect(await keyFramesOwner(withoutRow)).toBe(true);

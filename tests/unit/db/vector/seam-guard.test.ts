@@ -196,7 +196,7 @@ describe("the browser-safe set imports nothing but itself (spec 3.2)", () => {
     const files = browserSafeFiles();
     expect(files).toContain(EDITOR_FILE);
     expect(files).toContain("src/lib/db/console/parser.ts");
-    expect(files).toContain("src/lib/db/vector/dense.ts");
+    expect(files).toContain("src/lib/db/vector/sparse.ts");
     expect(files).toContain("packages/provider-sdk/src/console/tagged-json.ts");
     expect(files).toContain("packages/provider-sdk/src/vector/dense.ts");
     expect(files.flatMap((file) => seamFindings(file, read(file)))).toEqual([]);
@@ -228,9 +228,9 @@ describe("the browser-safe set imports nothing but itself (spec 3.2)", () => {
 describe("planted violations fail by name", () => {
   test.each([
     [
-      "src/lib/db/vector/dense.ts",
+      "src/lib/db/vector/sparse.ts",
       'import { readFileSync } from "node:fs";\n',
-      "browser-safe set: src/lib/db/vector/dense.ts imports node:fs, a runtime built-in",
+      "browser-safe set: src/lib/db/vector/sparse.ts imports node:fs, a runtime built-in",
     ],
     [
       "packages/provider-sdk/src/vector/sparse.ts",
@@ -258,19 +258,19 @@ describe("planted violations fail by name", () => {
       "browser-safe set: packages/provider-sdk/src/console/index.ts imports @libredb/provider-sdk/manifest, which the browser-safe set does not allow",
     ],
     [
-      "src/lib/db/console/bounds.ts",
+      "src/lib/db/console/lexer.ts",
       'import { Buffer } from "buffer";\n',
-      "browser-safe set: src/lib/db/console/bounds.ts imports buffer, a runtime built-in",
+      "browser-safe set: src/lib/db/console/lexer.ts imports buffer, a runtime built-in",
     ],
     [
-      "src/lib/db/vector/score.ts",
+      "src/lib/db/vector/types.ts",
       'import { cn } from "@/lib/utils";\n',
-      "browser-safe set: src/lib/db/vector/score.ts imports @/lib/utils, which the browser-safe set does not allow",
+      "browser-safe set: src/lib/db/vector/types.ts imports @/lib/utils, which the browser-safe set does not allow",
     ],
     [
-      "src/lib/db/vector/score.ts",
+      "src/lib/db/vector/types.ts",
       'import { QueryWarning as Warning } from "@/lib/types";\n',
-      "browser-safe set: src/lib/db/vector/score.ts imports a value from @/lib/types; it takes types, and only types, from it",
+      "browser-safe set: src/lib/db/vector/types.ts imports a value from @/lib/types; it takes types, and only types, from it",
     ],
     [
       EDITOR_FILE,
@@ -278,9 +278,9 @@ describe("planted violations fail by name", () => {
       "browser-safe set: src/lib/editor/console-language.ts imports a value from monaco-editor; it takes types, and only types, from it",
     ],
     [
-      "src/lib/db/vector/probe.ts",
+      "src/lib/db/vector/sparse.ts",
       'import type * as Monaco from "monaco-editor";\n',
-      "browser-safe set: src/lib/db/vector/probe.ts imports monaco-editor, which the browser-safe set does not allow",
+      "browser-safe set: src/lib/db/vector/sparse.ts imports monaco-editor, which the browser-safe set does not allow",
     ],
     [
       "src/lib/db/console/guard.ts",
@@ -288,9 +288,9 @@ describe("planted violations fail by name", () => {
       "browser-safe set: src/lib/db/console/guard.ts loads a module whose name is not a plain string",
     ],
     [
-      "src/lib/db/vector/count.ts",
+      "src/lib/db/vector/sparse.ts",
       "// zillizcloud\n",
-      "browser-safe set: src/lib/db/vector/count.ts names the engine zilliz",
+      "browser-safe set: src/lib/db/vector/sparse.ts names the engine zilliz",
     ],
   ])("%s with %p fails", (file, planted, finding) => {
     expect(seamFindings(file, planted + read(file))).toEqual([finding]);
@@ -308,7 +308,7 @@ describe("planted violations fail by name", () => {
   test("an engine's name fails in any case and inside an identifier: lower and upper case, an identifier's first and later part, a constant", () => {
     const word = isolatedEngineId();
     const capitalised = word[0].toUpperCase() + word.slice(1);
-    const file = "src/lib/db/vector/count.ts";
+    const file = "src/lib/db/vector/sparse.ts";
     for (const [planted, named] of [
       [`const label = "${word}";\n`, word],
       [`// reads ${capitalised} answers\n`, capitalised],
@@ -330,10 +330,10 @@ describe("planted violations fail by name", () => {
   });
 
   test.each([
-    ["src/lib/db/vector/score.ts", 'import type { QueryResult } from "@/lib/types";\n'],
-    ["src/lib/db/vector/count.ts", 'import { QueryError } from "@/lib/db/errors";\n'],
-    ["src/lib/db/vector/count.ts", 'import { utf8ByteLength } from "../console/bounds";\n'],
-    ["src/lib/db/console/guard.ts", 'import type { VectorTarget } from "@/lib/db/vector/dense";\n'],
+    ["src/lib/db/vector/types.ts", 'import type { QueryResult } from "@/lib/types";\n'],
+    ["src/lib/db/vector/sparse.ts", 'import { QueryError } from "@/lib/db/errors";\n'],
+    ["src/lib/db/vector/sparse.ts", 'import { taggedNumber } from "../console/tagged-json";\n'],
+    ["src/lib/db/console/guard.ts", 'import type { SparseVector } from "@/lib/db/vector/sparse";\n'],
   ])("%s with %p passes", (file, planted) => {
     expect(seamFindings(file, planted + read(file))).toEqual([]);
   });
