@@ -27,11 +27,12 @@ const OREGON = /^us-west-2(?:\.aws)?$/i;
 
 /**
  * The sentences of the Snowflake fields, the manifest's field rules stating the required ones, shown again by the open
- * before any socket.
+ * before any socket and by the paste reader (./paste) for an account it refuses.
  */
 export const SNOWFLAKE_FIELD_SENTENCES = {
   accountEmpty: "Enter Account: an account identifier such as myorg-myaccount, or its URL. Nothing was sent.",
-  accountFormat: "Enter an account identifier such as myorg-myaccount, or its https URL. Nothing was sent.",
+  accountFormat:
+    "Enter an account identifier such as myorg-myaccount, or its https URL; a jdbc: or snowflake:// URL goes into Paste URL instead. Nothing was sent.",
   privateLinkRegion:
     "A PrivateLink account locator needs its region, such as xy12345.us-east-1.privatelink. Nothing was sent.",
   userEmpty: "Enter the user's login name. Nothing was sent.",

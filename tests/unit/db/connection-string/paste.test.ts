@@ -249,9 +249,9 @@ describe("the Paste URL box's formats", () => {
     expect(text).toBe("");
   });
 
-  test("a served engine the paste parser holds no row for names no format", () => {
-    // The planted engine declares a paste reader and a format of its own, which no reader in this Studio parses
-    // (M-32), so the box never names it.
+  test("a served engine whose paste names its package's reader names its formats, since Studio's server reads it", () => {
+    // The planted engine declares a paste reader and a format of its own: the reader its package exports reads a
+    // claimed text on Studio's server, so the box names the format.
     const { client } = plantedClientCatalog(["acmepaste"], [], {
       acmepaste: (engine) => {
         engine.connection.connectionString = {
@@ -259,15 +259,13 @@ describe("the Paste URL box's formats", () => {
           dialogOffersUri: false,
           scheme: "acmepaste",
           urlTls: null,
-          paste: { reader: "pasteReader", catchAll: false, formats: ["acmepaste://"] },
+          paste: { reader: "pasteReader", catchAll: false, formats: ["acmepaste://"], claims: ["acmepaste://"] },
           seedCheck: null,
         };
       },
     });
     expect(client.engines.some(({ id }) => id === "acmepaste")).toBe(true);
-    const text = pasteFormatsText(client.engines);
-    expect(text).not.toContain("acmepaste");
-    expect(text).toBe(pasteFormatsText(LEGACY_ENGINES.values()));
+    expect(pasteFormatsText(client.engines).split(", ")).toContain("acmepaste://");
   });
 });
 
@@ -322,8 +320,12 @@ function engineLiterals(path: string, text: string): string[] {
   return found;
 }
 
-/** The modules the parser may import from: the registry it walks, and the types it names. */
+/**
+ * The modules the parser may import from: the registry it walks, the types it names, and the SDK's calls, whose paste
+ * reading is the shape a package reader's answer takes on Studio's server.
+ */
 const PARSER_IMPORTS: ReadonlySet<string> = new Set([
+  "@libredb/provider-sdk/calls",
   "@/lib/db/connection-string",
   "@/lib/db/connection-string/types",
   "@/lib/types",

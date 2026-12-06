@@ -776,7 +776,8 @@
           "decidesAlone": false,
           "grammarSha256": "399ed678ad79dac9e87920db725c1e966518463bc5c63c19f8f80b12c4ffc396",
           "languageSha256": null,
-          "connectionFieldClasses": []
+          "connectionFieldClasses": [],
+          "metadataEndpoint": false
         },
         "reasons": {
           "readsFileAccessPosture": "The engine whose editor handle opens under the posture: external access off for every role but admin, and for every role on a seed a non-admin role can use. SQLite refuses a denied handle instead.",

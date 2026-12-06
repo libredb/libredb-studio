@@ -47,6 +47,7 @@ import type { ObjectModel } from "@libredb/provider-sdk/manifest";
 import { serve } from "@libredb/provider-sdk/testing";
 import manifest from "../../libredb-provider.json" with { type: "json" };
 import { DATABEND_ERROR_SENTENCES } from "../../src/errors";
+import { DATABEND_FUNCTIONS } from "../../src/functions";
 import { DATABEND_DEFAULT_SESSION_LIMIT, databendSessionsSql } from "../../src/introspect";
 import { type DatabendSession, databendProviderImpl } from "../../src/provider";
 import { TEMP_TABLES_DROPPED, TRANSACTION_ENDED } from "../../src/session";
@@ -489,7 +490,7 @@ describe("Databend v1.2.951-nightly, replayed", () => {
     const { deps, server, record } = replay();
     // The SDK's testing kit serves the record as Studio's host calls it: every tree and source request is held to the
     // manifest's object model, and every answer to the closed form the host reads, before this test sees it.
-    const served = serve(defineProvider(manifest, databendProviderImpl(deps)));
+    const served = serve(defineProvider(manifest, databendProviderImpl(deps), DATABEND_FUNCTIONS));
     // The kit refuses a call whose deadline has passed on the real clock, so its contexts are dated by that clock; the
     // record reads the time a call has left on the injected one, which only makes that time longer here.
     const ctx = () => testCallContext(Date.now());

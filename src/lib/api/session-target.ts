@@ -85,6 +85,7 @@ import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
 import { probePastPage } from "@/lib/api/page-probe";
 import type { ProviderTextScrub } from "@/lib/db/operations/provider-text";
 import { declaredSessionModel, type EngineConnection, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
+import type { RunReadAllowance } from "@/lib/db/read-allowance";
 import { connectionStatementTimeout } from "@/lib/db/statement-timeout";
 import {
   type DatabaseProvider,
@@ -160,6 +161,14 @@ export interface TreeTarget extends SessionTarget<ObjectsSession> {
    * when asked, so only a walk over every container reads a provider's capabilities for it.
    */
   wholeServer(): DatabaseType | null;
+  /**
+   * The agent run's read allowance, the ledger an agent run's grounding walk spends on a provider package's session:
+   * each tree call on the target carries the host's service over it (`packageReadAllowance` in
+   * src/lib/provider-host/package-read-allowance.ts, by `markedTreeCall` in ./object-tree.ts). Absent on every other
+   * target, an editor's or an MCP call's tree among them, and on a legacy provider's, whose bridge carries the ledger
+   * itself (`providerTreeTarget`).
+   */
+  readonly readAllowance?: RunReadAllowance;
 }
 
 /** The maintenance a session's server accepts, in the form Studio's maintenance checks and its clients read. */

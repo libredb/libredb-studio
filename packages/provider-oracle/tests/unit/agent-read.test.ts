@@ -964,6 +964,16 @@ describe("agentDeadlineRefusal", () => {
     expect(refused?.kind).toBe("time-budget-refusal");
   });
 
+  test("reads the Thick client's call timeout, DPI-1067, as the shared time refusal too", () => {
+    const refused = agentDeadlineRefusal(new Error("DPI-1067: call timeout of 2500 ms exceeded with ORA-3156"), {
+      statementTimeoutMs: 2_500,
+      maxResultRows: 1,
+      maxResultBytes: 1,
+    });
+    expect(refused?.message).toBe("Read-only execution exceeded the time budget: no answer within 2500ms");
+    expect(refused?.kind).toBe("time-budget-refusal");
+  });
+
   test("leaves every other failure to the provider's own mapping", () => {
     expect(
       agentDeadlineRefusal(new Error("ORA-28194: Can perform read operations only"), {

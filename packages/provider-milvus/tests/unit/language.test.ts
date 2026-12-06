@@ -315,9 +315,9 @@ describe("the language's words", () => {
     const shown = String(legacy.mcp.readPast.shown);
     // The data's readPast has one fill, the rows shown, rendered from the legacy words for more than one row; the
     // legacy words for one row said "row" (answer change).
-    expect(filled(mcp.text.readPast, { shown })).toBe(legacy.mcp.readPast.rows);
+    expect(filled(mcp.text.readPast!, { shown })).toBe(legacy.mcp.readPast.rows);
     expect(legacy.mcp.readPast.oneRow).toContain("past the 1 row returned");
-    expect(filled(mcp.text.readPast, { shown: "1" })).toContain("past the 1 rows returned");
+    expect(filled(mcp.text.readPast!, { shown: "1" })).toContain("past the 1 rows returned");
     expect(filled(mcp.text.fewerFields)).toBe(legacy.mcp.fewerFields);
     expect(filled(mcp.text.rowOverCap)).toBe(legacy.mcp.rowOverCap);
     // What a refused request never reached is the copy's, as the legacy facet's words said.

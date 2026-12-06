@@ -556,20 +556,7 @@ describe("the composed admission's function table", () => {
   });
 
   test("a composed manifest naming a function at an overlay slot Studio binds no function for is refused as value-not-allowed, and nothing is loaded", async () => {
-    const DIALECT_AT = "/engines/0/agent/overlay/dialect";
     const cases: [string, (manifest: ReturnType<typeof rawManifest>) => void, string, number][] = [
-      [
-        "retry",
-        (manifest) =>
-          withSqlOverlay(manifest, (dialect) => {
-            (dialect.catalogRead as Record<string, unknown>).retry = {
-              matches: "retryMatches",
-              rewrite: "retryRewrite",
-            };
-          }),
-        `${DIALECT_AT}/catalogRead/retry/matches`,
-        1,
-      ],
       [
         "grounding",
         (manifest) => {

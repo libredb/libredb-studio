@@ -3,8 +3,10 @@
  */
 import type { CuratedOperationKind } from "@/lib/db/operations/descriptors";
 import type { DatabaseType } from "@/lib/types";
+import type { ClientAgentReadingWords } from "@/lib/catalog/client-catalog";
 import type { StatementLanguageRequest } from "@/lib/db/claim-grants";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import type { EngineRecord } from "@/lib/db/server-catalog";
 import type {
   AgentLanguageCopy,
   AgentModuleLanguageId,
@@ -139,7 +141,8 @@ export interface AgentLanguageServerAdapter {
 /**
  * A `recommend_change` card: the schema a call is parsed with, and how a parsed call is recorded. SQL's statement card
  * (`sql/recommendation.ts`) is the reference one, a change stated as a statement an editor runs; a language whose change
- * is no such statement offers its own card, a change stated as data. `recommendChangeTool` in `tools.ts` reads a call
+ * is no such statement offers its own card, a change stated as data, which a language declared as data states in its
+ * data (`declared-card.ts` composes it). `recommendChangeTool` in `tools.ts` reads a call
  * with the card that owns the offered definition's schema, and checks every evidence reference against the run's
  * ledger and refuses an unverifiable one before `record` is called, so `record` only ever sees verified evidence.
  */
@@ -169,9 +172,16 @@ export interface AgentRecommendationCard<
   ): AgentRecommendationOutcome | undefined;
   /**
    * Called after the core verified the card's evidence; returns the outcome verbatim. `relayedBy` names the provider
-   * of the run's connection (`providerAuthor`), for a card whose answer fences a name that provider relayed.
+   * of the run's connection (`providerAuthor`), for a card whose answer fences a name that provider relayed, and
+   * `engine` is the run's engine, whose provider package checks a card its statement language declares
+   * (`declared-card.ts`).
    */
-  record(events: readonly AgentRunEvent[], card: Card, relayedBy: string): AgentRecommendationOutcome;
+  record(
+    events: readonly AgentRunEvent[],
+    card: Card,
+    relayedBy: string,
+    engine: EngineRecord,
+  ): AgentRecommendationOutcome;
 }
 
 /**
@@ -473,6 +483,13 @@ export interface AgentLanguageClientPack {
    * `client.ts` merges every language's, total over `AgentPackReadingDenyCode`.
    */
   readonly readingRefusalHeadlines: Readonly<Record<string, string>>;
+  /**
+   * The words of the curated readings a language declared as data states and of its recommendation card
+   * (`composeDeclaredClientPack` in `declared-client.ts`), present exactly where it states a reading: the server carries
+   * them in its engines' catalog entries (`agentRailOf` in `posture.ts`), and the timeline shows a run's declared events,
+   * refusals, shortfalls and recorded cards in them. A module language states none: its words are the members above.
+   */
+  readonly readingWords?: ClientAgentReadingWords;
   /**
    * The requirements only this language's workflow variants name: `AGENT_PACK_REQUIREMENTS` in `client.ts` merges every
    * language's, total over `AgentPackVariantRequirement`, and `agent-manifest.ts` reads the merge.

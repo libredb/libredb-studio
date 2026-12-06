@@ -834,8 +834,8 @@ export const AgentRail = React.memo(function AgentRail({
   onShowArtifact,
   prefill = null,
 }: AgentRailProps) {
-  // The page's engine catalog: the connection's engine's agent grants are read from its entry, and it names the engine
-  // (`engineLabel`).
+  // The page's engine catalog: the connection's engine's agent grants are read from its entry, it names the engine
+  // (`engineLabel`), and the followed run's timeline reads its engine's reading words from it (`useAgentRun`).
   const engineCatalog = useEngineCatalog();
   // Everything below asks only "is there an id"; the reason is read once, where the
   // caveat is written.
@@ -915,7 +915,7 @@ export const AgentRail = React.memo(function AgentRail({
   const [offeredObjective, setOfferedObjective] = useState<string | null>(null);
   /** Whether the run-history panel is open under the header. */
   const [historyOpen, setHistoryOpen] = useState(false);
-  const run = useAgentRun();
+  const run = useAgentRun(engineCatalog);
 
   /*
     Which ceilings the meter states: the ones the server is enforcing on the run the

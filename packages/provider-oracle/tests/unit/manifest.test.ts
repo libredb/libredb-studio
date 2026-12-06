@@ -72,6 +72,7 @@ describe("the manifest", () => {
       "/presentation (added)",
       "/sqlGenerators",
       "/sqlStatements (added)",
+      "/sqlText/readQueryForms (added)",
       "/sqlWriting/export/columnWriters",
       "/sqlWriting/forms (added)",
       "/sqlWriting/inlineEdit/boundEdit",
@@ -199,9 +200,19 @@ describe("the manifest", () => {
     expect(engine?.connection.defaults).toEqual({ port: 1521 });
   });
 
-  test("run_read_query is not composed: the manifest states no read query forms and no host paging", () => {
-    expect(engine?.sqlText).not.toHaveProperty("readQueryForms");
+  test("Oracle states the read query forms run_read_query served it by", () => {
+    // Byte-equal to the legacy row of src/lib/sql/read-query-forms.ts at 06446c4c0. Studio writes no page for Oracle,
+    // which has no LIMIT (ORA-03047): its session pages with OFFSET ... FETCH itself, so the paging words and the row
+    // limiting clause are the session's own.
     expect(engine?.sqlText).not.toHaveProperty("paging");
+    expect(engine?.sqlText?.readQueryForms).toEqual({
+      statements: "a SELECT (a WITH is fine)",
+      sessionPaging: {
+        paging: "ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY",
+        pagesWithOffset: true,
+        rowLimit: { own: "FETCH FIRST, OFFSET ... FETCH or ROWNUM", add: "FETCH FIRST n ROWS ONLY" },
+      },
+    });
   });
 
   test("the object model is the one the session's tree reads: one schema level and the nine kinds", () => {
@@ -240,7 +251,8 @@ describe("the manifest", () => {
   });
 
   test("the grants equal the legacy register row, its reasons byte for byte", () => {
-    expect(engine?.grants?.grants).toEqual(legacyRow.grants as never);
+    // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
+    expect(engine?.grants?.grants).toEqual({ ...legacyRow.grants, metadataEndpoint: false } as never);
     expect(engine?.grants?.reasons).toEqual(legacyRow.reasons as never);
   });
 

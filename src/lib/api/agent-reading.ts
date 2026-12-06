@@ -24,7 +24,8 @@ import type { QueryResult } from "@/lib/types";
  * input the model wrote. It runs on an agent reading target (`AgentReadingTarget` in ./session-target), the engine's
  * read-only statement session the provider factory opened through its package under the read-only statement policy
  * (`readOnlyStatementSession` in ./editor-provider answers it beside the read-only execute's target of the same entry),
- * since the input reaches the engine. A legacy engine has none.
+ * since the input reaches the engine. A legacy engine has none. Its caller is the run loop's tool of a declared
+ * curated reading (`declaredReadingTool` in src/lib/agent/languages/declared-execution.ts), inside the audited call.
  *
  * In this order: the engine is refused by name when Studio's review record does not list it
  * (`assertStatementsReviewed`), then a budget that is not whole positive numbers (`assertReadOnlyBudget`), so neither

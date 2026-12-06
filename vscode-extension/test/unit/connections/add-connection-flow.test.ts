@@ -36,6 +36,15 @@ import {
   plantedPackageCatalog,
 } from "../../fakes/package-catalog";
 
+/**
+ * Two cautions as packages' paste readers write them, which Studio's server hands the extension in the reading: the
+ * flow shows each as written, in the reading's order.
+ */
+const READ_FILE_CAUTION =
+  "tlsCAFile is a file path, which the server reads when it connects. The other fields were filled in: paste the certificate's contents into the CA field instead.";
+const READ_PROTOCOL_CAUTION =
+  'Server not applied: "np:" is a SQL Server protocol this connection cannot use, because it connects over TCP only. The other fields were filled in. Enter the server\'s host name and TCP port in Host / Port.';
+
 const field = (name: ConnectionField): EngineField => ({
   name,
   label: null,
@@ -875,7 +884,7 @@ describe("AddConnectionFlow", () => {
         pick("mongodb"),
         pick("paste"),
         accept(SRV),
-        parsed({ parsed: { ...MONGO_SRV, tlsFileParam: "tlsCAFile=/etc/ssl/ca.pem" }, label: "MongoDB" }),
+        parsed({ parsed: { ...MONGO_SRV, cautions: [READ_FILE_CAUTION] }, label: "MongoDB" }),
       ]);
       const review = as(steps[4], "pick");
       assert.deepEqual(review.items, [
@@ -886,11 +895,7 @@ describe("AddConnectionFlow", () => {
         { id: "field:authSource", label: "Authentication database", description: "" },
         { id: "ssl", label: "SSL mode", description: "verify-system" },
         { id: "separator:1", label: "Check before testing", separator: true },
-        {
-          id: "caution:0",
-          label:
-            "tlsCAFile=/etc/ssl/ca.pem names a file, which is read on the machine running the extension when it connects.",
-        },
+        { id: "caution:0", label: READ_FILE_CAUTION },
       ]);
       assert.deepEqual([review.title, review.back], ["Add MongoDB Connection: Review", false]);
       assert.equal(JSON.stringify(review).includes(TEST_PASSWORD), false);
@@ -1024,73 +1029,34 @@ describe("AddConnectionFlow", () => {
         .map((row) => row[1]);
     }
 
-    it("shows each caution in Review before any test", () => {
-      assert.deepEqual(
-        cautionsOf(
-          "postgres",
-          "postgres://db.example/shop?sslmode=prefer",
-          { type: "postgres", host: "db.example", database: "shop", unmappedTLSParam: "sslmode=prefer" },
-          "PostgreSQL",
-        ),
-        [
-          "TLS setting not applied: sslmode=prefer has no equivalent among the SSL modes. SSL mode stays disable; change it in SSL mode before testing.",
-        ],
-      );
-      assert.deepEqual(
-        cautionsOf(
-          "mongodb",
-          "mongodb://app:p@ss@db.example/orders",
-          { type: "mongodb", connectionString: "mongodb://app:p@ss@db.example/orders", credentialsAmbiguous: true },
-          "MongoDB",
-        ),
-        [
-          "User and password could not be read: the string holds more than one unescaped @. Percent-encode it as %40 and paste it again.",
-        ],
-      );
+    it("shows each caution of the reading in Review before any test", () => {
       assert.deepEqual(
         cautionsOf(
           "mongodb",
           `${SRV}?tlsCAFile=/etc/ssl/ca.pem`,
-          { ...MONGO_SRV, tlsFileParam: "tlsCAFile=/etc/ssl/ca.pem" },
+          { ...MONGO_SRV, cautions: [READ_FILE_CAUTION] },
           "MongoDB",
         ),
-        [
-          "tlsCAFile=/etc/ssl/ca.pem names a file, which is read on the machine running the extension when it connects.",
-        ],
+        [READ_FILE_CAUTION],
       );
       assert.deepEqual(
         cautionsOf(
           "mssql",
           "Server=np:myserver;Database=shop",
-          { type: "mssql", database: "shop", unsupportedServerProtocol: "np" },
+          { type: "mssql", database: "shop", cautions: [READ_PROTOCOL_CAUTION] },
           "SQL Server",
         ),
-        [
-          "Server not applied: np: is a SQL Server protocol this connection cannot use, because it connects over TCP only.",
-        ],
+        [READ_PROTOCOL_CAUTION],
       );
     });
 
-    it("words the four cautions in their order, with the SSL mode after the paste", () => {
-      assert.deepEqual(
-        pasteCautions(
-          {
-            type: "postgres",
-            unsupportedServerProtocol: "lpc",
-            tlsFileParam: "tlsCAFile=/x",
-            credentialsAmbiguous: true,
-            unmappedTLSParam: "ssl-mode=PREFERRED",
-          },
-          "require",
-        ),
-        [
-          "TLS setting not applied: ssl-mode=PREFERRED has no equivalent among the SSL modes. SSL mode stays require; change it in SSL mode before testing.",
-          "User and password could not be read: the string holds more than one unescaped @. Percent-encode it as %40 and paste it again.",
-          "tlsCAFile=/x names a file, which is read on the machine running the extension when it connects.",
-          "Server not applied: lpc: is a SQL Server protocol this connection cannot use, because it connects over TCP only.",
-        ],
-      );
-      assert.deepEqual(pasteCautions({ type: "postgres", credentialsAmbiguous: false }, "disable"), []);
+    it("words the cautions as the package's reader wrote them, in its order, and none for a reading with none", () => {
+      assert.deepEqual(pasteCautions({ type: "mssql", cautions: [READ_PROTOCOL_CAUTION, READ_FILE_CAUTION] }), [
+        READ_PROTOCOL_CAUTION,
+        READ_FILE_CAUTION,
+      ]);
+      assert.deepEqual(pasteCautions({ type: "postgres" }), []);
+      assert.deepEqual(pasteCautions({ type: "postgres", notice: "A notice is no caution." }), []);
     });
   });
 

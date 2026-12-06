@@ -5,7 +5,8 @@
  *
  * COMPOSITION AND DELEGATION ONLY. The session reads the connection, opens the client, runs the console's command,
  * the agent's bounded read, the tree, Source, maintenance, the panels and health; the error kinds are `kinds.ts`'s.
- * What stays here is which method each call runs, with what, and how its refusals leave the record (`toThrown`).
+ * What stays here is which method each call runs, with what, and how its refusals leave the record (`toThrown`); the
+ * agent's curated readings are `readings.ts`'s, over the session's agent reads.
  *
  * THE DRIVER IS REACHED LAZILY. Every call that needs a connection reaches it through one literal `import("./wire")`,
  * the only way the record reaches the session and the driver, so importing the package's entry loads no driver (the
@@ -25,6 +26,8 @@
  * execute call has left, on the clock the implementation is built with, `Date.now` unless a test hands its own.
  */
 import type {
+  AgentReadingAnswer,
+  AgentReadingRequest,
   CallContext,
   ExecuteAnswer,
   ExecuteRequest,
@@ -43,6 +46,7 @@ import type {
 } from "@libredb/provider-sdk/calls";
 import { SOURCE_CHARACTER_LIMIT, sparseRowsSource } from "@libredb/provider-sdk/calls";
 import { toThrown } from "./kinds";
+import { answerMongoReading } from "./readings";
 import type { MongoConnection, MongoDBSession, MongoDriver, MongoPool, MongoTls, QueryResult } from "./session";
 
 /** What one open holds: the session, which knows the profile it was opened under. */
@@ -238,6 +242,10 @@ export function mongodbProviderImpl(seams: Partial<MongoSeams> = {}): ProviderIm
     monitoring: {
       panel: (handle, request: MonitoringPanelRequest): Promise<MonitoringPanelAnswer> =>
         answered(() => panel(handle, request)),
+    },
+    agent: {
+      reading: (handle, request: AgentReadingRequest, ctx): Promise<AgentReadingAnswer> =>
+        answered(() => answerMongoReading(handle.session, request, timeLeft(built, ctx))),
     },
   };
 }

@@ -15,8 +15,8 @@
  * longer than its deadline, so the record's own deadline ends a request first.
  *
  * A read-only execute carries the read allowance the test hands, as the host carries the run's; a tree call carries
- * one only where the test hands it, which Studio's host never does (a package call carries `readAllowance` on the
- * read-only execute alone).
+ * one only where the test hands it, as the host hands the run's to each tree call of an agent run's grounding walk and
+ * to no other tree call.
  *
  * An answer is read back into the legacy provider's result shape (`ServedResult`), and a refusal is thrown as the
  * package's own failure that `toThrown` installed as its cause, so a test still asks for its class; `refusalOf` reads
@@ -128,6 +128,8 @@ export interface Opening {
   readonly policy?: OpenPolicy;
   /** The egress service every call is handed; null for none. Absent: one that records every host it is asked. */
   readonly socketEgress?: SocketEgress | null;
+  /** The metadata egress service the open is handed, as Studio hands one to a granted, opted-in seed; absent: none. */
+  readonly metadataEgress?: SocketEgress;
   /** The legacy connection's query timeout: the open's statement timeout and every call's deadline from its start. */
   readonly queryTimeout?: number;
 }
@@ -144,6 +146,7 @@ export function openContext(opening: Opening, extras: CallExtras): OpenContext {
     trust: { certificates: [] },
     policy: opening.policy ?? EDITOR,
     statementTimeoutMs: queryTimeout,
+    ...(opening.metadataEgress === undefined ? {} : { metadataEgress: opening.metadataEgress }),
   };
 }
 

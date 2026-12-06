@@ -5,11 +5,13 @@
  * The bearer token is a connection header of the text transport, so each token gets its own API lane; a lane a newer
  * token replaced closes once its in-flight requests finish. Every API lane carries both routing headers and, for an
  * authorized-user credential with a quota project, x-goog-user-project. Every lane dials through the call's socket
- * egress service (`ctx.socketEgress`): a client built without it is refused by name before anything else, the API
- * lanes take the lookup the service answered for the origin's host when the client was built, so a literal address
- * the service refuses is refused then, before any lane, and the token and metadata lanes ask the service for their
- * own hosts. The service decides link-local and metadata addresses for every lane alike, the metadata server's
- * included, and its refusal is the answer (plan D3). A non-2xx answer is read as Google's error envelope and mapped by
+ * egress service (`ctx.socketEgress`) but the metadata lane: a client built without it is refused by name before
+ * anything else, the API lanes take the lookup the service answered for the origin's host when the client was built, so
+ * a literal address the service refuses is refused then, before any lane, and the token lane asks the service for its
+ * own host. The service refuses link-local and metadata addresses for every lane it serves, and its refusal is the
+ * answer (plan D3). The metadata lane dials through the open's metadata egress service (`ctx.metadataEgress`), which
+ * Studio hands only to an operator-seeded connection whose operator opted in and which answers only the declared
+ * metadata host; where the open holds none, the metadata step is refused by name. A non-2xx answer is read as Google's error envelope and mapped by
  * errors.ts; a 2xx body that is not JSON is an explicit error.
  * Against the emulator, one plain-HTTP lane whose only authorization header is the literal `Bearer owner` serves every
  * request, and no token source, token request or metadata request is ever built.
@@ -52,8 +54,16 @@ export interface SendOptions {
 export interface FirestoreClientOptions {
   /** The connection's query timeout; DEFAULT_QUERY_TIMEOUT_MS when absent. */
   readonly queryTimeoutMs?: number;
-  /** The call's socket egress service (`ctx.socketEgress`), which every lane dials through; absent, nothing is dialled. */
+  /**
+   * The call's socket egress service (`ctx.socketEgress`), which every lane but the metadata server's dials through;
+   * absent, nothing is dialled.
+   */
   readonly egress: SocketEgress | undefined;
+  /**
+   * The open's metadata egress service (`ctx.metadataEgress`), which the metadata server's lane dials through; absent
+   * where the open holds none, and the metadata step is then refused by name.
+   */
+  readonly metadataEgress?: SocketEgress | undefined;
 }
 
 export interface FirestoreClient {
@@ -132,6 +142,7 @@ export function createFirestoreClient(
       : httpsOrigin(FIRESTORE_API_ORIGIN);
   // Asked once, here: a literal address the service refuses is refused before any lane or token request.
   const apiLookup = egress.lookup(origin.host);
+  const { metadataEgress } = options;
   const tokens =
     auth.mode === "emulator"
       ? null
@@ -142,6 +153,7 @@ export function createFirestoreClient(
           timeoutSignal: (ms) => seams.timeoutSignal(ms),
           createTransport: seams.createTransport,
           lookup: (host) => egress.lookup(host),
+          metadataLookup: metadataEgress === undefined ? null : (host) => metadataEgress.lookup(host),
           failures: FIRESTORE_FAILURES,
         });
   // The emulator lane carries Bearer owner alone: no routing header and no quota project, since no credential exists.

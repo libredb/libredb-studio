@@ -30,7 +30,15 @@
  * bucket can only ever evict entries already in that same bucket's own store.
  */
 
-export type RateLimitBucket = "login_client" | "login_account" | "passkey_client" | "ai" | "query" | "import" | "anon";
+export type RateLimitBucket =
+  | "login_client"
+  | "login_account"
+  | "passkey_client"
+  | "ai"
+  | "query"
+  | "import"
+  | "paste"
+  | "anon";
 
 export interface RateLimitDecision {
   allowed: boolean;
@@ -227,6 +235,18 @@ const BUCKETS: Record<RateLimitBucket, BucketSpec> = {
     maxDefault: 10,
     windowDefault: 60,
   },
+  // Connection pastes per signed-in user: POST /api/connections/paste, the one route that passes
+  // bucket: "paste" to guardRoute, which hands a pasted connection string to a provider package's
+  // paste reader on the server's event loop. A bucket of its own, apart from imports, because a
+  // paste is a smaller and more frequent action: its text is at most 16 KiB, a connection string a
+  // person pastes into the Paste URL box and may correct and paste again, so 30 per minute leaves
+  // room for that while one account cannot spend the event loop on the import bucket's terms.
+  paste: {
+    maxVar: "RATE_LIMIT_PASTE_MAX",
+    windowVar: "RATE_LIMIT_PASTE_WINDOW_SEC",
+    maxDefault: 30,
+    windowDefault: 60,
+  },
   // Bounds permission_denied audit volume from unauthenticated probes. Without it an internet
   // scanner can fill a container log volume.
   anon: { maxVar: "RATE_LIMIT_ANON_MAX", windowVar: "RATE_LIMIT_ANON_WINDOW_SEC", maxDefault: 5, windowDefault: 300 },
@@ -244,16 +264,17 @@ const bucketStores: Record<RateLimitBucket, Map<string, Counter>> = {
   ai: new Map(),
   query: new Map(),
   import: new Map(),
+  paste: new Map(),
   anon: new Map(),
 };
 
 /**
  * A clamped integer from the environment. One helper rather than a branch per variable, so the
- * coverage cost of fourteen configurable numbers is one small tested function.
+ * coverage cost of sixteen configurable numbers is one small tested function.
  * A value of 0 for a *_MAX means unlimited; the caller decides what 0 means for its own variable.
  * Unlike the boolean flags in src/lib/security/config.ts, an out-of-range number here silently
  * falls back rather than warning: these are budget knobs, not a security posture toggle, and this
- * function backs fourteen of them plus TRUSTED_PROXY_HOPS - warning here would either fire on every
+ * function backs sixteen of them plus TRUSTED_PROXY_HOPS - warning here would either fire on every
  * request or need its own per-variable latch for a case that isn't a security-relevant mistake.
  */
 export function parsePositiveInt(value: string | undefined, fallback: number, max: number): number {

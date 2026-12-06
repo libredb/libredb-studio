@@ -140,6 +140,27 @@ const SQL_PACKAGE: SessionPackage = {
     withReadQueryForms(SQL_STATEMENTS)(engine);
   },
 };
+/**
+ * A package engine whose statements are SQL and whose session writes its own page: as `SQL_PACKAGE`, but stating no host
+ * paging and its paging words as the read query forms' `sessionPaging`, in neutral words no engine of Studio's writes,
+ * its execute honouring the page's offset.
+ */
+const SESSION_SQL = "acmemcpsessionsql";
+const SESSION_SQL_PAGING = "ORDER BY ... SKIP m ROWS TAKE n ROWS";
+const SESSION_SQL_PACKAGE: SessionPackage = {
+  name: "acme-mcp-session-sql",
+  engine: SESSION_SQL,
+  honours: ["offset", "readOnly"],
+  offered: ["monitoring.panel"],
+  edit: (engine) => {
+    withLoosestClaims(engine);
+    engine.policy = { ...engine.policy, singleWriterFile: false };
+    engine.sqlText.readQueryForms = {
+      statements: SQL_STATEMENTS,
+      sessionPaging: { paging: SESSION_SQL_PAGING, pagesWithOffset: true },
+    };
+  },
+};
 const PACKAGES = {
   [CODE]: "acme-mcp-run",
   [WORDS]: "acme-mcp-run-words",
@@ -210,6 +231,7 @@ beforeAll(async () => {
         },
       },
       SQL_PACKAGE,
+      SESSION_SQL_PACKAGE,
     ],
     {
       [CODE]: { ...OPEN, ...mcpPackageLanguageRow(CODE_DATA.name, languageDataSha256(CODE_DATA)) },
@@ -244,6 +266,16 @@ beforeAll(async () => {
         agentCredentialRequired: false,
         readRootsRequired: false,
         grammarSha256: declaredGrammarSha256(SQL_PACKAGE),
+      },
+      [SESSION_SQL]: {
+        ...OPEN,
+        agentExecution: true,
+        exposable: true,
+        statementRead: true,
+        statementLanguage: "sql",
+        agentCredentialRequired: false,
+        readRootsRequired: false,
+        grammarSha256: declaredGrammarSha256(SESSION_SQL_PACKAGE),
       },
     },
   );
@@ -1248,6 +1280,50 @@ describe("a provider package's SQL engine on run_read_query", () => {
     expect(elsewhere.content[0]?.text).toContain(
       `this tool does not serve ${servedEngineRecord(SQL).displayName}; use run_read_query there`,
     );
+  });
+
+  test("a page of a package SQL engine whose session writes its own page is sent with the statement as written, and the session applies it", async () => {
+    // The premise: Studio writes none of its pages, and its record holds the paging words its declaration states.
+    expect(servedEngineRecord(SESSION_SQL).paging).toBeNull();
+    expect(servedEngineRecord(SESSION_SQL).readQueryForms).toEqual({
+      statements: SQL_STATEMENTS,
+      paging: SESSION_SQL_PAGING,
+      pagesWithOffset: true,
+    });
+    const seen = hooksFor(SESSION_SQL, {
+      execute: (request) => {
+        const page = request.page as { limit: number; offset: number };
+        const rows = Array.from(
+          { length: Math.max(0, Math.min(5, page.offset + page.limit) - page.offset) },
+          (_, i) => [`r${page.offset + i}`],
+        );
+        return Promise.resolve({
+          results: [rowsSource([{ name: "n" }], rows)],
+          warnings: [],
+          executionTimeMs: 1,
+          pageApplied: true,
+        });
+      },
+    });
+    const listed = listedOf(SESSION_SQL);
+    const sql = "SELECT n FROM t ORDER BY n";
+    const first = await call(SESSION_SQL, listed, sql, { max_rows: 2 }, { arm: SQL_ARM() });
+    expect(first.isError).toBeUndefined();
+    expect(first.structuredContent).toMatchObject({
+      rows: [{ n: "r0" }, { n: "r1" }],
+      pagination: { offset: 0, limit: 2, hasMore: true, nextOffset: 2, wasLimited: true },
+      hint: nextPageHint(2),
+    });
+    const second = await call(SESSION_SQL, listed, sql, { max_rows: 2, offset: 2 }, { arm: SQL_ARM() });
+    expect(second.structuredContent).toMatchObject({
+      rows: [{ n: "r2" }, { n: "r3" }],
+      pagination: { offset: 2, limit: 2, hasMore: true, nextOffset: 4, wasLimited: true },
+    });
+    // Each page is the statement as written with the page asked for, one row past max_rows from the offset.
+    expect(seen.executes).toEqual([
+      { statement: sql, page: { limit: 3, offset: 0 }, readOnly: READ_ONLY },
+      { statement: sql, page: { limit: 3, offset: 2 }, readOnly: READ_ONLY },
+    ]);
   });
 
   test("a statement the fence refuses is answered with the engine's declared statements before any open", async () => {

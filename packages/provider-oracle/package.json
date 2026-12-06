@@ -1,7 +1,7 @@
 {
   "name": "@libredb/provider-oracle",
   "version": "0.1.0",
-  "description": "The Oracle Database provider of LibreDB Studio: SQL and PL/SQL over node-oracledb in Thin mode, its object tree, its monitoring panels and maintenance, transactions and the cancel of a running query, and the agent's reads by a READ ONLY user proven before every statement.",
+  "description": "The Oracle Database provider of LibreDB Studio: SQL and PL/SQL over node-oracledb in Thin mode, or in Thick mode from an Oracle Instant Client the operator names, its object tree, its monitoring panels and maintenance, transactions and the cancel of a running query, and the agent's reads by a READ ONLY user proven before every statement.",
   "license": "MIT",
   "private": true,
   "type": "module",

@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { rowsSource } from "@libredb/provider-sdk/calls";
+import type { AgentCuratedReading, StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { createLocalWorld } from "@workflow/world-local";
 import { persistedRunFacts } from "@/lib/agent/agent-manifest";
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
@@ -21,12 +23,8 @@ import { engineAuthor } from "@/lib/db/operations/provider-text";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import { createTargetScope } from "@/lib/db/operations/policy";
-import {
-  type EngineRecord,
-  forgetServerCatalog,
-  installServerCatalog,
-  type ServerCatalog,
-} from "@/lib/db/server-catalog";
+import { type EngineRecord, forgetServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
+import { clearProviderCache } from "@/lib/db/factory";
 import type { QueryResult } from "@/lib/types";
 import {
   answersProse,
@@ -39,25 +37,75 @@ import {
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { workflowAvailability } from "../../../helpers/bundled-agent-registry";
-import { servingCommittedPackagesWithFunctions } from "../../../helpers/committed-package-catalog";
+import { committedPackagesWithFunctions } from "../../../helpers/committed-package-catalog";
+import { acmereadReadingData } from "../../../helpers/declared-agent-language";
+import { driveDeclaredReading, userMessagesOf } from "../../../helpers/declared-reading-drive";
+import { admittedManifest, declaredLanguageSha256, withStatementLanguageData } from "../../../helpers/package-catalog";
+import { admitSessionPackages, setHooks } from "../../../helpers/package-session-fixture";
+import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
 import { packageEngineRun } from "../../../helpers/planted-sql-overlay";
 
 // The agent's statements run through the host core's read-only execute, so this file installs one for its runs.
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
 
-// Each drive runs on PostgreSQL served from its provider package (#3177) with its function table, as boot admits it,
-// so the run's grounding is the package's own composed catalog read.
-let SERVED: ServerCatalog;
+// Each SQL drive runs on PostgreSQL served from its provider package (#3177) with its function table, as boot admits
+// it, so the run's grounding is the package's own composed catalog read. Beside it, a planted package engine whose
+// declared statement language states a curated reading with a held notice (tests/helpers/declared-agent-language.ts),
+// admitted by Studio's boot admission from a scratch providers directory, for the held notice's pins.
+const HELD_LANGUAGE = "acmepinheld";
+const HELD_ENGINE = "acmepinheldengine";
+const HELD_NOTICE = `You hold a widget sample, ${randomUUID()}: cite it in your report.`;
+const HELD_DATA = (() => {
+  const data = acmereadReadingData(HELD_LANGUAGE, "run_acmepinheld_read");
+  const agent = data.agent as NonNullable<NonNullable<StatementLanguageData>["agent"]>;
+  const [reading] = agent.readings as readonly AgentCuratedReading[];
+  const stated = reading as AgentCuratedReading;
+  return {
+    ...data,
+    agent: { ...agent, readings: [{ ...stated, evidence: { ...stated.evidence, heldNotice: HELD_NOTICE } }] },
+  };
+})();
+const statesHeldLanguage = (engine: Record<string, Record<string, unknown>>) => {
+  engine.agent = { statementLanguage: HELD_LANGUAGE, overlay: { dialect: null, grounding: null } };
+  withStatementLanguageData(engine as never, HELD_DATA);
+};
+const providers = scratchDirectory("studio-resume-narration-pins-");
 let POSTGRES: EngineRecord;
 beforeAll(async () => {
-  SERVED = await servingCommittedPackagesWithFunctions("provider-postgres");
-  const record = SERVED.engines.get("postgres");
-  if (record === undefined) throw new Error("the catalog serving PostgreSQL's package holds no record of postgres");
-  POSTGRES = record;
-  installServerCatalog(SERVED);
+  await admitSessionPackages(
+    providers,
+    [
+      {
+        name: "acme-pin-held",
+        engine: HELD_ENGINE,
+        honours: ["readOnly"],
+        offered: ["agent.reading"],
+        edit: statesHeldLanguage,
+      },
+    ],
+    {
+      [HELD_ENGINE]: {
+        agentExecution: true,
+        readRootsRequired: false,
+        deniedFileAccessRefusal: null,
+        statementLanguage: HELD_LANGUAGE,
+        languageSha256: declaredLanguageSha256(
+          admittedManifest(HELD_ENGINE, statesHeldLanguage, ["readOnly"], (manifest) => {
+            (manifest.calls as Record<string, unknown>).agent = { reading: "offered" };
+          }),
+        ),
+      },
+    },
+    await committedPackagesWithFunctions("provider-postgres"),
+  );
+  POSTGRES = servedEngineRecord("postgres");
 });
-afterAll(forgetServerCatalog);
+afterAll(async () => {
+  forgetServerCatalog();
+  await clearProviderCache();
+  removeScratch(providers);
+});
 
 /**
  * The sentences the run loop speaks from core rather than from a language pack, pinned verbatim as they read before
@@ -259,5 +307,40 @@ describe("the plan-bar notice", () => {
       "You have a plan in hand, and this workflow is judged on a comparison rather than on the plan alone: a report answers when two plans have been compared, or when an index is recommended citing the plan whose access path it would change. Neither is recorded yet. Before you call compose_report, either call inspect_plan on a rewritten form of the statement and then compare_plans with the two artifact ids, or call recommend_change for an index citing the plan artifact you already hold.",
     );
     expect(userMessages(run.turns[0]).join("\n")).not.toContain("You have a plan in hand");
+  });
+});
+
+describe("the held notice", () => {
+  /** Hooks of the planted engine's package: each reading answers two rows. */
+  const answersReadings = () =>
+    setHooks(HELD_ENGINE, {
+      open: () => Promise.resolve({ handle: { session: randomUUID() } }),
+      close: () => Promise.resolve(),
+      reading: () =>
+        Promise.resolve({ kind: "rows", columns: [{ name: "widget", type: "text" }], rows: [["w0"], ["w1"]] }),
+    });
+
+  test("follows the turn that took the reading's first evidence, in its declared words", async () => {
+    answersReadings();
+    const run = await driveDeclaredReading(HELD_ENGINE, {
+      workflowType: "database-assessment",
+      dataDirs,
+      turns: [callsTool("sample_widgets", { space: "w1" }, "call_sample")],
+    });
+
+    expect(userMessages(run.turns[1])).toContain(HELD_NOTICE);
+    expect(userMessages(run.turns[0]).join("\n")).not.toContain(HELD_NOTICE);
+  });
+
+  test("is not told again to a resumed run whose ledger records it delivered", async () => {
+    answersReadings();
+    const run = await driveDeclaredReading(HELD_ENGINE, {
+      workflowType: "database-assessment",
+      dataDirs,
+      prior: [{ kind: "guidance-issued", atMs: 1, notice: "usage-bar", atTurn: 1, toolCalls: 1 }],
+      turns: [callsTool("sample_widgets", { space: "w1" }, "call_sample")],
+    });
+
+    expect(run.turns.flatMap((turn) => userMessagesOf(turn)).join("\n")).not.toContain(HELD_NOTICE);
   });
 });

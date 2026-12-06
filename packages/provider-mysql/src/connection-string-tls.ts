@@ -4,7 +4,7 @@
  * (src/lib/db/providers/sql/mysql-connection-string.ts at a3e79b594) and of the three shared readers it takes from
  * Studio's connection string module (`queryParamsOf`, `mapTLSValue` and `readBooleanTLS` in
  * src/lib/db/connection-string/shared.ts at a3e79b594), which the package holds since it imports nothing from Studio.
- * The paste box's reading of a mysql:// URL is Studio's, from the URL form the manifest states, and is not here.
+ * The package's paste reader (`paste.ts`) reads a pasted mysql:// URL's TLS through the same reading.
  */
 
 /** The TLS modes a connection may be opened under, as Studio's connection form names them. */
@@ -26,7 +26,7 @@ interface TLSIntent {
 type QueryParams = ReadonlyMap<string, RawParam>;
 
 /** A URL's query parameters, keyed by their lowercased names, each kept as written. */
-function queryParamsOf(url: URL): QueryParams {
+export function queryParamsOf(url: URL): QueryParams {
   const params = new Map<string, RawParam>();
   for (const [name, value] of url.searchParams) params.set(name.toLowerCase(), { name, value });
   return params;
@@ -65,7 +65,7 @@ const MYSQL_SSL_MODE: Readonly<Record<string, TLSMode>> = {
 };
 
 /** The parameter a mysql URL states its TLS in, a mode before a boolean flag, or null when it states none. */
-function mysqlTLSParam(params: QueryParams): { readonly param: RawParam; readonly isMode: boolean } | null {
+export function mysqlTLSParam(params: QueryParams): { readonly param: RawParam; readonly isMode: boolean } | null {
   const mode = params.get("ssl-mode") ?? params.get("sslmode");
   if (mode) return { param: mode, isMode: true };
   // Reading only ssl-mode dropped `?ssl=true` and `?useSSL=true` with no mode and no
@@ -77,7 +77,7 @@ function mysqlTLSParam(params: QueryParams): { readonly param: RawParam; readonl
 }
 
 /** The TLS a mysql URL carries in its query string. */
-function readMysqlTLS(params: QueryParams): TLSIntent {
+export function readMysqlTLS(params: QueryParams): TLSIntent {
   const stated = mysqlTLSParam(params);
   if (!stated) return {};
   return stated.isMode ? mapTLSValue(stated.param, MYSQL_SSL_MODE) : readBooleanTLS(stated.param);

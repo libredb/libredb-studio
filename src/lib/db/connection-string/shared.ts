@@ -9,8 +9,8 @@ type TLSMode = NonNullable<TLSIntent["sslMode"]>;
  * `Object.hasOwn` rather than a bare lookup: the tables are object literals, so an
  * all-lowercase Object.prototype key reaches them. `?sslmode=constructor` resolved to the
  * Object constructor FUNCTION - truthy, so it was written into `sslMode` and set as the
- * form's SSLMode, smuggling a non-SSLMode value past the banner this function exists to
- * raise. Pinned by tests/unit/lib/connection-string-parser.test.ts.
+ * form's SSLMode, smuggling a non-SSLMode value past the unmapped parameter this function
+ * exists to hand back. Pinned by tests/unit/db/connection-string/shared.test.ts.
  */
 export function mapTLSValue(param: RawParam, table: Readonly<Record<string, TLSMode>>): TLSIntent {
   const key = param.value.toLowerCase();

@@ -23,6 +23,7 @@ import {
   emailShapeTest,
   MYSQL_FUNCTIONS,
 } from "../../src/overlay";
+import { pasteReader } from "../../src/paste";
 import legacy from "../fixtures/legacy-agent-dialect.json" with { type: "json" };
 
 const golden = legacy.engines.mysql;
@@ -48,7 +49,7 @@ function outcome(compose: () => string): string | { reasonCode: string; message:
 }
 
 describe("MySQL's agent overlay", () => {
-  test("the function table serves the six overlay functions under mysql alone", () => {
+  test("the function table serves the six overlay functions and the paste reader under mysql alone", () => {
     expect(Object.keys(MYSQL_FUNCTIONS)).toEqual(["mysql"]);
     expect(Object.keys(MYSQL_FUNCTIONS.mysql).sort()).toEqual([
       "catalogColumns",
@@ -57,7 +58,9 @@ describe("MySQL's agent overlay", () => {
       "catalogStatistics",
       "digitRunShapeTest",
       "emailShapeTest",
+      "pasteReader",
     ]);
+    expect(MYSQL_FUNCTIONS.mysql.pasteReader).toBe(pasteReader);
     expect(MYSQL_FUNCTIONS.mysql.catalogColumns).toBe(catalogColumns);
     expect(MYSQL_FUNCTIONS.mysql.digitRunShapeTest).toBe(digitRunShapeTest);
   });

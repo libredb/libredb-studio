@@ -1506,7 +1506,8 @@
               "field": "dataServers",
               "class": "identity"
             }
-          ]
+          ],
+          "metadataEndpoint": false
         },
         "reasons": {
           "connectionFieldClasses": "The data servers name the addresses the token may be sent to, never a credential, and they were stored identity before Oxia declared them for itself, so every stored record keeps the digest its sealed values were bound to.",

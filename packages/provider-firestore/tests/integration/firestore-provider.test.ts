@@ -19,7 +19,7 @@ import { describe, expect, test } from "bun:test";
 import { generateKeyPairSync, verify } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import type { OpenPolicy } from "@libredb/provider-sdk/calls";
+import type { OpenPolicy, SocketEgress } from "@libredb/provider-sdk/calls";
 import type { TextRequest, TextResponse } from "@libredb/provider-sdk/net";
 import { FIRESTORE_API_ORIGIN, FIRESTORE_SCOPE } from "../../src/constants";
 import { FIRESTORE_CREDENTIAL_SENTENCES } from "../../src/credential-policy";
@@ -302,6 +302,8 @@ function google(
     readonly env?: Readonly<Record<string, string>>;
     readonly token?: TextResponse;
     readonly metadata?: TextResponse;
+    /** The open's metadata egress service, which Studio hands a granted, opted-in seed; absent: none. */
+    readonly metadataEgress?: SocketEgress;
   } = {},
 ): Google {
   const script = scriptedTransport(async (lane, request) => {
@@ -324,6 +326,7 @@ function google(
       connection: { database: PROJECT, password: options.password ?? SERVICE_ACCOUNT },
       policy,
       socketEgress: egress,
+      ...(options.metadataEgress === undefined ? {} : { metadataEgress: options.metadataEgress }),
       queryTimeout: 30_000,
     },
     {
@@ -439,6 +442,7 @@ describe("built answers (spec 9)", () => {
       managed: true,
       env: { FIRESTORE_SERVER_CREDENTIALS: "true", GCE_METADATA_HOST: "metadata.test.invalid" },
       metadata: jsonAnswer({ access_token: METADATA_TOKEN, expires_in: 3599, token_type: "Bearer" }),
+      metadataEgress: recordingEgress(),
     });
     await provider.connect();
     const [token] = sent("metadata");
@@ -447,8 +451,8 @@ describe("built answers (spec 9)", () => {
     expect(url.searchParams.get("scopes")).toBe(FIRESTORE_SCOPE);
     const metadata = script.lanes.find((lane) => lane.lane === "metadata");
     expect(metadata?.origin).toStartWith("http://metadata.test.invalid");
-    // The metadata lane asks the egress service for its host when it dials, as every lane does (plan D3), so on the
-    // default link-local metadata address the service's refusal is the answer; only the API host is asked here.
+    // The metadata lane asks the open's metadata egress service for its host when it dials, never the socket egress
+    // service, which refuses the default link-local metadata address; only the API host is asked of the latter.
     expect(egress.asked).toEqual(["firestore.googleapis.com"]);
     const headers = [
       ...(metadata?.headerNames ?? []),
@@ -465,6 +469,7 @@ describe("built answers (spec 9)", () => {
       managed: true,
       env: { FIRESTORE_SERVER_CREDENTIALS: "true", GCE_METADATA_HOST: "metadata.test.invalid" },
       metadata: jsonAnswer({ access_token: METADATA_TOKEN, expires_in: 3599, token_type: "Bearer" }),
+      metadataEgress: recordingEgress(),
     } as const;
     const marked = google(undefined, { ...serverIdentity, literalSeedFile: true });
     await expect(marked.provider.connect()).rejects.toThrow(FIRESTORE_CREDENTIAL_SENTENCES.literalSeedFile);

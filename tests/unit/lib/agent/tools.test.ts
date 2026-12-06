@@ -4256,11 +4256,10 @@ describe("the grounding seam — the server's own read, outside agent mode", () 
 });
 
 describe("readCatalog — the extension-ownership fallback retry", () => {
-  // PostgreSQL's catalog read states no retry since it moved into its provider package (#3177): Studio binds no
-  // function at the retry slots, so the ownership tests' retry on a server without the extension catalogs is not served
-  // (gap postgres/agentCatalogRetry), and its cases left with it: the retry, its single attempt, each kind's rewrite and
-  // the model's own inspect_schema call taking it. Its functions are held by the package's overlay tests
-  // (packages/provider-postgres/tests/unit/overlay.test.ts); a statement no engine retries is held below.
+  // PostgreSQL's retry moved into its provider package (#3177) with its cases: its functions are held by the package's
+  // overlay tests (packages/provider-postgres/tests/unit/overlay.test.ts), and a package's retry, its single attempt
+  // and its rewrite meeting the fence by tests/unit/lib/agent/package-sql-overlay.test.ts; a statement no engine
+  // retries is held below.
   test("a database error that does not name those catalogs is not retried", async () => {
     const h = harness({}, async () => {
       throw new QueryError('column "ordr_id" does not exist', "postgres");

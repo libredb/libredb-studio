@@ -1,6 +1,7 @@
 /**
- * Oracle's provider implementation: SQL and PL/SQL over node-oracledb in Thin mode, served from the session the legacy
- * provider was ported into (./session.ts).
+ * Oracle's provider implementation: SQL and PL/SQL over node-oracledb in Thin mode, or in Thick mode where
+ * ORACLE_CLIENT_LIB_DIR names a directory (./thick-mode.ts), served from the session the legacy provider was ported
+ * into (./session.ts).
  *
  * COMPOSITION AND DELEGATION ONLY. The session holds the pool, the statements, the transaction, the tree, the panels and
  * maintenance in the legacy provider's own methods; the driver's attributes are ./connection.ts; the error kinds are

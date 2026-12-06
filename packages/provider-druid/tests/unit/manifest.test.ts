@@ -76,7 +76,8 @@ describe("the manifest", () => {
 
   test("the grants equal the legacy register row, with its three reasons byte for byte", () => {
     expect(legacyRow.engine).toBe("druid");
-    expect(engine?.grants?.grants).toEqual(legacyRow.grants as never);
+    // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
+    expect(engine?.grants?.grants).toEqual({ ...legacyRow.grants, metadataEndpoint: false } as never);
     expect(engine?.grants?.reasons).toEqual(legacyRow.reasons as never);
     expect(Object.keys(legacyRow.reasons).sort()).toEqual(["agentExecution", "statementRead", "writeReach"]);
   });

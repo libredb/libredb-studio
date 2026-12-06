@@ -1,7 +1,8 @@
 /**
  * Core's agent admission and composer of a statement language an engine declares as data read the language's data
  * alone: the engine-neutral admission (packages/provider-sdk/src/manifest/declared-request-form.ts), the generic read
- * descriptor builder (src/lib/db/operations/declared-language-read.ts), the composer of the language's client, server
+ * descriptor builder (src/lib/db/operations/declared-language-read.ts), the generic descriptor builder of a curated
+ * reading and its composed input (src/lib/db/operations/declared-reading.ts), the composer of the language's client, server
  * and MCP facets (src/lib/agent/languages/declared-client.ts, declared-server.ts, declared-mcp.ts) and the projection
  * of the declared languages' data (src/lib/db/engine-catalog/statement-language.generated.ts) reach, by value import,
  * no module of any statement language and no provider module. A language's module is one under
@@ -26,6 +27,7 @@ const ROOT = path.resolve(import.meta.dir, "../../../..");
 const ENTRIES = [
   "packages/provider-sdk/src/manifest/declared-request-form.ts",
   "src/lib/db/operations/declared-language-read.ts",
+  "src/lib/db/operations/declared-reading.ts",
   "src/lib/db/engine-catalog/statement-language.generated.ts",
   "src/lib/agent/languages/declared-client.ts",
   "src/lib/agent/languages/declared-server.ts",

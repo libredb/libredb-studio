@@ -48,21 +48,17 @@ describe("the manifest", () => {
 
   test("the engine entry equals PostgreSQL's legacy declaration but the rows this package states as data", () => {
     // Each difference is a row the move states as data in place of a function Studio held under the engine's id, or a
-    // fact it cannot serve: the paste as a URL form of two schemes with no paste reader and no URL TLS reader (gap
-    // postgres/pasteReader), no completion quoting (gap postgres/completionOffers), no typed literal in the INSERT
+    // fact it cannot serve: the paste's claims for the package's own paste reader and its formats naming
+    // postgresql:// beside postgres://, with no URL TLS reader, no completion quoting (gap postgres/completionOffers), no typed literal in the INSERT
     // export (gap postgres/exportTypedLiterals), a connection with no database opening the maintenance database rather
     // than reaching the whole server (gap postgres/serverLevelCatalogs); the host paging and the read query forms that
     // serve run_read_query, the schema refresh pattern, the implicit commit lists and the writing forms the legacy
     // provider answered in code; and the object model, the grants and the presentation it stated in code and in the
-    // register. The catalog read states no retry: Studio binds no function at the retry slots and its admission
-    // refuses a package naming one there (src/lib/provider-host/bound-function-slots.ts), so the ownership tests'
-    // retry on a server without the extension catalogs is not served (gap postgres/agentCatalogRetry). The connection string joins the fields: the legacy
-    // provider read it off the whole connection, and the host hands a package only the fields its declaration names.
+    // register. The connection string joins the fields: the legacy provider read it off the whole connection, and the
+    // host hands a package only the fields its declaration names.
     expect(differences(legacyDeclaration, engine)).toEqual([
-      "/agent/overlay/dialect/catalogRead/retry",
+      "/connection/connectionString/paste/claims (added)",
       "/connection/connectionString/paste/formats",
-      "/connection/connectionString/paste/reader",
-      "/connection/connectionString/paste/urlForm (added)",
       "/connection/connectionString/urlTls",
       "/connection/fields",
       "/connection/serverLevelWithoutDatabase",
@@ -80,21 +76,13 @@ describe("the manifest", () => {
     ]);
   });
 
-  test("a connection string is accepted, and a pasted postgres:// or postgresql:// URL fills the host, the port, the user and the database, and no TLS mode", () => {
+  test("a connection string is accepted, and a pasted postgres:// or postgresql:// URL is read by the package's reader on Studio's server", () => {
     expect(engine?.connection.connectionString.urlTls).toBeNull();
     expect(engine?.connection.connectionString.paste).toEqual({
-      reader: null,
+      reader: "pasteReader",
       catchAll: false,
       formats: ["postgres://", "postgresql://"],
-      urlForm: {
-        schemes: [
-          { scheme: "postgres", defaultPort: 5432, tls: null },
-          { scheme: "postgresql", defaultPort: 5432, tls: null },
-        ],
-        user: true,
-        database: true,
-        queryParameter: null,
-      },
+      claims: ["postgres://", "postgresql://"],
     });
     expect(engine?.connection.connectionString.accepted).toBe(true);
     expect(engine?.connection.connectionString.dialogOffersUri).toBe(false);
@@ -219,7 +207,8 @@ describe("the manifest", () => {
     const { serverLevelWithoutDatabase, ...grants } = engine?.grants?.grants ?? {};
     expect(legacyServerLevel).toBe(true);
     expect(serverLevelWithoutDatabase).toBe(false);
-    expect(grants).toEqual(legacyGrants as never);
+    // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
+    expect(grants).toEqual({ ...legacyGrants, metadataEndpoint: false } as never);
     // The legacy row's reason for the server-level grant leaves with the grant; the other two are its own.
     const legacyReasons = Object.fromEntries(
       Object.entries(legacyRow.reasons).filter(([grant]) => grant !== "serverLevelWithoutDatabase"),

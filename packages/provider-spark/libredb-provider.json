@@ -59,7 +59,17 @@
           "dialogOffersUri": false,
           "scheme": null,
           "urlTls": null,
-          "paste": null,
+          "paste": {
+            "reader": "pasteReader",
+            "catchAll": false,
+            "formats": [
+              "sc://"
+            ],
+            "claims": [
+              "sc://",
+              "jdbc:sc://"
+            ]
+          },
           "seedCheck": null
         },
         "tls": {
@@ -106,7 +116,7 @@
           "hints": [
             {
               "field": "host",
-              "text": "The host of the Spark Connect server, or of a TLS proxy in front of it. Spark Connect listens on 15002 unless the server was started on another port."
+              "text": "The host of the Spark Connect server, or of a TLS proxy in front of it. Spark Connect listens on 15002 unless the server was started on another port. Paste an sc:// address with Paste URL."
             },
             {
               "field": "password",
@@ -716,7 +726,8 @@
           "decidesAlone": false,
           "grammarSha256": "cd205f2352246d37e1b2873d1cdcf23ce6696cbc4a769f3bc69b3564d7fc3c71",
           "languageSha256": null,
-          "connectionFieldClasses": []
+          "connectionFieldClasses": [],
+          "metadataEndpoint": false
         },
         "reasons": {
           "agentCredential": "Null although the granted agent credential form is the pair: this engine signs in with a secret and no user, so a user and a password cannot open it."

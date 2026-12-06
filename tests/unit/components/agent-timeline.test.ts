@@ -22,6 +22,10 @@ import {
 } from "@/components/agent/timeline";
 import { AGENT_MAX_REPAIR_ATTEMPTS, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { PLAN_NO_STATEMENT_MARKER } from "@/lib/agent/plan-draft";
+import { clientPacksOf, composeDeclaredLanguages } from "@/lib/agent/languages/declared-registry";
+import { agentRailOf } from "@/lib/agent/posture";
+import type { ClientAgentRail } from "@/lib/catalog/client-catalog";
+import type { AgentCuratedReading, StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { nextStatus, type AgentLedgerEntry } from "@/lib/agent/run-store";
 import {
   DEFAULT_AGENT_WORKFLOW_READING,
@@ -32,6 +36,7 @@ import {
 } from "@/lib/agent/types";
 import type { EditorLanguage } from "@/lib/editor/tab-language";
 import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
+import { acmereadCardData, acmereadReadingData } from "../../helpers/declared-agent-language";
 
 const OPENED: AgentLedgerEntry = {
   kind: "run-opened",
@@ -3566,6 +3571,198 @@ describe("what a provider package's curated reading wrote, in Studio's own sente
         artifactId: undefined,
       },
     ]);
+  });
+
+  test("a declared reading's events and shortfalls are shown in the language's declared words", () => {
+    // The words travel as the browser holds them: composed by the server into the engine's agent rail (`agentRailOf`
+    // over the registry composed from the language's data), sent as JSON and read back.
+    const data = acmereadReadingData("acmeread");
+    const agent = data.agent as NonNullable<NonNullable<StatementLanguageData>["agent"]>;
+    const [reading] = agent.readings as readonly AgentCuratedReading[];
+    const stated: AgentCuratedReading = {
+      ...(reading as AgentCuratedReading),
+      evidence: {
+        ...(reading as AgentCuratedReading).evidence,
+        // An optional field the model left out fills as the empty string, as the server's texts do.
+        timeline: {
+          headline: ["Sampled the widgets of ", { fill: "space" }, ' under "', { fill: "filter" }, '"'],
+          detail: [{ fill: "rows" }, " widget(s)."],
+        },
+      },
+    };
+    const packs = clientPacksOf(composeDeclaredLanguages([{ ...data, agent: { ...agent, readings: [stated] } }]));
+    const rail = agentRailOf({ id: "acmeengine", grants: { statementLanguage: "acmeread" } }, packs);
+    const words = (JSON.parse(JSON.stringify(rail)) as ClientAgentRail).readings;
+    if (words === undefined) throw new Error("the rail of a language that states a reading carries no reading words");
+
+    const sampled = (atMs: number, spelling: string, values: Record<string, string>) =>
+      event({
+        kind: "event",
+        event: {
+          kind: "declared-evidence",
+          atMs,
+          event: spelling as never,
+          artifact: {
+            correlationId: `corr-${atMs}`,
+            runId: "arun_1",
+            operationId: "acmeread.sample.read",
+            summary: { rowCount: 3, columnNames: ["widget"], elapsedMs: 3 },
+          },
+          values,
+        },
+      });
+    const view = foldLedgerEntries(
+      [
+        OPENED,
+        sampled(2, "widgets-sampled", { space: "w1" }),
+        sampled(3, "widgets-sampled", { space: "w2", filter: "big" }),
+        event({
+          kind: "event",
+          event: { kind: "declared-evidence", atMs: 4, event: "sampler-offline" as never, values: { space: "w3" } },
+        }),
+        event({
+          kind: "event",
+          event: {
+            kind: "tool-refused",
+            atMs: 5,
+            stepId: "s1",
+            refusal: { class: "reading-refused", reasonCode: "SAMPLER_OFFLINE" as never, elapsedMs: 2 },
+          },
+        }),
+        // A spelling the language no longer states, and one it states for the other role, read in Studio's sentence.
+        sampled(6, "widgets-counted", { space: "w4" }),
+        sampled(7, "sampler-offline", { space: "w5" }),
+        event({
+          kind: "event",
+          event: {
+            kind: "tool-refused",
+            atMs: 8,
+            stepId: "s2",
+            refusal: { class: "reading-refused", reasonCode: "SAMPLER_GONE" as never, elapsedMs: 2 },
+          },
+        }),
+        event({
+          kind: "event",
+          event: {
+            kind: "run-finished",
+            atMs: 9,
+            status: "succeeded",
+            stopReason: "report-composed",
+            goalVerdict: {
+              outcome: "unanswered",
+              verifier: "agent-database-assessment-acmeread.1" as never,
+              unmet: ["no-widget-sample" as never, "no-widget-gauge" as never],
+            },
+          },
+        }),
+      ],
+      words,
+    );
+    expect(
+      view.items.slice(1).map(({ tone, headline, detail, artifactId }) => ({ tone, headline, detail, artifactId })),
+    ).toEqual([
+      {
+        tone: "progress",
+        headline: 'Sampled the widgets of w1 under ""',
+        detail: "3 widget(s).",
+        artifactId: "corr-2",
+      },
+      {
+        tone: "progress",
+        headline: 'Sampled the widgets of w2 under "big"',
+        detail: "3 widget(s).",
+        artifactId: "corr-3",
+      },
+      { tone: "neutral", headline: "No sampler", detail: "No sampler answers in w3.", artifactId: undefined },
+      { tone: "refused", headline: "This server runs no sampler", detail: "SAMPLER_OFFLINE", artifactId: undefined },
+      {
+        tone: "progress",
+        headline: "Recorded a reading its provider package declares",
+        detail: "widgets-counted: 3 row(s).",
+        artifactId: "corr-6",
+      },
+      {
+        tone: "progress",
+        headline: "Recorded a reading its provider package declares",
+        detail: "sampler-offline: 3 row(s).",
+        artifactId: "corr-7",
+      },
+      {
+        tone: "refused",
+        headline: "The engine's provider package refused the reading",
+        detail: "SAMPLER_GONE",
+        artifactId: undefined,
+      },
+      {
+        tone: expect.any(String),
+        headline: "Run did not answer",
+        detail: "No widgets were sampled. The run fell short of its provider package's goal rule (no-widget-gauge).",
+        artifactId: undefined,
+      },
+    ]);
+  });
+
+  test("a declared card's entry quotes the change by its declared line and offers nothing to an editor", () => {
+    // The card's words travel as the reading words do: composed into the engine's agent rail and read back from JSON.
+    const packs = clientPacksOf(composeDeclaredLanguages([acmereadCardData("acmecarded", "run_acmecarded_read")]));
+    const rail = agentRailOf({ id: "acmeengine", grants: { statementLanguage: "acmecarded" } }, packs);
+    const words = (JSON.parse(JSON.stringify(rail)) as ClientAgentRail).readings;
+    if (words?.card === undefined) throw new Error("the rail of a language that states a card carries no card words");
+
+    const evidence = [{ source: "artifact" as const, correlationId: "corr-2" }] as const;
+    const recommended = (atMs: number, members: Record<string, unknown>) =>
+      event({
+        kind: "event",
+        event: { kind: "recommendation", atMs, rationale: "The gauge reads low.", evidence, ...members } as never,
+      });
+    const view = foldLedgerEntries(
+      [
+        OPENED,
+        recommended(2, { change: "resize", space: "w1", ownerKind: "Deployment", current: { limits: { low: "2" } } }),
+        // A group written empty is read as a group of no written leaf: `unset` alone.
+        recommended(3, { change: "resize", space: "w2", ownerKind: "Job", current: { limits: {} } }),
+        // A word the language no longer declares, and a member its card no longer reads: Studio's stated sentence.
+        recommended(4, { change: "regrow", space: "w3" }),
+        recommended(5, { change: "resize", space: "w4", ownerKind: "Job", current: { limits: {} }, retired: "x" }),
+      ],
+      words,
+    );
+    const items = view.items.slice(1);
+    expect(items.map(({ tone, headline, detail, quoted }) => ({ tone, headline, detail, quoted }))).toEqual([
+      {
+        tone: "progress",
+        headline: "Recommended a resize",
+        detail: "The gauge reads low. Not applied: nothing here changes the server.",
+        quoted: "resize Deployment from low 2",
+      },
+      {
+        tone: "progress",
+        headline: "Recommended a resize",
+        detail: "The gauge reads low. Not applied: nothing here changes the server.",
+        quoted: "resize Job from unset",
+      },
+      {
+        tone: "progress",
+        headline: "Change recommended",
+        detail:
+          "A change was recommended under the card regrow, which its provider package no longer declares. The run made no change.",
+        quoted: undefined,
+      },
+      {
+        tone: "progress",
+        headline: "Change recommended",
+        detail:
+          "A change was recommended under the card resize, which its provider package no longer declares. The run made no change.",
+        quoted: undefined,
+      },
+    ]);
+    // Nothing is handed to an editor: a declared card states its change as data, never as a statement.
+    for (const item of items) expect(item.applySql).toBeUndefined();
+
+    // Without the run's engine's words the browser cannot read the card, and says so in the same sentence.
+    expect(foldLedgerEntries([OPENED, recommended(2, { change: "resize", space: "w1" })]).items[1]?.detail).toBe(
+      "A change was recommended under the card resize, which its provider package no longer declares. The run made no change.",
+    );
   });
 
   test("a run whose provider package no longer states its goal rule ends with no verdict, in Studio's sentence", () => {

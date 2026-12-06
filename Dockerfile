@@ -73,8 +73,9 @@ RUN bun install --frozen-lockfile
 # (scripts/bundled-providers.ts); the runner copies that directory to
 # /app/providers. A packed package is JavaScript, but for the native files its
 # manifest declares under runtime.native (Db2's driver, one addon per platform,
-# and DuckDB's, an addon and the shared library it links, one pair per
-# platform): the step keeps only the glibc files for the build arch
+# DuckDB's, an addon and the shared library it links, one pair per platform,
+# and Oracle's Thick mode addon, glibc alone on Linux): the step keeps only the
+# glibc files for the build arch
 # (--native-target), which the test lines then require, so the directory is this
 # image's platform's.
 FROM deps AS bundled-providers
@@ -86,7 +87,8 @@ RUN set -eux; \
     test -f "/usr/src/bundled-providers/@libredb/provider-db2/0.1.0/dist/db2-node/db2-node.linux-${ARCH}-gnu.node"; \
     test -f "/usr/src/bundled-providers/@libredb/provider-duckdb/0.1.0/dist/duckdb/linux-${ARCH}-glibc/duckdb.node"; \
     test -f "/usr/src/bundled-providers/@libredb/provider-duckdb/0.1.0/dist/duckdb/linux-${ARCH}-glibc/libduckdb.so"; \
-    test "$(find /usr/src/bundled-providers -name '*.node' | wc -l)" -eq 2
+    test -f "/usr/src/bundled-providers/@libredb/provider-oracle/0.1.0/dist/oracledb/oracledb-26.0.0-linux-${ARCH}.node"; \
+    test "$(find /usr/src/bundled-providers -name '*.node' | wc -l)" -eq 3
 
 # Build with Node.js to avoid Bun/QEMU segfaults on ARM64.
 # trixie-slim keeps the toolchain consistent with the oven/bun deps stage, but

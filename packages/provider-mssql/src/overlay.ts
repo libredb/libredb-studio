@@ -31,6 +31,7 @@ import {
   numeric,
   text,
 } from "@libredb/provider-sdk/agent";
+import { pasteReader } from "./paste";
 
 /** `LIKE` for the email shape (B26, `PROFILE_SHAPES`). */
 export const emailShapeTest: AgentEmailShapeTest = (quoted, likePattern) => `${quoted} LIKE '${likePattern}'`;
@@ -237,7 +238,10 @@ export const statisticsBuild: AgentStatisticsBuilder = (rows) => {
   return byTable;
 };
 
-/** The record's function table: mssql's seven overlay functions, under the names its manifest states. */
+/**
+ * The record's function table: mssql's seven overlay functions and its paste reader (`paste.ts`), under the names its
+ * manifest states.
+ */
 export const MSSQL_FUNCTIONS = {
   mssql: {
     catalogColumns,
@@ -247,5 +251,6 @@ export const MSSQL_FUNCTIONS = {
     emailShapeTest,
     digitRunShapeTest,
     statisticsBuild,
+    pasteReader,
   },
 };

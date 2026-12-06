@@ -137,7 +137,15 @@ describe("the built bundle", () => {
         expect(answer).toEqual({
           bun: runtime === "node" ? "undefined" : "string",
           engines: ["mongodb"],
-          functions: ["mongoAgentRequest", "mongoConfirmation", "mongodbSelect", "mongodbTable", "redactionReader"],
+          functions: [
+            "mongoAgentRequest",
+            "mongoConfirmation",
+            "mongoIndexCardCheck",
+            "mongodbSelect",
+            "mongodbTable",
+            "pasteReader",
+            "redactionReader",
+          ],
         });
       },
       BOUND_MS,

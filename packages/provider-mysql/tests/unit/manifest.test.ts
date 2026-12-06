@@ -46,15 +46,14 @@ describe("the manifest", () => {
 
   test("the engine entry equals MySQL's legacy declaration but the rows this package states as data", () => {
     // Each difference is a row the move states as data in place of a function Studio held under the engine's id: the
-    // paste as a URL form of one scheme with no URL TLS reader, two migration declines and the column restatement,
+    // paste's claims for the package's own paste reader, with no URL TLS reader, two migration declines and the column restatement,
     // Studio's default generators with the statement facts that quote with a backtick and bound with LIMIT, the host
     // paging and the read query forms that serve run_read_query, and the schema refresh pattern, the implicit commit
     // lists and the writing forms the legacy provider answered in code; and the object model, the grants and the
     // presentation it stated in code and in the register. The connection string joins the fields: the legacy provider
     // read it off the whole connection, and the host hands a package only the fields its declaration names.
     expect(differences(legacyDeclaration, engine)).toEqual([
-      "/connection/connectionString/paste/reader",
-      "/connection/connectionString/paste/urlForm (added)",
+      "/connection/connectionString/paste/claims (added)",
       "/connection/connectionString/urlTls",
       "/connection/fields",
       "/editor/implicitCommit (added)",
@@ -74,18 +73,13 @@ describe("the manifest", () => {
     ]);
   });
 
-  test("a connection string is accepted, and a pasted mysql:// URL fills the host, the port, the user and the database, and no TLS mode", () => {
+  test("a connection string is accepted, and a pasted mysql:// URL is read by the package's reader on Studio's server", () => {
     expect(engine?.connection.connectionString.urlTls).toBeNull();
     expect(engine?.connection.connectionString.paste).toEqual({
-      reader: null,
+      reader: "pasteReader",
       catchAll: false,
       formats: ["mysql://"],
-      urlForm: {
-        schemes: [{ scheme: "mysql", defaultPort: 3306, tls: null }],
-        user: true,
-        database: true,
-        queryParameter: null,
-      },
+      claims: ["mysql://"],
     });
     expect(engine?.connection.connectionString.accepted).toBe(true);
     expect(engine?.connection.connectionString.dialogOffersUri).toBe(false);
@@ -269,7 +263,8 @@ describe("the manifest", () => {
   });
 
   test("the grants equal the legacy register row, its reasons byte for byte", () => {
-    expect(engine?.grants?.grants).toEqual(legacyRow.grants as never);
+    // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
+    expect(engine?.grants?.grants).toEqual({ ...legacyRow.grants, metadataEndpoint: false } as never);
     expect(engine?.grants?.reasons).toEqual(legacyRow.reasons as never);
   });
 

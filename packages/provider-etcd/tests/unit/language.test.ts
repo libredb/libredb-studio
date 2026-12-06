@@ -388,16 +388,25 @@ describe("the etcdctl arm", () => {
     expect(description).toContain("names, counts and sizes only");
   });
 
-  test("says an etcd read is not paged, and a byte cut never advises raising max_rows", () => {
+  test("etcd's read-past text offers raising max_rows only where max_rows made the cut, and names one row as 1 row", () => {
+    // The legacy words for each cut and count, byte for byte: readPast in src/lib/agent/languages/etcdctl/mcp.ts at
+    // 19b49e9c9 chose raise max_rows (at most 500) for a cut by rows alone, and row in the singular for one row.
+    const byCut = mcp.text.readPastByCut;
+    if (byCut === undefined) throw new Error("The language data states no read-past text by cut.");
+    expect(mcp.text).not.toHaveProperty("readPast");
     const shown = String(legacy.mcp.readPast.shown);
-    // The data's way past a cut result is one text for a row cut and a byte cut alike: the legacy byte cut's, which
-    // never advises raising max_rows; the legacy row cut's also offered raising it (answer change), and the legacy
-    // words for one row said "row" where the one fill says "rows" (answer change).
-    expect(filled(mcp.text.readPast, { shown })).toBe(legacy.mcp.readPast.bytes);
-    expect(legacy.mcp.readPast.rows).toContain("raise max_rows (at most 500), or ");
-    expect(filled(mcp.text.readPast, { shown })).not.toContain("max_rows");
-    expect(legacy.mcp.readPast.oneRowBytes).toContain("past the 1 row returned");
-    expect(filled(mcp.text.readPast, { shown: "1" })).toContain("past the 1 rows returned");
+    expect(filled(byCut.maxRows.many, { shown })).toBe(legacy.mcp.readPast.rows);
+    expect(filled(byCut.resultBytes.many, { shown })).toBe(legacy.mcp.readPast.bytes);
+    expect(filled(byCut.resultBytes.one)).toBe(legacy.mcp.readPast.oneRowBytes);
+    // The legacy capture holds no one-row text of a cut by rows: the legacy function wrote the rows cut's words with
+    // the singular count, as it wrote the bytes cut's.
+    expect(filled(byCut.maxRows.one)).toBe(legacy.mcp.readPast.rows.replace(`the ${shown} rows`, "the 1 row"));
+    expect(legacy.mcp.readPast.oneRowBytes).toBe(legacy.mcp.readPast.bytes.replace(`the ${shown} rows`, "the 1 row"));
+    // A cut by bytes never offers max_rows, which cannot help there.
+    expect(legacy.mcp.readPast.bytes).not.toContain("max_rows");
+  });
+
+  test("says an etcd read is not paged, in the legacy words for a result too large to answer", () => {
     expect(filled(mcp.text.fewerFields)).toBe(legacy.mcp.fewerFields);
     expect(filled(mcp.text.rowOverCap)).toBe(
       "One row of this result is larger than the 32 KiB result limit. Read one lease or one key on its own, and run it again.",

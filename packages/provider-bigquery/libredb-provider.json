@@ -27,7 +27,12 @@
         "name": "APPDATA",
         "purpose": "The directory gcloud's well-known credentials file is read under on Windows."
       }
-    ]
+    ],
+    "metadataEndpoint": {
+      "optInEnv": "BIGQUERY_SERVER_CREDENTIALS",
+      "hostEnv": "GCE_METADATA_HOST",
+      "defaultHost": "metadata.google.internal"
+    }
   },
   "calls": {
     "console": {
@@ -575,10 +580,12 @@
           "decidesAlone": false,
           "grammarSha256": "bd9e2ce282af18e46d49598a7dd71310c59fc369a4d01f7eabd3b6edab79e65c",
           "languageSha256": null,
-          "connectionFieldClasses": []
+          "connectionFieldClasses": [],
+          "metadataEndpoint": true
         },
         "reasons": {
-          "agentCredentialForm": "A service-account key JSON, from which the provider mints its own token at the scope it asks for."
+          "agentCredentialForm": "A service-account key JSON, from which the provider mints its own token at the scope it asks for.",
+          "metadataEndpoint": "The server's own identity asks the metadata server last, in Application Default Credentials order, as the legacy provider's metadata lane did with the link-local refusal off (src/lib/db/auth/lanes.ts at 99045ca7a); Studio hands the open its metadata egress only for an operator-seeded connection whose operator set BIGQUERY_SERVER_CREDENTIALS=true, and it answers only the one host GCE_METADATA_HOST or metadata.google.internal names."
         }
       },
       "presentation": {

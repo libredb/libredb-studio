@@ -29,7 +29,7 @@ import type {
   FacetOverrides,
 } from "../pack";
 import { languageServerPack, servedClientPacks } from "../server";
-import { packageServerDialect, servedPackageDialects } from "../../package-dialect";
+import { packageServerDialect, packageServerFacet, servedPackageDialects } from "../../package-dialect";
 import { engineFamily } from "./client";
 import { LEGACY_SERVER_OVERLAYS } from "./legacy-server-overlays.generated";
 
@@ -84,16 +84,16 @@ type EngineServerFacet = Readonly<AgentLanguageServerPack & { readonly dialect?:
 const ENGINE_SERVER_FACETS = new Map<EngineId, EngineServerFacet>();
 
 /**
- * The server facet one run reads: the family its persisted `language` names (`statementFamilyOf`), with the overlay of
- * engine `id` applied only when it speaks that family. An engine with no family or no overlay, or a connection
- * re-typed after the run opened, reads the family pack itself. A language this server does not know is the named error
- * of `languageServerPack`. `agentEnginePack` reads its server facet here too, so both hand out the same object.
+ * The facet one run reads, `agentEnginePack`'s too: the family its persisted `language` names (`statementFamilyOf`),
+ * with engine `id`'s overlay (a registry row's, or a package's planning: `packageServerFacet`) where it speaks that
+ * family, so a re-typed connection reads the family pack. An unknown language is `languageServerPack`'s named error.
  */
 export function runServerPack(language: AgentStatementLanguageId | undefined, id: string): EngineServerFacet {
   const engine = servedEngineRecord(id);
   const family = statementFamilyOf(language);
   const base = languageServerPack(family);
-  if (engineFamily(engine, servedClientPacks()) !== family || !Object.hasOwn(SERVER_OVERLAYS, id)) return base;
+  if (engineFamily(engine, servedClientPacks()) !== family) return base;
+  if (!Object.hasOwn(SERVER_OVERLAYS, id)) return packageServerFacet(engine, base);
   let facet = ENGINE_SERVER_FACETS.get(engine.id);
   if (facet === undefined) {
     facet = defineOverlay(base, SERVER_OVERLAYS[id as AgentEngineType] as EngineServerOverlay);

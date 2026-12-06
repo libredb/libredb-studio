@@ -57,7 +57,20 @@
           "dialogOffersUri": false,
           "scheme": null,
           "urlTls": null,
-          "paste": null,
+          "paste": {
+            "reader": "pasteReader",
+            "catchAll": false,
+            "formats": [
+              "jdbc:snowflake://",
+              "snowflake://",
+              "a Snowflake account URL"
+            ],
+            "claims": [
+              "jdbc:snowflake://",
+              "snowflake://",
+              "https://"
+            ]
+          },
           "seedCheck": "seedCheck"
         },
         "tls": {
@@ -264,7 +277,10 @@
         "hostHint": null,
         "hostIdentity": null,
         "import": null,
-        "connectBudgetMs": 80000
+        "connectBudgetMs": 80000,
+        "billedCompute": {
+          "resumedWhen": "always"
+        }
       },
       "facets": {
         "monitoring": {
@@ -1120,7 +1136,8 @@
           "decidesAlone": false,
           "grammarSha256": "ef4009ef7a241d0e9979323053f316a0fdfbfa9559acf03e5d6407ba06b5d5d1",
           "languageSha256": null,
-          "connectionFieldClasses": []
+          "connectionFieldClasses": [],
+          "metadataEndpoint": false
         },
         "reasons": {
           "metadataReadChangesState": "Not marked though its provider declares `resumesBilledCompute`: this engine lists its catalog with `SHOW` statements that need no running warehouse.",

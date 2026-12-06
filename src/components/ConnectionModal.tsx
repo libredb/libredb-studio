@@ -56,6 +56,7 @@ import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { WireCompatibilityHint } from "@/components/WireCompatibilityHint";
 import { ConnectionImportPanel } from "@/components/ConnectionImportPanel";
 import type { ServerImportAnswer } from "@/lib/connection-import";
+import type { ServerPasteAnswer } from "@/lib/connection-string-parser";
 import { unavailableConnectionNotice } from "@/lib/connection-availability";
 import type { EngineLocation } from "@libredb/provider-sdk/manifest";
 
@@ -143,6 +144,12 @@ export interface ConnectionModalProps {
    * server. Handed the engine's type and the pasted text, it answers what that route answers.
    */
   onReadConnectionImport?: (type: string, text: string) => Promise<ServerImportAnswer>;
+  /**
+   * Optional API adapter: when provided, bypasses the built-in POST /api/connections/paste for a paste a provider
+   * package's reader reads on the server. Handed the engine's type and the claimed text, it answers what that route
+   * answers.
+   */
+  onReadConnectionPaste?: (type: string, text: string) => Promise<ServerPasteAnswer>;
 }
 
 export function ConnectionModal({
@@ -152,6 +159,7 @@ export function ConnectionModal({
   editConnection,
   onTestConnection,
   onReadConnectionImport,
+  onReadConnectionPaste,
 }: ConnectionModalProps) {
   const isMobile = useIsMobile();
   const engineCatalog = useEngineCatalog();
@@ -162,6 +170,7 @@ export function ConnectionModal({
     editConnection,
     onTestConnection,
     onReadConnectionImport,
+    onReadConnectionPaste,
   });
   const {
     // Connection fields

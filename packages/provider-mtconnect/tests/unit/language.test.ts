@@ -195,7 +195,7 @@ describe("the language's words", () => {
 
   test("readPast names both ways to read on", () => {
     // A3: one sentence where the legacy tool chose one by the statement.
-    const readPast = filled(mcp.text.readPast, { shown: String(legacy.mcp.readPast.shown) });
+    const readPast = filled(mcp.text.readPast!, { shown: String(legacy.mcp.readPast.shown) });
     expect(readPast).toContain(
       "read /sample from the sequence after the last one returned or split the read by device or path",
     );

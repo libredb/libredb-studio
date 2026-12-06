@@ -7,8 +7,8 @@ import ts from "typescript";
  * The one scrub of provider text, and who wrote a refusal, held by the syntax tree.
  *
  * On the paths the census covers (`PROVIDER_TEXT_PATHS`: the agent, hand-over and MCP paths, every database route, the
- * object routes, the fleet health check, the query events those routes record, the provider factory's log lines and the
- * VS Code extension's backend child) every text a provider hands core (an error's message, name, stack, detail or fix
+ * object routes, the fleet health check, the query events those routes record, the provider factory's log lines, a
+ * provider package's paste reading and the VS Code extension's backend child) every text a provider hands core (an error's message, name, stack, detail or fix
  * statement, a result's warnings, an object read's sentences, the sentences a success answer carries in the provider's
  * words) passes core's one scrub
  * (src/lib/db/operations/provider-text.ts) before it reaches a prompt, the ledger, a response, a query event or a log
@@ -462,6 +462,7 @@ const PROVIDER_TEXT_PATHS = [
   join("src", "lib", "api", "provider-monitoring.ts"),
   join("src", "lib", "provider-host"),
   join("src", "lib", "api", "test-connection.ts"),
+  join("src", "lib", "api", "connection-paste.ts"),
   join("src", "lib", "query-events"),
   join("src", "lib", "db", "factory.ts"),
   join("vscode-extension", "src", "backend", "handlers.ts"),
@@ -594,6 +595,10 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [dbRoute("objects", "edit-apply"), "comparedApply", "withholdProviderError"],
   [dbRoute("objects", "edit-apply"), "packageWords", "readObjectEditOutcome"],
   [dbRoute("objects", "edit-apply"), "grantedCode", "recordedProviderCode"],
+  // A provider package's paste reading: its notices and cautions through core's scrub of the secret fields it read, for
+  // the web's paste route and the extension's child alike.
+  [join("src", "lib", "api", "connection-paste.ts"), "withheldSentences", "connectionTextScrub"],
+  [join("src", "lib", "api", "connection-paste.ts"), "withheldSentences", "scrubProviderText"],
   [childHandlers, "runQuery", "providerTextScrub"],
   [childHandlers, "answeringFor", "providerTextScrub"],
   [childHandlers, "answeringFor", "toResponseError"],
@@ -625,7 +630,7 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [factory, "evictIdleEntries", "withholdProviderError"],
   [factory, "reusableEntry", "withholdProviderError"],
   [factory, "openEditorProvider", "providerTextScrub"],
-  [factory, "openEditorProvider", "withholdProviderError"],
+  [factory, "closeStaleEntry", "withholdProviderError"],
   [factory, "openProfiledProvider", "providerTextScrub"],
   [factory, "disconnectShared", "withholdProviderError"],
 ];

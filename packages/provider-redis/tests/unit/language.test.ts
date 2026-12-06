@@ -295,7 +295,7 @@ describe("the MCP tool", () => {
     expect(filled(mcp.text.title)).toBe(legacy.mcp.title);
     expect(filled(mcp.text.description, legacy.mcp.description)).toBe(legacy.mcp.description.text);
     const shown = String(legacy.mcp.readPast.shown);
-    expect(filled(mcp.text.readPast, { shown })).toBe(legacy.mcp.readPast.rows);
+    expect(filled(mcp.text.readPast!, { shown })).toBe(legacy.mcp.readPast.rows);
     expect(filled(mcp.text.fewerFields)).toBe(legacy.mcp.fewerFields);
     expect(filled(mcp.text.rowOverCap)).toBe(legacy.mcp.rowOverCap);
     // What a refused request never reached is the copy's, the legacy facet's word too.

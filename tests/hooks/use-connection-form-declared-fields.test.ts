@@ -13,6 +13,7 @@ import { act } from "@testing-library/react";
 import { useConnectionForm } from "@/hooks/use-connection-form";
 import type { DatabaseConnection } from "@/lib/types";
 import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
+import { mockGlobalFetch, restoreGlobalFetch } from "../helpers/mock-fetch";
 import { DECLARING_ENGINE, publishedDeclaredFieldsCatalog } from "../helpers/planted-declared-fields";
 
 /** The planted engine beside the published engines, so a switch to PostgreSQL's served engine is one the form takes. */
@@ -95,7 +96,7 @@ describe("a field an engine declares for itself in the connection form hook", ()
     expect(edit.saved[0]?.id).toBe(saved[0]?.id);
   });
 
-  test("switching engine, pasting a new address and closing reset every declared field", () => {
+  test("switching engine, pasting a new address and closing reset every declared field", async () => {
     const { result, rerender } = renderForm();
     const fill = () =>
       act(() => {
@@ -112,13 +113,17 @@ describe("a field an engine declares for itself in the connection form hook", ()
     expect(result.current.declaredValues).toEqual(STARTS);
 
     // A paste that names another engine starts a new target, and coming back starts the declared fields again.
+    // PostgreSQL's package reads its paste on Studio's server, so the paste is awaited.
     fill();
+    const fields = { host: "db.example", port: "5432", user: "reader", database: "app" };
+    mockGlobalFetch({ "/api/connections/paste": { json: { outcome: "read", fields, notices: [], cautions: [] } } });
     act(() => {
       result.current.setPasteInput("postgres://reader@db.example:5432/app");
     });
-    act(() => {
-      result.current.handlePasteConnectionString();
+    await act(async () => {
+      await result.current.handlePasteConnectionString();
     });
+    restoreGlobalFetch();
     expect(result.current.type).toBe("postgres");
     expect(result.current.declaredValues).toEqual({});
     act(() => result.current.setType(DECLARING_ENGINE));

@@ -75,7 +75,8 @@ describe("the manifest", () => {
   });
 
   test("the grants equal the legacy register row, with both reasons byte for byte", () => {
-    expect(engine?.grants?.grants).toEqual(legacyRow.grants as never);
+    // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
+    expect(engine?.grants?.grants).toEqual({ ...legacyRow.grants, metadataEndpoint: false } as never);
     expect(engine?.grants?.reasons).toEqual(legacyRow.reasons);
     expect(engine?.grants?.grants.grammarSha256).toBe(
       "785de0c50e7f795f39d4bddd06e5d75345de2408f7656547459cf92b95c75133",

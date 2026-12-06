@@ -1025,7 +1025,8 @@
           "decidesAlone": true,
           "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
           "languageSha256": "ea9403bc5d6224a4d57276fadfd9fed9ea596fdc4d5e7e256022ee2ef269d084",
-          "connectionFieldClasses": []
+          "connectionFieldClasses": [],
+          "metadataEndpoint": false
         },
         "reasons": {
           "writeReach": "Read-only whatever the flag says: the transport requests only the closed endpoint table `PATHS`, every one a read, and a live run left the TSDB's series count unchanged after every provider surface.",

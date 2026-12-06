@@ -12,6 +12,7 @@ import path from "node:path";
 import {
   AGENT_CARD_TEXT_FILLS,
   AGENT_MCP_DESCRIPTION_BOUND,
+  AGENT_MCP_READ_PAST_FILLS,
   AGENT_MCP_TEXT_FILLS,
   AGENT_READING_TEXT_FILLS,
   AGENT_STUDIO_CARD_CHANGES,
@@ -110,6 +111,7 @@ const EVERY_CLAIM = {
   grammarSha256: null,
   languageSha256: null,
   connectionFieldClasses: [],
+  metadataEndpoint: false,
 };
 
 /** The connection of the fixture's one engine. */
@@ -981,7 +983,7 @@ function dialect(flags: unknown[] | null = ["--token"]): Json {
 
 /** A paste reader named `pasteReader`, not a catch-all, naming `formats`. */
 function paste(formats: unknown[] = ["exampledb://"]): Json {
-  return { reader: "pasteReader", catchAll: false, formats };
+  return { reader: "pasteReader", catchAll: false, formats, claims: ["exampledb://"] };
 }
 
 /**
@@ -2301,7 +2303,82 @@ describe("schema refusals", () => {
       refusalsFor(manifest((m) => (sqlTextOf(m).paging = { clause: "limit-offset", unpagedEndings: [] }))),
     ).toEqual([]);
     expect(refusalSentence(refusal("read-query-forms-without-paging", FORMS))).toBe(
-      `The read query forms at ${FORMS} are stated for an engine that states no SQL paging, whose clause gives them their paging words.`,
+      `The read query forms at ${FORMS} state no paging words, and the engine states no SQL paging whose clause would give them theirs: state sqlText.paging, or sessionPaging where the engine's session writes its own page.`,
+    );
+  });
+
+  test("read query forms of an engine whose session writes its own page state their paging words as sessionPaging, with no SQL paging", () => {
+    const FORMS = `${SQL_TEXT}/readQueryForms`;
+    const SESSION = `${FORMS}/sessionPaging`;
+    const stating = (sessionPaging: unknown) =>
+      manifest((m) => (sqlTextOf(m).readQueryForms = { statements: "a SELECT (a WITH is fine)", sessionPaging }));
+    const paging = "ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY";
+
+    expect(refusalsFor(stating({ paging, pagesWithOffset: true }))).toEqual([]);
+    expect(
+      refusalsFor(
+        stating({
+          paging,
+          pagesWithOffset: true,
+          rowLimit: { own: "FETCH FIRST, OFFSET ... FETCH or ROWNUM", add: "FETCH FIRST n ROWS ONLY" },
+        }),
+      ),
+    ).toEqual([]);
+    expect(
+      refusalsFor(
+        stating({ paging: "LIMIT n, and for the next page add WHERE k > the last k", pagesWithOffset: false }),
+      ),
+    ).toEqual([]);
+    expect(validator.validateEngine(stating({ paging, pagesWithOffset: true }).engines[0]).admitted).toBe(true);
+    expect(refusalsFor(stating({ paging }))).toEqual([refusal("missing-key", SESSION, "pagesWithOffset")]);
+    expect(refusalsFor(stating({ pagesWithOffset: true }))).toEqual([refusal("missing-key", SESSION, "paging")]);
+    expect(refusalsFor(stating({ paging, pagesWithOffset: true, clause: "limit" }))).toEqual([
+      refusal("unknown-key", SESSION, "clause"),
+    ]);
+    expect(refusalsFor(stating({ paging: "", pagesWithOffset: true }))).toEqual([
+      refusal("out-of-range", `${SESSION}/paging`),
+    ]);
+    expect(refusalsFor(stating({ paging: "a".repeat(257), pagesWithOffset: true }))).toEqual([
+      refusal("out-of-range", `${SESSION}/paging`),
+    ]);
+    expect(refusalsFor(stating({ paging: "a".repeat(256), pagesWithOffset: true }))).toEqual([]);
+    expect(refusalsFor(stating({ paging, pagesWithOffset: "yes" }))).toEqual([
+      refusal("wrong-type", `${SESSION}/pagesWithOffset`),
+    ]);
+    expect(refusalsFor(stating({ paging, pagesWithOffset: true, rowLimit: { own: "FETCH FIRST" } }))).toEqual([
+      refusal("missing-key", `${SESSION}/rowLimit`, "add"),
+    ]);
+    expect(
+      refusalsFor(stating({ paging, pagesWithOffset: true, rowLimit: { own: "a".repeat(129), add: "FETCH FIRST" } })),
+    ).toEqual([refusal("out-of-range", `${SESSION}/rowLimit/own`)]);
+    // A line break, a C1 control, a line separator, a bidi override, a bidi isolate and a direction mark, in each line.
+    for (const character of ["\u000a", "\u0085", "\u2028", "\u202e", "\u2066", "\u200f"]) {
+      expect(refusalsFor(stating({ paging: `ORDER BY${character} k`, pagesWithOffset: true }))).toEqual([
+        refusal("pattern-mismatch", `${SESSION}/paging`),
+      ]);
+      expect(
+        refusalsFor(stating({ paging, pagesWithOffset: true, rowLimit: { own: "FETCH", add: `FETCH${character}` } })),
+      ).toEqual([refusal("pattern-mismatch", `${SESSION}/rowLimit/add`)]);
+    }
+  });
+
+  test("read query forms that state sessionPaging beside SQL paging are refused as read-query-forms-two-pagings, at their pointer", () => {
+    const FORMS = `${SQL_TEXT}/readQueryForms`;
+    const both = manifest((m) => {
+      sqlTextOf(m).paging = { clause: "limit-offset", unpagedEndings: [] };
+      sqlTextOf(m).readQueryForms = {
+        statements: "a SELECT",
+        sessionPaging: { paging: "LIMIT n OFFSET m", pagesWithOffset: true },
+      };
+    });
+
+    expect(refusalsFor(both)).toEqual([refusal("read-query-forms-two-pagings", `${FORMS}/sessionPaging`)]);
+    expect(validator.validateEngine(both.engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("read-query-forms-two-pagings", "/sqlText/readQueryForms/sessionPaging")],
+    });
+    expect(refusalSentence(refusal("read-query-forms-two-pagings", `${FORMS}/sessionPaging`))).toBe(
+      `The session paging at ${FORMS}/sessionPaging is stated beside SQL paging, whose clause already gives the read query forms their paging words: state one of the two.`,
     );
   });
 
@@ -6554,6 +6631,38 @@ describe("rules the schema cannot state", () => {
     }
   });
 
+  test("a paste that names a reader states the prefixes it claims, refused as paste-claims-missing, and a URL form states none, refused as paste-claims-with-url-form", () => {
+    const PASTE = "/engines/0/connection/connectionString/paste";
+    const pasted = (value: Json) => manifest((m) => (connectionStringOf(m).paste = value));
+    const unclaimed = Object.fromEntries(
+      Object.entries(paste() as Record<string, Json>).filter(([key]) => key !== "claims"),
+    );
+    const form = urlFormPaste([["exampledb", 7443, null]]);
+
+    expect(refusalsFor(pasted(paste()))).toEqual([]);
+    expect(refusalsFor(pasted({ ...paste(), claims: ["exampledb://", "server=", "jdbc:exampledb://"] }))).toEqual([]);
+    expect(refusalsFor(pasted(unclaimed))).toEqual([refusal("paste-claims-missing", `${PASTE}/reader`)]);
+    expect(refusalsFor(pasted({ ...(form as Record<string, Json>), claims: ["exampledb://"] }))).toEqual([
+      refusal("paste-claims-with-url-form", `${PASTE}/claims`),
+    ]);
+    // A claim is 1 to 64 printable ASCII characters with no upper-case letter, at most 16 of them, each once.
+    for (const claims of [
+      [],
+      [""],
+      ["Exampledb://"],
+      ["exampledb://\u00e9"],
+      ["exampledb://\t"],
+      ["x".repeat(65)],
+      Array.from({ length: 17 }, (_, index) => `exampledb${index}://`),
+      ["exampledb://", "exampledb://"],
+    ]) {
+      expect({ claims, refused: refusalsFor(pasted({ ...paste(), claims })).length > 0 }).toEqual({
+        claims,
+        refused: true,
+      });
+    }
+  });
+
   test("a URL form listing a scheme twice, in one form or in two engines of one manifest, is refused as url-form-scheme-duplicate at the later scheme", () => {
     const once = urlFormPaste([["exampledb", 7443, null]]);
     const twice = urlFormPaste([
@@ -7281,6 +7390,38 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(changed)).toEqual([refusal("agent-dialect-unspoken", DIALECT)]);
   });
 
+  test("an overlay's planning rules and its relations block are data under the agentText character rule, and are refused beside a grounding derivation as agent-planning-with-grounding", () => {
+    const PLANNING = `${OVERLAY}/planning`;
+    const planning = { relations: false, rules: ["Name each table as space.table.", "Read one table per statement."] };
+    // The plant's dialect states a grounding derivation, so each admitted case keeps its family's grounding instead.
+    const stated = dialected((m) => Object.assign(agentOf(m).overlay, { planning, grounding: null }));
+    expect(refusalsFor(stated)).toEqual([]);
+    expect(stated.engines[0]?.agent.overlay?.planning).toEqual(planning);
+
+    const beside = dialected((m) => (agentOf(m).overlay.planning = planning));
+    expect(refusalsFor(beside)).toEqual([refusal("agent-planning-with-grounding", PLANNING)]);
+    expect(refusalSentence(refusal("agent-planning-with-grounding", PLANNING))).toBe(
+      `The planning rules at ${PLANNING} are stated beside a grounding derivation, which derives the whole grounding they would add to: state one of the two.`,
+    );
+
+    const rules = (list: unknown) =>
+      refusalsFor(
+        dialected((m) =>
+          Object.assign(agentOf(m).overlay, { planning: { relations: true, rules: list }, grounding: null }),
+        ),
+      );
+    expect(rules([])).toEqual([refusal("too-few", `${PLANNING}/rules`)]);
+    expect(rules(Array.from({ length: 9 }, (_, index) => `Rule ${index}.`))).toEqual([
+      refusal("too-many", `${PLANNING}/rules`),
+    ]);
+    expect(rules([""])).toEqual([refusal("out-of-range", `${PLANNING}/rules/0`)]);
+    expect(rules(["r".repeat(513)])).toEqual([refusal("out-of-range", `${PLANNING}/rules/0`)]);
+    for (const character of ["\n", "\u2028", "\u202e", "\u2066", "\u200e"]) {
+      expect(rules([`Rule${character}one.`])).toEqual([refusal("pattern-mismatch", `${PLANNING}/rules/0`)]);
+    }
+    expect(rules([["Rule ", { fill: "table" }]])).toEqual([refusal("wrong-type", `${PLANNING}/rules/0`)]);
+  });
+
   test("a dialect beside no SQL writing is refused as agent-dialect-without-sql-writing", () => {
     // Migration DDL is stated only beside SQL writing too, so the case states none.
     const changed = dialected((m) => Object.assign(m.engines[0], { sqlWriting: null, migrationDdl: null }));
@@ -7946,9 +8087,13 @@ describe("rules the schema cannot state", () => {
     for (const member of ["tool", "holdsNoTables", "text"]) {
       expect(refusalsFor(mcpManifest((m) => delete m[member]))).toEqual([refusal("missing-key", MCP_PART, member)]);
     }
-    for (const name of texts) {
+    for (const name of texts.filter((text) => text !== "readPast")) {
       expect(refusalsFor(mcpManifest((m) => delete m.text[name]))).toEqual([refusal("missing-key", MCP_TEXT, name)]);
     }
+    // The way past a cut result is one of two members, each optional to the schema: neither is its own rule's refusal.
+    expect(refusalsFor(mcpManifest((m) => delete m.text.readPast))).toEqual([
+      refusal("mcp-read-past-not-one", MCP_TEXT),
+    ]);
 
     // No member names a function or a member Studio fixes: a stray one is refused, never read.
     for (const stray of ["describe", "paging", "takesDatabase", "strictInput"]) {
@@ -8091,7 +8236,12 @@ describe("rules the schema cannot state", () => {
     });
     expect(Object.isFrozen(AGENT_MCP_TEXT_FILLS)).toBe(true);
     for (const fills of Object.values(AGENT_MCP_TEXT_FILLS)) expect(Object.isFrozen(fills)).toBe(true);
-    expect(Object.keys(definitions.agentMcpText.properties)).toEqual(Object.keys(AGENT_MCP_TEXT_FILLS));
+    // Every text but readPastByCut, whose texts are held by their own table and rules.
+    expect(Object.keys(definitions.agentMcpText.properties)).toEqual([
+      ...Object.keys(AGENT_MCP_TEXT_FILLS).slice(0, 4),
+      "readPastByCut",
+      ...Object.keys(AGENT_MCP_TEXT_FILLS).slice(4),
+    ]);
     for (const [name, fills] of Object.entries(AGENT_MCP_TEXT_FILLS)) {
       const filled = mcpManifest((m) => (m.text[name] = ["Read ", ...fills.map((fill) => ({ fill })), "."]));
       expect(refusalsFor(filled)).toEqual([]);
@@ -8119,6 +8269,100 @@ describe("rules the schema cannot state", () => {
       refusals: [refusal("agent-text-fill-unknown", "/statementLanguageData/agent/mcp/text/readPast/0/fill")],
     });
     expect(refusalsFor(agentManifest((a) => (a.mcp = null)))).toEqual([]);
+  });
+
+  test("an MCP tool's way past a cut result may follow the cut, each cut's text for one row and for more", () => {
+    const BY_CUT = `${MCP_PART}/text/readPastByCut`;
+    const many = (words: string) => ["read past the ", { fill: "shown" }, ` rows returned, ${words}`];
+    const byCut = () => ({
+      maxRows: { one: "read past the 1 row returned, raise max_rows.", many: many("raise max_rows.") },
+      resultBytes: { one: "read past the 1 row returned, read less.", many: many("read less.") },
+    });
+    const cutting = (change: (texts: Json) => void) =>
+      mcpManifest((m) => {
+        delete m.text.readPast;
+        m.text.readPastByCut = byCut();
+        change(m.text.readPastByCut);
+      });
+
+    expect(AGENT_MCP_READ_PAST_FILLS).toEqual({ one: [], many: ["shown"] });
+    expect(Object.isFrozen(AGENT_MCP_READ_PAST_FILLS)).toBe(true);
+    for (const fills of Object.values(AGENT_MCP_READ_PAST_FILLS)) expect(Object.isFrozen(fills)).toBe(true);
+    expect(refusalsFor(cutting(() => {}))).toEqual([]);
+    expect(validator.validateEngine(cutting(() => {}).engines[0]).admitted).toBe(true);
+    // A manifest that states one text for both cuts keeps working.
+    expect(refusalsFor(mcpManifest(() => {}))).toEqual([]);
+    // Each cut and each count is required, and nothing else is named.
+    expect(refusalsFor(cutting((t) => delete t.resultBytes))).toEqual([refusal("missing-key", BY_CUT, "resultBytes")]);
+    expect(refusalsFor(cutting((t) => delete t.maxRows.one))).toEqual([
+      refusal("missing-key", `${BY_CUT}/maxRows`, "one"),
+    ]);
+    expect(refusalsFor(cutting((t) => (t.rows = t.maxRows)))).toEqual([refusal("unknown-key", BY_CUT, "rows")]);
+  });
+
+  test("a way past a cut result stated twice or not at all is refused as mcp-read-past-not-one", () => {
+    const MCP_TEXT = `${MCP_PART}/text`;
+    const both = mcpManifest((m) => {
+      m.text.readPastByCut = {
+        maxRows: { one: "read one.", many: ["read ", { fill: "shown" }, "."] },
+        resultBytes: { one: "read one.", many: ["read ", { fill: "shown" }, "."] },
+      };
+    });
+    const neither = mcpManifest((m) => delete m.text.readPast);
+
+    expect(refusalsFor(both)).toEqual([refusal("mcp-read-past-not-one", MCP_TEXT)]);
+    expect(refusalsFor(neither)).toEqual([refusal("mcp-read-past-not-one", MCP_TEXT)]);
+    expect(validator.validateEngine(neither.engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("mcp-read-past-not-one", "/statementLanguageData/agent/mcp/text")],
+    });
+    expect(refusalSentence(refusal("mcp-read-past-not-one", MCP_TEXT))).toBe(
+      `The MCP texts at ${MCP_TEXT} state the way past a cut result as neither or both of readPast and readPastByCut: state exactly one.`,
+    );
+  });
+
+  test("a read-past text for more rows that does not fill the rows shown is refused as mcp-read-past-fill-missing", () => {
+    const BY_CUT = `${MCP_PART}/text/readPastByCut`;
+    const unfilled = mcpManifest((m) => {
+      delete m.text.readPast;
+      m.text.readPastByCut = {
+        maxRows: { one: "read past the 1 row returned.", many: "read past the rows returned." },
+        resultBytes: { one: "read past the 1 row returned.", many: ["read past the ", { fill: "shown" }, " rows."] },
+      };
+    });
+
+    expect(refusalsFor(unfilled)).toEqual([refusal("mcp-read-past-fill-missing", `${BY_CUT}/maxRows/many`)]);
+    expect(validator.validateEngine(unfilled.engines[0])).toEqual({
+      admitted: false,
+      refusals: [
+        refusal("mcp-read-past-fill-missing", "/statementLanguageData/agent/mcp/text/readPastByCut/maxRows/many"),
+      ],
+    });
+    expect(refusalSentence(refusal("mcp-read-past-fill-missing", `${BY_CUT}/maxRows/many`))).toBe(
+      `The read-past text at ${BY_CUT}/maxRows/many does not fill shown, the number of rows a cut result returned.`,
+    );
+  });
+
+  test("a read-past text that names a value Studio does not fill into it is refused as mcp-read-past-fill-unknown", () => {
+    const BY_CUT = `${MCP_PART}/text/readPastByCut`;
+    const unknown = mcpManifest((m) => {
+      delete m.text.readPast;
+      m.text.readPastByCut = {
+        maxRows: { one: ["read past the ", { fill: "shown" }, " row returned."], many: ["read ", { fill: "shown" }] },
+        resultBytes: {
+          one: "read past the 1 row returned.",
+          many: ["read ", { fill: "shown" }, " of ", { fill: "engines" }],
+        },
+      };
+    });
+
+    expect(refusalsFor(unknown)).toEqual([
+      refusal("mcp-read-past-fill-unknown", `${BY_CUT}/maxRows/one/1/fill`),
+      refusal("mcp-read-past-fill-unknown", `${BY_CUT}/resultBytes/many/3/fill`),
+    ]);
+    expect(refusalSentence(refusal("mcp-read-past-fill-unknown", `${BY_CUT}/maxRows/one/1/fill`))).toBe(
+      `The fill at ${BY_CUT}/maxRows/one/1/fill names a value Studio does not fill into that read-past text: the text for one row takes none, and the text for more rows takes shown alone.`,
+    );
   });
 
   test("an MCP description over the bound or without its engines part is refused at its pointer", () => {
@@ -9845,6 +10089,55 @@ describe("the runtime state directory", () => {
   });
 });
 
+describe("the runtime metadata endpoint", () => {
+  const purpose = `purpose-${randomUUID()}`;
+  const AT = "/runtime/metadataEndpoint";
+  const stated = (endpoint: Json, env: string[] | null = ["ACME_SERVER_IDENTITY", "ACME_METADATA_HOST"]) =>
+    manifest((m) => {
+      if (env !== null) m.runtime.env = env.map((variable) => ({ name: variable, purpose }));
+      m.runtime.metadataEndpoint = endpoint;
+    });
+  const ENDPOINT = {
+    optInEnv: "ACME_SERVER_IDENTITY",
+    hostEnv: "ACME_METADATA_HOST",
+    defaultHost: "metadata.acme.internal",
+  };
+
+  test("a runtime metadata endpoint names its opt-in variable, its host variable or null, and one default host", () => {
+    expect(refusalsFor(stated(ENDPOINT))).toEqual([]);
+    expect(refusalsFor(stated({ ...ENDPOINT, hostEnv: null }, ["ACME_SERVER_IDENTITY"]))).toEqual([]);
+    expect(refusalsFor(stated({ ...ENDPOINT, defaultHost: "169.254.169.254" }))).toEqual([]);
+
+    for (const defaultHost of ["Metadata.acme", "http://metadata", "metadata:80", "-metadata", "meta data", ""]) {
+      expect(refusalsFor(stated({ ...ENDPOINT, defaultHost }))).toEqual([
+        refusal("pattern-mismatch", `${AT}/defaultHost`),
+      ]);
+    }
+    expect(refusalsFor(stated({ ...ENDPOINT, optInEnv: "acme_server_identity" }))).toEqual([
+      refusal("pattern-mismatch", `${AT}/optInEnv`),
+    ]);
+    for (const key of ["optInEnv", "hostEnv", "defaultHost"]) {
+      const missing = stated({ ...ENDPOINT });
+      delete missing.runtime.metadataEndpoint[key];
+      expect(refusalsFor(missing)).toEqual([refusal("missing-key", AT, key)]);
+    }
+    expect(refusalsFor(stated({ ...ENDPOINT, port: 80 }))).toEqual([refusal("unknown-key", AT, "port")]);
+  });
+
+  test("both variables of a metadata endpoint are ones the manifest declares in runtime.env, each refused at its own member", () => {
+    const optIn = refusal("metadata-endpoint-env-undeclared", `${AT}/optInEnv`);
+    const host = refusal("metadata-endpoint-env-undeclared", `${AT}/hostEnv`);
+    expect(refusalsFor(stated(ENDPOINT, ["ACME_METADATA_HOST"]))).toEqual([optIn]);
+    expect(refusalsFor(stated(ENDPOINT, ["ACME_SERVER_IDENTITY"]))).toEqual([host]);
+    // Refusals are answered in pointer order.
+    expect(refusalsFor(stated(ENDPOINT, null))).toEqual([host, optIn]);
+    expect(refusalSentence(optIn)).toBe(
+      "The metadata endpoint variable at /runtime/metadataEndpoint/optInEnv is not one the manifest declares in runtime.env.",
+    );
+    expect(JSON.stringify(refusalsFor(stated(ENDPOINT, ["ACME_HOME"])))).not.toContain(purpose);
+  });
+});
+
 describe("runtime native packages", () => {
   const declaring = (target: Json) => manifest((m) => (m.runtime.native = [{ ...NATIVE, targets: [target] }]));
   const FILE = "/runtime/native/0/targets/0/file";
@@ -11352,6 +11645,51 @@ describe("curated readings", () => {
         `${READING}/text/label/1/fill`,
       ].map((pointer) => refusal("agent-text-fill-unknown", pointer)),
     );
+  });
+
+  test("a reading's request field is admitted by its language's reader, once, with no length and filled by no text", () => {
+    const named = (agent: Json): void => {
+      agent.request.reader = "readAcmeRequest";
+      agent.request.readerRefusals = { failed: requestRefusal("unreadable"), answered: [] };
+    };
+    const request = (reading: Json): void => {
+      reading.input[1] = { name: "command", kind: "request", required: true };
+    };
+    expect(
+      refusalsFor(
+        readingManifest((agent) => {
+          named(agent);
+          request(agent.readings[0]);
+        }),
+      ),
+    ).toEqual([]);
+    // The language's form names no reader, so nothing admits a request field.
+    expect(refusalsFor(readingManifest((agent) => request(agent.readings[0])))).toEqual([
+      refusal("agent-reading-request-field-without-reader", `${READING}/input/1`),
+    ]);
+    // A second request field, and a length on one: the form's maxCharacters bounds a request.
+    expect(
+      refusalsFor(
+        readingManifest((agent) => {
+          named(agent);
+          request(agent.readings[0]);
+          agent.readings[0].input.push({ name: "other", kind: "request", required: false, maxLength: 64 });
+        }),
+      ),
+    ).toEqual([
+      refusal("agent-reading-request-field-repeated", `${READING}/input/2`),
+      refusal("agent-reading-field-length-unpaired", `${READING}/input/2/maxLength`),
+    ]);
+    // A request may span lines, so no text fills it, the label included.
+    expect(
+      refusalsFor(
+        readingManifest((agent) => {
+          named(agent);
+          request(agent.readings[0]);
+          agent.readings[0].text.label = ["plan of ", { fill: "command" }];
+        }),
+      ),
+    ).toEqual([refusal("agent-text-fill-unknown", `${READING}/text/label/1/fill`)]);
   });
 
   test("a reading's ceiling and cost are within the stated bounds", () => {

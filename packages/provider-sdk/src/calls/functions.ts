@@ -4,19 +4,19 @@
  * answers.
  *
  * A record's `functions` is a plain record keyed by engine id, each value a plain record keyed by function name, each
- * value a function. The table serves exactly the twenty-two function slots of `FUNCTION_TABLE_SLOTS`: the thirteen of
- * an engine's agent overlay, the reader of its statement language's request form, the three request functions of its
- * editor's dialect row (the tree click's, Generate Query's and a row action's), its connection string's seed check, the
- * reader of its SQL text's command redaction, the confirmation reader of its statement language, the reader of its
- * connection import and the check of its statement language's recommendation card; every other function name a
- * declaration states (its connection string readers, hints, field rule checks, SQL writing and migration DDL, among
- * them) is decided elsewhere and is never looked up in the table. `checkProviderModule` holds the table to the names
+ * value a function. The table serves exactly the twenty-three function slots of `FUNCTION_TABLE_SLOTS`: the thirteen
+ * of an engine's agent overlay, the reader of its statement language's request form, the three request functions of
+ * its editor's dialect row (the tree click's, Generate Query's and a row action's), its connection string's seed check,
+ * the reader of its SQL text's command redaction, the confirmation reader of its statement language, the reader of its
+ * connection import, the check of its statement language's recommendation card and the reader of its connection
+ * string's paste; every other function name a declaration states (its URL TLS reader, hints, field rule checks, SQL
+ * writing and migration DDL, among them) is decided elsewhere and is never looked up in the table. `checkProviderModule` holds the table to the names
  * both ways.
  *
  * `checkFunctionAnswer` holds an answer to its slot's form and bound, for the slots whose answer form the SDK states,
  * `FUNCTION_ANSWER_FORMS`, and answers a copy Studio reads in place of the package's value where the form is a
  * container (a statistics read's estimates, a catalog capture's tables, a row mapper's catalog rows, a seed check's
- * refusals, a connection import's entries, a card check's refusals). It reads every value
+ * refusals, a connection import's entries, a card check's refusals, a paste reading). It reads every value
  * by its own property descriptors, so a getter is never called but refused, and no refusal carries a value of the
  * answer.
  */
@@ -37,7 +37,7 @@ import type { ColumnSchema, ForeignKeySchema, IndexSchema, ObjectReadRange } fro
  * names for its requests, the tree click's and Generate Query's, the seed check its connection string offer names, the
  * reader its SQL text's command redaction names, the confirmation reader its statement language names, the reader its
  * connection import names, then the function a dialect row names for a row action's request, then the check its
- * statement language's recommendation card names. The list grows by
+ * statement language's recommendation card names, then the reader its connection string's paste names. The list grows by
  * capability, each new slot appended.
  */
 export const FUNCTION_TABLE_SLOTS = Object.freeze([
@@ -63,6 +63,7 @@ export const FUNCTION_TABLE_SLOTS = Object.freeze([
   "/connection/import/importer",
   "/editor/dialect/requestFunctions/rowAction",
   "/statementLanguageData/agent/card/check",
+  "/connection/connectionString/paste/reader",
 ] as const);
 
 export type FunctionTableSlot = (typeof FUNCTION_TABLE_SLOTS)[number];
@@ -519,6 +520,61 @@ export interface ConnectionImportAnswer {
 export type ConnectionImportReader = (text: string) => ConnectionImportAnswer;
 
 /**
+ * The most UTF-8 bytes of a pasted text Studio hands a paste reader: a connection string, a URL or a keyword list,
+ * which the connection dialog's Paste URL box holds on one line. A reader runs in Studio's process with no worker and
+ * no timeout, so its cost is held by this size.
+ */
+export const CONNECTION_PASTE_TEXT_MAX_BYTES = 16_384;
+
+/** The most connection fields one paste reading may fill, the bound of a connection import's entry. */
+export const CONNECTION_PASTE_FIELDS_MAX = 32;
+
+/**
+ * The most UTF-16 code units of one value a paste reading fills, as `String.length` counts them: no value read out of
+ * a text is longer than the text, whose bound, `CONNECTION_PASTE_TEXT_MAX_BYTES`, this equals.
+ */
+export const CONNECTION_PASTE_VALUE_MAX_CHARACTERS = 16_384;
+
+/** The most notices, and apart from them the most cautions, one paste reading may carry. */
+export const CONNECTION_PASTE_SENTENCES_MAX = 8;
+
+/**
+ * The most UTF-16 code units of a paste reading's notice, caution or refusal sentence, as `String.length` counts them:
+ * the bound of a connection import's sentence, since each is drawn as one line Studio did not write.
+ */
+export const CONNECTION_PASTE_SENTENCE_MAX_CHARACTERS = 2_000;
+
+/**
+ * What a paste reader answers for one pasted text:
+ *
+ * - `unclaimed`: the text is none it reads, although it starts with one of its declared claims; Studio then offers the
+ *   text to the next reader that claims it.
+ * - `read`: `fields`, the connection fields it filled by the connection field name, `sslMode` among them for a TLS
+ *   mode, one of the schema's; `notices`, sentences the dialog shows beside a paste that was read, such as a parameter
+ *   applied with a meaning its field does not show; and `cautions`, sentences about what it did not apply and why,
+ *   which the dialog shows as a warning. No sentence quotes a value of the text.
+ * - `refused`: the text is one it recognises and does not read, with the sentence the dialog shows; `discardPaste`
+ *   where the text may hold a secret, so the dialog clears the paste box rather than keep the text to be corrected.
+ */
+export type PasteReading =
+  | { readonly outcome: "unclaimed" }
+  | {
+      readonly outcome: "read";
+      readonly fields: Readonly<Record<string, string>>;
+      readonly notices: readonly string[];
+      readonly cautions: readonly string[];
+    }
+  | { readonly outcome: "refused"; readonly sentence: string; readonly discardPaste: boolean };
+
+/**
+ * The form of a function at a connection string's paste slot (`connection.connectionString.paste.reader`): handed the
+ * pasted text alone, trimmed, with its scheme lower-cased, a text of at most `CONNECTION_PASTE_TEXT_MAX_BYTES` UTF-8
+ * bytes that starts with one of its paste's claims, it answers what it read. It is called synchronously on Studio's
+ * server with `this` undefined, never in a browser.
+ */
+export type ConnectionPasteReader = (text: string) => PasteReading;
+
+/**
  * What a recommendation card's check is handed: Studio's deep-frozen copy of the fields the card states, as the model
  * wrote them and the SDK's reader of a card's values read them (`readAgentCardValues`), each leaf a text by its name
  * and each group a record of its own stated fields, an optional leaf not written left out. Never the card's change, its
@@ -561,12 +617,13 @@ export const CARD_CHECK_REFUSALS_MAX = 16;
 const CARD_FIELD_PATH = /^[a-z][A-Za-z0-9]{0,31}(\.[a-z][A-Za-z0-9]{0,31}){0,2}$/;
 
 /**
- * The answer form of each slot whose answer the SDK states: a composed statement, a shape test's fragment, a schema
- * name, the catalog rows a row mapper turns a catalog read's rows into, the estimates of a statistics read, the tables
+ * The answer form of each slot whose answer the SDK states: a composed statement, a retry's match (whether a database
+ * error is the one the retry answers, a boolean) and its rewrite (the statement to send instead, a composed
+ * statement), a shape test's fragment, a schema name, the catalog rows a row mapper turns a catalog read's rows into, the estimates of a statistics read, the tables
  * of a catalog capture, a request reading, a dialect's request
  * (a tree click's, Generate Query's or a row action's), a text or null where the function writes no request for the
  * object it was handed, a seed check's refusals, the text the query event log keeps of a statement, a confirmation
- * reading, a connection import's entries, or a card check.
+ * reading, a connection import's entries, a card check, or a paste reading.
  */
 export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/columns": "statement",
@@ -574,6 +631,8 @@ export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/indexes": "statement",
   "/agent/overlay/dialect/catalogRead/compose/statistics": "statement",
   "/agent/overlay/dialect/catalogRead/declaredSchema": "schema",
+  "/agent/overlay/dialect/catalogRead/retry/matches": "match",
+  "/agent/overlay/dialect/catalogRead/retry/rewrite": "statement",
   "/agent/overlay/dialect/catalogRead/mapRows": "catalog-rows",
   "/agent/overlay/dialect/profileComposition/shapeTests/email": "fragment",
   "/agent/overlay/dialect/profileComposition/shapeTests/digitRun": "fragment",
@@ -588,6 +647,7 @@ export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/connection/import/importer": "connection-import",
   "/editor/dialect/requestFunctions/rowAction": "request",
   "/statementLanguageData/agent/card/check": "card-check",
+  "/connection/connectionString/paste/reader": "paste-reading",
 } as const satisfies Partial<Record<FunctionTableSlot, string>>);
 
 /** A slot whose answer form the SDK states. */
@@ -596,6 +656,7 @@ export type AnsweredFunctionSlot = keyof typeof FUNCTION_ANSWER_FORMS;
 /** What each answer form reads as, once held to it. */
 interface AnswerForms {
   readonly statement: string;
+  readonly match: boolean;
   readonly fragment: string;
   readonly schema: string;
   readonly "catalog-rows": AgentCatalogRows;
@@ -608,6 +669,7 @@ interface AnswerForms {
   readonly "confirmation-reading": ConfirmationReading;
   readonly "connection-import": ConnectionImportAnswer;
   readonly "card-check": AgentCardCheck;
+  readonly "paste-reading": PasteReading;
 }
 
 /** The answer of a function at `Slot`, once held to its form. */
@@ -1316,6 +1378,75 @@ function connectionImportOf(answer: unknown): ConnectionImportAnswer | FunctionA
 }
 
 /**
+ * A paste reading's fields: a plain record of at most `CONNECTION_PASTE_FIELDS_MAX` own data members, each keyed by a
+ * name of the connection field name form and holding a text of at most `CONNECTION_PASTE_VALUE_MAX_CHARACTERS` code
+ * units, `sslMode` one of the schema's TLS modes, as Studio's own frozen copy. Whether each is a field its engine takes
+ * is its caller's to read, since the reader's engine is not handed here.
+ */
+function pasteFields(value: unknown): CaptureRead<Readonly<Record<string, string>>> {
+  if (!isPlainRecord(value)) return "wrong-form";
+  const keys = Reflect.ownKeys(value);
+  if (keys.length > CONNECTION_PASTE_FIELDS_MAX) return "over-bound";
+  const copy: [string, string][] = [];
+  for (const key of keys) {
+    if (typeof key !== "string" || !SEED_REFUSAL_FIELD.test(key)) return "wrong-form";
+    const member = readOwn(value, key);
+    if (member.kind !== "data" || typeof member.value !== "string") return "wrong-form";
+    if (member.value.length > CONNECTION_PASTE_VALUE_MAX_CHARACTERS) return "over-bound";
+    if (key === "sslMode" && !Object.hasOwn(IMPORT_TLS_MODES, member.value)) return "wrong-form";
+    copy.push([key, member.value]);
+  }
+  return { value: Object.freeze(Object.fromEntries(copy)) };
+}
+
+/** The one-line sentences of a plain list of at most `CONNECTION_PASTE_SENTENCES_MAX`, as Studio's own frozen copy. */
+function pasteLines(value: unknown): CaptureRead<readonly string[]> {
+  return importLines(value, CONNECTION_PASTE_SENTENCES_MAX, { characters: 0 });
+}
+
+/** The reading of a paste reader that does not read the text, one frozen value. */
+const UNCLAIMED_PASTE: PasteReading = Object.freeze({ outcome: "unclaimed" });
+
+/**
+ * A paste reading, held to its form and bounds and copied into Studio's own frozen record: a plain record whose own
+ * `outcome` member is `unclaimed` alone; `read` beside exactly `fields` as `pasteFields` reads them and `notices` and
+ * `cautions`, each a plain list of at most `CONNECTION_PASTE_SENTENCES_MAX` one-line sentences; or `refused` beside
+ * exactly `sentence`, one line, and `discardPaste`, a boolean. Every member is an own data property, and a sentence
+ * holds no control or format character, since each is drawn as written.
+ */
+function pasteReadingOf(answer: unknown): PasteReading | FunctionAnswerRefusal {
+  if (!isPlainRecord(answer)) return "wrong-form";
+  const outcome = readOwn(answer, "outcome");
+  if (outcome.kind !== "data") return "wrong-form";
+  if (outcome.value === "unclaimed") return hasExactKeys(answer, ["outcome"]) ? UNCLAIMED_PASTE : "wrong-form";
+  if (outcome.value === "refused") {
+    if (!hasExactKeys(answer, ["outcome", "sentence", "discardPaste"])) return "wrong-form";
+    const stated = readOwn(answer, "sentence");
+    const discard = readOwn(answer, "discardPaste");
+    if (stated.kind !== "data" || discard.kind !== "data" || typeof discard.value !== "boolean") return "wrong-form";
+    const sentence = importLine(stated.value, CONNECTION_PASTE_SENTENCE_MAX_CHARACTERS, { characters: 0 });
+    if (typeof sentence === "string") return sentence;
+    return Object.freeze({ outcome: "refused", sentence: sentence.value, discardPaste: discard.value });
+  }
+  if (outcome.value !== "read" || !hasExactKeys(answer, ["outcome", "fields", "notices", "cautions"])) {
+    return "wrong-form";
+  }
+  const statedFields = readOwn(answer, "fields");
+  const statedNotices = readOwn(answer, "notices");
+  const statedCautions = readOwn(answer, "cautions");
+  if (statedFields.kind !== "data" || statedNotices.kind !== "data" || statedCautions.kind !== "data") {
+    return "wrong-form";
+  }
+  const fields = pasteFields(statedFields.value);
+  if (typeof fields === "string") return fields;
+  const notices = pasteLines(statedNotices.value);
+  if (typeof notices === "string") return notices;
+  const cautions = pasteLines(statedCautions.value);
+  if (typeof cautions === "string") return cautions;
+  return Object.freeze({ outcome: "read", fields: fields.value, notices: notices.value, cautions: cautions.value });
+}
+
+/**
  * One refusal of a card check, held to its form and copied into Studio's own frozen record: a plain record whose own
  * keys are exactly `code` and, where stated, `field`, each an own data property: `code` a text of the refusal code
  * form of at most 32 characters, `field` a text of the card path form (`CARD_FIELD_PATH`). Whether the code is one the
@@ -1367,15 +1498,16 @@ function cardCheckOf(answer: unknown): AgentCardCheck | FunctionAnswerRefusal {
 
 /**
  * `answer`, what the function at `slot` answered when it was called with copies of `args`, held to the slot's form and
- * bound: a composed statement, a text of at least one and at most `COMPOSED_STATEMENT_MAX_BYTES` UTF-8 bytes; a shape
- * test, a text of at least one and at most `SHAPE_TEST_MAX_BYTES` bytes; a schema name, a text of at least one and at
+ * bound: a composed statement, a retry's rewrite among them, a text of at least one and at most
+ * `COMPOSED_STATEMENT_MAX_BYTES` UTF-8 bytes; a retry's match, a boolean; a shape test, a text of at least one and at most `SHAPE_TEST_MAX_BYTES` bytes; a schema name, a text of at least one and at
  * most `MAX_CATALOG_SELECTOR_LENGTH` characters; a statistics read's estimates as `estimatesOf` reads them, against the
  * rows the builder was called with, `args[0]`; a catalog capture's tables as `tablesOf` reads them, against the
  * rows of every kind the builder was called with, `args[0]`, a map of lists; a request reading as `readingOf` reads it;
  * a dialect's request as `requestRefusal` reads it, null read as the function's decline; a seed check's refusals
  * as `seedRefusalsOf` reads them; the text a command redaction reader keeps of a statement, a text of at least one
  * and at most `KEPT_STATEMENT_MAX_BYTES` UTF-8 bytes; a confirmation reading as `confirmationReadingOf` reads it; a
- * connection import's entries as `connectionImportOf` reads them; and a card check as `cardCheckOf` reads it.
+ * connection import's entries as `connectionImportOf` reads them; a card check as `cardCheckOf` reads it; and a paste
+ * reading as `pasteReadingOf` reads it.
  * `args` are the caller's own arguments,
  * never the copies the function held: a function can write into a map it was handed, so a bound read from that map
  * would be the function's to move. A promise is refused as `thenable`, whatever the slot. Calls no function of the
@@ -1420,10 +1552,20 @@ export function checkFunctionAnswer<Slot extends AnsweredFunctionSlot>(
     if (typeof read === "string") return { kind: "refused", refusal: read };
     return { kind: "read", answer: read as FunctionAnswer<Slot> };
   }
+  if (form === "paste-reading") {
+    const reading = pasteReadingOf(answer);
+    if (typeof reading === "string") return { kind: "refused", refusal: reading };
+    return { kind: "read", answer: reading as FunctionAnswer<Slot> };
+  }
   if (form === "card-check") {
     const check = cardCheckOf(answer);
     if (typeof check === "string") return { kind: "refused", refusal: check };
     return { kind: "read", answer: check as FunctionAnswer<Slot> };
+  }
+  if (form === "match") {
+    return typeof answer === "boolean"
+      ? { kind: "read", answer: answer as FunctionAnswer<Slot> }
+      : { kind: "refused", refusal: "wrong-form" };
   }
   if (form === "seed-refusals") {
     const refusals = seedRefusalsOf(answer);

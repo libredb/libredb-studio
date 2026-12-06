@@ -45,14 +45,14 @@ describe("the manifest", () => {
 
   test("the engine entry equals SQL Server's legacy declaration but the rows this package states as data", () => {
     // Each difference is a row the move states as data in place of a function Studio held under the engine's id: the
-    // paste as a URL form of two schemes with no URL TLS reader, no bound edit and no typed literal, three migration
+    // paste's claims for the package's own paste reader and its formats naming sqlserver:// too, with no URL TLS
+    // reader, no bound edit and no typed literal, three migration
     // declines, Studio's default generators, the statement facts that bound Generate Query at the head, and the schema
     // refresh pattern and the writing forms the legacy provider answered in code; and the object model, the grants and
     // the presentation it stated in code and in the register.
     expect(differences(legacyDeclaration, engine)).toEqual([
+      "/connection/connectionString/paste/claims (added)",
       "/connection/connectionString/paste/formats",
-      "/connection/connectionString/paste/reader",
-      "/connection/connectionString/paste/urlForm (added)",
       "/connection/connectionString/urlTls",
       "/editor/schemaRefresh (added)",
       "/grants (added)",
@@ -64,27 +64,20 @@ describe("the manifest", () => {
       "/presentation (added)",
       "/sqlGenerators",
       "/sqlStatements (added)",
+      "/sqlText/readQueryForms (added)",
       "/sqlWriting/export/typedLiteral",
       "/sqlWriting/forms (added)",
       "/sqlWriting/inlineEdit/boundEdit",
     ]);
   });
 
-  test("a pasted mssql:// or sqlserver:// URL fills the host, the port, the user and the database, and no TLS mode", () => {
+  test("a pasted mssql:// or sqlserver:// URL or an ADO.NET string is read by the package's reader on Studio's server", () => {
     expect(engine?.connection.connectionString.urlTls).toBeNull();
     expect(engine?.connection.connectionString.paste).toEqual({
-      reader: null,
+      reader: "pasteReader",
       catchAll: false,
-      formats: ["mssql://", "sqlserver://"],
-      urlForm: {
-        schemes: [
-          { scheme: "mssql", defaultPort: 1433, tls: null },
-          { scheme: "sqlserver", defaultPort: 1433, tls: null },
-        ],
-        user: true,
-        database: true,
-        queryParameter: null,
-      },
+      formats: ["mssql://", "sqlserver://", "Server=\u2026 (ADO.NET)"],
+      claims: ["mssql://", "sqlserver://", "server=", "server ="],
     });
     expect(engine?.connection.connectionString.accepted).toBe(false);
     expect(engine?.connection.connectionString.dialogOffersUri).toBe(false);
@@ -159,9 +152,14 @@ describe("the manifest", () => {
     expect(engine?.connection.defaults).toEqual({ port: 1433 });
   });
 
-  test("run_read_query is not composed: the manifest states no read query forms and no host paging", () => {
-    expect(engine?.sqlText).not.toHaveProperty("readQueryForms");
+  test("SQL Server states the read query forms run_read_query served it by", () => {
+    // Byte-equal to the legacy row of src/lib/sql/read-query-forms.ts at 99045ca7a. Studio writes no page for SQL
+    // Server: its session pages with OFFSET ... FETCH itself, so the paging words are the session's own.
     expect(engine?.sqlText).not.toHaveProperty("paging");
+    expect(engine?.sqlText?.readQueryForms).toEqual({
+      statements: "a SELECT (a WITH is fine)",
+      sessionPaging: { paging: "ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY", pagesWithOffset: true },
+    });
   });
 
   test("the object model is the one the session's tree reads: two container levels and the seven kinds", () => {
@@ -198,7 +196,8 @@ describe("the manifest", () => {
   });
 
   test("the grants equal the legacy register row, its reasons byte for byte", () => {
-    expect(engine?.grants?.grants).toEqual(legacyRow.grants as never);
+    // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
+    expect(engine?.grants?.grants).toEqual({ ...legacyRow.grants, metadataEndpoint: false } as never);
     expect(engine?.grants?.reasons).toEqual(legacyRow.reasons as never);
   });
 

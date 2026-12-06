@@ -690,9 +690,8 @@ describe("the goal rule a run header names, stated by a provider package's curat
     engine: ENGINE,
   } as const;
   /**
-   * This build's vocabulary with every agent-mode workflow given a variant on every language: the variant a reading's
-   * workflow offers is composed with the reading's tool, which this build does not compose yet, and the cases here are
-   * about the verifier alone.
+   * This build's vocabulary with every agent-mode workflow given a variant on every language, so the cases that read
+   * it are about the verifier alone, whether or not the served language states the reading whose workflow it is.
    */
   const VARIANTS: AgentRunHeaderVocabulary = { ...RUN_HEADER_VOCABULARY, hasVariant: () => true };
   const stating = (reading: boolean) =>
@@ -770,6 +769,23 @@ describe("the goal rule a run header names, stated by a provider package's curat
     await withCatalog(stating(true), () => {
       expect(RUN_HEADER_VOCABULARY.isVerifier(HELD)).toBe(true);
       expect(runHeaderRefusal(header, { ...RUN_HEADER_VOCABULARY, hasVariant: () => false })).toEqual(unknownPair);
+    });
+  });
+
+  test("a stored run of a workflow a served declared language states through a reading is read back", async () => {
+    // A run stored before its language moved into a package: agent mode, the reading's workflow, judged by Studio's
+    // own rule of that workflow, its events Studio's kinds. Once the served language states a reading of the
+    // workflow, the workflow has its variant on the language again, so the run is read and judged as it was.
+    const stored = { ...header, verifier: "agent-database-assessment.1" } as const;
+    await withCatalog(stating(true), () => {
+      expect(RUN_HEADER_VOCABULARY.hasVariant(LANGUAGE, "database-assessment")).toBe(true);
+      expect(runHeaderRefusal(stored)).toBeNull();
+      expect(hasGoalRule(stored.verifier)).toBe(true);
+      expect(withheldGoalRule({ ...stored, statementLanguage: LANGUAGE as never })).toBeNull();
+    });
+    // Without the reading the workflow has no variant on the language, and the stored run is refused by the pair.
+    await withCatalog(stating(false), () => {
+      expect(runHeaderRefusal(stored)).toMatchObject({ field: "workflowType", reason: "unknown" });
     });
   });
 

@@ -587,6 +587,16 @@ describe("serve", () => {
       expect(frame.text).not.toContain(held);
     }
 
+    // An open's metadata egress service crosses by reference too, and only on the open that carries it.
+    const metadataEgress: SocketEgress = Object.assign({ lookup: () => () => {} }, { [held]: marker() });
+    const metered = fixture();
+    const meteredServe = served(metered);
+    const meteredOpen = await meteredServe.impl.open({ ...withService(openContext()), metadataEgress });
+    await meteredServe.impl.health(meteredOpen.handle, withService(callContext()));
+    expect((metered.seen[0]?.ctx as OpenContext | undefined)?.metadataEgress).toBe(metadataEgress);
+    expect(Object.hasOwn(metered.seen[1]?.ctx as object, "metadataEgress")).toBe(false);
+    for (const frame of meteredServe.frames) expect(frame.text).not.toContain("metadataEgress");
+
     // A host context without the service reaches the provider without the key.
     const bare = fixture();
     await served(bare).impl.open(openContext());

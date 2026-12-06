@@ -56,29 +56,19 @@
           "scheme": "mssql",
           "urlTls": null,
           "paste": {
-            "reader": null,
+            "reader": "pasteReader",
             "catchAll": false,
             "formats": [
               "mssql://",
-              "sqlserver://"
+              "sqlserver://",
+              "Server=… (ADO.NET)"
             ],
-            "urlForm": {
-              "schemes": [
-                {
-                  "scheme": "mssql",
-                  "defaultPort": 1433,
-                  "tls": null
-                },
-                {
-                  "scheme": "sqlserver",
-                  "defaultPort": 1433,
-                  "tls": null
-                }
-              ],
-              "user": true,
-              "database": true,
-              "queryParameter": null
-            }
+            "claims": [
+              "mssql://",
+              "sqlserver://",
+              "server=",
+              "server ="
+            ]
           },
           "seedCheck": null
         },
@@ -318,6 +308,13 @@
         "completion": {
           "formatSegment": null,
           "readQuotedQualifier": null
+        },
+        "readQueryForms": {
+          "statements": "a SELECT (a WITH is fine)",
+          "sessionPaging": {
+            "paging": "ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY",
+            "pagesWithOffset": true
+          }
         }
       },
       "sqlWriting": {
@@ -745,7 +742,8 @@
           "decidesAlone": false,
           "grammarSha256": "017c96a4eed714183e4ea0c545db705335a8ca7a7a91bb06c70275d4f32ce87b",
           "languageSha256": null,
-          "connectionFieldClasses": []
+          "connectionFieldClasses": [],
+          "metadataEndpoint": false
         },
         "reasons": {
           "agentExecution": "This engine has no read-only transaction of any kind, so the open verifies that the session's principal cannot write, and each statement is then admitted one at a time by asking the optimizer to compile it without running it.",

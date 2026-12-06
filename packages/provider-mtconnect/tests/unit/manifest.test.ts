@@ -77,7 +77,8 @@ describe("the manifest", () => {
         canonicalJsonText({ statementLanguageData: engine.statementLanguageData, consoleData }, "statement language"),
       )
       .digest("hex");
-    expect(stated.grants).toEqual({ ...legacyRow.grants, languageSha256: digest } as never);
+    // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
+    expect(stated.grants).toEqual({ ...legacyRow.grants, metadataEndpoint: false, languageSha256: digest } as never);
     expect(legacyRow.grants.languageSha256).toBeNull();
     // The reasons are the legacy row's but two: writeReach names the package's route table and statementRead the
     // package's doc, in place of the legacy provider's module and doc. The digest's own reason names what its review

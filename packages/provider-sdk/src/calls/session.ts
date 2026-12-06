@@ -196,8 +196,15 @@ export function checkAgentReadingSession(readOnlyStatements: boolean): readonly 
   return [{ rule: "request-reading-session-not-read-only", pointer: "" }];
 }
 
-/** A DNS label (RFC 1123), the form of an input field of kind `dnsLabel`: 1 to 63 characters. */
-const DNS_LABEL = /^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/;
+/**
+ * The pattern of a DNS label (RFC 1123), the form of an input field of kind `dnsLabel`: 1 to 63 lower-case letters,
+ * digits or hyphens, starting and ending with a letter or a digit. Exported as the source text so a host that composes
+ * a model-facing schema for such a field states this one pattern rather than a copy of it.
+ */
+export const AGENT_DNS_LABEL_PATTERN = "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$";
+
+/** A DNS label (RFC 1123), read with `AGENT_DNS_LABEL_PATTERN`. */
+const DNS_LABEL = new RegExp(AGENT_DNS_LABEL_PATTERN);
 
 /**
  * The UTF-16 code unit ranges, both ends included, a value of a `text` field holds none of, a curated reading's input
@@ -227,9 +234,17 @@ function holdsRefusedUnit(value: string): boolean {
 }
 
 /**
+ * The most UTF-16 code units of a value of a `request` field: the most a statement language's request form may bound a
+ * request to (the schema's `maxCharacters` maximum). The form's own bound, and the package's reader, are Studio's
+ * admission of the request before the call; this is the call's own floor, which needs no form.
+ */
+const REQUEST_FIELD_MAX_CHARACTERS = 65_536;
+
+/**
  * Why a value written for a field is no value of it: `not-text`, it is no string; `not-value`, a `dnsLabel` value that
- * is no DNS label, or a `text` value that is blank or longer than the field's `maxLength`; `character`, a `text` value
- * holding a code unit of `TEXT_FIELD_REFUSED_UNITS`.
+ * is no DNS label, a `text` value that is blank or longer than the field's `maxLength`, or a `request` value that is
+ * blank or longer than `REQUEST_FIELD_MAX_CHARACTERS`; `character`, a `text` value holding a code unit of
+ * `TEXT_FIELD_REFUSED_UNITS`.
  */
 export type FieldValueFault = "not-text" | "not-value" | "character";
 
@@ -237,8 +252,9 @@ export type FieldValueFault = "not-text" | "not-value" | "character";
  * The one rule of a value the model writes for a field, a curated reading's input field or a recommendation card's
  * leaf, `field`, of `owner` (a phrase naming the reading or the card, read only by the defect's message): undefined
  * where `value` is a value of it, otherwise the first fault in this order: no text (`not-text`); for `dnsLabel` no DNS
- * label (`DNS_LABEL`), and for `text` not 1 to its `maxLength` UTF-16 code units, its length read first, or blank
- * (`not-value`); then, for `text`, a refused code unit (`character`).
+ * label (`DNS_LABEL`), for `request` not 1 to `REQUEST_FIELD_MAX_CHARACTERS` UTF-16 code units or blank, and for
+ * `text` not 1 to its `maxLength` UTF-16 code units, its length read first, or blank (`not-value`); then, for `text`, a
+ * refused code unit (`character`). A request may span lines: it is the language's own request, which no text fills.
  *
  * @throws {Error} Where a `text` field states no `maxLength`: a host defect, since the manifest validator refuses such
  * a field (`agent-reading-field-length-unpaired`, `agent-card-field-length-unpaired`) before any value reaches it.
@@ -250,6 +266,11 @@ export function fieldValueFault(
 ): FieldValueFault | undefined {
   if (typeof value !== "string") return "not-text";
   if (field.kind === "dnsLabel") return DNS_LABEL.test(value) ? undefined : "not-value";
+  if (field.kind === "request") {
+    return value.length < 1 || value.length > REQUEST_FIELD_MAX_CHARACTERS || value.trim() === ""
+      ? "not-value"
+      : undefined;
+  }
   if (field.maxLength === undefined) {
     throw new Error(
       `The text field ${JSON.stringify(field.name)} of ${owner} states no maxLength, which the manifest validator requires of every text field, so it was never validated: a host defect.`,

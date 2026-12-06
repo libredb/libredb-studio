@@ -21,6 +21,7 @@ import manifest from "../../libredb-provider.json" with { type: "json" };
 import { SPARK_RESULT_ROW_BUDGET } from "../../src/constants";
 import { SPARK_NO_EGRESS_SERVICE } from "../../src/egress";
 import { SPARK_ERROR_SENTENCES } from "../../src/errors";
+import { SPARK_FUNCTIONS } from "../../src/functions";
 import { SPARK_RECORD_SENTENCES, sparkProviderImpl } from "../../src/provider";
 import { SPARK_CUT_WARNINGS } from "../../src/result-stream";
 import { passThroughEgress } from "../helpers/egress";
@@ -115,7 +116,7 @@ function openContext(fields: Record<string, string | number> = {}, egress: Socke
 
 /** The record as Studio takes it in, through the SDK's testing kit, which refuses a record outside the contract. */
 function served(): ProviderImpl<ServedHandle> {
-  return serve(defineProvider(manifest, sparkProviderImpl()));
+  return serve(defineProvider(manifest, sparkProviderImpl(), SPARK_FUNCTIONS));
 }
 
 /** A served session over the fake, and its close. */
@@ -150,6 +151,7 @@ describe("the open", () => {
             return import("../../src/wire");
           },
         }),
+        SPARK_FUNCTIONS,
       ),
     );
     fake.log.clear();
@@ -170,6 +172,7 @@ describe("the open", () => {
             return import("../../src/wire");
           },
         }),
+        SPARK_FUNCTIONS,
       ),
     );
     fake.log.clear();

@@ -1973,6 +1973,8 @@ const UNCLAIMED_GRANT_MEMBERS: Readonly<Record<string, string>> = {
     "no grant: whether the row reviewed the statement language data the request carries the digest of, which binds a package's confirmation reader",
   requestsStatementLanguage:
     "no grant: whether the declaration requests a statement language, whatever the row grants, which workflow availability reads",
+  metadataEndpoint:
+    "the grant of a claim of the package's manifest (runtime.metadataEndpoint), not of a declaration, which no legacy engine states",
 };
 
 /**
@@ -2423,9 +2425,20 @@ describe("the census", () => {
   });
 
   test("each declaration's agent overlay holds exactly the members of the schema's overlay and SQL dialect", () => {
-    const overlayMembers = sorted(Object.keys(SCHEMA.$defs.agentOverlay?.properties ?? {}));
+    // `planning` is the overlay's one optional member: data a package states in place of a grounding derivation, which
+    // no legacy declaration states, since a legacy overlay derives its grounding in code. Its reading is held by "a
+    // package's declared planning rules are its run's grounding over the family's, composed once per record, and read
+    // only under its language grant" in tests/unit/lib/agent/package-sql-overlay.test.ts.
+    const overlayMembers = sorted(
+      Object.keys(SCHEMA.$defs.agentOverlay?.properties ?? {}).filter((member) => member !== "planning"),
+    );
     const dialectMembers = sorted(Object.keys(SQL_SERVER_DIALECT_MEMBERS));
 
+    expect(sorted(Object.keys(SCHEMA.$defs.agentOverlay?.properties ?? {}))).toEqual([
+      "dialect",
+      "grounding",
+      "planning",
+    ]);
     expect(overlayMembers).toEqual(["dialect", "grounding"]);
     expect(sorted(SCHEMA.$defs.agentOverlay?.required ?? [])).toEqual(overlayMembers);
     expect(
@@ -3689,8 +3702,8 @@ describe("the census", () => {
    * open treeClickRequest and exportTypedLiterals gaps); the export's declared type rewrite and CREATE TABLE key, the
    * migration DDL's CREATE TABLE refusal and the agent overlay's grounding override, which only Apache Cassandra's
    * declaration named before its move into a package that states none of them (the parity ledger's
-   * cassandra/exportTypedLiterals, cassandra/exportCreateTableKey, cassandra/migrationDdl and
-   * cassandra/agentPlanningRules gaps); and the SQL generator quote, which MySQL's and Oracle's declarations named, and
+   * cassandra/exportTypedLiterals, cassandra/exportCreateTableKey and cassandra/migrationDdl gaps; its grounding
+   * override's rules are stated as the overlay's planning data instead); and the SQL generator quote, which MySQL's and Oracle's declarations named, and
    * the SQL generator select list, the temporal literal, the bound edit and the export's column writers, which Oracle's
    * declaration alone named until Oracle moved into its provider
    * package, whose manifest states none of them; and the placeholder, the typed literal, the CREATE TABLE key clauses and
@@ -3724,10 +3737,6 @@ describe("the census", () => {
     "temporalLiteral",
     "boundEdit",
     "columnWriters",
-    // The catalog read's retry: PostgreSQL's legacy overlay, the one that named it, moved into its provider package
-    // (#3177), whose manifest states none, since Studio binds no function at either slot (gap postgres/agentCatalogRetry).
-    "retryMatches",
-    "retryRewrite",
   ];
 
   test("every slot of the census's slot table is filled by some shipped row of its table, or named only by package engines' declarations, but the slots no shipped declaration names", () => {

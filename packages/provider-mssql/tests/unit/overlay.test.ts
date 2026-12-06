@@ -24,6 +24,7 @@ import {
   MSSQL_FUNCTIONS,
   statisticsBuild,
 } from "../../src/overlay";
+import { pasteReader } from "../../src/paste";
 import legacy from "../fixtures/legacy-agent-dialect.json" with { type: "json" };
 
 const golden = legacy.engines.mssql;
@@ -49,7 +50,7 @@ function outcome(compose: () => string): string | { reasonCode: string; message:
 }
 
 describe("SQL Server's agent overlay", () => {
-  test("the function table serves the seven overlay functions under mssql alone", () => {
+  test("the function table serves the seven overlay functions and the paste reader under mssql alone", () => {
     expect(Object.keys(MSSQL_FUNCTIONS)).toEqual(["mssql"]);
     expect(Object.keys(MSSQL_FUNCTIONS.mssql).sort()).toEqual([
       "catalogColumns",
@@ -58,9 +59,11 @@ describe("SQL Server's agent overlay", () => {
       "catalogStatistics",
       "digitRunShapeTest",
       "emailShapeTest",
+      "pasteReader",
       "statisticsBuild",
     ]);
     expect(MSSQL_FUNCTIONS.mssql.catalogColumns).toBe(catalogColumns);
+    expect(MSSQL_FUNCTIONS.mssql.pasteReader).toBe(pasteReader);
     expect(MSSQL_FUNCTIONS.mssql.statisticsBuild).toBe(statisticsBuild);
   });
 

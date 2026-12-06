@@ -974,7 +974,8 @@
               "field": "amqpPort",
               "class": "identity"
             }
-          ]
+          ],
+          "metadataEndpoint": false
         },
         "reasons": {
           "writeReach": "Read-only whatever the flag says: the management client's closed route table holds GET routes only, and the AMQP client has no encoder for a publish, a get, a reject or any queue or exchange method, so no request path writes.",

@@ -34,7 +34,13 @@ import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { DEFAULT_POOL_CONFIG } from "@/lib/db/types";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { setExtraCaCerts } from "../../../helpers/extra-ca-certs";
-import { packageConnectBudget, packageEnvironment, packageOpenContext } from "@/lib/provider-host/open-context";
+import {
+  METADATA_HOST_REFUSED,
+  packageConnectBudget,
+  packageEnvironment,
+  packageOpenContext,
+} from "@/lib/provider-host/open-context";
+import { recordedSocketEgressRefusal } from "@/lib/provider-host/socket-egress-refusals";
 import { ADMITTED_HOST_PATHS, LITERAL_SEED_FILE, TUNNEL_FAR_END } from "@/lib/types";
 import { setEgressFlag } from "../../../helpers/egress-flag";
 import {
@@ -48,6 +54,7 @@ import {
   withCatalog,
   withEngineRecord,
   withHostPathFields,
+  withMetadataEndpoint,
   withOperatorOnlyFields,
   withStateDirectory,
 } from "../../../helpers/package-catalog";
@@ -498,6 +505,138 @@ describe("the socket egress service of a package's open", () => {
     expect(loopback.error).toBeNull();
     expect(loopback.addresses.length).toBeGreaterThan(0);
     for (const { address } of loopback.addresses) expect(["127.0.0.1", "::1"]).toContain(address);
+  });
+});
+
+describe("the metadata egress service of a package's open", () => {
+  const suffix = randomUUID().replaceAll("-", "_").toUpperCase();
+  const OPT_IN = `ACME_OC_IDENTITY_${suffix}`;
+  const HOST = `ACME_OC_METADATA_${suffix}`;
+  const DEFAULT_HOST = "169.254.169.254";
+  const SEEDED = { id: "seed:meta", seedId: "meta", managed: true, host: "db.acme.example" };
+
+  /** An engine whose manifest declares the metadata endpoint, granted `metadataEndpoint` by its row where `granted`. */
+  const endpointEngine = (id: string, granted: boolean, declared = true): EngineRecord => {
+    const manifest = admittedManifest(
+      id,
+      undefined,
+      [],
+      declared ? withMetadataEndpoint(OPT_IN, HOST, DEFAULT_HOST) : () => undefined,
+    );
+    const pkg = admittedFor(`acme-${id}`, manifest);
+    const register = parseGrantRegister([packageRow(pkg, id, { metadataEndpoint: granted })], LEGACY_ENGINE_IDS);
+    return composeServerCatalog([pkg], [], register).engines.get(id) as EngineRecord;
+  };
+  const granted = endpointEngine("acmeocmeta", true);
+  const contextOf = (engine: EngineRecord, fields: Record<string, unknown> = SEEDED) =>
+    packageOpenContext({
+      connection: connectionOf(engine, fields),
+      engine,
+      execution: {},
+      deadline: Date.now() + 1000,
+      signal,
+    });
+  /** Runs `body` with the opt-in variable set to `optIn` and the host variable to `host`, each unset for undefined. */
+  const under = <T>(optIn: string | undefined, host: string | undefined, body: () => T): T => {
+    const set = (name: string, value: string | undefined) => {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    };
+    set(OPT_IN, optIn);
+    set(HOST, host);
+    try {
+      return body();
+    } finally {
+      delete process.env[OPT_IN];
+      delete process.env[HOST];
+    }
+  };
+  const refusedAs = (error: unknown, sentence: string) => {
+    expect(error).toBeInstanceOf(DatabaseConfigError);
+    expect((error as Error).message).toBe(sentence);
+    expect(errorOutcome(error)).toBe("not-sent");
+  };
+
+  test("a granted, opted-in, operator-seeded open is handed a metadata egress that answers its one declared host at a link-local address", async () => {
+    setEgressFlag(undefined);
+    const atDefault = under("true", undefined, () => contextOf(granted).metadataEgress as SocketEgress);
+    expect(Object.isFrozen(atDefault)).toBe(true);
+    const answered = await answerOf(atDefault.lookup(DEFAULT_HOST), DEFAULT_HOST);
+    expect(answered.error).toBeNull();
+    expect(answered.addresses.map(({ address }) => address)).toEqual([DEFAULT_HOST]);
+
+    // The host variable, where set, names the one host instead of the default, its port read past.
+    const named = under("true", "169.254.169.253:8080", () => contextOf(granted).metadataEgress as SocketEgress);
+    const elsewhere = await answerOf(named.lookup("169.254.169.253"), "169.254.169.253");
+    expect(elsewhere.error).toBeNull();
+    expect(elsewhere.addresses.map(({ address }) => address)).toEqual(["169.254.169.253"]);
+    refusedAs(thrownAt(named, DEFAULT_HOST), METADATA_HOST_REFUSED);
+
+    // The operator's private host guard still applies to the declared host, in its own sentence.
+    setEgressFlag("true");
+    const guarded = under("true", undefined, () => contextOf(granted).metadataEgress as SocketEgress);
+    refusedAs(thrownAt(guarded, DEFAULT_HOST), BLOCKED_HOST);
+    setEgressFlag(undefined);
+  });
+
+  test("a browser-sent connection is handed none", () => {
+    setEgressFlag(undefined);
+    under("true", undefined, () => {
+      // A connection a browser or a client sends is never the operator's (its managed flag is false), and a seed
+      // file read in literal mode is written from data its users control.
+      const browser = contextOf(granted, { id: "conn-meta", managed: false, host: "db.acme.example" });
+      const literal = contextOf(granted, { ...SEEDED, [LITERAL_SEED_FILE]: true });
+      const unmarked = contextOf(granted, { id: "conn-meta", host: "db.acme.example" });
+      for (const ctx of [browser, literal, unmarked]) expect(Object.hasOwn(ctx, "metadataEgress")).toBe(false);
+      expect(Object.hasOwn(contextOf(granted), "metadataEgress")).toBe(true);
+    });
+  });
+
+  test("without the operator's opt-in it is handed none", () => {
+    setEgressFlag(undefined);
+    for (const optIn of [undefined, "", "TRUE", "True", " true", "true ", "1", "yes"]) {
+      const ctx = under(optIn, undefined, () => contextOf(granted));
+      expect([optIn, Object.hasOwn(ctx, "metadataEgress")]).toEqual([optIn, false]);
+    }
+  });
+
+  test("without the grant it is handed none", () => {
+    setEgressFlag(undefined);
+    under("true", undefined, () => {
+      // A declared endpoint whose row does not grant it, and a row that grants it to a manifest declaring none.
+      const ungranted = endpointEngine("acmeocmetanogrant", false);
+      const undeclared = endpointEngine("acmeocmetanone", true, false);
+      expect(ungranted.grants.metadataEndpoint).toBe(false);
+      expect(undeclared.grants.metadataEndpoint).toBe(false);
+      expect(granted.grants.metadataEndpoint).toBe(true);
+      for (const engine of [ungranted, undeclared, plain]) {
+        expect(Object.hasOwn(contextOf(engine), "metadataEgress")).toBe(false);
+      }
+    });
+  });
+
+  test("the metadata egress refuses every other host in core's sentence, not sent", async () => {
+    setEgressFlag(undefined);
+    const service = under("true", undefined, () => contextOf(granted).metadataEgress as SocketEgress);
+    // The connection's own host, another link-local address, a name and a loopback address are all refused.
+    for (const host of ["db.acme.example", "169.254.169.253", "metadata.google.internal", "127.0.0.1", ""]) {
+      const refused = thrownAt(service, host);
+      refusedAs(refused, METADATA_HOST_REFUSED);
+      // Recorded as core's own refusal, so a package that rejects with it is answered in core's words.
+      expect(recordedSocketEgressRefusal(refused)?.message).toBe(METADATA_HOST_REFUSED);
+    }
+    expect(METADATA_HOST_REFUSED).not.toContain("db.acme.example");
+    // A host variable that names no host leaves no host the service answers.
+    const unreadable = under("true", "http://169.254.169.254", () => contextOf(granted).metadataEgress as SocketEgress);
+    for (const host of [DEFAULT_HOST, "http://169.254.169.254"])
+      refusedAs(thrownAt(unreadable, host), METADATA_HOST_REFUSED);
+  });
+
+  test("the socket egress of the same open still refuses a link-local address", () => {
+    setEgressFlag(undefined);
+    const ctx = under("true", undefined, () => contextOf(granted));
+    expect(Object.hasOwn(ctx, "metadataEgress")).toBe(true);
+    refusedAs(thrownAt(ctx.socketEgress, DEFAULT_HOST), LINK_LOCAL_HOST);
   });
 });
 

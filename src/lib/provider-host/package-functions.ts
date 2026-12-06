@@ -86,6 +86,20 @@
  * (src/app/api/connections/import/route.ts), which hands it a text of at most `CONNECTION_IMPORT_TEXT_MAX_BYTES` UTF-8
  * bytes; the browser never runs it.
  *
+ * A connection string's paste reader is called through `readPackagePaste`, never `callPackageFunction`: its failure
+ * ends no call but answers that the pasted text could not be read. It is handed the pasted text alone, trimmed with its
+ * scheme lower-cased, and answers a reading of the SDK's `paste-reading` form: unclaimed, the fields it read with its
+ * notices and cautions, each field one its engine's connection takes and a TLS mode one it lists, or a refusal. Any
+ * failure, a throw of any value, a composed SQL reason code among them, an answer the check refuses or a field of any
+ * other name, answers failed, logged once by engine, slot and kind, nothing the package wrote or the text held among
+ * them. No register grant gates it, as none gates a connection import's reader: it is the package's provider code,
+ * admitted under the operator's lock as its `open` is, which is handed the same credential on Test Connection and
+ * Save. It runs on Studio's server, for the authenticated route the connection dialog posts a claimed text to
+ * (src/app/api/connections/paste/route.ts), and in the VS Code extension's backend child, each through
+ * `readServedPaste` (src/lib/api/connection-paste.ts), which hands it a text of at most
+ * `CONNECTION_PASTE_TEXT_MAX_BYTES` UTF-8 bytes that one of the engine's declared claims claims; the browser never runs
+ * it.
+ *
  * A statement language's recommendation card check is called through `readPackageCardCheck`, never
  * `callPackageFunction`: its failure ends no call but refuses the card with the card's generic refusal. It is handed
  * the card's values alone, Studio's deep-frozen copy of the fields the card states (`agentCardArguments`), and answers
@@ -94,8 +108,8 @@
  * a refusal by any other code or at any other path, is answered with the card's generic refusal
  * (`checkRefusals.failed`) and logged once by engine, slot and kind, nothing the package wrote among them. Every word
  * the model reads is the language's data, under the digest its engine's grant reviewed, so the check is read only for
- * an engine whose grant names its language. No agent module calls it yet: the slot is bound so a package that states a
- * card is admitted.
+ * an engine whose grant names its language. Agent mode's recommend_change calls it for a declared card, after the call's
+ * evidence is verified against the run (src/lib/agent/languages/declared-card.ts).
  *
  * A slot the engine states no name at, an engine no package serves, or a function admission did not copy is a host
  * defect, thrown as a `TypeError` before anything is called. A synchronous function that never returns blocks the
@@ -126,6 +140,7 @@ import {
   type DialectRowActionScope,
   type FunctionAnswer,
   type FunctionAnswerRefusal,
+  type PasteReading,
   readFunctionSlots,
   type SeedCheckEntry,
   type SeedRefusal,
@@ -145,6 +160,8 @@ export interface PackageFunctionArguments {
   readonly "/agent/overlay/dialect/catalogRead/compose/indexes": PackageFunctionArguments["/agent/overlay/dialect/catalogRead/compose/columns"];
   readonly "/agent/overlay/dialect/catalogRead/compose/statistics": PackageFunctionArguments["/agent/overlay/dialect/catalogRead/compose/columns"];
   readonly "/agent/overlay/dialect/catalogRead/declaredSchema": readonly [schema: string];
+  readonly "/agent/overlay/dialect/catalogRead/retry/matches": readonly [message: string];
+  readonly "/agent/overlay/dialect/catalogRead/retry/rewrite": readonly [sql: string];
   readonly "/agent/overlay/dialect/catalogRead/mapRows": readonly [
     kind: AgentCatalogKind,
     rows: readonly Record<string, unknown>[],
@@ -176,6 +193,7 @@ export interface PackageFunctionArguments {
     scope: DialectRowActionScope,
   ];
   readonly "/statementLanguageData/agent/card/check": readonly [values: AgentCardValues];
+  readonly "/connection/connectionString/paste/reader": readonly [text: string];
 }
 
 /** The slot of a statement language's request reader, read through `readPackageRequest` alone. */
@@ -196,9 +214,13 @@ const IMPORT_SLOT = "/connection/import/importer";
 /** The slot of a recommendation card's check, read through `readPackageCardCheck` alone. */
 const CARD_CHECK_SLOT = "/statementLanguageData/agent/card/check";
 
+/** The slot of a connection string's paste reader, read through `readPackagePaste` alone. */
+const PASTE_SLOT = "/connection/connectionString/paste/reader";
+
 /**
  * A slot `callPackageFunction` binds: every bound slot but the request reader's, the seed check's, the command
- * redaction reader's, the confirmation reader's, the connection import reader's and the card check's.
+ * redaction reader's, the confirmation reader's, the connection import reader's, the card check's and the paste
+ * reader's.
  */
 export type ComposingFunctionSlot = Exclude<
   AnsweredFunctionSlot,
@@ -208,6 +230,7 @@ export type ComposingFunctionSlot = Exclude<
   | typeof CONFIRMATION_SLOT
   | typeof IMPORT_SLOT
   | typeof CARD_CHECK_SLOT
+  | typeof PASTE_SLOT
 >;
 
 /** How a package's function failed: it threw, or its answer was refused. */
@@ -232,8 +255,8 @@ export type PackageSeedFailure = PackageFunctionFailure | "undeclared-field";
 export type PackageConfirmationFailure = PackageFunctionFailure | "undeclared-operation";
 
 /**
- * How a connection import's reading failed: as a function fails, or, read by Studio past the answer's form, an entry
- * filling a field or a TLS mode its engine's connection dialog does not take.
+ * How a connection import's or a paste reader's reading failed: as a function fails, or, read by Studio past the
+ * answer's form, an entry or a reading filling a field or a TLS mode its engine's connection dialog does not take.
  */
 export type PackageImportFailure = PackageFunctionFailure | "undeclared-field";
 
@@ -269,6 +292,10 @@ const CONFIRMATION_FAILURE_LINE =
 const IMPORT_FAILURE_LINE =
   "[connection-import] A provider package's connection importer failed, so Studio answered that the text could not be read.";
 
+/** The line a paste reader's failure is logged under. */
+const PASTE_FAILURE_LINE =
+  "[connection-paste] A provider package's paste reader failed, so Studio answered that the text could not be read.";
+
 /** The line a recommendation card check's failure is logged under. */
 const CARD_CHECK_FAILURE_LINE =
   "[agent] A provider package's recommendation card check failed, so Studio refused the card with its language's generic refusal.";
@@ -280,6 +307,8 @@ const SLOT_WORDS: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze
   "/agent/overlay/dialect/catalogRead/compose/indexes": "its catalog read of indexes",
   "/agent/overlay/dialect/catalogRead/compose/statistics": "its catalog read of statistics",
   "/agent/overlay/dialect/catalogRead/declaredSchema": "its schema fold",
+  "/agent/overlay/dialect/catalogRead/retry/matches": "its catalog read retry's match",
+  "/agent/overlay/dialect/catalogRead/retry/rewrite": "its catalog read retry's rewrite",
   "/agent/overlay/dialect/catalogRead/mapRows": "its catalog row mapper",
   "/agent/overlay/dialect/profileComposition/shapeTests/email": "its email shape test",
   "/agent/overlay/dialect/profileComposition/shapeTests/digitRun": "its digit run shape test",
@@ -294,6 +323,7 @@ const SLOT_WORDS: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze
   "/connection/import/importer": "its connection importer",
   "/editor/dialect/requestFunctions/rowAction": "its row action request",
   "/statementLanguageData/agent/card/check": "its recommendation card check",
+  "/connection/connectionString/paste/reader": "its paste reader",
 });
 
 /** How a function failed, in Studio's words. */
@@ -312,8 +342,8 @@ const FAILURE_WORDS: Readonly<Record<PackageFunctionFailure, string>> = Object.f
  * under their own prefix, every slot of the agent overlay under the agent's, the request reader under the agent's
  * with the refusal Studio answered in its place, the seed check under the seed load's, the command redaction reader
  * under the query event log's, the confirmation reader under the confirmation gate's, the connection import's reader
- * under the connection import's, and the recommendation card check under the agent's with the refusal Studio answered
- * in its place.
+ * under the connection import's, the recommendation card check under the agent's with the refusal Studio answered
+ * in its place, and the paste reader under the connection paste's.
  */
 const FAILURE_LINES: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/columns": AGENT_FAILURE_LINE,
@@ -321,6 +351,8 @@ const FAILURE_LINES: Readonly<Record<AnsweredFunctionSlot, string>> = Object.fre
   "/agent/overlay/dialect/catalogRead/compose/indexes": AGENT_FAILURE_LINE,
   "/agent/overlay/dialect/catalogRead/compose/statistics": AGENT_FAILURE_LINE,
   "/agent/overlay/dialect/catalogRead/declaredSchema": AGENT_FAILURE_LINE,
+  "/agent/overlay/dialect/catalogRead/retry/matches": AGENT_FAILURE_LINE,
+  "/agent/overlay/dialect/catalogRead/retry/rewrite": AGENT_FAILURE_LINE,
   "/agent/overlay/dialect/catalogRead/mapRows": AGENT_FAILURE_LINE,
   "/agent/overlay/dialect/profileComposition/shapeTests/email": AGENT_FAILURE_LINE,
   "/agent/overlay/dialect/profileComposition/shapeTests/digitRun": AGENT_FAILURE_LINE,
@@ -335,6 +367,7 @@ const FAILURE_LINES: Readonly<Record<AnsweredFunctionSlot, string>> = Object.fre
   "/connection/import/importer": IMPORT_FAILURE_LINE,
   "/editor/dialect/requestFunctions/rowAction": EDITOR_FAILURE_LINE,
   "/statementLanguageData/agent/card/check": CARD_CHECK_FAILURE_LINE,
+  "/connection/connectionString/paste/reader": PASTE_FAILURE_LINE,
 });
 
 /** A composed SQL refusal a package's function raised, in Studio's words. */
@@ -801,6 +834,58 @@ export function readPackageConnectionImport(engine: EngineRecord, text: string):
     kind = invoked.kind === "threw" ? "threw" : invoked.refusal;
   }
   logFailure(engine.id, IMPORT_SLOT, kind);
+  return { kind: "failed" };
+}
+
+/** What a paste reader's call came to: its reading, every field one its engine takes, or its failure. */
+export type PackagePasteReading =
+  | { readonly kind: "read"; readonly reading: PasteReading }
+  | { readonly kind: "failed" };
+
+/** The field of a paste reading that fills the TLS mode, which the dialog holds apart from the connection fields. */
+const PASTE_TLS_FIELD = "sslMode";
+
+/**
+ * Whether `fields`, what a paste reader read, fill only what `engine`'s connection takes: each one of its connection
+ * fields (`connection.fields`, the fields it declares for itself among them), never the consent to send a password
+ * without TLS, which only the person gives; and `sslMode` only as a TLS mode the engine lists.
+ */
+function pasteFillsDeclared(engine: EngineRecord, fields: Readonly<Record<string, string>>): boolean {
+  const taken: readonly string[] = engine.connection.fields;
+  const modes: readonly string[] = engine.connection.tlsModes;
+  return Object.entries(fields).every(([field, value]) =>
+    field === PASTE_TLS_FIELD ? modes.includes(value) : taken.includes(field) && field !== CONSENT_FIELD,
+  );
+}
+
+/**
+ * Reads the pasted `text` with the paste reader the package serving `engine` exports, the function its declaration
+ * names (`connection.connectionString.paste.reader`), through the same entry as `callPackageFunction`: the reader is
+ * called synchronously in Studio's process, with `this` undefined and the text as its one argument, and its answer is
+ * held to the slot's form and bounds. An unclaimed reading and a refusal are answered as Studio's frozen copy, and a
+ * read one where its fields fill only what the engine's connection takes (`pasteFillsDeclared`); every failure, a
+ * throw of any value, a composed SQL reason code among them, an answer the check refuses, or a field of any other name,
+ * answers failed, logged once by engine, slot and kind and nothing the reader wrote or the text held. The thrown value
+ * is never read.
+ *
+ * No worker runs it and no timeout bounds it: a reader that never returns blocks the process, as any in-process package
+ * code can; its cost is held by the text bound its one caller enforces, `CONNECTION_PASTE_TEXT_MAX_BYTES`, by the
+ * answer's bounds, and by the rate limit of the route that calls it.
+ *
+ * @throws {TypeError} A host defect, as `callPackageFunction`'s: `engine` is served by no package, its paste names no
+ * reader, or admission copied no function by that name.
+ */
+export function readPackagePaste(engine: EngineRecord, text: string): PackagePasteReading {
+  const invoked = invokePackageFunction(engine, PASTE_SLOT, [text]);
+  let kind: PackageImportFailure;
+  if (invoked.kind === "read") {
+    const reading = invoked.answer;
+    if (reading.outcome !== "read" || pasteFillsDeclared(engine, reading.fields)) return { kind: "read", reading };
+    kind = "undeclared-field";
+  } else {
+    kind = invoked.kind === "threw" ? "threw" : invoked.refusal;
+  }
+  logFailure(engine.id, PASTE_SLOT, kind);
   return { kind: "failed" };
 }
 

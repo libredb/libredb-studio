@@ -289,6 +289,43 @@ describe("a package engine's read query forms", () => {
     });
   });
 
+  test("a session-paged engine's row refusal names its own row limiting clause", async () => {
+    const SESSION_PAGED = plantedEngineId();
+    // Neutral words no engine of Studio's writes: an engine whose session writes its own page, whose SQL has no LIMIT.
+    const paging = "ORDER BY ... SKIP m ROWS TAKE n ROWS";
+    const rowLimit = { own: "TAKE FIRST or SKIP ... TAKE", add: "TAKE FIRST n ROWS" };
+    const sessionPaged = () =>
+      mcpPackageSqlCatalog({
+        id: SESSION_PAGED,
+        statements: null,
+        declare: (engine) => {
+          declare(engine);
+          delete (engine.sqlText as { paging?: unknown }).paging;
+          engine.sqlText.readQueryForms = {
+            statements: STATEMENTS,
+            sessionPaging: { paging, pagesWithOffset: true, rowLimit },
+          };
+        },
+      });
+    await inPlaceOfFileCatalog(sessionPaged(), () => {
+      const type = SESSION_PAGED as DatabaseType;
+      // The premise: Studio writes none of its pages.
+      expect(servedEngineRecord(type).paging).toBeNull();
+      expect(pagesWithOffset(type)).toBe(true);
+      expect(tooLargeTextsOf(type)).toEqual({
+        rows: `The result has more than 1000 rows, the most this server reads for one call. Add ${rowLimit.add} with n of 1000 or less, or remove your own ${rowLimit.own} and page with offset.`,
+        bytes: `The result is larger than 1 MiB, the most this server reads for one call. Select fewer or narrower columns, or add ${rowLimit.add} with a smaller n.`,
+      });
+      expect(inSqlPaging(type)).toBe(`Page it in SQL: ${paging}.`);
+      expect(offsetRefusalText("SELECT n FROM t LIMIT 4", type)).toBe(
+        `This query has its own ${rowLimit.own}, so it cannot be paged with offset. Remove it and page with offset, or page it in SQL: ${paging}.`,
+      );
+      expect(fenceRefusalText("NON_READ_STATEMENT", type)).toBe(
+        `The statement was refused before it reached the database (NON_READ_STATEMENT). On this engine run_read_query runs one read-only statement: ${STATEMENTS}.`,
+      );
+    });
+  });
+
   // A characterization: each text refuses such a value by name before this change, and keeps doing so when it reads
   // the engine's record.
   test("every text refuses a value that names no engine by name", () => {

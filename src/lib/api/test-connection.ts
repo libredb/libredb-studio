@@ -292,8 +292,9 @@ function healthFailureSentence(engine: EngineRecord, error: unknown, scrub: Prov
  * - the SSH tunnel, where the record offers one (`offers.sshTunnel`), a legacy engine's or a granted package
  *   engine's: the test runs inside a one-shot tunnel scope (`withEngineOneShotTunnel` in src/lib/db/factory.ts), else
  *   on the connection itself;
- * - the borrow of a handle already holding the connection's file, where the record grants a single-writer file
- *   (`grants.singleWriterFile`);
+ * - the borrow of a legacy handle already holding the connection's file, where the record grants a single-writer
+ *   file (`grants.singleWriterFile`), and the read-only open beside a handle or a provider package's session that
+ *   holds it and is not lent;
  * - the open, through the factory's one-shot open of any record (`openEngineOnce`), which runs the one ordered open
  *   check before the open, and, where the record offers an SSH tunnel, inside the one-shot tunnel scope after the
  *   tunnel opens: a legacy provider built and not connected, which this connects, or a provider package's connected
@@ -381,14 +382,17 @@ export async function testConnection(
     const singleWriter = engine.grants.singleWriterFile;
     const borrowed = singleWriter ? findOpenSingleWriterProvider(effective, execution.allowExternalFileAccess) : null;
     /*
-      Nothing to borrow, yet the file is open: a handle of the OTHER file-access posture holds it, on an engine whose
-      record grants both a single-writer file and the posture's read (non-admin DuckDB file access; DuckDB's legacy
-      provider was the one such engine until its move into packages/provider-duckdb, and none is now). A second
-      read-write handle here would be the one thing this test must not open, because closing it checkpointed its own
-      view over the file and removed the write-ahead log under the open handle. So the test handle opens read-only,
-      with external access off, which is the agent profile's handle: it reads the file beside the writer and
-      writes nothing when it closes. Windows refused any second handle on a file this process
-      held, so there the test reports that refusal (docs/providers/duckdb.md section 3.8).
+      Nothing to borrow, yet the file is open: a legacy handle of the OTHER file-access posture holds it, on an engine
+      whose record grants both a single-writer file and the posture's read (non-admin DuckDB file access), or a
+      provider package's editor session holds it, under either posture, since a package's session is never lent. A
+      second read-write handle here would be the one thing this test must not open: DuckDB's legacy provider
+      checkpointed its own view over the file when it closed and removed the write-ahead log under the open handle,
+      and DuckDB's package refuses a read-write open under another configuration while a session holds the file. So
+      the test asks for the read-only open, with external access off, which is the agent profile's handle: for a
+      package, the read-only policy its open is handed (`packageOpenContext` in
+      src/lib/provider-host/open-context.ts). It reads the file beside the writer and writes nothing when it closes.
+      Windows refused any second handle on a file this process held, so there the test reports that refusal
+      (docs/providers/duckdb.md section 3.8).
     */
     const besideWriter = singleWriter && borrowed === null && isSingleWriterFileOpen(effective);
     /**

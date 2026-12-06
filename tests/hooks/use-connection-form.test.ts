@@ -8,6 +8,7 @@ import { defaultClientCatalog, renderHookWithEngineCatalog as renderHook } from 
 import {
   SASL_MECHANISM_GRANTS,
   withDeclaredFields,
+  withDialogFacts,
   withOperatorOnlyFields,
   withSaslMechanismField,
   withUrlForm,
@@ -520,11 +521,23 @@ describe("useConnectionForm", () => {
     expect(result.current.type).toBeNull();
   });
 
-  test("a paste with no engine chosen chooses the engine it names, and a refused one keeps none", () => {
+  test("a paste with no engine chosen chooses the engine it names, and a refused one keeps none", async () => {
+    // PostgreSQL's package reads its paste on Studio's server: the claim names the engine, and the answer fills it.
+    const bodies: unknown[] = [];
+    mockGlobalFetch({
+      "/api/connections/paste": async (request) => {
+        bodies.push(await request.json());
+        const fields = { host: "db.example.test", port: "6543", user: "reader", database: "sales" };
+        return { json: { outcome: "read", fields, notices: [], cautions: [] } };
+      },
+    });
     const { result } = renderHook(() => useConnectionForm(defaultProps));
 
     act(() => result.current.setPasteInput("postgres://reader@db.example.test:6543/sales"));
-    act(() => result.current.handlePasteConnectionString());
+    await act(async () => {
+      await result.current.handlePasteConnectionString();
+    });
+    expect(bodies).toEqual([{ type: "postgres", text: "postgres://reader@db.example.test:6543/sales" }]);
     expect(result.current.type).toBe("postgres");
     expect(result.current.host).toBe("db.example.test");
     expect(result.current.port).toBe("6543");
@@ -1939,15 +1952,25 @@ describe("useConnectionForm", () => {
 
   // ── handlePasteConnectionString parses and fills form ──────────────────────
 
-  test("handlePasteConnectionString parses and fills form fields", () => {
+  test("handlePasteConnectionString parses and fills form fields", async () => {
+    mockGlobalFetch({
+      "/api/connections/paste": {
+        json: {
+          outcome: "read",
+          fields: { host: "parsed-host", port: "5432", user: "admin", password: "secret", database: "parsed-db" },
+          notices: [],
+          cautions: [],
+        },
+      },
+    });
     const { result } = renderHook(() => useConnectionForm(defaultProps));
 
     act(() => {
       result.current.setPasteInput("postgres://admin:secret@parsed-host:5432/parsed-db");
     });
 
-    act(() => {
-      result.current.handlePasteConnectionString();
+    await act(async () => {
+      await result.current.handlePasteConnectionString();
     });
 
     expect(result.current.type).toBe("postgres");
@@ -1962,9 +1985,9 @@ describe("useConnectionForm", () => {
   });
 
   // ── TLS carried in the pasted string ───────────────────────────────────────
-  // PostgreSQL moved into its provider package (#3177), whose URL form reads no `sslmode` or `ssl` query parameter
-  // (gap postgres/pasteReader), and no URL TLS reader is left in Studio's table, so the cases of a query string's TLS,
-  // mapped or refused under the amber banner, left this file; the TLS mode a URL form's scheme states is held here.
+  // A query string's TLS, mapped or named in a caution, is read by the engine's package reader on Studio's server and
+  // held by that package's paste tests, and no URL TLS reader is left in Studio's table; the TLS mode a URL form's
+  // scheme states is held here.
 
   test("handlePasteConnectionString applies the TLS mode the pasted URL's scheme states", () => {
     const planted = "acmetlsform";
@@ -2004,6 +2027,148 @@ describe("useConnectionForm", () => {
     expect(result.current.testResult!.message).toContain("Could not parse");
     // The list of formats it names is every scheme the served engines read (#786).
     expect(result.current.testResult!.message).toContain(pasteFormatsText(defaultClientCatalog().engines));
+  });
+
+  // ── a paste a provider package's reader reads on the server ────────────────
+  // The planted engine of `withDialogFacts` names the paste reader `pasteReader`, claiming `acmeform://`: the browser
+  // claims the text by that prefix and posts it to POST /api/connections/paste, never reading it itself.
+
+  describe("a paste read on the server by a package's reader", () => {
+    const PLANTED = "acmepastereader";
+    const readerCatalog = () => publishedPlantedClientCatalog([PLANTED], [], { [PLANTED]: withDialogFacts }).client;
+
+    test("a claimed paste is sent to the server once and its answer fills the form", async () => {
+      const secret = crypto.randomUUID();
+      const bodies: unknown[] = [];
+      const fetchMock = mockGlobalFetch({
+        "/api/connections/paste": async (request) => {
+          bodies.push(await request.json());
+          return {
+            json: {
+              outcome: "read",
+              fields: {
+                host: "acme.staging",
+                port: "7443",
+                user: "reader",
+                password: secret,
+                saslMechanism: "secret",
+                sslMode: "verify-full",
+              },
+              notices: ["The application name was applied."],
+              cautions: [],
+            },
+          };
+        },
+      });
+      const { result } = renderHook(() => useConnectionForm(defaultProps), { catalog: readerCatalog() });
+
+      act(() => {
+        result.current.setPasteInput(`  ACMEFORM://reader@acme.staging/${secret}  `);
+      });
+      await act(async () => {
+        await result.current.handlePasteConnectionString();
+      });
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(bodies).toEqual([{ type: PLANTED, text: `acmeform://reader@acme.staging/${secret}` }]);
+      expect([result.current.type, result.current.host, result.current.port]).toEqual([
+        PLANTED,
+        "acme.staging",
+        "7443",
+      ]);
+      expect([result.current.user, result.current.password, result.current.sslMode]).toEqual([
+        "reader",
+        secret,
+        "verify-full",
+      ]);
+      expect(result.current.declaredValues.saslMechanism).toBe("secret");
+      expect([result.current.pasteInput, result.current.showPasteInput]).toEqual(["", false]);
+      expect(result.current.testResult).toEqual({
+        tone: "success",
+        message:
+          "Connection string parsed successfully. Review the fields and connect. The application name was applied.",
+      });
+    });
+
+    test("a refusal with discardPaste clears the box", async () => {
+      const secret = crypto.randomUUID();
+      mockGlobalFetch({
+        "/api/connections/paste": {
+          json: { outcome: "refused", sentence: "Paste the URL without its token.", discardPaste: true },
+        },
+      });
+      const { result } = renderHook(() => useConnectionForm(defaultProps), { catalog: readerCatalog() });
+
+      act(() => {
+        result.current.setShowPasteInput(true);
+        result.current.setPasteInput(`acmeform://acme.staging?token=${secret}`);
+      });
+      await act(async () => {
+        await result.current.handlePasteConnectionString();
+      });
+
+      expect(result.current.pasteInput).toBe("");
+      expect(result.current.type).toBe(PLANTED);
+      expect(result.current.password).toBe("");
+      expect(result.current.testResult).toEqual({ tone: "error", message: "Paste the URL without its token." });
+
+      // Without discardPaste the text stays in the box to be corrected, and the type is not switched.
+      mockGlobalFetch({
+        "/api/connections/paste": { json: { outcome: "refused", sentence: "Not this form.", discardPaste: false } },
+      });
+      const kept = renderHook(() => useConnectionForm(defaultProps), { catalog: readerCatalog() }).result;
+      act(() => {
+        kept.current.setPasteInput("acmeform://acme.staging");
+      });
+      await act(async () => {
+        await kept.current.handlePasteConnectionString();
+      });
+      expect([kept.current.pasteInput, kept.current.type]).toEqual(["acmeform://acme.staging", null]);
+      expect(kept.current.testResult).toEqual({ tone: "error", message: "Not this form." });
+    });
+
+    test("an unclaimed answer from a catch-all moves to the next row", async () => {
+      // A catch-all reader and a catch-all URL form of one scheme: the reader is asked first, by the catalog's order of
+      // the two catch-alls, and its unclaimed answer hands the text to the form.
+      const ALL = "acmepasteall";
+      const WEB = "acmepasteweb";
+      const catalog = publishedPlantedClientCatalog([ALL, WEB], [], {
+        [ALL]: (engine) => {
+          withDialogFacts(engine);
+          engine.connection.connectionString = {
+            accepted: true,
+            dialogOffersUri: false,
+            scheme: null,
+            urlTls: null,
+            paste: {
+              reader: "pasteReader",
+              catchAll: true,
+              formats: ["acmepasteweb://"],
+              claims: ["acmepasteweb://"],
+            },
+            seedCheck: null,
+          };
+        },
+        [WEB]: withUrlForm({ schemes: [[WEB, 8443, null]], user: true }, { catchAll: true }),
+      }).client;
+      const fetchMock = mockGlobalFetch({ "/api/connections/paste": { json: { outcome: "unclaimed" } } });
+      const { result } = renderHook(() => useConnectionForm(defaultProps), { catalog });
+
+      act(() => {
+        result.current.setPasteInput(`${WEB}://reader@web.example.test:9443`);
+      });
+      await act(async () => {
+        await result.current.handlePasteConnectionString();
+      });
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect([result.current.type, result.current.host, result.current.port]).toEqual([
+        WEB,
+        "web.example.test",
+        "9443",
+      ]);
+      expect(result.current.testResult?.tone).toBe("success");
+    });
   });
 
   // ── environment defaults to 'other' ────────────────────────────────────────
@@ -4424,12 +4589,18 @@ describe("a paste and the fields of the form it replaces", () => {
     expect(fromPostgres.current.allowInsecureAuth).toBe(false);
   });
 
-  test("a paste of another engine's string clears a leftover warehouse too, which that engine never sends", () => {
-    const result = paste(
-      "postgres://app:pw@db.example.com:5432/prod",
-      (form) => form.setType(CONSENT_ENGINE as DatabaseType),
-      (form) => form.setWarehouse("w1"),
-    );
+  test("a paste of another engine's string clears a leftover warehouse too, which that engine never sends", async () => {
+    // PostgreSQL's package reads its paste on Studio's server, so the paste is awaited.
+    const fields = { host: "db.example.com", port: "5432", user: "app", database: "prod" };
+    mockGlobalFetch({ "/api/connections/paste": { json: { outcome: "read", fields, notices: [], cautions: [] } } });
+    const { result } = renderHook(() => useConnectionForm(defaultPasteProps), { catalog: consentCatalog });
+    act(() => result.current.setType(CONSENT_ENGINE as DatabaseType));
+    act(() => result.current.setWarehouse("w1"));
+    act(() => result.current.setPasteInput("postgres://app:pw@db.example.com:5432/prod"));
+    await act(async () => {
+      await result.current.handlePasteConnectionString();
+    });
+    restoreGlobalFetch();
     expect(result.current.type).toBe("postgres");
     expect(result.current.warehouse).toBe("");
   });

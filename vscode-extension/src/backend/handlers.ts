@@ -27,6 +27,7 @@ import { gateRun, type RunGateAnswerBody, type RunGateRequest } from "@/lib/api/
 import { runConfirmationIssuerForProcess } from "@/lib/api/run-confirmation-token";
 import type { testConnection } from "@/lib/api/test-connection";
 import { parsePaste } from "@/lib/connection-string-parser";
+import { readServedPaste } from "@/lib/api/connection-paste";
 import { scopeToCatalog } from "@/lib/db/catalog-scope";
 import { clientCapabilities, recordCapabilities, sessionRunControls } from "@/lib/db/client-capabilities";
 import { servedPasteRows } from "@/lib/db/connection-string";
@@ -766,9 +767,16 @@ export function createHandlers(
 
     // No provider and no line: the text is a credential. It is read over the paste rows of the catalog this process
     // serves, read at each call (a provider package engine's declared URL form among them), and the label is the
-    // served entry's display name.
+    // served entry's display name. A row whose paste names a reader its provider package exports hands the text to
+    // that reader in this process, as the web's POST /api/connections/paste hands it on Studio's server, through the
+    // same reading (readServedPaste): the same bound, the same claims, a sentence quoting a secret field withheld, and
+    // a refusal before the package is called answered as the paste's refusal in Studio's sentence.
     parsePastedConnection(params) {
-      const parsed = parsePaste(aString(fieldOf(params, "text"), "text"), servedPasteRows(servedEngines().values()));
+      const text = aString(fieldOf(params, "text"), "text");
+      const parsed = parsePaste(text, servedPasteRows(servedEngines().values()), (type, claimed) => {
+        const read = readServedPaste(servedEngineRecord(type), claimed);
+        return read.kind === "refused" ? { error: read.sentence } : read.answer;
+      });
       return { parsed, label: parsed === null ? null : servedEngineRecord(parsed.type).client.displayName };
     },
 

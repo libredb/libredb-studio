@@ -220,17 +220,22 @@ describe("served client catalog", () => {
     expect(declared.length).toBeGreaterThan(0);
     for (const engine of catalog.engines) {
       const granted = engine.grants.statementLanguage;
-      // The rail carries the plan words too where the language states its own, as MQTT's mqttread does.
+      // The rail carries the plan words too where the language states its own, as MQTT's mqttread does, and the words
+      // of its curated readings where it states one, as Kubernetes' kubectl does.
       const posture = packs[granted as string]?.posture;
       const plan = posture?.plan?.();
+      const readings = packs[granted as string]?.readingWords;
       const expected = declared.includes(engine)
         ? {
             reads: posture?.reads(bounds),
             ...(plan === undefined ? {} : { plan: { qualifier: plan.qualifier, title: plan.title, body: plan.body } }),
+            ...(readings === undefined ? {} : { readings }),
           }
         : null;
       expect([engine.id, engine.agentRail]).toEqual([engine.id, expected as never]);
     }
+    // Vacuity: the published set holds an engine whose language states curated readings.
+    expect(declared.some(({ agentRail }) => agentRail?.readings !== undefined)).toBe(true);
   });
 
   test("the client catalog is composed once per installed catalog, and a read while boot composes it or after a boot that did not finish is refused by name", () => {

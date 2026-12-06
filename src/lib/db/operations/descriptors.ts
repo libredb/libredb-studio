@@ -25,6 +25,7 @@ import { z } from "zod";
 import type { ExplainMode } from "@/lib/explain";
 import { OperationRegistry } from "./registry";
 import { declaredLanguageReadDescriptor } from "./declared-language-read";
+import { declaredReadingDescriptor } from "./declared-reading";
 import { servedLanguageAdmission, servedLanguageData } from "./served-language-data";
 import { agentPlanExecutionSqlInput, agentQueryReadSqlInput, agentReadSqlInput } from "./statement-guard";
 import type { RegistrableOperationDescriptor } from "./types";
@@ -324,7 +325,9 @@ const SERVED_DESCRIPTORS = new WeakMap<
 /**
  * The canonical descriptors of the installed catalog: the module descriptors, then the read of each language the
  * installed catalog grants a served engine as data and states an agent part for (`servedLanguageData`), one generic
- * descriptor per language in catalog order; composed once per installed catalog.
+ * descriptor per language in catalog order, each followed by one generic descriptor per curated reading the language
+ * states, in its order (`declaredReadingDescriptor` in ./declared-reading), all of a language's read by its one
+ * admission; composed once per installed catalog.
  *
  * @throws {AgentLanguageCompositionOrderError} While boot has begun and not yet installed the server's engine catalog.
  * @throws {AgentLanguageCatalogBootUnfinishedError} After a boot that ended by an error before it installed the
@@ -336,11 +339,16 @@ function canonicalDescriptors(): readonly RegistrableOperationDescriptor[] {
   if (descriptors === undefined) {
     descriptors = Object.freeze([
       ...MODULE_DESCRIPTORS,
-      ...data.flatMap((language) =>
-        language.agent === null
-          ? []
-          : [declaredLanguageReadDescriptor(language, servedLanguageAdmission(language.name))],
-      ),
+      ...data.flatMap((language) => {
+        if (language.agent === null) return [];
+        const admission = servedLanguageAdmission(language.name);
+        return [
+          declaredLanguageReadDescriptor(language, admission),
+          ...(language.agent.readings ?? []).map((reading) =>
+            declaredReadingDescriptor(language.name, reading, admission),
+          ),
+        ];
+      }),
     ]);
     SERVED_DESCRIPTORS.set(data, descriptors);
   }

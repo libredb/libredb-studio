@@ -1093,8 +1093,12 @@ describe("MSSQLProvider", () => {
       // the UI's EXPLAIN builder has no SET SHOWPLAN_* flow, so advertising the capability
       // made the Explain action silently run the unmodified query.
       expect(ENGINE.editor.explainFormat).toBeNull();
-      // A pasted `mssql://` or `sqlserver://` URL fills the dialog's fields.
-      expect(ENGINE.connection.connectionString.paste.formats).toEqual(["mssql://", "sqlserver://"]);
+      // A pasted `mssql://` or `sqlserver://` URL, or an ADO.NET `Server=...` string, fills the dialog's fields.
+      expect(ENGINE.connection.connectionString.paste.formats).toEqual([
+        "mssql://",
+        "sqlserver://",
+        "Server=\u2026 (ADO.NET)",
+      ]);
       // `UPDATE t SET c = v WHERE pk = v` is core T-SQL DML - the shape the inline
       // row editor builds (#269).
       expect(ENGINE.sqlWriting.forms.inlineRowEdit).toBe("offered");

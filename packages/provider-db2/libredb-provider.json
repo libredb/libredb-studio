@@ -110,23 +110,14 @@
           "scheme": "db2",
           "urlTls": null,
           "paste": {
-            "reader": null,
+            "reader": "pasteReader",
             "catchAll": false,
             "formats": [
               "db2://"
             ],
-            "urlForm": {
-              "schemes": [
-                {
-                  "scheme": "db2",
-                  "defaultPort": 50000,
-                  "tls": null
-                }
-              ],
-              "user": true,
-              "database": true,
-              "queryParameter": null
-            }
+            "claims": [
+              "db2://"
+            ]
           },
           "seedCheck": null
         },
@@ -321,6 +312,17 @@
         "completion": {
           "formatSegment": null,
           "readQuotedQualifier": null
+        },
+        "readQueryForms": {
+          "statements": "a SELECT (a WITH is fine), or VALUES",
+          "sessionPaging": {
+            "paging": "ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY",
+            "pagesWithOffset": true,
+            "rowLimit": {
+              "own": "FETCH FIRST, OFFSET ... FETCH or LIMIT",
+              "add": "FETCH FIRST n ROWS ONLY"
+            }
+          }
         }
       },
       "sqlWriting": {
@@ -748,7 +750,8 @@
           "decidesAlone": false,
           "grammarSha256": "fed30e2ef394b30ad5a5249fdafd92fb84afde6bdb3fa68e0612ce64e73cf6ee",
           "languageSha256": null,
-          "connectionFieldClasses": []
+          "connectionFieldClasses": [],
+          "metadataEndpoint": false
         },
         "reasons": {
           "statementRead": "Opened on its own: run_read_query runs under the boundary agent mode uses, a user checked before every statement, on the statement's own connection, to hold nothing but CONNECT and SELECT (packages/provider-db2/src/agent-read.ts).",

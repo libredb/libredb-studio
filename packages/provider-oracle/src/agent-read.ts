@@ -640,11 +640,8 @@ export function readAgentAnswer<Result extends { readonly rows: unknown[] }>(
   return result;
 }
 
-/**
- * The driver's call timeout (NJS-123) as the shared time refusal, or null. Studio's copy also read the Thick client's
- * DPI-1067, which the package's Thin mode never raises.
- */
+/** The driver's call timeout (NJS-123, the Thick client's DPI-1067) as the shared time refusal, or null. */
 export function agentDeadlineRefusal(error: unknown, budget: ReadOnlyStatementBudget): TimeBudgetRefusal | null {
-  if (!(error instanceof Error) || !/\bNJS-123\b/.test(error.message)) return null;
+  if (!(error instanceof Error) || !/\b(?:NJS-123|DPI-1067)\b/.test(error.message)) return null;
   return new TimeBudgetRefusal(`${TIME_BUDGET_PREFIX}: no answer within ${budget.statementTimeoutMs}ms`);
 }

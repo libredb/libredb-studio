@@ -673,7 +673,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         dialogOffersUri: false,
         scheme: "acmepastes",
         urlTls: "urlTls",
-        paste: { reader: "pasteReader", catchAll: false, formats: ["acmepastes://"] },
+        paste: { reader: "pasteReader", catchAll: false, formats: ["acmepastes://"], claims: ["acmepastes://"] },
         seedCheck: null,
       };
     });
@@ -694,14 +694,14 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       expect(Object.keys(strings[id] ?? {})).toEqual(["scheme", "urlTls", "paste", "seedCheck"]);
     }
     expect(strings.duckdb).toEqual({ scheme: null, urlTls: null, paste: null, seedCheck: null });
-    // Functions stay names, and a paste keeps its reader's name, its catch-all flag and its formats in order.
+    // Functions stay names, and a paste keeps its reader's name, its catch-all flag, its formats and its claims in order.
     expect(strings.acmepastes).toEqual({
       scheme: "acmepastes",
       urlTls: "urlTls",
-      paste: { reader: "pasteReader", catchAll: false, formats: ["acmepastes://"] },
+      paste: { reader: "pasteReader", catchAll: false, formats: ["acmepastes://"], claims: ["acmepastes://"] },
       seedCheck: null,
     });
-    expect(Object.keys(strings.acmepastes?.paste ?? {})).toEqual(["reader", "catchAll", "formats"]);
+    expect(Object.keys(strings.acmepastes?.paste ?? {})).toEqual(["reader", "catchAll", "formats", "claims"]);
     // An id sorts after the id it begins with, given in either order.
     expect(Object.keys(projectConnectionStrings(prefixPair()))).toEqual([SORT_PREFIX, `${SORT_PREFIX}3`]);
 

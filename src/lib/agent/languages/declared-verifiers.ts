@@ -10,15 +10,17 @@
  *  - `held`: the investigation baseline (`verifyInvestigationGoal`) with the reading's artifacts counted though empty,
  *    since an empty reading is an answer; then at least one reading held, else the `unavailable` shortfall where the
  *    reading states one and an event of one of its refusals is recorded, and the `none` shortfall otherwise;
- *  - `cited`: the same, then at least one report claim citing a reading of the run, else the `uncited` shortfall.
- * Both are kubectl's rules restated over a reading's declared spellings; the cited rule's recommendation card half is
- * not composed here.
+ *  - `cited`: the same, then, where the run recorded a recommendation of the card the language states for the reading
+ *    (its `cardChange`), one of them citing a reading of the run, and otherwise at least one report claim citing one,
+ *    else the `uncited` shortfall: a recorded card is the run's answer, and a run that finds nothing to change may
+ *    still answer by its report.
+ * Both are kubectl's rules restated over a reading's declared spellings.
  *
  * Server only: it reads the installed server catalog through `./declared-readings.ts`, and loads no server facet.
  */
 import { composedClaims, verifyInvestigationGoal } from "../goal-claims";
 import type { AgentGoalShortfall, VerifiableAgentRun } from "../goal-verifier";
-import type { AgentRunEvent } from "../types";
+import type { AgentEvidenceReference, AgentRunEvent } from "../types";
 import { type DeclaredReading, servedDeclaredReadings } from "./declared-readings";
 import type { AgentGoalRule } from "./pack";
 
@@ -47,10 +49,19 @@ function declaredGoalRule(declared: DeclaredReading): AgentGoalRule {
       return [refused && shortfalls.unavailable !== undefined ? shortfalls.unavailable : shortfalls.none];
     }
     if (reading.goal.bar === "held") return [];
-    const cites = composedClaims(run.events).some((claim) =>
-      claim.evidence.some((reference) => reference.source === "artifact" && readings.has(reference.correlationId)),
-    );
-    if (cites) return [];
+    const cites = (evidence: readonly AgentEvidenceReference[]) =>
+      evidence.some((reference) => reference.source === "artifact" && readings.has(reference.correlationId));
+    const cards =
+      declared.cardChange === undefined
+        ? []
+        : run.events.flatMap((event) =>
+            event.kind === "recommendation" && event.change === declared.cardChange ? [event] : [],
+          );
+    const cited =
+      cards.length > 0
+        ? cards.some((event) => cites(event.evidence))
+        : composedClaims(run.events).some((claim) => cites(claim.evidence));
+    if (cited) return [];
     if (shortfalls.uncited === undefined) {
       throw new Error(
         `The curated reading ${JSON.stringify(reading.id)} of the statement language ${JSON.stringify(declared.language)} states the cited bar and no uncited shortfall, which its validated data always states.`,

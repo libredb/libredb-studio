@@ -89,10 +89,14 @@ export interface AgentRunEnding {
  * outside this set is written by the lifecycle methods below, which is what keeps
  * the write-ahead ordering in one place.
  *
- * The core's own narrative kinds, and every evidence event a language pack declares: each of those is written by the
- * drive beside a step that settles on its own, so none settles one.
+ * The core's own narrative kinds, every evidence event a language pack declares, and the evidence event of a curated
+ * reading a statement language declares as data (`declared-evidence`): each of those is written by the drive beside a
+ * step that settles on its own, so none settles one.
  */
-export type AgentRunNarrativeEvent = CoreNarrativeEvent | AgentPackEvidenceRunEvent;
+export type AgentRunNarrativeEvent = CoreNarrativeEvent | AgentPackEvidenceRunEvent | DeclaredEvidenceRunEvent;
+
+/** The evidence event of a declared curated reading, written inside its settled step (`readDeclaredReading`). */
+type DeclaredEvidenceRunEvent = Extract<AgentRunEvent, { kind: "declared-evidence" }>;
 
 type CoreNarrativeEvent = Extract<
   AgentRunEvent,

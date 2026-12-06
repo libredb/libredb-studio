@@ -11,7 +11,8 @@
  *
  * A SESSION IS ONE OPEN. The open reads the connection's fields, then whether this server sends Firestore to the
  * emulator (`FIRESTORE_EMULATOR_HOST`, read through the call's `ctx.env`), then the credential, and builds the client,
- * whose every lane dials through the open's egress service (`ctx.socketEgress`). It probes the database resource
+ * whose every lane dials through the open's egress service (`ctx.socketEgress`), but the metadata server's, which dials
+ * through the open's metadata egress service (`ctx.metadataEgress`) where Studio hands one. It probes the database resource
  * (database metadata, no document read), or one collection id page on the emulator, which serves no database resource.
  * The client bounds every request by the open's statement timeout (`ctx.statementTimeoutMs`, Studio's default when the
  * open states none), which the session keeps for its later calls, plus 5 seconds; every call also stops on its own
@@ -31,8 +32,9 @@
  * document count, and a named document's existence and create and update times, never a document id or path, a field
  * name or a field value. On a session opened under a read-only policy every other surface goes through that client too
  * (`agent-surface.ts`): collections are listed with `__name__` alone and only within the call's allowance, which
- * Studio's host hands a read-only execute alone, so a tree call answers its reason and sends nothing; fields are never
- * sampled, the console, the Keys panel and the Source tab are refused, and every reading Firestore does not report
+ * Studio's host hands a read-only execute and each tree call of an agent run's grounding walk, so the grounding lists
+ * the collection ids within the run's allowance and a tree call that carries none answers its reason and sends
+ * nothing; fields are never sampled, the console, the Keys panel and the Source tab are refused, and every reading Firestore does not report
  * answers its reason. MCP read stays closed on this engine.
  */
 import {
@@ -231,7 +233,11 @@ async function open(
     const seams = resolveSeams(ctx.env, partial);
     const auth = resolveFirestoreAuth(credentialOf(ctx), ctx.policy, seams);
     const base = sessionBase(auth);
-    client = createFirestoreClient(target, auth, seams, { queryTimeoutMs, egress: ctx.socketEgress });
+    client = createFirestoreClient(target, auth, seams, {
+      queryTimeoutMs,
+      egress: ctx.socketEgress,
+      metadataEgress: ctx.metadataEgress,
+    });
     let probed: Probed;
     try {
       probed = await probe(client, base, auth, AbortSignal.any([lifetime.signal, ctx.signal]));

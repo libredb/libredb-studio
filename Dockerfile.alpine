@@ -9,11 +9,12 @@
 # 0 and 2.
 #
 # WHAT THIS VARIANT GIVES UP, stated here rather than discovered at runtime:
-# nothing an engine reaches. The one thing it used to give up was Oracle Thick
-# mode, which needs Oracle Instant Client and that has no musl build. Studio now
-# connects to Oracle in Thin mode only, on every channel: the bundled
-# @libredb/provider-oracle package carries its driver's JavaScript and no native
-# addon, so this tag and the Debian one serve the same Oracle surface.
+# Oracle Thick mode, which needs Oracle Instant Client and that has no musl
+# build. The bundled @libredb/provider-oracle package declares its driver's
+# Thick mode addon for glibc alone, so this tag connects to Oracle in Thin mode
+# and refuses ORACLE_CLIENT_LIB_DIR as the missing addon, where the Debian tag
+# loads Thick mode from an Instant Client the operator installs. Every engine
+# connection Thin mode reaches is the same on both tags.
 #
 # Two files rather than one `ARG VARIANT`: Dependabot's docker ecosystem cannot
 # follow an ARG-interpolated FROM tag, so an interpolated base would silently

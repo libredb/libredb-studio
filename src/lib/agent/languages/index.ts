@@ -12,7 +12,9 @@
  * (`servedLanguageData` in src/lib/db/operations/served-language-data.ts), whole: the client facet the server reads
  * for it (`serverLanguageClientPack`) and the server facet `server.ts` holds, and an execution facet with no tool arm
  * and no evidence tool, since a declared language's variants offer the read, the report and, in a data analysis
- * variant, present_answer, none of which is executed by a language's arm. The record is
+ * variant, present_answer, none of which is executed by a language's arm; a declared language's curated readings are
+ * executed by `./declared-execution.ts` (`declaredReadingTool`, re-exported here, the run loop's one entry to this
+ * tier), dispatched by the run loop from the run's own language, so its execution facet still holds no arm. The record is
  * composed after boot, on its first read, once per installed catalog, and every read refuses a read made while boot
  * has begun and not yet installed the catalog, or after a boot that ended by an error, with the accessor's named
  * errors. A language id the record does not hold can still arrive from a ledger, and reaching one is a named error
@@ -22,6 +24,7 @@ import { servedLanguageData } from "@/lib/db/operations/served-language-data";
 import type { AgentModuleLanguageId, AgentStatementLanguageId } from "../agent-manifest";
 import { mergeDisjointMembers } from "../disjoint-merge";
 import type { DeclaredAgentLanguage } from "./declared-client";
+export { type DeclaredReadingTool, declaredReadingTool } from "./declared-execution";
 import { composeDeclaredLanguages } from "./declared-registry";
 import { LEGACY_LANGUAGE_CLIENT_PACKS } from "./engines/legacy-language-client-packs.generated";
 import { LEGACY_LANGUAGE_EXECUTIONS } from "./engines/legacy-language-executions.generated";

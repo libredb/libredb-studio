@@ -205,8 +205,10 @@ let google = new FakeGoogle();
 
 /** The served record, every lane of every session built by the fake network of the test running. */
 const record = served(
-  bigqueryProviderImpl((project, creds, egress, env) =>
-    createBigQueryTransport(project, creds, egress, env, (options, lane) => google.create(options, lane)),
+  bigqueryProviderImpl((project, creds, egress, metadataEgress, env) =>
+    createBigQueryTransport(project, creds, egress, metadataEgress, env, (options, lane) =>
+      google.create(options, lane),
+    ),
   ),
 );
 

@@ -1,7 +1,8 @@
 /**
  * Oracle's session: the legacy provider ported into the package (src/lib/db/providers/sql/oracle/index.ts at
  * 06446c4c0, `OracleProvider`), its method names, its SQL texts, its comments, its fetch type handlers and its result
- * shapes kept, over node-oracledb in Thin mode.
+ * shapes kept, over node-oracledb in Thin mode, or in Thick mode where ORACLE_CLIENT_LIB_DIR names a directory
+ * (`./thick-mode`).
  *
  * What the legacy provider's base classes gave it is read from the open's context instead (`OpenContext`): the
  * connection's fields, its TLS mode and PEM material, the SSH tunnel's far end, the pool settings and whether the
@@ -11,8 +12,8 @@
  *
  * Four things of the legacy provider are not here. Its capabilities and labels are the manifest's facts, but for the
  * object model the tree reads (`ORACLE_OBJECT_MODEL`), and the implicit commit lists SANDBOX reads are the manifest's
- * too. Thick mode is gone: the package bundles Thin mode only, so `ORACLE_CLIENT_LIB_DIR` and `initOracleClient` are
- * read by nothing. Its cancel failure and transaction expiry log lines are gone, as every package's are. Its
+ * too. Thick mode is entered as the legacy constructor entered it, but from the open's declared environment
+ * (`enterThickModeWhenNamed` in `./thick-mode`). Its cancel failure and transaction expiry log lines are gone, as every package's are. Its
  * transaction timer, armed on a provider governance created for one user, is gone too: a transaction still open when
  * the host closes the session is rolled back by the record's `close` (`expireTransaction`), which raises a rollback
  * that failed.
@@ -83,6 +84,7 @@ import {
 } from "./object-kinds";
 import { assertReadOnlyBudget, type ReadOnlyStatementBudget } from "./read-only-budget";
 import { readStatementEnd } from "./statement-end";
+import { enterThickModeWhenNamed } from "./thick-mode";
 
 /** What a statement answers: its rows, its column names, its row count and the time it took. */
 export interface QueryResult extends DeclaredColumnTypes {
@@ -495,9 +497,8 @@ const CONTAINERS_SQL = `SELECT USERNAME AS NAME,
  * The same read with the filter dropped, for a server that has no `ORACLE_MAINTAINED`.
  *
  * That column arrived in Oracle Database 12.1. Thin mode refuses anything older with
- * NJS-138, and this package connects in Thin mode only; the legacy provider kept this read
- * for the 11.2 instances its Thick mode (`ORACLE_CLIENT_LIB_DIR`) reached, and the package
- * keeps it as ported. Losing the filter costs a long container list; losing the container list
+ * NJS-138, and Thick mode (`ORACLE_CLIENT_LIB_DIR`) reaches the 11.2 instances; the legacy
+ * provider kept this read for them, and the package keeps it as ported. Losing the filter costs a long container list; losing the container list
  * costs the whole tree.
  */
 const CONTAINERS_SQL_WITHOUT_ORACLE_MAINTAINED = `SELECT USERNAME AS NAME,
@@ -1853,6 +1854,10 @@ export class OracleSession {
     // server-injected execution context's: no caller-supplied option reaches it in either direction.
     this.readOnlyProfile = ctx.policy.readOnly;
     this.endpoint = readEndpoint(ctx.connection);
+    // Thin mode (pure JS, no Oracle Instant Client) is the default. Thick mode is an explicit opt-in for servers older
+    // than Oracle Database 12.1, which Thin mode cannot connect to (node-oracledb NJS-138), and for what Thin mode does
+    // not implement; it is entered before this session's first connection, once per process.
+    enterThickModeWhenNamed(ctx.env);
   }
 
   // ============================================================================

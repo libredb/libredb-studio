@@ -344,6 +344,9 @@ describe("the manifest schema", () => {
       "agentCardLeaf.maxLength",
       "agentLanguageText.dataAnalysis",
       "agentLanguageText.writtenIn",
+      // Exactly one of the two, a rule the schema cannot state (mcp-read-past-not-one).
+      "agentMcpText.readPast",
+      "agentMcpText.readPastByCut",
       "agentMcpTool.answersWarnings",
       "agentMcpTool.leastTimeout",
       "agentMcpTool.withholdsDatabase",

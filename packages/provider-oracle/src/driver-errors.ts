@@ -1,24 +1,28 @@
 /**
  * The `oracledb` driver's error row: what its errors say, read by the package's classifier (`mapDriverError` in
  * ./errors): Thin-mode refusals (#538), the error numbers of a refused statement and of a refused caller, and the ORA-
- * words of a connection the listener refused and of a missing table. A copy of Studio's row
- * (src/lib/db/providers/sql/oracle-driver-errors.ts at 06446c4c0) but for two changes the package's Thin mode makes:
- * the Thick-mode client load failure (`describeOracleClientLoadFailure`) is not copied, since the package loads no
- * Oracle Client, and no Thin-mode refusal names Thick mode as its remedy any more.
+ * words of a connection the listener refused and of a missing table, and the Thick-mode client load failure
+ * (`describeOracleClientLoadFailure`). A copy of Studio's row (src/lib/db/providers/sql/oracle-driver-errors.ts at
+ * 06446c4c0), but that its sentences no longer point at a section of the Oracle provider document, which is not in the
+ * repository while the provider isolation runs.
  */
 import type { AccessRefusal, DriverErrorClassifier } from "@libredb/provider-sdk/errors";
 
 /**
- * What every Thin-mode refusal ends with, written once: the package bundles node-oracledb's Thin mode alone, so a
- * refusal's remedy is a change on the server or the account, never a client setting.
+ * The one remedy every Thin-mode refusal shares, written once. Both the reason strings below and the client load
+ * failures point at the same place, and two prose copies of one instruction drift. The package loads Thick mode from
+ * the driver's addon it ships when ORACLE_CLIENT_LIB_DIR names a directory (./thick-mode.ts).
  */
-const ORACLE_THIN_MODE_ONLY = "This Studio connects to Oracle in node-oracledb's Thin mode only.";
+const ORACLE_THICK_MODE_REMEDY =
+  "Thick mode is the remedy: set ORACLE_CLIENT_LIB_DIR to an installed Oracle Instant Client " +
+  "directory (on Linux the directory must also be on the loader path).";
 
 /**
  * Why node-oracledb's Thin mode refused this connection, or `null` if the error
  * is not a Thin-mode refusal at all.
  *
- * Until #538 only `NJS-138` was recognised. The rest fell through to the generic
+ * These are the messages a DBA turns into "you must use Thick mode", and until
+ * #538 only `NJS-138` was recognised. The rest fell through to the generic
  * retryable connection error, which tells the operator to try again for a
  * condition that will never clear on its own - the exact defect #228 fixed for
  * `NJS-138`.
@@ -32,7 +36,7 @@ export function describeOracleThinModeRefusal(message: string): string | null {
   if (message.includes("njs-116")) {
     return (
       "the account's password verifier is 10G-only, and Thin mode can only use a 12C verifier. " +
-      "A DBA can fix this by resetting the account's password, which writes " +
+      "A DBA can fix this without Thick mode by resetting the account's password, which writes " +
       "a 12C verifier (given a suitable SQLNET.ALLOWED_LOGON_VERSION_SERVER)"
     );
   }
@@ -45,12 +49,13 @@ export function describeOracleThinModeRefusal(message: string): string | null {
   if (message.includes("njs-529")) {
     // ERR_WALLET_TYPE_NOT_SUPPORTED in the driver's lib/errors.js. Its text says
     // nothing about Thin mode, so the generic substring below never catches it,
-    // and it is the one refusal here with a way out on the client: Thin mode
-    // reads PEM, so converting the wallet is enough.
+    // and it is the one refusal here with a way out that costs nothing: Thin
+    // mode reads PEM, so converting the wallet is enough.
     return (
       "Thin mode reads only a PEM wallet, and this one is not PEM (typically an sso-only " +
-      "cwallet.sso). Convert it to ewallet.pem " +
-      "(orapki wallet pkcs12_to_pem, or openssl against the PKCS#12)"
+      "cwallet.sso). Converting it to ewallet.pem avoids Thick mode entirely " +
+      "(orapki wallet pkcs12_to_pem, or openssl against the PKCS#12); otherwise use Thick mode, " +
+      "which reads the sso wallet as it stands"
     );
   }
   if (message.includes("njs-089")) {
@@ -65,6 +70,52 @@ export function describeOracleThinModeRefusal(message: string): string | null {
     return "the driver reports a feature Thin mode does not implement";
   }
   return null;
+}
+
+/**
+ * What to tell the operator when `initOracleClient({ libDir })` throws.
+ *
+ * The old message said one thing for every failure - "verify the path points at
+ * an installed Instant Client 'lib' directory" - and for the two failures that
+ * actually happen that advice is wrong in both directions:
+ *
+ * - `NJS-045` is not about the path at all. It means this build has no
+ *   node-oracledb Thick-mode addon to load, which is a defect of how the app was
+ *   packaged, not of anything the operator configured: the package's loader carries
+ *   no addon for the platform, or a channel left the platform's addon out. The operator
+ *   can stare at a perfectly good Instant Client directory forever.
+ * - `DPI-1047` means the addon loaded and then could not pull in the client
+ *   libraries. On Linux that is almost never a wrong path: `libclntsh.so` has no
+ *   RUNPATH, so its siblings (`libnnz*.so`, `libclntshcore.so`) are found only
+ *   through the system library search path, and node-oracledb's own
+ *   documentation says never to rely on `libDir` there.
+ */
+export function describeOracleClientLoadFailure(libDir: string, detail: string): string {
+  const lower = detail.toLowerCase();
+  if (lower.includes("njs-045")) {
+    return (
+      `This build has no node-oracledb Thick mode binary for ${process.platform}-${process.arch}, ` +
+      `so ORACLE_CLIENT_LIB_DIR=${libDir} could not be used: ${detail}. ` +
+      "This is a packaging defect of the build, not a problem with the path - the driver's native " +
+      "addon is missing or was resolved from a rewritten directory. Report it with the platform and " +
+      "architecture above."
+    );
+  }
+  if (lower.includes("dpi-1047")) {
+    return (
+      `The Oracle Client libraries in ORACLE_CLIENT_LIB_DIR=${libDir} could not be loaded: ${detail}. ` +
+      "On Linux the directory must ALSO be on the system library search path - add it to a file under " +
+      "/etc/ld.so.conf.d/ and run ldconfig, or set LD_LIBRARY_PATH before Node starts - because " +
+      "libclntsh has no RUNPATH and cannot find its own siblings otherwise. On Debian 13 also check " +
+      "that libaio.so.1 resolves (the distribution ships libaio.so.1t64 and the client asks for " +
+      "libaio.so.1)."
+    );
+  }
+  return (
+    `Failed to load the Oracle Instant Client from ORACLE_CLIENT_LIB_DIR=${libDir}: ${detail}. ` +
+    "Verify the path points at an installed Oracle Instant Client directory " +
+    "(Instant Client 19c is required to reach Oracle 11.2 servers)."
+  );
 }
 
 /**
@@ -114,7 +165,7 @@ export const ORACLE_DRIVER_ERRORS = Object.freeze({
   driver: "oracledb",
   configRefusal: (message: string, error: Error): string | null => {
     const reason = describeOracleThinModeRefusal(message);
-    return reason ? `${reason}: ${error.message}. ${ORACLE_THIN_MODE_ONLY}` : null;
+    return reason ? `${reason}: ${error.message}. ${ORACLE_THICK_MODE_REMEDY}` : null;
   },
   credentialWords: Object.freeze(["ora-01017"]),
   accessRefusal: (fields) =>

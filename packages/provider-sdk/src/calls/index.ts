@@ -11,7 +11,7 @@
  * readable pieces and the connection's read-only mode, `dialectRowActionArguments`, the arguments Studio hands a
  * dialect's row action function (`DialectRowActionFunction`): the object's path, the action's id and its scope
  * (`DialectRowActionScope`): the object's kind and the connection's read-only mode, `envReader`, the declared
- * environment behind `ctx.env`, `SocketEgress`, the host's socket egress service behind `ctx.socketEgress`,
+ * environment behind `ctx.env`, `SocketEgress`, the host's socket egress service behind `ctx.socketEgress` and an open's `ctx.metadataEgress`,
  * `ReadAllowance`, the host's billed-read allowance service
  * behind `ctx.readAllowance`, and the host's
  * checks of a call: `checkExecuteRequest`, which refuses a request field the session does not honour,
@@ -163,6 +163,12 @@ export {
   type ConnectionImportEntry,
   type ConnectionImportReader,
   type ConnectionImportSsl,
+  CONNECTION_PASTE_FIELDS_MAX,
+  CONNECTION_PASTE_SENTENCE_MAX_CHARACTERS,
+  CONNECTION_PASTE_SENTENCES_MAX,
+  CONNECTION_PASTE_TEXT_MAX_BYTES,
+  CONNECTION_PASTE_VALUE_MAX_CHARACTERS,
+  type ConnectionPasteReader,
   DIALECT_REQUEST_MAX_BYTES,
   type DialectRequestColumn,
   type DialectRequestFunction,
@@ -180,6 +186,7 @@ export {
   type FunctionTableSlot,
   KEPT_STATEMENT_MAX_BYTES,
   type ProviderFunction,
+  type PasteReading,
   type ProviderFunctions,
   REQUEST_IDENTITY_MAX_CHARACTERS,
   type RequestReading,
@@ -227,6 +234,7 @@ export {
   sparseRowsSource,
 } from "./results";
 export {
+  AGENT_DNS_LABEL_PATTERN,
   checkAgentFacet,
   checkAgentReadingRequest,
   checkAgentReadingSession,

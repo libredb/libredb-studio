@@ -14,8 +14,8 @@
  *
  * Answer changes, stage 3 parity rows: A2, one fixed sentence for the `request` code, where legacy forwarded the
  * console parser's sentence; every other refusal answers the legacy sentence byte for byte, one code per sentence;
- * A3, the MCP description in fewer words, every fact kept; A4, one read-past sentence for every cut and every count,
- * true for either cut, offering to raise max_rows only where max_rows made the cut.
+ * A3, the MCP description in fewer words, every fact kept. The read-past text, A4 until the SDK stated one text for
+ * each cut and count, is the legacy words again.
  */
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
@@ -387,9 +387,6 @@ const DESCRIPTION_CLAUSES: readonly (readonly [string, string])[] = [
   ],
 ];
 
-/** What the read-past text adds to the legacy words of a cut by bytes, for a cut by rows alone (A4). */
-const READ_PAST_ROWS_CLAUSE = ", or, where max_rows made the cut rather than the result's size, raise it (at most 500)";
-
 describe("the MCP tool", () => {
   test("run_s3_read is the legacy MCP facet's tool, title and words, and answers the provider's warnings", () => {
     expect(engine?.grants?.grants.exposable).toBe(true);
@@ -433,18 +430,20 @@ describe("the MCP tool", () => {
     expect(legacyLongest).toBeGreaterThan(AGENT_MCP_DESCRIPTION_BOUND.maxLength);
   });
 
-  test("A4: readPast is one sentence true for either cut: raising max_rows is offered only where max_rows made the cut", () => {
+  test("S3's read-past text offers raising max_rows only where max_rows made the cut, and names one row as 1 row", () => {
+    // The legacy words for each cut and count, byte for byte: readPast in src/lib/agent/languages/s3api/mcp.ts at
+    // 99045ca7a chose raise max_rows (at most 500) for a cut by rows alone, and row in the singular for one row.
+    const byCut = mcp.text.readPastByCut;
+    if (byCut === undefined) throw new Error("The language data states no read-past text by cut.");
+    expect(mcp.text).not.toHaveProperty("readPast");
     const shown = String(legacy.mcp.readPast.shown);
-    const text = filled(mcp.text.readPast, { shown });
-    // A cut by bytes: the legacy words, which never offer max_rows. A cut by rows: the same words, then raising
-    // max_rows, only where max_rows made the cut, as legacy offered it for a cut by rows.
-    expect(legacy.mcp.readPast.bytes).toBe(legacy.mcp.readPast.rows.replace("raise max_rows (at most 500), or ", ""));
-    expect(text).toBe(`${legacy.mcp.readPast.bytes.slice(0, -1)}${READ_PAST_ROWS_CLAUSE}.`);
-    expect(text.split("max_rows")).toHaveLength(2);
-    expect(READ_PAST_ROWS_CLAUSE).toContain("where max_rows made the cut rather than the result's size");
-    expect(READ_PAST_ROWS_CLAUSE).toContain("(at most 500)");
-    // The count's noun waits for the SDK's read-past text by cut reason and count (m13-28): one row still reads rows.
-    expect(legacy.mcp.readPast.oneRow).toBe(legacy.mcp.readPast.rows.replace("the 7 rows", "the 1 row"));
+    expect(filled(byCut.maxRows.many, { shown })).toBe(legacy.mcp.readPast.rows);
+    expect(filled(byCut.resultBytes.many, { shown })).toBe(legacy.mcp.readPast.bytes);
+    expect(filled(byCut.maxRows.one)).toBe(legacy.mcp.readPast.oneRow);
+    expect(filled(byCut.resultBytes.one)).toBe(legacy.mcp.readPast.oneRowBytes);
+    // A cut by bytes never offers max_rows, which cannot help there.
+    expect(legacy.mcp.readPast.bytes).not.toContain("max_rows");
+    expect(legacy.mcp.readPast.oneRowBytes).not.toContain("max_rows");
   });
 
   test("the rest of the tool is what Studio fixes for every tool stated as data, as the legacy facet stated it", () => {

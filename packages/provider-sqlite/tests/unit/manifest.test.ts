@@ -140,7 +140,12 @@ describe("the manifest", () => {
 
   test("the grants equal the legacy register row, with the reasons byte for byte but the two the move made false", () => {
     // The register gained connectionFieldClasses after the move, empty for an engine that declares no field of its own.
-    expect(engine?.grants?.grants).toEqual({ ...legacyRow.grants, connectionFieldClasses: [] } as never);
+    // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
+    expect(engine?.grants?.grants).toEqual({
+      ...legacyRow.grants,
+      metadataEndpoint: false,
+      connectionFieldClasses: [],
+    } as never);
     const reasons = engine?.grants?.reasons as Record<string, string> | undefined;
     expect(Object.keys(reasons ?? {}).sort()).toEqual(Object.keys(legacyRow.reasons).sort());
     const unchanged = Object.keys(legacyRow.reasons).filter(

@@ -266,7 +266,7 @@ describe("the language's words", () => {
     expect(filled(mcp.text.title)).toBe(legacy.mcp.title);
     expect(filled(mcp.text.description, legacy.mcp.description)).toBe(legacy.mcp.description.text);
     expect(filled(mcp.text.fewerFields)).toBe(legacy.mcp.fewerFields);
-    expect(filled(mcp.text.readPast, { shown: String(legacy.mcp.readPast.shown) })).toBe(legacy.mcp.readPast.text);
+    expect(filled(mcp.text.readPast!, { shown: String(legacy.mcp.readPast.shown) })).toBe(legacy.mcp.readPast.text);
     expect(filled(mcp.text.rowOverCap)).toBe(legacy.mcp.rowOverCap);
     // The legacy members the declared vocabulary has no slot for are the ones Studio's declared composer fixes for every
     // declared language (src/lib/agent/languages/declared-client.ts and declared-mcp.ts): equal, so no answer change.

@@ -16,8 +16,11 @@
  * node:crypto (`signedAssertion`), and admits the keys jose admitted for RS256: a PKCS #8 PEM whose text starts with
  * its label, whose body is base64, and whose key is RSA of at least 2048 bits. jose refused a shorter RSA key only when
  * it signed, with its own TypeError; this refuses it before any request with the key-unreadable sentence. The
- * metadata lane dials through the call's egress service as every lane does: Studio's host refuses a link-local or
- * metadata address for every package, so the metadata server is reached only where that service admits its address.
+ * metadata lane dials through the open's metadata egress service (`OpenContext.metadataEgress`), the one service
+ * Studio's host answers the metadata server's link-local address with, and only where the open holds one: it is
+ * handed only to an operator-seeded connection whose operator set BIGQUERY_SERVER_CREDENTIALS=true, and answers the
+ * one metadata host the manifest declares. Where the open holds none, the metadata step is refused by name before any
+ * lane is built. Every other lane dials through the call's socket egress service.
  */
 import { createPrivateKey, type KeyObject, sign } from "node:crypto";
 import {
@@ -59,10 +62,16 @@ export interface GoogleTokenSourceDeps {
   /** createTextTransport in production; called at most once per lane kind, with options from authLaneOptions. */
   createTransport(options: TextTransportOptions, lane: GoogleAuthLane): TextTransport;
   /**
-   * The call's socket egress lookup, which every socket of every lane dials through: built from the call's egress
+   * The call's socket egress lookup, which every socket of the token lane dials through: built from the call's egress
    * service, so a refusal of the service reaches the caller as the very object.
    */
   readonly lookup: LookupSource;
+  /**
+   * The open's metadata egress lookup, which every socket of the metadata lane dials through, built from the open's
+   * metadata egress service as `lookup` is from its socket egress service; null where the open holds no metadata egress
+   * service, and the metadata step is then refused by name.
+   */
+  readonly metadataLookup: LookupSource | null;
 }
 
 export const GOOGLE_TOKEN_SOURCE_SENTENCES = Object.freeze({
@@ -70,6 +79,8 @@ export const GOOGLE_TOKEN_SOURCE_SENTENCES = Object.freeze({
   keyUnreadable:
     "The service-account key's private_key could not be read as an RSA PKCS #8 key, so Studio cannot sign with it",
   closed: "The Google token source is closed",
+  noMetadataEgress:
+    "Studio handed this connection no metadata egress service, so the BigQuery provider does not dial the metadata server, the last step of the server's own identity; name a credential file with GOOGLE_APPLICATION_CREDENTIALS instead",
 });
 
 const S = GOOGLE_TOKEN_SOURCE_SENTENCES;
@@ -209,8 +220,13 @@ const jwtBearerGrant: Strategy<"service_account"> = async (credentials, context)
 const refreshTokenGrant: Strategy<"authorized_user"> = async (credentials, context) =>
   postGrant(await refreshTokenForm(credentials), context);
 
-/** The metadata server: a GET for the scope, on a lane that carries the flavor header the server requires. */
+/**
+ * The metadata server: a GET for the scope, on a lane that carries the flavor header the server requires and dials
+ * through the open's metadata egress lookup; refused by name where the open holds none, before any lane is built.
+ */
 const metadataToken: Strategy<"metadata"> = async (credentials, context) => {
+  const { metadataLookup } = context.deps;
+  if (metadataLookup === null) throw new DatabaseConfigError(S.noMetadataEgress);
   const origin = parseMetadataHost(credentials.host);
   const url = endpointUrl(
     origin,
@@ -221,7 +237,7 @@ const metadataToken: Strategy<"metadata"> = async (credentials, context) => {
   const lane = context.lane("metadata", () => ({
     origin,
     headers: { "metadata-flavor": "Google" },
-    lookup: context.deps.lookup,
+    lookup: metadataLookup,
   }));
   return lane.request({
     method: "GET",

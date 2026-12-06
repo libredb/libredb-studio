@@ -20,6 +20,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { AgentComposedSqlError, type AgentCatalogKind, type CatalogRows } from "@libredb/provider-sdk/agent";
+import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { literalStandard } from "@libredb/provider-sdk/sql";
 import {
   captureBuild,
@@ -34,7 +35,11 @@ import {
   retryRewrite,
   statisticsBuild,
 } from "../../src/overlay";
+import { pasteReader } from "../../src/paste";
 import legacy from "../fixtures/legacy-agent-dialect.json" with { type: "json" };
+import manifestJson from "../../libredb-provider.json" with { type: "json" };
+
+const manifest = manifestJson as unknown as ProviderManifest;
 
 const golden = legacy.engines.postgres;
 const COMPOSERS = {
@@ -60,7 +65,7 @@ function outcome(compose: () => string): string | { reasonCode: string; message:
 }
 
 describe("PostgreSQL's agent overlay", () => {
-  test("the function table serves the eight overlay functions the manifest names under postgres alone, and no retry", () => {
+  test("the function table serves the ten overlay functions the manifest names and the paste reader under postgres alone, the retry's two among them", () => {
     expect(Object.keys(POSTGRES_FUNCTIONS)).toEqual(["postgres"]);
     expect(Object.keys(POSTGRES_FUNCTIONS.postgres).sort()).toEqual([
       "captureBuild",
@@ -70,9 +75,13 @@ describe("PostgreSQL's agent overlay", () => {
       "catalogStatistics",
       "digitRunShapeTest",
       "emailShapeTest",
+      "pasteReader",
+      "retryMatches",
+      "retryRewrite",
       "statisticsBuild",
     ]);
     expect(POSTGRES_FUNCTIONS.postgres.catalogColumns).toBe(catalogColumns);
+    expect(POSTGRES_FUNCTIONS.postgres.pasteReader).toBe(pasteReader);
   });
 
   test("catalog reads and the table profile's shape tests are what the legacy golden file records", () => {
@@ -123,6 +132,31 @@ describe("PostgreSQL's agent overlay", () => {
     expect(repaired).toContain("LEFT JOIN pg_catalog.pg_class kc");
     // A statement without the ownership tests is left as it is.
     expect(retryRewrite("SELECT 1")).toBe("SELECT 1");
+  });
+
+  test("the catalog read retries once without the extension ownership tests when the server lacks pg_depend or pg_extension", () => {
+    // The manifest states the retry by the two names the table serves, as the legacy overlay's retry was
+    // `{ matches: isMissingExtensionCatalogError, rewrite: withoutExtensionOwnershipTest }`.
+    const engine = manifest.engines[0];
+    const catalogRead = engine?.agent?.overlay?.dialect?.catalogRead;
+    expect(catalogRead?.retry).toEqual({ matches: "retryMatches", rewrite: "retryRewrite" });
+    const table: Record<string, unknown> = POSTGRES_FUNCTIONS.postgres;
+    const matches = table[String(catalogRead?.retry?.matches)] as (message: string) => boolean;
+    const rewrite = table[String(catalogRead?.retry?.rewrite)] as (sql: string) => string;
+    expect([matches, rewrite]).toEqual([retryMatches, retryRewrite]);
+    // A server without the extension catalogs refuses each composed read on them; the read Studio sends once more is
+    // the rewrite, which names neither, so the second read is not refused for the same reason and no third is sent.
+    for (const kind of KINDS) {
+      const composed = COMPOSERS[kind]({ kind }, literalStandard);
+      expect(matches('relation "pg_depend" does not exist')).toBe(true);
+      const retried = rewrite(composed);
+      expect(retried, kind).not.toBe(composed);
+      expect(retried, kind).not.toContain("pg_depend");
+      expect(retried, kind).not.toContain("JOIN pg_extension");
+      expect(rewrite(retried), kind).toBe(retried);
+    }
+    // Any other refusal is the read's answer as it is.
+    expect(matches("permission denied for table orders")).toBe(false);
   });
 
   test("the retry answers an error naming either catalog the ownership tests join, in any case, and nothing else", () => {

@@ -3,12 +3,18 @@
  * the move (the Oracle cases of tests/unit/db/errors.test.ts at 06446c4c0), each class now the contract kind Studio
  * answers it as, and the raised record `toThrown` builds.
  *
- * One answer changed on purpose: a Thin-mode refusal no longer names Thick mode as its remedy, since the package ships
- * Thin mode only. Each refusal keeps its cause, and NJS-529 keeps the PEM conversion, the one remedy that stays true.
+ * A Thin-mode refusal names Thick mode as its remedy, as the legacy row did, since the package loads Thick mode from
+ * its declared native files when ORACLE_CLIENT_LIB_DIR names a directory (./thick-mode.ts). The legacy sentences
+ * pointed at a section of the Oracle provider document as well; the package's sentences do not, since that document
+ * is not in the repository while the provider isolation runs.
  */
 import { describe, expect, test } from "bun:test";
 import { PROVIDER_ERROR_KEY } from "@libredb/provider-sdk/errors";
-import { describeOracleThinModeRefusal, ORACLE_DRIVER_ERRORS } from "../../src/driver-errors";
+import {
+  describeOracleClientLoadFailure,
+  describeOracleThinModeRefusal,
+  ORACLE_DRIVER_ERRORS,
+} from "../../src/driver-errors";
 import {
   ExecutionProfileError,
   mapDriverError,
@@ -86,17 +92,21 @@ describe("mapDriverError", () => {
       "LDAP naming is not supported by node-oracledb in Thin mode",
       "Thin mode does not implement",
     ],
-  ])("Oracle %s maps to the non-retryable config kind, naming Thin mode only and no Thick mode", (_t, text, cause) => {
-    const result = mapped(new Error(text));
-    // NJS-116's own text holds "password", so the credential words would answer it if the Thin-mode reading did not
-    // run first.
-    expect(result.kind).toBe("config");
-    expect(result.message).toContain(cause);
-    expect(result.message).toContain(text);
-    expect(result.message).toContain("connects to Oracle in node-oracledb's Thin mode only");
-    expect(result.message).not.toContain("ORACLE_CLIENT_LIB_DIR");
-    expect(result.message).not.toMatch(/use Thick mode|Thick mode is the remedy/);
-  });
+  ])(
+    "Oracle %s maps to the non-retryable config kind, and a Thin-mode refusal names Thick mode as its remedy",
+    (_t, text, cause) => {
+      const result = mapped(new Error(text));
+      // NJS-116's own text holds "password", so the credential words would answer it if the Thin-mode reading did not
+      // run first.
+      expect(result.kind).toBe("config");
+      expect(result.message).toContain(cause);
+      expect(result.message).toContain(text);
+      expect(result.message).toContain(
+        "Thick mode is the remedy: set ORACLE_CLIENT_LIB_DIR to an installed Oracle Instant Client directory (on Linux the directory must also be on the loader path).",
+      );
+      expect(result.message).not.toContain("Thin mode only");
+    },
+  );
 
   test.each([
     ["Oracle invalid SQL statement (ORA-00900)", shaped("ORA-00900: invalid SQL statement", { errorNum: 900 })],
@@ -179,22 +189,57 @@ describe("describeOracleThinModeRefusal", () => {
     expect(describeOracleThinModeRefusal("njs-138: ...")).toContain("12.1");
   });
 
-  test("names the verifier for NJS-116, and the DBA's way out", () => {
+  test("names the verifier for NJS-116, and the DBA's way out without Thick mode", () => {
     const reason = describeOracleThinModeRefusal("njs-116: password verifier type 0x939");
     expect(reason).toContain("verifier");
-    expect(reason).toContain("resetting the account's password");
-    expect(reason).not.toContain("Thick mode");
+    expect(reason).toContain("can fix this without Thick mode by resetting the account's password");
   });
 
   test("names native network encryption for NJS-533", () => {
     expect(describeOracleThinModeRefusal("njs-533: ...")).toContain("Native Network Encryption");
   });
 
-  test("names the PEM conversion, the one way out of an sso-only wallet, for NJS-529", () => {
+  test("names both ways out of an sso-only wallet for NJS-529", () => {
     const reason = describeOracleThinModeRefusal("njs-529: invalid wallet content format");
+    // Thin mode reads PEM only, so converting the wallet is a real alternative to installing an Instant Client.
     expect(reason).toContain("PEM");
     expect(reason).toContain("ewallet.pem");
-    expect(reason).not.toContain("Thick mode");
+    expect(reason).toContain("otherwise use Thick mode, which reads the sso wallet as it stands");
+  });
+});
+
+describe("describeOracleClientLoadFailure", () => {
+  test("NJS-045 is reported as a packaging defect of the build, naming platform and arch", () => {
+    const message = describeOracleClientLoadFailure(
+      "/opt/oracle/instantclient_19_28",
+      "Error: NJS-045: cannot load a node-oracledb Thick mode binary for Node.js",
+    );
+
+    expect(message).toContain("NJS-045");
+    expect(message).toContain(`${process.platform}-${process.arch}`);
+    // The operator must not go hunting for a path problem that is not one.
+    expect(message).toContain("packaging");
+  });
+
+  test("DPI-1047 points at the loader path and libaio", () => {
+    const message = describeOracleClientLoadFailure(
+      "/opt/oracle/instantclient_19_28",
+      'Error: DPI-1047: Cannot locate a 64-bit Oracle Client library: "libnnz19.so: cannot open shared object file"',
+    );
+
+    expect(message).toContain("/opt/oracle/instantclient_19_28");
+    expect(message).toContain("ldconfig");
+    expect(message).toContain("LD_LIBRARY_PATH");
+    expect(message).toContain("libaio.so.1");
+  });
+
+  test("any other failure keeps a generic message that still names the variable", () => {
+    const message = describeOracleClientLoadFailure("/tmp/ic", "Error: something else entirely");
+
+    expect(message).toContain("ORACLE_CLIENT_LIB_DIR");
+    expect(message).toContain("/tmp/ic");
+    expect(message).toContain("something else entirely");
+    expect(message).not.toContain("NJS-045");
   });
 });
 

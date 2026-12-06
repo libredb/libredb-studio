@@ -9,26 +9,39 @@
  * request is admitted by the language's one admission (`composeDeclaredAdmission` there), its declared form and then,
  * where the form names one, its package's reader; its repair identity is the SHA-256 of `<language>:` and the admitted
  * request's identity, the form's or the reader's, or of `<language>-raw:` and the text where the admission refuses it,
- * and the identity is never logged, shown or sent; it overrides only `run_read_query`, one definition for the
- * investigation and, where the text states the data analysis group, the `data-analysis` workflow, described by the
- * investigation's declared tool description, whose input is a strict object of a non-empty `statement` and an optional
- * `rationale`, and defines no tool of its own (`present_answer` is Studio's own definition); a plan or a profile is
+ * and the identity is never logged, shown or sent; it overrides `run_read_query`, one definition for the
+ * investigation, where the text states the data analysis group the `data-analysis` workflow, and the workflow of each
+ * curated reading it offers (`offeredDeclaredReadings`), described by the investigation's declared tool description,
+ * whose input is a strict object of a non-empty `statement` and an optional `rationale`; the one tool it defines is
+ * each offered reading's own, in that reading's workflow alone, named and described as declared (the description
+ * filled with no value), its input composed from the reading's fields and the language's admission, which reads a
+ * request field (`declaredReadingInput` in src/lib/db/operations/declared-reading.ts), and its operation `<language>.<reading id>.read`, the reading's generic
+ * descriptor (`present_answer` is Studio's own definition); where the language states a recommendation card, the
+ * workflow of the reading the card names also overrides `recommend_change` with the card's definition, and the facet's
+ * `recommendationCard` is the card that reads a call of it, both composed by `./declared-card.ts` and handed in by its
+ * caller, so this composer reaches no provider host and no tool layer; a plan or a profile is
  * answered with Studio's `ANSWER_NOT_A_DATA_READ`, which its caller hands in; its grounding draws no relation, joins
  * the reason a run is ungrounded and the declared text with a newline, and carries the declared ungrounded planning
  * sentences, a frozen copy, only where the text states them, which a statement plan with no inventory on an engine that
  * is never listed is told in place of the shared no-inventory refusal; its workflow rules are the declared
- * investigation rule, Studio's `OPERATIONS_TOOL_RULE` and, where the group is stated, the declared data analysis rule
+ * investigation rule, Studio's `OPERATIONS_TOOL_RULE`, where the group is stated, the declared data analysis rule
  * followed by Studio's `AGENT_ANSWER_CONTRACT`, which its caller hands in, and `DATA_ANALYSIS_REPORT_RULE`, one space
- * apart, the close every module language's data analysis rule ends with; and it has no shortfall notice.
+ * apart, the close every module language's data analysis rule ends with, and each offered reading's declared workflow
+ * rule (`workflow.toolRule`), filled with no value; and it has no shortfall notice of its own: the run loop tells a
+ * report held for a reading's declared shortfall that shortfall's declared notice (`declaredShortfallNotice` in
+ * `./declared-readings.ts`).
  */
 import { createHash } from "node:crypto";
 import type { StatementLanguageAgent } from "@libredb/provider-sdk/manifest";
 import { z } from "zod";
 import type { DeclaredAdmission } from "@/lib/db/operations/declared-language-read";
+import { declaredReadingInput } from "@/lib/db/operations/declared-reading";
 import type { AgentInventoryNoun } from "../inventory-noun";
-import type { AgentToolDefinition } from "../tools";
-import { filledAnalysisText, filledText } from "./declared-client";
-import type { AgentDeclaredReadOperation, AgentLanguageServerPack } from "./pack";
+import type { AgentDeclaredReadingOperation, AgentDeclaredToolName, AgentToolDefinition } from "../tools";
+import { filledAnalysisText, filledText, offeredDeclaredReadings } from "./declared-client";
+import { fillAgentText } from "./declared-words";
+import type { DeclaredCardComposition } from "./declared-card";
+import type { AgentDeclaredReadOperation, AgentLanguageServerPack, AgentRecommendationCard } from "./pack";
 import { canonicalText, DATA_ANALYSIS_REPORT_RULE, OPERATIONS_TOOL_RULE } from "./shared";
 
 /** The investigation's statement: one request, and why the model wrote it, accepted and not recorded. */
@@ -42,7 +55,11 @@ const DECLARED_STATEMENT_INPUT = z.strictObject({
  * frozen, answering a plan or a profile with `answerNotADataRead`, closing a stated data analysis rule with
  * `answerContract` (Studio's `AGENT_ANSWER_CONTRACT`, which its caller hands in, so this composer imports nothing of
  * the tool layer, whose closure reaches module languages' refusals) and `DATA_ANALYSIS_REPORT_RULE`, and carrying the
- * text's `writtenIn` and its grounding's `ungroundedPlanning` each only where the text states it.
+ * text's `writtenIn` and its grounding's `ungroundedPlanning` each only where the text states it; `card` is the
+ * composition of the language's recommendation card (`composeDeclaredCard`), handed in exactly where it states one.
+ *
+ * @throws {Error} Naming the language, where `card` is handed in and the language states no card, or is left out and
+ *   it states one: a host defect.
  */
 export function composeDeclaredServerPack(
   name: string,
@@ -50,7 +67,13 @@ export function composeDeclaredServerPack(
   answerNotADataRead: string,
   answerContract: string,
   admission: DeclaredAdmission,
+  card?: DeclaredCardComposition,
 ): AgentLanguageServerPack {
+  if ((agent.card === undefined) !== (card === undefined)) {
+    throw new Error(
+      `The statement language ${JSON.stringify(name)} ${agent.card === undefined ? "states no recommendation card and was handed one" : "states a recommendation card and was handed none"}: a host defect.`,
+    );
+  }
   const { text } = agent;
   const analysis = text.dataAnalysis;
   const readOperation = `${name}.query.read` as AgentDeclaredReadOperation;
@@ -61,6 +84,24 @@ export function composeDeclaredServerPack(
     operationId: readOperation,
   });
   const readOverride = Object.freeze({ run_read_query: runReadQuery });
+  const readings = offeredDeclaredReadings(agent);
+  const readingOverrides = readings.map((reading) => {
+    const tool: AgentToolDefinition = Object.freeze({
+      name: reading.tool.name as AgentDeclaredToolName,
+      description: fillAgentText(reading.tool.description, {}),
+      inputSchema: declaredReadingInput(reading, admission),
+      operationId: `${name}.${reading.id}.read` as AgentDeclaredReadingOperation,
+    });
+    const carded = card !== undefined && reading.id === agent.card?.reading;
+    return [
+      reading.workflow.type,
+      Object.freeze({
+        run_read_query: runReadQuery,
+        [tool.name]: tool,
+        ...(carded ? { recommend_change: card.definition } : {}),
+      }),
+    ] as const;
+  });
   return Object.freeze({
     adapter: Object.freeze({
       readOperation,
@@ -77,9 +118,11 @@ export function composeDeclaredServerPack(
     toolOverrides: Object.freeze({
       investigation: readOverride,
       ...(analysis === undefined ? {} : { "data-analysis": readOverride }),
+      ...Object.fromEntries(readingOverrides),
     }),
     baseDefinitions: Object.freeze({}),
     answerNotADataRead,
+    ...(card === undefined ? {} : { recommendationCard: card.card as AgentRecommendationCard }),
     grounding: Object.freeze({
       omissionAdvice: filledText(text, "grounding", "omissionAdvice", {}),
       relations: false,
@@ -101,6 +144,9 @@ export function composeDeclaredServerPack(
               DATA_ANALYSIS_REPORT_RULE,
             ].join(" "),
           }),
+      ...Object.fromEntries(
+        readings.map((reading) => [reading.workflow.type, fillAgentText(reading.workflow.toolRule, {})]),
+      ),
     }),
     shortfallNotices: Object.freeze({}),
     ...(text.writtenIn === undefined ? {} : { writtenIn: text.writtenIn }),

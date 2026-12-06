@@ -27,10 +27,13 @@
  *   languages' tools, which only the agent holds, are read by `moduleMcpToolConflicts` from the list boot's caller
  *   hands it;
  * - `paste-scheme`: a scheme an admitted engine's paste URL form lists that a paste reader bundled with Studio claims
- *   (`bundledReaderClaimsScheme` in ./connection-string), or that another admitted package's URL form lists. Bundled
+ *   (`bundledReaderClaimsScheme` in ./connection-string), or that another admitted package's URL form lists; and, for
+ *   an engine whose paste is no catch-all, a prefix it claims (its named reader's declared claims, or its URL form's
+ *   schemes written `<scheme>://`) that a bundled reader claims, or that is a prefix of, or starts with, a prefix
+ *   another admitted package's engine that is no catch-all claims, so two such rows never claim one text. Bundled
  *   readers are walked first, but a form that is no catch-all is walked before the bundled catch-all and would take
- *   its pastes, and a form the walk never reached would still put its format in the Paste URL box and its scheme on the
- *   login page; a paste that names a reader is not read, since no package reader runs.
+ *   its pastes, and a row the walk never reached would still put its format in the Paste URL box and its scheme on the
+ *   login page; a catch-all's claims are not compared, since it is offered a text only after every other row.
  * - `state-directory`: a state directory name or variable an admitted package's manifest states
  *   (`runtime.stateDirectory`) that a legacy record declares (`EngineRecord.stateDirectory`) or another admitted
  *   package states, names compared as written; every admitted package that states one is a claimant, whether or not
@@ -83,8 +86,9 @@
  * the grammar it declares and its grants read its text as SQL), logging once that it does not where the engine states
  * paging under a grammar no register row reviewed (`PAGING_NOT_HONOURED`), and composes once the read query forms
  * `run_read_query` reads (`composeReadQueryForms` in src/lib/sql/read-query-forms.ts: where its declaration states
- * `sqlText.readQueryForms` and Studio writes its pages), logging once that the tool does not serve forms it states
- * where Studio does not write its pages (`READ_QUERY_FORMS_NOT_SERVED`). The
+ * `sqlText.readQueryForms` under a grammar its row reviewed and whose text its grants read as SQL, and Studio writes its
+ * pages or the forms state the session's own), logging once that the tool does not serve forms it states otherwise
+ * (`READ_QUERY_FORMS_NOT_SERVED`). The
  * boot hands it the register its admission answers, Studio's register `STUDIO_GRANT_REGISTER` with each operator
  * package's lock grants and each bundled package's manifest grants as its package rows; a test may hand it a register of its own. It maps each engine a
  * refused package's lock entry names, but a legacy one, to the codes it was refused with. Every table keyed by engine
@@ -105,7 +109,7 @@ import {
   type SqlTextRequest,
 } from "./claim-grants";
 import { packageFieldRules } from "./connection-form";
-import { bundledReaderClaimsScheme } from "./connection-string";
+import { bundledReaderClaimsScheme, bundledReaderClaimsText } from "./connection-string";
 import { grammarSha256 } from "./grammar-digest";
 import { engineLanguageSha256 } from "./language-digest";
 import { grammarFromFacts } from "./sql-grammar";
@@ -475,6 +479,39 @@ function urlFormSchemes(engine: EngineDeclaration): readonly string[] {
   return engine.connection.connectionString.paste?.urlForm?.schemes.map(({ scheme }) => scheme) ?? [];
 }
 
+/**
+ * The prefixes `engine`'s paste claims where it is no catch-all: its named reader's declared claims, or its URL form's
+ * schemes, each written `<scheme>://`; none for a catch-all and for an engine that reads no paste.
+ */
+function claimedPrefixes(engine: EngineDeclaration): readonly string[] {
+  const { paste } = engine.connection.connectionString;
+  if (paste === null || paste.catchAll) return [];
+  return paste.claims ?? urlFormSchemes(engine).map((scheme) => `${scheme}://`);
+}
+
+/**
+ * The packages of `claims` whose engine claims, where its paste is no catch-all (`claimedPrefixes`), a named reader's
+ * prefix a bundled reader claims, or any prefix that is a prefix of, or starts with, a prefix an engine of another
+ * package claims: both packages of such a pair.
+ */
+function overlappingClaimants(claims: readonly Claim[]): ReadonlySet<AdmittedForCatalog> {
+  const stated = claims.flatMap(({ pkg, engine }) =>
+    claimedPrefixes(engine).map((prefix) => ({ pkg, engine, prefix })),
+  );
+  const found = new Set<AdmittedForCatalog>();
+  for (const { pkg, engine, prefix } of stated) {
+    if (engine.connection.connectionString.paste?.claims !== undefined && bundledReaderClaimsText(prefix))
+      found.add(pkg);
+    for (const other of stated) {
+      if (other.pkg !== pkg && (other.prefix.startsWith(prefix) || prefix.startsWith(other.prefix))) {
+        found.add(pkg);
+        found.add(other.pkg);
+      }
+    }
+  }
+  return found;
+}
+
 /** Whether `packages` holds a package other than `pkg`. */
 function another(packages: ReadonlySet<AdmittedForCatalog> | undefined, pkg: AdmittedForCatalog): boolean {
   return packages !== undefined && [...packages].some((other) => other !== pkg);
@@ -525,7 +562,7 @@ function claimRow({ pkg, engine }: Claim, register: GrantRegister): RegisterRow 
 /**
  * The grants of admitted engine `engine` of package `pkg` under `row`, or at every claim's restrictive value where
  * `row` is null, with its package's state directory claim: whether its manifest states one, and whether Studio's own
- * distribution ships the package.
+ * distribution ships the package; and whether its manifest states a metadata endpoint.
  */
 function grantsUnderRow({ pkg, engine }: Claim, row: RegisterRow | null): EngineGrants {
   return grantEngineClaims(
@@ -536,6 +573,7 @@ function grantsUnderRow({ pkg, engine }: Claim, row: RegisterRow | null): Engine
     declaredConnectionFieldRequest(engine),
     row,
     { stated: pkg.manifest.runtime.stateDirectory !== undefined, shipped: pkg.bundled },
+    pkg.manifest.runtime.metadataEndpoint !== undefined,
   );
 }
 
@@ -694,6 +732,7 @@ export function catalogConflicts(
       if (bundledReaderClaimsScheme(scheme) || another(pasteSchemes.get(scheme), pkg)) refuse(pkg, "paste-scheme");
     }
   }
+  for (const pkg of overlappingClaimants(claims)) refuse(pkg, "paste-scheme");
   const editorRules = [
     ["query-dialect", (facts) => facts.queryDialects, BUNDLED_QUERY_DIALECTS],
     ["tab-type", (facts) => facts.dialectEditors, HELD_DIALECT_EDITORS],
@@ -799,12 +838,12 @@ const PAGING_NOT_HONOURED =
   "A provider package's engine states sqlText.paging, and Studio does not write its pages: no register row reviewed the grammar it declares, so its session is sent bounded pages to apply or refuse";
 
 /**
- * The line an engine that states `sqlText.readQueryForms` and whose pages Studio does not write is logged with, once per
+ * The line an engine that states `sqlText.readQueryForms` and is composed no read query forms is logged with, once per
  * engine record, when its record is composed: `run_read_query` does not serve it (docs/providers/CONTRACT.md, clause
  * S-27). It names the package and the engine, never a text the package declares.
  */
 const READ_QUERY_FORMS_NOT_SERVED =
-  "A provider package's engine states sqlText.readQueryForms, and run_read_query does not serve it: Studio does not write its pages";
+  "A provider package's engine states sqlText.readQueryForms, and run_read_query does not serve it: no register row reviewed the grammar it declares, Studio does not read its text as SQL, or Studio does not write the pages it states sqlText.paging for";
 
 /**
  * The line an engine that states `editor.explainFormat` and is withheld a plan for a reason an operator can read is
@@ -866,8 +905,9 @@ export function composeServerCatalog(
     if (engine.sqlText?.paging !== undefined && statementGrammar !== null && !grants.reviewedGrammar) {
       logger.warn(PAGING_NOT_HONOURED, { route: COMPOSE_ROUTE, package: `${pkg.name} ${pkg.version}`, engine: id });
     }
-    // Read once: the words run_read_query says about the engine, which hold only where Studio writes its pages.
-    const readQueryForms = composeReadQueryForms(engine.sqlText?.readQueryForms, paging);
+    // Read once: the words run_read_query says about the engine, which hold only under a grammar a register row
+    // reviewed and whose text Studio reads as SQL, and only where Studio writes its pages or its session writes its own.
+    const readQueryForms = composeReadQueryForms(engine.sqlText?.readQueryForms, paging, grants);
     if (engine.sqlText?.readQueryForms !== undefined && readQueryForms === null) {
       logger.warn(READ_QUERY_FORMS_NOT_SERVED, {
         route: COMPOSE_ROUTE,

@@ -23,9 +23,12 @@ import { type AgentDeclaredLanguageId, planDeliverableOf } from "@/lib/agent/age
 import {
   composeDeclaredClientPack,
   type DeclaredAgentLanguage,
-  fillAgentText,
+  offeredDeclaredReadings,
 } from "@/lib/agent/languages/declared-client";
+import { fillAgentText } from "@/lib/agent/languages/declared-words";
+import { declaredReadingInput } from "@/lib/db/operations/declared-reading";
 import { composeDeclaredMcpFacet, declaredMcpFacets } from "@/lib/agent/languages/declared-mcp";
+import { composeDeclaredCard } from "@/lib/agent/languages/declared-card";
 import { composeDeclaredServerPack } from "@/lib/agent/languages/declared-server";
 import { composeDeclaredAdmission } from "@/lib/db/operations/declared-language-read";
 import { agentLanguageMcpFacets, type AgentLanguageMcpFacet, MODULE_MCP_TOOLS } from "@/lib/agent/languages/mcp";
@@ -36,10 +39,12 @@ import { OPERATIONS_VARIANT } from "@/lib/agent/workflow-tool-sets";
 import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
 import { admitDeclaredRequest, declaredRequestIdentity } from "@libredb/provider-sdk/manifest";
 import {
+  acmereadCardData,
   acmereadData,
   acmereadDataAnalysis,
   acmereadForm,
   acmereadMcp,
+  acmereadReadingData,
   acmereadText,
 } from "../../../helpers/declared-agent-language";
 import { shippedStatementLanguages } from "../../../helpers/declared-language-census";
@@ -204,8 +209,10 @@ describe("the composer of a data-declared language", () => {
     expect(facet.describe({ engines: "E", limits: "L" })).toEndWith(" Runs on E. L.");
     expect(facet.words.fewerFields).toBe(mcp.text.fewerFields as string);
     expect(facet.words.rowOverCap).toBe(mcp.text.rowOverCap as string);
-    expect(facet.words.readPast(12, "max_rows", "x")).toBe(written(mcp.text.readPast, { shown: "12" }));
-    expect(facet.words.readPast(12, "result_bytes", "y")).toBe(written(mcp.text.readPast, { shown: "12" }));
+    expect(facet.words.readPast(12, "max_rows", "x")).toBe(written(mcp.text.readPast as AgentText, { shown: "12" }));
+    expect(facet.words.readPast(12, "result_bytes", "y")).toBe(
+      written(mcp.text.readPast as AgentText, { shown: "12" }),
+    );
     // What a refused request never reached is said once, in the text's copy.
     expect(facet.words.reached).toBe(client.copy.reached);
     expect(issuesOf(facet.statementInput, "")).toEqual([["too_small", "statement cannot be empty"]]);
@@ -282,6 +289,104 @@ describe("the composer of a data-declared language", () => {
     const parts = { ...acmereadDataAnalysis(), classifierDescription: ["a ", "b"], objective: ["c", "d"] };
     const fromParts = composeDeclaredClientPack({ ...acmereadText(), dataAnalysis: parts }).variants["data-analysis"];
     expect([fromParts?.classifierDescription, fromParts?.objective]).toEqual(["a b", "cd"]);
+  });
+
+  test("a declared language that states readings has a variant per reading's workflow with its tools, rule and verifier", () => {
+    const data = acmereadReadingData("acmeread");
+    const agent = data.agent as NonNullable<typeof data.agent>;
+    const [reading] = agent.readings as NonNullable<typeof agent.readings>;
+    if (reading === undefined) throw new Error("the planted language states no reading");
+    const planStatement = `the sample that answers ${randomUUID()}`;
+    const planned = { ...reading, workflow: { ...reading.workflow, planStatement } };
+
+    for (const stated of [reading, planned]) {
+      const client = composeDeclaredClientPack(agent.text, [stated]);
+      expect(Object.keys(client.variants)).toEqual(["investigation", "operations", "database-assessment"]);
+      const variant = client.variants["database-assessment"];
+      expect<unknown>(variant).toEqual({
+        tools: ["run_read_query", "sample_widgets", "compose_report"],
+        narrowedExtras: ["sample_widgets"],
+        classifierDescription: reading.workflow.classifierDescription as string,
+        objective: reading.workflow.objective as string,
+        planDeliverable: stated === reading ? "inherits" : { kind: "statement", noun: planStatement },
+        canAutoExecute: false,
+        requires: [],
+        verifier: reading.goal.verifier,
+      });
+      for (const member of [variant, variant?.tools, variant?.narrowedExtras, variant?.requires]) {
+        expect(Object.isFrozen(member)).toBe(true);
+      }
+    }
+
+    // The server facet: the workflow reads the declared run_read_query and the reading's own tool, and its rule is the
+    // reading's declared rule.
+    const admission = composeDeclaredAdmission(agent.request, null);
+    const server = composeDeclaredServerPack("acmeread", agent, "x", AGENT_ANSWER_CONTRACT, admission);
+    expect(Object.keys(server.toolOverrides)).toEqual(["investigation", "database-assessment"]);
+    const overrides = server.toolOverrides["database-assessment"] ?? {};
+    expect(Object.keys(overrides)).toEqual(["run_read_query", "sample_widgets"]);
+    expect(overrides.run_read_query).toBe(server.toolOverrides.investigation?.run_read_query);
+    const tool = (
+      overrides as Record<string, { name: string; description: string; operationId?: string; inputSchema: unknown }>
+    ).sample_widgets;
+    expect(tool?.name).toBe("sample_widgets");
+    expect(tool?.description).toBe(reading.tool.description as string);
+    expect(tool?.operationId).toBe("acmeread.sample.read");
+    expect(tool?.inputSchema).toBe(declaredReadingInput(reading, admission));
+    expect(server.workflowToolRules["database-assessment"]).toBe(reading.workflow.toolRule as string);
+
+    // A reading the language's recommendation card names is offered with the card: its workflow is offered
+    // recommend_change, overridden by the card's definition, and the card reads a call of it.
+    const carded = acmereadCardData("acmecarded", "run_acmecarded_read");
+    const cardedAgent = carded.agent as NonNullable<typeof carded.agent>;
+    const cardedClient = composeDeclaredClientPack(
+      cardedAgent.text,
+      offeredDeclaredReadings(cardedAgent),
+      cardedAgent.readings,
+      cardedAgent.card,
+    );
+    expect(Object.keys(cardedClient.variants)).toEqual(["investigation", "operations", "query-optimization"]);
+    expect<readonly string[] | undefined>(cardedClient.variants["query-optimization"]?.tools).toEqual([
+      "run_read_query",
+      "gauge_widgets",
+      "recommend_change",
+      "compose_report",
+    ]);
+    const card = composeDeclaredCard(cardedAgent.card as NonNullable<typeof cardedAgent.card>);
+    const cardedServer = composeDeclaredServerPack(
+      "acmecarded",
+      cardedAgent,
+      "x",
+      AGENT_ANSWER_CONTRACT,
+      composeDeclaredAdmission(cardedAgent.request, null),
+      card,
+    );
+    expect(Object.keys(cardedServer.toolOverrides)).toEqual(["investigation", "query-optimization"]);
+    expect(cardedServer.toolOverrides["query-optimization"]?.recommend_change).toBe(card.definition);
+    expect(cardedServer.recommendationCard).toBe(card.card as never);
+    expect(Object.keys(cardedServer.workflowToolRules)).toEqual(["investigation", "operations", "query-optimization"]);
+    // The card is handed in exactly where the language states one: either way round is a host defect, by name.
+    expect(() =>
+      composeDeclaredServerPack(
+        "acmecarded",
+        cardedAgent,
+        "x",
+        AGENT_ANSWER_CONTRACT,
+        composeDeclaredAdmission(cardedAgent.request, null),
+      ),
+    ).toThrow('The statement language "acmecarded" states a recommendation card and was handed none: a host defect.');
+    expect(() =>
+      composeDeclaredServerPack(
+        "acmeread",
+        agent,
+        "x",
+        AGENT_ANSWER_CONTRACT,
+        composeDeclaredAdmission(agent.request, null),
+        card,
+      ),
+    ).toThrow('The statement language "acmeread" states no recommendation card and was handed one: a host defect.');
+    expect(offeredDeclaredReadings(agent)).toEqual([reading]);
+    expect(offeredDeclaredReadings({ ...agent, readings: undefined })).toEqual([]);
   });
 
   test("a declared data-analysis rule is the declared rule, then Studio's presentation contract and report rules", () => {
@@ -442,6 +547,49 @@ describe("the composer of a data-declared language", () => {
         kind: "prose",
       });
     });
+  });
+
+  test("a declared read-past text follows why the result was cut and reads one row in the singular", () => {
+    const agent = acmereadData().agent as NonNullable<ReturnType<typeof acmereadData>["agent"]>;
+    const mcp = agent.mcp as NonNullable<typeof agent.mcp>;
+    // Words generated at run time, so no other text of the fixture can answer them.
+    const rowsWay = `raise max_rows ${randomUUID()}`;
+    const bytesWay = `read less ${randomUUID()}`;
+    const { title, description, fewerFields, rowOverCap } = mcp.text;
+    const facet = composeDeclaredMcpFacet({
+      ...agent,
+      mcp: {
+        ...mcp,
+        text: {
+          title,
+          description,
+          fewerFields,
+          rowOverCap,
+          readPastByCut: {
+            maxRows: {
+              one: `read past the 1 row returned, ${rowsWay}.`,
+              many: ["read past the ", { fill: "shown" }, ` rows returned, ${rowsWay}.`],
+            },
+            resultBytes: {
+              one: `read past the 1 row returned, ${bytesWay}.`,
+              many: ["read past the ", { fill: "shown" }, ` rows returned, ${bytesWay}.`],
+            },
+          },
+        },
+      },
+    });
+    if (facet?.fence !== "language-admission") throw new Error("acmeread states a tool fenced by its request form");
+
+    expect(facet.words.readPast(12, "max_rows", "x")).toBe(`read past the 12 rows returned, ${rowsWay}.`);
+    expect(facet.words.readPast(12, "result_bytes", "x")).toBe(`read past the 12 rows returned, ${bytesWay}.`);
+    expect(facet.words.readPast(1, "max_rows", "x")).toBe(`read past the 1 row returned, ${rowsWay}.`);
+    expect(facet.words.readPast(1, "result_bytes", "x")).toBe(`read past the 1 row returned, ${bytesWay}.`);
+    // A manifest that states one text for both cuts answers it for each cut and count, as before.
+    const one = composeDeclaredMcpFacet(agent);
+    if (one?.fence !== "language-admission") throw new Error("acmeread states a tool fenced by its request form");
+    const text = mcp.text.readPast as AgentText;
+    expect(one.words.readPast(1, "max_rows", "x")).toBe(written(text, { shown: "1" }));
+    expect(one.words.readPast(12, "result_bytes", "x")).toBe(written(text, { shown: "12" }));
   });
 
   test("a declared MCP tool states its least timeout, whether its answers carry warnings and whether it withholds the database setting, and each member absent or at its fixed value composes today's facet", () => {

@@ -705,11 +705,14 @@
       "openedBy": "#3078",
       "foundIn": null,
       "legacy": "INFLUXDB_DESTRUCTIVE_VOCABULARY in src/lib/languages/influxql/destructive.ts@0e59cecd0, read in the browser (decidesAlone, refuse: influxqlRefusal): an InfluxQL statement the read policy refuses (a write, INTO, a second statement, a lexical fault) was refused in the editor with the policy's sentence before anything was sent, and nothing asked the person to confirm it.",
-      "now": "InfluxQL's confirmation reader is a package function read on Studio's server, so the browser's dialog asks the person to confirm an InfluxQL statement the read policy refuses, and the server's run gate then refuses it, 400 STATEMENT_REFUSED with the policy's sentence, after the person confirmed: the console.",
+      "now": "InfluxQL's confirmation reader is a package function read on Studio's server, and the editor asks nothing of its own for a language whose reader is its package's (confirmationReadByServer in src/lib/db/destructive-commands.ts, read by useQueryExecution): an InfluxQL statement the read policy refuses is refused by the run gate before the editor asks, one request to Studio's server answered 400 STATEMENT_REFUSED with the policy's sentence, no dialog, no open of the package and no history entry, and nothing reaches the engine; the dialog opens only on the gate's 428 (measured over the real POST /api/db/query with a planted package, a statement the package's reader refuses is refused by the run gate before the editor asks: one request, the reader's sentence, no dialog, no open and no history entry): the console.",
       "closingItem": "m13-26 (#3135)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3135",
+      "heldBy": {
+        "file": "tests/isolated/package-confirmation-editor-flow.test.ts",
+        "test": "a browser verdict planted to admit never admits what the gate refuses or asks about: an edited catalog entry, Proceed with no dialog, and a token minted for another statement"
+      }
     },
     {
       "id": "influxdb/treeClickRequest",
@@ -761,11 +764,14 @@
       "openedBy": "#3142",
       "foundIn": null,
       "legacy": "Agent mode offered MongoDB the query optimization workflow: inspect_plan and the document-index card (src/lib/agent/languages/mongo/definitions.ts@99045ca7a) with the goal rule agent-query-optimization-mongo.1 (src/lib/agent/languages/mongo/verifiers.ts@99045ca7a).",
-      "now": "MongoDB's statement language is stated as data in its package, whose declared agent pack offers no query optimization workflow, plan tool or recommendation card, so agent mode offers MongoDB none: agent mode.",
+      "now": "Agent mode offers MongoDB the query optimization workflow again, as the package's plan reading (statementLanguageData.agent.readings in packages/provider-mongodb/libredb-provider.json): explain_command takes the command, admitted by the mongo request form and the package's request reader before the package is called, and answers its explain at queryPlanner verbosity through the agent's bounded read; the collection index card is offered as recommend_change in that workflow alone and checked by the package; the run is judged by the declared cited bar agent-query-optimization-mongo.2, an index recommendation or a claim citing a plan of the run.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-mongodb/tests/unit/readings.test.ts",
+        "test": "the plan reading wraps the command in explain at queryPlanner verbosity"
+      }
     },
     {
       "id": "mongodb/pasteReader",
@@ -775,11 +781,14 @@
       "openedBy": "#3142",
       "foundIn": null,
       "legacy": "MongoDB's paste reader (MONGODB_PASTE_READER in src/lib/db/providers/document/mongodb/connection-string.ts@99045ca7a) read mongodb:// and mongodb+srv://, kept the connection string whole, mapped tls, ssl, tlsInsecure and tlsCAFile onto the connection's fields and refused a string whose credentials it could not read unambiguously.",
-      "now": "The Paste URL box reads mongodb:// through the manifest's declared URL form (host, port 27017, user and database); mongodb+srv://, the kept connection string, the TLS options and the ambiguous-credentials refusal are not read: the connection dialog.",
+      "now": "MongoDB's package reads the paste on Studio's server with its own reader (pasteReader in packages/provider-mongodb/src/paste.ts, the legacy reader and its suite ported), which the Paste URL box sends a text its manifest's claims mongodb:// and mongodb+srv:// claim: it keeps the connection string whole, reads the database, the credentials and the first host and port of mongodb://, maps tls, ssl, tlsInsecure, tlsAllowInvalidCertificates and tlsCAFile onto the TLS mode, and fills only the connection string and its TLS mode for credentials holding more than one unescaped @; the sentences the legacy dialog drew from its members (ambiguous credentials, the file-path tlsCAFile, a TLS value it cannot map) are the reading's cautions in the same words, naming the parameter but no value of the text: the connection dialog.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-mongodb/tests/unit/paste.test.ts",
+        "test": "the paste reads mongodb:// and mongodb+srv://, keeps the connection string whole, maps the TLS options and refuses ambiguous credentials"
+      }
     },
     {
       "id": "mongodb/agentDatabaseAssessment",
@@ -789,11 +798,14 @@
       "openedBy": "#3142",
       "foundIn": null,
       "legacy": "Agent mode offered MongoDB the database assessment workflow with profile_table, which sampled a collection's fields (mongoProfileTablePlan in src/lib/agent/languages/mongo/tools.ts@99045ca7a).",
-      "now": "The package's declared agent pack offers no database assessment workflow and no profile tool, so agent mode offers MongoDB none: agent mode.",
+      "now": "Agent mode offers MongoDB the database assessment workflow again, as the package's profile reading: profile_collection takes a collection, samples its fields as the inventory is sampled, and counts them in one $group, answering per field the documents, those holding a value and, for a string field, the email shapes and digit runs, counts only; the run is judged by the declared held bar agent-database-assessment-mongo.1.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-mongodb/tests/unit/readings.test.ts",
+        "test": "the profile reading answers counts only"
+      }
     },
     {
       "id": "mongodb/completionOffers",
@@ -860,7 +872,7 @@
       "foundIn": null,
       "legacy": "Before a MongoDB command was sent, agent mode checked its collections against the run's captured inventory and refused one the inventory did not list (mongoInventoryProblem in src/lib/agent/languages/mongo/inventory-check.ts@99045ca7a), and a plan draft's identifiers were the collections it named.",
       "now": "The declared agent pack states no inventory check, so a MongoDB command naming a collection the inventory does not list is sent and answered by the server, and a plan draft carries no drafted identifiers: agent mode and statement plans.",
-      "closingItem": "m18a-parity-sweep (#3146)",
+      "closingItem": "m18a inventory check (#3193)",
       "state": "open",
       "closedBy": null,
       "heldBy": null
@@ -873,11 +885,14 @@
       "openedBy": "#3142",
       "foundIn": null,
       "legacy": "A stored agent-mode MongoDB database assessment run was read back (the persisted pairs of src/lib/agent/run-ledger-ids.ts@99045ca7a), and a stored query optimization run had its verdict judged by agent-query-optimization-mongo.1.",
-      "now": "A stored agent-mode MongoDB database assessment run is refused at read, the workflow \"database-assessment\" in the statement language \"mongo\" unknown; a stored query optimization run reads with its verdict withheld; planning-mode runs of every workflow and agent-mode investigation, data analysis and operations runs read as before: the runs list.",
+      "now": "A stored agent-mode MongoDB database assessment run is read back and judged by its stored rule, since the served mongo language states a reading of that workflow again, so the workflow has its variant; a stored query optimization run reads with its verdict withheld (recorded as an answer change); planning-mode runs of every workflow and agent-mode investigation, data analysis and operations runs read as before: the runs list.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "tests/unit/lib/agent/run-ledger-ids.test.ts",
+        "test": "a stored run of a workflow a served declared language states through a reading is read back"
+      }
     },
     {
       "id": "mssql/pasteAdoNet",
@@ -887,11 +902,14 @@
       "openedBy": "#3145",
       "foundIn": null,
       "legacy": "MSSQL_PASTE_READER in src/lib/db/providers/sql/mssql-connection-string.ts@99045ca7a read an ADO.NET string (Server=tcp:h,1433;Database=d, its Initial Catalog, UID and PWD aliases, and Encrypt with TrustServerCertificate as the TLS mode) and listed Server=... (ADO.NET) among the paste formats, and MSSQL_URL_TLS (readADONetTLS in src/lib/db/connection-string/shared.ts@99045ca7a) read ?encrypt=false as disable and ?encrypt=true&trustServerCertificate=true as require.",
-      "now": "An ADO.NET paste is not recognised (null), the paste formats list the URL form's schemes alone, and a mssql:// or sqlserver:// URL fills no TLS mode: the connection dialog's Paste URL box. A package states only a URL form (connection.urlForm), with no reader of its own and no URL TLS reader.",
+      "now": "SQL Server's package reads the paste on Studio's server with its own reader (pasteReader in packages/provider-mssql/src/paste.ts, the legacy reader and its suite ported), which the Paste URL box sends a text its manifest's claims mssql://, sqlserver://, server= and server = claim, compared without letter case: an ADO.NET string fills Server (or Data Source) with its ,port and its tcp: prefix dropped, Database (or Initial Catalog), User Id (or UID) and Password (or PWD), a URL fills its host, port, user, password and database, and for both the Encrypt and TrustServerCertificate pair maps onto the TLS mode (encrypt=false as disable, encrypt=true with trustServerCertificate=true as require); an np: or lpc: server and a value the pair cannot map are the reading's cautions in the legacy dialog's words, and the paste formats name Server=\u2026 (ADO.NET) beside the two schemes: the connection dialog's Paste URL box.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-mssql/tests/unit/paste.test.ts",
+        "test": "an ADO.NET string and a URL's Encrypt pair fill the form, and the formats name Server=... (ADO.NET)"
+      }
     },
     {
       "id": "mssql/exportTypedLiterals",
@@ -943,11 +961,14 @@
       "openedBy": "#3145",
       "foundIn": null,
       "legacy": "run_read_query served SQL Server: mcpStatementEngines(\"sql\") listed mssql, from its record's read query forms (statements, paging, pagesWithOffset) in src/lib/sql/read-query-forms.ts@99045ca7a and the legacy provider's execution profiles.",
-      "now": "run_read_query does not serve SQL Server, and its tool description no longer names it: MCP clients. Studio writes only LIMIT n OFFSET m pages for a package engine, and SQL Server pages with TOP and OFFSET ... FETCH.",
+      "now": "The package's manifest states the legacy read query forms byte for byte as sqlText.readQueryForms with sessionPaging (\"a SELECT (a WITH is fine)\", paged with ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY, an offset paged), and states no host paging, since its read-only statement session writes its own page; composeReadQueryForms in src/lib/sql/read-query-forms.ts composes them under the grammar its register row reviews, so mcpStatementEngines(\"sql\") lists the engine, run_read_query's description names SQL Server again, and each page goes to the package's read-only statement session with the statement as written and the page asked for: MCP clients.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-mssql/tests/unit/manifest.test.ts",
+        "test": "SQL Server states the read query forms run_read_query served it by"
+      }
     },
     {
       "id": "kubernetes/confirmationOnServer",
@@ -957,11 +978,14 @@
       "openedBy": "#3080",
       "foundIn": null,
       "legacy": "KUBECTL_DESTRUCTIVE_VOCABULARY in src/lib/languages/kubectl/destructive.ts@0ebdf19d0, read in the browser (decidesAlone, refuse: the console parser's sentence): a kubectl line the parser refuses (a write command, an unknown command or flag, a paging line under a statement that cannot page) was refused in the editor with the parser's sentence before anything was sent, and nothing asked the person to confirm it.",
-      "now": "kubectl's confirmation reader is a package function read on Studio's server, so the browser's dialog asks the person to confirm a line the parser refuses, and the server's run gate then refuses it, 400 STATEMENT_REFUSED with the parser's sentence, after the person confirmed: the console.",
+      "now": "kubectl's confirmation reader is a package function read on Studio's server, and the editor asks nothing of its own for a language whose reader is its package's (confirmationReadByServer in src/lib/db/destructive-commands.ts, read by useQueryExecution): a kubectl line the parser refuses is refused by the run gate before the editor asks, one request to Studio's server answered 400 STATEMENT_REFUSED with the parser's sentence, no dialog, no open of the package and no history entry, and nothing reaches the engine; the dialog opens only on the gate's 428 (measured over the real POST /api/db/query with a planted package, a statement the package's reader refuses is refused by the run gate before the editor asks: one request, the reader's sentence, no dialog, no open and no history entry): the console.",
       "closingItem": "m13-26 (#3135)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3135",
+      "heldBy": {
+        "file": "tests/isolated/package-confirmation-editor-flow.test.ts",
+        "test": "a browser verdict planted to admit never admits what the gate refuses or asks about: an edited catalog entry, Proceed with no dialog, and a token minted for another statement"
+      }
     },
     {
       "id": "kubernetes/agentReadingWorkflows",
@@ -971,11 +995,14 @@
       "openedBy": "#3080",
       "foundIn": null,
       "legacy": "Agent mode offered Kubernetes' resource efficiency and cluster health workflows (query-optimization and database-assessment), each driving its curated reading, inspect_usage or profile_workloads, through the kubectl module's evidence tools (src/lib/agent/languages/kubectl/tools.ts@0ebdf19d0), and the run store read back a stored run of either, its usage-read, usage-unavailable and workloads-profiled lines included (src/lib/agent/run-store.ts@0ebdf19d0).",
-      "now": "The package states both readings as data and answers them through its reading call, but Studio's declared client pack composes no reading workflow until m13-04 S2b-2, so neither workflow is offered on Kubernetes, and a stored run of either reads as malformed, its ledger lines kept on disk, until m13-04 S3's flat read of a module language's lines: agent mode.",
+      "now": "Agent mode offers Kubernetes' resource efficiency and cluster health workflows from the package's declared readings (offeredDeclaredReadings in src/lib/agent/languages/declared-client.ts), each driving inspect_usage or profile_workloads through the audited call on the engine's read-only statement session and the package's reading call (src/lib/agent/languages/declared-execution.ts), judged by the readings' declared goal rules, and the run store reads back a stored run of either, its usage-read, usage-unavailable and workloads-profiled lines read as the readings' declared evidence (readFlatDeclaredEvidence in src/lib/agent/languages/declared-readings.ts).",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "tests/unit/lib/agent/declared-execution.test.ts",
+        "test": "a package engine's declared curated reading is offered and executed through the audited call"
+      }
     },
     {
       "id": "kubernetes/agentReadingCard",
@@ -985,11 +1012,14 @@
       "openedBy": "#3080",
       "foundIn": null,
       "legacy": "A resource efficiency run recorded a resources recommendation card citing its usage reading, offered to the model as recommend_change (src/lib/agent/languages/kubectl/definitions.ts@0ebdf19d0), each quantity checked, an uncited card refused as UNVERIFIABLE_EVIDENCE.",
-      "now": "The package states the card and checks its quantities, with the namespace, owner kind, owner name and container bounded at 1,024 code units, a quantity refused in the declared sentence and a check failure answered as resources-unchecked, but no Studio reader offers or records a declared card until m13-04 S4b: agent mode.",
+      "now": "A resource efficiency run is offered the package's resources card as recommend_change in the usage reading's workflow alone (src/lib/agent/languages/declared-card.ts), an uncited card refused as UNVERIFIABLE_EVIDENCE before the package's check is called, each quantity checked by the package and a refused one told at its field in the declared sentence, an accepted card recorded flat under resources with the legacy members, counted in the reading's cited bar and shown in the timeline in the card's declared words; the namespace, owner kind, owner name and container are bounded at 1,024 code units.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "tests/unit/lib/agent/declared-card.test.ts",
+        "test": "a package engine's declared card is offered as recommend_change in its reading's workflow and nowhere else"
+      }
     },
     {
       "id": "kubernetes/agentReadingNotices",
@@ -999,11 +1029,14 @@
       "openedBy": "#3080",
       "foundIn": null,
       "legacy": "A reading workflow's run was told the no-usage-reading, no-usage-evidence, no-usage-metrics and no-workload-profile notices, the held notice, and the usage bar that asked for inspect_usage (moduleUsageBar in src/lib/agent/languages/server.ts@0ebdf19d0 and the kubectl server pack).",
-      "now": "The package states each notice as data, and the usage bar left Studio with the module evidence path; no run is told them until m13-04 S3 delivers a declared reading's notices: agent mode.",
+      "now": "A reading workflow's run is told the package's declared no-usage-reading, no-usage-evidence and no-workload-profile notices when its report is held for that shortfall, and the usage reading's declared held notice once it holds a usage reading, from the run's own language (declaredShortfallNotice in src/lib/agent/languages/declared-readings.ts and the run loop in src/lib/agent/investigation.ts); no-usage-metrics states no notice, as legacy told the model nothing it could act on.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "tests/unit/lib/agent/declared-notices.test.ts",
+        "test": "a reading workflow's run is told the declared shortfall and held notices"
+      }
     },
     {
       "id": "kubernetes/agentReadingTimeline",
@@ -1013,11 +1046,14 @@
       "openedBy": "#3080",
       "foundIn": null,
       "legacy": "The run timeline showed a usage reading, a cluster without usage metrics, a workload profile and each reading workflow's shortfall in the kubectl client pack's words (src/lib/agent/languages/kubectl/client.ts@0ebdf19d0).",
-      "now": "The package states the timeline's words as data, but the timeline reads no declared reading's words until m13-04 S3: the agent run timeline.",
+      "now": "The run timeline shows a usage reading, a cluster without usage metrics, a workload profile, each reading workflow's shortfall and a resources recommendation in the package's declared words, carried to the browser in the engine's agent rail (agentRailOf in src/lib/agent/posture.ts) and read by foldLedgerEntries in src/components/agent/timeline.ts.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "tests/unit/components/agent-timeline.test.ts",
+        "test": "a declared reading's events and shortfalls are shown in the language's declared words"
+      }
     },
     {
       "id": "firestore/explainPlan",
@@ -1055,11 +1091,14 @@
       "openedBy": "#3149",
       "foundIn": null,
       "legacy": "An operator-seeded keyless connection on GCE, GKE or Cloud Run with FIRESTORE_SERVER_CREDENTIALS=true signed in through the metadata server, the last step of the Google credential chain (src/lib/db/auth/google/credentials.ts@e2f35740b, read by src/lib/db/providers/document/firestore/credential-policy.ts@e2f35740b).",
-      "now": "The package dials every lane through the call's egress service, which refuses the metadata server's link-local address, so only a credential file, GOOGLE_APPLICATION_CREDENTIALS or gcloud's well-known file, serves the server's identity; such a connection without one is refused at open: seeded connections.",
+      "now": "An operator-seeded keyless connection with FIRESTORE_SERVER_CREDENTIALS=true signs in through the metadata server again: the package declares the metadata endpoint (runtime.metadataEndpoint: FIRESTORE_SERVER_CREDENTIALS, GCE_METADATA_HOST, metadata.google.internal) and its grant row grants metadataEndpoint, so Studio hands such an open a metadata egress service (metadataEgressOf in src/lib/provider-host/open-context.ts) that answers only the one declared host with the link-local refusal off, and the chain's last step dials through it; a browser-sent connection, a missing opt-in or a missing grant gets no service, and the metadata step is then refused by name. Live sign-in on GCE, GKE or Cloud Run is not measured here.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-firestore/tests/unit/transport.test.ts",
+        "test": "the credential chain's last step dials the metadata server through the metadata egress, and is refused by name where the open holds none"
+      }
     },
     {
       "id": "firestore/agentGrounding",
@@ -1069,11 +1108,14 @@
       "openedBy": "#3149",
       "foundIn": null,
       "legacy": "An agent or plan run's grounding listed the collection ids within the run's read allowance, each listing charged before it was sent (the agent surface of src/lib/db/providers/document/firestore/agent-surface.ts@e2f35740b, handed the allowance by src/lib/provider-host/legacy-bridge.ts@e2f35740b).",
-      "now": "Studio's host hands a package's tree call no read allowance, so the grounding answers the withheld sentence and holds no collection id, and the run reads the ids with db.listCollections() instead (measured: the host passes readAllowance only on a read-only execute and an agent reading): agent and plan runs.",
+      "now": "Studio's host hands each tree call of an agent or plan run's grounding walk on a package engine the run's read allowance as its service over the run's ledger (TreeTarget.readAllowance, set by groundingTreeTarget in src/lib/agent/tools.ts and handed by markedTreeCall in src/lib/api/object-tree.ts), so Firestore's grounding lists the collection ids within the run's allowance, each listing charged before it is sent, as the legacy agent surface did; a charge past the allowance is the ledger's refusal, answered in Studio's sentence (held over a planted package by \"a grounding's tree calls on a package engine are handed the run's read allowance, and a charge past it is refused in Studio's sentence\" in tests/isolated/agent-package-engine-drive.test.ts), and a tree call outside a run carries none: agent and plan runs.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-firestore/tests/unit/agent-provider.test.ts",
+        "test": "the grounding lists the collection ids within the run's read allowance, each listing charged before it is sent"
+      }
     },
     {
       "id": "firestore/completionOffers",
@@ -1097,11 +1139,14 @@
       "openedBy": "#3149",
       "foundIn": null,
       "legacy": "FIRESTORE_DESTRUCTIVE_VOCABULARY in src/lib/db/providers/document/firestore/destructive.ts@e2f35740b, read in the browser (decidesAlone, refuse: firestoreRefusal): a statement the console guard refuses (a write, a second statement, the modular API) was refused in the editor with the guard's sentence before anything was sent, and nothing asked the person to confirm it.",
-      "now": "Firestore's confirmation reader is a package function read on Studio's server, so the browser's dialog asks the person to confirm a statement the guard refuses, and the server's run gate then refuses it with the guard's sentence after the person confirmed: the console.",
+      "now": "Firestore's console language's confirmation reader is a package function read on Studio's server, and the editor asks nothing of its own for a language whose reader is its package's (confirmationReadByServer in src/lib/db/destructive-commands.ts, read by useQueryExecution): a statement the console guard refuses is refused by the run gate before the editor asks, one request to Studio's server answered 400 STATEMENT_REFUSED with the guard's sentence, no dialog, no open of the package and no history entry, and nothing reaches the engine; the dialog opens only on the gate's 428 (measured over the real POST /api/db/query with a planted package, a statement the package's reader refuses is refused by the run gate before the editor asks: one request, the reader's sentence, no dialog, no open and no history entry): the console.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "tests/isolated/package-confirmation-editor-flow.test.ts",
+        "test": "a browser verdict planted to admit never admits what the gate refuses or asks about: an edited catalog entry, Proceed with no dialog, and a token minted for another statement"
+      }
     },
     {
       "id": "bigquery/explainPlan",
@@ -1125,11 +1170,14 @@
       "openedBy": "#3144",
       "foundIn": null,
       "legacy": "The Google credential chain of the legacy provider (src/lib/db/auth/google/credentials.ts@99045ca7a) ended at the metadata server, metadata.google.internal or GCE_METADATA_HOST, dialled on the one auth lane that allowed a link-local address (linkLocalEndpoint in src/lib/db/auth/lanes.ts@99045ca7a), so a server identity with no key of its own (BIGQUERY_SERVER_CREDENTIALS on GKE Workload Identity, GCE or Cloud Run) signed in with the workload's Google service account.",
-      "now": "The package's copy of the chain (packages/provider-bigquery/src/google-credentials.ts) still reads GOOGLE_APPLICATION_CREDENTIALS and gcloud's well-known file, and its last step dials the metadata server through the call's socket egress service, which refuses a link-local or metadata address on every package call (packageSocketEgress in src/lib/provider-host/open-context.ts) with the sentence Invalid host: this connection never reaches a link-local address or AWS's IPv6 instance metadata address, whatever DB_HTTP_BLOCK_PRIVATE_HOSTS says (measured on socketEgress with an allowing decision): a server identity that relies on the metadata server at its link-local address does not sign in, on the connection dialog, seeds and API callers alike.",
+      "now": "An operator-seeded keyless connection with BIGQUERY_SERVER_CREDENTIALS=true signs in through the metadata server again: the package declares the metadata endpoint (runtime.metadataEndpoint: BIGQUERY_SERVER_CREDENTIALS, GCE_METADATA_HOST, metadata.google.internal) and its grant row grants metadataEndpoint, so Studio hands such an open a metadata egress service (metadataEgressOf in src/lib/provider-host/open-context.ts) that answers only the one declared host with the link-local refusal off, and the chain's last step dials through it while every other socket still dials through the socket egress service; a browser-sent connection, a missing opt-in or a missing grant gets no service, and the metadata step is then refused by name. Live sign-in on GCE, GKE or Cloud Run is not measured here.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-bigquery/tests/unit/transport.test.ts",
+        "test": "the credential chain's last step dials the metadata server through the metadata egress, and is refused by name where the open holds none"
+      }
     },
     {
       "id": "couchbase/treeClickRequest",
@@ -1153,11 +1201,14 @@
       "openedBy": "#3143",
       "foundIn": null,
       "legacy": "couchbaseGrounding in src/lib/agent/languages/sql/engines/couchbase.ts@99045ca7a told a plan run on Couchbase two SQL++ naming rules (name a collection as scope.collection, each part in backticks; alias the collection so META(d).id names the document key and reach nested fields with a dot) and handed it no relations block (relations false), since SQL++ has no foreign key.",
-      "now": "Couchbase's manifest states agent.overlay.grounding null, so a plan run on Couchbase is told the SQL contract's grounding alone: neither SQL++ naming rule is said, and the relations block is asked for, which the package's relations composer refuses as it always did: plan mode and agent mode.",
+      "now": "Couchbase's manifest states agent.overlay.planning, the legacy grounding's two SQL++ naming rules byte for byte with relations false, which Studio lays over the SQL grounding under the language grant (packageServerFacet in src/lib/agent/package-dialect.ts, read by runServerPack): a plan run on Couchbase is told both rules after the statement contract, and an agent run is shown no relations block, as the legacy overlay did (held over a planted package by \"a package's declared planning rules are said to a plan run, and relations false withholds the relations block\" in tests/isolated/agent-package-engine-drive.test.ts): plan mode and agent mode.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-couchbase/tests/unit/manifest.test.ts",
+        "test": "Couchbase states its two planning rules and asks for no relations block"
+      }
     },
     {
       "id": "s3/confirmationOnServer",
@@ -1167,11 +1218,14 @@
       "openedBy": "#3079",
       "foundIn": null,
       "legacy": "S3_DESTRUCTIVE_VOCABULARY in src/lib/db/providers/objectstore/s3/destructive.ts@99045ca7a, read in the browser (decidesAlone, refuse: s3Refusal): a command the console parser refuses (a write command, an unknown flag, a bucket or key the console cannot address) was refused in the editor with the parser's sentence before anything was sent, and nothing asked the person to confirm it.",
-      "now": "S3's confirmation reader is a package function read on Studio's server, so the browser's dialog asks the person to confirm a command the parser refuses, and the server's run gate then refuses it, 400 STATEMENT_REFUSED with the parser's sentence, after the person confirmed: the console.",
+      "now": "S3's console language's confirmation reader is a package function read on Studio's server, and the editor asks nothing of its own for a language whose reader is its package's (confirmationReadByServer in src/lib/db/destructive-commands.ts, read by useQueryExecution): a command the console parser refuses is refused by the run gate before the editor asks, one request to Studio's server answered 400 STATEMENT_REFUSED with the parser's sentence, no dialog, no open of the package and no history entry, and nothing reaches the engine; the dialog opens only on the gate's 428 (measured over the real POST /api/db/query with a planted package, a statement the package's reader refuses is refused by the run gate before the editor asks: one request, the reader's sentence, no dialog, no open and no history entry): the console.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "tests/isolated/package-confirmation-editor-flow.test.ts",
+        "test": "a browser verdict planted to admit never admits what the gate refuses or asks about: an edited catalog entry, Proceed with no dialog, and a token minted for another statement"
+      }
     },
     {
       "id": "s3/mcpReadPast",
@@ -1181,11 +1235,14 @@
       "openedBy": "#3079",
       "foundIn": null,
       "legacy": "run_s3_read's answer cut short offered raising max_rows (at most 500) only where max_rows made the cut, and named a single row as 1 row (readPast in src/lib/agent/languages/s3api/mcp.ts@99045ca7a).",
-      "now": "A cut answer carries one declared text for either cut, read past the rows returned, read one bucket you name with head-bucket, since an S3 read is never paged, or, where max_rows made the cut rather than the result's size, raise it (at most 500), and a single row reads 1 rows: MCP clients.",
+      "now": "S3's manifest states the way past a cut result as statementLanguageData.agent.mcp.text.readPastByCut, a text for each cut and count, which composeDeclaredMcpFacet in src/lib/agent/languages/declared-mcp.ts reads by the cut and the rows shown: a cut by max_rows offers raise max_rows (at most 500), or read one bucket you name with head-bucket, a cut by the result's size offers reading one bucket alone, and a single row reads 1 row, the legacy words byte for byte: MCP clients.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-s3/tests/unit/language.test.ts",
+        "test": "S3's read-past text offers raising max_rows only where max_rows made the cut, and names one row as 1 row"
+      }
     },
     {
       "id": "snowflake/dialogFunctions",
@@ -1209,11 +1266,14 @@
       "openedBy": "#3158",
       "foundIn": null,
       "legacy": "SNOWFLAKE_PASTE_READER in src/lib/db/providers/sql/snowflake/connection-string.ts@fd6431523 (isSnowflakePaste and parseSnowflakeURL in src/lib/db/providers/sql/snowflake/paste.ts@fd6431523), bound by the snowflake row of the connection string function table in src/lib/db/connection-string/index.ts@fd6431523: Paste URL read jdbc:snowflake:// and snowflake:// URLs and a Snowflake account URL or host into Account, User, Warehouse, Database, Schema, Role and the sign-in method, and named those three forms.",
-      "now": "Snowflake's manifest states connectionString.paste null, since no URL form states Snowflake's query parameters or a URL without a port: the dialog offers no Paste URL box for Snowflake, a jdbc:snowflake:// or snowflake:// text pasted under another engine is read by no reader, and the Account rule's sentence no longer sends such a URL to Paste URL (its clause was dropped with the box): the connection dialog.",
+      "now": "Snowflake's package reads the paste on Studio's server with its own reader (pasteReader in packages/provider-snowflake/src/paste.ts, the legacy reader and its suite ported), which the Paste URL box sends a text its manifest's claims jdbc:snowflake://, snowflake:// and https:// claim: it reads the account through the Account field's reading into Account, and User, Warehouse, Database, Schema, Role, the sign-in method, the access token and the key passphrase from the URL, names the parameters it does not apply in its notice, refuses an inline key, a path parameter, an unreadable account and a host outside Snowflake with the box cleared, and answers an https:// text on another host unclaimed so the next reader takes it; the box names jdbc:snowflake://, snowflake:// and a Snowflake account URL, and the Account rule's sentence sends a jdbc: or snowflake:// URL to Paste URL again: the connection dialog.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-snowflake/tests/unit/paste.test.ts",
+        "test": "the paste reads jdbc:snowflake://, snowflake:// and an account URL into the account fields and the sign-in method"
+      }
     },
     {
       "id": "snowflake/billedComputeHold",
@@ -1223,11 +1283,14 @@
       "openedBy": "#3158",
       "foundIn": null,
       "legacy": "SnowflakeProvider.getCapabilities in src/lib/db/providers/sql/snowflake/index.ts@fd6431523 answered resumesBilledCompute true, so a Snowflake connection Studio made active by itself read nothing past its declaration until it was used, the connection pulse sent it no background health check, the fleet health route answered it not-checked, and the monitoring dashboard drew the note Each refresh runs statements on this connection, which keeps its billed compute running beside auto-refresh (src/components/monitoring/MonitoringDashboard.tsx@fd6431523).",
-      "now": "No manifest member states resumesBilledCompute, so recordCapabilities answers none for Snowflake (measured on POST /api/db/provider-meta's capabilities over the composed record): a Snowflake connection is read and pulse-checked like any other, the fleet health route checks it, and auto-refresh draws no billing note. The tree, the inventory and health send SHOW statements only, and the panels that need a running warehouse read SHOW WAREHOUSES LIKE first and skip unless it is STARTED or RESIZING (packages/provider-snowflake/src/introspect.ts and monitoring.ts), so these reads resume no warehouse: the connection list, the pulse, fleet health and the monitoring dashboard.",
+      "now": "Snowflake's manifest states connection.billedCompute with resumedWhen always, which recordResumesBilledCompute in src/lib/db/client-capabilities.ts reads as true for every connection, so POST /api/db/provider-meta answers resumesBilledCompute true: a Snowflake connection Studio made active by itself reads nothing past its declaration until it is used, the connection pulse sends it no background health check, the fleet health route answers it not-checked, and the monitoring dashboard draws the billing note beside auto-refresh, as the legacy provider did.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-snowflake/tests/unit/manifest.test.ts",
+        "test": "Snowflake states that every connection resumes billed compute, so Studio holds its reads and background checks until the person uses it"
+      }
     },
     {
       "id": "snowflake/exportTypedLiterals",
@@ -1265,11 +1328,14 @@
       "openedBy": "#3156",
       "foundIn": null,
       "legacy": "parseDatabendPaste in src/lib/db/providers/sql/databend/paste.ts@fd6431523, Databend's paste reader bound in src/lib/db/connection-string/index.ts@fd6431523, filled Warehouse from a warehouse= parameter or an older Databend Cloud host, read sslmode by BendSQL's rules with a notice or a caution (sslmode=disable gave port 80 and TLS mode disable), listed the parameters it did not apply, cleared the cleartext consent box (allowInsecureAuth false), and refused by its own sentence a fragment, an @ past the address, a token or key-pair sign-in, Flight SQL, a JDBC URL and a BENDSQL_DSN= shell line.",
-      "now": "The manifest's URL form fills host, port, user, password, database and the scheme's TLS mode only: Warehouse is left empty, sslmode, tls_ca_file and every other parameter are read by no rule and named nowhere, the consent box is left as it was, a jdbc:, databend+flight:// or BENDSQL_DSN= text is no paste at all (the dialog's generic could not parse), and an @ past the address or an access_token= text fills the fields the WHATWG URL reads (measured on 18 texts): the connection dialog's Paste URL box. A package states only a URL form (connection.urlForm), with no reader of its own.",
+      "now": "Databend's package reads the paste on Studio's server with its own reader (pasteReader in packages/provider-databend/src/paste.ts, the legacy reader and its suite ported), which the Paste URL box sends a text its manifest's claims claim (the three REST schemes, databend+flight://, databend+grpc://, jdbc:databend:// and a BENDSQL_DSN= shell line): it fills Warehouse from warehouse= or an older Databend Cloud host, reads sslmode by BendSQL's rules with the legacy notice, names BendSQL's own parameters it does not apply and counts the rest, cautions on tls_ca_file and on an sslmode BendSQL does not read (naming the parameter but not its value), and refuses a fragment, an @ past the address, a token or key-pair sign-in, Flight SQL, a JDBC URL and a BENDSQL_DSN= shell line by their own sentences: the connection dialog.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-databend/tests/unit/paste.test.ts",
+        "test": "the paste fills Warehouse, reads sslmode by BendSQL's rules, lists the parameters it did not apply and refuses the six spellings by their own sentences"
+      }
     },
     {
       "id": "databend/exportTypedLiterals",
@@ -1293,11 +1359,14 @@
       "openedBy": "#3157",
       "foundIn": null,
       "legacy": "SPARK_PASTE_READER in src/lib/db/providers/sql/spark/connection-string.ts@fd6431523 read an sc:// address through parseSparkConnectUri (src/lib/db/providers/sql/spark/sc-uri.ts@fd6431523) with its parameters after the authority: ;token= filled Token and set TLS to verify-system off localhost, ;use_ssl=true set verify-system; it refused a token with a broken percent escape, a Databricks Connect address, a jdbc:sc:// text, a path, a user part and an empty authority, each in its own sentence, cleared the box after the token, Databricks and user part refusals (discardPaste), and named the parameters it did not apply (user_id, session_id, any other) in a not-applied notice.",
-      "now": "Spark's manifest states no paste until the sweep: the Paste URL box names no engine for an sc:// address, so a pasted address fills no field. A URL form was tried and withheld: Spark's grammar sc://host[:port][/][;key=value]* lets the slash go, and Studio's URL reader then read sc://host;token=X as the host host;token=X, putting the token in the unmasked Host box (review F1). The parameters after the authority, the legacy refusals and the secret the legacy reader cleared wait for a paste vocabulary member.",
+      "now": "Apache Spark's package reads the paste on Studio's server with its own reader (pasteReader in packages/provider-spark/src/paste.ts, the legacy reader and its suite ported), which the Paste URL box sends a text its manifest's claims sc:// and jdbc:sc:// claim: it reads the host up to the first ; and the port, 15002 by default, ;token= into Token with TLS verify-system off localhost and ;use_ssl=true as verify-system, so the token never reaches the Host box; it refuses a token with a broken percent escape, a Databricks Connect address, a jdbc:sc:// text, a path, a user part and an empty authority, each in its own sentence, clears the box after a token, Databricks or user part refusal, and names the parameters it does not apply in its notice; the Host hint names Paste URL again: the connection dialog.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-spark/tests/unit/paste.test.ts",
+        "test": "the paste reads sc:// with its parameters, never puts the token in Host, and refuses the six spellings, clearing the box after a token, Databricks or user part refusal"
+      }
     },
     {
       "id": "spark/exportTypedLiterals",
@@ -1349,11 +1418,14 @@
       "openedBy": "#3174",
       "foundIn": null,
       "legacy": "OracleProvider's constructor in src/lib/db/providers/sql/oracle/index.ts@06446c4c0 called oracledb.initOracleClient with ORACLE_CLIENT_LIB_DIR when the variable named an Oracle Instant Client directory, so a connection reached an Oracle server older than 12.1, an account whose password verifier is 10G-only, native network encryption and an sso-only wallet, and every Thin-mode refusal named Thick mode as its remedy (ORACLE_THICK_MODE_REMEDY in src/lib/db/providers/sql/oracle-driver-errors.ts@06446c4c0).",
-      "now": "Studio connects to Oracle in node-oracledb's Thin mode only: ORACLE_CLIENT_LIB_DIR is read by nothing, the package's build leaves the Thick-mode load out, and each of those connections is refused with its Thin-mode cause: Test Connection and Connect. A provider package ships no native addon, since admission refuses a .node file.",
+      "now": "The Oracle package enters node-oracledb's Thick mode once per process, before its first connection, when ORACLE_CLIENT_LIB_DIR (declared under runtime.env) names a directory, through the driver's Thick mode addon its build copies beside the bundle for each target its manifest declares under runtime.native (darwin arm64, linux arm64 and x64 on glibc, win32 x64) and loads by a literal require of the package's loader, so a connection reaches an Oracle server older than 12.1, a 10G-only verifier, native network encryption and an sso-only wallet again; a load failure is refused with the legacy sentences (NJS-045 as a packaging defect, DPI-1047 naming the loader path), and every Thin-mode refusal names Thick mode as its remedy again. A channel that keeps no addon for its platform (an Alpine image, the VS Code extension) refuses the variable as the missing addon: Test Connection and Connect.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-oracle/tests/integration/thick-mode.test.ts",
+        "test": "ORACLE_CLIENT_LIB_DIR naming a directory with no Oracle Client is refused with the client load sentence, which proves the addon loaded"
+      }
     },
     {
       "id": "oracle/inlineEditTypedBind",
@@ -1419,11 +1491,14 @@
       "openedBy": "#3174",
       "foundIn": null,
       "legacy": "run_read_query served Oracle: mcpStatementEngines(\"sql\") listed oracle, from its row of the read query forms (a SELECT, ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY pages, FETCH FIRST n ROWS ONLY as the added row limit) in src/lib/sql/read-query-forms.ts@06446c4c0 and the legacy provider's execution profiles.",
-      "now": "run_read_query does not serve Oracle, and its tool description no longer names it: MCP clients. Studio writes only LIMIT n OFFSET m pages for a package engine, and Oracle has no LIMIT (ORA-03047); agent mode's read-only statements are unchanged.",
+      "now": "The package's manifest states the legacy read query forms byte for byte as sqlText.readQueryForms with sessionPaging (\"a SELECT (a WITH is fine)\", paged with ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY, an offset paged, and FETCH FIRST n ROWS ONLY as the added row limit), and states no host paging, since its read-only statement session writes its own page; composeReadQueryForms in src/lib/sql/read-query-forms.ts composes them under the grammar its register row reviews, so mcpStatementEngines(\"sql\") lists the engine, run_read_query's description names Oracle again, and each page goes to the package's read-only statement session with the statement as written and the page asked for: MCP clients.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-oracle/tests/unit/manifest.test.ts",
+        "test": "Oracle states the read query forms run_read_query served it by"
+      }
     },
     {
       "id": "mysql/pasteReader",
@@ -1433,11 +1508,14 @@
       "openedBy": "#3168",
       "foundIn": null,
       "legacy": "MYSQL_PASTE_READER and MYSQL_URL_TLS in src/lib/db/providers/sql/mysql-connection-string.ts@a3e79b594 read a pasted mysql:// URL and mapped its ssl-mode, sslmode, ssl and useSSL parameters onto the form's TLS mode (ssl-mode=VERIFY_IDENTITY as verify-full, useSSL=true as verify-system), with the \"TLS setting not applied\" notice for a value it could not map.",
-      "now": "The Paste URL box reads mysql:// through the package's URL form, which states no TLS parameter: a pasted ssl-mode, sslmode, ssl or useSSL sets no TLS mode and raises no notice, so the form keeps the mode it had and the connection opens under it: the connection dialog's Paste URL box. A connection string kept in the connection field is unaffected, since the package still refuses one whose TLS mysql2 would ignore.",
+      "now": "MySQL's package reads the paste on Studio's server with its own reader (pasteReader in packages/provider-mysql/src/paste.ts, the legacy reader and its suite ported), which the Paste URL box sends a text its manifest's claim mysql:// claims: it fills the host, the port (3306 where none is written), the user, the password and the database, and maps ssl-mode and sslmode (VERIFY_IDENTITY as verify-full) and the boolean ssl and useSSL (true as verify-system) onto the TLS mode through the same reading the package's connection string check uses; a value it cannot map, PREFERRED among them, sets no mode and is the reading's caution, the legacy TLS setting not applied sentence naming the parameter but no value of the text: the connection dialog's Paste URL box.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-mysql/tests/unit/paste.test.ts",
+        "test": "a pasted mysql:// URL maps ssl-mode, sslmode, ssl and useSSL onto the TLS mode, with the not-applied notice for a value it cannot map"
+      }
     },
     {
       "id": "mysql/migrationDdl",
@@ -1489,11 +1567,14 @@
       "openedBy": "#3167",
       "foundIn": null,
       "legacy": "run_read_query served Apache Cassandra: mcpStatementEngines(\"sql\") listed cassandra, from its record's read query forms (a SELECT of one table of the connection's keyspace or of system_schema, paged with LIMIT n and WHERE token(the partition key) > token(the last one read), pagesWithOffset false) in src/lib/sql/read-query-forms.ts@a3e79b594 and the legacy provider's execution profiles.",
-      "now": "run_read_query does not serve Apache Cassandra, and its tool description no longer names it: MCP clients. The package states no host paging, since Studio writes only LIMIT n OFFSET m pages for a package engine and CQL has no OFFSET, and read query forms stand only beside paging.",
+      "now": "The package's manifest states the legacy read query forms byte for byte as sqlText.readQueryForms with sessionPaging (\"a SELECT of one table of the connection's keyspace or of system_schema\", paged with LIMIT n and WHERE token(the partition key) > token(the last one read), no offset paged), and states no host paging, since its read-only statement session writes its own page; composeReadQueryForms in src/lib/sql/read-query-forms.ts composes them under the grammar its register row reviews, so mcpStatementEngines(\"sql\") lists the engine, run_read_query's description names Apache Cassandra again, and each page goes to the package's read-only statement session with the statement as written and the page asked for: MCP clients.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-cassandra/tests/unit/manifest.test.ts",
+        "test": "Apache Cassandra states the read query forms run_read_query served it by"
+      }
     },
     {
       "id": "cassandra/agentPlanningRules",
@@ -1503,11 +1584,14 @@
       "openedBy": "#3167",
       "foundIn": null,
       "legacy": "cassandraGrounding in src/lib/agent/languages/sql/engines/cassandra.ts@a3e79b594 told a plan run on Apache Cassandra three CQL planning rules (one table per statement with no JOIN, subquery, UNION or OFFSET; restrict the partition key, then clustering columns in key order, with ALLOW FILTERING last, after LIMIT; name each table as keyspace.table) and handed it no relations block (relations false), since CQL has no foreign key.",
-      "now": "Cassandra's manifest states agent.overlay.grounding null, so a plan run on Apache Cassandra is told the SQL contract's grounding alone: none of the three CQL rules is said, and the relations block is asked for, which the package's relations composer refuses as it always did: plan mode and agent mode.",
+      "now": "Cassandra's manifest states agent.overlay.planning, the legacy grounding's three CQL rules byte for byte with relations false, which Studio lays over the SQL grounding under the language grant (packageServerFacet in src/lib/agent/package-dialect.ts, read by runServerPack): a plan run on Apache Cassandra is told the three rules after the statement contract, and an agent run is shown no relations block, as the legacy overlay did (held over a planted package by \"a package's declared planning rules are said to a plan run, and relations false withholds the relations block\" in tests/isolated/agent-package-engine-drive.test.ts): plan mode and agent mode.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-cassandra/tests/unit/manifest.test.ts",
+        "test": "Cassandra states its three planning rules and asks for no relations block"
+      }
     },
     {
       "id": "cassandra/exportTypedLiterals",
@@ -1573,11 +1657,14 @@
       "openedBy": "#3181",
       "foundIn": null,
       "legacy": "Studio's factory held one handle per DuckDB file in its process (findOpenSingleWriterProvider and isSingleWriterFileOpen in src/lib/db/factory.ts@1689df5c3): Test Connection beside a writer of the other file-access posture opened its own handle read-only (src/lib/api/test-connection.ts@1689df5c3), and a reopen of a connection under the other posture closed its stale handle before opening.",
-      "now": "The package shares one database per file and configuration through DuckDB's instance cache, so Test Connection beside a writer of the other posture, and a reopen after a seed's roles flip while the stale handle is still open, are refused with DuckDB's sentence, Can't open a connection to same database file with a different configuration than existing connections, until the other handle is closed or evicted: Test Connection and the editor on a DuckDB file. A package's session holds no file Studio admitted, so the factory's borrow and stale close do not reach it.",
+      "now": "The factory's editor cache records the file a DuckDB package session that may write holds, as it recorded the legacy provider's (singleWriterFile on the entry, set in openCachedSession under the grant): Test Connection beside an editor session on the file asks the package for the read-only open, with file access off, which reads the file beside the writer and writes nothing when it closes, and a reopen of a connection under another key, a seed's roles flipped across the admin-only line for one, closes its stale session on the file before opening. A package's session is never lent, so Test Connection beside a writer of either posture opens its own read-only session: Test Connection and the editor on a DuckDB file.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "tests/isolated/factory-single-writer-package.test.ts",
+        "test": "Test Connection beside a package writer of the other posture opens read-only"
+      }
     },
     {
       "id": "duckdb/libraryPlatforms",
@@ -1601,11 +1688,14 @@
       "openedBy": "#3176",
       "foundIn": null,
       "legacy": "DB2_PASTE_READER and DB2_URL_TLS in src/lib/db/providers/sql/db2/connection-string.ts@704cd08d5 read a pasted db2:// URL and mapped its security=SSL and ssl= parameters onto the form's TLS mode (security=SSL and ssl=true as verify-system, ssl=false as disable), with the \"TLS setting not applied\" notice for a value it could not map.",
-      "now": "The Paste URL box reads db2:// through the package's URL form, which states no TLS parameter: a pasted security= or ssl= sets no TLS mode and raises no notice, so the form keeps the mode it had, and with no TLS the session refuses the connect unless the cleartext consent is ticked: the connection dialog's Paste URL box. A connection string kept in the connection field is unaffected, since the session still reads its TLS parameters.",
+      "now": "Db2's package reads the paste on Studio's server with its own reader (pasteReader in packages/provider-db2/src/paste.ts, the legacy reader and its suite ported, over the package's own parseDb2Url), which the Paste URL box sends a text its manifest's claim db2:// claims: it fills the host, the port (50000 where none is written), the user, the password and the database, and maps security=SSL and ssl=true as verify-system and ssl=false as disable onto the TLS mode, security first; a value it cannot map sets no mode and is the reading's caution, the legacy TLS setting not applied sentence naming the parameter but no value of the text: the connection dialog's Paste URL box.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-db2/tests/unit/paste.test.ts",
+        "test": "a pasted db2:// URL maps security=SSL and ssl= onto the TLS mode, with the not-applied notice"
+      }
     },
     {
       "id": "db2/previewProjection",
@@ -1629,11 +1719,14 @@
       "openedBy": "#3176",
       "foundIn": null,
       "legacy": "run_read_query served Db2: mcpStatementEngines(\"sql\") listed db2, from its record's read query forms (a SELECT, a WITH or a bare VALUES, OFFSET ... FETCH paging) in src/lib/sql/read-query-forms.ts@704cd08d5 and the legacy provider's execution profiles.",
-      "now": "run_read_query does not serve Db2, and its tool description no longer names it: MCP clients. Studio writes only LIMIT n OFFSET m pages for a package engine, and Db2's read path pages with OFFSET ... FETCH inside a derived table.",
+      "now": "The package's manifest states the legacy read query forms byte for byte as sqlText.readQueryForms with sessionPaging (\"a SELECT (a WITH is fine), or VALUES\", paged with ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY, an offset paged, and FETCH FIRST n ROWS ONLY as the added row limit), and states no host paging, since its read-only statement session writes its own page; composeReadQueryForms in src/lib/sql/read-query-forms.ts composes them under the grammar its register row reviews, so mcpStatementEngines(\"sql\") lists the engine, run_read_query's description names Db2 again, and each page goes to the package's read-only statement session with the statement as written and the page asked for: MCP clients.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-db2/tests/unit/manifest.test.ts",
+        "test": "Db2 states the read query forms run_read_query served it by"
+      }
     },
     {
       "id": "db2/migrationDdl",
@@ -1685,11 +1778,14 @@
       "openedBy": "#3177",
       "foundIn": null,
       "legacy": "POSTGRES_PASTE_READER and POSTGRES_URL_TLS in src/lib/db/providers/sql/postgres-connection-string.ts@704cd08d5 read a pasted postgres:// or postgresql:// URL with libpq's query keywords (host, port, user, password and dbname filled their fields over the authority), read a userinfo-only authority (postgresql://@/db) as localhost, and mapped sslmode (disable, require, verify-ca, verify-full) and ssl onto the form's TLS mode, with the \"TLS setting not applied\" notice for a value it could not map.",
-      "now": "The Paste URL box reads postgres:// and postgresql:// through the package's URL form, which states no query parameter and no TLS parameter: a pasted host, port, user, password or dbname keyword fills nothing, a userinfo-only authority is not read, and a pasted sslmode or ssl sets no TLS mode and raises no notice, so the form keeps the mode it had: the connection dialog's Paste URL box. A connection string kept in the connection field is unaffected, since pg still reads it whole.",
+      "now": "PostgreSQL's package reads the paste on Studio's server with its own reader (pasteReader in packages/provider-postgres/src/paste.ts, the legacy reader and its suite ported), which the Paste URL box sends a text its manifest's claims postgres:// and postgresql:// claim: it fills the host, the port (5432 where none is written), the user, the password and the database, each replaced by libpq's query keyword host, port, user, password or dbname, reads a userinfo-only authority as localhost, and maps sslmode (disable, require, verify-ca, verify-full) and the boolean ssl onto the TLS mode, sslmode first; a value it cannot map, prefer and allow among them, sets no mode and is the reading's caution, the legacy TLS setting not applied sentence naming the parameter but no value of the text: the connection dialog's Paste URL box.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-postgres/tests/unit/paste.test.ts",
+        "test": "a pasted postgres URL reads libpq's query keywords, a userinfo-only authority and sslmode"
+      }
     },
     {
       "id": "postgres/completionOffers",
@@ -1741,11 +1837,14 @@
       "openedBy": "#3177",
       "foundIn": null,
       "legacy": "The agent's catalog read on PostgreSQL retried once without the extension ownership tests when the engine refused pg_depend or pg_extension (retry matches isMissingExtensionCatalogError, rewrite withoutExtensionOwnershipTest, in src/lib/agent/languages/sql/engines/postgres.ts@704cd08d5), so a PostgreSQL-wire server lacking those catalogs still answered the agent's schema inventory.",
-      "now": "The manifest's agent overlay states no retry, so on such a server the agent's catalog read fails with the engine's refusal: agent runs and their schema grounding. Studio binds no function at the retry slots for a package (src/lib/provider-host/bound-function-slots.ts), and admission refuses a manifest that names one. The session's own count reads keep their retry.",
+      "now": "PostgreSQL's manifest states the catalog read's retry (retryMatches, retryRewrite), whose two slots Studio binds (src/lib/provider-host/bound-function-slots.ts) and calls through its one entry (src/lib/agent/package-dialect.ts): an agent catalog read the engine refuses with an error naming pg_depend or pg_extension, read as the register row's scrubbed own words relay it, is sent once more without the extension ownership tests, as the legacy overlay did; the rewrite meets the statement fence, a second refusal is the read's answer, and a retry function that throws ends the read by name: agent runs and their schema grounding.",
       "closingItem": "m18a-parity-sweep (#3146)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3146",
+      "heldBy": {
+        "file": "packages/provider-postgres/tests/unit/overlay.test.ts",
+        "test": "the catalog read retries once without the extension ownership tests when the server lacks pg_depend or pg_extension"
+      }
     }
   ],
   "answerChanges": [
@@ -5643,8 +5742,8 @@
       "surface": "mcpReadPast",
       "openedBy": "#2937",
       "legacy": "run_etcd_read offered a different way past a row cut and a byte cut (src/lib/agent/languages/etcdctl/mcp.ts@19b49e9c9).",
-      "now": "Its way past a cut result is one text for a row and a byte cut, so a row cut no longer offers \"raise max_rows (at most 500), or\", and one row reads \"the 1 rows returned\": MCP clients.",
-      "why": "The tool's texts are the package's language data, filled by the SDK's one form."
+      "now": "The legacy words are restored: the manifest states the way past a cut result as statementLanguageData.agent.mcp.text.readPastByCut, so a row cut offers \"raise max_rows (at most 500), or\" again, a byte cut does not, and one row reads \"the 1 row returned\": MCP clients.",
+      "why": "Until #3146 the tool's texts held one read-past text for every cut and count; the SDK's readPastByCut states a text for each cut and count, and the package restates the legacy words with it."
     },
     {
       "id": "etcd/treeClickRequest",
@@ -6435,8 +6534,8 @@
       "surface": "egressLiteral",
       "openedBy": "#3149",
       "legacy": "DB_HTTP_BLOCK_PRIVATE_HOSTS=true refused a loopback emulator address with core's blocked-host sentence when the client was built, and the API, token and emulator lanes refused a link-local address while the metadata lane could not (src/lib/db/providers/document/firestore/transport.ts@e2f35740b).",
-      "now": "An address literal is refused by the call's egress service with its own refusal, asked once for the API or emulator host when the client is built and for each credential host when its lane dials, the metadata server's included: every surface.",
-      "why": "Every socket dials through core's socket egress service, which the host hands each call."
+      "now": "An address literal is refused by the call's socket egress service with its own refusal, asked once for the API or emulator host when the client is built and for the token host when its lane dials; the metadata lane dials through the open's metadata egress service instead, which Studio hands only to an operator-seeded connection with FIRESTORE_SERVER_CREDENTIALS=true and which answers only the one declared metadata host, a link-local one included, refusing every other host with core's sentence: every surface.",
+      "why": "Every socket but the metadata lane's dials through core's socket egress service, which the host hands each call; the metadata lane dials through the metadata egress service, the one service that answers the metadata server's link-local address."
     },
     {
       "id": "firestore/agentRefusalCode",
@@ -6984,7 +7083,7 @@
       "surface": "providerMetaCapabilities",
       "openedBy": "#3158",
       "legacy": "SnowflakeProvider.getCapabilities in src/lib/db/providers/sql/snowflake/index.ts@fd6431523: resumesBilledCompute true, supportsExternalQueryLimiting true, supportsResultPagination false and containerPathShapes exact, answered by POST /api/db/provider-meta as its capabilities alone.",
-      "now": "From recordCapabilities in src/lib/db/client-capabilities.ts (measured over the composed record): resumesBilledCompute left out (snowflake/billedComputeHold), supportsExternalQueryLimiting false and supportsResultPagination true (snowflake/resultPagination), containerPathShapes left out; POST /api/db/provider-meta also answers engine (id and displayName), the declared objectModel and runControls; the labels are equal.",
+      "now": "From recordCapabilities in src/lib/db/client-capabilities.ts (measured over the composed record): resumesBilledCompute true from the manifest's connection.billedCompute (recordResumesBilledCompute), supportsExternalQueryLimiting false and supportsResultPagination true (snowflake/resultPagination), containerPathShapes left out; POST /api/db/provider-meta also answers engine (id and displayName), the declared objectModel and runControls; the labels are equal.",
       "why": "A package engine's capabilities are its record's, and the container facts are the body's objectModel."
     },
     {
@@ -7020,8 +7119,8 @@
       "surface": "pasteFormats",
       "openedBy": "#3156",
       "legacy": "The Paste URL box listed databend:// alone, as src/lib/db/engine-declarations/databend.json@fd6431523 declared it, read by Databend's paste reader (parseDatabendPaste in src/lib/db/providers/sql/databend/paste.ts@fd6431523) in the bundled paste order.",
-      "now": "It lists databend://, databend+http:// and databend+https://, read by the manifest's declared URL form after every bundled reader: databend:// and databend+https:// fill port 443 and TLS mode verify-system, databend+http:// port 80 and disable, and host, port, user, password and database are filled as before for those three schemes, an upper-case scheme and an IPv6 host (measured on 18 texts): the connection dialog.",
-      "why": "A provider package states its paste as a URL form (paste.urlForm), whose formats are its schemes one by one; what the legacy reader filled or refused beyond those fields is the gap databend/pasteDsnParameters."
+      "now": "It lists databend://, databend+http:// and databend+https://, each of which the package's paste reader reads (pasteReader in packages/provider-databend/src/paste.ts): databend:// and databend+https:// fill port 443 and TLS mode verify-system where the DSN names neither, databend+http:// port 80 and disable: the connection dialog.",
+      "why": "The legacy box named databend:// alone although its reader read all three REST schemes; the package's box names each scheme its reader connects with."
     },
     {
       "id": "databend/pasteInsecureAuthConsent",
@@ -7029,8 +7128,8 @@
       "surface": "pasteInsecureAuthConsent",
       "openedBy": "#3156",
       "legacy": "Every paste Databend's reader answered carried allowInsecureAuth false (parseDatabendPaste in src/lib/db/providers/sql/databend/paste.ts@fd6431523), which the connection form applied (src/hooks/use-connection-form.ts@fd6431523), so a paste cleared the box that consents to sending the password in cleartext.",
-      "now": "A paste leaves the consent box as it was, since the URL form states no consent field and the form's line that applied it left with the reader: the connection dialog.",
-      "why": "A URL form fills the fields it states as data; no other reader answered the member, so it left ParsedConnection with Databend's reader."
+      "now": "A paste leaves the consent box as it was, since a paste reading fills no consent field: the connection dialog.",
+      "why": "A provider package's paste reading fills the engine's connection fields but the consent to a cleartext password, which only the person gives (readPackagePaste in src/lib/provider-host/package-functions.ts); no other reader answered the member, so it left ParsedConnection with Databend's legacy reader."
     },
     {
       "id": "databend/governance",
@@ -7047,7 +7146,7 @@
       "surface": "enginesCatalog",
       "openedBy": "#3156",
       "legacy": "Databend's row of GET /api/engines from src/lib/db/engine-declarations/databend.json@fd6431523, which declares no object model, no paging, no presentation, no SQL statement facts and no schema refresh pattern, so those members were null, its paste form named the legacy pasteReader and no URL form, its export named the typed literal writer, its migration functions were the legacy writer's and its sqlText's explainReading was declared, a legacy record's.",
-      "now": "The row carries the object model the package declares (Catalog and Database container levels, the table, view, materialized view and dynamic table kinds), limit-offset paging over the manifest's grammar, the presentation (hue-red-alt and Databend's published mark in its colours), backtick-always quoting with a semicolon terminator, the schema refresh pattern, the declared URL paste form, export.typedLiteral null, the migration declines as manifest data with the legacy writer's lines, connection.billedCompute and explainReading either, a package record's; the paste and the typed literals are the gaps databend/pasteDsnParameters and databend/exportTypedLiterals.",
+      "now": "The row carries the object model the package declares (Catalog and Database container levels, the table, view, materialized view and dynamic table kinds), limit-offset paging over the manifest's grammar, the presentation (hue-red-alt and Databend's published mark in its colours), backtick-always quoting with a semicolon terminator, the schema refresh pattern, the paste form naming the package's reader with its claims, export.typedLiteral null, the migration declines as manifest data with the legacy writer's lines, connection.billedCompute and explainReading either, a package record's; the typed literals are the gap databend/exportTypedLiterals.",
       "why": "The package states each as manifest data; its consumers are the browser's served catalog (the tree reads the object model, the editor the paging and the refresh pattern, the connection dialog the paste form, the engine list the presentation, the export its writer)."
     },
     {
@@ -7560,7 +7659,7 @@
       "surface": "enginesCatalog",
       "openedBy": "#3157",
       "legacy": "Spark's row of GET /api/engines from src/lib/db/engine-declarations/spark.json@fd6431523, which declares no object model, no presentation, no schema refresh pattern, no SQL statement words and no SQL writing forms, so the row's objectModel and presentation were null, its paste form named the legacy pasteReader and no URL form, its migration DDL slots named the legacy writer functions and its sqlText's explainReading was declared, a legacy record's.",
-      "now": "The row carries the object model the package declares (Catalog and Namespace container levels, the table, view and function kinds), the presentation (hue-taupe, the package's icon and labels), the schema refresh pattern ^\\s*(CREATE|DROP|ALTER|REPLACE|REPAIR|MSCK)\\b, the SQL statement words (backtick-always quoting, the semicolon delimiter, written in Spark SQL), the SQL writing forms (no create table form, inline row edit and test data not offered), the declared URL paste form, each migration DDL slot as a declared decline of the same comment line, and explainReading either, a package record's; the paste and the typed literals are spark/pasteReader, spark/pasteFormats and spark/exportTypedLiterals.",
+      "now": "The row carries the object model the package declares (Catalog and Namespace container levels, the table, view and function kinds), the presentation (hue-taupe, the package's icon and labels), the schema refresh pattern ^\\s*(CREATE|DROP|ALTER|REPLACE|REPAIR|MSCK)\\b, the SQL statement words (backtick-always quoting, the semicolon delimiter, written in Spark SQL), the SQL writing forms (no create table form, inline row edit and test data not offered), the paste form naming the package's reader with its claims, each migration DDL slot as a declared decline of the same comment line, and explainReading either, a package record's; the paste's formats and the typed literals are spark/pasteFormats and spark/exportTypedLiterals.",
       "why": "The package states each as manifest data; its consumers are the browser's served catalog (the tree reads the object model, the editor the refresh pattern and the statement words, the connection dialog the paste form, the engine list the presentation, the migration dialog the declines)."
     },
     {
@@ -7677,8 +7776,8 @@
       "surface": "pasteFormats",
       "openedBy": "#3157",
       "legacy": "The Paste URL box listed sc:// as src/lib/db/engine-declarations/spark.json@fd6431523 declared it, read by SPARK_PASTE_READER (src/lib/db/providers/sql/spark/connection-string.ts@fd6431523) in the bundled paste order.",
-      "now": "It lists sc:// unchanged, read by the manifest's declared URL form after every bundled reader: an address with no parameters fills the same host, port 15002 or its own, and TLS mode disable (measured on 16 texts; the rest is gap spark/pasteReader): the connection dialog.",
-      "why": "A provider package states its paste as a URL form (paste.urlForm), whose formats are its schemes one by one."
+      "now": "It lists sc:// unchanged, read by the package's paste reader (pasteReader in packages/provider-spark/src/paste.ts) after every bundled reader rather than in the bundled paste order: the connection dialog.",
+      "why": "A provider package's paste reader is walked in the served catalog's order, after Studio's bundled readers, which claim none of Spark's spellings."
     },
     {
       "id": "trino/governance",
@@ -7965,8 +8064,8 @@
       "surface": "thinModeRemedy",
       "openedBy": "#3174",
       "legacy": "Each Thin-mode refusal ended with Thick mode is the remedy: set ORACLE_CLIENT_LIB_DIR to an installed Oracle Instant Client directory ... (ORACLE_THICK_MODE_REMEDY in src/lib/db/providers/sql/oracle-driver-errors.ts@06446c4c0), and the sso-only wallet refusal offered Thick mode beside the PEM conversion.",
-      "now": "Each Thin-mode refusal keeps its cause and ends with This Studio connects to Oracle in node-oracledb's Thin mode only.; the sso-only wallet refusal keeps its PEM conversion advice, the one remedy left: Test Connection and Connect.",
-      "why": "Thick mode is not shipped (the gap oracle/thickMode), so a sentence naming it as a remedy would send the operator to a setting nothing reads."
+      "now": "Each Thin-mode refusal ends with Thick mode is the remedy: set ORACLE_CLIENT_LIB_DIR to an installed Oracle Instant Client directory (on Linux the directory must also be on the loader path). (ORACLE_THICK_MODE_REMEDY in packages/provider-oracle/src/driver-errors.ts), and the sso-only wallet refusal offers Thick mode beside the PEM conversion, as the legacy row did, without the legacy pointer to a section of the Oracle provider document: Test Connection and Connect.",
+      "why": "The gap oracle/thickMode is closed, so the remedy is restored; the Oracle provider document is not in the repository while the provider isolation runs, so no sentence points at a section of it."
     },
     {
       "id": "oracle/logLines",
@@ -8001,7 +8100,7 @@
       "surface": "vscodeChannel",
       "openedBy": "#3174",
       "legacy": "The VS Code extension held Oracle back (HELD_BACK in vscode-extension/src/backend/channel.ts@06446c4c0: oracledb was a child external and the VSIX is packed without dependencies), so it offered no Oracle connection and refused an Oracle one by name.",
-      "now": "The VSIX ships the provider package under dist/providers, which bundles node-oracledb's Thin mode, so the extension offers Oracle like every bundled package engine: the extension's Add Connection flow and Connections tree.",
+      "now": "The VSIX ships the provider package under dist/providers, which bundles node-oracledb's Thin mode, so the extension offers Oracle like every bundled package engine; its bundled step keeps no native addon, so ORACLE_CLIENT_LIB_DIR is refused there as the missing Thick mode addon: the extension's Add Connection flow and Connections tree.",
       "why": "The package carries its own driver, so nothing the VSIX leaves out holds Oracle back."
     },
     {
@@ -8577,8 +8676,8 @@
       "surface": "pasteFormats",
       "openedBy": "#3177",
       "legacy": "The Paste URL box listed postgres:// alone, as src/lib/db/engine-declarations/postgres.json@704cd08d5 declared it, though POSTGRES_PASTE_READER (src/lib/db/providers/sql/postgres-connection-string.ts@704cd08d5) read postgresql:// too.",
-      "now": "It lists postgresql:// beside postgres://, read by the manifest's declared URL form after every bundled reader, port 5432 for both: the connection dialog. What the legacy reader read beyond host, port, user, password and database is the gap postgres/pasteReader.",
-      "why": "A provider package states its paste as a URL form (paste.urlForm), whose formats are its schemes one by one."
+      "now": "It lists postgresql:// beside postgres://, both claimed by the package's paste reader, which Studio's server runs (pasteReader in packages/provider-postgres/src/paste.ts), port 5432 for both: the connection dialog.",
+      "why": "A provider package states its paste formats as manifest data (paste.formats), beside the claims of the reader it exports (paste.claims)."
     },
     {
       "id": "postgres/compatibilityRelatives",
@@ -8813,6 +8912,42 @@
       "legacy": "GOVERNANCE_ALLOWED_ENGINES=libredb passed the boot preflight, naming a bundled engine (verifyGovernanceEnvAtBoot in src/lib/governance/preflight.ts@c0af8f8d9).",
       "now": "The preflight refuses it as a type id that names no provider governance can admit, and the boot stops naming it.",
       "why": "Governance admits no provider package engine (PP123), and no engine is bundled since LibreDB's move."
+    },
+    {
+      "id": "snowflake/pasteBareHost",
+      "engine": "snowflake",
+      "surface": "pasteBareHost",
+      "openedBy": "#3146",
+      "legacy": "isSnowflakePaste in src/lib/db/providers/sql/snowflake/paste.ts@fd6431523 also claimed a bare Snowflake host with no scheme (myorg-myacct.snowflakecomputing.com), which Paste URL read into Account, and the box named the form as a Snowflake account URL or host.",
+      "now": "A bare Snowflake host pasted into Paste URL is claimed by no reader and fills nothing, and the box names a Snowflake account URL alone; the same text typed into Account is read there into the same host: the connection dialog.",
+      "why": "A provider package's paste reader is offered a text only where it starts with one of its manifest's declared claims, each a prefix, and a bare host starts with none a claim can name."
+    },
+    {
+      "id": "mongodb/agentQueryOptimization",
+      "engine": "mongodb",
+      "surface": "agentQueryOptimization",
+      "openedBy": "#3146",
+      "legacy": "The plan tool was inspect_plan, taking the command as a JSON object, and the index card recorded change document-index with keys and options as JSON objects, refused as INDEX_ALREADY_EXISTS where the captured inventory listed an index on the same fields (src/lib/agent/languages/mongo/definitions.ts@99045ca7a).",
+      "now": "The plan tool is explain_command, taking the command as its JSON text under command; the card records change collection-index with the collection, keys and options as text fields, the keys and options their JSON text, checked by the package, and no recorded card is refused for an index the inventory lists: agent mode.",
+      "why": "A curated reading's tool never takes a name of Studio's own tools, inspect_plan among them (lead decision Q6 of the m18a-02 plan, owner-confirmed 2026-12-06); a card's fields are text, a changed card takes a new word so a stored document-index card keeps the legacy meaning Studio reads it by, and the package's card check is handed the card's values and no inventory."
+    },
+    {
+      "id": "mongodb/agentDatabaseAssessment",
+      "engine": "mongodb",
+      "surface": "agentDatabaseAssessment",
+      "openedBy": "#3146",
+      "legacy": "The profile tool was profile_table, taking a collection, a depth (basic or pattern) and a starting field, counting at most sixteen fields a call from the run's captured inventory (src/lib/agent/languages/mongo/tools.ts@99045ca7a).",
+      "now": "The profile tool is profile_collection, taking a collection alone, and one call counts every field a sample of its documents names, up to the inference's 200, the shapes of every string field included: agent mode.",
+      "why": "A curated reading's tool never takes a name of Studio's own tools, profile_table among them (lead decision Q6 of the m18a-02 plan, owner-confirmed 2026-12-06), and the package reads the fields from its own sample, by the rule the inventory is inferred by, since a reading is handed its input and no inventory."
+    },
+    {
+      "id": "mongodb/storedAgentRuns",
+      "engine": "mongodb",
+      "surface": "storedAgentRuns",
+      "openedBy": "#3146",
+      "legacy": "A stored query optimization run had its verdict judged by agent-query-optimization-mongo.1 (src/lib/agent/languages/mongo/verifiers.ts@99045ca7a).",
+      "now": "A stored query optimization run judged by agent-query-optimization-mongo.1 is read with its verdict withheld and Studio's sentence that the rule is no longer stated; a new run is judged by the declared agent-query-optimization-mongo.2: the runs list.",
+      "why": "Re-judging a stored run by the legacy rule would put the MongoDB rule back in core; the declared rule takes a new verifier id because it reads the declared reading's evidence, which a stored run does not hold (lead decision Q4 of the m18a-02 plan, owner-confirmed 2026-12-06)."
     }
   ]
 }

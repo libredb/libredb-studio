@@ -2765,7 +2765,8 @@
           "decidesAlone": true,
           "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
           "languageSha256": "40ee6f484d0ebda3890316e243b41a8e7d4e0df178cfa5fc9f06fc731aa0c010",
-          "connectionFieldClasses": []
+          "connectionFieldClasses": [],
+          "metadataEndpoint": false
         },
         "reasons": {
           "writeReach": "Read-only whatever the flag says: the request policy admits GET and the three self reviews only, before any socket (src/request-policy.ts), and the package offers no object edit and no maintenance operation.",

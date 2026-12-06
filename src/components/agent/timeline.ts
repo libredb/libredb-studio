@@ -11,7 +11,9 @@ import {
   evidenceEventSpec,
   isPackEvidenceEvent,
 } from "@/lib/agent/languages/client";
+import { fillAgentText, readDeclaredCardEvent } from "@/lib/agent/languages/declared-words";
 import type { AgentPackReadingDenyCode, AgentPackShortfall } from "@/lib/agent/languages/pack";
+import type { ClientAgentEventWords, ClientAgentReadingWords } from "@/lib/catalog/client-catalog";
 import { isPlanRefusal } from "@/lib/agent/plan-draft";
 import type { AgentLedgerEntry } from "@/lib/agent/run-store";
 import {
@@ -32,6 +34,7 @@ import {
   DEFAULT_AGENT_WORKFLOW_READING,
   DEFAULT_AGENT_WORKFLOW_SOURCE,
   DEFAULT_AGENT_WORKFLOW_TYPE,
+  isStudioRecommendation,
 } from "@/lib/agent/types";
 
 /**
@@ -589,10 +592,35 @@ function documentIndexText(
   return `${reach}.createIndex(${JSON.stringify(event.keys)}${options})`;
 }
 
-/** A recommendation's entry, told apart by its `change`: each card offers the user something different. */
+/**
+ * A recommendation's entry, told apart by its `change`: each card offers the user something different. A card the run's
+ * language declares is read first, by `words`, the run's engine's reading words (`readDeclaredCardEvent`): its declared
+ * headline, the rationale and its declared caveat as detail, and its declared quoted line, offered to the clipboard and
+ * never to an editor, since a declared card states its change as data. A word that is neither a declared card's the
+ * card reads nor one of Studio's own cards is a card its provider package no longer declares (or whose words the
+ * browser does not hold), said in Studio's sentence naming the word.
+ */
 function describeRecommendation(
   event: Extract<AgentRunEvent, { kind: "recommendation" }>,
+  words: ClientAgentReadingWords | undefined,
 ): Omit<AgentTimelineItem, "id" | "atMs"> {
+  const card = words?.card;
+  const declared = readDeclaredCardEvent(card, event);
+  if (declared !== null && declared.kind === "declared" && card !== undefined) {
+    return {
+      tone: "progress",
+      headline: fillAgentText(card.headline, {}),
+      detail: `${event.rationale} ${fillAgentText(card.caveat, {})}`,
+      quoted: fillAgentText(card.quoted, declared.fills),
+    };
+  }
+  if (declared !== null || !isStudioRecommendation(event)) {
+    return {
+      tone: "progress",
+      headline: "Change recommended",
+      detail: `A change was recommended under the card ${event.change}, which its provider package no longer declares. The run made no change.`,
+    };
+  }
   switch (event.change) {
     // A resources change has no statement to quote or to hand the editor: it is a change to a workload's manifest,
     // which this runtime never writes, so the card offers nothing to apply.
@@ -883,6 +911,7 @@ function endingSentence(
   verdict: AgentGoalVerdictRecord | undefined,
   mode: AgentRunMode,
   withdrawn: string | undefined,
+  words: ClientAgentReadingWords | undefined,
 ): { detail?: string } {
   if (reason !== undefined) return { detail: FAILURE_SENTENCES[reason] };
   // No rule judged the run, because its provider package no longer states the one its header names: said in the
@@ -895,7 +924,7 @@ function endingSentence(
   // What the run was missing, when a verifier said. More specific than the stop
   // reason: "the model stopped" says how the loop ended, and this says what the run
   // did not produce — which is the thing a user can act on.
-  const shortfall = verdict?.unmet?.map((code) => shortfallSentence(code)).join(" ");
+  const shortfall = verdict?.unmet?.map((code) => shortfallSentence(code, words)).join(" ");
   if (shortfall !== undefined && shortfall.length > 0) return { detail: shortfall };
   if (stopReason === undefined) return {};
   // BOTH indexes are optional, and for the same reason. `parseLedgerLine` checks the
@@ -940,8 +969,9 @@ function describeEnding(
   mode: AgentRunMode,
   stopUnhonoured: boolean,
   withdrawn: string | undefined,
+  words: ClientAgentReadingWords | undefined,
 ): { detail?: string } {
-  const ending = endingSentence(reason, stopReason, verdict, mode, withdrawn);
+  const ending = endingSentence(reason, stopReason, verdict, mode, withdrawn, words);
   if (!stopUnhonoured) return ending;
   return { detail: ending.detail === undefined ? STOP_ARRIVED_LATE : `${ending.detail} ${STOP_ARRIVED_LATE}` };
 }
@@ -1004,13 +1034,34 @@ const SHORTFALL_SENTENCES: Readonly<Record<AgentGoalShortfall, string>> = mergeD
 );
 
 /**
- * A shortfall's sentence: the core's or a pack's, and, for a shortfall a provider package's curated reading states,
- * whose words the browser does not hold, Studio's own sentence naming its id. `Object.hasOwn`, because such an id is
- * typed as a key of the record and is absent from it at run time.
+ * A shortfall's sentence: the core's or a pack's; for a shortfall a provider package's curated reading states, its
+ * declared sentence where `words`, the run's engine's reading words, state it; and Studio's own sentence naming its id
+ * where they do not (the browser holds no words for the run's engine, or its language no longer states the id).
+ * `Object.hasOwn`, because such an id is typed as a key of the record and is absent from it at run time.
  */
-function shortfallSentence(code: AgentGoalShortfall): string {
+function shortfallSentence(code: AgentGoalShortfall, words: ClientAgentReadingWords | undefined): string {
   if (Object.hasOwn(SHORTFALL_SENTENCES, code)) return SHORTFALL_SENTENCES[code];
+  if (words !== undefined && Object.hasOwn(words.shortfalls, code)) {
+    return fillAgentText(words.shortfalls[code] as NonNullable<ClientAgentReadingWords["shortfalls"][string]>, {});
+  }
   return `The run fell short of its provider package's goal rule (${code}).`;
+}
+
+/**
+ * What the timeline says of a declared event `event`, in `stated`, the words its language states for it: each text
+ * filled with the event's stored values by the reading's field names, a field the model left out as the empty string,
+ * and `rows` where `rows` is handed.
+ */
+function declaredEventWords(
+  stated: ClientAgentEventWords,
+  values: Readonly<Record<string, string>>,
+  rows?: number,
+): { readonly headline: string; readonly detail: string } {
+  const filled: Record<string, string> = Object.fromEntries(
+    stated.fields.map((field) => [field, Object.hasOwn(values, field) ? (values[field] as string) : ""]),
+  );
+  if (rows !== undefined) filled.rows = String(rows);
+  return { headline: fillAgentText(stated.headline, filled), detail: fillAgentText(stated.detail, filled) };
 }
 
 /**
@@ -1081,7 +1132,10 @@ export function describeRunFailure(timeline: AgentRunTimeline): string | null {
   );
 }
 
-function describeRefusal(refusal: AgentToolRefusal): Omit<AgentTimelineItem, "id" | "atMs" | "tone"> {
+function describeRefusal(
+  refusal: AgentToolRefusal,
+  words: ClientAgentReadingWords | undefined,
+): Omit<AgentTimelineItem, "id" | "atMs" | "tone"> {
   // Narrowed by class, which is what makes the engine's text unreachable on the two
   // variants that have none: `refusal.message` does not compile before this switch.
   switch (refusal.class) {
@@ -1092,10 +1146,18 @@ function describeRefusal(refusal: AgentToolRefusal): Omit<AgentTimelineItem, "id
     case "reading-refused":
       return {
         // A code a provider package's curated reading states is typed as a key of the record and is absent from it at
-        // run time, so it reads in Studio's own sentence, its code the detail as every refusal's is.
+        // run time, so it reads in its declared headline where the run's engine's words state it, and in Studio's own
+        // sentence where they do not; its code is the detail as every refusal's is.
         headline: Object.hasOwn(READING_REFUSAL_HEADLINES, refusal.reasonCode)
           ? READING_REFUSAL_HEADLINES[refusal.reasonCode]
-          : "The engine's provider package refused the reading",
+          : words !== undefined && Object.hasOwn(words.refusalHeadlines, refusal.reasonCode)
+            ? fillAgentText(
+                words.refusalHeadlines[refusal.reasonCode] as NonNullable<
+                  ClientAgentReadingWords["refusalHeadlines"][string]
+                >,
+                {},
+              )
+            : "The engine's provider package refused the reading",
         detail: refusal.reasonCode,
       };
     case "not-sent":
@@ -1152,6 +1214,7 @@ function describeEvent(
   mode: AgentRunMode,
   stopRequested: boolean,
   noun: AgentInventoryNoun,
+  words: ClientAgentReadingWords | undefined,
 ): Omit<AgentTimelineItem, "id" | "atMs"> {
   // A kind a language pack declares is shown in the words its pack declares; every other kind is the core's own.
   if (isPackEvidenceEvent(event)) return evidenceEventSpec(event).timeline(event);
@@ -1249,7 +1312,7 @@ function describeEvent(
       };
     }
     case "tool-refused":
-      return { tone: "refused", ...describeRefusal(event.refusal) };
+      return { tone: "refused", ...describeRefusal(event.refusal, words) };
     case "report-composed":
       return {
         tone: "progress",
@@ -1271,10 +1334,26 @@ function describeEvent(
         applySql: event.after.sql,
       };
     case "recommendation":
-      return describeRecommendation(event);
-    case "declared-evidence":
-      // What a provider package's curated reading wrote, in Studio's own sentence naming its spelling: true whether or
-      // not the package's words for it are at hand, and the browser holds none of them.
+      return describeRecommendation(event, words);
+    case "declared-evidence": {
+      // What a provider package's curated reading wrote: in the words its language states for the spelling in that
+      // role, a reading's evidence with its artifact and a refusal's event without one, read from `words`, the run's
+      // engine's reading words; and in Studio's own sentence naming the spelling where they state none for it (the
+      // browser holds no words for the run's engine, or its language no longer states the spelling).
+      if (event.artifact !== undefined && words !== undefined && Object.hasOwn(words.evidence, event.event)) {
+        const stated = words.evidence[event.event] as ClientAgentEventWords;
+        return {
+          tone: "progress",
+          ...declaredEventWords(stated, event.values, event.artifact.summary.rowCount),
+          artifactId: event.artifact.correlationId,
+        };
+      }
+      if (event.artifact === undefined && words !== undefined && Object.hasOwn(words.refusalEvents, event.event)) {
+        return {
+          tone: "neutral",
+          ...declaredEventWords(words.refusalEvents[event.event] as ClientAgentEventWords, event.values),
+        };
+      }
       return event.artifact === undefined
         ? {
             tone: "neutral",
@@ -1287,6 +1366,7 @@ function describeEvent(
             detail: `${event.event}: ${event.artifact.summary.rowCount} row(s).`,
             artifactId: event.artifact.correlationId,
           };
+    }
     case "table-profiled":
       return {
         tone: "progress",
@@ -1490,6 +1570,7 @@ function describeEvent(
           mode,
           stopRequested && event.status !== "cancelled",
           event.goalRuleWithdrawn,
+          words,
         ),
       };
   }
@@ -1500,6 +1581,7 @@ function describeEntry(
   mode: AgentRunMode,
   stopRequested: boolean,
   noun: AgentInventoryNoun,
+  words: ClientAgentReadingWords | undefined,
 ): Omit<AgentTimelineItem, "id"> {
   switch (entry.kind) {
     case "run-opened":
@@ -1517,7 +1599,7 @@ function describeEntry(
         quoted: entry.objective,
       };
     case "event":
-      return { atMs: entry.event.atMs, ...describeEvent(entry.event, mode, stopRequested, noun) };
+      return { atMs: entry.event.atMs, ...describeEvent(entry.event, mode, stopRequested, noun, words) };
     default:
       return {
         atMs: entry.atMs,
@@ -1682,8 +1764,16 @@ function reportOf(claims: readonly AgentReportClaim[], index: LedgerIndex): Agen
  * the measurement the capture now records, which leaves a ledger written before that
  * field as the case where a capture still contributes nothing. The list is what is
  * KNOWN, not a proof that nothing else is missing.
+ *
+ * `words` are the reading words of the run's engine, as its catalog entry carries them (`ClientAgentRail.readings`):
+ * the declared evidence events, refusals and shortfalls of a provider package's curated readings are shown in them, and
+ * in Studio's own sentence where they state none for a spelling. Absent where the caller holds none: the run's engine is
+ * granted no language that states a reading, or the page's catalog no longer serves it.
  */
-export function foldLedgerEntries(entries: readonly AgentLedgerEntry[]): AgentRunTimeline {
+export function foldLedgerEntries(
+  entries: readonly AgentLedgerEntry[],
+  words?: ClientAgentReadingWords,
+): AgentRunTimeline {
   const items: AgentTimelineItem[] = [];
   let status: AgentRunStatus = "queued";
   let stopRequested = false;
@@ -1883,7 +1973,7 @@ export function foldLedgerEntries(entries: readonly AgentLedgerEntry[]): AgentRu
     }
     // Indexed, because two entries can legitimately be identical in content and
     // timestamp (a resumed run replaying a step), and React needs distinct keys.
-    items.push({ id: `entry-${index}`, ...describeEntry(entry, mode, stopRequested, noun) });
+    items.push({ id: `entry-${index}`, ...describeEntry(entry, mode, stopRequested, noun, words) });
   });
 
   /*

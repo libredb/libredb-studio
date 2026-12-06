@@ -72,7 +72,7 @@ function fakeSeams(answer: FakeAnswer<GoogleAuthLane>) {
 }
 type FakeSeams = ReturnType<typeof fakeSeams>;
 
-/** The deps of one source, over the given lookup source. */
+/** The deps of one source, over the given lookup source, which the metadata lane is handed as well. */
 function depsOf(seams: FakeSeams, lookup = ANY_LOOKUP): GoogleTokenSourceDeps {
   return {
     scope: SCOPE,
@@ -81,6 +81,7 @@ function depsOf(seams: FakeSeams, lookup = ANY_LOOKUP): GoogleTokenSourceDeps {
     timeoutSignal: (ms) => seams.timeoutSignal(ms),
     createTransport: seams.createTransport,
     lookup,
+    metadataLookup: lookup,
   };
 }
 
@@ -519,11 +520,11 @@ describe("google token source lanes", () => {
     expect(meta.seams.lanes[0].options.lookup).toBe(lookup);
   });
 
-  test("the metadata lane dials through the call's egress service, which refuses a link-local address as the very object", async () => {
-    // Studio's host refuses every link-local and metadata address for a package; this stand-in refuses as it does, by
-    // throwing for the literal before any socket exists. The SDK's real transport asks the lookup source once, when the
-    // lane is built, so the refusal is the very object the caller receives and no socket is opened.
-    const refusal = new Error("refused: a link-local address");
+  test("the metadata lane dials through the open's metadata egress, never the socket egress, and its refusal is the very object", async () => {
+    // Studio's metadata egress refuses every host but the declared one; this stand-in refuses as it does, by throwing
+    // before any socket exists. The SDK's real transport asks the lookup source once, when the lane is built, so the
+    // refusal is the very object the caller receives and no socket is opened.
+    const refusal = new Error("refused: not the declared metadata host");
     const asked: string[] = [];
     const egress: SocketEgress = {
       lookup(host) {
@@ -531,6 +532,7 @@ describe("google token source lanes", () => {
         throw refusal;
       },
     };
+    const socketAsked: string[] = [];
     const clock = fakeClock();
     const source = createGoogleTokenSource(
       { type: "metadata", host: "169.254.169.254" },
@@ -540,12 +542,17 @@ describe("google token source lanes", () => {
         now: () => clock.now(),
         timeoutSignal: (ms) => clock.timeoutSignal(ms),
         createTransport: (options) => createTextTransport(options),
-        lookup: (host) => egress.lookup(host),
+        lookup: (host) => {
+          socketAsked.push(host);
+          return null;
+        },
+        metadataLookup: (host) => egress.lookup(host),
       },
     );
     const error = await source.token(signal).catch((caught: unknown) => caught);
     expect(error).toBe(refusal);
     expect(asked).toEqual(["169.254.169.254"]);
+    expect(socketAsked).toEqual([]);
     source.close();
   });
 

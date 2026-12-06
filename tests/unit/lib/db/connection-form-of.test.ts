@@ -188,6 +188,11 @@ describe("connectionFormOf", () => {
         withDialogFacts(engine);
         const dialog = (engine.connection as { dialog: { labels: { field: string; text: string }[] } }).dialog;
         dialog.labels.push({ field: "port", text: `Admin port ${marker}` });
+        // A paste claim is one package's: acmeform claims `acmeform://`, so this engine claims its own prefix.
+        const paste = (engine.connection as { connectionString: { paste: { formats: string[]; claims: string[] } } })
+          .connectionString.paste;
+        paste.formats = ["acmeport://"];
+        paste.claims = ["acmeport://"];
       },
       acmeform: withDialogFacts,
     }).client.engines.filter(({ id }) => id.startsWith("acme"));

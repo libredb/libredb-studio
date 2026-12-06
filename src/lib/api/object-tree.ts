@@ -26,6 +26,7 @@ import type { RefusedRecord, StoppedRecord } from "@/lib/provider-host/core/cons
 import type { HostCore } from "@/lib/provider-host/core/host-core";
 import type { TreeRecord } from "@/lib/provider-host/core/objects";
 import { hostCore } from "@/lib/provider-host/instance";
+import { packageReadAllowance } from "@/lib/provider-host/package-read-allowance";
 
 /*
  * THE OBJECT TREE ON THE PROVIDER HOST CORE (docs/providers/CONTRACT.md, clauses C-64, C-65 and C-80).
@@ -195,7 +196,8 @@ function offeredModel(target: TreeTarget, end: (record: RefusedRecord) => Error)
 
 /**
  * One host core tree call of `request` on `target`'s session under `ctx`, counted on the target's entry from its start
- * until it ended (`markedCall`), a later failure logged under `route`.
+ * until it ended (`markedCall`), a later failure logged under `route`. Where the target holds an agent run's read
+ * allowance (`TreeTarget.readAllowance`), the context carries the host's service over it as well.
  */
 async function markedTreeCall<R extends TreeRequest>(
   core: HostCore,
@@ -204,8 +206,11 @@ async function markedTreeCall<R extends TreeRequest>(
   ctx: ReturnType<typeof contextOn>,
   route: string,
 ): Promise<TreeRecord<TreeAnswerOf<R["action"]>>> {
+  // The run's ledger, where the target is a grounding walk's on a package's session, as the host's service over it.
+  const handed =
+    target.readAllowance === undefined ? ctx : { ...ctx, readAllowance: packageReadAllowance(target.readAllowance) };
   return markedCall(target, () =>
-    core.treeCall(target.session, request, ctx, { late: treeLate(route, request.action) }),
+    core.treeCall(target.session, request, handed, { late: treeLate(route, request.action) }),
   );
 }
 

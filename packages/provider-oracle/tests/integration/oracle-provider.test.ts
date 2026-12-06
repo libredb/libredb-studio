@@ -17,7 +17,7 @@
  *   the object model the session reads is `ORACLE_OBJECT_MODEL`, a constant the manifest states too.
  * - The package's errors carry their kind and words, not the statement they were raised for, nor the legacy
  *   `outcome` or `cause`: the SDK states `not-sent` only on a refusal made before the send.
- * - The package logs nothing where the legacy provider wrote a console line, and bundles Thin mode only.
+ * - The package logs nothing where the legacy provider wrote a console line.
  *
  * Restated, because the move changed their subject: the four pool checkout cases (no `not-sent` outcome on the error);
  * "%s whose connection close fails answers its own success, says why, ..." (no log line); the six cases of "the
@@ -35,8 +35,9 @@
  * - "declares the DDL and the blocks Oracle can commit inside, so SANDBOX refuses them": the implicit commit lists are
  *   not a manifest member yet; tests/unit/manifest.test.ts "the editor states Oracle's implicit commit statements" pins
  *   the gap.
- * - The four cases of "Thick-mode opt-in (ORACLE_CLIENT_LIB_DIR)": the package bundles Thin mode only, and its build
- *   leaves Thick mode out (tests/unit/build.test.ts).
+ * - The four cases of "Thick-mode opt-in (ORACLE_CLIENT_LIB_DIR)" read the variable from the open's declared
+ *   environment (`OpenContext.env`), not from the process; the real addon's load runs in a child process
+ *   (tests/integration/thick-mode.test.ts).
  * - "refuses the operations profile's handle too, which sends no statement": the SDK's serve refuses a read-only
  *   execute on a session not opened to send statements before the session is reached (`checkReadOnlyRequest`), and
  *   tests/integration/served.test.ts holds the record's side.
@@ -50,6 +51,7 @@ import { describe, test, expect, beforeEach, afterEach, mock, spyOn } from "bun:
 import { randomUUID } from "node:crypto";
 import {
   type ConnectionFieldValues,
+  envReader,
   type ObjectSourcePart,
   type OpenPolicy,
   sourceBoundTruncationReason,
@@ -77,6 +79,8 @@ let mockConnCloseFn: () => Promise<void>;
 let mockBreakFn: () => Promise<void>;
 let mockPoolCloseFn: () => Promise<void>;
 let mockCreatePoolFn: () => Promise<unknown>;
+/** The driver's `initOracleClient`, which Thick mode calls; recorded and answered per case. */
+const mockInitOracleClientFn = mock((_options: { libDir?: string }) => undefined);
 // The attributes `createPool` received. The connect string and the TLS attributes are
 // observable nowhere else: the pool is where they are stated and it exposes neither.
 let lastPoolAttrs: Record<string, unknown> = {};
@@ -238,6 +242,7 @@ mock.module("oracledb", () => {
       connectionLog.push({ event: "connect", attrs });
       return mockStandaloneConnectFn();
     },
+    initOracleClient: (options: { libDir?: string }) => mockInitOracleClientFn(options),
   };
   return { default: oracledbMock };
 });
@@ -1121,8 +1126,8 @@ describe("OracleProvider", () => {
 
       expect(caught).toBeInstanceOf(DatabaseConfigError);
       expect(caught).not.toBeInstanceOf(ConnectionError);
-      // The package bundles Thin mode only, so the sentence names that, where the legacy one named ORACLE_CLIENT_LIB_DIR.
-      expect((caught as Error).message).toContain("Thin mode only");
+      // The sentence names Thick mode as the remedy, ORACLE_CLIENT_LIB_DIR.
+      expect((caught as Error).message).toContain("ORACLE_CLIENT_LIB_DIR");
       expect(isConnected(provider)).toBe(false);
     });
 
@@ -2896,7 +2901,7 @@ describe("OracleProvider", () => {
       },
     } as const;
 
-    /** A close that fails with the native error the legacy suite used (a Thick-mode one; the package runs Thin only). */
+    /** A close that fails with the native error the legacy suite used, a Thick-mode one. */
     const closeFails = async () => {
       throw new Error("DPI-1010: not connected");
     };
@@ -3949,6 +3954,84 @@ describe("OracleProvider", () => {
         expect(err.name).toBe("ConnectionError");
         expect(err.message).toContain("Oracle");
       }
+    });
+  });
+
+  // =========================================================================
+  // 21. Thick-mode opt-in (ORACLE_CLIENT_LIB_DIR)
+  // =========================================================================
+
+  describe("Thick-mode opt-in (ORACLE_CLIENT_LIB_DIR)", () => {
+    // The init mock records call counts across the whole file; clear them per test so these assertions don't depend
+    // on execution order. The package's module-level "already initialized" flag is a process-wide singleton that
+    // cannot be reset, so the tests that expect init to actually run (the failing-load cases) must stay ordered before
+    // the test that lets a successful init flip that flag permanently.
+    beforeEach(() => {
+      mockInitOracleClientFn.mockClear();
+    });
+
+    /** A session whose open's declared environment reads ORACLE_CLIENT_LIB_DIR as `libDir`. */
+    const sessionWithLibDir = (libDir: string): OracleSession => {
+      const { id: _id, name: _name, type: _type, ...fields } = baseConfig;
+      return new session.OracleSession(
+        openContext(fields as ConnectionFieldValues, {
+          env: envReader(manifestJson.runtime.env, (name) => (name === "ORACLE_CLIENT_LIB_DIR" ? libDir : undefined)),
+        }),
+        ORACLE_TEST_GRAMMAR,
+      );
+    };
+
+    test("does not call initOracleClient when ORACLE_CLIENT_LIB_DIR is unset", () => {
+      // beforeEach already constructed one session with the variable unset; construct another to be sure.
+      newSession(baseConfig);
+      expect(mockInitOracleClientFn).not.toHaveBeenCalled();
+    });
+
+    test("surfaces a failed Instant Client load as a DatabaseConfigError pointing at ORACLE_CLIENT_LIB_DIR", () => {
+      mockInitOracleClientFn.mockImplementationOnce(() => {
+        throw new Error("DPI-1047: Cannot locate a 64-bit Oracle Client library");
+      });
+
+      let caught: unknown;
+      try {
+        sessionWithLibDir("/nonexistent/instantclient");
+      } catch (error) {
+        caught = error;
+      }
+
+      expect(caught).toBeInstanceOf(DatabaseConfigError);
+      expect((caught as Error).message).toContain("ORACLE_CLIENT_LIB_DIR");
+      expect((caught as Error).message).toContain("/nonexistent/instantclient");
+      expect((caught as Error).message).toContain("DPI-1047");
+      // The old message said "verify the path" for every failure. DPI-1047 on Linux is usually not a path problem at
+      // all: libclntsh has no RUNPATH, so the directory has to be on the loader path too (#538).
+      expect((caught as Error).message).toContain("ldconfig");
+    });
+
+    test("reports a missing Thick-mode binary (NJS-045) as a packaging defect, not a bad path", () => {
+      mockInitOracleClientFn.mockImplementationOnce(() => {
+        throw new Error("NJS-045: cannot load a node-oracledb Thick mode binary for Node.js");
+      });
+
+      let caught: unknown;
+      try {
+        sessionWithLibDir("/opt/oracle/instantclient_19_28");
+      } catch (error) {
+        caught = error;
+      }
+
+      expect(caught).toBeInstanceOf(DatabaseConfigError);
+      expect((caught as Error).message).toContain("NJS-045");
+      expect((caught as Error).message).toContain(`${process.platform}-${process.arch}`);
+      expect((caught as Error).message).toContain("packaging");
+    });
+
+    test("calls initOracleClient with libDir at most once, even across multiple sessions", () => {
+      sessionWithLibDir("/opt/oracle/instantclient");
+      sessionWithLibDir("/opt/oracle/instantclient");
+
+      expect(mockInitOracleClientFn).toHaveBeenCalledTimes(1);
+      expect(mockInitOracleClientFn).toHaveBeenCalledWith({ libDir: "/opt/oracle/instantclient" });
     });
   });
 });

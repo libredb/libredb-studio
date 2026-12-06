@@ -97,7 +97,8 @@ describe("the manifest", () => {
     // Studio's register census and its providers:key command hash an engine without a console.
     expect(engine?.editor.language.consoleData).toBeUndefined();
     const digest = createHash("sha256").update(canonicalJsonText(data, "statement language")).digest("hex");
-    expect(stated.grants).toEqual({ ...legacyRow.grants, languageSha256: digest } as never);
+    // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
+    expect(stated.grants).toEqual({ ...legacyRow.grants, metadataEndpoint: false, languageSha256: digest } as never);
     expect(legacyRow.grants.languageSha256).toBeNull();
     // The reasons are the legacy row's but writeReach's, whose module is the package's own valve where the legacy
     // reason named the provider's file in Studio's tree. The digest's own reason names what its review covered.

@@ -121,11 +121,13 @@ export function resolveBigQueryCredential(
 
 /**
  * The token source's deps: BigQuery's scope, the wall clock, `createTransport` (the SDK's createTextTransport in
- * production, a test's recording factory otherwise), and `lookup`, the call's socket egress lookup every auth lane
- * dials through.
+ * production, a test's recording factory otherwise), `lookup`, the call's socket egress lookup the token lane dials
+ * through, and `metadataLookup`, the open's metadata egress lookup the metadata lane dials through, or null where the
+ * open holds no metadata egress service.
  */
 export function bigQueryTokenSourceDeps(
   lookup: LookupSource,
+  metadataLookup: LookupSource | null,
   createTransport: GoogleTokenSourceDeps["createTransport"] = createTextTransport,
 ): GoogleTokenSourceDeps {
   return {
@@ -135,5 +137,6 @@ export function bigQueryTokenSourceDeps(
     timeoutSignal: (ms) => AbortSignal.timeout(ms),
     createTransport,
     lookup,
+    metadataLookup,
   };
 }

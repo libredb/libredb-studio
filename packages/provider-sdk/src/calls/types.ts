@@ -197,8 +197,9 @@ export interface CallContext {
    */
   readonly socketEgress?: SocketEgress;
   /**
-   * The billed-read allowance of the agent run, or of the single call, the read-only execute belongs to. Studio's host
-   * passes it only on a read-only execute whose caller carries one; every other context carries none.
+   * The billed-read allowance of the agent run, or of the single call, the call belongs to. Studio's host passes it on
+   * a read-only execute and an agent reading whose caller carries one, and on each tree call of an agent run's
+   * grounding walk; every other context carries none.
    */
   readonly readAllowance?: ReadAllowance;
 
@@ -376,6 +377,17 @@ export interface OpenContext extends CallContext {
   readonly stateDirectory?: string;
   readonly tls?: TlsSettings;
   readonly egress: EgressDecision;
+  /**
+   * The host's metadata egress service: the lookup of the one cloud metadata server the package's manifest declares
+   * (`runtime.metadataEndpoint`), which `socketEgress` refuses as every link-local address. Present exactly where
+   * Studio's grant of the engine holds `metadataEndpoint`, the declared opt-in variable reads exactly `true`, and the
+   * connection is an operator's seed whose credential text the server side wrote (`policy.managed` true and
+   * `policy.literalSeedFile` false); absent on every other open. It answers only the declared host, the value of the
+   * declared host variable where it is set, else the declared default host, under the open's egress decision with the
+   * link-local refusal off, and refuses every other host with the host's sentence, so a package dials nothing else
+   * through it. A package keeps it for its session as it keeps `socketEgress`; no later call carries it.
+   */
+  readonly metadataEgress?: SocketEgress;
   readonly trust: TrustMaterial;
   readonly policy: OpenPolicy;
   readonly pool?: PoolSettings;

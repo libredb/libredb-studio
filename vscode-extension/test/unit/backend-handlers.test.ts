@@ -13,7 +13,7 @@ import {
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { databaseErrorBody, internalErrorBody, TIMEOUT_SENTENCE } from "@/lib/api/error-body";
-import { providerTextScrub, withheldErrorMessage } from "@/lib/db/operations/provider-text";
+import { PROVIDER_TEXT_WITHHELD, providerTextScrub, withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import {
   declaredSessionModel,
   forgetServerCatalog,
@@ -488,6 +488,67 @@ describe("connection/parse", () => {
     refusedNow(() => handlers.parsePastedConnection({ text: 5 }), -32602, "text must be a string");
     refusedNow(() => handlers.parsePastedConnection({}), -32602, "text must be a string");
     assert.deepEqual(calls, []);
+  });
+
+  it("a pasted text of an engine with a named reader is read by its package", () => {
+    const secret = crypto.randomUUID();
+    const handed: unknown[][] = [];
+    installServerCatalog(
+      plantedPackageCatalog(
+        (engine) => {
+          engine.connection.connectionString = {
+            accepted: true,
+            dialogOffersUri: false,
+            scheme: null,
+            urlTls: null,
+            paste: { reader: "pasteReader", catchAll: false, formats: ["acmeform://"], claims: ["acmeform://"] },
+            seedCheck: null,
+          };
+        },
+        null,
+        {
+          pasteReader: (...args: never[]) => {
+            handed.push(args);
+            return {
+              outcome: "read",
+              fields: { host: "db.example", port: "7001", password: secret },
+              notices: [`The password ${secret} was applied.`],
+              cautions: ["The proxy parameter was not applied."],
+            };
+          },
+        },
+      ),
+    );
+    try {
+      const { handlers, calls } = backend();
+      // The text is read in this process by the package's reader, handed the paste trimmed with its scheme
+      // lower-cased, and a sentence quoting a secret field's value is withheld, as the web's route withholds it.
+      assert.deepEqual(
+        JSON.parse(JSON.stringify(handlers.parsePastedConnection({ text: " ACMEFORM://db.example " }))),
+        {
+          parsed: {
+            type: PACKAGE_ENGINE,
+            host: "db.example",
+            port: "7001",
+            password: secret,
+            notice: PROVIDER_TEXT_WITHHELD,
+            cautions: ["The proxy parameter was not applied."],
+          },
+          label: "Acme Form",
+        },
+      );
+      assert.deepEqual(handed, [["acmeform://db.example"]]);
+      // A claimed text over the bound is refused before the package is called, and an unclaimed one reads nothing.
+      assert.deepEqual(handlers.parsePastedConnection({ text: `acmeform://${"x".repeat(16_384)}` }), {
+        parsed: { type: PACKAGE_ENGINE, refusal: "The pasted text is larger than 16 KiB, the most Studio reads." },
+        label: "Acme Form",
+      });
+      assert.deepEqual(handlers.parsePastedConnection({ text: "other://db.example" }), { parsed: null, label: null });
+      assert.equal(handed.length, 1);
+      assert.deepEqual(calls, []);
+    } finally {
+      forgetServerCatalog();
+    }
   });
 });
 

@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "ae8e0437c1db83b749c791825783a5abb07e5a03aaafd5fbf5776721d02a639f";
+export const MANIFEST_SCHEMA_SHA256 = "ad7b1aad699cdc1a71f33d9fd01b60412652a395e707e395871a08b2f0866510";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -37,6 +37,7 @@ export interface Runtime {
   /** The environment variables the package reads, each with the reason it reads it. */
   readonly env?: readonly EnvDeclaration[];
   readonly stateDirectory?: StateDirectory;
+  readonly metadataEndpoint?: MetadataEndpoint;
 }
 
 /** The one directory every engine of the package keeps its own state in across restarts. The host resolves its root at each open, as the variable's value where it is set and absolute, refused when relative, else the name under Studio's data directory, and hands the root on the open context; it creates nothing. The host honours it only for a package Studio's own distribution ships: any other package that states it is refused at every open. */
@@ -45,6 +46,16 @@ export interface StateDirectory {
   readonly name: string;
   /** The environment variable an operator sets to an absolute directory to place the root elsewhere; the manifest declares it in runtime.env. */
   readonly environment: string;
+}
+
+/** The one cloud metadata server the package's server identity asks for a token, which lives at a link-local address every other dial of the package is refused. The host hands the open a metadata egress service only where Studio's grant of the engine holds metadataEndpoint, the variable optInEnv names reads exactly true, and the connection is an operator's seed whose credential text the server side wrote; that service answers the one host this member declares, the value of the variable hostEnv names where it is set, its host part, else defaultHost, and refuses every other host. The manifest declares both variables in runtime.env. */
+export interface MetadataEndpoint {
+  /** The environment variable an operator sets to exactly true to let an operator-seeded connection sign in with the server's own identity. */
+  readonly optInEnv: string;
+  /** The environment variable an operator sets to the metadata server's host, with an optional :port and no scheme, in place of defaultHost; null where the package reads none. */
+  readonly hostEnv: string | null;
+  /** The metadata server's host where hostEnv is null or unset: lower-case DNS labels of letters, digits and inner hyphens, joined by dots, or an IPv4 address, with no port and no scheme. */
+  readonly defaultHost: string;
 }
 
 /** A native package pinned to one version, the platforms it serves and the Node-API version it is built for. */
@@ -272,6 +283,8 @@ export interface GrantClaims {
   readonly languageSha256: string | null;
   /** The storage class granted to each connection field the engine declares for itself that is looser than secret, each field at most once: public, a readable value outside the identity binding, or identity, a readable value bound into every sealed value of its record. A declared field this list does not name, or names with another class than its declaration, is stored as secret. */
   readonly connectionFieldClasses: readonly GrantConnectionFieldClass[];
+  /** Whether the engine's provider package is handed a metadata egress service for the one cloud metadata server its manifest declares (runtime.metadataEndpoint), granted only where the manifest declares one as well; the host hands it only on an open of an operator-seeded connection whose operator set the declared opt-in variable to exactly true. False, the restrictive value, hands none. */
+  readonly metadataEndpoint: boolean;
 }
 
 /** One declared connection field and the class granted to it: field, the field's name in the form of the SDK manifest's declaredFieldName; class, public or identity. */
@@ -311,6 +324,7 @@ export interface GrantReasons {
   readonly grammarSha256?: GrantText;
   readonly languageSha256?: GrantText;
   readonly connectionFieldClasses?: GrantText;
+  readonly metadataEndpoint?: GrantText;
 }
 
 export type GrantMaskingExemptColumns = {
@@ -579,12 +593,13 @@ export interface ConnectionStringOffer {
   readonly seedCheck: FunctionName | null;
 }
 
-/** How an engine reads a pasted connection string; null where the Paste URL box never names the engine. It states exactly one reading: a named reader, or, with reader null, a URL form. reader: the one function name for the reader's three operations, claims (whether it reads the paste trimmed with its scheme lower-cased), names (whether the paste trimmed and lower-cased whole is a spelling the engine connects with) and parse (the form's fields, or a refusal, for a text claims accepted, and only for such a text); null where the paste states a URL form. catchAll: whether it claims generic transport schemes other readers may claim on their own hosts, so Studio offers it a paste after every other reader. formats: the forms the Paste URL box names for the engine, each one that the paste connects with; for a URL form, exactly its schemes, each written <scheme>://, in the form's order. urlForm: the URL form Studio's own URL reader reads; absent where the paste names a reader. */
+/** How an engine reads a pasted connection string; null where the Paste URL box never names the engine. It states exactly one reading: a named reader, or, with reader null, a URL form. reader: the function of the package's function table Studio calls on its server, never in a browser, with a pasted text one of the claims claims, of at most 16,384 UTF-8 bytes, which answers the fields it read with its notices and cautions, a refusal, or that it does not read the text; null where the paste states a URL form. catchAll: whether it claims generic transport schemes other readers may claim on their own hosts, so Studio offers it a paste after every other reader. formats: the forms the Paste URL box names for the engine, each one that the paste connects with; for a URL form, exactly its schemes, each written <scheme>://, in the form's order. urlForm: the URL form Studio's own URL reader reads; absent where the paste names a reader. claims: for a paste that names a reader, the texts it claims, each a prefix of 1 to 64 printable ASCII characters with no upper-case letter, matched against the paste trimmed, with its scheme lower-cased and its first characters compared without letter case; the connection dialog and the VS Code extension offer a text to the reader on Studio's server only where it starts with one, and the reader may still answer that it does not read it; absent where the paste states a URL form. */
 export type ConnectionStringPaste = {
   readonly reader: FunctionName | null;
   readonly catchAll: boolean;
   readonly formats: readonly string[];
   readonly urlForm?: ConnectionStringUrlForm;
+  readonly claims?: readonly string[];
 } | null;
 
 /** How Studio's own URL reader fills the connection form from a pasted URL of one of the listed schemes, in the browser and in the VS Code extension's backend, with no package code. It always fills host (the URL's host, localhost where empty), port (the URL's, else the scheme's default port) and password (the first occurrence of the query parameter where the query names it, an empty value included, else the URL's password, percent-decoded), and sets the scheme's TLS mode. schemes: the schemes it reads, each once. user: whether it fills user from the URL's user, percent-decoded. database: whether it fills database from the URL's path after its first slash, percent-decoded. queryParameter: the name of the query parameter that carries the password, matched in its letter case; null where only the URL's password carries it. */
@@ -865,12 +880,24 @@ export interface Agent {
   readonly overlay: AgentOverlay;
 }
 
-/** How agent mode composes on the engine, member for member as Studio's engine server overlay holds it: null exactly where the engine speaks no statement language. dialect: the members of the engine's family that are bound to its dialect, which only the SQL family has, so null on an engine of any other family. grounding: a named derivation of the family's grounding, Studio's slot groundingOverride, null where the engine keeps its family's. The client view of a dialect and the engine's family are derived, the client view supplied exactly where the server member is, so neither is a member. No member says whether agent mode runs on the engine: the engines agent and MCP statements run on are Studio's agent execution record alone. */
+/** How agent mode composes on the engine, member for member as Studio's engine server overlay holds it: null exactly where the engine speaks no statement language. dialect: the members of the engine's family that are bound to its dialect, which only the SQL family has, so null on an engine of any other family. grounding: a named derivation of the family's grounding, Studio's slot groundingOverride, null where the engine keeps its family's. planning: optional, what the engine adds to its family's grounding as data, its planning rules and whether a run is shown the relations block, never beside a grounding derivation. The client view of a dialect and the engine's family are derived, the client view supplied exactly where the server member is, so neither is a member. No member says whether agent mode runs on the engine: the engines agent and MCP statements run on are Studio's agent execution record alone. */
 export type AgentOverlay = {
   readonly dialect: SqlDialect;
   /** The function that derives the engine's grounding from its family's, named by its slot, groundingOverride; null where the engine keeps its family's grounding. */
   readonly grounding: FunctionName | null;
+  readonly planning?: AgentPlanning;
 } | null;
+
+/** What the engine adds to its family's grounding, as data, read only for an engine whose register row grants the statement language its agent segment names: rules, the lines a plan run is told after the statement contract's own, in order, each as written, and relations, whether a run is shown the relations block beside its inventory (false on an engine that keeps no relation between its objects, so a run is not asked to read one). Left out, the engine keeps its family's grounding. Refused beside a non-null grounding derivation (agent-planning-with-grounding). */
+export interface AgentPlanning {
+  /** Whether a run on the engine is shown the relations block beside its inventory. */
+  readonly relations: boolean;
+  /** The lines a plan run is told after the statement contract's own, in order: 1 to 8. */
+  readonly rules: readonly AgentPlanningRule[];
+}
+
+/** One planning rule, sent to the model as written: one line of up to 512 UTF-16 code units with no control or direction character (as agentTextString), a string and never a list of parts or a fill. */
+export type AgentPlanningRule = string;
 
 /** The members of an SQL engine's agent overlay bound to its dialect, each a verified composition or null where the engine composes none, which Studio's overlay writes as unsupported. Every statement a member composes meets Studio's statement fence as a statement the model wrote does, so a member widens what agent mode composes on an engine it already runs on, never where it runs or what the fence admits. */
 export type SqlDialect = {
@@ -994,7 +1021,7 @@ export interface StatementConfirmation {
   readonly maxTextBytes: number | null;
 }
 
-/** What agent mode reads of a statement in the language, as data only, or null where agent mode sends the language no statement. request: the form core admits a model-written request by before the provider reads it, and the package's reader of a request it admits where it names one. text: the words agent mode says the language in. mcp: the MCP statement tool the language is served as, or null where it has none. readings: the curated readings agent mode may take on the language's engines with input the model writes, one to four, absent read as none; added after M-8's amendment, and Studio validates them, reads back the events and refusal codes they state and judges a run by their goal rules, and offers none of them yet, so a manifest that states them is admitted and agent mode offers none of them. card: the one recommendation card recommend_change offers in the workflow of the reading it names, absent read as none; added after M-8's amendment, and Studio validates it and binds its check and composes nothing from it yet, so a manifest that states it is admitted and agent mode offers no card. The form is the agent's admission, never the boundary: the provider reads every request with its own reader before it sends anything, and the engine's structural boundary bounds what it sends. */
+/** What agent mode reads of a statement in the language, as data only, or null where agent mode sends the language no statement. request: the form core admits a model-written request by before the provider reads it, and the package's reader of a request it admits where it names one. text: the words agent mode says the language in. mcp: the MCP statement tool the language is served as, or null where it has none. readings: the curated readings agent mode may take on the language's engines with input the model writes, one to four, absent read as none; added after M-8's amendment, and Studio validates them, offers each reading as its tool in its workflow and runs it through the engine's read-only statement session, reads back the events and refusal codes they state and judges a run by their goal rules. card: the one recommendation card recommend_change offers in the workflow of the reading it names, absent read as none; added after M-8's amendment, and Studio validates it, offers it in that workflow alone, checks a call's evidence against the run before the package's check is called with the card's values, records an accepted card flat under its change word and shows it in the timeline, and counts it in the reading's cited bar. The form is the agent's admission, never the boundary: the provider reads every request with its own reader before it sends anything, and the engine's structural boundary bounds what it sends. */
 export type StatementLanguageAgent = {
   readonly request: AgentRequestForm;
   readonly text: AgentLanguageText;
@@ -1017,10 +1044,10 @@ export interface AgentCuratedReading {
   readonly goal: AgentReadingGoal;
 }
 
-/** One field of a curated reading's input, which the model writes and Studio checks before the package is called. name: the field's key, a lower-case letter then up to 31 lower-case letters or digits, so a text fills it by name; never kind, artifact, atMs, rows, ceiling or allowed, nor a member every object inherits, since an evidence event a language module writes holds its values beside those members and a text fills the values beside its own; Studio stores a curated reading's event with the values under values, apart from its members. kind: text, a string of 1 to maxLength UTF-16 code units that is not blank and holds no control character, line or paragraph separator or bidi format character, or dnsLabel, a DNS label (RFC 1123): 1 to 63 lower-case letters, digits or hyphens, starting and ending with a letter or a digit. required: whether the model must write it. maxLength: the longest text, from 1 to 1,024, stated exactly for a text field. */
+/** One field of a curated reading's input, which the model writes and Studio checks before the package is called. name: the field's key, a lower-case letter then up to 31 lower-case letters or digits, so a text fills it by name; never kind, artifact, atMs, rows, ceiling or allowed, nor a member every object inherits, since an evidence event a language module writes holds its values beside those members and a text fills the values beside its own; Studio stores a curated reading's event with the values under values, apart from its members. kind: text, a string of 1 to maxLength UTF-16 code units that is not blank and holds no control character, line or paragraph separator or bidi format character, or dnsLabel, a DNS label (RFC 1123): 1 to 63 lower-case letters, digits or hyphens, starting and ending with a letter or a digit, or request, one request of the language's own request form (request of the language's agent part), which Studio admits by that form and then by the package's reader the form names before the reading is called, so a request field is stated only where the form names a reader (agent-reading-request-field-without-reader) and at most once in a reading (agent-reading-request-field-repeated); the form's maxCharacters bounds it, it may span lines, and no text fills it. required: whether the model must write it. maxLength: the longest text, from 1 to 1,024, stated exactly for a text field. */
 export interface AgentReadingField {
   readonly name: string;
-  readonly kind: "text" | "dnsLabel";
+  readonly kind: "text" | "dnsLabel" | "request";
   readonly required: boolean;
   readonly maxLength?: number;
 }
@@ -1224,13 +1251,26 @@ export type AgentMcpLeastTimeout = {
   readonly why: AgentText;
 } | null;
 
-/** The words of a language's MCP statement tool, each a text: title, the tool's title, filled with no value; description, the tool's description up to the notice Studio closes it with, filled with engines, the served engines' names, and limits, the result limits every statement tool shares as one clause with no closing full stop; fewerFields, how a result cut by its size fits more rows, as the opening of a clause, filled with no value; readPast, how to read past the rows a cut result returned, as the end of a sentence that starts To, filled with shown, the number of rows it returned; rowOverCap, the answer when even the first row does not fit the result limit, filled with no value. What a refused request never reached is text.copy.reached. */
+/** The words of a language's MCP statement tool, each a text: title, the tool's title, filled with no value; description, the tool's description up to the notice Studio closes it with, filled with engines, the served engines' names, and limits, the result limits every statement tool shares as one clause with no closing full stop; fewerFields, how a result cut by its size fits more rows, as the opening of a clause, filled with no value; readPast, how to read past the rows a cut result returned, as the end of a sentence that starts To, filled with shown, the number of rows it returned, one text for every cut and count; readPastByCut, the same way past a cut result as a text for each cut and count, stated in place of readPast, exactly one of the two; rowOverCap, the answer when even the first row does not fit the result limit, filled with no value. What a refused request never reached is text.copy.reached. */
 export interface AgentMcpText {
   readonly title: AgentText;
   readonly description: AgentText;
   readonly fewerFields: AgentText;
-  readonly readPast: AgentText;
+  readonly readPast?: AgentText;
+  readonly readPastByCut?: AgentMcpReadPastByCut;
   readonly rowOverCap: AgentText;
+}
+
+/** How to read past the rows a cut result returned, by why the result was cut: maxRows, where max_rows cut it, the one cut raising max_rows can help; resultBytes, where the result's size cut it. Each is read as the end of a sentence that starts To. */
+export interface AgentMcpReadPastByCut {
+  readonly maxRows: AgentMcpReadPastCount;
+  readonly resultBytes: AgentMcpReadPastCount;
+}
+
+/** One cut's way past it, by the number of rows the cut result returned: one, the text where it returned one row, filled with no value; many, the text for any other number, filled with shown, the number of rows it returned. */
+export interface AgentMcpReadPastCount {
+  readonly one: AgentText;
+  readonly many: AgentText;
 }
 
 /** The words agent mode says a language in, each a text: copy, the words its rules name the language's parts by; investigation, the investigation workflow's words; dataAnalysis, the data analysis workflow's words, absent where the language offers no such workflow; posture, what the safety strip says of a run; grounding, what a run is told of what it holds; advice, what a refused read is told. A text holds a value Studio fills only where its description names it. writtenIn is not a text: the words the language's statements are written in, absent where agent mode and a statement plan name none. */
@@ -1919,7 +1959,7 @@ export interface ClausePattern {
   readonly flags: "i" | "iu";
 }
 
-/** That Studio writes the engine's bounded pages: the clause it writes a page with and the statement ends it leaves unpaged. Studio honours it only where a register row reviews the grammar the engine declares and Studio reads its text as SQL; an engine that states none, or states it under a grammar no register row reviews, is still sent bounded pages and applies or refuses each as a session sent a bounded page does. Absent where the engine states none. */
+/** That Studio writes the engine's bounded pages: the clause it writes a page with and the statement ends it leaves unpaged. Studio honours it only where a register row reviews the grammar the engine declares and Studio reads its text as SQL; an engine that states none, or states it under a grammar no register row reviews, is still sent bounded pages and applies or refuses each as a session sent a bounded page does; an engine whose session writes its own page states its paging words for run_read_query as readQueryForms.sessionPaging instead. Absent where the engine states none. */
 export interface HostPaging {
   /** The clause Studio writes a bounded page with, before the statement's trailing limit clauses: limit-offset, a trailing LIMIT n OFFSET m, or LIMIT n alone at offset 0; offset-limit, a trailing OFFSET m LIMIT n, or LIMIT n alone at offset 0, for a grammar that reads OFFSET only before LIMIT; or limit, for an engine whose SQL has no OFFSET, LIMIT n at offset 0 and no page past it, so a later page is refused before it is sent, the grid offers no next page and run_read_query pages by key. */
   readonly clause: "limit-offset" | "offset-limit" | "limit";
@@ -1934,10 +1974,26 @@ export interface StatementEndPattern {
   readonly flags: "i" | "iu";
 }
 
-/** What run_read_query, Studio's read-only SQL statement tool on MCP, tells a caller about the engine's SQL: statements, the statements the engine runs among those the tool's fence admits (a SELECT or WITH, VALUES, TABLE, and EXPLAIN without ANALYZE). An engine states it only beside sqlText.paging, whose clause gives the tool its paging words, and Studio serves the tool on the engine only where it writes the engine's pages. Absent where the engine states none, which the tool does not serve. */
+/** What run_read_query, Studio's read-only SQL statement tool on MCP, tells a caller about the engine's SQL: statements, the statements the engine runs among those the tool's fence admits (a SELECT or WITH, VALUES, TABLE, and EXPLAIN without ANALYZE); and, for an engine whose session writes its own page, sessionPaging, the paging words the tool says. An engine states it beside sqlText.paging, whose clause gives the tool its paging words, or with sessionPaging and no sqlText.paging, never both. Studio serves the tool on the engine only where a register row reviews the grammar the engine declares and Studio reads its text as SQL, and, beside sqlText.paging, only where it writes the engine's pages. Absent where the engine states none, which the tool does not serve. */
 export interface ReadQueryForms {
   /** The statements, as the words that close Studio's sentence "On this engine run_read_query runs one read-only statement: ", with no closing full stop: one line of 1 to 256 UTF-16 code units with no control character (U+0000 to U+001F, U+007F to U+009F), no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C). It reaches an MCP client as written. */
   readonly statements: string;
+  readonly sessionPaging?: ReadQuerySessionPaging;
+}
+
+/** The paging words run_read_query says on an engine whose session writes its own page: Studio states no SQL paging for it, sends the statement as written with the page asked for, one row past max_rows from the offset, and the engine's read-only statement session applies the page. Stated only where the engine states no sqlText.paging. */
+export interface ReadQuerySessionPaging {
+  /** How the engine's own SQL pages a result, as the words after Studio's "Page it in SQL: ", with no closing full stop: one line of 1 to 256 UTF-16 code units with no control character (U+0000 to U+001F, U+007F to U+009F), no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C). */
+  readonly paging: string;
+  /** Whether the engine's session pages with an offset: true, and run_read_query names the next offset; false, and run_read_query names none and refuses an offset before anything is sent, so paging says how to page without it. */
+  readonly pagesWithOffset: boolean;
+  readonly rowLimit?: ReadQueryRowLimit;
+}
+
+/** The engine's own row limiting clause, on an engine whose SQL has no LIMIT: own, every clause that makes a query its own limit, as the words after Studio's "This query has its own "; add, the clause that reads at most n rows, as the words after Studio's "Add ". Each one line of 1 to 128 UTF-16 code units with no control character (U+0000 to U+001F, U+007F to U+009F), no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C). Absent where the engine's refusals name LIMIT. */
+export interface ReadQueryRowLimit {
+  readonly own: string;
+  readonly add: string;
 }
 
 /** One SQL keyword as the readers compare it, upper-cased: an upper-case letter, then up to 63 upper-case letters, digits or underscores. */

@@ -29,22 +29,6 @@ function formSource(id: string, form: PlantedUrlForm, catchAll = false): PasteSo
   return { id, client: { connectionString: engine.connection.connectionString } };
 }
 
-/** A served engine `id` whose admitted manifest names the paste reader `pasteReader`, with a scheme of its own. */
-function namedReaderSource(id: string): PasteSource {
-  const [engine] = admittedManifest(id, (declared) => {
-    declared.connection.connectionString = {
-      accepted: true,
-      dialogOffersUri: false,
-      scheme: id,
-      urlTls: null,
-      paste: { reader: "pasteReader", catchAll: false, formats: [`${id}://`] },
-      seedCheck: null,
-    };
-  }).engines;
-  if (engine === undefined) throw new Error(`the planted manifest of ${id} has no engine`);
-  return { id, client: { connectionString: engine.connection.connectionString } };
-}
-
 /** One scheme, port 7443, TLS require, its password carried by `?ticket=`, no user and no database. */
 const ONE_SCHEME: PlantedUrlForm = { schemes: [["acmeurlform", 7443, "require"]], queryParameter: "ticket" };
 
@@ -207,7 +191,9 @@ describe("the served paste walk", () => {
     const rows = servedPasteRows(LEGACY_ENGINES.values());
 
     expect(rows.map(({ type }) => type)).toEqual(CONNECTION_STRING_PASTES.map(({ type }) => type));
-    rows.forEach(({ paste }, index) => {
+    rows.forEach((row, index) => {
+      if (row.reads !== "browser") throw new Error(`${row.type} is read on the server, which no bundled row is`);
+      const { paste } = row;
       const bundled = CONNECTION_STRING_PASTES[index]?.paste;
       expect(paste.claims).toBe(bundled?.claims as ConnectionStringPaste["claims"]);
       expect(paste.names).toBe(bundled?.names as ConnectionStringPaste["names"]);
@@ -255,16 +241,5 @@ describe("the served paste walk", () => {
       sslMode: "require",
     });
     expect(typeOf("https://myacct.example.test:8443")).toBe("acmeurlweb");
-  });
-
-  test("a package engine whose paste names a reader gets no row", () => {
-    const named = namedReaderSource("acmepaste");
-
-    expect(composeServedPaste(named, CONNECTION_STRING_FUNCTIONS)).toBeNull();
-    expect(servedPasteRows([named]).map(({ type }) => type)).toEqual([]);
-    expect(servedPasteRows([...LEGACY_ENGINES.values(), named]).map(({ type }) => type)).toEqual(
-      CONNECTION_STRING_PASTES.map(({ type }) => type),
-    );
-    expect(pasted("acmepaste://db.example.test", named)).toBeNull();
   });
 });

@@ -384,13 +384,28 @@
                 "; this tool takes no offset, so read one bucket you name instead of the bucket list."
               ],
               "fewerFields": "Read one bucket you name with head-bucket instead of the bucket list",
-              "readPast": [
-                "read past the ",
-                {
-                  "fill": "shown"
+              "readPastByCut": {
+                "maxRows": {
+                  "one": "read past the 1 row returned, raise max_rows (at most 500), or read one bucket you name with head-bucket, since an S3 read is never paged.",
+                  "many": [
+                    "read past the ",
+                    {
+                      "fill": "shown"
+                    },
+                    " rows returned, raise max_rows (at most 500), or read one bucket you name with head-bucket, since an S3 read is never paged."
+                  ]
                 },
-                " rows returned, read one bucket you name with head-bucket, since an S3 read is never paged, or, where max_rows made the cut rather than the result's size, raise it (at most 500)."
-              ],
+                "resultBytes": {
+                  "one": "read past the 1 row returned, read one bucket you name with head-bucket, since an S3 read is never paged.",
+                  "many": [
+                    "read past the ",
+                    {
+                      "fill": "shown"
+                    },
+                    " rows returned, read one bucket you name with head-bucket, since an S3 read is never paged."
+                  ]
+                }
+              },
               "rowOverCap": "One row of this result is larger than the 32 KiB result limit, which a name, a count and a flag never are. Run the read again."
             }
           }
@@ -2019,8 +2034,9 @@
           "confirmExemptForms": [],
           "decidesAlone": true,
           "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-          "languageSha256": "fcc7b2fac41a2c475b7f9182993ca0e726bccbcbe83e3c617e9c18b71932659f",
-          "connectionFieldClasses": []
+          "languageSha256": "d896585013c27aec9128679635581ef1b38d1acfe2b3cc3278a31703988ff6eb",
+          "connectionFieldClasses": [],
+          "metadataEndpoint": false
         },
         "reasons": {
           "writeReach": "Read-only whatever the flag says: the console's closed command table reaches no write, and the package's client (src/client.ts) sends only GET and HEAD.",

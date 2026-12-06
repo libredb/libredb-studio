@@ -133,7 +133,12 @@ describe("the manifest", () => {
       .update(canonicalJsonText(influxdb.statementLanguageData, "statement language"))
       .digest("hex");
     expect(LEGACY.influxdb.row.grants.languageSha256).toBeNull();
-    expect(stated.grants).toEqual({ ...LEGACY.influxdb.row.grants, languageSha256: digest } as never);
+    // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
+    expect(stated.grants).toEqual({
+      ...LEGACY.influxdb.row.grants,
+      metadataEndpoint: false,
+      languageSha256: digest,
+    } as never);
     // The reasons are the legacy row's but those that named a module of Studio's the switch deleted, a legacy provider
     // method, the browser or a parked document: each now names where the package holds the claim. The digest's own
     // reason names what its review covered.
@@ -167,7 +172,8 @@ describe("the manifest", () => {
     expect(stated.grants.statementLanguage).toBe(influxdb.statementLanguageData.name);
     const { row } = LEGACY.influxdb3;
     expect(row.engine).toBe("influxdb3");
-    expect(engineOf("influxdb3").grants?.grants).toEqual(row.grants as never);
+    // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
+    expect(engineOf("influxdb3").grants?.grants).toEqual({ ...row.grants, metadataEndpoint: false } as never);
     expect(row.grants.languageSha256).toBeNull();
     expect(engineOf("influxdb").grants?.grants).toMatchObject({
       writeReach: "none",

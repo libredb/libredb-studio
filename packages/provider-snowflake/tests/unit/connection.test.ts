@@ -10,6 +10,7 @@ import { defineProvider, type SeedCheckEntry } from "@libredb/provider-sdk/calls
 import manifest from "../../libredb-provider.json" with { type: "json" };
 import { checkSnowflakeAccount, SNOWFLAKE_FIELD_SENTENCES } from "../../src/account-host";
 import { readSettings, SNOWFLAKE_FUNCTIONS, snowflakeSeedCheck } from "../../src/connection";
+import { pasteReader } from "../../src/paste";
 import { snowflakeProviderImpl } from "../../src/provider";
 import { snowflakeProductionDeps } from "../../src/transport";
 
@@ -82,11 +83,14 @@ describe("the seed check", () => {
     expect(refusedFields(found)).toEqual(["host", "user", "privateKey", "role"]);
   });
 
-  test("the function table names the seed check under the slot's name, and the record takes it", () => {
+  test("the function table names the seed check and the paste reader under the slots' names, and the record takes them", () => {
     expect(manifest.engines[0].connection.connectionString.seedCheck).toBe("seedCheck");
+    expect(manifest.engines[0].connection.connectionString.paste?.reader).toBe("pasteReader");
     expect(SNOWFLAKE_FUNCTIONS.snowflake.seedCheck).toBe(snowflakeSeedCheck);
+    expect(SNOWFLAKE_FUNCTIONS.snowflake.pasteReader).toBe(pasteReader);
     const record = defineProvider(manifest, snowflakeProviderImpl(snowflakeProductionDeps()), SNOWFLAKE_FUNCTIONS);
     expect(record.functions?.snowflake?.seedCheck).toBeDefined();
+    expect(record.functions?.snowflake?.pasteReader).toBeDefined();
   });
 });
 

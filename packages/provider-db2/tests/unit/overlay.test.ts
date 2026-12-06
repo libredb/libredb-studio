@@ -14,6 +14,7 @@ import { type AgentCatalogKind, AgentComposedSqlError } from "@libredb/provider-
 import { literalStandard } from "@libredb/provider-sdk/sql";
 import manifest from "../../libredb-provider.json" with { type: "json" };
 import { catalogColumns, catalogIndexes, catalogRelations, catalogStatistics, DB2_FUNCTIONS } from "../../src/overlay";
+import { pasteReader } from "../../src/paste";
 import legacy from "../fixtures/legacy-agent-dialect.json" with { type: "json" };
 
 const golden = legacy.engines.db2;
@@ -35,17 +36,22 @@ function outcome(compose: () => string): string | { reasonCode: string; message:
 }
 
 describe("Db2's agent overlay", () => {
-  test("the function table serves the four catalog composers under db2 alone, the names the manifest states", () => {
+  test("the function table serves the four catalog composers and the paste reader under db2 alone, the names the manifest states", () => {
     expect(Object.keys(DB2_FUNCTIONS)).toEqual(["db2"]);
     expect(Object.keys(DB2_FUNCTIONS.db2).sort()).toEqual([
       "catalogColumns",
       "catalogIndexes",
       "catalogRelations",
       "catalogStatistics",
+      "pasteReader",
     ]);
-    expect(Object.values(manifest.engines[0].agent.overlay.dialect.catalogRead.compose).sort()).toEqual(
-      Object.keys(DB2_FUNCTIONS.db2).sort(),
-    );
+    expect(
+      [
+        ...Object.values(manifest.engines[0].agent.overlay.dialect.catalogRead.compose),
+        manifest.engines[0].connection.connectionString.paste.reader,
+      ].sort(),
+    ).toEqual(Object.keys(DB2_FUNCTIONS.db2).sort());
+    expect(DB2_FUNCTIONS.db2.pasteReader).toBe(pasteReader);
     expect(manifest.engines[0].sqlWriting.escapeLiteral).toBe("literalStandard");
   });
 

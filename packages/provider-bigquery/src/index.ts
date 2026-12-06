@@ -9,7 +9,7 @@ import { createBigQueryTransport } from "./transport";
 
 export default defineProvider(
   manifest,
-  bigqueryProviderImpl((project, creds, socketEgress, env) =>
-    createBigQueryTransport(project, creds, socketEgress, env),
+  bigqueryProviderImpl((project, creds, socketEgress, metadataEgress, env) =>
+    createBigQueryTransport(project, creds, socketEgress, metadataEgress, env),
   ),
 );

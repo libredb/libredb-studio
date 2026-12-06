@@ -45,6 +45,7 @@ export function grants(overrides: Record<string, unknown> = {}): Record<string, 
     grammarSha256: null,
     languageSha256: null,
     connectionFieldClasses: [],
+    metadataEndpoint: false,
     ...overrides,
   };
 }

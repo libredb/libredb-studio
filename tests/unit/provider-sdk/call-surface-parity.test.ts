@@ -644,7 +644,7 @@ const TREE_ARGUMENT_COUNTS: { readonly [K in keyof ObjectTreeProvider]-?: number
 
 /** Why the billed-read allowance stays with the host on the tree reads. */
 const READ_ALLOWANCE_REASON =
-  "The billed-read allowance is the per-run ledger of the agent and MCP, which read the tree on the profiled cache; the object routes and the VS Code backend never pass one, and it reaches a legacy provider's tree reads through the bridge's session input; the contract carries it only on a read-only execute's context.";
+  "The billed-read allowance is the per-run ledger of the agent and MCP, which read the tree on the profiled cache; the object routes and the VS Code backend never pass one, and it reaches a legacy provider's tree reads through the bridge's session input; the contract carries it on a read-only execute's context, an agent reading's and each tree call's of an agent run's grounding walk.";
 
 const OBJECT_READ_OPTIONS_CENSUS = {
   readAllowance: { where: "host", reason: READ_ALLOWANCE_REASON },

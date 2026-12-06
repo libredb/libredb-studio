@@ -55,23 +55,14 @@
           "scheme": "mysql",
           "urlTls": null,
           "paste": {
-            "reader": null,
+            "reader": "pasteReader",
             "catchAll": false,
             "formats": [
               "mysql://"
             ],
-            "urlForm": {
-              "schemes": [
-                {
-                  "scheme": "mysql",
-                  "defaultPort": 3306,
-                  "tls": null
-                }
-              ],
-              "user": true,
-              "database": true,
-              "queryParameter": null
-            }
+            "claims": [
+              "mysql://"
+            ]
           },
           "seedCheck": null
         },
@@ -798,7 +789,8 @@
           "decidesAlone": false,
           "grammarSha256": "7ecefd131952e83c3cadec3c0741bd44c65d6687d5e9a474c750cf7cfa0176da",
           "languageSha256": null,
-          "connectionFieldClasses": []
+          "connectionFieldClasses": [],
+          "metadataEndpoint": false
         },
         "reasons": {
           "agentExecution": "A two-layer boundary: a least-privilege principal, because DDL ends a read-only transaction through its implicit commit, and a read-only transaction (`START TRANSACTION READ ONLY`) for the writes the grants alone would not stop.",

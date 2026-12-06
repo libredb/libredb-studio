@@ -143,6 +143,20 @@ describe("freezeContext", () => {
     expect(Object.isFrozen(freezeContext(openContext().ctx))).toBe(true);
   });
 
+  test("an open context's metadata egress service is left as the host passed it, as its socket egress service is", () => {
+    const { ctx } = openContext();
+    const held = { [randomUUID()]: [randomUUID()] };
+    const metadataEgress: SocketEgress = Object.assign({ lookup: () => () => {} }, held);
+    const withService: OpenContext = { ...ctx, metadataEgress };
+
+    expect(freezeContext(withService)).toBe(withService);
+
+    expect(withService.metadataEgress).toBe(metadataEgress);
+    expect(Object.isFrozen(metadataEgress)).toBe(false);
+    for (const value of Object.values(held)) expect(Object.isFrozen(value)).toBe(false);
+    expect(Object.isFrozen(withService)).toBe(true);
+  });
+
   test("freezeContext leaves the read allowance service exactly as the host passed it, as it leaves the socket egress service", () => {
     const controller = new AbortController();
     const readAllowance: ReadAllowance = Object.freeze({ spent: () => 0, charge: () => {} });

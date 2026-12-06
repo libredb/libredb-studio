@@ -44,6 +44,7 @@ import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import type { AgentEngineSessions, AgentToolContext } from "@/lib/agent/tools";
 import {
+  entryAgentReadingTarget,
   entryComposedStatementsTarget,
   entryMonitoringTarget,
   entryReadOnlyTarget,
@@ -110,10 +111,15 @@ export const PLANTED_OVERLAY_DEFAULTS: PlantedOverlayFunctions = Object.freeze({
 });
 
 /**
- * The name of a function of the planted table: one of the eight, the capture builder where a capture is stated, or the
- * row mapper where one is.
+ * The name of a function of the planted table: one of the eight, the capture builder where a capture is stated, the
+ * row mapper where one is, or the retry's match and rewrite where a retry is.
  */
-export type PlantedFunctionName = keyof PlantedOverlayFunctions | "captureBuild" | "mapRows";
+export type PlantedFunctionName =
+  | keyof PlantedOverlayFunctions
+  | "captureBuild"
+  | "mapRows"
+  | "retryMatches"
+  | "retryRewrite";
 
 /** A planted catalog capture: its declaration and the builder the table exports as `captureBuild`. */
 export interface PlantedCapture extends PlantedCaptureDeclaration {
@@ -132,10 +138,20 @@ export interface PlantedSqlOverlayOptions {
    * `mapRows: null`.
    */
   readonly mapRows?: NonNullable<AgentCatalogRead["mapRows"]>;
+  /**
+   * The catalog read's retry, its match exported as `retryMatches` and its rewrite as `retryRewrite`; none by default,
+   * so the catalog read states `retry: null`.
+   */
+  readonly retry?: NonNullable<AgentCatalogRead["retry"]>;
   /** Functions replacing the defaults, by name. */
   readonly functions?: Partial<PlantedOverlayFunctions>;
   /** The statistics probe the manifest declares; a single read of a planted table by default. */
   readonly probe?: string | null;
+  /**
+   * The engine's own words the register row grants (`ownWords`): `code-only`, the restrictive value, by default, so a
+   * database error's message is Studio's withheld sentence.
+   */
+  readonly ownWords?: "code-only" | "scrubbed";
   /** Whether the register row grants the SQL language; true by default. No row at all where false. */
   readonly grantsLanguage?: boolean;
   /** A further edit of the engine declaration, made after the plant's own. */
@@ -177,6 +193,11 @@ export function plantedSqlOverlay(options: PlantedSqlOverlayOptions = {}): Plant
           .dialect;
         dialect.catalogRead.mapRows = "mapRows";
       }
+      if (options.retry !== undefined) {
+        const dialect = (engine.agent as { overlay: { dialect: { catalogRead: Record<string, unknown> } } }).overlay
+          .dialect;
+        dialect.catalogRead.retry = { matches: "retryMatches", rewrite: "retryRewrite" };
+      }
       options.edit?.(engine);
     },
     honours,
@@ -187,6 +208,10 @@ export function plantedSqlOverlay(options: PlantedSqlOverlayOptions = {}): Plant
     ...options.functions,
     ...(options.capture !== undefined && { captureBuild: options.capture.build }),
     ...(options.mapRows !== undefined && { mapRows: options.mapRows }),
+    ...(options.retry !== undefined && {
+      retryMatches: options.retry.matches,
+      retryRewrite: options.retry.rewrite,
+    }),
   };
   const table = Object.fromEntries(
     (Object.keys(chosen) as PlantedFunctionName[]).map((name) => [
@@ -211,6 +236,7 @@ export function plantedSqlOverlay(options: PlantedSqlOverlayOptions = {}): Plant
         agentExecution: true,
         grammarSha256: grammarSha256(sqlText.grammar),
         ...(honours.includes("readOnly") && { readRootsRequired: false }),
+        ...(options.ownWords !== undefined && { ownWords: options.ownWords }),
       }),
     );
   }
@@ -473,6 +499,7 @@ export function packageEngineSessions(
         return {
           statements: entryReadOnlyTarget(statements, connection, scrub),
           tree: entryTreeTarget(statements, connection),
+          agent: entryAgentReadingTarget(statements, connection, scrub),
         };
       },
       composedStatements: async () => {

@@ -197,7 +197,7 @@ describe("the language's words", () => {
   test("readPast names one way to read on for both cuts, the legacy words of a cut by bytes", () => {
     // A7: the legacy tool added "raise max_rows (at most 500), or" to a cut by rows, which a declared text, one for
     // both cuts, cannot say of a cut by bytes.
-    const readPast = filled(mcp.text.readPast, { shown: String(legacy.mcp.readPast.shown) });
+    const readPast = filled(mcp.text.readPast!, { shown: String(legacy.mcp.readPast.shown) });
     expect(readPast).toBe(legacy.mcp.readPast.bytes);
     expect(legacy.mcp.readPast.rows).toBe(
       legacy.mcp.readPast.bytes.replace("returned, ", "returned, raise max_rows (at most 500), or "),

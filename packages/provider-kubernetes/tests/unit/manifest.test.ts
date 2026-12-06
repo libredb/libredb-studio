@@ -82,7 +82,8 @@ describe("the manifest", () => {
     // language data it states, by its digest, and say why that data is read-only (language.test.ts holds the digest).
     const { languageSha256, ...grants } = stated.grants;
     const { languageSha256: legacyDigest, ...legacyGrants } = legacyRow.grants;
-    expect(grants).toEqual(legacyGrants as never);
+    // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
+    expect(grants).toEqual({ ...legacyGrants, metadataEndpoint: false } as never);
     expect(legacyDigest).toBeNull();
     expect(languageSha256).toMatch(/^[0-9a-f]{64}$/);
     // The reasons are the legacy row's but those that named the legacy provider, Studio's agent read or a parked
