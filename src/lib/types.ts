@@ -1123,11 +1123,10 @@ export interface QueryTab {
    * Present exactly on a Source tab (#789 Phase 2).
    *
    * An optional FIELD and deliberately not another member of `type`. Every member of that
-   * union is a QUERY DIALECT that `resolveTabType` may answer and that
-   * `editorLanguageForTabType` maps onto `QueryEditor`'s closed language union, so a
-   * `"source"` member would be an arm the resolver can never produce and the language mapper
-   * would have to answer for, and it would put the per-object language decision back into the
-   * two functions `CLAUDE.md` keeps it out of. The definition's own Monaco language travels on
+   * union is a tab type an engine's catalog entry may state and that `editorLanguageOfTabType`
+   * (src/lib/catalog/editor-facts.ts) maps onto the Monaco id the entries state for it, so a
+   * `"source"` member would be a tab type no entry states and the language reader would have to
+   * answer for, and it would put the per-object language decision back into the tab type. The definition's own Monaco language travels on
    * the PART instead, which is where the provider put it.
    *
    * A Source tab therefore still carries a `type`, and it is the neutral default: nothing

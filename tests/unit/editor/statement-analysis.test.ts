@@ -16,7 +16,6 @@ import {
   type TypedConfirmation,
   typedConfirmationExpected,
 } from "@/lib/editor/statement-analysis";
-import { editorLanguageOf } from "@/lib/editor/tab-language";
 import { type GateGrants, rowRefusal } from "@/lib/db/statement-language-row";
 import type { ConfirmationReading, ProviderFunction } from "@libredb/provider-sdk/calls";
 import {
@@ -324,6 +323,13 @@ const NO_CODE_TARGETS: readonly string[] = ["N1", "N2", "N3", "N4", "N5", "M2", 
 const NAME_MISSING: readonly string[] = ["S3"];
 
 /**
+ * The editor language every case analyses its text in: each case pins the analysis under SQL. A target read in another
+ * editor language is held by the analysis route's package engine tests
+ * (tests/api/db/statement-analyze-package-engine.test.ts) and the VS Code channel's query/target cases.
+ */
+const SQL_EDITOR = "sql" as const;
+
+/**
  * Each engine's capabilities from its real provider, built without connecting as `POST /api/db/provider-meta` builds
  * it, so no fixture here can drift from a shipped declaration.
  */
@@ -378,7 +384,7 @@ function inputOf(c: Case): StatementAnalysisInput {
     cursor: c.cursor,
     reading: c.type === "postgres" ? readingOfRecord(POSTGRES_RECORD) : readingOfType(c.type),
     capabilities,
-    editorLanguage: editorLanguageOf(capabilities),
+    editorLanguage: SQL_EDITOR,
     connectionName: c.name ?? "census",
   };
 }
@@ -579,7 +585,7 @@ type WebDecision =
 
 function webDecision(c: Case, capabilities: ProviderCapabilities): WebDecision {
   const rule = {
-    editorLanguage: editorLanguageOf(capabilities),
+    editorLanguage: SQL_EDITOR,
     statementTerminator: capabilities.statementTerminator,
     grammar: grammarOf(c.type),
   };
@@ -933,7 +939,7 @@ describe("the connection's environment", () => {
       ...at(0),
       reading: readingOfType("postgres"),
       capabilities,
-      editorLanguage: editorLanguageOf(capabilities),
+      editorLanguage: SQL_EDITOR,
       connectionName: name,
     };
     expect(analyzeStatement({ ...input, connectionEnvironment: "production" })).toStrictEqual(
@@ -989,7 +995,7 @@ describe("analyzeStatement of a package engine's reading", () => {
         cursor: c.cursor,
         reading: readingOfEngine(engine),
         capabilities,
-        editorLanguage: editorLanguageOf(capabilities),
+        editorLanguage: SQL_EDITOR,
         connectionName: c.name ?? "census",
       }),
     ).toStrictEqual(c.expected);
@@ -1006,7 +1012,7 @@ describe("analyzeStatement of a package engine's reading", () => {
         cursor: c.cursor,
         reading: readingOfEngine(engine),
         capabilities,
-        editorLanguage: editorLanguageOf(capabilities),
+        editorLanguage: SQL_EDITOR,
         connectionName: c.name ?? "census",
       }),
     ).toStrictEqual(c.expected);
@@ -1023,7 +1029,7 @@ describe("analyzeStatement of a package engine's reading", () => {
           cursor: c.cursor,
           reading: readingOfEngine(engine),
           capabilities,
-          editorLanguage: editorLanguageOf(capabilities),
+          editorLanguage: SQL_EDITOR,
           connectionName: c.name ?? "census",
         }),
       ).toStrictEqual(c.expected);
@@ -1045,7 +1051,7 @@ describe("analyzeStatement of a package engine's reading", () => {
         ...at(61),
         reading: readingOfEngine(engine),
         capabilities,
-        editorLanguage: editorLanguageOf(capabilities),
+        editorLanguage: SQL_EDITOR,
         connectionName: "census",
       }),
     ).toStrictEqual(run("CREATE TRIGGER tr AFTER INSERT ON t BEGIN DELETE FROM u; END", 0, 60));
@@ -1057,7 +1063,7 @@ describe("analyzeStatement of a package engine's reading", () => {
       const text = "SELECT 1;";
       // The selection rule the web editor applies first (`getEffectiveQuery` in QueryEditor.tsx), then the gate.
       const rule = {
-        editorLanguage: editorLanguageOf(capabilities),
+        editorLanguage: SQL_EDITOR,
         statementTerminator: capabilities.statementTerminator,
         grammar: readingOfEngine(engine).grammar,
       };
@@ -1068,7 +1074,7 @@ describe("analyzeStatement of a package engine's reading", () => {
           ...selected(0, text.length),
           reading: readingOfEngine(engine),
           capabilities,
-          editorLanguage: editorLanguageOf(capabilities),
+          editorLanguage: SQL_EDITOR,
           connectionName: "census",
         }),
       };

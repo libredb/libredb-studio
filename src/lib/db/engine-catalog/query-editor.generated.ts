@@ -4,7 +4,7 @@
 /** Each query dialect's row, `editor.dialect`, read by `QUERY_DIALECTS` (CONTRACT.md, M-77). */
 export const BUNDLED_QUERY_DIALECTS = Object.freeze({});
 
-/** Each tab type's editor language, `editor.language.monacoId`, read by `DIALECT_EDITORS` (CONTRACT.md, M-77). */
+/** Each tab type's editor language, `editor.language.monacoId`, read by `HELD_DIALECT_EDITORS` (CONTRACT.md, M-77). */
 export const BUNDLED_DIALECT_EDITORS = Object.freeze({});
 
 /** Each editor language's accent, console and console, tokenizer and completion data, read by `EDITOR_LANGUAGES`. */

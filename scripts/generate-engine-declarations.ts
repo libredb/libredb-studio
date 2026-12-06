@@ -164,8 +164,8 @@
  * strategies and the tab types, and the formatter languages are the ones sql-formatter formats. The dialects and the
  * Monaco languages are projected from the committed declarations themselves, so for those the check holds a
  * declaration to the committed projection, and Studio's code holds the names further: a dialect by the provider's
- * typed capabilities, and a Monaco language by the type of `DIALECT_EDITORS` and by `EDITOR_LANGUAGES`' refusal at
- * load of a language it holds neither code nor console data for.
+ * typed capabilities, and a Monaco language by `EDITOR_LANGUAGES`' refusal at load of a language it holds neither code
+ * nor console data for.
  *
  * Run: bun scripts/generate-engine-declarations.ts --write | --check [--out <directory>]
  * --write writes every declaration and removes a `.json` file for an id no longer shipped, --check exits 1 naming each

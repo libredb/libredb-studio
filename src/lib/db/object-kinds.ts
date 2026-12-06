@@ -152,8 +152,7 @@ export function kindsForContainer<K extends ObjectKindView>(
  *
  * The one reader of the field. An embedded host's declaration is not type-checked at run time and the
  * tree reads the group inside its render, so `group: null`, or a group without a string `id` and a
- * string `label`, is read as no group, the way `registeredDialect` reads a host's dialect, rather than
- * thrown on.
+ * string `label`, is read as no group rather than thrown on.
  */
 export function kindGroup(spec: ObjectKindView): { readonly id: string; readonly label: string } | undefined {
   const group: unknown = spec.group;

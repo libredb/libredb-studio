@@ -2,9 +2,7 @@
  * The browser reads an engine's statement text only through what its catalog entry serves (docs/providers/CONTRACT.md,
  * clause C-116): each browser reader of statement text reads the grammar row the entry composes (`sqlTextOf` in
  * src/lib/db/sql-grammar), never a grammar looked up by the engine's type, so a package engine is read under the
- * grammar its register row reviewed and a bundled one under its own row, by one path. The shared statement analysis the
- * web editor and the analysis route both compose loads no capability ladder, since the route hands it the editor
- * language.
+ * grammar its register row reviewed and a bundled one under its own row, by one path.
  *
  * The by-type grammar readers that stay, each with the item that moves it: the query route and the limiter's explain
  * count (src/app/api/db/query/route.ts, src/lib/db/utils/query-limiter.ts, LP-05), the agent's plan draft
@@ -26,12 +24,9 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
-import { valueImportClosure, valueImportsOf } from "../../helpers/value-import-closure";
+import { valueImportsOf } from "../../helpers/value-import-closure";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
-
-/** The modules that hold the capability ladder an editor language is read from. */
-const LADDER = ["src/lib/editor/tab-language.ts", "src/lib/editor/dialect-editors.ts"];
 
 /** The by-type grammar lookup module. */
 const BY_TYPE_GRAMMAR = "src/lib/sql/grammar.ts";
@@ -129,14 +124,5 @@ describe("the browser's readers of statement text", () => {
       BY_TYPE_VALUES,
       "@/lib/sql/identifier :: quoteIdentifier",
     ]);
-  });
-
-  test("statement analysis loads no capability ladder", () => {
-    const shared = valueImportClosure("src/lib/editor/statement-analysis.ts");
-    expect(shared.unresolved).toEqual([]);
-    expect(LADDER.filter((module) => shared.modules.includes(module))).toEqual([]);
-    // Control: the analysis route, which computes the editor language, loads the ladder.
-    const route = valueImportClosure("src/app/api/db/statement/analyze/route.ts");
-    expect(route.modules).toContain("src/lib/editor/tab-language.ts");
   });
 });

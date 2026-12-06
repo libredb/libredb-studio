@@ -97,8 +97,8 @@ export interface ProviderDescription {
   /** The opened provider's labels, or null where the record answers none per connection, a package engine's. */
   labels: ProviderLabels | null;
   /**
-   * `servedEditorLanguageOf(capabilities)`, computed in the child from the capabilities above and the served catalog: the
-   * tab type they resolve, rendered in the Monaco id the served engines' records state for it.
+   * `servedEditorLanguageOf(engine)`, computed in the child from the engine's record and the served catalog: the tab
+   * type the record states, rendered in the Monaco id the served engines' records state for it.
    */
   editorLanguage: EditorLanguage;
   /** The commit keyword of the engine record's execution UI facts: the keyword the rolled-back notice names. */

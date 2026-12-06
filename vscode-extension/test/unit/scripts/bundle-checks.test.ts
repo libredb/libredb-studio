@@ -213,11 +213,10 @@ describe("childViolations", () => {
 
   // Part 3 "Backend additions" 3: the child takes in the editor language, the generators and the run target, whose
   // Monaco imports are type-only, so Monaco itself never reaches it.
-  it("keeps a child of the editor language, the dialect editors, the generators and the run target", () => {
+  it("keeps a child of the editor language, the generators and the run target", () => {
     const clean = metafile([
       "src/backend/main.ts",
       "../src/lib/editor/tab-language.ts",
-      "../src/lib/editor/dialect-editors.ts",
       "../src/lib/query-generators.ts",
       "../src/lib/sql/run-target.ts",
     ]);

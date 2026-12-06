@@ -14,10 +14,13 @@ import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { UNGRANTED_SSH_TUNNEL_SENTENCE } from "@/lib/db/claim-grants";
+import type { EditorLanguage } from "@/lib/db/editor-language";
+import { forgetServerCatalog, installServerCatalog, servedEngines, unavailableEngines } from "@/lib/db/server-catalog";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { installHostCore } from "@/lib/provider-host/instance";
+import { runnableTarget } from "@/lib/sql/run-target";
 import { parseResponseJSON } from "../../helpers/mock-next";
-import { withStatementLanguageData } from "../../helpers/package-catalog";
+import { withEngineRecord, withStatementLanguageData } from "../../helpers/package-catalog";
 import {
   admitSessionPackages,
   declaredGrammarSha256,
@@ -166,6 +169,58 @@ describe("POST /api/db/statement/analyze on a provider package's engine", () => 
       body: { error: "text must be a string" },
     });
 
+    expect(called).toEqual([]);
+  });
+
+  test("the analysis of a package engine whose dialect is its own runs the target its record's Monaco id selects", async () => {
+    // The admitted catalog with the reviewed engine's record copy stating a dialect, a tab type and a Monaco id of its
+    // own, each generated here: no other served record states them, so only the record's own tab type can answer it.
+    const admitted = { engines: servedEngines(), unavailable: unavailableEngines() };
+    const monacoId = `m-${randomUUID()}` as EditorLanguage;
+    const crafted = withEngineRecord(admitted, REVIEWED.engine, (engine) => ({
+      ...engine,
+      client: {
+        ...engine.client,
+        editor: {
+          ...engine.client.editor,
+          queryDialect: `d-${randomUUID()}`,
+          tabType: `t-${randomUUID()}`,
+          tabEditor: { ...engine.client.editor.tabEditor, monacoId },
+        },
+      },
+    }));
+    const grammar = crafted.engines.get(REVIEWED.engine)?.statementGrammar ?? null;
+    if (grammar === null) throw new Error(`the reviewed engine ${REVIEWED.engine} states no grammar`);
+    const cursor = SECOND + 2;
+    // The terminator is read only for a selection, and this cursor selects nothing.
+    const at = {
+      text: TEXT,
+      selection: { start: cursor, end: cursor },
+      cursor,
+      grammar,
+      statementTerminator: undefined,
+    };
+    const expected = runnableTarget({ ...at, editorLanguage: monacoId });
+    // Vacuity: the record's Monaco id selects another target than SQL's would.
+    expect(expected).not.toEqual(runnableTarget({ ...at, editorLanguage: "sql" }));
+
+    forgetServerCatalog();
+    installServerCatalog(crafted);
+    try {
+      const answer = await analyze({
+        connection: connectionOf(REVIEWED.engine),
+        text: TEXT,
+        selection: { start: cursor, end: cursor },
+        cursor,
+      });
+      expect(answer).toEqual({
+        status: 200,
+        body: expect.objectContaining({ statement: expected.statement }),
+      });
+    } finally {
+      forgetServerCatalog();
+      installServerCatalog(admitted);
+    }
     expect(called).toEqual([]);
   });
 

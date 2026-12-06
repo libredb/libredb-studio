@@ -194,10 +194,9 @@ import {
   type WritePathReach,
 } from "@/lib/db/types";
 import { EXPLAIN_FORMATS, getExplainStrategy } from "@/lib/explain";
-import { type BundledTabType, DIALECT_EDITORS, type DialectEditor } from "@/lib/editor/dialect-editors";
-import { editorLanguageOf, resolveTabType } from "@/lib/editor/tab-language";
 import { historyMaskOf } from "@/lib/history-mask";
-import { projectQueryEditorFacts } from "@/lib/db/engine-catalog/projection";
+import { type DialectEditorEntry, projectQueryEditorFacts } from "@/lib/db/engine-catalog/projection";
+import { BUNDLED_DIALECT_EDITORS } from "@/lib/db/engine-catalog/query-editor.generated";
 import { type McpExposure, mcpStatementEngines } from "@/lib/mcp/tools/served-engines";
 import type { NonFiniteWord } from "@/lib/non-finite";
 import { writesUnderGrammar } from "@/lib/sql/dangerous-query";
@@ -1021,11 +1020,6 @@ function isQueryDialect(name: string): name is BundledQueryDialect {
   return Object.hasOwn(QUERY_DIALECTS, name);
 }
 
-/** The tab type's row of `DIALECT_EDITORS`, read as an own key; undefined where the record holds none. */
-function dialectEditorOf(tabType: string): DialectEditor | undefined {
-  return Object.hasOwn(DIALECT_EDITORS, tabType) ? legacyRows(DIALECT_EDITORS)[tabType as BundledTabType] : undefined;
-}
-
 /**
  * The dialect table the declarations state, built here from them: each dialect's row read from the first declaration
  * that names it, its tab named by the dialect, and every member as written, a history mask null where it has none and
@@ -1059,8 +1053,7 @@ function derivedDialects(): Readonly<Record<QueryDialect, DialectSpec>> {
 
 /**
  * The tab type a dialect-less engine's tabs open under, keyed by its query language (docs/providers/CONTRACT.md,
- * clause S-23), written here from the contract rather than read from `resolveTabType`, so the census holds that ladder
- * to it.
+ * clause S-23), written here from the contract.
  */
 const LANGUAGE_TAB_TYPES: Readonly<Record<ProviderCapabilities["queryLanguage"], QueryTab["type"]>> = {
   sql: "sql",
@@ -4140,35 +4133,6 @@ describe("the census", () => {
     expect(sorted([...new Set(languages)])).toEqual(sorted(Object.keys(LANGUAGE_TAB_TYPES)));
   });
 
-  test("a dialect-less engine's tabs take its query language's tab type, and a dialect engine's its dialect's name", () => {
-    expect(differing((type, d) => resolveTabType(legacyRows(CAPABILITIES)[type]) === declaredTabType(d))).toEqual([]);
-    // Vacuity: every query language opens some shipped engine's tabs by its tab type: a dialect-less legacy engine's, or
-    // a provider package engine's whose dialect, if it states one, is its own, of which Studio bundles no record, so its
-    // tabs open under its query language's tab type. No legacy engine has a dialect since LibreDB's moved into its
-    // provider package (#3182).
-    const dialectLess = SHIPPED_DATABASE_TYPES.map(declared).filter((d) => d.editor.dialect === null);
-    const packageTabTypes = shippedEngines()
-      .filter(({ layout }) => layout === "package")
-      .map(({ declaration }) => declaration.editor)
-      .filter(({ dialect }) => dialect === null || !isQueryDialect(dialect.name))
-      .map(({ language }) => language.queryLanguage)
-      .filter(isQueryLanguage)
-      .map((language) => LANGUAGE_TAB_TYPES[language]);
-    expect(sorted([...new Set([...dialectLess.map(declaredTabType), ...packageTabTypes])])).toEqual(
-      sorted(Object.values(LANGUAGE_TAB_TYPES)),
-    );
-  });
-
-  test("editor.language.monacoId is the Monaco language Studio's editor renders the engine's tabs in", () => {
-    expect(
-      differing(
-        (type, d) =>
-          d.editor.language.monacoId === dialectEditorOf(declaredTabType(d))?.monacoId &&
-          editorLanguageOf(legacyRows(CAPABILITIES)[type]) === d.editor.language.monacoId,
-      ),
-    ).toEqual([]);
-  });
-
   test("editor.language.accent and console are the EDITOR_LANGUAGES row's, a console registered under its own Monaco id", () => {
     const rows: Readonly<Record<string, EditorLanguageContribution>> = EDITOR_LANGUAGES;
     expect(
@@ -4184,7 +4148,7 @@ describe("the census", () => {
     expect(languages).toEqual([]);
   });
 
-  test("EDITOR_LANGUAGES and DIALECT_EDITORS are the editor language facts the declarations state, one per language and one per tab type", () => {
+  test("EDITOR_LANGUAGES and the bundled tab type editors are the editor language facts the declarations state, one per language and one per tab type", () => {
     const { languages, tabTypes } = derivedEditorLanguages();
     const rows: Readonly<Record<string, EditorLanguageContribution>> = EDITOR_LANGUAGES;
 
@@ -4201,7 +4165,9 @@ describe("the census", () => {
     ).toEqual([]);
     expect(Object.fromEntries(Object.entries(tabTypes).map(([tabType, { monacoId }]) => [tabType, monacoId]))).toEqual(
       Object.fromEntries(
-        Object.entries(legacyRows(DIALECT_EDITORS)).map(([tabType, { monacoId }]) => [tabType, monacoId]),
+        Object.entries(legacyRows(BUNDLED_DIALECT_EDITORS as Readonly<Record<string, DialectEditorEntry>>)).map(
+          ([tabType, { monacoId }]) => [tabType, monacoId],
+        ),
       ),
     );
     // The legacy declarations state no editor language and no tab type since LibreDB's, the last, moved into its
@@ -4219,7 +4185,7 @@ describe("the census", () => {
       completions: null,
       format: null,
     };
-    const tabEditorDeclaredAt: Readonly<Record<keyof DialectEditor, string>> = { monacoId: "monacoId" };
+    const tabEditorDeclaredAt: Readonly<Record<keyof DialectEditorEntry, string>> = { monacoId: "monacoId" };
     const unplaced = (rows: Readonly<Record<string, object>>, declaredAt: object) =>
       Object.entries(rows).flatMap(([key, row]) =>
         Object.keys(row)
@@ -4229,7 +4195,7 @@ describe("the census", () => {
     const stated = Object.values(languageDeclaredAt).filter((member) => member !== null);
 
     expect(unplaced(EDITOR_LANGUAGES, languageDeclaredAt)).toEqual([]);
-    expect(unplaced(DIALECT_EDITORS, tabEditorDeclaredAt)).toEqual([]);
+    expect(unplaced(BUNDLED_DIALECT_EDITORS, tabEditorDeclaredAt)).toEqual([]);
     expect(differing((_type, d) => stated.every((member) => Object.hasOwn(d.editor.language, member)))).toEqual([]);
   });
 

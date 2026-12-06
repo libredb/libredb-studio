@@ -21,12 +21,12 @@
  * id to the names Studio holds, unless the package states that language's console or tokenizer as data under an id the
  * installed editor does not register itself (src/lib/provider-host/held-names.ts), the composer refuses a package whose dialect, tab
  * type or editor language row differs from Studio's or another package's (`catalogConflicts` in
- * src/lib/db/server-catalog-compose.ts), and a bundled engine's entry is projected from the same records, which
- * tests/unit/editor/tab-language-inputs.test.ts holds for every bundled engine.
+ * src/lib/db/server-catalog-compose.ts).
  *
- * The server reads a tab type's Monaco id through the same reader, over the installed catalog's records rather than the
- * browser's copy (`servedEditorLanguageOf` in ./served-editor-language), so the analysis route and the VS Code
- * extension's child render a package engine's tab type as the web editor's tab does.
+ * The server reads an engine's Monaco id through the same reader, over the installed catalog's records rather than the
+ * browser's copy, from the tab type the engine's record states (`servedEditorLanguageOf` in ./served-editor-language),
+ * so the analysis route, the VS Code extension's child and the agent's plan drafts render a package engine's tab type
+ * as the web editor's tab does.
  *
  * Besides type imports it loads only the no-connection execution UI, so a module the browser loads reads the facts
  * without loading a generated record.

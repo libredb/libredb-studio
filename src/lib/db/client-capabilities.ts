@@ -601,7 +601,7 @@ function dialectMember(dialect: string | null): Pick<ProviderCapabilities, "quer
   if (dialect === null) return {};
   // The published union names the bundled engines' dialects only, until the one release widens it; a package's own
   // dialect is the text its declaration states (clause M-50), and every reader of the member reads it as text at run
-  // time (`registeredDialect` in src/lib/db/query-dialects.ts finds no row of Studio's for it).
+  // time.
   return { queryDialect: dialect as ProviderCapabilities["queryDialect"] };
 }
 

@@ -436,8 +436,8 @@ export interface QueryDialectEntry {
 }
 
 /**
- * One tab type's editor: the Monaco language its tabs render in, a plain name here; `DIALECT_EDITORS`
- * (src/lib/editor/dialect-editors.ts) types the generated record over core's own editor languages.
+ * One tab type's editor: the Monaco language its tabs render in, a plain name here, as
+ * `HELD_DIALECT_EDITORS` (src/lib/db/held-editor-languages.ts) reads the generated record.
  */
 export interface DialectEditorEntry {
   readonly monacoId: string;
