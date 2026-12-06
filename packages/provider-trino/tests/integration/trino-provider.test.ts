@@ -59,6 +59,7 @@ import {
   type ReadBudget,
 } from "@libredb/provider-sdk/calls";
 import { PROVIDER_ERROR_KEY, type ProviderErrorRecord } from "@libredb/provider-sdk/errors";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { openHttpTransport } from "../../src/http-transport";
 import {
   TRINO_ACTIVE_QUERY_COUNT_SQL,
@@ -92,7 +93,7 @@ import {
   TrinoTransportError,
 } from "../../src/transport";
 import { loopbackEgress, type RecordingEgress } from "../helpers/egress";
-import { closedPort, fetchHandlerServer, type ReceivedInit } from "../helpers/http-server";
+import { fetchHandlerServer, type ReceivedInit } from "../helpers/http-server";
 
 const CATALOG = "tpch";
 /** The connection's host: a name no resolver knows, which the egress stand-in answers with 127.0.0.1. */
@@ -792,7 +793,7 @@ describe("TrinoProvider lifecycle", () => {
   });
 
   test("reports an unreachable coordinator as a connection failure", async () => {
-    const error = await refusalOf(openSession(openHttpTransport, openContext({ port: await closedPort() })));
+    const error = await refusalOf(openSession(openHttpTransport, openContext({ port: REFUSED_LOOPBACK_PORT })));
 
     expect(recordOf(error).kind).toBe("connection");
     expect(error.message).toStartWith("Failed to connect to Trino: ");

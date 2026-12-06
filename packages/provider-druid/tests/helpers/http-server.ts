@@ -132,14 +132,5 @@ export async function fetchHandlerServer(route: FetchRoute): Promise<HttpServer>
   });
 }
 
-/** A port nothing listens on: a listener opened, read and closed. */
-export async function closedPort(): Promise<number> {
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
-  const free = (probe.address() as AddressInfo).port;
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
-  return free;
-}
-
 /** A stand-in for the egress service's lookup: the runtime's own, for a test that dials the loopback listener. */
 export const LOOPBACK_LOOKUP: LookupSource = () => dnsLookup as unknown as LookupFunction;

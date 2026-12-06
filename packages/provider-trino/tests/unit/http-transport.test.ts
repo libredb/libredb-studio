@@ -46,6 +46,7 @@
  */
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { egressLookup, resolveEndpoint, TRINO_NO_EGRESS_SERVICE } from "../../src/connection";
 import { TrinoConfigError, TrinoConnectionError } from "../../src/errors";
 import { TRINO_PAGE_ENVELOPE_BYTES, TrinoHttpTransport } from "../../src/http-transport";
@@ -57,7 +58,7 @@ import {
   TrinoTransportError,
 } from "../../src/transport";
 import { handingEgress, loopbackEgress, type RecordingEgress } from "../helpers/egress";
-import { closedPort, fetchHandlerServer, type ReceivedInit } from "../helpers/http-server";
+import { fetchHandlerServer, type ReceivedInit } from "../helpers/http-server";
 
 // ============================================================================
 // Harness
@@ -1387,9 +1388,7 @@ describe("TrinoHttpTransport request failures", () => {
   // The runtime's own failure, worded by the SDK's `describeFetchFailure`: the
   // legacy `fetch` said only "fetch failed".
   test("reports a socket that never connected", async () => {
-    const port = await closedPort();
-
-    const error = await captureError(() => makeTransport({ port }).query("SELECT 1"));
+    const error = await captureError(() => makeTransport({ port: REFUSED_LOOPBACK_PORT }).query("SELECT 1"));
 
     expect(error.category).toBe("unreachable");
     expect(error.message).toStartWith("Trino could not be reached: connection refused at ");

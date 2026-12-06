@@ -2285,14 +2285,6 @@ function required(name: string): string {
   return value;
 }
 
-async function closedPort(): Promise<number> {
-  const server = net.createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as net.AddressInfo;
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  return port;
-}
-
 function readImages(): Record<string, { image: string; digest: string }> {
   const images: Record<string, { image: string; digest: string }> = {};
   for (const [service, container] of Object.entries(CONTAINERS)) {
@@ -2515,9 +2507,12 @@ async function captureRun(): Promise<number> {
   const only = argument("--only")?.split(",");
   const phaseName = argument("--phase");
   const directory = only === undefined && phaseName === undefined ? FIXTURES : path.resolve(required("--out"));
+  // The SDK's testing entry has extensionless imports, which the Node child's ESM resolution does not read, so only this
+  // Bun parent imports it, and the child reads the port from the context.
+  const { REFUSED_LOOPBACK_PORT } = await import("@libredb/provider-sdk/testing");
   context = {
     certsDir: path.resolve(required("--certs")),
-    closedPort: await closedPort(),
+    closedPort: REFUSED_LOOPBACK_PORT,
     images: readImages(),
     members: {},
   };

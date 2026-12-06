@@ -105,12 +105,3 @@ export async function fetchHandlerServer(
     },
   };
 }
-
-/** A port nothing listens on: a listener opened, read and closed. */
-export async function closedPort(): Promise<number> {
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
-  const free = (probe.address() as AddressInfo).port;
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
-  return free;
-}

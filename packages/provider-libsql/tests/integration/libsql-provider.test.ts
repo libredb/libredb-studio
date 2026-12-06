@@ -21,6 +21,7 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { TUNNELLED_URL_REFUSAL } from "../../src/connection";
 import { libsqlProviderImpl } from "../../src/provider";
 import {
@@ -223,14 +224,10 @@ describe("LibSQLProvider configuration", () => {
   });
 
   test("reports an unreachable server as a connection failure naming host and port", async () => {
-    const closed = await startHranaServer(answerFor);
-    const port = closed.port;
-    await closed.close();
-
-    const refused = refusalOf(await rejection(opened(port)));
+    const refused = refusalOf(await rejection(opened(REFUSED_LOOPBACK_PORT)));
     expect(refused.kind).toBe("connection");
     expect(refused.message).toBe(
-      `Failed to connect to libSQL: libSQL request failed: connection refused at 127.0.0.1:${port}`,
+      `Failed to connect to libSQL: libSQL request failed: connection refused at 127.0.0.1:${REFUSED_LOOPBACK_PORT}`,
     );
   });
 });

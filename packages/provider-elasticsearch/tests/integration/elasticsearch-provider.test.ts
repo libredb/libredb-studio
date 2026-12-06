@@ -47,8 +47,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
-import { createServer } from "node:http";
-import type { AddressInfo, LookupFunction } from "node:net";
+import type { LookupFunction } from "node:net";
 import { join } from "node:path";
 import {
   type CallContext,
@@ -76,6 +75,7 @@ import {
 } from "@libredb/provider-sdk/calls";
 import { PROVIDER_ERROR_KEY, type ProviderErrorRecord } from "@libredb/provider-sdk/errors";
 import type { ObjectModel } from "@libredb/provider-sdk/manifest";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import {
   CHARACTER_REFUSAL,
   COMMENT_REFUSAL,
@@ -1474,15 +1474,6 @@ function isSourcePartUnavailable(part: ObjectSourcePart): part is Extract<Object
   return "unavailable" in part;
 }
 
-/** A loopback port nothing listens on: one the system handed a listener that has since closed. */
-async function closedPort(): Promise<number> {
-  const listener = createServer();
-  await new Promise<void>((resolve) => listener.listen(0, "127.0.0.1", resolve));
-  const { port } = listener.address() as AddressInfo;
-  await new Promise<void>((resolve) => listener.close(() => resolve()));
-  return port;
-}
-
 beforeAll(async () => {
   server = await startScriptedServer();
 });
@@ -1654,9 +1645,7 @@ describe("Elasticsearch lifecycle", () => {
   test("connect maps an unreachable cluster to a ConnectionError naming the cause", async () => {
     // A loopback port nothing listens on: the socket's own refusal, whose code is
     // what tells the user why nothing answered.
-    const port = await closedPort();
-
-    const failure = await failureOf(connectProvider({ port }));
+    const failure = await failureOf(connectProvider({ port: REFUSED_LOOPBACK_PORT }));
 
     expect(failure.kind).toBe("connection");
     expect(failure.message).toMatch(/connection refused at 127\.0\.0\.1:\d+/);

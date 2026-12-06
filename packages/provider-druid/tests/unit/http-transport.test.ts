@@ -22,6 +22,7 @@ import { randomUUID } from "node:crypto";
 import { lookup as dnsLookup } from "node:dns";
 import type { LookupFunction } from "node:net";
 import type { LookupSource } from "@libredb/provider-sdk/net";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { DruidConfigError, mapDruidError } from "../../src/errors";
 import { openHttpTransport } from "../../src/http-transport";
 import {
@@ -34,7 +35,6 @@ import {
   DruidTransportError,
 } from "../../src/transport";
 import {
-  closedPort,
   type FetchRoute,
   fetchHandlerServer,
   type HttpServer,
@@ -977,9 +977,7 @@ describe("DruidHttpTransport transport failures", () => {
   // Every throw out of the seam has to be a DruidTransportError or the provider's
   // instanceof branches fall through to a generic message.
   test("normalizes a refused connection", async () => {
-    const free = await closedPort();
-
-    const error = await captureError(() => makeTransport({ port: free }).query("SELECT 1", opts()));
+    const error = await captureError(() => makeTransport({ port: REFUSED_LOOPBACK_PORT }).query("SELECT 1", opts()));
 
     expect(error.category).toBe(DRUID_TRANSPORT_FAILURE);
     expect(error.errorCode).toBe(DRUID_TRANSPORT_FAILURE);
@@ -989,11 +987,9 @@ describe("DruidHttpTransport transport failures", () => {
 
   // #1431: the reason the runtime keeps in `cause` reaches the message, on Node and on Bun.
   test("a refused connection names the refusal and the address", async () => {
-    const free = await closedPort();
+    const error = await captureError(() => makeTransport({ port: REFUSED_LOOPBACK_PORT }).query("SELECT 1", opts()));
 
-    const error = await captureError(() => makeTransport({ port: free }).query("SELECT 1", opts()));
-
-    expect(error.message).toBe(`Druid request failed: connection refused at 127.0.0.1:${free}`);
+    expect(error.message).toBe(`Druid request failed: connection refused at 127.0.0.1:${REFUSED_LOOPBACK_PORT}`);
     expect(error.category).toBe(DRUID_TRANSPORT_FAILURE);
   });
 

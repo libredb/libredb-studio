@@ -41,6 +41,7 @@ import {
 } from "@grpc/grpc-js";
 import { fromJSON } from "@grpc/proto-loader";
 import { type GrpcTlsOptions } from "@libredb/provider-sdk/grpc";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import {
   type EtcdCallOptions,
   type EtcdClient,
@@ -2998,14 +2999,6 @@ async function eventually(condition: () => boolean): Promise<void> {
   for (let waited = 0; waited < 2000 && !condition(); waited += 20) await Bun.sleep(20);
 }
 
-async function closedPort(): Promise<number> {
-  const listener = net.createServer();
-  await new Promise<void>((resolve) => listener.listen(0, "127.0.0.1", resolve));
-  const { port } = listener.address() as AddressInfo;
-  await new Promise<void>((resolve) => listener.close(() => resolve()));
-  return port;
-}
-
 describe("over grpc-js: the wire both ways", () => {
   test("every unary seam method round-trips: the server decodes the request, the adapter the answer", async () => {
     const seen: Array<{
@@ -3569,7 +3562,7 @@ describe("over grpc-js: deadlines, aborts, the receive cap and etcd's words (spe
 
 describe("over grpc-js: sockets and names that answer nothing (spec 5.6)", () => {
   test("a refused socket is a failure to connect", async () => {
-    const client = await createGrpcEtcdClient(at(await closedPort()));
+    const client = await createGrpcEtcdClient(at(REFUSED_LOOPBACK_PORT));
     const error = await failure(client.status(within(3000)));
     await client.close();
     expect(error).toMatchObject({ category: "not-connected", grpcCode: 14 });
@@ -4177,7 +4170,7 @@ describe("over grpc-js: nothing of a channel outlives close() (spec E16)", () =>
   }, 10_000);
 
   test("a stream cancelled before close() is the channel's no longer, so close() does not cancel it again", async () => {
-    const channel = grpcWireTransport(at(await closedPort()));
+    const channel = grpcWireTransport(at(REFUSED_LOOPBACK_PORT));
     const controller = new AbortController();
     const removed = spyOn(controller.signal, "removeEventListener");
     const call = { metadata: {}, deadline: new Date(Date.now() + 3000), signal: controller.signal };

@@ -12,8 +12,9 @@ import { readStream } from "../../../src/amqp/read-loop";
 import type { AmqpEndpoint } from "../../../src/connection-options";
 import { tlsClientCertificateRefused } from "../../../src/errors";
 import { makeCertificates, type TransportCertificates } from "../../helpers/listeners";
-import { closedPort, createManualClock, until } from "../../helpers/fake-peer";
+import { createManualClock, until } from "../../helpers/fake-peer";
 import type { SocketEgress } from "@libredb/provider-sdk/calls";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { PASS_THROUGH_EGRESS, refusingEgress } from "../../helpers/egress";
 
 interface Counted {
@@ -175,7 +176,7 @@ describe("plain dials", () => {
   });
 
   test("a closed port is refused once", async () => {
-    const error = await failure(dialAmqp(endpoint("127.0.0.1", await closedPort()), new AbortController().signal));
+    const error = await failure(dialAmqp(endpoint("127.0.0.1", REFUSED_LOOPBACK_PORT), new AbortController().signal));
     expect(error).toBeInstanceOf(DialFailed);
     expect((error as DialFailed).kind).toBe("refused");
   });

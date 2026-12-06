@@ -17,7 +17,7 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import type { ProviderImpl } from "@libredb/provider-sdk/calls";
-import type { ServedHandle } from "@libredb/provider-sdk/testing";
+import { REFUSED_LOOPBACK_PORT, type ServedHandle } from "@libredb/provider-sdk/testing";
 import {
   amqpCloseError,
   conversionAfter,
@@ -45,14 +45,7 @@ import {
   stubAnswers,
 } from "../helpers/captures";
 import type { ConnectionOverrides } from "../helpers/connection";
-import {
-  closedPort,
-  type FakePeer,
-  type PeerStep,
-  serverFrames,
-  startFakePeer,
-  startReplayPeer,
-} from "../helpers/fake-peer";
+import { type FakePeer, type PeerStep, serverFrames, startFakePeer, startReplayPeer } from "../helpers/fake-peer";
 import { createManagementStub, manualDeadlines, requestKey } from "../helpers/management-stub";
 import { ByteReader } from "../helpers/amqp091-reader";
 import { RABBITMQ_SEED_EXCHANGES, RABBITMQ_SEED_TABLE } from "../helpers/seed-facts";
@@ -469,7 +462,7 @@ describe.each([...PINNED])("RabbitMQ %s, replayed", (set) => {
 
   test("a read of a stream that is gone ends at the type check with the missing-object sentence", async () => {
     // A closed port: the type check answers first, so the read never dials it.
-    const { provider } = replayed(set, "error-404", await closedPort());
+    const { provider } = replayed(set, "error-404", REFUSED_LOOPBACK_PORT);
     await provider.connect();
     const error = await provider
       .query('{"vhost": "/", "stream": "st-missing", "from": "first", "limit": 1}')

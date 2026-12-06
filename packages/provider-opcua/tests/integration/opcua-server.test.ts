@@ -40,6 +40,7 @@ import {
 import { type AddressInfo, connect, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 // The guard before the library, as the driver chunk's entry (wire.ts) installs it, since this file imports the
 // library's packages and the bridge directly.
 import "../../src/hostname-guard";
@@ -605,15 +606,6 @@ function holdings(): () => void {
   return () => expect(liveCertificateStores() - stores).toBe(0);
 }
 
-/** A loopback port nothing listens on: the operating system's choice, released before it is dialled. */
-async function closedPort(): Promise<number> {
-  const listener = createServer();
-  await new Promise<void>((resolve) => listener.listen(0, "127.0.0.1", resolve));
-  const { port } = listener.address() as AddressInfo;
-  await new Promise<void>((resolve, reject) => listener.close((error) => (error ? reject(error) : resolve())));
-  return port;
-}
-
 /**
  * EACH DIAL RELEASES ITS CERTIFICATE STORE. The package builds one certificate manager per dial (`library.ts`), and the
  * client it is handed to counts itself as a holder: its disconnect gives that count back and nothing more, and a
@@ -635,7 +627,7 @@ describe("each dial releases its certificate store", () => {
   }, 60_000);
 
   test("a dial to a port nothing listens on releases its store", async () => {
-    const port = await closedPort();
+    const port = REFUSED_LOOPBACK_PORT;
     const released = holdings();
     await expect(
       openLibrarySession(options({ endpointUrl: `opc.tcp://127.0.0.1:${port}${PATH_SEGMENT}`, port })),
@@ -644,7 +636,7 @@ describe("each dial releases its certificate store", () => {
   });
 
   test("a session dial whose connect fails releases its store", async () => {
-    const port = await closedPort();
+    const port = REFUSED_LOOPBACK_PORT;
     const released = holdings();
     await expect(
       OPCUA_LIBRARY_BRIDGE.openSession(options({ endpointUrl: `opc.tcp://127.0.0.1:${port}${PATH_SEGMENT}`, port })),

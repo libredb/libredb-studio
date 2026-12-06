@@ -9,33 +9,22 @@
  *
  * Each child is bounded in time by the spawn's timeout, and the Node child in memory by `--max-old-space-size=256` (Bun
  * takes no heap ceiling, and this case allocates nothing unbounded); its stdout is read line by line whatever the line
- * ending, since a child's stdout ends lines with CRLF on Windows. The closed port is one this process bound on 127.0.0.1
- * and closed again, so a connect to it is refused on Linux, macOS and Windows alike.
+ * ending, since a child's stdout ends lines with CRLF on Windows. The port is the SDK's `REFUSED_LOOPBACK_PORT`, which
+ * no bind on port 0 is handed, so a connect to it is refused on Linux, macOS and Windows alike.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { buildPackage } from "../../build-steps.mjs";
 
 const BOUND_MS = 120_000;
 
 let scratch = "";
-let closedPort = 0;
 
 type Edge = { path: string; kind: string; external?: boolean };
 type Metafile = { outputs: Record<string, { imports: Edge[]; entryPoint?: string }> };
-
-/** A port on 127.0.0.1 this process bound and closed, so nothing listens there. */
-async function portNothingListensOn(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address();
-  if (address === null || typeof address === "string") throw new Error("the loopback listener has no port");
-  await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
-  return address.port;
-}
 
 beforeAll(async () => {
   scratch = mkdtempSync(path.join(tmpdir(), "mongodb-node-runtime-"));
@@ -53,7 +42,6 @@ beforeAll(async () => {
     recursive: true,
     filter: (source) => path.basename(source) !== driverChunk,
   });
-  closedPort = await portNothingListensOn();
 }, BOUND_MS);
 
 afterAll(() => {
@@ -157,7 +145,7 @@ describe("the built bundle", () => {
     test(
       `the built bundle under ${runtime} opens against a closed loopback port and answers the connection kind`,
       async () => {
-        const answer = await run(runtime, "out", closedPort);
+        const answer = await run(runtime, "out", REFUSED_LOOPBACK_PORT);
         expect(answer.opened).toBeUndefined();
         expect(answer.kind).toBe("connection");
         expect(answer.message).toContain("ECONNREFUSED");

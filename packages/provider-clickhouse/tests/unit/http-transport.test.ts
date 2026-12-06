@@ -14,6 +14,7 @@ import { randomUUID } from "node:crypto";
 import { lookup as dnsLookup } from "node:dns";
 import type { LookupFunction } from "node:net";
 import type { LookupSource } from "@libredb/provider-sdk/net";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { ClickHouseConfigError, mapClickHouseError } from "../../src/errors";
 import { openHttpTransport } from "../../src/http-transport";
 import {
@@ -24,7 +25,6 @@ import {
   ClickHouseTransportError,
 } from "../../src/transport";
 import {
-  closedPort,
   type HttpReply,
   type HttpServer,
   LOOPBACK_LOOKUP,
@@ -391,7 +391,7 @@ describe("ClickHouseHttpTransport transport failures", () => {
   // through to a generic message.
   test("normalizes a refused connection", async () => {
     const error = await captureError(async () =>
-      transport({ port: await closedPort() }).query("SELECT 1", { signal: signal() }),
+      transport({ port: REFUSED_LOOPBACK_PORT }).query("SELECT 1", { signal: signal() }),
     );
 
     expect(error).toBeInstanceOf(ClickHouseTransportError);
@@ -402,11 +402,11 @@ describe("ClickHouseHttpTransport transport failures", () => {
   });
 
   test("a refused connection names the refusal and the address, on Node and on Bun", async () => {
-    const free = await closedPort();
+    const error = await captureError(() =>
+      transport({ port: REFUSED_LOOPBACK_PORT }).query("SELECT 1", { signal: signal() }),
+    );
 
-    const error = await captureError(() => transport({ port: free }).query("SELECT 1", { signal: signal() }));
-
-    expect(error.message).toBe(`ClickHouse request failed: connection refused at 127.0.0.1:${free}`);
+    expect(error.message).toBe(`ClickHouse request failed: connection refused at 127.0.0.1:${REFUSED_LOOPBACK_PORT}`);
   });
 
   test("normalizes an aborted request", async () => {

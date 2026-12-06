@@ -290,15 +290,6 @@ export function message(options: {
 
 const sleep = (ms: number): Promise<void> => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-/**
- * A port nothing listens on: port 1, which no runtime hands out for a listen on port 0. A port bound once and closed
- * went back to that pool, and with copies of the hostile set running side by side another copy's fake peer was
- * measured listening on it before the dial, so "closed-port" ended on that peer's stops instead of a refusal.
- */
-export function closedPort(): Promise<number> {
-  return Promise.resolve(1);
-}
-
 /** Waits until `check` holds, polling every 5 ms, or fails naming `what` after `ms`. */
 export async function until(check: () => boolean, what: string, ms = 3000): Promise<void> {
   const deadline = Date.now() + ms;
@@ -1057,15 +1048,17 @@ export const HOSTILE_DEADLINE_MS = 2_000;
 /**
  * Runs one hostile peer against the real read loop and dial under the system clock with a HOSTILE_DEADLINE_MS
  * deadline, and answers what it came to. Self-contained in its imports, so a Node child can run it from a bundle.
+ * `refusedPort` is the port the "closed-port" peer dials.
  */
 async function runHostilePeer(
   peer: HostilePeer,
   certificate: { readonly key: string; readonly cert: string },
+  refusedPort: number,
 ): Promise<HostileOutcome> {
   const fake = peer.closedPort
     ? null
     : await startFakePeer(peer.steps?.() ?? [], peer.tlsPeer ? { tls: certificate } : {});
-  const port = fake?.port ?? (await closedPort());
+  const port = fake?.port ?? refusedPort;
   const clients: AmqpSocket[] = [];
   let chunksAfterDeadline = 0;
   const started = performance.now();
@@ -1142,15 +1135,23 @@ async function runHostilePeer(
 /**
  * Runs the whole hostile set: the light peers at once, then the heavy-parse peers at once, and answers the outcomes in
  * HOSTILE_PEERS order.
+ *
+ * `refusedPort` is the port the "closed-port" peer dials, the SDK's REFUSED_LOOPBACK_PORT, which the caller passes
+ * in: this file imports nothing of the SDK's testing entry, because a Node child bundles it (here and in
+ * read-memory.test.ts), and bundling that entry with it was measured to double the Node child's memory growth that
+ * read-memory.test.ts bounds.
  */
-export async function runHostileSet(certificate: {
-  readonly key: string;
-  readonly cert: string;
-}): Promise<HostileOutcome[]> {
+export async function runHostileSet(
+  certificate: {
+    readonly key: string;
+    readonly cert: string;
+  },
+  refusedPort: number,
+): Promise<HostileOutcome[]> {
   const wave = (heavy: boolean): Promise<HostileOutcome[]> =>
     Promise.all(
       HOSTILE_PEERS.filter((peer) => (peer.heavyParse ?? false) === heavy).map((peer) =>
-        runHostilePeer(peer, certificate),
+        runHostilePeer(peer, certificate, refusedPort),
       ),
     );
   const light = await wave(false);

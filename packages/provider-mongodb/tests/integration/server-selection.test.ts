@@ -13,7 +13,7 @@
  * constructor (`wire.ts`), with the legacy provider's pool, and its connect waits the query timeout it is opened with.
  */
 import { describe, expect, test } from "bun:test";
-import { type AddressInfo, createServer } from "node:net";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import type { MongoConnection, MongoSessionOptions } from "../../src/session";
 import { MongoDBSession, mongodbDriver } from "../../src/wire";
 
@@ -29,18 +29,9 @@ class MongoDBProvider extends MongoDBSession {
   }
 }
 
-/** A port that was open a moment ago and is closed now, rather than a guessed number. */
-async function portNothingListensOn(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as AddressInfo;
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  return port;
-}
-
 describe("MongoDB server selection bound (#1458)", () => {
   test("a closed port is refused well under a minute, not after the pool acquire timeout", async () => {
-    const port = await portNothingListensOn();
+    const port = REFUSED_LOOPBACK_PORT;
     // The shape `/api/db/test-connection` builds: a request's own query timeout above
     // the driver's 30 s selection bound, so the 30 s is what the measurement pins.
     // `connect()` reads the request's timeout (#1573), but only the deadline below
@@ -76,7 +67,7 @@ describe("MongoDB server selection bound (#1458)", () => {
   // refused within the request's query timeout rather than the driver's own 30 s
   // selection bound. The message still names the refusal the driver's monitoring saw.
   test("a closed port is refused within the request's query timeout, still naming the refusal", async () => {
-    const port = await portNothingListensOn();
+    const port = REFUSED_LOOPBACK_PORT;
     const provider = new MongoDBProvider(
       {
         host: "127.0.0.1",

@@ -50,6 +50,7 @@ import {
 } from "@libredb/provider-sdk/calls";
 import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { PROVIDER_ERROR_KEY, type ProviderErrorRecord } from "@libredb/provider-sdk/errors";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import { druidAgentReachRefusal, druidAgentStatementRefusal } from "../../src/agent-boundary";
@@ -83,7 +84,7 @@ import {
   DruidTransportError,
   type OpenDruidTransport,
 } from "../../src/transport";
-import { closedPort, fetchHandlerServer, type HttpServer } from "../helpers/http-server";
+import { fetchHandlerServer, type HttpServer } from "../helpers/http-server";
 
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
@@ -872,15 +873,13 @@ describe("DruidProvider lifecycle", () => {
   });
 
   test("connect maps an unreachable cluster to a ConnectionError naming the target", async () => {
-    const free = await closedPort();
-
     const error = await rejection(
-      openSession(loopbackTransport, openContext({ connection: { host: "127.0.0.1", port: free } })),
+      openSession(loopbackTransport, openContext({ connection: { host: "127.0.0.1", port: REFUSED_LOOPBACK_PORT } })),
     );
 
     expect(recordOf(error).kind).toBe("connection");
     expect(error.message).toBe(
-      `Failed to connect to Druid: Druid request failed: connection refused at 127.0.0.1:${free}`,
+      `Failed to connect to Druid: Druid request failed: connection refused at 127.0.0.1:${REFUSED_LOOPBACK_PORT}`,
     );
   });
 
