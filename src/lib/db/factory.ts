@@ -264,6 +264,10 @@ export async function withOneShotTunnel<T>(
  * local end and its far end (`packageOpenContext` in src/lib/provider-host/open-context.ts), and is closed inside `run`
  * before this scope closes the tunnel. A failure to close the tunnel is logged through `scrub`, the caller's scrub of
  * the connection.
+ *
+ * Every refusal its checks raise before the tunnel is dialled is marked not-sent, as `assertOpenable` marks its own
+ * (./open-check): nothing was dialled or opened. So an engine the enabled set leaves out answers the same outcome
+ * whether its record offers a tunnel or not.
  */
 export async function withEngineOneShotTunnel<C extends EngineConnection, T>(
   connection: C,
@@ -271,18 +275,24 @@ export async function withEngineOneShotTunnel<C extends EngineConnection, T>(
   scrub: ProviderTextScrub,
   run: (effective: C) => Promise<T>,
 ): Promise<T> {
-  // The checks below read the engine's record (./open-check).
-  assertProviderEnabled(engine);
-  assertReadOnlyHonoured(engine, connection);
-  assertClaimsGranted(engine);
-  // Before the callback is handed the record or a copy of it: a copy of a record that is not plain data would reach the
-  // build as plain data (assertConnectionIsPlainData in ./provider-connection).
-  assertConnectionIsPlainData(connection);
-  // Core's decision about the tunnel (./tunnel-decision), before the copy below and before anything is dialled: a
-  // malformed tunnel, an engine that takes none, a tunnel with nothing to forward to and a far end the egress policy's
-  // always-on rule or the host form rule refuses are refused here.
-  const tunnelDecision = decideTunnel(connection, engine);
-  assertEgressDecided();
+  let tunnelDecision: ReturnType<typeof decideTunnel>;
+  try {
+    // The checks below read the engine's record (./open-check).
+    assertProviderEnabled(engine);
+    assertReadOnlyHonoured(engine, connection);
+    assertClaimsGranted(engine);
+    // Before the callback is handed the record or a copy of it: a copy of a record that is not plain data would reach
+    // the build as plain data (assertConnectionIsPlainData in ./provider-connection).
+    assertConnectionIsPlainData(connection);
+    // Core's decision about the tunnel (./tunnel-decision), before the copy below and before anything is dialled: a
+    // malformed tunnel, an engine that takes none, a tunnel with nothing to forward to and a far end the egress
+    // policy's always-on rule or the host form rule refuses are refused here.
+    tunnelDecision = decideTunnel(connection, engine);
+    assertEgressDecided();
+  } catch (error) {
+    markNotSent(error);
+    throw error;
+  }
   if (!tunnelDecision.open) {
     return await run(connection);
   }

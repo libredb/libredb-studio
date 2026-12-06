@@ -59,8 +59,12 @@
  * Wording reads the record's offers: the read-only and owner-pool sentences name a provider package's engine or
  * session, the tunnel refusal reads
  * `offers.sshTunnel` and `grants.sshTunnel`, and the host file refusal follows `offers.hostFiles`. Every refusal `assertOpenable` throws is marked not-sent:
- * nothing was opened. The step functions it exports run outside this module in Test Connection's one-shot tunnel
- * scope alone (`withEngineOneShotTunnel` in ./factory), ahead of its tunnel. They mark nothing themselves.
+ * nothing was opened. So is every refusal `assertOpenableBeforeTunnel` throws, run before a package session's cache key
+ * and tunnel by its two callers, `openPackageEntry` in ./factory and the session's `validate` in
+ * src/lib/provider-host/session-backed-provider.ts. The step functions it exports run outside this module in Test
+ * Connection's one-shot tunnel scope alone (`withEngineOneShotTunnel` in ./factory), ahead of its tunnel. They mark
+ * nothing themselves: `withEngineOneShotTunnel` marks the refusals it raises before its dial not-sent, as
+ * `assertOpenable` does.
  *
  * The record's open refuses further after the check: a package's open context refuses a value form or a TLS mode it cannot hand on, then, where the record's grant opens a local file,
  * admits the file the connection names, refusing by name one of Studio's own storage

@@ -690,6 +690,34 @@ describe("POST /api/db/test-connection for a provider package's engine", () => {
     expect(seen).toEqual([]);
   });
 
+  test("Test Connection refuses an engine the enabled set leaves out as a not-sent configuration error, whether its record offers an SSH tunnel or not, before any dial or open", async () => {
+    const saved = process.env.LIBREDB_ENABLED_PROVIDERS;
+    process.env.LIBREDB_ENABLED_PROVIDERS = "acmetestbrief";
+    try {
+      // acmetesttunnel's record offers a tunnel, so the route takes the one-shot tunnel scope with the tunnel off;
+      // acmetested's offers none, so it reaches the open check.
+      const answers: unknown[] = [];
+      for (const connection of [{ type: "acmetesttunnel", host: "db.local", port: 7001 }, VALID]) {
+        // oxlint-disable-next-line no-await-in-loop -- one request at a time, so the package calls seen are this one's.
+        const { status, body } = await routeAnswer(connection);
+        answers.push([status, body.code, body.error, body.outcome]);
+      }
+      expect(answers).toEqual(
+        ["acmetesttunnel", "acmetested"].map((id) => [
+          400,
+          "CONFIG_ERROR",
+          `The ${id} provider is not available in this distribution of LibreDB Studio.`,
+          "not-sent",
+        ]),
+      );
+      expect(tunnelDials).toEqual([]);
+      expect(seen).toEqual([]);
+    } finally {
+      if (saved === undefined) delete process.env.LIBREDB_ENABLED_PROVIDERS;
+      else process.env.LIBREDB_ENABLED_PROVIDERS = saved;
+    }
+  });
+
   test("Test Connection opens a granted package engine through its tunnel and closes it", async () => {
     const tunnelOn = () => ({
       enabled: true,

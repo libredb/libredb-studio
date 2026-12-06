@@ -65,6 +65,7 @@ import {
 import { type EngineService, psql, type RunningEngine, START_DEADLINE_MS, startEngine, stopEngine } from "./containers";
 import { ENGINES, type EngineFixture, engineFixture } from "./engines";
 import { backendRuntime, forkBackend } from "./runtime";
+import { admitShippedPackages } from "./served-catalog";
 
 const EXTENSION_ROOT = join(__dirname, "..", "..");
 const POSTURE = { allowExternalFileAccess: false };
@@ -271,6 +272,7 @@ describe("the Connections tree against PostgreSQL, SQL Server, MySQL and MongoDB
 
   before(async function () {
     this.timeout(900_000);
+    await admitShippedPackages();
     const runtime = await backendRuntime();
     console.log(`runtime ${runtime.name}: ${runtime.execPath}`);
     const runId = `${process.pid}-${Date.now()}`;
