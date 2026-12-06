@@ -35,8 +35,10 @@ function fixture(content: Buffer = Buffer.from("a pinned sample asset, several b
   target: string;
   targetDir: string;
 } {
-  // realpath: on macOS the temporary directory is a symlink, and the copy compares the asset's real path with it.
-  const assets = fs.realpathSync(temporaryDirectory());
+  // The native real path, as the host reads an artifact's directory (src/lib/provider-host/provider-artifact.ts): the
+  // copy compares the asset's real path with it, on macOS the temporary directory is a symlink, and on Windows it can
+  // hold an 8.3 short name (RUNNER~1) that only the native read expands.
+  const assets = fs.realpathSync.native(temporaryDirectory());
   const asset = path.join(assets, "sample.db");
   fs.writeFileSync(asset, content);
   const targetDir = path.join(temporaryDirectory(), "data");
