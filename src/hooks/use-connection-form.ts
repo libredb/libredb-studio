@@ -703,8 +703,8 @@ export function useConnectionForm({
   /** The formats the Paste URL box reads, from the page's catalog, for its hint and its refusal alike. */
   const pasteFormats = useMemo(() => pasteFormatsText(engineCatalog.engines), [engineCatalog]);
   /**
-   * The paste rows of the page's catalog (`servedPasteRows`): Studio's bundled readers and the URL forms the served
-   * engines declare, read here in the browser, and the readers provider packages export, which claim a text here by
+   * The paste rows of the page's catalog (`servedPasteRows`): the URL forms the served engines declare, read here in
+   * the browser by Studio's reader, and the readers provider packages export, which claim a text here by
    * their declared prefixes and read it on Studio's server (POST /api/connections/paste), the one server the dialog
    * sends the same credentials to on Test and Save.
    */
@@ -1549,7 +1549,7 @@ export function useConnectionForm({
       // from an empty form, so the previous engine's or account's password, token, key, passphrase, database or schema
       // is never sent to the server the paste names (SF-002); one naming the same server fills in over what is typed.
       const parsedForm = formOf(parsed.type);
-      const identity = (text: string) => parsedForm.hostIdentity?.(text) ?? text.trim().toLowerCase();
+      const identity = (text: string) => text.trim().toLowerCase();
       const newTarget = parsed.type !== type || (parsed.host !== undefined && identity(parsed.host) !== identity(host));
       if (newTarget) startNewTarget(parsed.type, parsedForm.defaultHost ?? host);
       if (parsed.host) setHost(parsed.host);

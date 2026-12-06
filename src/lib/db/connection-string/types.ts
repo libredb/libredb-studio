@@ -19,30 +19,6 @@ export interface TLSIntent {
   unmappedTLSParam?: string;
 }
 
-/** A URL's query parameters, keyed by the lower-cased name, each kept in the spelling it was pasted in. */
-export type QueryParams = ReadonlyMap<string, RawParam>;
-
-/** One field a type's load check refuses, and the sentence it is refused with. */
-export interface SeedFieldRefusal {
-  readonly field: string;
-  readonly sentence: string;
-}
-
-/**
- * The fields a load check reads, as the file writes them: every text one may be absent or a `${...}` reference, and
- * `mcp` is the connection's MCP opt-in. `agentUser` and `agentPassword` are the seed's agent credential, the principal
- * its agent profiles and MCP sign in as when it carries one. `agentReadRoots` is the seed's read roots as the file
- * writes them, not yet known to be a list of strings, which the engine's check decides.
- */
-export type SeedCheckedFields = Readonly<
-  Partial<
-    Record<"host" | "user" | "authMethod" | "privateKey" | "password" | "role" | "agentUser" | "agentPassword", string>
-  > & {
-    readonly mcp?: boolean;
-    readonly agentReadRoots?: unknown;
-  }
->;
-
 /**
  * What a pasted connection string parses to: the engine it names, the fields it fills, and the sentences the form shows
  * beside it. Declared here, beside the rows that produce it, so an engine's paste reader and the parser that walks the
@@ -111,8 +87,8 @@ export interface ParsedConnection {
 /**
  * How one engine reads a pasted connection string. The parser walks the rows that have one in the order
  * `servedPasteRows` keeps for a served catalog's rows and hands the text to the first row that claims it, so a row claims only its own engine's spellings, and a test holds every fixture
- * text to exactly one claimant or a declared overlap. Its three operations are a named reader's, or those of Studio's
- * own reader over a declared URL form (./url-form).
+ * text to exactly one claimant or a declared overlap. Its three operations are those of Studio's reader over a declared
+ * URL form (./url-form).
  */
 export interface ConnectionStringPaste {
   /**
@@ -158,59 +134,8 @@ export interface ServerReadPaste {
 }
 
 /**
- * What one engine's connection string is: the scheme shown for it, the TLS its URL query carries, its seed checks. Each
- * row is composed from the engine's declaration, `connection.connectionString`, and the functions Studio's connection
- * string function table binds to the names the declaration gives (src/lib/db/connection-string/index.ts).
- */
-export interface ConnectionStringSpec {
-  /**
-   * The canonical URI scheme the engine is reachable by, for the engines that HAVE one, otherwise `null`.
-   *
-   * Deliberately partial, and the gaps are the point: SQLite is a file path, LibreDB is
-   * embedded in the process, and Druid is reached over plain HTTP through the form. Inventing
-   * `sqlite://` or `druid://` to make every row carry one would put a scheme on the login
-   * page that no row's `paste` reads - a claim the product does not honour,
-   * which is the class of defect issue #425 exists to remove.
-   *
-   * Aliases the parser also accepts (`postgresql://`, `mongodb+srv://`,
-   * `sqlserver://`, `couchbases://`, and ClickHouse's `http(s)://`) are not listed: this field
-   * answers "what is the one scheme to show a reader for this engine", not "what will parse".
-   *
-   * The SDK's manifest rules keep it beside the paste: a scheme on an engine whose connection
-   * string reads no paste is refused (`scheme-without-paste`), and so is one the engine's URL
-   * form does not list (`scheme-outside-url-form`, both in packages/provider-sdk/src/manifest/validate.ts).
-   */
-  readonly scheme: string | null;
-  /** The TLS a URL carries in its QUERY STRING, for the engines that put it there, otherwise `null`. */
-  readonly readTls: ((params: QueryParams) => TLSIntent) | null;
-  /** How the engine reads a pasted connection string, or `null` for an engine the paste box never names. */
-  readonly paste: ConnectionStringPaste | null;
-  /**
-   * The checks the engine's provider makes before any socket, run at load on the fields the seed file writes (SF-038),
-   * each skipped for a field `isReference` says holds a reference; `null` for an engine not checked at load.
-   */
-  readonly validateSeed:
-    | ((conn: SeedCheckedFields, isReference: (value: string | undefined) => boolean) => readonly SeedFieldRefusal[])
-    | null;
-}
-
-/**
- * An engine's URL TLS reader, the function a declaration's `connection.connectionString.urlTls` names: the TLS a URL
- * carries in its query string.
- */
-export type UrlTlsReader = NonNullable<ConnectionStringSpec["readTls"]>;
-
-/**
- * An engine's paste reader held in Studio's own connection string function table, by the name a declaration's
- * `connection.connectionString.paste.reader` gives, or Studio's own reader over the URL form a paste states in its
- * place (./url-form): the three operations of a paste under one name, which its row's paste holds beside the declared
- * catch-all flag and formats. A provider package's reader is no such reader: it runs on Studio's server
- * (`ServerReadPaste`).
+ * Studio's reader over the URL form a declaration's `connection.connectionString.paste` states (./url-form): the three
+ * operations of a paste, which its row's paste holds beside the declared catch-all flag and formats. A reader a
+ * provider package exports is no such reader: it runs on Studio's server (`ServerReadPaste`).
  */
 export type ConnectionStringPasteReader = Pick<ConnectionStringPaste, "claims" | "names" | "parse">;
-
-/**
- * An engine's seed load check, the function a declaration's `connection.connectionString.seedCheck` names: the checks
- * its provider makes before any socket, run on the fields a seed file writes.
- */
-export type SeedCheck = NonNullable<ConnectionStringSpec["validateSeed"]>;

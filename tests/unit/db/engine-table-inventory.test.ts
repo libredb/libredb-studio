@@ -86,8 +86,9 @@ describe("the per-engine tables of src", () => {
   test("are none", () => {
     const files = sourceFiles();
 
-    // Vacuity: the scan reads the source tree, and a file there names an engine id type.
-    expect(files.some((file) => KEYED_BY_TYPE.test(file.text))).toBe(true);
+    // Vacuity: the scan reads the source tree, and files there name the engine id type, though none keys a type by it
+    // since the last function table's lookup was deleted; the planted case below holds that the scan finds a table.
+    expect(files.some((file) => /\bDatabaseType\b/.test(file.text))).toBe(true);
     expect(perEngineTables(files).map(key)).toEqual([]);
   });
 

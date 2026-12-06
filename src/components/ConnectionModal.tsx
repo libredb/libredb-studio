@@ -47,7 +47,6 @@ import {
   ConnectionFieldGroupRow,
   DeclaredFieldHint,
   describedByHint,
-  fieldHintId,
 } from "@/components/ConnectionFieldControl";
 import { motion, AnimatePresence } from "framer-motion";
 import { CONNECTION_FORM_DEFAULTS, useConnectionForm } from "@/hooks/use-connection-form";
@@ -808,7 +807,6 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
     />
   );
 
-  const derivedHostHint = uiConfig.hostHint?.(host);
   /**
    * A field Test refuses empty (its declared rule has `required`), marked on its label with an asterisk drawn by CSS,
    * so the label's text stays the field's name, and on its box with `aria-required` (SF-043).
@@ -986,10 +984,7 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
                           autoCapitalize="off"
                           aria-invalid={hostError === undefined ? undefined : true}
                           aria-describedby={
-                            [
-                              derivedHostHint === undefined ? describedByHint(uiConfig, "host") : fieldHintId("host"),
-                              hostError === undefined ? undefined : HOST_ERROR_ID,
-                            ]
+                            [describedByHint(uiConfig, "host"), hostError === undefined ? undefined : HOST_ERROR_ID]
                               .filter((id) => id !== undefined)
                               .join(" ") || undefined
                           }
@@ -1025,14 +1020,7 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
                           {hostError}
                         </p>
                       )}
-                      {/* The host the typed text derives, where the engine declares a reader for it; else the static hint. */}
-                      {derivedHostHint === undefined ? (
-                        <DeclaredFieldHint config={uiConfig} field="host" />
-                      ) : (
-                        <p id={fieldHintId("host")} data-testid={fieldHintId("host")} className="text-xs text-fg-muted">
-                          {derivedHostHint}
-                        </p>
-                      )}
+                      <DeclaredFieldHint config={uiConfig} field="host" />
                       {takesPort && <DeclaredFieldHint config={uiConfig} field="port" />}
                     </div>
                   );

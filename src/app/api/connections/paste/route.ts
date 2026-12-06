@@ -46,8 +46,8 @@ function refused(status: 400 | 413, sentence: string): NextResponse {
  * POST /api/connections/paste - reads a text the person pasted into the connection dialog's Paste URL box, for an
  * engine a provider package serves whose paste names a reader (`connection.connectionString.paste.reader`), with the
  * reader its package exports, and answers what it read for the dialog to fill the form from. The dialog sends a text
- * only where it starts with one of the engine's declared claims, and the route holds it to them again. A paste of
- * Studio's own reader or of a URL form is read in the browser and never here.
+ * only where it starts with one of the engine's declared claims, and the route holds it to them again. A paste that
+ * states a URL form is read in the browser by Studio's reader and never here.
  *
  * In this order, so each refusal reads no more than it must, the import route's order
  * (src/app/api/connections/import/route.ts):

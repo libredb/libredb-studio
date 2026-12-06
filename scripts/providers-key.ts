@@ -21,9 +21,9 @@
  *   the lock writes;
  * - the manifest is read again and validated by the SDK's validator compiled from the SDK's schema text, as boot
  *   compiles it for admission, and refused with admission's sentence for the validator's first refusal.
- * Admission's check of the names an engine binds through Studio's function tables is not run: those tables import the
- * engine catalog, which this command does not. A manifest this command keys can still be refused at admission for a
- * name Studio holds no table row for. Admission also names another contract before it validates the envelope, so a
+ * Admission's own name checks after the validator (`admitManifestValue` in src/lib/provider-host/admission-record.ts)
+ * are not run: Studio's held names (src/lib/db/studio-held-names.ts) import the engine catalog's projection, which this
+ * command does not. A manifest this command keys can still be refused at admission by one of them. Admission also names another contract before it validates the envelope, so a
  * manifest of another contract whose envelope the validator refuses is named here by its schema refusal instead.
  * The directory must not change while the command runs: it is read once for the walk and again for the manifest.
  *

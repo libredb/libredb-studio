@@ -1985,8 +1985,8 @@ describe("useConnectionForm", () => {
 
   // ── TLS carried in the pasted string ───────────────────────────────────────
   // A query string's TLS, mapped or named in a caution, is read by the engine's package reader on Studio's server and
-  // held by that package's paste tests, and no URL TLS reader is left in Studio's table; the TLS mode a URL form's
-  // scheme states is held here.
+  // held by that package's paste tests, and Studio binds no URL TLS reader; the TLS mode a URL form's scheme states is
+  // held here.
 
   test("handlePasteConnectionString applies the TLS mode the pasted URL's scheme states", () => {
     const planted = "acmetlsform";

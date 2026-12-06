@@ -54,9 +54,6 @@ export interface SqlGrammarSpec {
   readonly completion: CompletionQuoting;
 }
 
-/** A command redaction's reader: from a statement's text, the text the query event log keeps. */
-export type CommandRedactionReader = Extract<SqlRedaction, { readonly kind: "command" }>["read"];
-
 /** A completion segment formatter: one name segment quoted as the engine quotes it. */
 export type SegmentFormatter = NonNullable<CompletionQuoting["formatSegment"]>;
 

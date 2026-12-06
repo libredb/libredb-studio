@@ -143,8 +143,8 @@ describe("the plan-draft reader stays reachable from a browser", () => {
 
     // The SQL grammar registry joined the closure when `grammar.ts` started reading each engine's row from it (engine
     // contract spec 5.3). Its own closure is walked here, re-exports included and type-only lines left out: every
-    // module it reaches is the registry, the function table lookup, an engine's `sql-grammar` function module, or the
-    // one leaf an engine module may import, and that leaf imports nothing at all (docs/providers/CONTRACT.md, clause
+    // module it reaches is the registry, an engine's `sql-grammar` function module, or the one leaf an engine module
+    // may import, and that leaf imports nothing at all (docs/providers/CONTRACT.md, clause
     // M-78). The type-id refusal it held from FND-1 left with the by-type parameter of `sqlGrammarFor` in M18a (#3204),
     // so the registry reaches no type-id module and no error class. The SDK's SQL grammar facts joined it when the engine rows started importing the
     // compatibility default from `@libredb/provider-sdk/sql`: the specifier resolves through the package's `exports`,
@@ -161,7 +161,6 @@ describe("the plan-draft reader stays reachable from a browser", () => {
       return fs.existsSync(path.join(ROOT, `${base}.ts`)) ? `${base}.ts` : `${base}/index.ts`;
     };
     const LEAVES = new Set(["src/lib/is-record.ts"]);
-    const COMPOSITION = new Set(["src/lib/db/function-table.ts"]);
     const registry = new Set<string>();
     const walk = ["src/lib/db/sql-grammar/index.ts"];
     while (walk.length > 0) {
@@ -176,7 +175,6 @@ describe("the plan-draft reader stays reachable from a browser", () => {
         !file.startsWith("src/lib/db/sql-grammar/") &&
         !(file.startsWith("src/lib/db/providers/") && /(?:^|[/-])sql-grammar\.ts$/.test(file)) &&
         !LEAVES.has(file) &&
-        !COMPOSITION.has(file) &&
         !file.startsWith(SDK_SQL_SOURCE),
     );
     expect(outside).toEqual([]);
@@ -208,10 +206,6 @@ describe("the plan-draft reader stays reachable from a browser", () => {
     // No engine module: PostgreSQL's completion quoting, the last the grammar registry imported, left with PostgreSQL
     // for its provider package (#3177).
     expect([...registry].filter((file) => file.startsWith("src/lib/db/providers/")).sort()).toEqual([]);
-    for (const file of COMPOSITION) {
-      expect(registry.has(file)).toBe(true);
-      expect(valueSpecifiers(fs.readFileSync(path.join(ROOT, file), "utf8"))).toEqual([]);
-    }
     for (const leaf of LEAVES) {
       expect(valueSpecifiers(fs.readFileSync(path.join(ROOT, leaf), "utf8"))).toEqual([]);
     }

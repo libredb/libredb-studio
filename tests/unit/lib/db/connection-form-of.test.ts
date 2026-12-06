@@ -1,14 +1,12 @@
 /**
  * The connection dialog's form composed from an engine's entry in the page's engine catalog (`connectionFormOf` in
- * src/lib/db/connection-form.ts): a package engine's form is its declared data, and a named function is bound only
- * from the row Studio's form function table holds for the engine at that slot (docs/providers/CONTRACT.md, clause M-32).
+ * src/lib/db/connection-form.ts): a package engine's form is its declared data, and a function it names binds nothing,
+ * since no package function runs in a browser (docs/providers/CONTRACT.md, clause M-32).
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import {
-  CONNECTION_FORM_FUNCTIONS,
-  type ConnectionFormFunctions,
   composeServedForm,
   connectionFieldLabel,
   connectionFieldStarts,
@@ -17,7 +15,6 @@ import {
   sslPanelOffered,
 } from "@/lib/db/connection-form";
 import { initialFieldValues } from "@/lib/db/connection-fields";
-import type { DatabaseType } from "@/lib/types";
 import { withDialogFacts } from "../../../helpers/package-catalog";
 import { plantedClientCatalog, publishedClientCatalog } from "../../../helpers/planted-client-catalog";
 import {
@@ -72,42 +69,22 @@ describe("connectionFormOf", () => {
     expect(form.showConnectionStringToggle).toBe(false);
   });
 
-  test("a slot binds only from the row Studio's table holds for the engine, and a row's missing name is refused by name", () => {
+  test("a package engine's named form functions bind nothing in the browser: no Host hint or identity, its field check refuses by name, its import is read on the server", () => {
     const engine = plantedEngine();
-    const marker = randomUUID();
-    const hint = (host: string) => `${marker} ${host}`;
-    const identity = (host: string) => `${marker}:${host}`;
-    const check = (value: string) => (value === marker ? marker : undefined);
-    const withRow: ConnectionFormFunctions = {
-      checks: { ...CONNECTION_FORM_FUNCTIONS.checks, ["acmeform" as DatabaseType]: { hostCheck: check } },
-      hostHints: { ...CONNECTION_FORM_FUNCTIONS.hostHints, ["acmeform" as DatabaseType]: { hostHint: hint } },
-      hostIdentities: {
-        ...CONNECTION_FORM_FUNCTIONS.hostIdentities,
-        ["acmeform" as DatabaseType]: { hostIdentity: identity },
-      },
-      importers: CONNECTION_FORM_FUNCTIONS.importers,
-    };
-    const bound = composeServedForm(engine, withRow);
-    expect(bound.hostHint).toBe(hint);
-    expect(bound.hostIdentity).toBe(identity);
-    expect(bound.fieldRules?.password?.check).toBe(check);
-    // Studio holds no importer, so even beside rows of every other slot the import is read on the server.
-    expect(bound.connectionImport).toEqual({ label: "Import Acme profile", runs: "server" });
+    // The planted entry names a Host hint, a Host identity, a password check and an importer.
+    const { form: entry } = engine.client.connection;
+    expect([entry.hostHint, entry.hostIdentity, entry.import?.importer]).toEqual([
+      "hostHint",
+      "hostIdentity",
+      "importer",
+    ]);
+    expect(entry.fieldRules.find(({ field }) => field === "password")?.check).toBe("hostCheck");
 
-    const lacking: ConnectionFormFunctions = {
-      ...withRow,
-      hostHints: { ...CONNECTION_FORM_FUNCTIONS.hostHints, ["acmeform" as DatabaseType]: { otherHint: hint } },
-    };
-    expect(() => composeServedForm(engine, lacking)).toThrow(
-      'acmeform names the function "hostHint", which Studio holds no function for.',
-    );
-
-    const unbound = composeServedForm(engine, CONNECTION_FORM_FUNCTIONS);
-    expect(unbound.hostHint).toBeUndefined();
-    expect(unbound.hostIdentity).toBeUndefined();
-    // A package engine's import holds no row of Studio's table, so it is read on the server by its package's importer.
+    const unbound = composeServedForm(engine);
+    expect(Object.hasOwn(unbound, "hostHint")).toBe(false);
+    expect(Object.hasOwn(unbound, "hostIdentity")).toBe(false);
     expect(unbound.connectionImport).toEqual({ label: "Import Acme profile", runs: "server" });
-    expect(unbound.fieldRules?.password?.check?.(marker)).toBe(
+    expect(unbound.fieldRules?.password?.check?.(randomUUID())).toBe(
       "This LibreDB Studio cannot run the check the provider package declares for the field password, so it does not send this connection.",
     );
   });
@@ -155,7 +132,7 @@ describe("connectionFormOf", () => {
       ...drawn.client.connection,
       fields: [...drawn.client.connection.fields, "agentReadRoots"],
     };
-    expect(() => composeServedForm(drawn, CONNECTION_FORM_FUNCTIONS)).toThrow(
+    expect(() => composeServedForm(drawn)).toThrow(
       "acmeform declares a connection form entry for agentReadRoots, which Studio's connection dialog does not draw.",
     );
   });

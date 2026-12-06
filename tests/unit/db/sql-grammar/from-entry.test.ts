@@ -1,9 +1,9 @@
 /**
  * The browser reads an engine's SQL text from its catalog entry, never its type: `sqlTextOf` composes the entry's
- * served declared SQL text once per entry under the engine's id with Studio's grammar function table, so a package
- * engine's row holds the grammar the server composes its record's statement grammar from (docs/providers/CONTRACT.md,
- * clause C-116). No connection reads Studio's no-connection grammar, an entry serving none has none, and a completion
- * reader Studio holds no function for under the engine's id is refused by name.
+ * served declared SQL text once per entry under the engine's id, so a package engine's row holds the grammar the server
+ * composes its record's statement grammar from (docs/providers/CONTRACT.md, clause C-116). No connection reads Studio's
+ * no-connection grammar, an entry serving none has none, and a completion reader named as text is refused naming the
+ * engine and the slot.
  *
  * Every engine is read from a browser's copy of a catalog, the canonical text parsed back: the published one
  * (tests/helpers/generator-engine.ts) or one serving a planted package engine whose id is generated at run time
@@ -63,17 +63,20 @@ describe("an engine's SQL text from its catalog entry", () => {
     expect(row.completion).toEqual({ formatSegment: null, readQuotedQualifier: null });
   });
 
-  test("an entry naming a completion reader Studio does not hold is refused by name", () => {
+  test("an entry naming a completion reader as text is refused naming the engine and the slot", () => {
     const { engine } = plantedSqlEngine();
-    // The slot's own name, which Studio held only under PostgreSQL until its move into its provider package (#3177)
-    // and holds under no engine now, and a name it never held.
-    const name = "formatSegment";
-    expect(() => sqlTextOf(withCompletion(engine, { formatSegment: name, readQuotedQualifier: null }))).toThrow(
-      `${engine.id} names the function ${JSON.stringify(name)}, which Studio holds no function for.`,
+    // Admission refuses a completion function a package's engine names, so only a planted entry reaches these arms:
+    // each slot's own name, and a name Studio never held.
+    expect(() =>
+      sqlTextOf(withCompletion(engine, { formatSegment: "formatSegment", readQuotedQualifier: null })),
+    ).toThrow(
+      `${engine.id} names the function "formatSegment" at sqlText.completion.formatSegment, which Studio never binds: admission refuses a completion function a package's engine names.`,
     );
     expect(() =>
       sqlTextOf(withCompletion(engine, { formatSegment: null, readQuotedQualifier: "acmeReadQualifier" })),
-    ).toThrow(`${engine.id} names the function "acmeReadQualifier", which Studio holds no function for.`);
+    ).toThrow(
+      `${engine.id} names the function "acmeReadQualifier" at sqlText.completion.readQuotedQualifier, which Studio never binds: admission refuses a completion function a package's engine names.`,
+    );
   });
 
   test("completion quoting stated as data quotes a segment its bare name pattern or quoted words refuse, and reads a quoted qualifier back", () => {

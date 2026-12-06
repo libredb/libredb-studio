@@ -1,6 +1,6 @@
 /**
- * The seam of the SQL grammar registry: each engine function module it imports, the module holding the functions
- * Studio's grammar function table binds for one engine, reaches the contract's types, the shared building blocks and
+ * The seam of the SQL grammar registry: each engine function module it imports, the module holding one engine's
+ * grammar functions, reaches the contract's types, the shared building blocks and
  * nothing else, so no engine can read, reuse or reshape another engine's functions (spec 5.5). The registry imports
  * none since every engine's grammar functions are its provider package's; a module imported again is held by the rules
  * below. Every engine's grammar facts are its declaration's, composed by the registry.

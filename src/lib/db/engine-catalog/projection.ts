@@ -19,11 +19,15 @@
  * The connection forms answer, per engine, what its connection dialog draws: its `displayName`, and of its
  * `connection` the `defaults`, the `tls` offer, the `dialog`, the `hostUriSchemes`, the `fieldRules`, the `hostHint`,
  * the `hostIdentity` and the `import`, each as the declaration states it: a pattern as its source and flags, and a
- * function as the name the declaration gives it, which src/lib/db/connection-form.ts binds to Studio's own function.
+ * function as the name the declaration gives it, which src/lib/db/connection-form.ts binds to no function, since no
+ * package function runs in a browser: a named check refuses its field by name, a named Host hint and Host identity are
+ * read by nothing, and an import is read on Studio's server by the importer the engine's package exports.
  *
  * The connection strings answer, per engine, the scheme shown for it and the functions that read its connection string,
  * the `scheme`, `urlTls`, `paste` and `seedCheck` of its `connection.connectionString`, each as the declaration states
- * it: a function as its name, which src/lib/db/connection-string/index.ts binds to Studio's own function.
+ * it: a function as its name, which nothing in the browser binds. A paste that states a URL form is read by Studio's
+ * reader (src/lib/db/connection-string/index.ts), and a named paste reader and seed check are the package's own
+ * functions, called on Studio's server; a named `urlTls` is read by nothing.
  *
  * The editor facts answer, per engine, its execution UI, the keyword the rolled-back notice names and the consent card's
  * deadline (`editor.commitKeyword` and `editor.consentDeadline`), and, per alias, the engine each of its
@@ -44,9 +48,10 @@
  * tab type and Monaco language vocabularies are closed, so the SDK's validator refuses a value outside them.
  *
  * The SQL text answers, per engine, whether its statement text is SQL, its grammar facts, its update target words and
- * the names of its completion readers (`sqlText.readsSqlText`, `grammar`, `updateTarget` and `completion`), each as the
- * declaration states it: a clause as its source and flags, each word list a list, each function as its name, which
- * src/lib/db/sql-grammar/index.ts binds to Studio's own function when it composes each engine's grammar row. Its
+ * its completion quoting (`sqlText.readsSqlText`, `grammar`, `updateTarget` and `completion`), each as the declaration
+ * states it: a clause as its source and flags, each word list a list, and the completion quoting as data, which
+ * src/lib/db/sql-grammar/index.ts composes into each engine's grammar row. A completion reader named as text is a name
+ * admission refuses for a package's engine, and the composition refuses it naming the slot. Its
  * `sqlText.redaction` is a claim, so it is never projected: Studio grants it from the engine's register row.
  *
  * The SQL writing answers, per engine, its whole `sqlWriting` segment as the declaration states it: each type name list
