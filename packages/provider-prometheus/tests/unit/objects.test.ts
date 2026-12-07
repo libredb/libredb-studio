@@ -598,7 +598,7 @@ describe("PROMETHEUS_OBJECT_KINDS", () => {
   });
 
   test("the two parents declare their children and the three children declare their parent", () => {
-    // The manifest states an empty list where a kind holds no child, which reads here as none.
+    // A kind that holds no child leaves its child kinds out, composed as an empty list, which reads here as none.
     const children = (kind: ComposedObjectKind) => (kind.childKinds.length === 0 ? null : kind.childKinds);
     expect(PROMETHEUS_OBJECT_KINDS.map((kind) => [kind.id, children(kind), kind.attachedTo])).toEqual([
       ["metric", null, null],

@@ -2199,7 +2199,7 @@
       "surface": "codeGeneration",
       "openedBy": "#2783",
       "legacy": "SPARKPLUG_GENERATORS in src/lib/db/providers/industrial/sparkplug/generators.ts@b588b3b17.",
-      "now": "The legacy request, written by Studio's request template writer from the manifest's request templates; the dialect row's offersCodeGeneration stays false, as its legacy row stated.",
+      "now": "The legacy request, written by Studio's request template writer from the manifest's request templates; the dialect row leaves offersCodeGeneration out, so the code generator stays not offered, as its legacy row stated.",
       "why": "The switch answered the standard refusal, DIALECT_GENERATORS_REFUSED_SENTENCE, until #2781 closed the sparkplug/treeClickRequest gap; the generators now answer what they answered before the move."
     },
     {

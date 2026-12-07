@@ -106,7 +106,7 @@ describe("unheldNamePointers", () => {
     expect(unheldNamePointers(inherited, HELD)).toHaveLength(4);
   });
 
-  test("a null explain format states no name, so it is no pointer", () => {
+  test("an engine that leaves its explain format out states no name, so it is no pointer", () => {
     const none = engine((draft) => {
       draft.explainFormat = null;
       draft.dialect = null;
