@@ -399,7 +399,6 @@
         "dialect": {
           "name": "redis",
           "offersCodeGeneration": true,
-          "offersSqlExport": true,
           "requestFunctions": {
             "table": "redisTableQuery",
             "select": "redisSelectQuery"

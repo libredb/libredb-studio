@@ -82,6 +82,7 @@ export const ABSENT_READINGS = Object.freeze({
   "engines[].editor.dialect.offersCodeGeneration": false,
   "engines[].editor.dialect.offersColumnProfiling": false,
   "engines[].editor.dialect.offersCountQuery": false,
+  "engines[].editor.dialect.withholdsSqlExport": false,
   "engines[].editor.explainFormat": null,
   "engines[].editor.explainFormatAlternatives": NONE,
   "engines[].editor.fenceAliases": NONE,

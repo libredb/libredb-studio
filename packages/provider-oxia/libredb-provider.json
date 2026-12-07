@@ -324,7 +324,7 @@
         ],
         "dialect": {
           "name": "oxia",
-          "offersSqlExport": false,
+          "withholdsSqlExport": true,
           "requestFunctions": {
             "table": "oxiaTableQuery",
             "select": "oxiaSelectQuery"

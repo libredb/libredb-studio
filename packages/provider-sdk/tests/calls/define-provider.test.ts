@@ -1489,7 +1489,7 @@ describe("the function table", () => {
             name: "exampleql",
             offersCodeGeneration: false,
             offersCountQuery: false,
-            offersSqlExport: false,
+            withholdsSqlExport: true,
             generators: null,
             requestFunctions: { table: "treeClickRequest", select: "generateQueryRequest" },
           };

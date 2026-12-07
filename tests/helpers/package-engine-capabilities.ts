@@ -179,7 +179,6 @@ export function plantedDialect() {
     name: "acmecapsjsonrows",
     row: {
       offersCodeGeneration: true,
-      offersSqlExport: true,
     },
   } as const;
 }
@@ -253,7 +252,7 @@ const ROW_ACTION_REQUEST_FUNCTIONS = Object.freeze({
 function withRowActionDialect(engine: EditableEngine): void {
   engine.editor.dialect = {
     name: "acmecapsrows",
-    offersSqlExport: false,
+    withholdsSqlExport: true,
     requestFunctions: { ...ROW_ACTION_REQUEST_FUNCTIONS },
   };
 }

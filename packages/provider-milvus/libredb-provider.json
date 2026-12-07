@@ -474,7 +474,7 @@
         ],
         "dialect": {
           "name": "milvus",
-          "offersSqlExport": false,
+          "withholdsSqlExport": true,
           "requestFunctions": {
             "table": "milvusTableQuery",
             "select": "milvusSelectQuery"

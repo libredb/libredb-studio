@@ -243,7 +243,6 @@
         "dialect": {
           "name": "libredb",
           "offersCodeGeneration": true,
-          "offersSqlExport": true,
           "requestFunctions": {
             "table": "libredbTableQuery",
             "select": "libredbSelectQuery"

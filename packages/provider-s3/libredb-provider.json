@@ -381,7 +381,7 @@
         ],
         "dialect": {
           "name": "s3",
-          "offersSqlExport": false,
+          "withholdsSqlExport": true,
           "requestFunctions": {
             "table": "s3TableQuery",
             "select": "s3SelectQuery"

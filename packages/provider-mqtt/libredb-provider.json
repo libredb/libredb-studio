@@ -354,8 +354,7 @@
           "mqttread"
         ],
         "dialect": {
-          "name": "mqtt",
-          "offersSqlExport": true
+          "name": "mqtt"
         },
         "language": {
           "queryLanguage": "json",

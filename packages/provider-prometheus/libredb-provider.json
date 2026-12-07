@@ -246,7 +246,6 @@
         ],
         "dialect": {
           "name": "promql",
-          "offersSqlExport": true,
           "requestFunctions": {
             "table": "promqlTableQuery",
             "select": "promqlSelectQuery"

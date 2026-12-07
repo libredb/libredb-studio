@@ -104,7 +104,6 @@
         "fenceAliases": ["kafkaread"],
         "dialect": {
           "name": "kafka",
-          "offersSqlExport": true,
           "generators": {
             "table": {
               "objectMember": "topic",

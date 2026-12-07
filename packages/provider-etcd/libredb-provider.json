@@ -340,7 +340,6 @@
         ],
         "dialect": {
           "name": "etcd",
-          "offersSqlExport": true,
           "requestFunctions": {
             "table": "etcdTableQuery",
             "select": "etcdSelectQuery"

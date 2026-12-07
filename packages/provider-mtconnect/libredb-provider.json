@@ -314,7 +314,6 @@
         ],
         "dialect": {
           "name": "mtconnect",
-          "offersSqlExport": true,
           "requestFunctions": {
             "table": "mtconnectTreeRequest",
             "select": "mtconnectTreeRequest"

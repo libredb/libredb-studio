@@ -931,16 +931,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
       "At its none, null, Studio writes a request without the object's name, which an engine's own reader need not refuse.",
   },
   {
-    member: "engines[].editor.dialect.offersSqlExport",
-    fails: "one spelling",
-    probe: {
-      file: "tests/unit/db/sql-export-gate.test.ts",
-      test: "withholds them only from a record that declines them",
-    },
-    reason:
-      "Its none, false, withholds the SQL export, while the member's absent reading before it existed was that the export is offered.",
-  },
-  {
     member: "engines[].editor.language.completionData.positions[].typed.run",
     fails: "direction",
     probe: {

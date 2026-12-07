@@ -322,7 +322,6 @@
         ],
         "dialect": {
           "name": "snmp",
-          "offersSqlExport": true,
           "requestFunctions": {
             "table": "snmpTreeRequest",
             "select": "snmpTreeRequest"

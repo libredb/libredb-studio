@@ -284,7 +284,6 @@
         ],
         "dialect": {
           "name": "cypher",
-          "offersSqlExport": true,
           "requestFunctions": {
             "table": "cypherTableQuery",
             "select": "cypherSelectQuery"

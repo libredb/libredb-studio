@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "bf01d4c89b20e895a87804eb63aa5635670834493b0065234c57022bde5bd60a";
+export const MANIFEST_SCHEMA_SHA256 = "e66dfd802f56cea2344707741584ee702b238a705ac9da4594590cddea846c60";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1644,13 +1644,13 @@ export type ExplainFormat = string;
 /** A query dialect Studio's editor reads, a grammar of JSON or of a command line that is neither MongoDB's JSON nor SQL: a lower-case letter, then up to 31 lower-case letters or digits; the engine names its own dialect, and its tabs open under that name. */
 export type QueryDialect = string;
 
-/** The engine's query dialect and what the editor offers for it, or null where the engine declares no dialect. name: the dialect, under whose name the editor opens the engine's tabs. offersColumnProfiling: true where the row offers Profile, left out where it offers none: beside the sql query language Profile is offered whatever the row says, and beside any other only where the row offers it and requestFunctions names a count function, the profile then read over the documents the Generate Query request reads and the total the count request answers. offersCodeGeneration: true where the code generator is offered, left out where it is not. offersCountQuery: true where Generate Count Query is offered, left out where it is not, never where generators states request templates, and, where requestFunctions is stated, exactly where it names a count function. offersSqlExport: whether the result export menu offers SQL INSERT statements and CREATE TABLE DDL. historyMask: the flags whose values query history never keeps, left out where it keeps a statement as typed. generators: the requests a tree click and Generate Query write, as templates, left out where the dialect's requests are not stated as data. requestFunctions: the functions of the engine's own function table that write those two requests, Generate Count Query's where the row offers it, and the request of each row action the engine's object model declares, stated only where generators is left out. */
+/** The engine's query dialect and what the editor offers for it, or null where the engine declares no dialect. name: the dialect, under whose name the editor opens the engine's tabs. offersColumnProfiling: true where the row offers Profile, left out where it offers none: beside the sql query language Profile is offered whatever the row says, and beside any other only where the row offers it and requestFunctions names a count function, the profile then read over the documents the Generate Query request reads and the total the count request answers. offersCodeGeneration: true where the code generator is offered, left out where it is not. offersCountQuery: true where Generate Count Query is offered, left out where it is not, never where generators states request templates, and, where requestFunctions is stated, exactly where it names a count function. withholdsSqlExport: true where the result export menu withholds SQL INSERT statements and CREATE TABLE DDL, because the engine's rows cannot become a table of a SQL database; left out where it offers them. historyMask: the flags whose values query history never keeps, left out where it keeps a statement as typed. generators: the requests a tree click and Generate Query write, as templates, left out where the dialect's requests are not stated as data. requestFunctions: the functions of the engine's own function table that write those two requests, Generate Count Query's where the row offers it, and the request of each row action the engine's object model declares, stated only where generators is left out. */
 export type QueryDialectRow = {
   readonly name: QueryDialect;
   readonly offersColumnProfiling?: true;
   readonly offersCodeGeneration?: true;
   readonly offersCountQuery?: true;
-  readonly offersSqlExport: boolean;
+  readonly withholdsSqlExport?: true;
   readonly historyMask?: HistoryMask;
   readonly generators?: DialectRequests;
   readonly requestFunctions?: DialectRequestFunctions;

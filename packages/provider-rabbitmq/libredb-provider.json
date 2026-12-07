@@ -511,7 +511,7 @@
         ],
         "dialect": {
           "name": "rabbitmq",
-          "offersSqlExport": false,
+          "withholdsSqlExport": true,
           "generators": {
             "table": {
               "objectMember": null,

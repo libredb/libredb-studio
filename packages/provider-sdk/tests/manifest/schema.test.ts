@@ -686,7 +686,7 @@ describe("the manifest schema", () => {
     expect(optional("agentWalkScope")).toEqual(["alsoWalk", "whenNoDefault"]);
     // A dialect row that offers no code generation or count and states no request templates leaves the member out, and
     // an implicit commit with no exception leaves its exceptions out (#3252); so does a row whose history keeps a
-    // statement as typed (#3253).
+    // statement as typed, and one whose result export menu offers the SQL formats (#3253).
     expect(optional("queryDialectRow")).toEqual([
       "generators",
       "historyMask",
@@ -694,6 +694,7 @@ describe("the manifest schema", () => {
       "offersColumnProfiling",
       "offersCountQuery",
       "requestFunctions",
+      "withholdsSqlExport",
     ]);
     expect(optional("implicitCommit")).toEqual(["exceptions"]);
     // An engine that offers no maintenance or agent reading leaves the list out, and a maintenance spec leaves out a

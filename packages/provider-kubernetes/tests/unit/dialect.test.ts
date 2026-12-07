@@ -55,21 +55,23 @@ describe("the kubectl dialect's records", () => {
     // The legacy row, less the generators Studio's catalog no longer holds for a package engine: the request
     // functions are the package's. The legacy row states its column profile, code generation and count offers as false
     // and its request templates as null, which the manifest leaves out, each its only spelling of none (#3247, #3252),
-    // so the comparison is with the legacy row less those members.
+    // so the comparison is with the legacy row less those members; its SQL export offer, false, the manifest states as
+    // the withholding (#3253).
     const { requestFunctions, ...row } = dialect;
-    const { offersColumnProfiling, offersCodeGeneration, offersCountQuery, generators, ...legacyRow } =
+    const { offersColumnProfiling, offersCodeGeneration, offersCountQuery, generators, offersSqlExport, ...legacyRow } =
       legacyDeclaration.editor.dialect;
-    expect([offersColumnProfiling, offersCodeGeneration, offersCountQuery, generators]).toEqual([
+    expect([offersColumnProfiling, offersCodeGeneration, offersCountQuery, generators, offersSqlExport]).toEqual([
       false,
       false,
       false,
       null,
+      false,
     ]);
-    expect(row).toEqual(legacyRow as never);
+    expect(row).toEqual({ ...legacyRow, withholdsSqlExport: true } as never);
     for (const member of ["offersColumnProfiling", "offersCodeGeneration", "offersCountQuery", "generators"]) {
       expect([member, Object.hasOwn(row, member)]).toEqual([member, false]);
     }
-    expect(row).toMatchObject({ name: "kubectl", offersSqlExport: false });
+    expect(row).toMatchObject({ name: "kubectl", withholdsSqlExport: true });
     expect(requestFunctions).toEqual({
       table: "kubectlTableQuery",
       select: "kubectlSelectQuery",

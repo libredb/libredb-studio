@@ -299,7 +299,6 @@
         ],
         "dialect": {
           "name": "netconf",
-          "offersSqlExport": true,
           "requestFunctions": {
             "table": "netconfTreeRequest",
             "select": "netconfTreeRequest"

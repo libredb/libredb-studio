@@ -462,8 +462,7 @@
           "opcuaread"
         ],
         "dialect": {
-          "name": "opcua",
-          "offersSqlExport": true
+          "name": "opcua"
         },
         "language": {
           "queryLanguage": "json",

@@ -279,7 +279,6 @@
         ],
         "dialect": {
           "name": "influxql",
-          "offersSqlExport": true,
           "requestFunctions": {
             "table": "influxqlTableQuery",
             "select": "influxqlSelectQuery"

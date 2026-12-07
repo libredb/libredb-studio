@@ -624,7 +624,6 @@
           "offersColumnProfiling": true,
           "offersCodeGeneration": true,
           "offersCountQuery": true,
-          "offersSqlExport": true,
           "requestFunctions": {
             "table": "mongodbTable",
             "select": "mongodbSelect",

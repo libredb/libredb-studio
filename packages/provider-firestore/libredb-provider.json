@@ -292,7 +292,7 @@
         "dialect": {
           "name": "firestore",
           "offersCountQuery": true,
-          "offersSqlExport": false,
+          "withholdsSqlExport": true,
           "requestFunctions": {
             "table": "firestoreTableQuery",
             "select": "firestoreSelectQuery",

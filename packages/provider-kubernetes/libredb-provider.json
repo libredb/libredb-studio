@@ -969,7 +969,7 @@
         ],
         "dialect": {
           "name": "kubectl",
-          "offersSqlExport": false,
+          "withholdsSqlExport": true,
           "historyMask": {
             "credentialFlags": [
               "--token",

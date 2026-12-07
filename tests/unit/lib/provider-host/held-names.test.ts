@@ -31,7 +31,7 @@ function engine(change: (draft: Draft) => void = () => {}): NamingEngine {
     editor: {
       // An engine that offers no explain leaves its explain format out (#3252).
       ...(draft.explainFormat === null ? {} : { explainFormat: draft.explainFormat }),
-      dialect: draft.dialect === null ? null : { name: draft.dialect, offersSqlExport: false },
+      dialect: draft.dialect === null ? null : { name: draft.dialect, withholdsSqlExport: true },
       language: { queryLanguage: draft.queryLanguage, monacoId: draft.monacoId },
     },
     sqlText: { grammar: { formatterLanguage: draft.formatterLanguage } },

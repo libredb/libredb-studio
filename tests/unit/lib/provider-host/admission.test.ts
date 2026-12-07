@@ -277,7 +277,7 @@ function engineOf(manifest: Manifest): EngineOf {
 function dialectRow(name: string): Record<string, unknown> {
   return {
     name,
-    offersSqlExport: false,
+    withholdsSqlExport: true,
   };
 }
 
@@ -1524,7 +1524,7 @@ describe("the import and the record", () => {
       };
       (engine.editor as Record<string, unknown>).dialect = {
         name: `acme${randomUUID().replaceAll("-", "").slice(0, 12)}`,
-        offersSqlExport: false,
+        withholdsSqlExport: true,
         requestFunctions: {
           table: "treeClickRequest",
           select: "generateQueryRequest",

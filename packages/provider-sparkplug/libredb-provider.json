@@ -660,7 +660,6 @@
         ],
         "dialect": {
           "name": "sparkplug",
-          "offersSqlExport": true,
           "generators": {
             "table": {
               "objectMember": null,

@@ -773,9 +773,9 @@ function valuesOf<Value>(stated: ReadonlyMap<string, { readonly value: Value }>)
 /**
  * The dialect row `dialect` states, frozen, member by member in one order, its flag list, request templates and request
  * function names copied; the column profile, code generation and count offers composed once, each false where the row
- * leaves it out, and the request templates null where it leaves them out (`absentReading`); the request functions left
- * out where the row names none, and the row action function and the count function each where it names
- * none, as the manifest leaves them out. The one reading of the row, for the catalog's dialect rows and the server
+ * leaves it out, the SQL export offered unless the row states that it withholds it, and the request templates null
+ * where it leaves them out (`absentReading`); the request functions left out where the row names none, and the row
+ * action function and the count function each where it names none, as the manifest leaves them out. The one reading of the row, for the catalog's dialect rows and the server
  * catalog's profile offer (`packageProfileOffer` in src/lib/db/server-catalog-compose.ts).
  */
 export function dialectEntryOf(dialect: NonNullable<Editor["dialect"]>): QueryDialectEntry {
@@ -786,7 +786,7 @@ export function dialectEntryOf(dialect: NonNullable<Editor["dialect"]>): QueryDi
     offersCodeGeneration:
       dialect.offersCodeGeneration ?? absentReading("engines[].editor.dialect.offersCodeGeneration"),
     offersCountQuery: dialect.offersCountQuery ?? absentReading("engines[].editor.dialect.offersCountQuery"),
-    offersSqlExport: dialect.offersSqlExport,
+    offersSqlExport: !(dialect.withholdsSqlExport ?? absentReading("engines[].editor.dialect.withholdsSqlExport")),
     historyMask:
       dialect.historyMask === undefined
         ? absentReading("engines[].editor.dialect.historyMask")

@@ -42,7 +42,6 @@ describe("the manifest", () => {
       offersColumnProfiling: true,
       offersCodeGeneration: true,
       offersCountQuery: true,
-      offersSqlExport: true,
       requestFunctions: { table: "mongodbTable", select: "mongodbSelect", count: "mongodbCount" },
     });
     // The legacy declaration named Studio's document writer; the SQL writing has no such member since #3247, and the

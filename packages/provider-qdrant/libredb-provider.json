@@ -458,7 +458,7 @@
         ],
         "dialect": {
           "name": "qdrant",
-          "offersSqlExport": false,
+          "withholdsSqlExport": true,
           "requestFunctions": {
             "table": "qdrantTableQuery",
             "select": "qdrantSelectQuery"

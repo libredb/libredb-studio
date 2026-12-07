@@ -1003,7 +1003,6 @@ function kafkaManifest(): Json {
 function dialect(flags: unknown[] | null = ["--token"]): Json {
   return {
     name: "kubectl",
-    offersSqlExport: true,
     ...(flags === null ? {} : { historyMask: { credentialFlags: flags } }),
   };
 }
@@ -1139,7 +1138,7 @@ describe("schema refusals", () => {
           member,
         ] as const,
     ),
-    ...["name", "offersSqlExport"].map(
+    ...["name"].map(
       (member) =>
         [
           `editor.dialect.${member}`,
@@ -14208,6 +14207,13 @@ describe("the optional facts of the object model and the editor's dialect", () =
       (m) => (editorOf(m).dialect = dialect(null)),
       (m) => (editorOf(m).dialect = { ...dialect(null), historyMask: null }),
     ],
+    // A row whose result export menu offers the SQL formats leaves the withholding out (#3253).
+    [
+      "editor/dialect/withholdsSqlExport",
+      null,
+      (m) => (editorOf(m).dialect = dialect()),
+      (m) => (editorOf(m).dialect = { ...dialect(), withholdsSqlExport: false }),
+    ],
   ];
 
   test.each(converted)(
@@ -14220,6 +14226,14 @@ describe("the optional facts of the object model and the editor's dialect", () =
       ]);
     },
   );
+
+  test("a manifest stating editor/dialect/offersSqlExport is refused as an unknown key", () => {
+    // A row states that it withholds the SQL export, and leaves it out where it offers it, so the offer is gone (#3253).
+    for (const offered of [true, false]) {
+      const stated = modelled((m) => (editorOf(m).dialect = { ...dialect(), offersSqlExport: offered }));
+      expect(refusalsFor(stated)).toEqual([refusal("unknown-key", `${ENGINE}/editor/dialect`, "offersSqlExport")]);
+    }
+  });
 });
 
 describe("the optional facts of the agent overlay and the SQL statements", () => {
@@ -14331,7 +14345,7 @@ describe("the optional facts of the object model", () => {
 describe("the optional facts of the editor", () => {
   const EDITOR = "/engines/0/editor";
   /** A dialect row that offers nothing, masks nothing and states no request templates, then `members`. */
-  const row = (members: Json = {}) => ({ name: "kubectl", offersSqlExport: true, ...members });
+  const row = (members: Json = {}) => ({ name: "kubectl", ...members });
   /** Implicit commit statements of one sequence, then `members`. */
   const committing = (members: Json = {}) => ({ statements: ["CREATE"], ...members });
   // Each converted member by its pointer under the editor, a change that leaves it out and a change that states its

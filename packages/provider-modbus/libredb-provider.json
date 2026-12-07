@@ -372,7 +372,6 @@
         ],
         "dialect": {
           "name": "modbus",
-          "offersSqlExport": true,
           "requestFunctions": {
             "table": "modbusTreeRequest",
             "select": "modbusTreeRequest"

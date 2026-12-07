@@ -115,7 +115,7 @@ const writesDocumentRequests = (engine: EditableEngine) => {
       name: "acmepfdocs",
       offersColumnProfiling: true,
       offersCountQuery: true,
-      offersSqlExport: false,
+      withholdsSqlExport: true,
       requestFunctions: { ...DOC_REQUESTS },
     },
     language: { queryLanguage: "json", monacoId: "json", accent: held.accent },

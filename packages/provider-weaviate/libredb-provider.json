@@ -457,7 +457,7 @@
         ],
         "dialect": {
           "name": "weaviate",
-          "offersSqlExport": false,
+          "withholdsSqlExport": true,
           "requestFunctions": {
             "table": "weaviateTableQuery",
             "select": "weaviateSelectQuery"
