@@ -20,12 +20,12 @@ import { resetSecurityConfigWarnings } from "@/lib/security/config";
 import { parseResponseJSON } from "../../helpers/mock-next";
 import { kubernetesExport } from "../../helpers/kubernetes-discovery-fixture";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
-import { servingCommittedPackagesWithFunctions } from "../../helpers/committed-package-catalog";
+import { servingBundledCommittedPackagesWithFunctions } from "../../helpers/committed-package-catalog";
 
 // PostgreSQL, the connection type the cases here name, is served by its provider package (#3177), so the file installs
 // the catalog serving it.
 // A discovered service is connected by its provider package's discovery function, so the package serves its functions.
-const SERVED = await servingCommittedPackagesWithFunctions("provider-postgres");
+const SERVED = await servingBundledCommittedPackagesWithFunctions("provider-postgres");
 beforeAll(() => installServerCatalog(SERVED));
 afterAll(forgetServerCatalog);
 

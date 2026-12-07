@@ -9,8 +9,9 @@
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import golden from "../../fixtures/kubernetes-discovery-golden.json";
-import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+import { servingBundledCommittedPackages } from "../../helpers/committed-package-catalog";
 import { GOLDEN_CASES, type GoldenCase, goldenEntry, goldenRow } from "../../helpers/kubernetes-discovery-fixture";
+import { publishedPackageEngineDeclarations } from "../../helpers/published-engines";
 import {
   CNPG_CLUSTER,
   EDB_CLUSTER,
@@ -23,7 +24,6 @@ import {
 } from "@/lib/seed/kubernetes-discovery-contract";
 import { forgetServerCatalog, installServerCatalog, servedEngineRefusal } from "@/lib/db/server-catalog";
 import {
-  KUBERNETES_DISCOVERY_KINDS,
   KUBERNETES_DISCOVERY_PROBLEMS,
   parseKubernetesDiscoveryExport,
   type KubernetesDiscoveredDatabase,
@@ -45,7 +45,7 @@ const savedClusterDomain = process.env[CLUSTER_DOMAIN];
  */
 beforeEach(() => {
   delete process.env[CLUSTER_DOMAIN];
-  installServerCatalog(servingCommittedPackages("provider-mongodb", "provider-postgres"));
+  installServerCatalog(servingBundledCommittedPackages("provider-mongodb", "provider-postgres"));
 });
 
 afterEach(() => {
@@ -1172,7 +1172,10 @@ describe("the golden fixture", () => {
  */
 describe("every kind the export admits", () => {
   it("has exactly one contract row, and every row is a kind the export admits", () => {
-    expect<string[]>([...KUBERNETES_DISCOVERY_KINDS].sort()).toEqual(KUBERNETES_CONTRACT.map((row) => row.slug).sort());
+    const declared = publishedPackageEngineDeclarations().flatMap(
+      (engine) => (engine.resourceDiscovery as { kinds: { slug: string }[] } | undefined)?.kinds ?? [],
+    );
+    expect(declared.map(({ slug }) => slug).sort()).toEqual(KUBERNETES_CONTRACT.map((row) => row.slug).sort());
   });
 
   it("maps to a row whose type is an engine the server serves, bundled or a provider package's", () => {

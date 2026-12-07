@@ -17,18 +17,20 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { forgetServerCatalog, installServerCatalog, type ServerCatalog } from "@/lib/db/server-catalog";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { mapKubernetesDatabase } from "@/lib/seed/kubernetes-discovery-contract";
 import {
   KUBERNETES_DISCOVERY_EXPORT_VERSION,
-  KUBERNETES_DISCOVERY_KINDS,
   KUBERNETES_DISCOVERY_PROBLEMS,
   parseKubernetesDiscoveryExport,
 } from "@/lib/seed/kubernetes-discovery-export";
 import { main } from "../../../docker/discover-kubernetes.mjs";
 import { CENSUS_CASES, type CensusCase, PlantedValues } from "../../helpers/kubernetes-discovery/census-corpus";
 import { type FakeDiscoveryApi, startFakeDiscoveryApi } from "../../helpers/kubernetes-discovery/fake-api";
-import { publishedServerCatalogWithFunctions } from "../../helpers/planted-client-catalog";
+import { publishedPackageEngineDeclarations } from "../../helpers/published-engines";
+import { publishedFunctionTables, publishedPackagesAdmitted } from "../../helpers/planted-client-catalog";
 
 const RECORDING = join(import.meta.dir, "..", "..", "fixtures", "kubernetes-discovery-census.json");
 const T0 = Date.parse("2026-12-07T08:00:00.000Z");
@@ -79,7 +81,9 @@ let catalog: ServerCatalog;
 
 beforeAll(async () => {
   api = await startFakeDiscoveryApi();
-  catalog = await publishedServerCatalogWithFunctions();
+  // The packages bundled, as Studio's distribution ships them: the export's parser reads only a bundled package's kinds.
+  const { admitted, rows } = publishedPackagesAdmitted({ bundled: true, functions: await publishedFunctionTables() });
+  catalog = composeServerCatalog(admitted, [], STUDIO_GRANT_REGISTER.withPackageRows(rows));
 });
 
 afterAll(async () => {
@@ -234,7 +238,10 @@ describe("Kubernetes discovery census", () => {
       );
       const kinds = new Set(databases.map((entry) => entry.kind));
       const problems = new Set(databases.flatMap((entry) => entry.secret.problem ?? []));
-      expect(KUBERNETES_DISCOVERY_KINDS.filter((kind) => !kinds.has(kind))).toEqual([]);
+      const declared = publishedPackageEngineDeclarations().flatMap(
+        (engine) => (engine.resourceDiscovery as { kinds: { slug: string }[] } | undefined)?.kinds ?? [],
+      );
+      expect(declared.map(({ slug }) => slug).filter((kind) => !kinds.has(kind))).toEqual([]);
       expect(KUBERNETES_DISCOVERY_PROBLEMS.filter((problem) => !problems.has(problem))).toEqual([]);
       expect(MAPPING_SENTENCE_FORMS.filter((form) => !reasons.some((reason) => form.test(reason)))).toEqual([]);
     },

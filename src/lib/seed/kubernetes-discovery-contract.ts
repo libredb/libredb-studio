@@ -24,7 +24,6 @@
  */
 import { createHash } from "node:crypto";
 import type {
-  KUBERNETES_DISCOVERY_SECRET_KEYS,
   KubernetesDiscoveredDatabase,
   KubernetesDiscoveredResource,
   KubernetesSecretProblem,
@@ -38,11 +37,24 @@ export interface KubernetesSecretRef {
 }
 
 /** A row's kept keys of its credential Secret; each row reads its own. */
-type SecretData = Partial<Record<(typeof KUBERNETES_DISCOVERY_SECRET_KEYS)[number], string>>;
+type SecretData = Readonly<Record<string, string | undefined>>;
 
-type CnpgResource = Extract<KubernetesDiscoveredDatabase, { kind: "cnpg" | "edbpg" }>["resource"];
-type PgoResource = Extract<KubernetesDiscoveredDatabase, { kind: "pgo" }>["resource"];
-type MongoResource = Extract<KubernetesDiscoveredDatabase, { kind: "mongo" }>["resource"];
+/** The names every pruned resource holds. */
+type Metadata = { namespace: string; name: string };
+/** A row's resource as the export's parser admits it under the kind its engine's package declares. */
+type CnpgResource = {
+  metadata: Metadata;
+  spec?: { bootstrap?: { initdb?: { database?: string; secret?: { name?: string } } } };
+};
+type PgoResource = { metadata: Metadata; spec?: { users: { name: string }[] } };
+type MongoResource = {
+  metadata: Metadata;
+  spec: {
+    users: { name: string; db?: string; connectionStringSecretName?: string; roles: { db: string }[] }[];
+    security?: { tls?: { enabled?: boolean } };
+    statefulSet?: { spec?: { serviceName?: string } };
+  };
+};
 
 type Fields =
   | { ok: true; fields: Pick<SeedConnection, "host" | "port" | "database" | "user" | "password" | "authSource"> }
@@ -322,7 +334,7 @@ function mongoUser(resource: MongoResource): MongoResource["spec"]["users"][numb
 
 /** The headless Service of a MongoDBCommunity's pods: spec.statefulSet.spec.serviceName, else `<name>-svc`. */
 function mongoServiceName(resource: MongoResource): string {
-  return resource.spec.statefulSet?.spec.serviceName ?? `${resource.metadata.name}-svc`;
+  return resource.spec.statefulSet?.spec?.serviceName ?? `${resource.metadata.name}-svc`;
 }
 
 /** `text` with every character a regular expression gives a meaning escaped. */
@@ -396,7 +408,7 @@ export const MONGODB_COMMUNITY: KubernetesContractRow = Object.freeze({
   },
   serviceName: mongoServiceName,
   ssl(resource: MongoResource): RowSsl {
-    return resource.spec.security?.tls.enabled === true ? REQUIRE : DISABLE;
+    return resource.spec.security?.tls?.enabled === true ? REQUIRE : DISABLE;
   },
   secretName(resource: MongoResource): string {
     const user = mongoUser(resource);

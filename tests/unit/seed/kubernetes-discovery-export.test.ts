@@ -6,18 +6,30 @@
  * parsed, and a refusal names a field path and an issue code, never text the file chose, because the values are
  * database passwords. Nothing in it can set a connection's roles, managed flag, MCP opt-in or TLS mode: the schema
  * declares none of them.
+ *
+ * Each database is read by the kind its engine's bundled provider package declares, so every case runs under the
+ * catalog of the published packages as Studio's distribution bundles them, but the two cases that plant a catalog of
+ * their own: one whose packages are an operator's, so their kinds are not served, and one of a planted kind with
+ * neutral names.
  */
-import { describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import path from "node:path";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { forgetServerCatalog, installServerCatalog, type ServerCatalog } from "@/lib/db/server-catalog";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import {
   KUBERNETES_DISCOVERY_EXPORT_VERSION,
   KUBERNETES_DISCOVERY_FILE_MAX_BYTES,
   KUBERNETES_DISCOVERY_PROBLEMS,
-  KUBERNETES_DISCOVERY_SECRET_KEYS,
   parseKubernetesDiscoveryExport,
   type KubernetesDiscoveryExport,
 } from "@/lib/seed/kubernetes-discovery-export";
+import { servedResourceKinds } from "@/lib/seed/resource-discovery-kinds";
 import { buildExport, LIMITS } from "../../../docker/discover-kubernetes.mjs";
+import { servingCommittedPackages, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
 import { declaredExporterRows } from "../../helpers/kubernetes-discovery/declared-rows";
+import { admittedFor, admittedManifest, withResourceDiscovery } from "../../helpers/package-catalog";
+import { publishedPackagesAdmitted } from "../../helpers/planted-client-catalog";
 
 const NOW = "2026-10-28T08:00:00.000Z";
 const PASSWORD = "not-a-real-password-orders";
@@ -85,6 +97,88 @@ function document(overrides: Record<string, unknown> = {}): Record<string, unkno
 
 function parse(value: unknown) {
   return parseKubernetesDiscoveryExport(JSON.stringify(value));
+}
+
+/** The published packages' catalog, each package bundled, as Studio's distribution serves them. */
+function bundledCatalog(): ServerCatalog {
+  const { admitted, rows } = publishedPackagesAdmitted({ bundled: true });
+  return composeServerCatalog(admitted, [], STUDIO_GRANT_REGISTER.withPackageRows(rows));
+}
+
+let fileCatalog: ServerCatalog;
+
+beforeAll(() => {
+  fileCatalog = bundledCatalog();
+  installServerCatalog(fileCatalog);
+});
+
+afterAll(() => {
+  forgetServerCatalog();
+});
+
+/** The Secret keys some served kind keeps, in slug order, each once: the only keys an export may carry or name. */
+function servedKeptKeys(): string[] {
+  const keys: string[] = [];
+  for (const kind of servedResourceKinds().kinds.values()) {
+    for (const key of kind.secret.kept) if (!keys.includes(key)) keys.push(key);
+  }
+  return keys;
+}
+
+/** A planted kind with neutral names: one row per user, a field of every class, and a list field at each level. */
+const WIDGET_KIND = {
+  slug: "widget",
+  label: "Acme Widget Operator",
+  group: "widgets.acme.example",
+  version: "v1",
+  kind: "Widget",
+  plural: "widgets",
+  service: { name: "{name}-svc", nameField: "service" },
+  secret: { type: "example.test/widget-auth", name: "{name}-{scope}-{user}", kept: ["username", "password", "dbname"] },
+  fields: [
+    { id: "service", at: "/spec/network/serviceName", as: "serviceName" },
+    { id: "tls", at: "/spec/network/tls", as: "boolean" },
+    { id: "size", at: "/spec/size", as: "text63" },
+    { id: "origin", at: "/spec/origin/name", as: "reference" },
+    { id: "zones", at: "/spec/zones", each: "/zone/name", as: "word63" },
+  ],
+  tlsField: "tls",
+  users: {
+    at: "/spec/access/users",
+    name: "label",
+    fields: [
+      { id: "scope", at: "/scope", as: "word63", absent: "main" },
+      { id: "own", at: "/secretName", as: "objectName" },
+      { id: "tags", at: "/tags", each: "/name", as: "word63" },
+    ],
+    secretNameField: "own",
+  },
+};
+
+/** A planted kind with neutral names whose resource without users has one user named after it. */
+const GADGET_KIND = {
+  slug: "gadget",
+  label: "Acme Gadget Operator",
+  group: "gadgets.acme.example",
+  version: "v1beta1",
+  kind: "Gadget",
+  plural: "gadgets",
+  service: { name: "{name}-gadget" },
+  secret: { type: "example.test/gadget-auth", name: "{name}-{user}", kept: ["user"] },
+  users: { at: "/spec/users", name: "userName", defaultUser: true },
+};
+
+/** The catalog of one bundled planted package declaring the widget and gadget kinds. */
+function plantedKindCatalog(): ServerCatalog {
+  const manifest = admittedManifest(
+    "acmeexportwidget",
+    withResourceDiscovery({ connection: "acmeResourceConnection", kinds: [WIDGET_KIND, GADGET_KIND] }),
+  );
+  const planted = admittedFor("acme-export-widgets", manifest, {
+    bundled: true,
+    directory: path.join(path.parse(process.cwd()).root, "never-read", "providers", "acme-export-widgets"),
+  });
+  return composeServerCatalog([planted], [], STUDIO_GRANT_REGISTER);
 }
 
 function refusal(value: unknown): string {
@@ -309,12 +403,172 @@ describe("parseKubernetesDiscoveryExport", () => {
     ]);
   });
 
-  it("refuses an unknown kind", () => {
-    for (const kind of ["mysql", "CNPG", ""]) {
-      expect(refusal(document({ databases: [database({ kind })] }))).toBe(
-        "the file does not match the export schema at databases.0.kind (invalid_union)",
+  it("a database whose kind no served bundled package declares keeps its kind, its names and its Secret's name, and no other value", async () => {
+    const unknown = database({
+      kind: "acme",
+      resource: { metadata: { namespace: "team-a", name: "orders", uid: "u" }, spec: { users: [{ name: "x" }] } },
+      secret: { name: "orders-app", data: { username: "orders", password: PASSWORD }, problem: "gone", key: "uri" },
+    });
+    const result = parse(document({ databases: [unknown, database()] }));
+    if (!result.ok) throw new Error(result.reason);
+    expect<unknown[]>(result.value.databases).toEqual([
+      { kind: "acme", resource: { metadata: { namespace: "team-a", name: "orders" } }, secret: { name: "orders-app" } },
+      database(),
+    ]);
+    expect(JSON.stringify(result.value.databases[0])).not.toContain(PASSWORD);
+    // The names are still checked, since the refusal of the entry names them.
+    expect(
+      refusal(
+        document({ databases: [database({ kind: "acme", resource: { metadata: { namespace: "a.b", name: "x" } } })] }),
+      ),
+    ).toBe("the file does not match the export schema at databases.0.resource.metadata.namespace (invalid_format)");
+    // A kind is a slug, or the entry is refused with the file.
+    for (const kind of ["CNPG", "", "a", 7]) {
+      expect(refusal(document({ databases: [database({ kind })] }))).toMatch(
+        /^the file does not match the export schema at databases\.0\.kind \((invalid_format|too_small|invalid_type)\)$/,
       );
     }
+    // An operator's package's kind is not served: its entry keeps no Secret value either.
+    const operators = servingCommittedPackages("provider-mongodb", "provider-postgres");
+    const read = await withCatalogInPlaceOf(
+      () => fileCatalog,
+      operators,
+      () => parse(document()),
+    );
+    expect(read).toEqual({
+      ok: true,
+      value: expect.objectContaining({
+        databases: [
+          {
+            kind: "cnpg",
+            resource: { metadata: { namespace: "team-a", name: "orders" } },
+            secret: { name: "orders-app" },
+          },
+        ],
+      }),
+    });
+  });
+
+  it("a planted kind's resource is held to its declared fields and classes", async () => {
+    const user = { name: "alice", scope: "reports", secretName: "alice-own", tags: [{ name: "t1", z: 1 }], extra: 1 };
+    const spec = {
+      network: { serviceName: "orders-net", tls: true, port: 1 },
+      size: "large",
+      origin: { name: "orders-seed", kind: "x" },
+      zones: [{ zone: { name: "z_1", x: 1 }, y: 2 }],
+      access: { users: [user], extra: 2 },
+      replicas: 3,
+    };
+    const widget = (resourceSpec: unknown, secret: Record<string, unknown> = {}) =>
+      document({
+        databases: [
+          {
+            kind: "widget",
+            resource: { metadata: { namespace: "team-a", name: "orders", uid: "u" }, spec: resourceSpec },
+            secret: {
+              name: "alice-own",
+              data: { username: "alice", password: PASSWORD, dbname: "d", uri: "x" },
+              ...secret,
+            },
+          },
+        ],
+      });
+    const at = (where: string, code: string) =>
+      `the file does not match the export schema at databases.0.resource.spec${where} (${code})`;
+    await withCatalogInPlaceOf(
+      () => fileCatalog,
+      plantedKindCatalog(),
+      () => {
+        const result = parse(widget(spec));
+        if (!result.ok) throw new Error(result.reason);
+        expect(result.value.databases).toEqual([
+          {
+            kind: "widget",
+            resource: {
+              metadata: { namespace: "team-a", name: "orders" },
+              spec: {
+                network: { serviceName: "orders-net", tls: true },
+                size: "large",
+                origin: { name: "orders-seed" },
+                zones: [{ zone: { name: "z_1" } }],
+                access: {
+                  users: [{ name: "alice", scope: "reports", secretName: "alice-own", tags: [{ name: "t1" }] }],
+                },
+              },
+            },
+            secret: { name: "alice-own", data: { username: "alice", password: PASSWORD, dbname: "d" } },
+          },
+        ]);
+
+        // Every object on a field's path may be absent; the user list's path and a user's list field may not.
+        expect(parse(widget({ access: { users: [{ name: "alice", tags: [] }] } })).ok).toBe(true);
+        const withoutSpec = document({
+          databases: [
+            {
+              kind: "widget",
+              resource: { metadata: { namespace: "team-a", name: "orders" } },
+              secret: { problem: "unsupported_name" },
+            },
+          ],
+        });
+        expect(refusal(withoutSpec)).toBe(
+          "the file does not match the export schema at databases.0.resource.spec (invalid_type)",
+        );
+        expect(refusal(widget({ size: "large" }))).toBe(at(".access", "invalid_type"));
+        expect(refusal(widget({ access: {} }))).toBe(at(".access.users", "invalid_type"));
+        expect(refusal(widget({ access: { users: [] } }))).toBe(at(".access.users", "too_small"));
+        expect(refusal(widget({ access: { users: [user, user] } }))).toBe(at(".access.users", "too_big"));
+        expect(refusal(widget({ access: { users: [{ name: "alice" }] } }))).toBe(
+          at(".access.users.0.tags", "invalid_type"),
+        );
+
+        // Each value is held to its field's class.
+        const withUser = (fields: Record<string, unknown>) =>
+          widget({ ...spec, access: { users: [{ ...user, ...fields }] } });
+        expect(refusal(withUser({ name: "Alice" }))).toBe(at(".access.users.0.name", "invalid_format"));
+        expect(refusal(withUser({ scope: "re.ports" }))).toBe(at(".access.users.0.scope", "invalid_format"));
+        expect(refusal(withUser({ secretName: "Alice-Own" }))).toBe(at(".access.users.0.secretName", "invalid_format"));
+        expect(refusal(withUser({ tags: [{ z: 1 }] }))).toBe(at(".access.users.0.tags.0.name", "invalid_type"));
+        expect(refusal(withUser({ tags: Array.from({ length: 65 }, () => ({ name: "t" })) }))).toBe(
+          at(".access.users.0.tags", "too_big"),
+        );
+        expect(parse(withUser({ tags: Array.from({ length: 64 }, () => ({ name: "t" })) })).ok).toBe(true);
+        expect(refusal(widget({ ...spec, network: { serviceName: "1net" } }))).toBe(
+          at(".network.serviceName", "invalid_format"),
+        );
+        expect(refusal(widget({ ...spec, network: { tls: "yes" } }))).toBe(at(".network.tls", "invalid_type"));
+        expect(refusal(widget({ ...spec, size: "" }))).toBe(at(".size", "too_small"));
+        expect(refusal(widget({ ...spec, size: "s".repeat(64) }))).toBe(at(".size", "too_big"));
+        expect(refusal(widget({ ...spec, origin: { name: "Orders" } }))).toBe(at(".origin.name", "invalid_format"));
+        expect(refusal(widget({ ...spec, zones: [{ zone: { name: "z 1" } }] }))).toBe(
+          at(".zones.0.zone.name", "invalid_format"),
+        );
+
+        // A missing key is one some served kind keeps, and a reserving resource is of a served kind.
+        const problem = (secret: Record<string, unknown>) => widget(spec, { data: undefined, ...secret });
+        expect(parse(problem({ problem: "missing_key", key: "dbname" })).ok).toBe(true);
+        expect(parse(problem({ problem: "missing_key", key: "user" })).ok).toBe(true);
+        expect(refusal(problem({ problem: "missing_key", key: "uri" }))).toBe(
+          "the file does not match the export schema at databases.0.secret.key (invalid_value)",
+        );
+        expect(parse(problem({ problem: "reserved_name", reservedBy: { kind: "gadget", name: "keeper" } })).ok).toBe(
+          true,
+        );
+        expect(refusal(problem({ problem: "reserved_name", reservedBy: { kind: "cnpg", name: "keeper" } }))).toBe(
+          "the file does not match the export schema at databases.0.secret.reservedBy.kind (invalid_value)",
+        );
+
+        // A kind with a default user reads a resource without its spec.
+        const gadget = {
+          kind: "gadget",
+          resource: { metadata: { namespace: "team-a", name: "box" } },
+          secret: { name: "box-box", data: { user: "box", password: PASSWORD } },
+        };
+        const read = parse(document({ databases: [gadget] }));
+        if (!read.ok) throw new Error(read.reason);
+        expect(read.value.databases).toEqual([{ ...gadget, secret: { name: "box-box", data: { user: "box" } } }]);
+      },
+    );
   });
 
   it("refuses a user name outside the pattern or with a slash", () => {
@@ -416,7 +670,7 @@ describe("parseKubernetesDiscoveryExport", () => {
     expect(refusal(document({ databases: [database({ secret: { name: "orders-app", problem: "gone" } })] }))).toBe(
       "the file does not match the export schema at databases.0.secret.problem (invalid_value)",
     );
-    for (const key of KUBERNETES_DISCOVERY_SECRET_KEYS) {
+    for (const key of servedKeptKeys()) {
       const secret = { name: "catalog-admin-appuser", problem: "missing_key", key };
       expect(parse(document({ databases: [mongoDatabase({ secret })] })).ok).toBe(true);
     }
@@ -470,7 +724,7 @@ describe("parseKubernetesDiscoveryExport", () => {
           database({
             secret: { name: "orders-app", data: { username: "orders", password: `${PASSWORD}${"x".repeat(1024)}` } },
           }),
-          database({ kind: "mysql" }),
+          database({ kind: "My-SQL" }),
         ],
       }),
     );
@@ -552,20 +806,14 @@ describe("parseKubernetesDiscoveryExport", () => {
 
     it("reads a file of the exporter's size bound, and keeps exactly the keys the exporter's rows keep", () => {
       expect(LIMITS.exportBytes).toBeLessThanOrEqual(KUBERNETES_DISCOVERY_FILE_MAX_BYTES);
-      expect<string[]>([...KUBERNETES_DISCOVERY_SECRET_KEYS]).toEqual([
-        "username",
-        "password",
-        "dbname",
-        "port",
-        "user",
-        "host",
-        "connectionString.standard",
-      ]);
+      expect(new Set(servedKeptKeys())).toEqual(
+        new Set(["username", "password", "dbname", "port", "user", "host", "connectionString.standard"]),
+      );
       const kept = new Set<string>();
       for (const row of declaredExporterRows<{ secretKeys: readonly string[] }>()) {
         for (const key of row.secretKeys) kept.add(key);
       }
-      expect(kept).toEqual(new Set<string>(KUBERNETES_DISCOVERY_SECRET_KEYS));
+      expect(kept).toEqual(new Set<string>(servedKeptKeys()));
     });
   });
 

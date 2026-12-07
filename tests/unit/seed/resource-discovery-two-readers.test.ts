@@ -95,23 +95,24 @@ describe("the exporter and Studio read a declared kind alike", () => {
         }
         expect(kindRows).toBeGreaterThan(0);
       }
-    });
 
-    for (let start = 0; start < written.length; start += EXPORT_DATABASES_MAX) {
-      const chunk = written.slice(start, start + EXPORT_DATABASES_MAX);
-      const databases = chunk.map((row) => ({
-        kind: row.slug,
-        resource: row.resource,
-        secret:
-          row.secretName === undefined
-            ? { problem: row.precheck }
-            : { name: row.secretName, problem: row.precheck ?? "not_found" },
-      }));
-      const text = JSON.stringify(kubernetesExport(Date.now(), { namespaces: [], databases: databases as never }));
-      const parsed = parseKubernetesDiscoveryExport(text);
-      expect(parsed.ok).toBe(true);
-      if (!parsed.ok) continue;
-      expect(parsed.value.databases.map((database) => database.resource)).toEqual(chunk.map((row) => row.resource));
-    }
+      // The export's parser reads each kind by the same served declaration, so it parses under the same catalog.
+      for (let start = 0; start < written.length; start += EXPORT_DATABASES_MAX) {
+        const chunk = written.slice(start, start + EXPORT_DATABASES_MAX);
+        const databases = chunk.map((row) => ({
+          kind: row.slug,
+          resource: row.resource,
+          secret:
+            row.secretName === undefined
+              ? { problem: row.precheck }
+              : { name: row.secretName, problem: row.precheck ?? "not_found" },
+        }));
+        const text = JSON.stringify(kubernetesExport(Date.now(), { namespaces: [], databases: databases as never }));
+        const parsed = parseKubernetesDiscoveryExport(text);
+        expect(parsed.ok).toBe(true);
+        if (!parsed.ok) continue;
+        expect(parsed.value.databases.map((database) => database.resource)).toEqual(chunk.map((row) => row.resource));
+      }
+    });
   });
 });

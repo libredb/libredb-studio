@@ -26,7 +26,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { KUBERNETES_CONTRACT, mapKubernetesDatabase } from "@/lib/seed/kubernetes-discovery-contract";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
-import { servingCommittedPackages } from "../helpers/committed-package-catalog";
+import { servingBundledCommittedPackages } from "../helpers/committed-package-catalog";
 import {
   KUBERNETES_DISCOVERY_EXPORT_VERSION,
   parseKubernetesDiscoveryExport,
@@ -172,7 +172,7 @@ function limitsWith(overrides: Partial<Record<keyof typeof LIMITS, number>>): ty
 beforeAll(async () => {
   // The MongoDB Community and the PostgreSQL rows' engines are served by their provider packages, as a deployment bundles
   // them.
-  installServerCatalog(servingCommittedPackages("provider-mongodb", "provider-postgres"));
+  installServerCatalog(servingBundledCommittedPackages("provider-mongodb", "provider-postgres"));
   api = await startFakeDiscoveryApi();
 });
 

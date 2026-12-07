@@ -21,7 +21,7 @@ mock.module("@/lib/logger", () => ({
 
 import { resetCache } from "@/lib/seed";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
-import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+import { servingBundledCommittedPackages } from "../../helpers/committed-package-catalog";
 import type { KubernetesDiscoveryExport } from "@/lib/seed/kubernetes-discovery-export";
 import {
   getKubernetesDiscoveredConnections,
@@ -69,7 +69,7 @@ describe("kubernetes-discovery-loader", () => {
   beforeEach(() => {
     // The MongoDB Community and CloudNativePG rows' engines are served by their provider packages, as a deployment
     // bundles them.
-    installServerCatalog(servingCommittedPackages("provider-mongodb", "provider-postgres"));
+    installServerCatalog(servingBundledCommittedPackages("provider-mongodb", "provider-postgres"));
     resetKubernetesDiscoveryCache();
     resetCache();
     for (const logger of [debug, info, warn, error]) logger.mockClear();
