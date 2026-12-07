@@ -182,6 +182,7 @@
     "manifest:types": "bun scripts/generate-manifest-types.ts --write",
     "editor:languages": "bun scripts/generate-monaco-languages.ts --write",
     "isolation:baseline": "bun scripts/isolation-ratchet.ts --write",
+    "prose:baseline": "bun scripts/core-engine-prose.ts --write",
     "providers:lock": "bun scripts/providers-lock.ts",
     "providers:key": "bun scripts/providers-key.ts",
     "providers:pack": "bun scripts/providers-pack.ts",

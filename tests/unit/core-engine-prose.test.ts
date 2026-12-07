@@ -18,6 +18,7 @@ import {
   measure,
   type ProseLists,
   parseBaseline,
+  parseProseLists,
   REPORT_COUNTERS,
   renderBaseline,
 } from "../../scripts/core-engine-prose";
@@ -469,5 +470,65 @@ describe("the command line", () => {
     const { io, out } = plantedIo(FILES, null);
     expect(main(["--raise"], io, EMPTY_LISTS)).toBe(2);
     expect(out.errors.join("\n")).toContain("Usage");
+  });
+});
+
+describe("the lists file", () => {
+  /** A lists file's text, every list present and empty but the ones `members` sets. */
+  function listsText(members: Record<string, unknown> = {}): string {
+    return JSON.stringify({
+      productWords: ["libredb"],
+      extraSpellings: [],
+      excludedPaths: [],
+      debt: [],
+      otherSenses: [],
+      markers: [],
+      exactLines: [],
+      ...members,
+    });
+  }
+
+  test("each entry is read with its paths as a regular expression", () => {
+    const lists = parseProseLists(
+      listsText({
+        extraSpellings: [{ spelling: "Quok", engine: "quokka" }],
+        excludedPaths: [{ paths: "^docs/", reason: "a planted reason" }],
+        debt: [{ paths: "^src/lib/explain/", issue: "#3255", reason: "a planted reason" }],
+        otherSenses: [{ paths: "^src/lib/store/", words: ["quokka"], reason: "a planted reason" }],
+        markers: [{ token: "QUOKKA_STORE_URL", words: ["quokka"], reason: "a planted reason" }],
+        exactLines: [{ file: "src/lib/a.ts", line: "kept();", words: ["quokka"], reason: "a planted reason" }],
+      }),
+    );
+    expect(lists.productWords).toEqual(["libredb"]);
+    expect(lists.extraSpellings).toEqual([{ spelling: "Quok", engine: "quokka" }]);
+    expect(lists.excludedPaths[0]?.paths.test("docs/a.md")).toBe(true);
+    expect(lists.debt[0]?.paths.test("src/lib/explain/a.ts")).toBe(true);
+    expect(lists.otherSenses[0]?.paths.test("src/lib/store/a.ts")).toBe(true);
+    expect(lists.markers[0]?.token).toBe("QUOKKA_STORE_URL");
+    expect(lists.exactLines[0]?.line).toBe("kept();");
+    expect(lists.nonEnginePackages.map((entry) => entry.directory)).toEqual(["provider-sdk"]);
+  });
+
+  test.each([
+    ["an unknown member", listsText({ engines: [] }), "engines"],
+    ["a missing list", JSON.stringify({ productWords: ["libredb"] }), "extraSpellings"],
+    [
+      "an entry with an unknown member",
+      listsText({ markers: [{ token: "T", words: [], reason: "r", x: 1 }] }),
+      "markers[0]",
+    ],
+    ["an entry missing a member", listsText({ debt: [{ paths: "^a/", reason: "r" }] }), "debt[0]"],
+    [
+      "a path that is not a regular expression",
+      listsText({ excludedPaths: [{ paths: "(", reason: "r" }] }),
+      "excludedPaths[0]",
+    ],
+    [
+      "words that are not strings",
+      listsText({ otherSenses: [{ paths: "^a/", words: [1], reason: "r" }] }),
+      "otherSenses[0]",
+    ],
+  ] as const)("%s is refused by name", (_title, text, name) => {
+    expect(() => parseProseLists(text)).toThrow(name);
   });
 });
