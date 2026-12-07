@@ -4,7 +4,7 @@
  * answers.
  *
  * A record's `functions` is a plain record keyed by engine id, each value a plain record keyed by function name, each
- * value a function. The table serves exactly the thirty-seven function slots of `FUNCTION_TABLE_SLOTS`: the twelve of
+ * value a function. The table serves exactly the thirty-eight function slots of `FUNCTION_TABLE_SLOTS`: the twelve of
  * an engine's agent overlay, the reader of its statement language's request form and the inventory check its text
  * form may name, the four request functions of its
  * editor's dialect row (the tree click's, Generate Query's, a row action's and Generate Count Query's), the two request
@@ -13,7 +13,8 @@
  * connection import, the check of its statement language's recommendation card, the reader of its connection string's
  * paste, the SQL writing and migration DDL functions of its own it may name besides Studio's shared ones (the SDK's
  * `PACKAGE_SQL_WRITING_SLOTS` and `PACKAGE_MIGRATION_DDL_SLOTS`), each read as a name of the table only where it is no
- * shared name at its slot, and the function its container discovery names; every other function name a declaration
+ * shared name at its slot, the function its container discovery names, the inventory check its statement language's
+ * text request form names, and the function its resource discovery names; every other function name a declaration
  * states (its shared SQL writing and migration DDL names among them) is decided elsewhere and is never looked up in the
  * table. `checkProviderModule` holds the table to the names both
  * ways.
@@ -22,7 +23,7 @@
  * `FUNCTION_ANSWER_FORMS`, and answers a copy Studio reads in place of the package's value where the form is a
  * container (a statistics read's estimates, a catalog capture's tables, a row mapper's catalog rows, a seed check's
  * refusals, a connection import's entries, a card check's refusals, a paste reading, a discovered connection, an
- * inventory check's answer). It reads
+ * inventory check's answer, a resource connection). It reads
  * every value by its own property descriptors, so a getter is never called but refused, and no refusal carries a value
  * of the answer.
  */
@@ -51,8 +52,8 @@ import type { ColumnSchema, ForeignKeySchema, IndexSchema, ObjectReadRange } fro
  * package's engine may name, its result export's typed literal and type read from a sample and its inline edit's bound
  * edit, then the migration DDL functions of its own it may name, a column's definition, an index's and a foreign key's
  * drop and a column added, dropped or changed, then the key clause of its result export's CREATE TABLE, then the
- * function its container discovery names, then the inventory check its statement language's text request form names.
- * The list grows by capability, each new slot appended.
+ * function its container discovery names, then the inventory check its statement language's text request form names,
+ * then the function its resource discovery names. The list grows by capability, each new slot appended.
  */
 export const FUNCTION_TABLE_SLOTS = Object.freeze([
   "/agent/overlay/dialect/catalogRead/compose/columns",
@@ -92,6 +93,7 @@ export const FUNCTION_TABLE_SLOTS = Object.freeze([
   "/sqlWriting/export/createTableKey/clause",
   "/discovery/connection",
   "/statementLanguageData/agent/request/inventoryCheck",
+  "/resourceDiscovery/connection",
 ] as const);
 
 export type FunctionTableSlot = (typeof FUNCTION_TABLE_SLOTS)[number];
@@ -809,6 +811,72 @@ const DISCOVERED_RESERVED_FIELDS: readonly string[] = Object.freeze(["host", "po
 const DISCOVERED_ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 
 /**
+ * What Studio hands an engine's resource discovery function (`resourceDiscovery.connection`) for one row of a resource
+ * the cluster's discovery export listed under one of the engine's kinds, frozen with every list it holds:
+ *
+ * - `kind`: the slug of the kind the resource was listed under.
+ * - `namespace`, `name`: the resource's.
+ * - `user`: the row's user, for a kind that states `users`; null otherwise.
+ * - `values`: the kind's declared fields the export kept, by field id, and no other: a `boolean` field as a boolean, a
+ *   list field (`each`) as the list of its members' texts, any other field as its text; a user field that states
+ *   `absent` always holds a value, its own or that text.
+ * - `supplied`: whether the row's Secret is the one the resource's author named (`secret.supplied`) rather than the
+ *   operator's.
+ * - `secret`: of the kind's `secret.kept` keys, each the exported Secret holds with a value that is not empty, and no
+ *   other key.
+ * - `service`: `<service name>.<namespace>.svc`, the Service the exporter checked for the row.
+ * - `clusterDomain`: the cluster's DNS domain, which a name the Secret holds may end with.
+ */
+export interface DiscoveredResource {
+  readonly kind: string;
+  readonly namespace: string;
+  readonly name: string;
+  readonly user: string | null;
+  readonly values: Readonly<Record<string, string | boolean | readonly string[]>>;
+  readonly supplied: boolean;
+  readonly secret: Readonly<Record<string, string>>;
+  readonly service: string;
+  readonly clusterDomain: string;
+}
+
+/**
+ * What a resource discovery function answers for one row:
+ *
+ * - `connection`: the connection's fields, held as a discovered container's are (1 to `DISCOVERED_FIELDS_MAX` texts,
+ *   never `host`, `port` or `connectionString`); `port`, an integer of 1 to 65535, left out for the engine's default
+ *   port (`connection.defaults.port`); and `member`, the RFC 1123 label of the pod of the Service the connection
+ *   dials, left out to dial the Service itself. Studio writes the host from the Service it checked, so no answer names
+ *   a host. Whether each field is one its engine's connection takes is Studio's to read.
+ * - `missing`: a key of the kind's `secret.kept` the Secret lacks, which Studio names as the reason it skipped the row.
+ * - `refused`: the id of one of the engine's declared `resourceDiscovery.refusals`, whose sentence Studio shows with
+ *   its slots filled from names, never from a Secret value.
+ */
+export type ResourceConnection =
+  | {
+      readonly kind: "connection";
+      readonly fields: Readonly<Record<string, string>>;
+      readonly port?: number;
+      readonly member?: string;
+    }
+  | { readonly kind: "missing"; readonly key: string }
+  | { readonly kind: "refused"; readonly id: string };
+
+/**
+ * The form of a function at a resource discovery's slot (`resourceDiscovery.connection`): handed one row alone, it
+ * answers its connection. It is called synchronously on Studio's server with `this` undefined.
+ */
+export type ResourceConnectionFunction = (resource: DiscoveredResource) => ResourceConnection;
+
+/** The form of a Secret key a resource connection names as missing, the manifest schema's `resourceSecretKey`. */
+const RESOURCE_SECRET_KEY = /^[A-Za-z0-9._-]{1,253}$/;
+
+/** The form of the pod a resource connection dials, an RFC 1123 label. */
+const RESOURCE_MEMBER = /^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/;
+
+/** The highest port a resource connection may name. */
+const RESOURCE_PORT_MAX = 65_535;
+
+/**
  * One object of the inventory an inventory check is handed: an object the run's captured inventory lists that a request
  * can name, by its `name`, its `path` where the capture states one (a nested object's names from the top, the object's
  * own name last), its `kind` where the capture states one, and its `columns`, each by its name and type, empty where
@@ -873,7 +941,7 @@ export const INVENTORY_CHECK_PROBLEM_MAX_CHARACTERS = 4_096;
  * object it was handed, a seed check's refusals, the text the query event log keeps of a statement, a confirmation
  * reading, a connection import's entries, a card check, a paste reading, a typed literal, a type read from a sample, a
  * bound edit's right-hand side, a column definition, one migration statement, the statements of a column change, a
- * CREATE TABLE's key clause, a discovered connection, or an inventory check's answer.
+ * CREATE TABLE's key clause, a discovered connection, an inventory check's answer, or a resource connection.
  */
 export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/columns": "statement",
@@ -913,6 +981,7 @@ export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/sqlWriting/export/createTableKey/clause": "ddl-fragment",
   "/discovery/connection": "discovered-connection",
   "/statementLanguageData/agent/request/inventoryCheck": "inventory-check",
+  "/resourceDiscovery/connection": "resource-connection",
 } as const satisfies Partial<Record<FunctionTableSlot, string>>);
 
 /** A slot whose answer form the SDK states. */
@@ -943,6 +1012,7 @@ interface AnswerForms {
   readonly "ddl-statements": readonly string[];
   readonly "discovered-connection": DiscoveredConnection;
   readonly "inventory-check": InventoryCheckAnswer;
+  readonly "resource-connection": ResourceConnection;
 }
 
 /** The answer of a function at `Slot`, once held to its form. */
@@ -1862,6 +1932,18 @@ function discoveredConnectionOf(answer: unknown): DiscoveredConnection | Functio
     return Object.freeze({ kind: "missing", key: key.value });
   }
   if (kind.value !== "connection" || !hasExactKeys(answer, ["kind", "fields"])) return "wrong-form";
+  const fields = discoveredFieldsOf(answer);
+  if (typeof fields === "string") return fields;
+  return Object.freeze({ kind: "connection", fields });
+}
+
+/**
+ * The `fields` of a discovered connection's answer, held to their form and bounds and copied into Studio's own frozen
+ * record: a plain record of 1 to `DISCOVERED_FIELDS_MAX` own data members, each keyed by a name of the connection field
+ * name form other than `host`, `port` and `connectionString`, and holding a text of 1 to
+ * `DISCOVERED_VALUE_MAX_CHARACTERS` code units. A container's and a resource's connection read them alike.
+ */
+function discoveredFieldsOf(answer: Record<string, unknown>): Readonly<Record<string, string>> | FunctionAnswerRefusal {
   const stated = readOwn(answer, "fields");
   if (stated.kind !== "data" || !isPlainRecord(stated.value)) return "wrong-form";
   const keys = Reflect.ownKeys(stated.value);
@@ -1878,7 +1960,64 @@ function discoveredConnectionOf(answer: unknown): DiscoveredConnection | Functio
     if (refusal !== undefined) return refusal;
     copy.push([key, member.value as string]);
   }
-  return Object.freeze({ kind: "connection", fields: Object.freeze(Object.fromEntries(copy)) });
+  return Object.freeze(Object.fromEntries(copy));
+}
+
+/**
+ * A resource connection, held to its form and bounds and copied into Studio's own frozen record: a plain record whose
+ * own `kind` is `missing` beside exactly `key`, a text of the Secret key form; `refused` beside exactly `id`, a text of
+ * the refusal code form of at most 32 characters; or `connection` beside `fields`, read as a discovered connection's
+ * are, and, each only where stated, `port`, an integer of 1 to 65535, and `member`, an RFC 1123 label. Every member is
+ * read by its own data descriptor, so a getter is refused and never called. Whether the key is one the kind keeps, the
+ * id one the engine declares and each field one its connection takes is Studio's to read, since the engine is not
+ * handed here.
+ */
+function resourceConnectionOf(answer: unknown): ResourceConnection | FunctionAnswerRefusal {
+  if (!isPlainRecord(answer)) return "wrong-form";
+  const kind = readOwn(answer, "kind");
+  if (kind.kind !== "data") return "wrong-form";
+  if (kind.value === "missing") {
+    if (!hasExactKeys(answer, ["kind", "key"])) return "wrong-form";
+    const key = readOwn(answer, "key");
+    if (key.kind !== "data" || typeof key.value !== "string" || !RESOURCE_SECRET_KEY.test(key.value)) {
+      return "wrong-form";
+    }
+    return Object.freeze({ kind: "missing", key: key.value });
+  }
+  if (kind.value === "refused") {
+    if (!hasExactKeys(answer, ["kind", "id"])) return "wrong-form";
+    const id = readOwn(answer, "id");
+    if (id.kind !== "data" || typeof id.value !== "string") return "wrong-form";
+    if (id.value.length > REFUSAL_CODE_MAX_CHARACTERS || !REFUSAL_CODE.test(id.value)) return "wrong-form";
+    return Object.freeze({ kind: "refused", id: id.value });
+  }
+  if (kind.value !== "connection") return "wrong-form";
+  const own = Reflect.ownKeys(answer);
+  const statesPort = own.includes("port");
+  const statesMember = own.includes("member");
+  const keys = ["kind", "fields", ...(statesPort ? ["port"] : []), ...(statesMember ? ["member"] : [])];
+  if (!hasExactKeys(answer, keys)) return "wrong-form";
+  const fields = discoveredFieldsOf(answer);
+  if (typeof fields === "string") return fields;
+  const connection: { kind: "connection"; fields: Readonly<Record<string, string>>; port?: number; member?: string } = {
+    kind: "connection",
+    fields,
+  };
+  if (statesPort) {
+    const port = readOwn(answer, "port");
+    if (port.kind !== "data" || !Number.isInteger(port.value)) return "wrong-form";
+    const value = port.value as number;
+    if (value < 1 || value > RESOURCE_PORT_MAX) return "wrong-form";
+    connection.port = value;
+  }
+  if (statesMember) {
+    const member = readOwn(answer, "member");
+    if (member.kind !== "data" || typeof member.value !== "string" || !RESOURCE_MEMBER.test(member.value)) {
+      return "wrong-form";
+    }
+    connection.member = member.value;
+  }
+  return Object.freeze(connection);
 }
 
 /** The answer of an inventory check that reads nothing of the text, one frozen value. */
@@ -1947,8 +2086,8 @@ function inventoryCheckOf(answer: unknown): InventoryCheckAnswer | FunctionAnswe
  * as `seedRefusalsOf` reads them; the text a command redaction reader keeps of a statement, a text of at least one
  * and at most `KEPT_STATEMENT_MAX_BYTES` UTF-8 bytes; a confirmation reading as `confirmationReadingOf` reads it; a
  * connection import's entries as `connectionImportOf` reads them; a card check as `cardCheckOf` reads it; a paste
- * reading as `pasteReadingOf` reads it; a discovered connection as `discoveredConnectionOf` reads it; and an inventory
- * check's answer as `inventoryCheckOf` reads it.
+ * reading as `pasteReadingOf` reads it; a discovered connection as `discoveredConnectionOf` reads it; an inventory
+ * check's answer as `inventoryCheckOf` reads it; and a resource connection as `resourceConnectionOf` reads it.
  * `args` are the caller's own arguments,
  * never the copies the function held: a function can write into a map it was handed, so a bound read from that map
  * would be the function's to move. A promise is refused as `thenable`, whatever the slot. Calls no function of the
@@ -2000,6 +2139,11 @@ export function checkFunctionAnswer<Slot extends AnsweredFunctionSlot>(
   }
   if (form === "discovered-connection") {
     const connection = discoveredConnectionOf(answer);
+    if (typeof connection === "string") return { kind: "refused", refusal: connection };
+    return { kind: "read", answer: connection as FunctionAnswer<Slot> };
+  }
+  if (form === "resource-connection") {
+    const connection = resourceConnectionOf(answer);
     if (typeof connection === "string") return { kind: "refused", refusal: connection };
     return { kind: "read", answer: connection as FunctionAnswer<Slot> };
   }

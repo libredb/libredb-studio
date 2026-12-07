@@ -41,6 +41,11 @@
  * the text and Studio's frozen inventory, its answer is passed through as Studio's frozen copy, and every failure, a
  * throw of any value or an answer outside its form, answers failed, logged once by engine, slot and kind.
  *
+ * `readPackageResourceConnection` runs a resource discovery's function through the same entry: the function is handed
+ * the resource with only its kind's declared fields and kept Secret keys, its answer is passed through as Studio's
+ * frozen copy, and every failure, a field its engine's connection does not take, a missing key its kind does not keep
+ * or a refusal its engine does not declare among them, answers failed, logged once by engine, slot and kind.
+ *
  * Engines are planted (`acme<case>` ids), built from the SDK's minimal manifest with an SQL overlay naming eight of the
  * ten overlay functions, and the capture builder where a case states one, or with a text language read by its
  * package's reader (tests/helpers/declared-agent-language.ts, `acmetextData`) and granted under its digest, served
@@ -73,6 +78,7 @@ import {
   readPackageInventoryCheck,
   readPackageKeptStatement,
   readPackageRequest,
+  readPackageResourceConnection,
 } from "@/lib/provider-host/package-functions";
 import { mcpPackageLanguageCatalog, offByOneByte } from "../../../helpers/agent-package-catalog";
 import { acmecheckData, acmereadCardData, acmetextData } from "../../../helpers/declared-agent-language";
@@ -1660,6 +1666,205 @@ describe("readPackageInventoryCheck", () => {
     const unchecked = { ...engine, statementLanguageData: { ...data, agent: { ...agent, request: form } } };
     expect(() => readPackageInventoryCheck(unchecked as EngineRecord, "get orders", CHECKED_INVENTORY)).toThrow(
       "request form states no inventory check",
+    );
+    expect(counted.calls).toEqual([]);
+  });
+});
+
+const RESOURCE_CONNECTION = "/resourceDiscovery/connection";
+
+/** The line a resource discovery function's failure is logged under. */
+const RESOURCE_FAILURE_LINE =
+  "[discovery] A provider package's resource discovery function failed, so Studio skipped the resource.";
+
+/**
+ * A planted package engine whose resource discovery states one kind, `widget`, read with `connect`: a resource-level
+ * boolean field, two user fields (one a list), a Secret that keeps three keys, and one declared refusal.
+ */
+function resourceEngine(connect: ProviderFunction): EngineRecord {
+  counter += 1;
+  const id = `acmeresource${counter}`;
+  const manifest = admittedManifest(id, (engine) => {
+    engine.resourceDiscovery = {
+      connection: "acmeResourceConnection",
+      kinds: [
+        {
+          slug: "widget",
+          label: "Acme Widget Operator",
+          group: "widgets.acme.example",
+          version: "v1",
+          kind: "Widget",
+          plural: "widgets",
+          service: { name: "{name}-svc" },
+          secret: { type: "example.test/basic", name: "{name}-{db}-{user}", kept: ["username", "password", "dbname"] },
+          fields: [{ id: "tls", at: "/spec/tls/enabled", as: "boolean" }],
+          users: {
+            at: "/spec/users",
+            name: "label",
+            fields: [
+              { id: "db", at: "/db", as: "word63", absent: "main" },
+              { id: "roles", at: "/roles", as: "word63", each: "/db" },
+            ],
+          },
+          tlsField: "tls",
+        },
+      ],
+      refusals: [{ id: "host", sentence: "the credential Secret {secret} names a host outside {service}" }],
+    };
+  });
+  const catalog = composeServerCatalog(
+    [admittedFor(`acme-${id}`, manifest, { functions: { [id]: { acmeResourceConnection: connect } } })],
+    [],
+    STUDIO_GRANT_REGISTER,
+  );
+  return catalog.engines.get(id) as EngineRecord;
+}
+
+/** A discovered resource of the `widget` kind, its Secret holding `password`. */
+const appUser = "app";
+
+function widgetResource(password: string) {
+  return {
+    kind: "widget",
+    namespace: "team-a",
+    name: "orders",
+    user: "app",
+    values: { tls: true, db: "main", roles: ["main", "reports"] },
+    supplied: false,
+    secret: { username: appUser, password, dbname: "orders" },
+    service: "orders-svc.team-a.svc",
+    clusterDomain: "cluster.local",
+  } as const;
+}
+
+describe("readPackageResourceConnection", () => {
+  test("a resource discovery's function is handed the kind, the names, the kept values and the kept Secret keys that hold a value, and nothing else", () => {
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const password = randomUUID();
+      const other = randomUUID();
+      const counted = counting(((resource: { secret: Record<string, string>; values: Record<string, unknown> }) => ({
+        kind: "connection",
+        fields: { user: resource.secret.username, password: resource.secret.password, database: resource.values.db },
+        port: 7001,
+        member: "orders-0",
+      })) as ProviderFunction);
+      const engine = resourceEngine(counted.reader as ProviderFunction);
+      const widget = widgetResource(password);
+      const answer = readPackageResourceConnection(engine, {
+        ...widget,
+        values: { ...widget.values, undeclared: other },
+        secret: { username: appUser, password, dbname: "", uri: other },
+      });
+      expect(answer).toEqual({
+        kind: "connection",
+        fields: { user: appUser, password, database: "main" },
+        port: 7001,
+        member: "orders-0",
+      });
+      expect(Object.isFrozen(answer)).toBe(true);
+      // A value of no declared field and a Secret key the kind does not keep are never handed, and an empty Secret
+      // value is handed as no value.
+      expect(counted.calls).toEqual([
+        {
+          self: undefined,
+          args: [
+            {
+              kind: "widget",
+              namespace: "team-a",
+              name: "orders",
+              user: "app",
+              values: { tls: true, db: "main", roles: ["main", "reports"] },
+              supplied: false,
+              secret: { username: appUser, password },
+              service: "orders-svc.team-a.svc",
+              clusterDomain: "cluster.local",
+            },
+          ],
+        },
+      ]);
+      const [handed] = (counted.calls[0] as unknown as { args: [{ values: { roles: object }; secret: object }] }).args;
+      expect([handed, handed.values, handed.values.roles, handed.secret].map((part) => Object.isFrozen(part))).toEqual([
+        true,
+        true,
+        true,
+        true,
+      ]);
+      expect(JSON.stringify(counted.calls)).not.toContain(other);
+
+      // A key the kind keeps and a refusal the engine declares are passed through.
+      const missing = resourceEngine((() => ({ kind: "missing", key: "dbname" })) as ProviderFunction);
+      expect(readPackageResourceConnection(missing, widget)).toEqual({ kind: "missing", key: "dbname" });
+      const refused = resourceEngine((() => ({ kind: "refused", id: "host" })) as ProviderFunction);
+      expect(readPackageResourceConnection(refused, widget)).toEqual({ kind: "refused", id: "host" });
+      expect(logged).not.toHaveBeenCalled();
+      expect(counted.calls).toHaveLength(1);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("an answer with a field the engine's connection does not take, a host, a port field or a connection string, a missing key the kind does not keep, or a refusal the engine does not declare is failed and logged without the answer", async () => {
+    const marker = `marker-${randomUUID()}`;
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    const resource = widgetResource(marker);
+    try {
+      const cases: [string, ProviderFunction, string][] = [
+        [
+          "a field the engine's connection does not take",
+          () => ({ kind: "connection", fields: { password: marker, authSource: "admin" } }),
+          "undeclared-field",
+        ],
+        [
+          "the consent to send a password without TLS",
+          () => ({ kind: "connection", fields: { allowInsecureAuth: "true" } }),
+          "undeclared-field",
+        ],
+        ["the host", () => ({ kind: "connection", fields: { host: marker } }), "wrong-form"],
+        ["the port as a field", () => ({ kind: "connection", fields: { port: "7001" } }), "wrong-form"],
+        ["a connection string", () => ({ kind: "connection", fields: { connectionString: marker } }), "wrong-form"],
+        ["a missing key the kind does not keep", () => ({ kind: "missing", key: "uri" }), "undeclared-key"],
+        ["a refusal the engine does not declare", () => ({ kind: "refused", id: "user" }), "undeclared-refusal"],
+        ["an Error", throwing(new Error(marker)), "threw"],
+        ["a promise", () => Promise.reject(new Error(marker)), "thenable"],
+        ["a proxy", () => new Proxy({ kind: "refused", id: "host" }, {}), "wrong-form"],
+      ];
+      for (const [name, connect, kind] of cases) {
+        logged.mockClear();
+        const engine = resourceEngine(connect);
+        const answer = readPackageResourceConnection(engine, resource);
+        expect({ name, answer }).toEqual({ name, answer: { kind: "failed" } });
+        expect({ name, calls: logged.mock.calls.length }).toEqual({ name, calls: 1 });
+        expect({ name, line: logged.mock.calls[0]?.[0], named: logged.mock.calls[0]?.[1] }).toEqual({
+          name,
+          line: RESOURCE_FAILURE_LINE,
+          named: { engine: engine.id, slot: RESOURCE_CONNECTION, kind },
+        });
+        expect(JSON.stringify([logged.mock.calls, answer])).not.toContain(marker);
+      }
+      // A settled rejection that went unhandled is reported once the microtasks that follow it have run.
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(unhandled).toEqual([]);
+    } finally {
+      logged.mockRestore();
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  test("a host defect is thrown by name before the function is called", () => {
+    const counted = counting((() => ({ kind: "refused", id: "host" })) as ProviderFunction);
+    const resource = widgetResource(randomUUID());
+    const undiscovering = engineWith();
+    expect(() => readPackageResourceConnection(undiscovering, resource)).toThrow(
+      `the engine ${undiscovering.id} states no resource discovery`,
+    );
+    const engine = resourceEngine(counted.reader as ProviderFunction);
+    expect(() => readPackageResourceConnection(engine, { ...resource, kind: "gadget" })).toThrow(
+      `the engine ${engine.id} declares no resource kind gadget`,
     );
     expect(counted.calls).toEqual([]);
   });

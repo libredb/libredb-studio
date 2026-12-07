@@ -132,6 +132,16 @@
  * language, as the request reader is: agent mode's run_read_query and plan drafts call it
  * (src/lib/agent/languages/declared-inventory-check.ts).
  *
+ * A resource discovery's function is called through `readPackageResourceConnection`, never `callPackageFunction`:
+ * its failure ends no call but skips the row it was handed. It is handed one row of a resource the cluster's discovery
+ * export listed under one of its engine's kinds, with only that kind's declared fields and kept Secret keys, and
+ * answers the connection's fields with an optional port and pod, a missing key, or one of its engine's declared
+ * refusals; any failure, a throw of any value, an answer the check refuses, a field its engine's connection does not
+ * take, a missing key its kind does not keep or a refusal its engine does not declare, answers failed, logged once by
+ * engine, slot and kind, nothing the package wrote or was handed among them. No register grant gates it, as none gates
+ * the container discovery's function: it is the package's provider code, handed the credential its `open` is handed
+ * when the connection opens. It runs on Studio's server only.
+ *
  * A slot the engine states no name at, an engine no package serves, or a function admission did not copy is a host
  * defect, thrown as a `TypeError` before anything is called. A synchronous function that never returns blocks the
  * process, as any in-process package code can (clause C-37): Studio runs no worker and sets no timeout around a call.
@@ -161,15 +171,18 @@ import {
   type DialectRowActionScope,
   type DiscoveredConnection,
   type DiscoveredContainer,
+  type DiscoveredResource,
   type FunctionAnswer,
   type FunctionAnswerRefusal,
   type InventoryCheckAnswer,
   type InventoryCheckInventory,
   type PasteReading,
+  type ResourceConnection,
   readFunctionSlots,
   type SeedCheckEntry,
   type SeedRefusal,
 } from "@libredb/provider-sdk/calls";
+import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type { AgentRequestRefusal } from "@libredb/provider-sdk/manifest";
 import type { MigrationColumn, MigrationIndex } from "@libredb/provider-sdk/sql";
 import type { EngineRecord } from "@/lib/db/server-catalog";
@@ -246,6 +259,7 @@ export interface PackageFunctionArguments {
     text: string,
     inventory: InventoryCheckInventory,
   ];
+  readonly "/resourceDiscovery/connection": readonly [resource: DiscoveredResource];
 }
 
 /** The slot of a statement language's request reader, read through `readPackageRequest` alone. */
@@ -275,10 +289,13 @@ const DISCOVERY_SLOT = "/discovery/connection";
 /** The slot of a statement language's inventory check, read through `readPackageInventoryCheck` alone. */
 const INVENTORY_CHECK_SLOT = "/statementLanguageData/agent/request/inventoryCheck";
 
+/** The slot of a resource discovery's function, read through `readPackageResourceConnection` alone. */
+const RESOURCE_DISCOVERY_SLOT = "/resourceDiscovery/connection";
+
 /**
  * A slot `callPackageFunction` binds: every bound slot but the request reader's, the seed check's, the command
  * redaction reader's, the confirmation reader's, the connection import reader's, the card check's, the paste reader's,
- * the container discovery's and the inventory check's.
+ * the container discovery's, the inventory check's and the resource discovery's.
  */
 export type ComposingFunctionSlot = Exclude<
   AnsweredFunctionSlot,
@@ -291,6 +308,7 @@ export type ComposingFunctionSlot = Exclude<
   | typeof PASTE_SLOT
   | typeof DISCOVERY_SLOT
   | typeof INVENTORY_CHECK_SLOT
+  | typeof RESOURCE_DISCOVERY_SLOT
 >;
 
 /** How a package's function failed: it threw, or its answer was refused. */
@@ -331,6 +349,12 @@ export type PackageCardCheckFailure = PackageFunctionFailure | "undeclared-refus
  * its engine's connection does not take, or a missing key its engine's discovery does not declare.
  */
 export type PackageDiscoveryFailure = PackageFunctionFailure | "undeclared-field" | "undeclared-key";
+
+/**
+ * How a resource discovery's function failed: as a container discovery's function fails, or, read by Studio past the
+ * answer's form, a refusal by an id its engine does not declare.
+ */
+export type PackageResourceFailure = PackageDiscoveryFailure | "undeclared-refusal";
 
 /** The line an agent overlay function's failure is logged under. */
 const AGENT_FAILURE_LINE = "[agent] A provider package's function failed, so Studio composed nothing from it.";
@@ -373,6 +397,10 @@ const CARD_CHECK_FAILURE_LINE =
 /** The line a container discovery function's failure is logged under. */
 const DISCOVERY_FAILURE_LINE =
   "[discovery] A provider package's discovery function failed, so Studio skipped the service.";
+
+/** The line a resource discovery function's failure is logged under. */
+const RESOURCE_DISCOVERY_FAILURE_LINE =
+  "[discovery] A provider package's resource discovery function failed, so Studio skipped the resource.";
 
 /** The line an inventory check's failure is logged under. */
 const INVENTORY_CHECK_FAILURE_LINE =
@@ -417,6 +445,7 @@ const SLOT_WORDS: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze
   "/sqlWriting/export/createTableKey/clause": "its result export's CREATE TABLE key clause",
   "/discovery/connection": "its container discovery's connection",
   "/statementLanguageData/agent/request/inventoryCheck": "its inventory check",
+  "/resourceDiscovery/connection": "its resource discovery's connection",
 });
 
 /** How a function failed, in Studio's words. */
@@ -436,8 +465,8 @@ const FAILURE_WORDS: Readonly<Record<PackageFunctionFailure, string>> = Object.f
  * with the refusal Studio answered in its place, the seed check under the seed load's, the command redaction reader
  * under the query event log's, the confirmation reader under the confirmation gate's, the connection import's reader
  * under the connection import's, the recommendation card check under the agent's with the refusal Studio answered
- * in its place, the paste reader under the connection paste's, the container discovery's function under
- * discovery's, and the inventory check under the agent's with what Studio did in its place.
+ * in its place, the paste reader under the connection paste's, the container discovery's and the resource discovery's
+ * functions under discovery's, and the inventory check under the agent's with what Studio did in its place.
  */
 const FAILURE_LINES: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/columns": AGENT_FAILURE_LINE,
@@ -477,6 +506,7 @@ const FAILURE_LINES: Readonly<Record<AnsweredFunctionSlot, string>> = Object.fre
   "/sqlWriting/export/createTableKey/clause": SQL_WRITING_FAILURE_LINE,
   "/discovery/connection": DISCOVERY_FAILURE_LINE,
   "/statementLanguageData/agent/request/inventoryCheck": INVENTORY_CHECK_FAILURE_LINE,
+  "/resourceDiscovery/connection": RESOURCE_DISCOVERY_FAILURE_LINE,
 });
 
 /** A composed SQL refusal a package's function raised, in Studio's words. */
@@ -544,7 +574,7 @@ function logFailure(
     | PackageConfirmationFailure
     | PackageImportFailure
     | PackageCardCheckFailure
-    | PackageDiscoveryFailure,
+    | PackageResourceFailure,
 ): void {
   const named = { engine, slot, kind };
   logger.error(FAILURE_LINES[slot], named);
@@ -1049,6 +1079,103 @@ export function readPackageDiscoveredConnection(
     kind = invoked.kind === "threw" ? "threw" : invoked.refusal;
   }
   logFailure(engine.id, DISCOVERY_SLOT, kind);
+  return { kind: "failed" };
+}
+
+/** What a resource discovery's function came to: its answer, as Studio's frozen copy, or its failure. */
+export type PackageResourceConnection = ResourceConnection | { readonly kind: "failed" };
+
+/**
+ * Reads the connection of one row of a discovered resource with the function the package serving `engine` exports for
+ * its resource discovery (`resourceDiscovery.connection`), through the same entry as `callPackageFunction`: the
+ * function is called synchronously in Studio's process, with `this` undefined and one frozen resource as its one
+ * argument, and its answer is held to the slot's form and bounds. Of `resource`, what Studio read of the export's
+ * entry, the function is handed the kind's slug, the names, the user, the values of the fields its kind declares
+ * (`fields` and `users.fields`), whether the Secret is the supplied one, the Secret's values of the keys its kind keeps
+ * (`secret.kept`) that are not empty, the Service and the cluster domain: a package is never handed a field or a key
+ * its kind did not declare. A connection whose fields its engine's connection takes (`connection.fields`, never the
+ * consent to send a password without TLS), a missing key its kind keeps and a refusal its engine declares
+ * (`resourceDiscovery.refusals`) are answered; every failure, a throw of any value, an answer the check refuses, a
+ * field of any other name, a missing key the kind does not keep or a refusal the engine does not declare, answers
+ * failed, logged once by engine, slot and kind and nothing the function wrote or was handed. The thrown value is never
+ * read.
+ *
+ * No worker runs it and no timeout bounds it: a function that never returns blocks the process, as any in-process
+ * package code can.
+ *
+ * @throws {TypeError} A host defect: it states no resource discovery, it declares no kind of the resource's slug, or,
+ * as `callPackageFunction`'s, admission copied no function by that name.
+ */
+export function readPackageResourceConnection(
+  engine: EngineRecord,
+  resource: DiscoveredResource,
+): PackageResourceConnection {
+  const declared = engine.source.package.record.manifest.engines.find(
+    (candidate) => candidate.id === engine.id,
+  )?.resourceDiscovery;
+  if (declared === undefined) {
+    throw new TypeError(`readPackageResourceConnection: the engine ${engine.id} states no resource discovery`);
+  }
+  const kind = declared.kinds.find((candidate) => candidate.slug === resource.kind);
+  if (kind === undefined) {
+    throw new TypeError(
+      `readPackageResourceConnection: the engine ${engine.id} declares no resource kind ${resource.kind}`,
+    );
+  }
+  const users = kind.users ?? absentReading("engines[].resourceDiscovery.kinds[].users");
+  const fieldIds = [
+    ...(kind.fields ?? absentReading("engines[].resourceDiscovery.kinds[].fields")),
+    ...((users === null ? null : users.fields) ?? absentReading("engines[].resourceDiscovery.kinds[].users.fields")),
+  ].map(({ id }) => id);
+  const values = Object.freeze(
+    Object.fromEntries(
+      fieldIds.flatMap((id) => {
+        if (!Object.hasOwn(resource.values, id)) return [];
+        const value = resource.values[id] as string | boolean | readonly string[];
+        return [[id, Array.isArray(value) ? Object.freeze([...value]) : value]];
+      }),
+    ),
+  );
+  const kept: readonly string[] = kind.secret.kept;
+  const secret = Object.freeze(
+    Object.fromEntries(
+      kept.flatMap((key) => {
+        const value = Object.hasOwn(resource.secret, key) ? resource.secret[key] : undefined;
+        return value === undefined || value === "" ? [] : [[key, value]];
+      }),
+    ),
+  );
+  const handed: DiscoveredResource = Object.freeze({
+    kind: resource.kind,
+    namespace: resource.namespace,
+    name: resource.name,
+    user: resource.user,
+    values,
+    supplied: resource.supplied,
+    secret,
+    service: resource.service,
+    clusterDomain: resource.clusterDomain,
+  });
+  const invoked = invokePackageFunction(engine, RESOURCE_DISCOVERY_SLOT, [handed]);
+  let failed: PackageResourceFailure;
+  if (invoked.kind === "read") {
+    const answer = invoked.answer;
+    if (answer.kind === "missing") {
+      if (kept.includes(answer.key)) return answer;
+      failed = "undeclared-key";
+    } else if (answer.kind === "refused") {
+      const refusals = declared.refusals ?? absentReading("engines[].resourceDiscovery.refusals");
+      if (refusals.some(({ id }) => id === answer.id)) return answer;
+      failed = "undeclared-refusal";
+    } else {
+      const taken: readonly string[] = engine.connection.fields;
+      if (Object.keys(answer.fields).every((field) => taken.includes(field) && field !== CONSENT_FIELD)) return answer;
+      failed = "undeclared-field";
+    }
+  } else {
+    failed = invoked.kind === "threw" ? "threw" : invoked.refusal;
+  }
+  logFailure(engine.id, RESOURCE_DISCOVERY_SLOT, failed);
   return { kind: "failed" };
 }
 

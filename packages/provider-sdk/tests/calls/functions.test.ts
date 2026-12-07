@@ -39,6 +39,7 @@ import {
   type DiscoveredConnection,
   type DiscoveredConnectionFunction,
   type DiscoveredContainer,
+  type DiscoveredResource,
   DIALECT_REQUEST_MAX_BYTES,
   type DialectRequestFunction,
   type DialectRequestScope,
@@ -58,6 +59,8 @@ import {
   type ObjectReadRange,
   REQUEST_IDENTITY_MAX_CHARACTERS,
   readFunctionSlots,
+  type ResourceConnection,
+  type ResourceConnectionFunction,
   SEED_REFUSAL_SENTENCE_MAX_CHARACTERS,
   SEED_REFUSALS_MAX,
   SHAPE_TEST_MAX_BYTES,
@@ -102,6 +105,7 @@ const MODIFY_COLUMN = "/migrationDdl/modifyColumn";
 const CREATE_TABLE_KEY_CLAUSE = "/sqlWriting/export/createTableKey/clause";
 const DISCOVERED_CONNECTION = "/discovery/connection";
 const INVENTORY_CHECK = "/statementLanguageData/agent/request/inventoryCheck";
+const RESOURCE_CONNECTION = "/resourceDiscovery/connection";
 
 /** Rows of two kinds, three rows in all, as Studio hands a capture builder. */
 function captureRows(): Map<string, readonly Record<string, unknown>[]> {
@@ -123,9 +127,9 @@ function verdict(slot: AnsweredFunctionSlot, answer: unknown, handed: readonly u
 }
 
 describe("readFunctionSlots", () => {
-  test("reads the names an engine states at the table's thirty-seven slots in their order, once at each slot", () => {
-    expect(FUNCTION_TABLE_SLOTS).toHaveLength(37);
-    expect(FUNCTION_TABLE_SLOTS.slice(-25)).toEqual([
+  test("reads the names an engine states at the table's thirty-eight slots in their order, once at each slot", () => {
+    expect(FUNCTION_TABLE_SLOTS).toHaveLength(38);
+    expect(FUNCTION_TABLE_SLOTS.slice(-26)).toEqual([
       READER,
       TREE_CLICK,
       GENERATE_QUERY,
@@ -151,6 +155,7 @@ describe("readFunctionSlots", () => {
       CREATE_TABLE_KEY_CLAUSE,
       DISCOVERED_CONNECTION,
       INVENTORY_CHECK,
+      RESOURCE_CONNECTION,
     ]);
     const engine = {
       agent: {
@@ -216,6 +221,7 @@ describe("readFunctionSlots", () => {
         dropTable: "dropTableStandard",
       },
       discovery: { variants: [], envKeys: ["ACME_PASSWORD"], connection: "acmeDiscovered" },
+      resourceDiscovery: { connection: "acmeResource", kinds: [] },
     };
 
     expect(readFunctionSlots(engine)).toEqual({
@@ -251,6 +257,7 @@ describe("readFunctionSlots", () => {
         { slot: CREATE_TABLE_KEY_CLAUSE, name: "acmeKeyClause" },
         { slot: DISCOVERED_CONNECTION, name: "acmeDiscovered" },
         { slot: INVENTORY_CHECK, name: "checkInventory" },
+        { slot: RESOURCE_CONNECTION, name: "acmeResource" },
       ],
       unread: [],
     });
@@ -1364,7 +1371,7 @@ describe("checkFunctionAnswer", () => {
       expect({ name, verdict: verdict(BUILD, answer, [rows]) }).toEqual({ name, verdict: refusal });
     }
     expect(calls).toBe(0);
-    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(37);
+    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(38);
   });
 
   test("a capture builder's answer is held to its form: tables by name, each with columns, indexes and foreign keys, within the bounds", () => {
@@ -1911,6 +1918,122 @@ describe("a discovered connection answer", () => {
     expect(discovered(connection({ password: "x".repeat(1_025) }))).toBe("over-bound");
     expect(discovered(connection({ password: "x".repeat(1_024) }))).toBe("read");
     const refused = checkFunctionAnswer(DISCOVERED_CONNECTION, connection({ host: marker }), [container]);
+    expect(JSON.stringify(refused)).not.toContain(marker);
+  });
+});
+
+describe("a resource discovery's connection answer", () => {
+  const appUser = "app";
+  const connection = (
+    fields: Record<string, unknown>,
+    more: Record<string, unknown> = {},
+  ): Record<string, unknown> => ({
+    kind: "connection",
+    fields,
+    ...more,
+  });
+  const resource: DiscoveredResource = Object.freeze({
+    kind: "widget",
+    namespace: "team-a",
+    name: "orders",
+    user: "app",
+    values: Object.freeze({ db: "main", roles: Object.freeze(["main", "reports"]), tls: true }),
+    supplied: false,
+    secret: Object.freeze({ username: appUser, password: randomUUID() }),
+    service: "orders-svc.team-a.svc",
+    clusterDomain: "cluster.local",
+  });
+  const resourced = (answer: unknown) => verdict(RESOURCE_CONNECTION, answer, [resource]);
+
+  test("the resource discovery's slot answers a connection, a missing key or a declared refusal, and refuses any other form", () => {
+    expect(FUNCTION_ANSWER_FORMS[RESOURCE_CONNECTION]).toBe("resource-connection");
+    const marker = randomUUID();
+    const answers: ResourceConnection[] = [
+      { kind: "connection", fields: { user: appUser, password: marker, database: "main" } },
+      { kind: "connection", fields: { user: "app" }, port: 1 },
+      { kind: "connection", fields: { user: "app" }, port: 65_535, member: "orders-0" },
+      { kind: "connection", fields: { user: "app" }, member: "a" },
+      { kind: "missing", key: "password" },
+      { kind: "missing", key: "tls.crt" },
+      { kind: "refused", id: "no-host" },
+    ];
+    for (const answer of answers) {
+      const checked = checkFunctionAnswer(RESOURCE_CONNECTION, answer, [resource]);
+      expect(checked).toEqual({ kind: "read", answer });
+      if (checked.kind !== "read") throw new Error("the resource connection was refused");
+      expect(checked.answer).not.toBe(answer);
+      expect(Object.isFrozen(checked.answer)).toBe(true);
+      if (checked.answer.kind === "connection") {
+        expect(checked.answer.fields).not.toBe((answer as { fields: unknown }).fields);
+        expect(Object.isFrozen(checked.answer.fields)).toBe(true);
+      }
+    }
+    expect(resourced(Promise.resolve({ kind: "missing", key: "password" }))).toBe("thenable");
+    // The form a package types its function with reads the resource as handed.
+    const read: ResourceConnectionFunction = ({ secret, values, user }) =>
+      secret.password === undefined
+        ? { kind: "missing", key: "password" }
+        : user === null
+          ? { kind: "refused", id: "user" }
+          : { kind: "connection", fields: { user, password: secret.password, database: String(values.db) } };
+    expect(resourced(read(resource))).toBe("read");
+
+    let getterCalls = 0;
+    const getter = (record: Record<string, unknown>, key: string, value: unknown): Record<string, unknown> =>
+      Object.defineProperty(record, key, {
+        enumerable: true,
+        get() {
+          getterCalls += 1;
+          return value;
+        },
+      });
+    for (const [name, answer] of [
+      ["null", null],
+      ["a text", "connection"],
+      ["no kind", { fields: { user: "app" } }],
+      ["a container discovery's kind", { kind: "not-matched" }],
+      ["missing with an extra member", { kind: "missing", key: "password", value: marker }],
+      ["a missing key off the Secret key form", { kind: "missing", key: "pass/word" }],
+      ["an empty missing key", { kind: "missing", key: "" }],
+      ["a missing key past 253 characters", { kind: "missing", key: "k".repeat(254) }],
+      ["a missing key that is no text", { kind: "missing", key: 5 }],
+      ["refused with an extra member", { kind: "refused", id: "host", sentence: marker }],
+      ["a refusal id off the id form", { kind: "refused", id: "No-Host" }],
+      ["a refusal id past 32 characters", { kind: "refused", id: "h".repeat(33) }],
+      ["a refusal id that is no text", { kind: "refused", id: 1 }],
+      ["a connection with an extra member", connection({ user: "app" }, { label: "x" })],
+      ["fields that are a list", connection(["user"] as never)],
+      ["no field", connection({})],
+      ["the host, which Studio writes from the Service", connection({ host: marker })],
+      ["the port as a field", connection({ port: "5432" })],
+      ["a connection string", connection({ connectionString: marker })],
+      ["a field name off the name form", connection({ "read-roots": marker })],
+      ["a value that is no text", connection({ user: 1 })],
+      ["a port of 0", connection({ user: "app" }, { port: 0 })],
+      ["a port past 65535", connection({ user: "app" }, { port: 65_536 })],
+      ["a port that is no integer", connection({ user: "app" }, { port: 1.5 })],
+      ["a port written as text", connection({ user: "app" }, { port: "5432" })],
+      ["a port stated as null", connection({ user: "app" }, { port: null })],
+      ["a port stated as undefined", connection({ user: "app" }, { port: undefined })],
+      ["a member with an upper-case letter", connection({ user: "app" }, { member: "Orders-0" })],
+      ["a member that starts with a hyphen", connection({ user: "app" }, { member: "-orders" })],
+      ["a member past 63 characters", connection({ user: "app" }, { member: "m".repeat(64) })],
+      ["an empty member", connection({ user: "app" }, { member: "" })],
+      ["a member with a dot", connection({ user: "app" }, { member: "orders-0.orders" })],
+      ["a port behind a getter", getter(connection({ user: "app" }), "port", 1)],
+      ["a member behind a getter", getter(connection({ user: "app" }), "member", "orders-0")],
+      ["a field behind a getter", connection(getter({}, "password", marker))],
+      ["a kind behind a getter", getter({ fields: { user: "app" } }, "kind", "connection")],
+    ] as const) {
+      expect({ name, verdict: resourced(answer) }).toEqual({ name, verdict: "wrong-form" });
+    }
+    expect(getterCalls).toBe(0);
+    expect(resourced(connection({ password: "" }))).toBe("empty");
+    const many = Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`field${index}`, "x"]));
+    expect(resourced(connection(many))).toBe("over-bound");
+    expect(resourced(connection({ password: "x".repeat(1_025) }))).toBe("over-bound");
+    expect(resourced(connection({ password: "x".repeat(1_024) }))).toBe("read");
+    const refused = checkFunctionAnswer(RESOURCE_CONNECTION, connection({ host: marker }), [resource]);
     expect(JSON.stringify(refused)).not.toContain(marker);
   });
 });
