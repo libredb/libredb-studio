@@ -79,7 +79,7 @@ function engineOf(id: string, edit: (engine: EditableEngine) => void = () => und
 /** Fields `host` and `password` only, a budget of 90 s, and the TLS modes `require` and `verify-full`. */
 function narrowFields(engine: EditableEngine): void {
   engine.connection.fields = ["host", "password"];
-  engine.connection.defaults = {};
+  delete engine.connection.defaults;
   engine.connection.connectBudgetMs = 90_000;
   (engine.connection.tls as Record<string, unknown>).modes = ["require", "verify-full"];
 }

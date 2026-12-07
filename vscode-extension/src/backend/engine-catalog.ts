@@ -100,8 +100,8 @@ export function engineForm(record: EngineRecord): EngineForm {
     type: record.id,
     label: client.displayName,
     // "" is a declaration of its own: the Host box opens empty rather than keeping what it held.
-    defaultHost: form.defaults.host ?? null,
-    defaultPort: form.defaults.port === undefined ? "" : String(form.defaults.port),
+    defaultHost: form.defaults.host,
+    defaultPort: form.defaults.port === null ? "" : String(form.defaults.port),
     pasteScheme: composeStringEntry(client.connectionString).scheme,
     keepsPastedString: client.connection.dialogOffersUri,
     offersSsl: form.tls.modes.length > 0,

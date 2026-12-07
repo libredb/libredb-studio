@@ -722,7 +722,8 @@ describe("the manifest schema", () => {
     // An engine that declares no field of its own, no seed-only field, no agent credential and no Host URI scheme
     // leaves the member out, and so does one that reads no trust material, has no server level or draws its dialog
     // as Studio does, and one that refuses no field by name, warns about no credential, checks no field in the dialog
-    // or takes the host's connect budget (#3252), and one that states none of its connection string's members (#3253).
+    // or takes the host's connect budget (#3252), and one that states none of its connection string's members or whose
+    // dialog fills in nothing (#3253).
     expect(optional("connection")).toEqual([
       "agentCredential",
       "billedCompute",
@@ -730,6 +731,7 @@ describe("the manifest schema", () => {
       "connectionString",
       "credentialWarnings",
       "declaredFields",
+      "defaults",
       "dialog",
       "fieldRules",
       "hostEndpoint",

@@ -26,6 +26,7 @@
  */
 import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type { ResourceField, ResourceKind, ResourceRefusal } from "@libredb/provider-sdk/manifest";
+import { composeFormEntry } from "@/lib/db/connection-compose";
 import { type EngineRecord, servedEngines } from "@/lib/db/server-catalog";
 import { readPackageResourceConnection } from "@/lib/provider-host/package-functions";
 
@@ -136,9 +137,9 @@ function composeKind(
   engine: string,
   kind: ResourceKind,
   refusals: readonly ResourceRefusal[],
-  defaultPort: number | undefined,
+  defaultPort: number | null,
 ): ServedResourceKind {
-  if (defaultPort === undefined) {
+  if (defaultPort === null) {
     throw new TypeError(`servedResourceKinds: the ${engine} engine states a resource discovery but no default port`);
   }
   const named = (fields: readonly ServedResourceField[], id: string, member: string) =>
@@ -230,7 +231,9 @@ function composeServedKinds(engines: ReadonlyMap<string, EngineRecord>): ServedR
     if (declaration === undefined || discovery === undefined) continue;
     const refusals = Object.freeze([...(discovery.refusals ?? absentReading("engines[].resourceDiscovery.refusals"))]);
     for (const kind of discovery.kinds) {
-      declared.push(composeKind(record.id, kind, refusals, declaration.connection.defaults?.port));
+      declared.push(
+        composeKind(record.id, kind, refusals, composeFormEntry(record.client.connection.form).defaults.port),
+      );
     }
   }
   const contested = new Map<string, string[]>();

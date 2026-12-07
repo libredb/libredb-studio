@@ -36,7 +36,7 @@ function formEntryOf(engine: EngineDeclaration): ConnectionFormEntry {
   const { connection } = engine;
   return {
     displayName: engine.displayName,
-    defaults: connection.defaults,
+    ...(connection.defaults === undefined ? {} : { defaults: connection.defaults }),
     tls: connection.tls,
     ...(connection.dialog === undefined ? {} : { dialog: connection.dialog }),
     hostUriSchemes: connection.hostUriSchemes,
@@ -219,6 +219,22 @@ describe("composing an engine's connection", () => {
     // The control: an acceptance and a box the record states are composed as it states them.
     const stated = composeConnection({ ...connection, connectionString: { accepted: true, dialogOffersUri: true } });
     expect(stated.connectionString).toEqual({ accepted: true, dialogOffersUri: true });
+  });
+
+  test("a connection that leaves its defaults out fills in no port and no host", () => {
+    const entry: Partial<Record<string, unknown>> = { ...formEntryOf(smallestEngine()) };
+    delete entry.defaults;
+    const { defaults } = composeFormEntry(entry as unknown as ConnectionFormEntry);
+
+    expect(defaults).toEqual({
+      port: absentReading("engines[].connection.defaults.port"),
+      host: absentReading("engines[].connection.defaults.host"),
+    });
+    expect(defaults).toEqual({ port: null, host: null });
+    expect(Object.isFrozen(defaults)).toBe(true);
+    // The control: a default the record states is composed as it states it, and the one it leaves out at its none.
+    const stated = composeFormEntry({ ...formEntryOf(smallestEngine()), defaults: { port: 7000 } });
+    expect(stated.defaults).toEqual({ port: 7000, host: null });
   });
 
   test("a field rule that leaves its range out refuses no length", () => {

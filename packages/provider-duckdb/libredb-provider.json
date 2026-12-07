@@ -164,7 +164,6 @@
         "fields": [
           "database"
         ],
-        "defaults": {},
         "tls": {
           "modes": [
             "disable",

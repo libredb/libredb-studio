@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "e66dfd802f56cea2344707741584ee702b238a705ac9da4594590cddea846c60";
+export const MANIFEST_SCHEMA_SHA256 = "cb09e9a05a7ef71ed7862653512ef1c755b93265681d3e436f6cd65d4553a32f";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -479,7 +479,7 @@ export interface Connection {
   readonly fields: readonly (FieldName | DeclaredFieldName)[];
   /** The connection fields the engine alone uses, which the contract's closed vocabulary does not name, each with every fact core reads about it; left out where the engine declares none. Each entry with a dialog names one of fields, each entry with none names one of seedOnly.fields and none of fields, and every name of fields outside the closed vocabulary has exactly one entry. */
   readonly declaredFields?: readonly DeclaredConnectionField[];
-  readonly defaults: ConnectionDefaults;
+  readonly defaults?: ConnectionDefaults;
   readonly seedOnly?: SeedOnly;
   /** The fields the engine refuses by name, each with the sentence core refuses a connection that sets it with, in the order core checks them: core refuses such a connection before any provider is built, so no provider receives one. None of them is one of the engine's fields, and each is listed once; left out where the engine refuses no field by name. */
   readonly refused?: readonly RefusedField[];
@@ -678,7 +678,7 @@ export interface NoSecretWarning {
   readonly message: string;
 }
 
-/** What the connection dialog fills in when the engine is chosen; a key is absent where the dialog fills in nothing. */
+/** What the connection dialog fills in when the engine is chosen: port and host, each left out where the dialog fills in no value for it. The record states at least one member, and is left out where the dialog fills in nothing. */
 export interface ConnectionDefaults {
   readonly port?: number;
   readonly host?: string;

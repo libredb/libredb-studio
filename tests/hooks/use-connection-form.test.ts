@@ -1422,7 +1422,7 @@ describe("useConnectionForm", () => {
       [FILE_ENGINE]: (engine) => {
         const connection = engine.connection as Record<string, unknown>;
         connection.fields = ["database"];
-        connection.defaults = {};
+        delete connection.defaults;
         connection.opensLocalFile = true;
         connection.tls = { modes: [] };
         connection.sshTunnel = {

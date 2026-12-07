@@ -3506,7 +3506,7 @@ function discoveryRuleRefusals(engine: EngineDeclaration, at: string): SchemaRef
   const { discovery } = engine;
   if (discovery === undefined) return [];
   const refusals: SchemaRefusal[] = [];
-  if (engine.connection.defaults.port === undefined) {
+  if ((engine.connection.defaults?.port ?? absentReading("engines[].connection.defaults.port")) === null) {
     refusals.push(schemaRefusal("discovery-without-default-port", `${at}/discovery`));
   }
   const labels = new Set<string>();
@@ -3728,7 +3728,7 @@ function resourceDiscoveryRefusals(engine: EngineDeclaration, at: string): Schem
   if (resourceDiscovery === undefined) return [];
   const pointer = `${at}/resourceDiscovery`;
   const refusals: SchemaRefusal[] = [];
-  if (engine.connection.defaults.port === undefined) {
+  if ((engine.connection.defaults?.port ?? absentReading("engines[].connection.defaults.port")) === null) {
     refusals.push(schemaRefusal("resource-discovery-without-default-port", pointer));
   }
   const labels = new Set<string>();

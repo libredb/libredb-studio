@@ -225,7 +225,7 @@ describe("the MongoDB Community row", () => {
   test("27017 when the port is absent", () => {
     const answer = connected(mongo(`mongodb://appuser:x@${HOST_0}/admin`));
     expect(answer).not.toHaveProperty("port");
-    expect(answer.port ?? engine?.connection.defaults.port).toBe(27017);
+    expect(answer.port ?? engine?.connection.defaults?.port).toBe(27017);
   });
 
   test("refuses a URI that is not mongodb://, names no host, or names a host or port outside the row", () => {

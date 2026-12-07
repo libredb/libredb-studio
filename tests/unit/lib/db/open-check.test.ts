@@ -34,6 +34,7 @@ import {
   UNGRANTED_SSH_TUNNEL_SENTENCE,
   UNGRANTED_STATE_DIRECTORY_SENTENCE,
 } from "@/lib/db/claim-grants";
+import { composeFormEntry } from "@/lib/db/connection-compose";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import { TUNNEL_FAR_END } from "@/lib/types";
@@ -738,7 +739,8 @@ describe("the published packages' records", () => {
         const example = placeholders.find(({ field }) => field === "host")?.text;
         if (example === undefined) continue;
         const engine = catalog.engines.get(declared.id) as EngineRecord;
-        const port = engine.connection.fields.includes("port") ? { port: declared.connection.defaults.port } : {};
+        const defaultPort = composeFormEntry(engine.client.connection.form).defaults.port;
+        const port = engine.connection.fields.includes("port") && defaultPort !== null ? { port: defaultPort } : {};
         // Every other field the engine's rules declare required holds a value, so the required secret check passes.
         const required = Object.fromEntries(
           (declared.connection.fieldRules ?? [])

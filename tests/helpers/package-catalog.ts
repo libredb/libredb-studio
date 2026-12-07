@@ -710,7 +710,7 @@ export function withApiKeyPair(engine: EditableEngine): void {
 export function opensLocalFile(engine: EditableEngine): void {
   engine.connection.fields = ["database"];
   delete engine.connection.serverLevel;
-  engine.connection.defaults = {};
+  delete engine.connection.defaults;
   engine.connection.opensLocalFile = true;
   engine.connection.connectionString = {
     ...(engine.connection.connectionString as Record<string, unknown> | undefined),
@@ -816,7 +816,7 @@ export function withHostEndpoint(
 ): (engine: EditableEngine) => void {
   return (engine) => {
     engine.connection.fields = ["host", "user", "password"];
-    engine.connection.defaults = {};
+    delete engine.connection.defaults;
     engine.connection.hostEndpoint = { schemes: schemes.map((scheme) => ({ ...scheme })) };
   };
 }

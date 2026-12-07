@@ -22,7 +22,7 @@
     "coreSource.filesWithEngineInPath": 25,
     "contract.singleConsumerMembers": 177,
     "contract.unclassifiedStampedMembers": 0,
-    "contract.smallestEngineMembers": 48,
+    "contract.smallestEngineMembers": 47,
     "legacyForks.offersLegacyProvider": 0,
     "legacyForks.legacyProviderType": 0,
     "legacyForks.legacyConnection": 0,
@@ -427,7 +427,6 @@
     "contract.unclassifiedStampedMemberNames": [],
     "contract.smallestEngineMemberNames": [
       "engines[].connection",
-      "engines[].connection.defaults",
       "engines[].connection.fields",
       "engines[].connection.hostPathFields",
       "engines[].connection.opensLocalFile",

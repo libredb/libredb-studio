@@ -30,7 +30,6 @@
       "location": "external",
       "connection": {
         "fields": [],
-        "defaults": {},
         "tls": {
           "modes": []
         },

@@ -343,7 +343,7 @@ export function publishedPackageCatalog(): ServerCatalog {
  */
 export function opensFile(engine: Editable): void {
   engine.connection.fields = ["database"];
-  engine.connection.defaults = {};
+  delete engine.connection.defaults;
   engine.connection.opensLocalFile = true;
   engine.connection.connectionString = {
     ...(engine.connection.connectionString as Record<string, unknown> | undefined),

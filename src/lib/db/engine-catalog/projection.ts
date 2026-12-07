@@ -20,8 +20,8 @@
  *
  * The connection forms answer, per engine, what its connection dialog draws: its `displayName`, and of its
  * `connection` the `defaults`, the `tls` offer, the `dialog`, the `hostUriSchemes`, the `fieldRules` and the `import`,
- * each as the declaration states it, the `dialog`, the `hostUriSchemes`, the `fieldRules` and the `import` only where it
- * states them (`composeFormEntry` in ../connection-compose composes each one left out): a pattern as its source and flags, and a
+ * each as the declaration states it, the `defaults`, the `dialog`, the `hostUriSchemes`, the `fieldRules` and the
+ * `import` only where it states them (`composeFormEntry` in ../connection-compose composes each one left out): a pattern as its source and flags, and a
  * function as the name the declaration gives it, which src/lib/db/connection-form.ts binds to no function, since no
  * package function runs in a browser: an import is read on Studio's server by the importer the engine's package exports.
  *
@@ -156,7 +156,7 @@ export interface AuthoredDeclaration {
   readonly connection: {
     readonly fields: Connection["fields"];
     readonly declaredFields?: Connection["declaredFields"];
-    readonly defaults: Connection["defaults"];
+    readonly defaults?: Connection["defaults"];
     readonly seedOnly?: Connection["seedOnly"];
     readonly refused?: Connection["refused"];
     readonly connectionString?: {
@@ -371,7 +371,8 @@ export interface ConnectionTables {
  */
 export interface ConnectionFormEntry {
   readonly displayName: EngineDeclaration["displayName"];
-  readonly defaults: Connection["defaults"];
+  /** The defaults the dialog fills in, left out where the declaration states none. */
+  readonly defaults?: Connection["defaults"];
   readonly tls: Connection["tls"];
   /** The dialog, left out where the declaration states none. */
   readonly dialog?: Connection["dialog"];
@@ -636,9 +637,9 @@ export function projectConnectionForms(declarations: readonly AuthoredDeclaratio
   return recordOf(inIdOrder(declarations), ({ displayName, connection }) =>
     frozenCopy<ConnectionFormEntry>({
       displayName,
-      defaults: connection.defaults,
       tls: connection.tls,
       // Copied by omission: canonicalJsonText refuses a member whose value is undefined.
+      ...(connection.defaults === undefined ? {} : { defaults: connection.defaults }),
       ...(connection.fieldRules === undefined ? {} : { fieldRules: connection.fieldRules }),
       ...(connection.dialog === undefined ? {} : { dialog: connection.dialog }),
       ...(connection.hostUriSchemes === undefined ? {} : { hostUriSchemes: connection.hostUriSchemes }),

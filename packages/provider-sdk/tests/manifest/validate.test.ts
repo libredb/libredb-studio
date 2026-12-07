@@ -1031,7 +1031,7 @@ function urlFormPaste(schemes: [string, number, string | null][], members: Json 
 /** The minimal engine reshaped for a host that is an endpoint URL: a host field and no port field or default port. */
 function urlHosted(m: Json): void {
   connectionOf(m).fields = ["host", "user", "password", "database"];
-  connectionOf(m).defaults = {};
+  delete connectionOf(m).defaults;
 }
 
 /**
@@ -11422,9 +11422,10 @@ describe("an engine's container discovery", () => {
   });
 
   test("a discovery is stated only beside a default port, and every variant is recognised by an image or a declared env key", () => {
+    // A manifest that states discovery and leaves its defaults out (#3253).
     const portless = discovering(
       () => {},
-      (m) => delete m.engines[0].connection.defaults.port,
+      (m) => delete m.engines[0].connection.defaults,
     );
     expect(refusalsFor(portless)).toEqual([refusal("discovery-without-default-port", at)]);
     expect(validator.validateEngine(portless.engines[0])).toEqual({
@@ -11660,9 +11661,10 @@ describe("an engine's resource discovery", () => {
   );
 
   test("a resource discovery is stated only beside a default port, the port Studio connects a resource on", () => {
+    // A manifest that states a resource discovery and leaves its defaults out (#3253).
     const portless = resourceDiscovering(
       () => {},
-      (m) => delete m.engines[0].connection.defaults.port,
+      (m) => delete m.engines[0].connection.defaults,
     );
     expect(refusalsFor(portless)).toEqual([refusal("resource-discovery-without-default-port", at)]);
     expect(validator.validateEngine(portless.engines[0])).toEqual({
@@ -14128,6 +14130,27 @@ describe("the optional facts of the connection", () => {
     expect(refusalsFor(accepting(() => {}))).toEqual([refusal("connection-string-accepted-unread", at)]);
     expect(refusalsFor(accepting((m) => connectionOf(m).fields.push("connectionString")))).toEqual([
       refusal("connection-string-accepted-unread", at),
+    ]);
+  });
+
+  // Each default the dialog fills in is left out where it fills in nothing, and the record where it fills in neither.
+  test.each([
+    ["defaults/port", { host: "localhost" }, { host: "localhost", port: null }],
+    ["defaults/host", { port: 7000 }, { port: 7000, host: null }],
+  ])(
+    "a manifest that leaves out %s is admitted, and one stating its default is refused as default-stated",
+    (member, leftOut, stated) => {
+      expect(refusalsFor(manifest((m) => (connectionOf(m).defaults = leftOut)))).toEqual([]);
+      expect(refusalsFor(manifest((m) => (connectionOf(m).defaults = stated)))).toEqual([
+        refusal("default-stated", `${CONNECTION}/${member}`),
+      ]);
+    },
+  );
+
+  test("a manifest that leaves the defaults out is admitted, and an empty defaults record is refused as too-few", () => {
+    expect(refusalsFor(manifest((m) => delete connectionOf(m).defaults))).toEqual([]);
+    expect(refusalsFor(manifest((m) => (connectionOf(m).defaults = {})))).toEqual([
+      refusal("too-few", `${CONNECTION}/defaults`),
     ]);
   });
 

@@ -53,6 +53,8 @@ export const ABSENT_READINGS = Object.freeze({
   "engines[].connection.declaredFields": NONE,
   "engines[].connection.declaredFields[].dialog.control.numeric": false,
   "engines[].connection.declaredFields[].resolvable": false,
+  "engines[].connection.defaults.host": null,
+  "engines[].connection.defaults.port": null,
   "engines[].connection.dialog.absentValues": NONE,
   "engines[].connection.dialog.hints": NONE,
   "engines[].connection.dialog.labels": NONE,

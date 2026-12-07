@@ -75,7 +75,6 @@
           "schema",
           "password"
         ],
-        "defaults": {},
         "tls": {
           "modes": []
         },

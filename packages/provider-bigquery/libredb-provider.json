@@ -71,7 +71,6 @@
           "password",
           "location"
         ],
-        "defaults": {},
         "tls": {
           "modes": []
         },

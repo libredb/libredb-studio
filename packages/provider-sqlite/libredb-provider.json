@@ -80,7 +80,6 @@
         "fields": [
           "database"
         ],
-        "defaults": {},
         "connectionString": {
           "accepted": true
         },

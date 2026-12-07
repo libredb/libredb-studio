@@ -25,6 +25,7 @@
  */
 import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type { EngineDiscovery } from "@libredb/provider-sdk/manifest";
+import { composeFormEntry } from "@/lib/db/connection-compose";
 import { type EngineRecord, servedEngines } from "@/lib/db/server-catalog";
 import { readPackageDiscoveredConnection } from "@/lib/provider-host/package-functions";
 import type { DiscoveredService } from "./discovery-export";
@@ -165,9 +166,8 @@ export function mapToSeedConnection(service: DiscoveredService, match: EngineMat
   // The catalog may have changed since detection, and the two are exported to be called apart.
   const record = servedEngines().get(match.engine);
   if (record === undefined || discoveryOf(record) === undefined) return unserved(match.engine);
-  const port = record.source.package?.manifest.engines.find((candidate) => candidate.id === record.id)?.connection
-    .defaults?.port;
-  if (port === undefined) {
+  const port = composeFormEntry(record.client.connection.form).defaults.port;
+  if (port === null) {
     throw new TypeError(`mapToSeedConnection: the ${record.id} engine states discovery but no default port`);
   }
 

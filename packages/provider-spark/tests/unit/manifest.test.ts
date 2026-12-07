@@ -153,7 +153,7 @@ describe("the manifest", () => {
       requestFunctions: null,
     });
     expect(engine?.sqlStatements?.writtenIn).toBe("Spark SQL");
-    expect(engine?.connection.defaults.port).toBe(legacy.defaultPort);
+    expect(engine?.connection.defaults?.port).toBe(legacy.defaultPort);
   });
 
   test("each migration decline writes the line the legacy function wrote", () => {

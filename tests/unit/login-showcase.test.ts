@@ -19,7 +19,7 @@ import {
 } from "@/lib/catalog/login-showcase";
 import { loginCatalogFacts } from "@/lib/catalog/served-client-catalog";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import { composeStringEntry } from "@/lib/db/connection-compose";
+import { composeFormEntry, composeStringEntry } from "@/lib/db/connection-compose";
 import {
   type EngineRecord,
   forgetServerCatalog,
@@ -182,7 +182,7 @@ describe("the login showcase", () => {
                 ...(declared.color === undefined ? {} : { color: declared.color }),
               },
         scheme: composeStringEntry(record.client.connectionString).scheme,
-        port: record.client.connection.form.defaults.port ?? null,
+        port: composeFormEntry(record.client.connection.form).defaults.port,
       });
     }
     expect(showcase.find(({ id }) => id === "libredb")?.embedded).toBe(true);
@@ -218,6 +218,28 @@ describe("the login showcase", () => {
     // The login page's facts carry the showcase of the served records, composed on the server.
     installServerCatalog(operated);
     expect(loginCatalogFacts().showcase).toEqual(loginShowcaseOf(operated.engines.values(), order));
+  });
+
+  test("an engine that leaves its defaults out shows no port, and one that states a port shows it", () => {
+    const planted = (id: string, edit: (engine: { connection: Record<string, unknown> }) => void) =>
+      admittedFor(
+        `acme-${id}`,
+        admittedManifest(id, (engine) => edit(engine as unknown as { connection: Record<string, unknown> })),
+      );
+    const composed = composeServerCatalog(
+      [
+        planted("acmeportless", (engine) => delete engine.connection.defaults),
+        planted("acmeported", (engine) => (engine.connection.defaults = { port: 7443 })),
+      ],
+      [],
+      STUDIO_GRANT_REGISTER,
+    );
+    const ports = loginShowcaseOf(composed.engines.values(), []).map(({ id, port }) => [id, port]);
+
+    expect(ports).toEqual([
+      ["acmeported", 7443],
+      ["acmeportless", null],
+    ]);
   });
 
   test("a showcase order that is not a list of distinct engine ids is refused by name", () => {

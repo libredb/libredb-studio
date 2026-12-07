@@ -41,7 +41,7 @@ beforeAll(() =>
               "privateKeyPassphrase",
               "role",
             ];
-            engine.connection.defaults = {};
+            delete engine.connection.defaults;
             // The minimal manifest's engine leaves its dialog out (#3252), so the choices are its first member.
             engine.connection.dialog ??= {};
             (engine.connection.dialog as Record<string, unknown>).options = [
