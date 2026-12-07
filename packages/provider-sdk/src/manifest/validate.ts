@@ -343,6 +343,7 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "resource-kind-resource-duplicate",
   "resource-kind-label-duplicate",
   "resource-field-id-duplicate",
+  "resource-field-id-slot",
   "resource-field-reference-unknown",
   "resource-field-absent-misplaced",
   "resource-template-slot-unknown",
@@ -3541,6 +3542,12 @@ const RESOURCE_REFUSAL_SLOT = /\{([a-z][a-z0-9]{0,31})\}/g;
 /** The slots a resource discovery refusal's sentence may hold, each filled from a name and never from a Secret value. */
 const RESOURCE_REFUSAL_SLOTS: readonly string[] = Object.freeze(["secret", "user", "service", "name", "namespace"]);
 
+/**
+ * The slots a resource kind's Secret name template fills from the resource's and the user's names, which no user field
+ * id may repeat, so a template's slot names one value.
+ */
+const RESOURCE_NAME_SLOTS: readonly string[] = Object.freeze(["name", "user"]);
+
 /** The member every path a resource kind reads from the resource itself starts under. */
 const RESOURCE_SPEC = "/spec/";
 
@@ -3567,12 +3574,13 @@ function resourceFieldReferenceRefusals(
 /**
  * The rules of one resource kind the schema cannot state, at their pointers under `pointer`. A field id is stated once
  * among the kind's fields and its users' fields (`resource-field-id-duplicate`), since a template slot and the function's
- * values name a field by it. A field reference names a field of its member's level and class that is one value
- * (`resource-field-reference-unknown`): `tlsField` a boolean field of the resource, `service.nameField` a serviceName
- * field of the resource, `secret.supplied.field` a reference field of the resource, and `users.secretNameField` an
- * objectName field of the users. An absent text is stated only on a user field of one text value
- * (`resource-field-absent-misplaced`), the only field a template or the function reads in a missing value's place. A
- * template holds only its slots (`resource-template-slot-unknown`): `{name}` in the Service's, and in the Secret's also
+ * values name a field by it, and a user field's id is neither `name` nor `user` (`resource-field-id-slot`), the slots a
+ * Secret name template fills from the resource's and the user's names, so a slot never names both. A field reference
+ * names a field of its member's level and class that is one value (`resource-field-reference-unknown`): `tlsField` a
+ * boolean field of the resource, `service.nameField` a serviceName field of the resource, `secret.supplied.field` a
+ * reference field of the resource, and `users.secretNameField` an objectName field of the users. An absent text is
+ * stated only on a user field of one text value (`resource-field-absent-misplaced`), the only field a template or the
+ * function reads in a missing value's place. A template holds only its slots (`resource-template-slot-unknown`): `{name}` in the Service's, and in the Secret's also
  * `{user}` where the kind has users and the id of a user field that states an absent text. A key the operator also
  * writes is never kept (`resource-secret-key-repeated`), a supplied Secret's required key is kept
  * (`resource-supplied-key-unkept`), and a supplied Secret is never beside the generic type Opaque
@@ -3600,6 +3608,9 @@ function resourceKindRefusals(kind: ResourceKind, pointer: string): SchemaRefusa
   for (const [field, at, user] of leveled) {
     if (ids.has(field.id)) refusals.push(schemaRefusal("resource-field-id-duplicate", `${at}/id`));
     ids.add(field.id);
+    if (user && RESOURCE_NAME_SLOTS.includes(field.id)) {
+      refusals.push(schemaRefusal("resource-field-id-slot", `${at}/id`));
+    }
     if (field.absent !== undefined && (!user || field.each !== undefined || field.as === "boolean")) {
       refusals.push(schemaRefusal("resource-field-absent-misplaced", `${at}/absent`));
     }
@@ -4561,6 +4572,8 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The resource kind label at ${at} repeats the label of an earlier kind of the engine.`;
     case "resource-field-id-duplicate":
       return `The field id at ${at} repeats the id of an earlier field of its kind or of its kind's users.`;
+    case "resource-field-id-slot":
+      return `The user field id at ${at} is name or user, the slots a Secret name template fills from the resource's and the user's names, so a template could not tell the field from the name.`;
     case "resource-field-reference-unknown":
       return `The field reference at ${at} names no field of the level and class its member reads, or names a list field.`;
     case "resource-field-absent-misplaced":

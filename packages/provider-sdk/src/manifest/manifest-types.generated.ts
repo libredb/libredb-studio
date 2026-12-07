@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "eb90a398c36c1ad65ee7b1396fbee2d961af2ba17b9756645e3915a5bf997a88";
+export const MANIFEST_SCHEMA_SHA256 = "d7f1ee12cf1ba3fd56638abb5d2d45edb975fad393cc5f54316efc858be66e0d";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -281,7 +281,7 @@ export interface ResourceUsers {
   readonly databasesAt?: ResourcePointer;
 }
 
-/** One field discovery reads from a resource or a user and keeps in the export. id: its name, unique among the kind's fields and its users' fields. at: the pointer to it. as: its class, reference (a non-empty text naming an object), objectName (an RFC 1123 subdomain of up to 253 characters), serviceName (an RFC 1035 label), text63 (a text of 1 to 63 characters), word63 (1 to 63 letters, digits, underscores or hyphens) or boolean; a value outside its class leaves the row out. each: where the field is a list, the pointer in each of its first 64 items to the member its class holds for; left out where the field is one value. absent: for a user field that is one value, the text of 1 to 63 characters a name template and the function read where a user states none; left out where nothing is read in its place. */
+/** One field discovery reads from a resource or a user and keeps in the export. id: its name, unique among the kind's fields and its users' fields, and for a user field neither name nor user, the slots a Secret name template fills from the resource's and the user's names. at: the pointer to it. as: its class, reference (a non-empty text naming an object), objectName (an RFC 1123 subdomain of up to 253 characters), serviceName (an RFC 1035 label), text63 (a text of 1 to 63 characters), word63 (1 to 63 letters, digits, underscores or hyphens) or boolean; a value outside its class leaves the row out. each: where the field is a list, the pointer in each of its first 64 items to the member its class holds for; left out where the field is one value. absent: for a user field that is one value, the text of 1 to 63 characters a name template and the function read where a user states none; left out where nothing is read in its place. */
 export interface ResourceField {
   readonly id: ResourceFieldId;
   readonly at: ResourcePointer;
