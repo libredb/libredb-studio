@@ -19,7 +19,7 @@ import { logger } from "@/lib/logger";
 import type { SchemaDiff } from "@/lib/schema-diff/types";
 import { SQL_WRITING_BODY_MAX_BYTES, SQL_WRITTEN_IN_BROWSER_SENTENCE } from "@/lib/provider-host/server-sql-writing";
 import { parseResponseJSON } from "../../helpers/mock-next";
-import { withCatalog, type EditableEngine } from "../../helpers/package-catalog";
+import { withCatalog, type EditableEngine, withSqlWritingFacts } from "../../helpers/package-catalog";
 import { plantedSqlEngine } from "../../helpers/planted-sql-engine";
 
 const realAuth = await import("@/lib/auth");
@@ -71,8 +71,8 @@ function plantedWriting(own: OwnNames, functions: Readonly<Record<string, Provid
   return plantedSqlEngine({
     functions,
     edit: (engine: EditableEngine) => {
-      const writing = engine.sqlWriting as Record<string, Record<string, unknown>>;
-      (writing as Record<string, unknown>).placeholder = "placeholderDollar";
+      const writing = withSqlWritingFacts(engine);
+      writing.placeholder = "placeholderDollar";
       if (own.typedLiteral !== undefined) writing.export.typedLiteral = own.typedLiteral;
       if (own.declareFromSample !== undefined) writing.export.declareFromSample = own.declareFromSample;
       if (own.boundEdit !== undefined) writing.inlineEdit.boundEdit = own.boundEdit;

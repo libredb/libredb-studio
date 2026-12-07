@@ -46,6 +46,7 @@ import { quoteLiteral, unquoteLiteral } from "@/lib/sql/values";
 import { IDENTIFIER_NAMES, LITERAL_VALUES, RAW_LITERALS } from "./fixtures";
 import { generatorEngine } from "../../../helpers/generator-engine";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
+import { withSqlWritingFacts } from "../../../helpers/package-catalog";
 
 /**
  * Each shared building block answers what today's public function answers for one engine
@@ -182,7 +183,7 @@ const stating = (binaryLiteral: string): readonly [string, () => ClientEngine] =
   () =>
     plantedSqlEngine({
       edit: (engine) => {
-        (engine.sqlWriting as { export: Record<string, unknown> }).export.binaryLiteral = binaryLiteral;
+        withSqlWritingFacts(engine).export.binaryLiteral = binaryLiteral;
       },
     }).engine,
 ];

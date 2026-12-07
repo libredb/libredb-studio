@@ -1477,8 +1477,8 @@ describe("the function table", () => {
     expect(checkProviderModule(sqlRecord((r) => (r.functions.exampledb.readRequest = () => null)))).toEqual([
       refusal("function-undeclared", "/functions/exampledb/readRequest", { key: "readRequest" }),
     ]);
-    // A name in sqlWriting is one of Studio's shared functions, never the package's.
-    expect(sqlManifest().engines[0].sqlWriting.escapeLiteral).toBe("literalStandard");
+    // The SQL writing is Studio's standard, taken by name, which names no function of the package.
+    expect(sqlManifest().engines[0].sqlWriting).toBe("standard");
   });
 
   test("a dialect's request functions are held to the table both ways", () => {

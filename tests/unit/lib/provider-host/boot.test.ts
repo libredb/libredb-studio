@@ -65,6 +65,7 @@ import {
   rawManifest,
   withStateDirectory,
   withStatementLanguageData,
+  withSqlWritingFacts,
 } from "../../../helpers/package-catalog";
 
 /** The banner's advice line: the channels that serve the lock command, and nothing else. */
@@ -853,7 +854,7 @@ describe("boot admission", () => {
     const [unshared] = writePackages(providers, [
       {
         engine: (engine) => {
-          (engine.sqlWriting as Record<string, unknown>).quoteIdentifier = own;
+          withSqlWritingFacts(engine).quoteIdentifier = own;
         },
       },
     ]) as [Written];

@@ -27,6 +27,7 @@ import {
 import { plantedEngineId } from "../../../helpers/generator-engine";
 import { plantedClientCatalog, publishedClientCatalog } from "../../../helpers/planted-client-catalog";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
+import { sqlWritingFacts, withSqlWritingFacts } from "../../../helpers/package-catalog";
 
 /** The bundled engine a case exports from, by its id, or undefined for no connection. */
 type Dialect = string | undefined;
@@ -603,7 +604,7 @@ describe("buildResultExport — a binary value in a statement", () => {
   test("writes the 0x… form for the dialects that reject X'…'", () => {
     const { engine } = plantedSqlEngine({
       edit: (planted) => {
-        (planted.sqlWriting as { export: Record<string, unknown> }).export.binaryLiteral = "binaryZeroX";
+        withSqlWritingFacts(planted).export.binaryLiteral = "binaryZeroX";
       },
     });
     const file = exportFile("sql-insert", source({ ...binaryRow(wire), engine }));
@@ -829,7 +830,7 @@ describe("buildResultExport — a declared type that cannot stand alone", () => 
   test("keeps a bare type only where the target engine stands behind it", () => {
     const standing = plantedSqlEngine({
       edit: (engine) => {
-        (engine.sqlWriting as { export: Record<string, unknown> }).export.standsAlone = ["varchar"];
+        withSqlWritingFacts(engine).export.standsAlone = ["varchar"];
       },
     }).engine;
     const plantedDdl = (engine: ClientEngine | undefined) =>
@@ -1246,8 +1247,7 @@ describe("buildResultExport: an engine's SQL writing from its catalog entry (#26
     const mark = randomUUID().replaceAll("-", "").slice(0, 12);
     const literals = { NaN: `nan_${mark}`, Infinity: `inf_${mark}`, "-Infinity": `ninf_${mark}` };
     const edit = (engine: object) => {
-      const writing = (engine as Record<string, Record<string, Record<string, unknown>>>).sqlWriting;
-      writing.export.nonFinite = literals;
+      withSqlWritingFacts(engine).export.nonFinite = literals;
     };
     const engine = plantedClientCatalog([id], [], { [id]: edit }).client.engines.find(
       (candidate) => candidate.id === id,
@@ -1397,10 +1397,11 @@ describe("buildSqlExport: an export fact an engine states, and its none", () => 
   });
 
   test("a cell the engine's typed literal writes is written by it, and one where it states none is written by the generic writer", () => {
-    // Both readings of `export.typedLiteral` on LibreDB's writing, the function the package names handed as Studio's
-    // server hands it: named, the cell of its declared type is written as the engine reads that type; at its none,
-    // null, the generic writer quotes it as text.
-    const libredb = declared("provider-libredb", "libredb");
+    // Both readings of `export.typedLiteral` on the record LibreDB stated before it took Studio's standard SQL writing
+    // by name (the SQL writing facts fixture), the function the package names handed as Studio's server hands it:
+    // named, the cell of its declared type is written as the engine reads that type; at its none, null, the generic
+    // writer quotes it as text.
+    const libredb = sqlWritingFacts();
     const marker = randomUUID();
     const rows = [{ tag: marker }];
     const columnTypes = { tag: "TAG" };

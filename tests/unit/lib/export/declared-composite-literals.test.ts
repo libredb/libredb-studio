@@ -18,14 +18,14 @@ import { randomUUID } from "node:crypto";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import { buildResultExport } from "@/lib/export/result-export";
 import { writeEngineSql } from "@/lib/provider-host/server-sql-writing";
-import type { EditableEngine } from "../../../helpers/package-catalog";
+import { type EditableEngine, withSqlWritingFacts } from "../../../helpers/package-catalog";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 
 type Json = Record<string, unknown>;
 
 /** The SQL writing of `engine` changed by `facts` at its top level and `exported` under its export. */
 function stating(engine: EditableEngine, facts: Json, exported: Json): void {
-  const writing = engine.sqlWriting as Json & { export: Json & { typeVocabulary: Json } };
+  const writing = withSqlWritingFacts(engine);
   Object.assign(writing, facts);
   Object.assign(writing.export, exported);
 }

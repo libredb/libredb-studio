@@ -9,7 +9,6 @@
  * slot or refused by name. A type name set is read-only by its `ReadonlySet` type: freezing a Set does not stop its `add`.
  */
 import { describe, expect, test } from "bun:test";
-import { committedPackageEngineDeclaration } from "../../../helpers/committed-package-catalog";
 import type { SqlWritingFacts } from "@libredb/provider-sdk/manifest";
 import { randomUUID } from "node:crypto";
 import { SHARED_SQL_WRITING_FUNCTIONS, type SqlWritingSlot } from "@libredb/provider-sdk/sql";
@@ -26,16 +25,18 @@ import * as exportShared from "@/lib/db/sql-writing/export-shared";
 import { NO_CONNECTION_SQL_WRITING } from "@/lib/db/sql-writing/no-connection";
 import * as shared from "@/lib/db/sql-writing/shared";
 import type { SqlWritingSpec } from "@/lib/db/sql-writing/types";
+import { sqlWritingFacts } from "../../../helpers/package-catalog";
+import { writesAlike } from "./writes-alike";
 
 /**
- * LibreDB's SQL writing as its provider package's committed manifest declares it, and its row composed by Studio's
- * composer: the subject of the cases below that read one engine's row. Its generated row stood here before LibreDB, the
- * last bundled engine, moved into its provider package (#3182).
+ * The SQL writing record LibreDB's provider package stated before it took Studio's standard SQL writing by name
+ * (#3253), kept as the SDK's SQL writing facts fixture, and its row composed by Studio's composer under LibreDB's id:
+ * the subject of the cases below that read one engine's row. Its generated row stood here before LibreDB, the last
+ * bundled engine, moved into its provider package (#3182).
  */
-const LIBREDB_WRITING = committedPackageEngineDeclaration("provider-libredb", "libredb")
-  .sqlWriting as unknown as SqlWritingFacts;
+const LIBREDB_WRITING: SqlWritingFacts = sqlWritingFacts();
 const LIBREDB_ROW = composeSqlWriting("libredb", LIBREDB_WRITING, {});
-/** Each subject's id, entry and composed row: LibreDB's package declaration, the committed declarations' since its move. */
+/** Each subject's id, entry and composed row: the record LibreDB stated, the committed declarations' since its move. */
 const SUBJECTS: readonly (readonly [string, typeof LIBREDB_WRITING, typeof LIBREDB_ROW])[] = [
   ["libredb", LIBREDB_WRITING, LIBREDB_ROW],
 ];
@@ -163,8 +164,8 @@ describe("Studio's SQL writing, composed from the declarations", () => {
       "insertForm",
     ]);
     expect(LIBREDB_ROW.temporalLiteral).toBeNull();
-    // Every hook stated by name is there, bound. No committed declaration states the CREATE TABLE key, so LibreDB's
-    // entry states it here, bound to the package's own function Studio's server hands the composition.
+    // Every hook stated by name is there, bound. No committed declaration states the CREATE TABLE key, so the record
+    // LibreDB stated states it here, bound to the package's own function Studio's server hands the composition.
     const createTableKeyClause = (quotedColumns: readonly string[]) => `PRIMARY KEY (${quotedColumns[0]})`;
     const libredbEntry = LIBREDB_WRITING;
     const hooked = composeSqlWriting(
@@ -380,6 +381,14 @@ describe("Studio's SQL writing, composed from the declarations", () => {
     expect(sqlWritingOf({ id: "libredb", client: { sqlWriting: "standard" } })).toBe(NO_CONNECTION_SQL_WRITING);
   });
 
+  test("the record fixture composes to a row equal to the standard row", () => {
+    // The fixture is the record 23 shipped engines stated before they took the standard by name, so the word changes
+    // what none of them writes.
+    expect(writesAlike(composeSharedSqlWriting(PACKAGE_ENGINE, sqlWritingFacts()), NO_CONNECTION_SQL_WRITING)).toBe(
+      true,
+    );
+  });
+
   test("the standard row and every record in it are frozen, a type pattern apart", () => {
     expect(frozenThrough(NO_CONNECTION_SQL_WRITING)).toBe(true);
     expect(Object.isFrozen(NO_CONNECTION_SQL_WRITING.export.typeVocabulary.floatType)).toBe(false);
@@ -436,8 +445,8 @@ describe("Studio's SQL writing, composed from the declarations", () => {
     }
     expect(frozenThrough(SQL_WRITING_FUNCTIONS)).toBe(true);
 
-    // An engine Studio does not ship gets every shared function by its vocabulary name, at every slot. The base is
-    // LibreDB's package declaration, which names only shared functions: a committed declaration that did stood here
+    // An engine Studio does not ship gets every shared function by its vocabulary name, at every slot. The base is the
+    // record LibreDB's package stated, which names only shared functions: a committed declaration that did stood here
     // until LibreDB, the last, moved into its provider package (#3182).
     const base = "libredb";
     const entry = LIBREDB_WRITING;
@@ -498,8 +507,8 @@ describe("Studio's SQL writing, composed from the declarations", () => {
   });
 
   test("a package's own function at a slot it may name one at binds Studio's refusal in the browser, and the function Studio's server hands", () => {
-    // The base is LibreDB's package declaration, which names only shared functions: no committed declaration is left
-    // since LibreDB, the last, moved into its provider package (#3182).
+    // The base is the record LibreDB's package stated, which names only shared functions: no committed declaration is
+    // left since LibreDB, the last, moved into its provider package (#3182).
     const entry = LIBREDB_WRITING;
     expect(
       (Object.keys(SLOT_NAMES) as OwnKind[]).every((kind) => {

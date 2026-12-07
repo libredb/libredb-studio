@@ -14,12 +14,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { composeEngineGrant } from "@libredb/provider-sdk/compose";
-import {
-  compileManifestValidator,
-  composeObjectModel,
-  type ProviderManifest,
-  type SqlWritingFacts,
-} from "@libredb/provider-sdk/manifest";
+import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
@@ -28,14 +23,6 @@ import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json"
 
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
-
-/** The SQL writing facts the engine states: a record of its own, never Studio's standard SQL writing by name. */
-function writingFacts(): SqlWritingFacts {
-  const writing = engine?.sqlWriting;
-  if (writing === undefined || writing === "standard")
-    throw new Error("the manifest states no SQL writing facts of its own");
-  return writing;
-}
 
 describe("the manifest", () => {
   test("the manifest validates with the SDK's validator for the one engine mongodb", () => {
@@ -58,11 +45,10 @@ describe("the manifest", () => {
       requestFunctions: { table: "mongodbTable", select: "mongodbSelect", count: "mongodbCount" },
     });
     // The legacy declaration named Studio's document writer; the SQL writing has no such member since #3247, and the
-    // package states no writing forms, so a MongoDB collection is offered no Generate Test Data.
+    // package takes Studio's standard SQL writing by name, which states no writing forms, so a MongoDB collection is
+    // offered no Generate Test Data.
     expect(legacyDeclaration.sqlWriting.insertDocuments).toBe("insertDocuments");
-    expect(engine?.sqlWriting).not.toBeNull();
-    expect(Object.hasOwn(writingFacts(), "insertDocuments")).toBe(false);
-    expect(Object.hasOwn(writingFacts(), "forms")).toBe(false);
+    expect(engine?.sqlWriting).toBe("standard");
     // The legacy declaration stated no language data, since Studio's module leg spoke mongo; the package states it,
     // named as that leg was, and the editor's language stays JSON, the tokenizer and completion table stated beside it.
     expect(legacyDeclaration.statementLanguageData).toBeNull();

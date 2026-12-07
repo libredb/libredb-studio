@@ -222,11 +222,25 @@ function everyGrammarFact(m: Json): void {
   });
 }
 
-/** The SQL writing facts of the fixture's one engine. */
-const sqlWritingOf = (m: Json): Json => m.engines[0].sqlWriting;
+/** A fresh copy of the SQL writing facts fixture: Studio's standard SQL writing stated whole, as an engine's own record. */
+function sqlWritingFactsFixture(): Json {
+  return JSON.parse(readFileSync(path.join(import.meta.dir, "../fixtures/sql-writing-facts.json"), "utf8"));
+}
+
+/**
+ * The SQL writing facts of `engine`, for a case to edit: the minimal fixture's engine takes Studio's standard SQL
+ * writing by name, so where it states the word, the facts fixture is stated in its place first.
+ */
+function writingFactsOf(engine: Json): Json {
+  if (engine.sqlWriting === "standard") engine.sqlWriting = sqlWritingFactsFixture();
+  return engine.sqlWriting;
+}
+
+/** The SQL writing facts of the fixture's one engine, as `writingFactsOf` answers them. */
+const sqlWritingOf = (m: Json): Json => writingFactsOf(m.engines[0]);
 
 /** The type vocabulary of the fixture's one engine's result export. */
-const vocabularyOf = (m: Json): Json => m.engines[0].sqlWriting.export.typeVocabulary;
+const vocabularyOf = (m: Json): Json => sqlWritingOf(m).export.typeVocabulary;
 
 /** The pointer of the fixture's one engine's SQL writing facts. */
 const SQL_WRITING = "/engines/0/sqlWriting";
@@ -244,6 +258,7 @@ const SCHEMA_PATH = path.join(import.meta.dir, "../../src/manifest/manifest.sche
 interface WrapperCountDeps {
   readonly compileManifestValidator: typeof compileManifestValidator;
   readonly manifest: Json;
+  readonly facts: Json;
   readonly readFileSync: typeof readFileSync;
 }
 
@@ -253,7 +268,8 @@ interface WrapperCountReport {
 }
 
 /**
- * Runs in the child, from its text, with the schema's path as its name: the minimal fixture whose wrapper pattern is
+ * Runs in the child, from its text, with the schema's path as its name: the minimal fixture, stating the SQL writing
+ * facts fixture in place of the standard word, whose wrapper pattern is
  * anchored, captures one group and fits the schema's length bound, yet takes 2 to the 50th steps to fail on the empty
  * string, since each of its 50 `(?:\B|\B)` alternations is retried before the group that can never match. Counting
  * that pattern's groups by running it against the empty string never returns, so the child is killed at its timeout.
@@ -261,6 +277,7 @@ interface WrapperCountReport {
 function runWrapperCount(deps: WrapperCountDeps, schemaPath: string): WrapperCountReport {
   const validator = deps.compileManifestValidator(deps.readFileSync(schemaPath));
   const manifest = JSON.parse(JSON.stringify(deps.manifest));
+  manifest.engines[0].sqlWriting = JSON.parse(JSON.stringify(deps.facts));
   const source = `^${"(?:\\B|\\B)".repeat(50)}((?!))$`;
   manifest.engines[0].sqlWriting.export.typeVocabulary.numericWrapper = { source, flags: "" };
   return { sourceLength: source.length, admitted: validator.validate(manifest).admitted };
@@ -274,6 +291,7 @@ const wrapperCountChild = boundedChild({
       names: ["compileManifestValidator"],
     },
     { from: path.join(import.meta.dir, "..", "fixtures", "minimal-manifest.json"), defaultAs: "manifest" },
+    { from: path.join(import.meta.dir, "..", "fixtures", "sql-writing-facts.json"), defaultAs: "facts" },
     { from: "node:fs", names: ["readFileSync"] },
   ],
   runCase: runWrapperCount,
@@ -10585,7 +10603,7 @@ describe("one engine declaration", () => {
 
   test("an engine declaration's SQL writing facts are held to the rules the schema cannot state, at pointers into it", () => {
     const declaration = engine();
-    const writing = declaration.sqlWriting;
+    const writing = writingFactsOf(declaration);
     writing.export.typeVocabulary.floatType = typePattern("^(x$", "i");
     writing.export.typeVocabulary.numericWrapper = typePattern("^x$");
     writing.export.typeVocabulary.bareTypeFamily.integer.push("money");
@@ -12045,7 +12063,7 @@ describe("declared composite literals and column statements", () => {
       refusal("pattern-invalid", `${COMPOSITES}/numberType/source`),
     ]);
     const declaration = composing(callForms()).engines[0];
-    declaration.sqlWriting.export.typedLiteral = "typedLiteral";
+    writingFactsOf(declaration).export.typedLiteral = "typedLiteral";
     expect(validator.validateEngine(declaration).admitted).toBe(true);
   });
 
@@ -13438,19 +13456,19 @@ describe("the optional facts of the SQL text and the SQL writing", () => {
     ],
     [
       "sqlWriting/export/typeVocabulary/bareTypeFamily/boolean",
-      (engine) => delete engine.sqlWriting.export.typeVocabulary.bareTypeFamily.boolean,
-      (engine) => (engine.sqlWriting.export.typeVocabulary.bareTypeFamily.boolean = []),
+      (engine) => delete writingFactsOf(engine).export.typeVocabulary.bareTypeFamily.boolean,
+      (engine) => (writingFactsOf(engine).export.typeVocabulary.bareTypeFamily.boolean = []),
     ],
     [
       "sqlWriting/export/createTableKey",
-      (engine) => delete engine.sqlWriting.export.createTableKey,
-      (engine) => (engine.sqlWriting.export.createTableKey = null),
+      (engine) => delete writingFactsOf(engine).export.createTableKey,
+      (engine) => (writingFactsOf(engine).export.createTableKey = null),
     ],
     // An engine whose driver declares no type in a wrapper's spelling leaves the wrapper out (#3253).
     [
       "sqlWriting/export/typeVocabulary/numericWrapper",
-      (engine) => delete engine.sqlWriting.export.typeVocabulary.numericWrapper,
-      (engine) => (engine.sqlWriting.export.typeVocabulary.numericWrapper = null),
+      (engine) => delete writingFactsOf(engine).export.typeVocabulary.numericWrapper,
+      (engine) => (writingFactsOf(engine).export.typeVocabulary.numericWrapper = null),
     ],
     // An engine that adds no query opener or set operator to the shared ones leaves the list out (#3253).
     [
@@ -13502,7 +13520,8 @@ describe("the optional facts of the SQL text and the SQL writing", () => {
     ["sqlWriting", "insertDocuments"],
   ])("a manifest stating %s/%s fits no form of the SQL writing, as an unknown key", (owner, key) => {
     const stated = manifest((draft) => {
-      const holder = owner.split("/").reduce((node: Json, member) => node[member], draft.engines[0]);
+      const [, ...members] = owner.split("/");
+      const holder = members.reduce((node: Json, member) => node[member], writingFactsOf(draft.engines[0]));
       holder[key] = null;
     });
     expect(refusalsFor(stated)).toEqual([refusal("no-variant", SQL_WRITING)]);
@@ -14760,23 +14779,24 @@ describe("the optional facts of the SQL readers, the SQL writing forms and the S
     ],
     [
       "sqlWriting/export/declareFromSample",
-      (engine) => delete engine.sqlWriting.export.declareFromSample,
-      (engine) => (engine.sqlWriting.export.declareFromSample = null),
+      (engine) => delete writingFactsOf(engine).export.declareFromSample,
+      (engine) => (writingFactsOf(engine).export.declareFromSample = null),
     ],
     [
       "sqlWriting/forms/createTable",
-      (engine) => (engine.sqlWriting.forms = forms()),
-      (engine) => (engine.sqlWriting.forms = forms(null)),
+      (engine) => (writingFactsOf(engine).forms = forms()),
+      (engine) => (writingFactsOf(engine).forms = forms(null)),
     ],
     [
       "sqlWriting/forms/createTable/autoIncrement",
-      (engine) => (engine.sqlWriting.forms = forms({ ...plainForm(), columnConstraints: true })),
-      (engine) => (engine.sqlWriting.forms = forms({ ...plainForm(), columnConstraints: true, autoIncrement: null })),
+      (engine) => (writingFactsOf(engine).forms = forms({ ...plainForm(), columnConstraints: true })),
+      (engine) =>
+        (writingFactsOf(engine).forms = forms({ ...plainForm(), columnConstraints: true, autoIncrement: null })),
     ],
     [
       "sqlWriting/forms/createTable/columnConstraints",
-      (engine) => (engine.sqlWriting.forms = forms(plainForm())),
-      (engine) => (engine.sqlWriting.forms = forms({ ...plainForm(), columnConstraints: false })),
+      (engine) => (writingFactsOf(engine).forms = forms(plainForm())),
+      (engine) => (writingFactsOf(engine).forms = forms({ ...plainForm(), columnConstraints: false })),
     ],
     [
       "sqlStatements/writtenIn",

@@ -24,7 +24,7 @@ import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { PackageFunctionError } from "@/lib/provider-host/package-functions";
 import type { ColumnSchema } from "@/lib/types";
-import { withCatalog } from "../../../helpers/package-catalog";
+import { withCatalog, withSqlWritingFacts } from "../../../helpers/package-catalog";
 import { PLANTED_ESTIMATE_PREFIX } from "../../../helpers/planted-sql-agent";
 import { plantedAnswer, plantedOverlayRun, plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
 
@@ -77,7 +77,7 @@ describe("a package engine's SQL dialect", () => {
     // A writer the declaration names is the one handed: a quote is written as that writer writes it.
     const doubled = plantedSqlOverlay({
       edit: (engine) => {
-        engine.sqlWriting = { ...engine.sqlWriting, escapeLiteral: "literalDoubleAndBackslash" };
+        withSqlWritingFacts(engine).escapeLiteral = "literalDoubleAndBackslash";
       },
     });
     await withCatalog(doubled.catalog, () => {
@@ -486,7 +486,7 @@ describe("a package engine's SQL dialect", () => {
   test("a package engine's profile quotes with its record's identifier writer and writes its shape tests through its functions", async () => {
     const backticked = plantedSqlOverlay({
       edit: (engine) => {
-        engine.sqlWriting = { ...engine.sqlWriting, quoteIdentifier: "identifierBacktickDoubled" };
+        withSqlWritingFacts(engine).quoteIdentifier = "identifierBacktickDoubled";
       },
     });
     const columns: ColumnSchema[] = [{ name: "email", type: "text", nullable: true, isPrimary: false }];

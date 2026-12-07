@@ -55,6 +55,7 @@ import {
   writeLock,
 } from "../../../helpers/provider-artifacts";
 import { valueImportClosure } from "../../../helpers/value-import-closure";
+import { withSqlWritingFacts } from "../../../helpers/package-catalog";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
 const SCHEMA_FILE = path.join(REPOSITORY_ROOT, "packages/provider-sdk/src/manifest/manifest.schema.json");
@@ -1369,7 +1370,7 @@ describe("the import and the record", () => {
 
   test("a package naming an SQL writing function outside Studio's shared functions is refused as value-not-allowed at a slot it may not name its own at", async () => {
     type Writing = Record<string, unknown> & { inlineEdit: Record<string, unknown>; export: Record<string, unknown> };
-    const writingOf = (manifest: Manifest): Writing => (manifest.engines[0] as { sqlWriting: Writing }).sqlWriting;
+    const writingOf = (manifest: Manifest): Writing => withSqlWritingFacts(manifest.engines[0] as object);
     // A slot's own name, the name a legacy declaration gives an engine's own function, is no shared function.
     const slotOwn = names();
     const slotOwnManifest = manifestFor(slotOwn.id);

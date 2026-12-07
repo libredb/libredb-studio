@@ -251,3 +251,9 @@ describe("the statement language sentence agent mode and a statement plan say", 
     );
   });
 });
+
+describe("the SQL writing", () => {
+  test("the engine takes Studio's standard SQL writing by name instead of restating its record", () => {
+    expect(manifest.engines.find((declared) => declared.id === "kafka")?.sqlWriting).toBe("standard");
+  });
+});

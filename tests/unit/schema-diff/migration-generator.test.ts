@@ -19,6 +19,7 @@ import type { StoredObject } from "@/lib/db/detailed-object";
 import type { ColumnDiff, SchemaDiff } from "@/lib/schema-diff/types";
 import { shippedEngines } from "../../helpers/shipped-engines";
 import { makeAddedTableDiff, makeModifiedTableDiff } from "../../helpers/schema-diff-fixtures";
+import { withSqlWritingFacts } from "../../helpers/package-catalog";
 
 // ============================================================================
 // Helpers
@@ -1102,7 +1103,7 @@ describe("generateMigrationSQL: a provider package's engine", () => {
 
   test("a package engine's names are quoted as its entry declares", () => {
     const backticked = plantedMigrationEngine((_ddl, engine) => {
-      (engine.sqlWriting as Record<string, unknown>).quoteIdentifier = "identifierBacktickDoubled";
+      withSqlWritingFacts(engine).quoteIdentifier = "identifierBacktickDoubled";
     }).engine;
     const sql = frozenMigration(FULL_DIFF, backticked);
     expect(sql).toContain("DROP TABLE IF EXISTS `app`.`legacy`;");

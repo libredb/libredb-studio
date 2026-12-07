@@ -60,6 +60,7 @@ import {
   type EditableEngine,
   manifestGrants,
   packageRow,
+  withSqlWritingFacts,
 } from "../../../helpers/package-catalog";
 import {
   composedSessionPackage,
@@ -342,8 +343,8 @@ function writesRequests(engine: EditableEngine): void {
 
 /** Names the package's own typed literal and bound edit, written on Studio's server. */
 function writesSql(engine: EditableEngine): void {
-  const writing = engine.sqlWriting as Record<string, Record<string, unknown>>;
-  (writing as Record<string, unknown>).placeholder = "placeholderQuestion";
+  const writing = withSqlWritingFacts(engine);
+  writing.placeholder = "placeholderQuestion";
   writing.export.typedLiteral = "acmeTyped";
   writing.inlineEdit.boundEdit = "acmeBound";
 }

@@ -192,3 +192,9 @@ describe("the manifest", () => {
     ]);
   });
 });
+
+describe("the SQL writing", () => {
+  test("the engine takes Studio's standard SQL writing by name instead of restating its record", () => {
+    expect(manifest.engines.find((declared) => declared.id === "snmp")?.sqlWriting).toBe("standard");
+  });
+});

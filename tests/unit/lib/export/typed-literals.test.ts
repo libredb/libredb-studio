@@ -3,6 +3,7 @@ import { SqlWrittenOnServerError, sqlWritingOf } from "@/lib/db/sql-writing";
 import { typedLiteral as typedLiteralOf } from "@/lib/export/typed-literals";
 import { committedPackageEngine } from "../../../helpers/committed-package-catalog";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
+import { withSqlWritingFacts } from "../../../helpers/package-catalog";
 
 // Each case reads the export row of a planted SQL package engine's served entry, or of a provider package's.
 
@@ -16,7 +17,7 @@ describe("typedLiteral: when nothing is typed", () => {
     // values that are not a string answer undefined because they are no declaration.
     const composite = plantedSqlEngine({
       edit: (engine) => {
-        (engine.sqlWriting as { export: Record<string, unknown> }).export.compositeLiterals = {
+        withSqlWritingFacts(engine).export.compositeLiterals = {
           array: { declared: "call", name: "Array", open: "[", close: "]" },
           map: { spelled: "interleaved", name: "Map", cell: "record", open: "map(", close: ")" },
           row: { spelled: "positional", name: "Tuple", open: "tuple(", close: ")" },

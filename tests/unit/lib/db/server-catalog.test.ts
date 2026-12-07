@@ -107,6 +107,7 @@ import {
   planByRequestFormat,
   withStatementLanguageData,
   withUrlForm,
+  withSqlWritingFacts,
 } from "../../../helpers/package-catalog";
 import { acmereadData, acmereadReadingData } from "../../../helpers/declared-agent-language";
 import { plantedDialect } from "../../../helpers/package-engine-capabilities";
@@ -1332,7 +1333,7 @@ describe("what the catalog composes", () => {
     ];
     for (const [change, name, slot] of cases) {
       const manifest = admittedManifest("acmeunshared", (engine) => {
-        const writing = structuredClone(engine.sqlWriting) as Record<string, Record<string, unknown>>;
+        const writing = structuredClone(withSqlWritingFacts(engine)) as Record<string, Record<string, unknown>>;
         change(writing);
         engine.sqlWriting = writing;
       });
@@ -1343,7 +1344,7 @@ describe("what the catalog composes", () => {
     // A name of the package's own at its typed literal composes: the record's row binds Studio's refusal there, since
     // Studio's server writes that SQL with the package's function (src/lib/provider-host/server-sql-writing.ts).
     const typed = admittedManifest("acmeownliteral", (engine) => {
-      const writing = structuredClone(engine.sqlWriting) as Record<string, Record<string, unknown>>;
+      const writing = structuredClone(withSqlWritingFacts(engine)) as Record<string, Record<string, unknown>>;
       writing.export.typedLiteral = own;
       engine.sqlWriting = writing;
     });

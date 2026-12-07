@@ -20,7 +20,7 @@ import {
 } from "@/lib/export/sql-export-chunks";
 import type { ResultExportSource } from "@/lib/export/result-export";
 import { writeEngineSql } from "@/lib/provider-host/server-sql-writing";
-import type { EditableEngine } from "../../../helpers/package-catalog";
+import { type EditableEngine, withSqlWritingFacts } from "../../../helpers/package-catalog";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 
 /** A planted engine whose package writes a typed literal of every text cell and skips a cell holding `skip`. */
@@ -33,7 +33,7 @@ function writingEngine(skip: string) {
       },
     },
     edit: (engine: EditableEngine) => {
-      (engine.sqlWriting as Record<string, Record<string, unknown>>).export.typedLiteral = "acmeTyped";
+      withSqlWritingFacts(engine).export.typedLiteral = "acmeTyped";
     },
   });
 }

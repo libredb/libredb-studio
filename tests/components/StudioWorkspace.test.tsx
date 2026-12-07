@@ -3,6 +3,7 @@ import "../setup-dom";
 import { mock } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { setupFramerMotionMock } from "../helpers/mock-monaco";
+import { withSqlWritingFacts } from "../helpers/package-catalog";
 import { plantedEditorEngine } from "../helpers/planted-editor-engine";
 import { publishedLibraryPackageEngines } from "../helpers/planted-client-catalog";
 import { plantedSqlEngine } from "../helpers/planted-sql-engine";
@@ -27,7 +28,7 @@ const PLANTED = (() => {
 const WRITING = plantedSqlEngine({
   functions: { acmeTyped: () => null },
   edit: (engine) => {
-    (engine.sqlWriting as Record<string, Record<string, unknown>>).export.typedLiteral = "acmeTyped";
+    withSqlWritingFacts(engine).export.typedLiteral = "acmeTyped";
   },
 });
 mock.module("@/workspace/library-package-engines", () => ({

@@ -197,3 +197,9 @@ describe("the manifest", () => {
     expect(Object.keys(record.functions?.opcua ?? {}).sort()).toEqual(["opcuaAgentRequest", "seedCheck"]);
   });
 });
+
+describe("the SQL writing", () => {
+  test("the engine takes Studio's standard SQL writing by name instead of restating its record", () => {
+    expect(manifest.engines.find((declared) => declared.id === "opcua")?.sqlWriting).toBe("standard");
+  });
+});

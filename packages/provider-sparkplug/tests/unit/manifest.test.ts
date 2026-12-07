@@ -291,3 +291,9 @@ function recordedRows(node: unknown): Record<string, unknown>[][] {
   const own = row !== null && typeof row === "object" && !Array.isArray(row) ? [[row as Record<string, unknown>]] : [];
   return [...own, ...Object.values(record).flatMap(recordedRows)];
 }
+
+describe("the SQL writing", () => {
+  test("the engine takes Studio's standard SQL writing by name instead of restating its record", () => {
+    expect(manifest.engines.find((declared) => declared.id === "sparkplug")?.sqlWriting).toBe("standard");
+  });
+});

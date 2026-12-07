@@ -2,8 +2,8 @@
  * The SQL writing names a package's engine may state (src/lib/provider-host/sql-writing-names.ts;
  * docs/providers/CONTRACT.md, clause S-16): only the vocabulary of Studio's shared SQL writing functions, the SDK's
  * `SHARED_SQL_WRITING_FUNCTIONS`, each at its own slot, but at the slots a package's engine may name a function of
- * its own at (`PACKAGE_SQL_WRITING_SLOTS`), which this check leaves to the function table. The check is pure, so these cases hand it the SQL writing of
- * the SDK's minimal manifest with one slot changed at a time.
+ * its own at (`PACKAGE_SQL_WRITING_SLOTS`), which this check leaves to the function table. The check is pure, so these cases hand it the SQL writing facts
+ * the SDK's fixture states, Studio's standard SQL writing stated whole, with one slot changed at a time.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
@@ -18,22 +18,14 @@ type SqlWriting = NonNullable<EngineDeclaration["sqlWriting"]>;
 /** A copy of an SQL writing segment a case edits, its members loosely typed and writable. */
 type Draft = Record<string, unknown> & { inlineEdit: Record<string, unknown>; export: Record<string, unknown> };
 
-const MINIMAL_MANIFEST = path.resolve(
+const SQL_WRITING_FACTS = path.resolve(
   import.meta.dir,
-  "../../../../packages/provider-sdk/tests/fixtures/minimal-manifest.json",
+  "../../../../packages/provider-sdk/tests/fixtures/sql-writing-facts.json",
 );
 
-/** The minimal manifest's SQL writing, every slot a vocabulary name or null. */
-function minimalSqlWriting(): SqlWriting {
-  const manifest = JSON.parse(readFileSync(MINIMAL_MANIFEST, "utf8")) as { engines: { sqlWriting: SqlWriting }[] };
-  const [engine] = manifest.engines;
-  if (engine === undefined) throw new Error("the minimal manifest states no engine");
-  return engine.sqlWriting;
-}
-
-/** An engine stating the minimal manifest's SQL writing, with `change` applied to a copy of it. */
+/** An engine stating the SQL writing facts fixture's record, with `change` applied to a fresh copy of it. */
 function engine(change: (writing: Draft) => void = () => {}): SqlWritingNaming {
-  const writing = structuredClone(minimalSqlWriting()) as unknown as Draft;
+  const writing = JSON.parse(readFileSync(SQL_WRITING_FACTS, "utf8")) as Draft;
   change(writing);
   return { sqlWriting: writing as unknown as SqlWriting };
 }
@@ -64,7 +56,7 @@ const PACKAGE_OWN: readonly string[] = [
 
 describe("unsharedSqlWritingPointers", () => {
   test("an SQL writing name outside Studio's shared functions is answered by its slot's pointer, in member order, and a shared name or null by none", () => {
-    // The minimal manifest names shared functions and null only, and an engine leaving its SQL writing out names nothing.
+    // The fixture names shared functions and null only, and an engine leaving its SQL writing out names nothing.
     expect(unsharedSqlWritingPointers(engine())).toEqual([]);
     expect(unsharedSqlWritingPointers({})).toEqual([]);
     // Every vocabulary name at its own slot is admitted.
