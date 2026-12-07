@@ -46,7 +46,6 @@
           "port": 8080
         },
         "connectionString": {
-          "accepted": true,
           "dialogOffersUri": true,
           "scheme": "libsql",
           "paste": {
@@ -247,9 +246,7 @@
           "nameQuote": null
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

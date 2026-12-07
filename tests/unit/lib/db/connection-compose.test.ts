@@ -36,7 +36,7 @@ function formEntryOf(engine: EngineDeclaration): ConnectionFormEntry {
   const { connection } = engine;
   return {
     displayName: engine.displayName,
-    defaults: connection.defaults,
+    ...(connection.defaults === undefined ? {} : { defaults: connection.defaults }),
     tls: connection.tls,
     ...(connection.dialog === undefined ? {} : { dialog: connection.dialog }),
     hostUriSchemes: connection.hostUriSchemes,
@@ -89,8 +89,12 @@ const LEFT_OUT: readonly (readonly [AbsentReadingMember, () => unknown])[] = [
   [`${CONNECTION}.declaredFields`, () => composeConnection(connectionWithout("declaredFields")).declaredFields],
   [`${CONNECTION}.seedOnly`, () => composeConnection(connectionWithout("seedOnly")).seedOnly],
   [
+    `${CONNECTION}.connectionString.accepted`,
+    () => composeConnection(connectionWithout("connectionString")).connectionString.accepted,
+  ],
+  [
     `${CONNECTION}.connectionString.dialogOffersUri`,
-    () => composeConnection({ ...smallestEngine().connection, connectionString: {} }).connectionString.dialogOffersUri,
+    () => composeConnection(connectionWithout("connectionString")).connectionString.dialogOffersUri,
   ],
   [`${CONNECTION}.agentCredential`, () => composeConnection(connectionWithout("agentCredential")).agentCredential],
   [
@@ -156,7 +160,10 @@ describe("composing an engine's connection", () => {
     expect(composed).toEqual({
       declaredFields: absentReading("engines[].connection.declaredFields"),
       seedOnly: absentReading("engines[].connection.seedOnly"),
-      connectionString: { dialogOffersUri: absentReading("engines[].connection.connectionString.dialogOffersUri") },
+      connectionString: {
+        accepted: absentReading("engines[].connection.connectionString.accepted"),
+        dialogOffersUri: absentReading("engines[].connection.connectionString.dialogOffersUri"),
+      },
       agentCredential: absentReading("engines[].connection.agentCredential"),
       readsTrustMaterial: absentReading("engines[].connection.readsTrustMaterial"),
       serverLevel: absentReading("engines[].connection.serverLevel"),
@@ -202,6 +209,45 @@ describe("composing an engine's connection", () => {
     const value = composed();
     expect(value).not.toBeUndefined();
     expect(value).toEqual(absentReading(member));
+  });
+
+  test("a connection that leaves its connection string out accepts none, offers no URI and reads no paste", () => {
+    const connection = connectionWithout("connectionString");
+
+    expect(composeConnection(connection).connectionString).toEqual({ accepted: false, dialogOffersUri: false });
+    expect(composeStringEntry(connection.connectionString)).toEqual({ scheme: null, paste: null, seedCheck: null });
+    // The control: an acceptance and a box the record states are composed as it states them.
+    const stated = composeConnection({ ...connection, connectionString: { accepted: true, dialogOffersUri: true } });
+    expect(stated.connectionString).toEqual({ accepted: true, dialogOffersUri: true });
+  });
+
+  test("a connection that leaves its defaults out fills in no port and no host", () => {
+    const entry: Partial<Record<string, unknown>> = { ...formEntryOf(smallestEngine()) };
+    delete entry.defaults;
+    const { defaults } = composeFormEntry(entry as unknown as ConnectionFormEntry);
+
+    expect(defaults).toEqual({
+      port: absentReading("engines[].connection.defaults.port"),
+      host: absentReading("engines[].connection.defaults.host"),
+    });
+    expect(defaults).toEqual({ port: null, host: null });
+    expect(Object.isFrozen(defaults)).toBe(true);
+    // The control: a default the record states is composed as it states it, and the one it leaves out at its none.
+    const stated = composeFormEntry({ ...formEntryOf(smallestEngine()), defaults: { port: 7000 } });
+    expect(stated.defaults).toEqual({ port: 7000, host: null });
+  });
+
+  test("a field rule that leaves its range out refuses no length", () => {
+    const [rule] = composeFormEntry({
+      ...formEntryOf(smallestEngine()),
+      fieldRules: [{ field: "host", required: "Enter a host." }],
+    }).fieldRules;
+
+    expect(rule?.charRange).toBeNull();
+    expect(rule?.charRange).toBe(absentReading("engines[].connection.fieldRules[].charRange"));
+    // The control: a range the rule states is composed as it states it.
+    const charRange = { min: 1, max: 253, sentence: "The host is at most 253 characters." };
+    expect(composeFormEntry(formEntryWithRangedRule()).fieldRules[0]?.charRange).toEqual(charRange);
   });
 
   test("a dialog that leaves its order out draws the engine's own order, and one that leaves its absent values out states none", () => {
@@ -266,7 +312,7 @@ describe("composing an engine's connection", () => {
     const format = { pattern: { source: "^[a-z]+$", flags: "" as const }, sentence: "Lower-case letters only." };
     const ruled = composeFormEntry({
       ...formEntryOf(engine),
-      fieldRules: [{ field: "host", required: "Enter a host.", format, charRange: null }],
+      fieldRules: [{ field: "host", required: "Enter a host.", format }],
     });
     expect(ruled.fieldRules).toEqual([{ field: "host", required: "Enter a host.", format, charRange: null }]);
     expect(composeStringEntry({ seedCheck: "checkSeed" }).seedCheck).toBe("checkSeed");

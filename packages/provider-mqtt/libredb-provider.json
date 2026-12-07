@@ -48,9 +48,6 @@
         "defaults": {
           "port": 1883
         },
-        "connectionString": {
-          "accepted": false
-        },
         "tls": {
           "modes": [
             "disable",
@@ -357,9 +354,7 @@
           "mqttread"
         ],
         "dialect": {
-          "name": "mqtt",
-          "offersSqlExport": true,
-          "historyMask": null
+          "name": "mqtt"
         },
         "language": {
           "queryLanguage": "json",
@@ -401,9 +396,7 @@
           "kind": "none"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

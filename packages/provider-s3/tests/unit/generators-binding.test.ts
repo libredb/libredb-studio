@@ -54,22 +54,31 @@ function answer(write: Request, segments: readonly string[], scope = { namesKey:
 describe("the dialect row and its request functions", () => {
   test("the dialect row is the legacy one with its two request functions, which the function table binds", () => {
     const { requestFunctions, ...offers } = engine.editor.dialect as NonNullable<typeof engine.editor.dialect>;
-    // The legacy row states its column profile, code generation and count offers as false and its request templates as
-    // null, which the manifest leaves out, each its only spelling of none (#3247, #3252), so the comparison is with the
-    // legacy row less those members.
-    const { offersColumnProfiling, offersCodeGeneration, offersCountQuery, generators, ...legacyOffers } =
-      legacyDeclaration.editor.dialect;
-    expect([offersColumnProfiling, offersCodeGeneration, offersCountQuery, generators]).toEqual([
-      false,
-      false,
-      false,
-      null,
-    ]);
-    expect(offers).toEqual(legacyOffers as never);
+    // The legacy row states its column profile, code generation and count offers as false and its request templates and
+    // history mask as null, which the manifest leaves out, each its only spelling of none (#3247, #3252, #3253), so the
+    // comparison is with the legacy row less those members; its SQL export offer, false, the manifest states as the
+    // withholding (#3253).
+    const {
+      offersColumnProfiling,
+      offersCodeGeneration,
+      offersCountQuery,
+      generators,
+      historyMask,
+      offersSqlExport,
+      ...legacyOffers
+    } = legacyDeclaration.editor.dialect;
+    expect([
+      offersColumnProfiling,
+      offersCodeGeneration,
+      offersCountQuery,
+      generators,
+      historyMask,
+      offersSqlExport,
+    ]).toEqual([false, false, false, null, null, false]);
+    expect(offers).toEqual({ ...legacyOffers, withholdsSqlExport: true } as never);
     expect(offers).toStrictEqual({
       name: "s3",
-      offersSqlExport: false,
-      historyMask: null,
+      withholdsSqlExport: true,
     });
     expect(requestFunctions).toEqual({ table: "s3TableQuery", select: "s3SelectQuery" });
     const names = readFunctionSlots(engine).names;

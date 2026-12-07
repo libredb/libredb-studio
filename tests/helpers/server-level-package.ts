@@ -74,8 +74,6 @@ export function serverLevelPackage(
           placement: [...(dialog?.placement ?? []), { field: level.field, where: "advanced" }],
         };
       }
-      // A connection string names its own database, so a case reads that one too.
-      declared.connection.connectionString = { accepted: true };
     },
   };
 }

@@ -10,14 +10,23 @@ import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { parsePaste } from "@/lib/connection-string-parser";
 import { composeServedPaste, type PasteSource, servedPasteRows } from "@/lib/db/connection-string";
+import { type ConnectionStringEntry, projectConnectionStrings } from "@/lib/db/engine-catalog/projection";
+import type { EngineDeclaration } from "@libredb/provider-sdk/manifest";
 import type { ConnectionStringPaste } from "@/lib/db/connection-string/types";
 import { admittedManifest, type PlantedUrlForm, withUrlForm } from "../../../helpers/package-catalog";
 
+/**
+ * `engine`'s connection string entry as Studio serves it (`projectConnectionStrings`), with no member where it states
+ * none.
+ */
+function entryOf(engine: EngineDeclaration): ConnectionStringEntry {
+  return projectConnectionStrings([engine])[engine.id];
+}
 /** A served engine `id` whose admitted manifest states `form` as its paste, as the catalog serves its client facts. */
 function formSource(id: string, form: PlantedUrlForm, catchAll = false): PasteSource {
   const [engine] = admittedManifest(id, withUrlForm(form, { catchAll })).engines;
   if (engine === undefined) throw new Error(`the planted manifest of ${id} has no engine`);
-  return { id, client: { connectionString: engine.connection.connectionString } };
+  return { id, client: { connectionString: entryOf(engine) } };
 }
 
 /** One scheme, port 7443, TLS require, its password carried by `?ticket=`, no user and no database. */

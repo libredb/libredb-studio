@@ -710,9 +710,12 @@ export function withApiKeyPair(engine: EditableEngine): void {
 export function opensLocalFile(engine: EditableEngine): void {
   engine.connection.fields = ["database"];
   delete engine.connection.serverLevel;
-  engine.connection.defaults = {};
+  delete engine.connection.defaults;
   engine.connection.opensLocalFile = true;
-  (engine.connection.connectionString as Record<string, unknown>).accepted = true;
+  engine.connection.connectionString = {
+    ...(engine.connection.connectionString as Record<string, unknown> | undefined),
+    accepted: true,
+  };
   engine.connection.sshTunnel = {
     offered: false,
     refusal: "This engine opens a file, so there is no address to forward.",
@@ -763,7 +766,6 @@ export function withFieldRules(engine: EditableEngine): void {
         pattern: { source: "^[a-z0-9.-]+$", flags: "" },
         sentence: "Host is letters, digits, dots and hyphens.",
       },
-      charRange: null,
     },
     {
       field: "user",
@@ -772,7 +774,6 @@ export function withFieldRules(engine: EditableEngine): void {
     {
       field: "database",
       required: "Enter the database. Nothing was sent.",
-      charRange: null,
     },
   ];
   engine.connection.dialog = {
@@ -815,7 +816,7 @@ export function withHostEndpoint(
 ): (engine: EditableEngine) => void {
   return (engine) => {
     engine.connection.fields = ["host", "user", "password"];
-    engine.connection.defaults = {};
+    delete engine.connection.defaults;
     engine.connection.hostEndpoint = { schemes: schemes.map((scheme) => ({ ...scheme })) };
   };
 }
@@ -999,7 +1000,6 @@ export function withDialogFacts(engine: EditableEngine): void {
         pattern: { source: "^[a-z0-9.-]+$", flags: "" },
         sentence: "Host is letters, digits, dots and hyphens.",
       },
-      charRange: null,
     },
     {
       field: "user",
@@ -1008,7 +1008,6 @@ export function withDialogFacts(engine: EditableEngine): void {
   ];
   connection.import = { label: "Import Acme profile", importer: "importer" };
   connection.connectionString = {
-    accepted: true,
     scheme: "acmeform",
     paste: { reader: "pasteReader", formats: ["acmeform://"], claims: ["acmeform://"] },
   };
@@ -1036,7 +1035,6 @@ export function withUrlForm(
   return (engine) => {
     const scheme = options.scheme === undefined ? (form.schemes[0]?.[0] ?? null) : options.scheme;
     engine.connection.connectionString = {
-      accepted: true,
       ...(scheme === null ? {} : { scheme }),
       paste: {
         ...(options.catchAll === true ? { catchAll: true } : {}),

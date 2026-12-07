@@ -158,7 +158,10 @@ describe("the manifest", () => {
 
     expect(engine?.connection.defaults).toEqual({ port: legacy.defaultPort });
     expect(engine?.editor.explainFormat).toBe(legacy.explainFormat);
-    expect(engine?.connection.connectionString.accepted).toBe(legacy.supportsConnectionString);
+    // The legacy provider read no connection string, and the manifest leaves the acceptance out, its one spelling of
+    // none (#3253).
+    expect(legacy.supportsConnectionString).toBe(false);
+    expect(engine?.connection).not.toHaveProperty(["connectionString", "accepted"]);
     // The legacy provider offered no maintenance operation, and the manifest leaves the list out, an engine's one
     // spelling of none (#3252).
     expect(legacy.maintenanceOperations).toEqual([]);

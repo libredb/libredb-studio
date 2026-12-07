@@ -45,9 +45,6 @@
         "defaults": {
           "port": 9042
         },
-        "connectionString": {
-          "accepted": false
-        },
         "tls": {
           "modes": [
             "disable",
@@ -198,9 +195,7 @@
           "nameQuote": null
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

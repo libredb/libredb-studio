@@ -216,8 +216,7 @@ describe("a dialect's request templates", () => {
         ...engine.editor,
         dialect: {
           name: dialect,
-          offersSqlExport: false,
-          historyMask: null,
+          withholdsSqlExport: true,
           generators,
         },
         language: { queryLanguage: "json", monacoId: "json", accent: "border-hue-cyan/40" },

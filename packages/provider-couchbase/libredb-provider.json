@@ -46,7 +46,6 @@
           "port": 8091
         },
         "connectionString": {
-          "accepted": true,
           "dialogOffersUri": true,
           "scheme": "couchbase",
           "paste": {
@@ -229,9 +228,7 @@
           "kind": "none"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

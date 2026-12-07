@@ -240,8 +240,8 @@ describe("resolveUpdateTarget", () => {
       expect(table("SELECT coalesce(a, b) AS s, id FROM users")).toBe("users");
     });
 
-    // The probe of `engines[].sqlText.updateTarget.extraQueryOpeners` in the isolation ratchet's STAMPED_MEMBERS: at
-    // its none, an empty list, a word that opens a query on the engine reads as a name, and the refusal is skipped.
+    // An engine that adds no query opener leaves the list out, which reads as the empty list (#3253): a word that opens
+    // a query on another engine reads as a name there.
     test("a query opener the engine adds reads as a second query and is refused, and reads as a word where the engine adds none", () => {
       const opening = sqlTextOf(
         plantedSqlEngine({
@@ -439,6 +439,33 @@ describe("resolveUpdateTarget", () => {
       });
       // And only there: `minus` is an ordinary column name on every other engine.
       expect(table("SELECT minus, id FROM users", SUBSCRIPTING)).toBe("users");
+    });
+
+    test("an engine that states no extra opener and no extra set operator still refuses the shared openers and set operations", () => {
+      // Both lists left out (#3253): the shared openers and set operators are read beside the engine's own words, never
+      // through them.
+      const unstated = sqlTextOf(
+        plantedSqlEngine({
+          edit: (planted) => {
+            const updateTarget = planted.sqlText.updateTarget as Record<string, unknown>;
+            delete updateTarget.extraQueryOpeners;
+            delete updateTarget.extraSetOperators;
+          },
+        }).engine,
+      );
+      if (unstated === null) throw new Error("the planted engine serves no SQL text");
+      for (const opener of ["SELECT o.note FROM orders o", "TABLE onecol", "FROM onecol", "VALUES (1)"]) {
+        expect(resolveWithRow(`SELECT p.id, (${opener}) AS n FROM products p`, unstated).kind).toBe("refused");
+      }
+      expect(resolveWithRow("WITH t AS (SELECT 1) SELECT id FROM t", unstated).kind).toBe("refused");
+      for (const operator of ["UNION", "UNION ALL", "EXCEPT", "INTERSECT"]) {
+        expect(resolveWithRow(`SELECT id FROM users ${operator} SELECT id FROM admins`, unstated)).toEqual({
+          kind: "refused",
+          reason: "This result combines more than one query, so there is no single table to write to",
+        });
+      }
+      // The control: a single-table query still reads its table under the row.
+      expect(resolveWithRow("SELECT id, name FROM users", unstated)).toEqual({ kind: "table", table: "users" });
     });
 
     test("refuses a word standing where the table stands", () => {

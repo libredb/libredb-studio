@@ -41,7 +41,7 @@ describe("MySQL's container discovery", () => {
       envKeys: ["MYSQL_ROOT_PASSWORD"],
       connection: "discoveredConnection",
     });
-    expect(engine?.connection.defaults.port).toBe(3306);
+    expect(engine?.connection.defaults?.port).toBe(3306);
     expect(MYSQL_FUNCTIONS.mysql.discoveredConnection).toBe(discoveredConnection);
     expect(record.functions?.mysql?.discoveredConnection).toBe(discoveredConnection);
   });

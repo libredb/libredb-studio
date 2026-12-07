@@ -70,9 +70,6 @@
             "refusal": "Oxia has no user name: clear User. A bearer token goes under Token."
           }
         ],
-        "connectionString": {
-          "accepted": false
-        },
         "tls": {
           "modes": [
             "disable",
@@ -327,8 +324,7 @@
         ],
         "dialect": {
           "name": "oxia",
-          "offersSqlExport": false,
-          "historyMask": null,
+          "withholdsSqlExport": true,
           "requestFunctions": {
             "table": "oxiaTableQuery",
             "select": "oxiaSelectQuery"
@@ -1119,9 +1115,7 @@
           "kind": "none"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

@@ -291,7 +291,7 @@ describe("the connection form layout", () => {
     const noPort = plantedClientCatalog(["acmenoportform"], [], {
       acmenoportform: (engine) => {
         engine.connection.fields = (engine.connection.fields as string[]).filter((field) => field !== "port");
-        engine.connection.defaults = {};
+        delete engine.connection.defaults;
       },
     }).client;
     expect(connectionFormLayout(engineConnectionForm(noPort, "acmenoportform"), {})).toMatchObject({

@@ -13,15 +13,23 @@ import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import { readServedPaste } from "@/lib/api/connection-paste";
 import { NO_SERVER_PASTE, parsePaste, readPaste, type ServerPasteAnswer } from "@/lib/connection-string-parser";
 import { type PasteSource, servedPasteRows } from "@/lib/db/connection-string";
+import { type ConnectionStringEntry, projectConnectionStrings } from "@/lib/db/engine-catalog/projection";
+import type { EngineDeclaration } from "@libredb/provider-sdk/manifest";
 import { pasteFormatsText } from "@/lib/connection-paste-formats";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { admittedManifest, withUrlForm } from "../../../helpers/package-catalog";
 
+/**
+ * `engine`'s connection string entry as Studio serves it (`projectConnectionStrings`), with no member where it states
+ * none.
+ */
+function entryOf(engine: EngineDeclaration): ConnectionStringEntry {
+  return projectConnectionStrings([engine])[engine.id];
+}
 /** A served engine `id` whose admitted manifest names the paste reader `pasteReader` claiming `claims`. */
 function readerSource(id: string, claims: readonly string[], catchAll = false) {
   const [engine] = admittedManifest(id, (declared) => {
     declared.connection.connectionString = {
-      accepted: true,
       paste: {
         reader: "pasteReader",
         // A paste that claims no generic transport scheme leaves the flag out.
@@ -33,7 +41,7 @@ function readerSource(id: string, claims: readonly string[], catchAll = false) {
   }).engines;
   if (engine === undefined) throw new Error(`the planted manifest of ${id} has no engine`);
   const client = {
-    connectionString: engine.connection.connectionString,
+    connectionString: entryOf(engine),
     displayName: id,
     location: "external" as const,
   };
@@ -44,7 +52,7 @@ function readerSource(id: string, claims: readonly string[], catchAll = false) {
 function formSource(id: string, catchAll = false): PasteSource {
   const [engine] = admittedManifest(id, withUrlForm({ schemes: [[id, 7000, null]] }, { catchAll })).engines;
   if (engine === undefined) throw new Error(`the planted manifest of ${id} has no engine`);
-  return { id, client: { connectionString: engine.connection.connectionString } };
+  return { id, client: { connectionString: entryOf(engine) } };
 }
 
 describe("a served paste read on the server", () => {
@@ -85,13 +93,11 @@ describe("a served paste read on the server", () => {
     // Each engine leaves the member out, an engine's only spelling of none (#3247, #3252).
     const [named] = admittedManifest("acmepastebare", (declared) => {
       declared.connection.connectionString = {
-        accepted: true,
         paste: { reader: "pasteReader", formats: ["acmepastebare://"], claims: ["acmepastebare://"] },
       };
     }).engines;
     const [form] = admittedManifest("acmepasteplain", (declared) => {
       declared.connection.connectionString = {
-        accepted: true,
         scheme: "acmepasteplain",
         paste: {
           formats: ["acmepasteplain://"],
@@ -102,7 +108,7 @@ describe("a served paste read on the server", () => {
     if (named === undefined || form === undefined) throw new Error("a planted manifest has no engine");
     const source = (engine: typeof named): PasteSource => ({
       id: engine.id,
-      client: { connectionString: engine.connection.connectionString },
+      client: { connectionString: entryOf(engine) },
     });
     const catchAll = readerSource("acmepastewide", ["https://"], true);
 
@@ -191,13 +197,11 @@ describe("a served paste read on the server", () => {
   test("an engine that states no paste has no paste row and its server route refuses, and a URL form that leaves user, database or a scheme's TLS out fills none of them", () => {
     // Each engine leaves the member out, an engine's only spelling of none (#3252).
     const manifest = admittedManifest("acmepasteabsent", (declared) => {
-      declared.connection.connectionString = { accepted: false };
+      delete declared.connection.connectionString;
     });
     const [absent] = manifest.engines;
     if (absent === undefined) throw new Error("the planted manifest of acmepasteabsent has no engine");
-    expect(
-      servedPasteRows([{ id: absent.id, client: { connectionString: absent.connection.connectionString } }]),
-    ).toEqual([]);
+    expect(servedPasteRows([{ id: absent.id, client: { connectionString: entryOf(absent) } }])).toEqual([]);
     // The route reads the engine's admitted declaration only, and refuses before any package code runs.
     const record = { id: absent.id, source: { package: { manifest } } } as unknown as EngineRecord;
     expect(readServedPaste(record, "acmepasteabsent://db.example.test")).toEqual({
@@ -209,7 +213,6 @@ describe("a served paste read on the server", () => {
     const [bare] = admittedManifest("acmepastelean", (declared) => {
       declared.connection.fields = ["host", "port", "user", "password", "database"];
       declared.connection.connectionString = {
-        accepted: true,
         paste: {
           formats: ["acmepastelean://"],
           urlForm: { schemes: [{ scheme: "acmepastelean", defaultPort: 7000 }] },
@@ -217,7 +220,7 @@ describe("a served paste read on the server", () => {
       };
     }).engines;
     if (bare === undefined) throw new Error("the planted manifest of acmepastelean has no engine");
-    const [row] = servedPasteRows([{ id: bare.id, client: { connectionString: bare.connection.connectionString } }]);
+    const [row] = servedPasteRows([{ id: bare.id, client: { connectionString: entryOf(bare) } }]);
     if (row === undefined || row.reads !== "browser") throw new Error("the URL form's row is not read in the browser");
     const ticket = randomUUID();
     expect(row.paste.parse(`acmepastelean://reader:${ticket}@db.example.test:7100/shop`)).toEqual({

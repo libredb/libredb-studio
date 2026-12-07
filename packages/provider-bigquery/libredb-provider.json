@@ -71,10 +71,6 @@
           "password",
           "location"
         ],
-        "defaults": {},
-        "connectionString": {
-          "accepted": false
-        },
         "tls": {
           "modes": []
         },
@@ -203,9 +199,7 @@
           "nameQuote": null
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

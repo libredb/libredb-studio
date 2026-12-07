@@ -101,7 +101,7 @@ export function withPlantedDeclaredFields(engine: EditableEngine): void {
   };
   engine.connection.fieldRules = [
     ...((engine.connection.fieldRules ?? []) as unknown[]),
-    { field: "tenantPhrase", required: PHRASE_REQUIRED, charRange: null },
+    { field: "tenantPhrase", required: PHRASE_REQUIRED },
   ];
 }
 

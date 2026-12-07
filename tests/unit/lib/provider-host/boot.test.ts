@@ -786,8 +786,7 @@ describe("boot admission", () => {
     const [tableMember, selectMember] = [generated(), generated()];
     const ownMembers = {
       offersCodeGeneration: true,
-      offersSqlExport: false,
-      historyMask: null,
+      withholdsSqlExport: true,
       generators: {
         table: { objectMember: tableMember, members: [{ name: generated(), value: 20 }] },
         select: { objectMember: selectMember, members: [{ name: generated(), value: true }] },
@@ -819,12 +818,16 @@ describe("boot admission", () => {
     if (entry === undefined) throw new Error(`${mine.id} is not in the served catalog`);
     expect(entry.client.editor.queryDialect).toBe(own);
     expect(entry.client.editor.tabType).toBe(own);
-    // The row leaves its column profile and count offers out, which its served row composes as none.
+    // The row leaves its column profile and count offers and its history mask out, which its served row composes as
+    // none, and states that it withholds the SQL export, which its served row composes as not offered.
     expect(entry.client.editor.dialect).toEqual({
       tabType: own,
       offersColumnProfiling: false,
+      offersCodeGeneration: ownMembers.offersCodeGeneration,
       offersCountQuery: false,
-      ...ownMembers,
+      offersSqlExport: false,
+      historyMask: null,
+      generators: ownMembers.generators,
     });
     expect(entry.client.editor.tabEditor).toEqual({ monacoId });
     expect<string>(tabTypeOf(entry)).toBe(own);

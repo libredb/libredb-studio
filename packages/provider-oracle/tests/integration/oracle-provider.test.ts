@@ -1902,7 +1902,7 @@ describe("OracleProvider", () => {
       // the UI's EXPLAIN builder has no EXPLAIN PLAN FOR / DBMS_XPLAN flow, so advertising
       // the capability made the Explain action silently run the unmodified query.
       expect(Object.hasOwn(ENGINE.editor, "explainFormat")).toBe(false);
-      expect(ENGINE.connection.connectionString.accepted).toBe(true);
+      expect(ENGINE.connection.fields).toContain("connectionString");
       // `UPDATE t SET c = v WHERE pk = v` is core Oracle DML - the shape the inline
       // row editor builds (#269).
       expect(ENGINE.sqlWriting.forms.inlineRowEdit).toBe("offered");

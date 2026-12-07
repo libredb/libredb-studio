@@ -218,7 +218,7 @@ describe("the CloudNativePG family", () => {
       kind: "connection",
       fields: { user: billingOwner, password, database: "app" },
     });
-    expect(engine?.connection.defaults.port).toBe(5432);
+    expect(engine?.connection.defaults?.port).toBe(5432);
   });
 
   test("skips a Secret without a username, a password, or, for <name>-app, a dbname or a valid port", () => {

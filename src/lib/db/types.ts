@@ -610,8 +610,8 @@ export function offersCountQuery(
  *
  * Both formats write a table of rows for a SQL database. A result whose records are not rows of such a table
  * cannot become one: a vector cell is written as quoted text into a `TEXT` column, a file that loads nowhere as a
- * vector. A dialect declines them through its row's `offersSqlExport: false` (`dialect`, from the engine's catalog
- * entry).
+ * vector. A dialect declines them where its manifest row states `withholdsSqlExport: true`, which its catalog entry's
+ * row (`dialect`) carries as `offersSqlExport: false`.
  *
  * Everything else keeps them, unlike the row-menu gates above: no dialect row, and a row that offers them. The gate
  * reads no capabilities: the row is the entry's, known before provider-meta answers. The menu offered both to every

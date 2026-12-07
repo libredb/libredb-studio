@@ -42,8 +42,6 @@ describe("the manifest", () => {
       offersColumnProfiling: true,
       offersCodeGeneration: true,
       offersCountQuery: true,
-      offersSqlExport: true,
-      historyMask: null,
       requestFunctions: { table: "mongodbTable", select: "mongodbSelect", count: "mongodbCount" },
     });
     // The legacy declaration named Studio's document writer; the SQL writing has no such member since #3247, and the
@@ -154,7 +152,7 @@ describe("the manifest", () => {
   });
 
   test("the paste is read by the package's reader, which claims mongodb:// and mongodb+srv://", () => {
-    expect(engine?.connection.connectionString.paste).toEqual({
+    expect(engine?.connection.connectionString?.paste).toEqual({
       reader: "pasteReader",
       formats: ["mongodb://"],
       claims: ["mongodb://", "mongodb+srv://"],
@@ -164,8 +162,8 @@ describe("the manifest", () => {
     expect(engine?.connection.defaults).toEqual({ port: 27017 });
     expect(legacyCapabilities.capabilities.defaultPort).toBe(27017);
     // The connection string is still accepted whole, and the dialog still offers it.
-    expect(engine?.connection.connectionString.accepted).toBe(true);
-    expect(engine?.connection.connectionString.dialogOffersUri).toBe(true);
+    expect(engine?.connection.fields).toContain("connectionString");
+    expect(engine?.connection.connectionString?.dialogOffersUri).toBe(true);
   });
 
   test("the compatibility entries name MongoDB at the three probed servers and FerretDB with the legacy caveats", () => {

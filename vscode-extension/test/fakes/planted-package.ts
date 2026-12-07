@@ -309,8 +309,7 @@ function withJsonDialect(
     ...(engine.editor as Record<string, unknown>),
     dialect: {
       name: id,
-      offersSqlExport: false,
-      historyMask: null,
+      withholdsSqlExport: true,
       ...(requestFunctions !== undefined && { requestFunctions: { ...requestFunctions } }),
     },
     language: {

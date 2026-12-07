@@ -277,8 +277,7 @@ function engineOf(manifest: Manifest): EngineOf {
 function dialectRow(name: string): Record<string, unknown> {
   return {
     name,
-    offersSqlExport: false,
-    historyMask: null,
+    withholdsSqlExport: true,
   };
 }
 
@@ -1525,8 +1524,7 @@ describe("the import and the record", () => {
       };
       (engine.editor as Record<string, unknown>).dialect = {
         name: `acme${randomUUID().replaceAll("-", "").slice(0, 12)}`,
-        offersSqlExport: false,
-        historyMask: null,
+        withholdsSqlExport: true,
         requestFunctions: {
           table: "treeClickRequest",
           select: "generateQueryRequest",
@@ -1767,8 +1765,8 @@ describe("the function table", () => {
     const naming = (): { own: ReturnType<typeof names>; manifest: Manifest } => {
       const own = names();
       const manifest = manifestFor(own.id);
-      const engine = manifest.engines[0] as { connection: { connectionString: Record<string, unknown> } };
-      engine.connection.connectionString.seedCheck = "acmeSeedCheck";
+      const engine = manifest.engines[0] as { connection: { connectionString?: Record<string, unknown> } };
+      engine.connection.connectionString = { ...engine.connection.connectionString, seedCheck: "acmeSeedCheck" };
       return { own, manifest };
     };
 

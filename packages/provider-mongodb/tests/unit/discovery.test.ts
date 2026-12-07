@@ -35,7 +35,7 @@ describe("MongoDB's container discovery", () => {
       envKeys: ["MONGO_INITDB_ROOT_USERNAME", "MONGO_INITDB_ROOT_PASSWORD"],
       connection: "discoveredConnection",
     });
-    expect(engine?.connection.defaults.port).toBe(27017);
+    expect(engine?.connection.defaults?.port).toBe(27017);
     expect(MONGODB_FUNCTIONS.mongodb.discoveredConnection).toBe(discoveredConnection);
     expect(record.functions?.mongodb?.discoveredConnection).toBe(discoveredConnection);
   });

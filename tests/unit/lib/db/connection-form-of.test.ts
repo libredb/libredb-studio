@@ -72,6 +72,28 @@ describe("connectionFormOf", () => {
     expect(form.showConnectionStringToggle).toBe(false);
   });
 
+  test("an engine that leaves its defaults out fills in an empty default port and no default host", () => {
+    const formOf = (edit: (connection: Record<string, unknown>) => void) => {
+      const engine = plantedClientCatalog(["acmeform"], [], {
+        acmeform: (planted) => {
+          withDialogFacts(planted);
+          edit(planted.connection as Record<string, unknown>);
+        },
+      }).client.engines.find(({ id }) => id === "acmeform");
+      if (engine === undefined) throw new Error("the planted catalog serves no acmeform");
+      return connectionFormOf(engine);
+    };
+
+    // An engine whose dialog fills in nothing leaves the record out (#3253).
+    const left = formOf((connection) => delete connection.defaults);
+    expect(left.defaultPort).toBe("");
+    expect(Object.hasOwn(left, "defaultHost")).toBe(false);
+    // The control: a port stated alone fills in the port and no host.
+    const ported = formOf((connection) => (connection.defaults = { port: 7443 }));
+    expect(ported.defaultPort).toBe("7443");
+    expect(Object.hasOwn(ported, "defaultHost")).toBe(false);
+  });
+
   test("a package engine's named import binds nothing in the browser: its form offers the import, read on the server", () => {
     const engine = plantedEngine();
     expect(engine.client.connection.form.import?.importer).toBe("importer");

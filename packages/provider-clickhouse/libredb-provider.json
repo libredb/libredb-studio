@@ -46,7 +46,6 @@
           "port": 8123
         },
         "connectionString": {
-          "accepted": true,
           "dialogOffersUri": true,
           "scheme": "clickhouse",
           "paste": {
@@ -224,9 +223,7 @@
           "nameQuote": null
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

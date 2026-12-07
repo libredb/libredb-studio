@@ -173,7 +173,7 @@ describe("the manifest", () => {
   });
 
   test("the paste is the URL form, redis:// plain and rediss:// with require, default port 6379, with user and database", () => {
-    expect(engine?.connection.connectionString.paste).toEqual({
+    expect(engine?.connection.connectionString?.paste).toEqual({
       formats: ["redis://", "rediss://"],
       urlForm: {
         schemes: [

@@ -393,8 +393,8 @@ function composedForm(
         );
   return {
     label: entry.displayName,
-    defaultPort: defaults.port === undefined ? "" : String(defaults.port),
-    ...(defaults.host === undefined ? {} : { defaultHost: defaults.host }),
+    defaultPort: defaults.port === null ? "" : String(defaults.port),
+    ...(defaults.host === null ? {} : { defaultHost: defaults.host }),
     showConnectionStringToggle: offersUri,
     connectionFields: fields,
     ...(declaredFields === undefined ? {} : { declaredFields }),

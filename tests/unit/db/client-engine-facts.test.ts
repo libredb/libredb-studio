@@ -33,9 +33,11 @@ import { type EngineRecord, type ServerCatalog, servedPackage } from "@/lib/db/s
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
 import { dialectGeneratorRefusal, DIALECT_GENERATORS_REFUSED_SENTENCE } from "@/lib/db/query-generators";
-import { offersCodeGeneration, offersCountQuery, type ProviderCapabilities } from "@/lib/db/types";
+import { offersCodeGeneration, offersCountQuery, offersSqlExport, type ProviderCapabilities } from "@/lib/db/types";
 import { EXPLAIN_FORMATS, getExplainStrategy, heldPlanOffer } from "@/lib/explain";
 import { MARKER, stringsOf } from "../../helpers/client-facts-census";
+import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
+import { shippedEngines } from "../../helpers/shipped-engines";
 import { CONSOLE_ROUTE_DATA } from "../../helpers/console-route-engine";
 import { acmereadData } from "../../helpers/declared-agent-language";
 import {
@@ -427,7 +429,7 @@ describe("client engine facts", () => {
     // templates are left out, each read at its absent reading.
     const declaration = structuredClone(admittedManifest("acmeclientrow").engines[0]) as AuthoredDeclaration;
     const editor = declaration.editor as Record<string, unknown>;
-    editor.dialect = { name, offersSqlExport: false, historyMask: null };
+    editor.dialect = { name, withholdsSqlExport: true };
     editor.language = { queryLanguage: "json", monacoId: "json", accent: HELD_EDITOR_LANGUAGES.json.accent };
 
     const row = projectQueryEditorFacts([declaration]).queryDialects[name];
@@ -450,6 +452,69 @@ describe("client engine facts", () => {
       client: { sqlRequestFunctions: null, editor: { queryDialect: name, dialect: row ?? null } },
     };
     expect(dialectGeneratorRefusal(engine)).toBe(DIALECT_GENERATORS_REFUSED_SENTENCE);
+  });
+
+  test("a dialect row that leaves its history mask out has none", () => {
+    // A row whose history keeps a statement as typed leaves its mask out (#3253), read at its absent reading.
+    const name = `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
+    const rowOf = (dialect: Record<string, unknown>) => {
+      const declaration = structuredClone(admittedManifest("acmeclientmask").engines[0]) as AuthoredDeclaration;
+      const editor = declaration.editor as Record<string, unknown>;
+      editor.dialect = dialect;
+      editor.language = { queryLanguage: "json", monacoId: "json", accent: HELD_EDITOR_LANGUAGES.json.accent };
+      return projectQueryEditorFacts([declaration]).queryDialects[name];
+    };
+
+    expect(rowOf({ name })?.historyMask).toBeNull();
+    // The control: a mask the row states is composed as it states it.
+    expect(rowOf({ name, historyMask: { credentialFlags: ["--token"] } })?.historyMask).toEqual({
+      credentialFlags: ["--token"],
+    });
+  });
+
+  test("a dialect row offers the SQL export unless it withholds it, and an engine with no row offers it", () => {
+    // A row whose result export menu withholds the SQL formats states it, and one that offers them leaves the
+    // withholding out (#3253), read at its absent reading.
+    const name = `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
+    const rowOf = (members: Record<string, unknown>) => {
+      const manifest = admittedManifest("acmeclientexport", (engine) => {
+        const editor = engine.editor as Record<string, unknown>;
+        editor.dialect = { name, ...members };
+        editor.language = { queryLanguage: "json", monacoId: "json", accent: HELD_EDITOR_LANGUAGES.json.accent };
+      });
+      return projectQueryEditorFacts([manifest.engines[0] as AuthoredDeclaration]).queryDialects[name] ?? null;
+    };
+
+    const offering = rowOf({});
+    const withholding = rowOf({ withholdsSqlExport: true });
+    expect([offering?.offersSqlExport, offersSqlExport(offering)]).toEqual([true, true]);
+    expect([withholding?.offersSqlExport, offersSqlExport(withholding)]).toEqual([false, false]);
+    // An engine that declares no dialect has no row, and the export gate offers the SQL formats.
+    const plain = admittedManifest("acmeclientnorow");
+    expect(plain.engines[0].editor.dialect).toBeNull();
+    expect(projectQueryEditorFacts([plain.engines[0] as AuthoredDeclaration]).queryDialects).toEqual({});
+    expect(offersSqlExport(null)).toBe(true);
+  });
+
+  test("the record accepts a connection string exactly where its declaration states it", () => {
+    // A connection string names the engine's file only where the engine opens one (#3253): the acceptance is left out
+    // everywhere else, and read as false.
+    const catalog = publishedServerCatalog();
+    const engines = shippedEngines();
+    const read = engines.map(({ id, declaration }) => {
+      const record = recordOf(catalog, id);
+      return {
+        id,
+        stated: declaration.connection.connectionString?.accepted === true,
+        served: record.connection.connectionStringAccepted,
+        client: record.client.connection.connectionStringAccepted,
+      };
+    });
+
+    expect(read.filter(({ stated, served, client }) => served !== stated || client !== stated)).toEqual([]);
+    const accepting = engines.filter(({ declaration }) => declaration.connection.connectionString?.accepted === true);
+    expect(accepting.length).toBeGreaterThan(0);
+    expect(accepting.filter(({ grants }) => !grants.opensLocalFile).map(({ id }) => id)).toEqual([]);
   });
 
   test("a language is a console exactly where its console data is stated", () => {

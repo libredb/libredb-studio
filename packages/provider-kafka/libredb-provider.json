@@ -60,9 +60,6 @@
         "defaults": {
           "port": 9092
         },
-        "connectionString": {
-          "accepted": false
-        },
         "tls": {
           "modes": [
             "disable",
@@ -630,8 +627,6 @@
         ],
         "dialect": {
           "name": "kafka",
-          "offersSqlExport": true,
-          "historyMask": null,
           "generators": {
             "table": {
               "objectMember": "topic",
@@ -705,9 +700,7 @@
           "kind": "none"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

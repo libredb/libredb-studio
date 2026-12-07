@@ -9,6 +9,7 @@
  * (tests/helpers/planted-sql-engine.ts).
  */
 import { describe, expect, test } from "bun:test";
+import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import { grammarFromFacts, sqlTextOf } from "@/lib/db/sql-grammar";
 import { NO_CONNECTION_SQL_GRAMMAR } from "@/lib/db/sql-grammar/no-connection";
@@ -57,8 +58,15 @@ describe("an engine's SQL text from its catalog entry", () => {
     expect(row.grammar).toEqual(record.statementGrammar);
     expect(row.grammar).toEqual(grammarFromFacts(record.sqlText.grammar));
     expect(row.readsSqlText).toBe(record.sqlText.readsSqlText);
-    expect([...row.updateTarget.extraQueryOpeners]).toEqual([...record.sqlText.updateTarget.extraQueryOpeners]);
-    expect([...row.updateTarget.extraSetOperators]).toEqual([...record.sqlText.updateTarget.extraSetOperators]);
+    // The planted engine adds no query opener or set operator, so it leaves both lists out (#3253).
+    expect([...row.updateTarget.extraQueryOpeners]).toEqual([
+      ...(record.sqlText.updateTarget.extraQueryOpeners ??
+        absentReading("engines[].sqlText.updateTarget.extraQueryOpeners")),
+    ]);
+    expect([...row.updateTarget.extraSetOperators]).toEqual([
+      ...(record.sqlText.updateTarget.extraSetOperators ??
+        absentReading("engines[].sqlText.updateTarget.extraSetOperators")),
+    ]);
     expect(row.completion).toEqual({ formatSegment: null, readQuotedQualifier: null });
   });
 

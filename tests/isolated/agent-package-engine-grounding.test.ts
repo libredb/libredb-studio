@@ -108,8 +108,7 @@ const withOwnDialect = (engine: EditableEngine) => {
   engine.editor.fenceAliases = [OWN_ALIAS];
   engine.editor.dialect = {
     name: `${OWN}x`,
-    offersSqlExport: false,
-    historyMask: null,
+    withholdsSqlExport: true,
   };
   engine.editor.language = {
     queryLanguage: "json",
@@ -127,8 +126,7 @@ const SPELLED = `acmeagentspelled${randomUUID().slice(0, 8)}`;
 const withSpelling = (engine: EditableEngine) => {
   engine.editor.dialect = {
     name: `${SPELLED}x`,
-    offersSqlExport: false,
-    historyMask: null,
+    withholdsSqlExport: true,
   };
   (engine as Record<string, unknown>).objects = { ...structuredClone(TREE_MODEL), addressNameList: "collections" };
   const planted = statementCompletion();

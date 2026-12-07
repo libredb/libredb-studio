@@ -56,14 +56,15 @@ describe("the manifest", () => {
       Object.hasOwn(engine?.connection ?? {}, "hostHint"),
       Object.hasOwn(engine?.connection ?? {}, "hostIdentity"),
     ]).toEqual([false, false]);
-    expect(engine?.connection.connectionString.seedCheck).toBe("seedCheck");
+    expect(engine?.connection.connectionString?.seedCheck).toBe("seedCheck");
     const legacyHost = legacyDeclaration.connection.fieldRules.find((rule) => rule.field === "host");
     expect(legacyHost?.check).toBe("hostCheck");
     // The legacy rules less the check every one of them stated, the member the manifest no longer has, and less a
-    // required sentence or format the legacy rule states as null, which the manifest leaves out (#3252).
+    // required sentence or format (#3252) or a length range (#3253) the legacy rule states as null, which the manifest
+    // leaves out.
     expect(engine?.connection.fieldRules).toEqual(
       legacyDeclaration.connection.fieldRules.map(({ check: _, ...rule }) =>
-        Object.fromEntries(Object.entries(rule).filter(([member, value]) => member === "charRange" || value !== null)),
+        Object.fromEntries(Object.entries(rule).filter(([, value]) => value !== null)),
       ) as never,
     );
     expect(legacyDeclaration.sqlWriting.export.typedLiteral).toBe("typedLiteral");
@@ -81,7 +82,7 @@ describe("the manifest", () => {
       catchAll: false,
       formats: ["jdbc:snowflake://", "snowflake://", "a Snowflake account URL or host"],
     });
-    expect(engine?.connection.connectionString.paste).toEqual({
+    expect(engine?.connection.connectionString?.paste).toEqual({
       reader: "pasteReader",
       formats: ["jdbc:snowflake://", "snowflake://", "a Snowflake account URL"],
       claims: ["jdbc:snowflake://", "snowflake://", "https://"],

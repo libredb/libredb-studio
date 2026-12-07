@@ -156,8 +156,11 @@ const dialogIn = (connection: Json): Json => {
 /** The dialog of the fixture's one engine (`dialogIn`). */
 const dialogOf = (m: Json): Json => dialogIn(connectionOf(m));
 
-/** The connection string of the fixture's one engine. */
-const connectionStringOf = (m: Json): Json => m.engines[0].connection.connectionString;
+/**
+ * The connection string record of the fixture's one engine, added empty for a case to state members in where the
+ * fixture leaves it out (#3253): an engine that states none of its members leaves the record out.
+ */
+const connectionStringOf = (m: Json): Json => (m.engines[0].connection.connectionString ??= {});
 
 /** The editor facts of the fixture's one engine. */
 const editorOf = (m: Json): Json => m.engines[0].editor;
@@ -993,12 +996,14 @@ function kafkaManifest(): Json {
   return JSON.parse(readFileSync(path.join(import.meta.dir, "../fixtures/kafka-manifest.json"), "utf8"));
 }
 
-/** A dialect row named `kubectl` that offers nothing, masks `flags` and states no request templates. */
+/**
+ * A dialect row named `kubectl` that offers nothing, masks `flags`, its mask left out where `flags` is null, and states
+ * no request templates.
+ */
 function dialect(flags: unknown[] | null = ["--token"]): Json {
   return {
     name: "kubectl",
-    offersSqlExport: true,
-    historyMask: flags === null ? null : { credentialFlags: flags },
+    ...(flags === null ? {} : { historyMask: { credentialFlags: flags } }),
   };
 }
 
@@ -1026,15 +1031,15 @@ function urlFormPaste(schemes: [string, number, string | null][], members: Json 
 /** The minimal engine reshaped for a host that is an endpoint URL: a host field and no port field or default port. */
 function urlHosted(m: Json): void {
   connectionOf(m).fields = ["host", "user", "password", "database"];
-  connectionOf(m).defaults = {};
+  delete connectionOf(m).defaults;
 }
 
 /**
- * A field rule for `field` that states only what `members` gives: its required sentence and its format left out, and its
- * character range null.
+ * A field rule for `field` that states only what `members` gives: its required sentence, its format and its character
+ * range left out.
  */
 function fieldRule(field: string, members: Json = {}): Json {
-  return { field, charRange: null, ...members };
+  return { field, ...members };
 }
 
 /** A format whose pattern is `source` with `flags`, refused with a generated sentence. */
@@ -1112,12 +1117,6 @@ describe("schema refusals", () => {
     ["engines", (m: Json) => delete m.engines, "", "engines"],
     ["connection.fields", (m: Json) => delete m.engines[0].connection.fields, "/engines/0/connection", "fields"],
     [
-      "connection.connectionString.accepted",
-      (m: Json) => delete m.engines[0].connection.connectionString.accepted,
-      "/engines/0/connection/connectionString",
-      "accepted",
-    ],
-    [
       "facets.monitoring.storage",
       (m: Json) => delete m.engines[0].facets.monitoring.storage,
       "/engines/0/facets/monitoring",
@@ -1139,7 +1138,7 @@ describe("schema refusals", () => {
           member,
         ] as const,
     ),
-    ...["name", "offersSqlExport", "historyMask"].map(
+    ...["name"].map(
       (member) =>
         [
           `editor.dialect.${member}`,
@@ -1196,7 +1195,7 @@ describe("schema refusals", () => {
           member,
         ] as const,
     ),
-    ...["dashCommentNeedsSeparator", "extraQueryOpeners", "extraSetOperators"].map(
+    ...["dashCommentNeedsSeparator"].map(
       (member) =>
         [
           `sqlText.updateTarget.${member}`,
@@ -4294,6 +4293,8 @@ describe("schema refusals", () => {
     const restrictive = kafkaManifest();
     Object.assign(connectionOf(restrictive), {
       opensLocalFile: true,
+      // An engine that opens a local file and lists connectionString accepts the string (#3253).
+      connectionString: { ...connectionOf(restrictive).connectionString, accepted: true },
       sshTunnel: { offered: false, refusal: "Kafka does not run through an SSH tunnel. Turn the tunnel off." },
       seedOnly: {
         fields: ["acmeCertificatePath"],
@@ -5882,7 +5883,7 @@ describe("rules the schema cannot state", () => {
       dialogIn(connection).placeholders = [{ field: "tenantNote", text: "note" }];
       dialogIn(connection).shownWhen = [{ field: "tenantNote", when: { field: "brokerMode", equals: "a" } }];
       dialogIn(connection).absentValues = [{ field: "brokerMode", value: "a" }];
-      connection.fieldRules = [{ field: "tenantNote", required: "Note is required.", charRange: null }];
+      connection.fieldRules = [{ field: "tenantNote", required: "Note is required." }];
     });
     expect(refusalsFor(admitted)).toEqual([]);
 
@@ -5909,7 +5910,7 @@ describe("rules the schema cannot state", () => {
       ],
       [
         "a field rule",
-        (c) => (c.fieldRules = [{ field: "otherNote", required: "r", charRange: null }]),
+        (c) => (c.fieldRules = [{ field: "otherNote", required: "r" }]),
         "/engines/0/connection/fieldRules/0/field",
       ],
     ];
@@ -6224,7 +6225,7 @@ describe("rules the schema cannot state", () => {
     ]);
     // A URL form fills a port, which the engine does not take, so its own rule refuses it as well.
     expect(
-      stated((connection) => (connection.connectionString.paste = urlFormPaste([["exampledb", 7443, null]]))),
+      stated((connection) => (connection.connectionString = { paste: urlFormPaste([["exampledb", 7443, null]]) })),
     ).toEqual([
       refusal("url-form-field-undeclared", "/engines/0/connection/connectionString/paste/urlForm"),
       refusal("host-endpoint-with-url-form", AT),
@@ -6350,7 +6351,7 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(changed)).toEqual([refusal("field-rule-duplicate", "/engines/0/connection/fieldRules/2/field")]);
   });
 
-  test("a field rule that states nothing is refused as field-rule-empty", () => {
+  test("a rule that states only its field is refused as field-rule-empty", () => {
     const changed = manifest(
       (m) => (connectionOf(m).fieldRules = [fieldRule("user", { required: randomUUID() }), fieldRule("host")]),
     );
@@ -6678,18 +6679,20 @@ describe("rules the schema cannot state", () => {
     );
     const inTwoEngines = manifest((m) => {
       withSecond(m);
-      m.engines[0].connection.connectionString.paste = structuredClone(once);
-      m.engines[1].connection.connectionString.paste = structuredClone(once);
+      m.engines[0].connection.connectionString = { paste: structuredClone(once) };
+      m.engines[1].connection.connectionString = { paste: structuredClone(once) };
     });
     const twiceAfterAnEarlierEngine = manifest((m) => {
       withSecond(m);
-      m.engines[0].connection.connectionString.paste = structuredClone(once);
-      m.engines[1].connection.connectionString.paste = { ...twice, formats: ["exampledb://", "exampledb+http://"] };
+      m.engines[0].connection.connectionString = { paste: structuredClone(once) };
+      m.engines[1].connection.connectionString = {
+        paste: { ...twice, formats: ["exampledb://", "exampledb+http://"] },
+      };
     });
     const apart = manifest((m) => {
       withSecond(m);
-      m.engines[0].connection.connectionString.paste = structuredClone(once);
-      m.engines[1].connection.connectionString.paste = urlFormPaste([["otherdb", 7443, null]]);
+      m.engines[0].connection.connectionString = { paste: structuredClone(once) };
+      m.engines[1].connection.connectionString = { paste: urlFormPaste([["otherdb", 7443, null]]) };
     });
 
     expect(refusalsFor(inOneForm)).toEqual([
@@ -10551,7 +10554,7 @@ describe("one engine declaration", () => {
 
   test("an engine declaration's connection string is held to the rules the schema cannot state, at pointers into it", () => {
     const declaration = engine();
-    Object.assign(declaration.connection.connectionString, { scheme: "exampledb" });
+    declaration.connection.connectionString = { scheme: "exampledb" };
 
     expect(validator.validateEngine(declaration)).toEqual({
       admitted: false,
@@ -11419,9 +11422,10 @@ describe("an engine's container discovery", () => {
   });
 
   test("a discovery is stated only beside a default port, and every variant is recognised by an image or a declared env key", () => {
+    // A manifest that states discovery and leaves its defaults out (#3253).
     const portless = discovering(
       () => {},
-      (m) => delete m.engines[0].connection.defaults.port,
+      (m) => delete m.engines[0].connection.defaults,
     );
     expect(refusalsFor(portless)).toEqual([refusal("discovery-without-default-port", at)]);
     expect(validator.validateEngine(portless.engines[0])).toEqual({
@@ -11657,9 +11661,10 @@ describe("an engine's resource discovery", () => {
   );
 
   test("a resource discovery is stated only beside a default port, the port Studio connects a resource on", () => {
+    // A manifest that states a resource discovery and leaves its defaults out (#3253).
     const portless = resourceDiscovering(
       () => {},
-      (m) => delete m.engines[0].connection.defaults.port,
+      (m) => delete m.engines[0].connection.defaults,
     );
     expect(refusalsFor(portless)).toEqual([refusal("resource-discovery-without-default-port", at)]);
     expect(validator.validateEngine(portless.engines[0])).toEqual({
@@ -13445,6 +13450,17 @@ describe("the optional facts of the SQL text and the SQL writing", () => {
       (engine) => delete engine.sqlWriting.export.createTableKey,
       (engine) => (engine.sqlWriting.export.createTableKey = null),
     ],
+    // An engine that adds no query opener or set operator to the shared ones leaves the list out (#3253).
+    [
+      "sqlText/updateTarget/extraQueryOpeners",
+      (engine) => delete engine.sqlText.updateTarget.extraQueryOpeners,
+      (engine) => (engine.sqlText.updateTarget.extraQueryOpeners = []),
+    ],
+    [
+      "sqlText/updateTarget/extraSetOperators",
+      (engine) => delete engine.sqlText.updateTarget.extraSetOperators,
+      (engine) => (engine.sqlText.updateTarget.extraSetOperators = []),
+    ],
   ];
 
   test.each(converted)(
@@ -13864,6 +13880,13 @@ describe("the optional facts of the connection", () => {
       (m) => (connectionOf(m).dialog = { order: ["host"], shownWhen: [] }),
     ],
     ["import", null, (m) => delete connectionOf(m).import, (m) => (connectionOf(m).import = null)],
+    // A field rule that checks no length leaves its range out (#3253).
+    [
+      "fieldRules/0/charRange",
+      null,
+      (m) => (connectionOf(m).fieldRules = [fieldRule("host", { required: "Enter a host." })]),
+      (m) => (connectionOf(m).fieldRules = [fieldRule("host", { required: "Enter a host.", charRange: null })]),
+    ],
   ];
 
   test.each(converted)(
@@ -13892,12 +13915,7 @@ describe("the optional facts of the connection", () => {
       refusal("unknown-key", `${CONNECTION}/connectionString`, "urlTls"),
     ]);
     expect(
-      stated(
-        (m) =>
-          (connectionOf(m).fieldRules = [
-            { field: "host", required: "Enter a host.", charRange: null, check: "hostCheck" },
-          ]),
-      ),
+      stated((m) => (connectionOf(m).fieldRules = [{ field: "host", required: "Enter a host.", check: "hostCheck" }])),
     ).toEqual([refusal("unknown-key", `${CONNECTION}/fieldRules/0`, "check")]);
   });
 
@@ -13925,22 +13943,27 @@ describe("the optional facts of the connection", () => {
   });
   // Each member stage 4.3 of #3252 converts, by its path, a change that leaves it out and a change that states its
   // default: absence is the member's only spelling of none, and its default stated is refused as default-stated alone,
-  // since its shape refuses the same pointer.
+  // since its shape refuses the same pointer. The fixture states none of its connection string's members, so it leaves
+  // the record out where a row leaves one of them out (#3253).
   const leftOutWhereNone: readonly (readonly [string, (m: Json) => void, (m: Json) => void])[] = [
     ["declaredFields", (m) => delete connectionOf(m).declaredFields, (m) => (connectionOf(m).declaredFields = [])],
     ["declaredFields/0/resolvable", (m) => declaringOwnField(m), (m) => declaringOwnField(m, { resolvable: false })],
     ["seedOnly", (m) => delete connectionOf(m).seedOnly, (m) => (connectionOf(m).seedOnly = null)],
     [
       "connectionString/dialogOffersUri",
-      (m) => delete connectionStringOf(m).dialogOffersUri,
+      (m) => delete connectionOf(m).connectionString,
       (m) => (connectionStringOf(m).dialogOffersUri = false),
     ],
     [
       "connectionString/scheme",
-      (m) => delete connectionStringOf(m).scheme,
+      (m) => delete connectionOf(m).connectionString,
       (m) => (connectionStringOf(m).scheme = null),
     ],
-    ["connectionString/paste", (m) => delete connectionStringOf(m).paste, (m) => (connectionStringOf(m).paste = null)],
+    [
+      "connectionString/paste",
+      (m) => delete connectionOf(m).connectionString,
+      (m) => (connectionStringOf(m).paste = null),
+    ],
     [
       "connectionString/paste/reader",
       (m) => (connectionStringOf(m).paste = bareFormPaste()),
@@ -14020,7 +14043,7 @@ describe("the optional facts of the connection", () => {
     ["refused", (m) => delete connectionOf(m).refused, (m) => (connectionOf(m).refused = [])],
     [
       "connectionString/seedCheck",
-      (m) => delete connectionStringOf(m).seedCheck,
+      (m) => delete connectionOf(m).connectionString,
       (m) => (connectionStringOf(m).seedCheck = null),
     ],
     [
@@ -14049,6 +14072,87 @@ describe("the optional facts of the connection", () => {
       expect(refusalsFor(manifest(stateNone))).toEqual([refusal("default-stated", `${CONNECTION}/${member}`)]);
     },
   );
+
+  // A connection string names the engine's file only where the engine opens one (#3253): the acceptance is left out
+  // where the file is named by its database alone, and the record where the engine states none of its members.
+  test("a manifest that leaves out connectionString/accepted is admitted, and one stating its default is refused as default-stated", () => {
+    const pasting = (members: Json) => (m: Json) =>
+      (connectionOf(m).connectionString = { paste: readerPaste(), ...members });
+    expect(refusalsFor(manifest(pasting({})))).toEqual([]);
+    expect(refusalsFor(manifest(pasting({ accepted: false })))).toEqual([
+      refusal("default-stated", `${CONNECTION}/connectionString/accepted`),
+    ]);
+  });
+
+  test("a manifest that leaves the connection string out is admitted, and an empty connection string record is refused as too-few", () => {
+    expect(refusalsFor(manifest((m) => delete connectionOf(m).connectionString))).toEqual([]);
+    expect(refusalsFor(manifest((m) => (connectionOf(m).connectionString = {})))).toEqual([
+      refusal("too-few", `${CONNECTION}/connectionString`),
+    ]);
+  });
+
+  test("an engine that opens a local file and lists connectionString without accepting it is refused as local-file-string-unchecked", () => {
+    const opening = (change: (m: Json) => void) =>
+      manifest((m) => {
+        connectionOf(m).opensLocalFile = true;
+        change(m);
+      });
+    const listing = (m: Json) => connectionOf(m).fields.push("connectionString");
+    const listed = manifest(listing);
+    const index = connectionOf(listed).fields.indexOf("connectionString");
+
+    expect(refusalsFor(opening(listing))).toEqual([
+      refusal("local-file-string-unchecked", `${CONNECTION}/fields/${index}`),
+    ]);
+    // It accepts the string, so the file admission reads the file's name from it.
+    expect(
+      refusalsFor(
+        opening((m) => {
+          listing(m);
+          connectionOf(m).connectionString = { accepted: true };
+        }),
+      ),
+    ).toEqual([]);
+    // It lists no connectionString, so its file is named by its database.
+    expect(refusalsFor(opening(() => {}))).toEqual([]);
+    // It opens no local file, so the string is handed on as its field.
+    expect(refusalsFor(listed)).toEqual([]);
+  });
+
+  test("an engine that opens no local file and states accepted is refused as connection-string-accepted-unread", () => {
+    const accepting = (change: (m: Json) => void) =>
+      manifest((m) => {
+        connectionOf(m).connectionString = { accepted: true };
+        change(m);
+      });
+    const at = `${CONNECTION}/connectionString/accepted`;
+
+    expect(refusalsFor(accepting(() => {}))).toEqual([refusal("connection-string-accepted-unread", at)]);
+    expect(refusalsFor(accepting((m) => connectionOf(m).fields.push("connectionString")))).toEqual([
+      refusal("connection-string-accepted-unread", at),
+    ]);
+  });
+
+  // Each default the dialog fills in is left out where it fills in nothing, and the record where it fills in neither.
+  test.each([
+    ["defaults/port", { host: "localhost" }, { host: "localhost", port: null }],
+    ["defaults/host", { port: 7000 }, { port: 7000, host: null }],
+  ])(
+    "a manifest that leaves out %s is admitted, and one stating its default is refused as default-stated",
+    (member, leftOut, stated) => {
+      expect(refusalsFor(manifest((m) => (connectionOf(m).defaults = leftOut)))).toEqual([]);
+      expect(refusalsFor(manifest((m) => (connectionOf(m).defaults = stated)))).toEqual([
+        refusal("default-stated", `${CONNECTION}/${member}`),
+      ]);
+    },
+  );
+
+  test("a manifest that leaves the defaults out is admitted, and an empty defaults record is refused as too-few", () => {
+    expect(refusalsFor(manifest((m) => delete connectionOf(m).defaults))).toEqual([]);
+    expect(refusalsFor(manifest((m) => (connectionOf(m).defaults = {})))).toEqual([
+      refusal("too-few", `${CONNECTION}/defaults`),
+    ]);
+  });
 
   test("a manifest that leaves the dialog out is admitted, and an empty dialog is refused as too-few", () => {
     expect(refusalsFor(manifest((m) => delete connectionOf(m).dialog))).toEqual([]);
@@ -14119,6 +14223,20 @@ describe("the optional facts of the object model and the editor's dialect", () =
       (m) => (editorOf(m).dialect = dialect()),
       (m) => (editorOf(m).dialect = { ...dialect(), offersColumnProfiling: false }),
     ],
+    // A row whose history keeps a statement as typed leaves its mask out (#3253).
+    [
+      "editor/dialect/historyMask",
+      null,
+      (m) => (editorOf(m).dialect = dialect(null)),
+      (m) => (editorOf(m).dialect = { ...dialect(null), historyMask: null }),
+    ],
+    // A row whose result export menu offers the SQL formats leaves the withholding out (#3253).
+    [
+      "editor/dialect/withholdsSqlExport",
+      null,
+      (m) => (editorOf(m).dialect = dialect()),
+      (m) => (editorOf(m).dialect = { ...dialect(), withholdsSqlExport: false }),
+    ],
   ];
 
   test.each(converted)(
@@ -14131,6 +14249,14 @@ describe("the optional facts of the object model and the editor's dialect", () =
       ]);
     },
   );
+
+  test("a manifest stating editor/dialect/offersSqlExport is refused as an unknown key", () => {
+    // A row states that it withholds the SQL export, and leaves it out where it offers it, so the offer is gone (#3253).
+    for (const offered of [true, false]) {
+      const stated = modelled((m) => (editorOf(m).dialect = { ...dialect(), offersSqlExport: offered }));
+      expect(refusalsFor(stated)).toEqual([refusal("unknown-key", `${ENGINE}/editor/dialect`, "offersSqlExport")]);
+    }
+  });
 });
 
 describe("the optional facts of the agent overlay and the SQL statements", () => {
@@ -14242,7 +14368,7 @@ describe("the optional facts of the object model", () => {
 describe("the optional facts of the editor", () => {
   const EDITOR = "/engines/0/editor";
   /** A dialect row that offers nothing, masks nothing and states no request templates, then `members`. */
-  const row = (members: Json = {}) => ({ name: "kubectl", offersSqlExport: true, historyMask: null, ...members });
+  const row = (members: Json = {}) => ({ name: "kubectl", ...members });
   /** Implicit commit statements of one sequence, then `members`. */
   const committing = (members: Json = {}) => ({ statements: ["CREATE"], ...members });
   // Each converted member by its pointer under the editor, a change that leaves it out and a change that states its

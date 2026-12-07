@@ -87,7 +87,6 @@
           "port": 1521
         },
         "connectionString": {
-          "accepted": true,
           "scheme": "oracle",
           "paste": {
             "formats": [
@@ -283,7 +282,6 @@
         },
         "updateTarget": {
           "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
           "extraSetOperators": [
             "MINUS"
           ]

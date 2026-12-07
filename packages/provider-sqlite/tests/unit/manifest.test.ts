@@ -77,7 +77,8 @@ describe("the manifest", () => {
       testData: "offered",
     });
     expect(engine?.editor.explainFormat).toBe("sqlite-queryplan");
-    expect(engine?.connection.defaults).toEqual({});
+    // Its dialog fills in nothing, so the manifest leaves the defaults out (#3253).
+    expect(engine?.connection).not.toHaveProperty("defaults");
   });
 
   test("run_read_query names the statements the legacy row named, beside the limit-offset paging Studio writes", () => {

@@ -41,7 +41,7 @@ describe("the manifest", () => {
     // The legacy paste reader (src/lib/db/providers/sql/clickhouse/connection-string.ts at 4ea90e7c0): 8123 for the
     // first two, the server's https_port 8443 for the third, the user and the database from the URL, and a catch-all,
     // since http(s):// is every HTTP engine's transport.
-    expect(engine?.connection.connectionString.paste).toEqual({
+    expect(engine?.connection.connectionString?.paste).toEqual({
       catchAll: true,
       formats: ["clickhouse://", "http://", "https://"],
       urlForm: {

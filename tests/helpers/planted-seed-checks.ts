@@ -19,7 +19,10 @@ export const PLANTED_SEED_CHECK = "acmeSeedCheck";
 
 /** Names `PLANTED_SEED_CHECK` as the engine's seed check. */
 export function namingSeedCheck(engine: EditableEngine): void {
-  (engine.connection.connectionString as Record<string, unknown>).seedCheck = PLANTED_SEED_CHECK;
+  engine.connection.connectionString = {
+    ...(engine.connection.connectionString as Record<string, unknown> | undefined),
+    seedCheck: PLANTED_SEED_CHECK,
+  };
 }
 
 /** A check that admits every entry. */

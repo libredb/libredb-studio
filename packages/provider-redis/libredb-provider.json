@@ -46,7 +46,6 @@
           "port": 6379
         },
         "connectionString": {
-          "accepted": false,
           "scheme": "redis",
           "paste": {
             "formats": [
@@ -400,8 +399,6 @@
         "dialect": {
           "name": "redis",
           "offersCodeGeneration": true,
-          "offersSqlExport": true,
-          "historyMask": null,
           "requestFunctions": {
             "table": "redisTableQuery",
             "select": "redisSelectQuery"
@@ -629,9 +626,7 @@
           "reader": "redactionReader"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

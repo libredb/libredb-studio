@@ -42,9 +42,6 @@
         "defaults": {
           "port": 1883
         },
-        "connectionString": {
-          "accepted": false
-        },
         "tls": {
           "modes": [
             "disable",
@@ -663,8 +660,6 @@
         ],
         "dialect": {
           "name": "sparkplug",
-          "offersSqlExport": true,
-          "historyMask": null,
           "generators": {
             "table": {
               "objectMember": null,
@@ -744,9 +739,7 @@
           "kind": "none"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

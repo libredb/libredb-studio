@@ -795,16 +795,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
       "At its none, an empty list, the seed refusal of an agent credential beside a superseding field is skipped.",
   },
   {
-    member: "engines[].connection.connectionString.accepted",
-    fails: "direction",
-    probe: {
-      file: "tests/unit/lib/provider-host/open-context.test.ts",
-      test: "a connection string that names Studio's storage is refused for a local file engine that accepts the string, and not read for one that does not",
-    },
-    reason:
-      "At its none, false, the connection string is not read, so the reserved-path refusal is not applied to the file it names.",
-  },
-  {
     member: "engines[].connection.credentialWarnings[].access",
     fails: "direction",
     probe: {
@@ -850,15 +840,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
       test: "a declared field marked as fingerprint frames the fingerprint, so two servers differing only in it digest differently, and an unmarked one does not",
     },
     reason: "At its none, false, the field is not framed, so an edit plan sealed for one server verifies on another.",
-  },
-  {
-    member: "engines[].connection.fieldRules[].charRange",
-    fails: "direction",
-    probe: {
-      file: "tests/unit/lib/db/connection-field-rules.test.ts",
-      test: "a character range refuses a value shorter than its minimum, and a field with no range admits it",
-    },
-    reason: "At its none, null, a length refusal is skipped.",
   },
   {
     member: "engines[].connection.hostPathFields",
@@ -948,22 +929,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason:
       "At its none, null, Studio writes a request without the object's name, which an engine's own reader need not refuse.",
-  },
-  {
-    member: "engines[].editor.dialect.historyMask",
-    fails: "direction",
-    probe: { file: "tests/unit/lib/history-mask.test.ts", test: "no dialect, and a row stating none, have no mask" },
-    reason: "At its none, null, query history keeps credentials unmasked.",
-  },
-  {
-    member: "engines[].editor.dialect.offersSqlExport",
-    fails: "one spelling",
-    probe: {
-      file: "tests/unit/db/sql-export-gate.test.ts",
-      test: "withholds them only from a record that declines them",
-    },
-    reason:
-      "Its none, false, withholds the SQL export, while the member's absent reading before it existed was that the export is offered.",
   },
   {
     member: "engines[].editor.language.completionData.positions[].typed.run",
@@ -1225,21 +1190,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
       test: "refuses a dash run that is only a comment on some engines",
     },
     reason: "At its none, false, Studio reads a dash run as a comment and skips a refusal.",
-  },
-  {
-    member: "engines[].sqlText.updateTarget.extraQueryOpeners",
-    fails: "direction",
-    probe: {
-      file: "tests/unit/sql/update-target.test.ts",
-      test: "a query opener the engine adds reads as a second query and is refused, and reads as a word where the engine adds none",
-    },
-    reason: "At its none, an empty list, a refusal is skipped.",
-  },
-  {
-    member: "engines[].sqlText.updateTarget.extraSetOperators",
-    fails: "direction",
-    probe: { file: "tests/unit/sql/update-target.test.ts", test: "refuses a set operation" },
-    reason: "At its none, an empty list, a refusal is skipped.",
   },
   {
     member: "engines[].sqlWriting.export.bareSpelling",

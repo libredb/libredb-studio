@@ -343,9 +343,12 @@ export function publishedPackageCatalog(): ServerCatalog {
  */
 export function opensFile(engine: Editable): void {
   engine.connection.fields = ["database"];
-  engine.connection.defaults = {};
+  delete engine.connection.defaults;
   engine.connection.opensLocalFile = true;
-  (engine.connection.connectionString as Record<string, unknown>).accepted = true;
+  engine.connection.connectionString = {
+    ...(engine.connection.connectionString as Record<string, unknown> | undefined),
+    accepted: true,
+  };
   engine.connection.sshTunnel = {
     offered: false,
     refusal: "This engine opens a file, so there is no address to forward.",

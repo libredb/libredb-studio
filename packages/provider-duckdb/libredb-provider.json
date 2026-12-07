@@ -164,10 +164,6 @@
         "fields": [
           "database"
         ],
-        "defaults": {},
-        "connectionString": {
-          "accepted": false
-        },
         "tls": {
           "modes": [
             "disable",
@@ -319,8 +315,7 @@
             "SUMMARIZE",
             "DESCRIBE",
             "SHOW"
-          ],
-          "extraSetOperators": []
+          ]
         },
         "completion": {
           "formatSegment": null

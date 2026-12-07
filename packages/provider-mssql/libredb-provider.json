@@ -48,7 +48,6 @@
           "port": 1433
         },
         "connectionString": {
-          "accepted": false,
           "scheme": "mssql",
           "paste": {
             "reader": "pasteReader",
@@ -250,8 +249,6 @@
         },
         "updateTarget": {
           "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": [],
           "selectListHeads": ["top"]
         },
         "completion": {

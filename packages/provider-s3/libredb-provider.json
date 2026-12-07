@@ -46,9 +46,6 @@
         "defaults": {
           "port": 9000
         },
-        "connectionString": {
-          "accepted": false
-        },
         "tls": {
           "modes": [
             "disable",
@@ -172,8 +169,7 @@
                 "flags": ""
               },
               "sentence": "Bucket must be 1 to 255 letters, digits, dots, hyphens or underscores, starting and ending with a letter or digit. Nothing was sent."
-            },
-            "charRange": null
+            }
           },
           {
             "field": "region",
@@ -183,8 +179,7 @@
                 "flags": ""
               },
               "sentence": "Region must be 1 to 64 letters, digits, hyphens or underscores, such as us-east-1. Nothing was sent."
-            },
-            "charRange": null
+            }
           }
         ]
       },
@@ -386,8 +381,7 @@
         ],
         "dialect": {
           "name": "s3",
-          "offersSqlExport": false,
-          "historyMask": null,
+          "withholdsSqlExport": true,
           "requestFunctions": {
             "table": "s3TableQuery",
             "select": "s3SelectQuery"
@@ -1593,9 +1587,7 @@
           "kind": "none"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

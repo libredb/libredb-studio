@@ -14,13 +14,14 @@
  * The connection tables answer, per engine, the fields its connection takes (`connection.fields`), the fields only its
  * provider reads and how a seed of another type that carries one is refused (`connection.seedOnly`), the fields it
  * refuses by name (`connection.refused`), the credentials it warns about (`connection.credentialWarnings`), whether its
- * provider is handed the operator's trust material (`connection.readsTrustMaterial`), and whether its provider opens a
- * connection string and its dialog offers one (`connection.connectionString.accepted` and `dialogOffersUri`).
+ * provider is handed the operator's trust material (`connection.readsTrustMaterial`), and whether a connection string
+ * names the local file its provider opens and its dialog offers one (`connection.connectionString.accepted` and
+ * `dialogOffersUri`, each composed, false where the declaration leaves it out).
  *
  * The connection forms answer, per engine, what its connection dialog draws: its `displayName`, and of its
  * `connection` the `defaults`, the `tls` offer, the `dialog`, the `hostUriSchemes`, the `fieldRules` and the `import`,
- * each as the declaration states it, the `dialog`, the `hostUriSchemes`, the `fieldRules` and the `import` only where it
- * states them (`composeFormEntry` in ../connection-compose composes each one left out): a pattern as its source and flags, and a
+ * each as the declaration states it, the `defaults`, the `dialog`, the `hostUriSchemes`, the `fieldRules` and the
+ * `import` only where it states them (`composeFormEntry` in ../connection-compose composes each one left out): a pattern as its source and flags, and a
  * function as the name the declaration gives it, which src/lib/db/connection-form.ts binds to no function, since no
  * package function runs in a browser: an import is read on Studio's server by the importer the engine's package exports.
  *
@@ -145,7 +146,7 @@ import { type ComposedConnection, composeConnection } from "@/lib/db/connection-
 import type { ProviderCapabilities } from "@/lib/db/types";
 
 type Connection = EngineDeclaration["connection"];
-type ConnectionStringOffer = Connection["connectionString"];
+type ConnectionStringOffer = NonNullable<Connection["connectionString"]>;
 
 /** The members of a declaration the projections read, every one a member the declaration authors. */
 export interface AuthoredDeclaration {
@@ -155,11 +156,11 @@ export interface AuthoredDeclaration {
   readonly connection: {
     readonly fields: Connection["fields"];
     readonly declaredFields?: Connection["declaredFields"];
-    readonly defaults: Connection["defaults"];
+    readonly defaults?: Connection["defaults"];
     readonly seedOnly?: Connection["seedOnly"];
     readonly refused?: Connection["refused"];
-    readonly connectionString: {
-      readonly accepted: ConnectionStringOffer["accepted"];
+    readonly connectionString?: {
+      readonly accepted?: ConnectionStringOffer["accepted"];
       readonly dialogOffersUri?: ConnectionStringOffer["dialogOffersUri"];
       readonly scheme?: ConnectionStringOffer["scheme"];
       readonly paste?: ConnectionStringOffer["paste"];
@@ -370,7 +371,8 @@ export interface ConnectionTables {
  */
 export interface ConnectionFormEntry {
   readonly displayName: EngineDeclaration["displayName"];
-  readonly defaults: Connection["defaults"];
+  /** The defaults the dialog fills in, left out where the declaration states none. */
+  readonly defaults?: Connection["defaults"];
   readonly tls: Connection["tls"];
   /** The dialog, left out where the declaration states none. */
   readonly dialog?: Connection["dialog"];
@@ -428,7 +430,7 @@ export interface QueryDialectEntry {
   readonly offersCodeGeneration: boolean;
   readonly offersCountQuery: boolean;
   readonly offersSqlExport: boolean;
-  readonly historyMask: HistoryMask;
+  readonly historyMask: HistoryMask | null;
   readonly generators: DialectRequests | null;
   readonly requestFunctions?: {
     readonly table: string;
@@ -607,7 +609,7 @@ export function projectConnectionTables(declarations: readonly AuthoredDeclarati
         : Object.freeze(credentialWarnings.map((warning) => warningOf(warning))),
     ),
     readsTrustMaterial: recordOf(ordered, ({ composed }) => composed.readsTrustMaterial),
-    connectionStringAccepted: recordOf(ordered, ({ connection }) => connection.connectionString.accepted),
+    connectionStringAccepted: recordOf(ordered, ({ composed }) => composed.connectionString.accepted),
     dialogOffersUri: recordOf(ordered, ({ composed }) => composed.connectionString.dialogOffersUri),
   });
 }
@@ -635,9 +637,9 @@ export function projectConnectionForms(declarations: readonly AuthoredDeclaratio
   return recordOf(inIdOrder(declarations), ({ displayName, connection }) =>
     frozenCopy<ConnectionFormEntry>({
       displayName,
-      defaults: connection.defaults,
       tls: connection.tls,
       // Copied by omission: canonicalJsonText refuses a member whose value is undefined.
+      ...(connection.defaults === undefined ? {} : { defaults: connection.defaults }),
       ...(connection.fieldRules === undefined ? {} : { fieldRules: connection.fieldRules }),
       ...(connection.dialog === undefined ? {} : { dialog: connection.dialog }),
       ...(connection.hostUriSchemes === undefined ? {} : { hostUriSchemes: connection.hostUriSchemes }),
@@ -647,7 +649,8 @@ export function projectConnectionForms(declarations: readonly AuthoredDeclaratio
 }
 
 /**
- * The connection strings of `declarations`, each entry read from the members every declaration authors.
+ * The connection strings of `declarations`, each entry read from the members every declaration authors, an entry with
+ * no member for a declaration that leaves its connection string out.
  *
  * @throws {Error} When two declarations state the same `id`, naming it.
  */
@@ -655,9 +658,9 @@ export function projectConnectionStrings(declarations: readonly AuthoredDeclarat
   return recordOf(inIdOrder(declarations), ({ connection: { connectionString } }) =>
     frozenCopy<ConnectionStringEntry>({
       // Copied by omission: canonicalJsonText refuses a member whose value is undefined.
-      ...(connectionString.scheme === undefined ? {} : { scheme: connectionString.scheme }),
-      ...(connectionString.paste === undefined ? {} : { paste: connectionString.paste }),
-      ...(connectionString.seedCheck === undefined ? {} : { seedCheck: connectionString.seedCheck }),
+      ...(connectionString?.scheme === undefined ? {} : { scheme: connectionString.scheme }),
+      ...(connectionString?.paste === undefined ? {} : { paste: connectionString.paste }),
+      ...(connectionString?.seedCheck === undefined ? {} : { seedCheck: connectionString.seedCheck }),
     }),
   );
 }
@@ -771,9 +774,9 @@ function valuesOf<Value>(stated: ReadonlyMap<string, { readonly value: Value }>)
 /**
  * The dialect row `dialect` states, frozen, member by member in one order, its flag list, request templates and request
  * function names copied; the column profile, code generation and count offers composed once, each false where the row
- * leaves it out, and the request templates null where it leaves them out (`absentReading`); the request functions left
- * out where the row names none, and the row action function and the count function each where it names
- * none, as the manifest leaves them out. The one reading of the row, for the catalog's dialect rows and the server
+ * leaves it out, the SQL export offered unless the row states that it withholds it, and the request templates null
+ * where it leaves them out (`absentReading`); the request functions left out where the row names none, and the row
+ * action function and the count function each where it names none, as the manifest leaves them out. The one reading of the row, for the catalog's dialect rows and the server
  * catalog's profile offer (`packageProfileOffer` in src/lib/db/server-catalog-compose.ts).
  */
 export function dialectEntryOf(dialect: NonNullable<Editor["dialect"]>): QueryDialectEntry {
@@ -784,8 +787,11 @@ export function dialectEntryOf(dialect: NonNullable<Editor["dialect"]>): QueryDi
     offersCodeGeneration:
       dialect.offersCodeGeneration ?? absentReading("engines[].editor.dialect.offersCodeGeneration"),
     offersCountQuery: dialect.offersCountQuery ?? absentReading("engines[].editor.dialect.offersCountQuery"),
-    offersSqlExport: dialect.offersSqlExport,
-    historyMask: dialect.historyMask === null ? null : { credentialFlags: dialect.historyMask.credentialFlags },
+    offersSqlExport: !(dialect.withholdsSqlExport ?? absentReading("engines[].editor.dialect.withholdsSqlExport")),
+    historyMask:
+      dialect.historyMask === undefined
+        ? absentReading("engines[].editor.dialect.historyMask")
+        : { credentialFlags: dialect.historyMask.credentialFlags },
     generators: dialect.generators ?? absentReading("engines[].editor.dialect.generators"),
     ...(dialect.requestFunctions === undefined
       ? {}

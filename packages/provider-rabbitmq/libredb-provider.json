@@ -83,9 +83,6 @@
             "refusal": "RabbitMQ connections take no TLS server name: the certificate is always checked against Host. Clear the field; nothing was sent."
           }
         ],
-        "connectionString": {
-          "accepted": false
-        },
         "tls": {
           "modes": [
             "disable",
@@ -171,13 +168,11 @@
         "fieldRules": [
           {
             "field": "user",
-            "required": "Username is required: RabbitMQ checks a user on the management API and on AMQP, such as studio-reader. Nothing was sent.",
-            "charRange": null
+            "required": "Username is required: RabbitMQ checks a user on the management API and on AMQP, such as studio-reader. Nothing was sent."
           },
           {
             "field": "password",
-            "required": "Password is required: RabbitMQ checks one on the management API and on AMQP. Nothing was sent.",
-            "charRange": null
+            "required": "Password is required: RabbitMQ checks one on the management API and on AMQP. Nothing was sent."
           },
           {
             "field": "amqpPort",
@@ -187,8 +182,7 @@
                 "flags": ""
               },
               "sentence": "AMQP port must be a whole number from 1 to 65535, such as 5672. Nothing was sent."
-            },
-            "charRange": null
+            }
           },
           {
             "field": "apiPath",
@@ -198,8 +192,7 @@
                 "flags": ""
               },
               "sentence": "Path prefix starts with / and takes a plain path such as /rabbitmq: no empty, . or .. segment, no %, ? or #, and no segment named api. Nothing was sent."
-            },
-            "charRange": null
+            }
           }
         ]
       },
@@ -518,8 +511,7 @@
         ],
         "dialect": {
           "name": "rabbitmq",
-          "offersSqlExport": false,
-          "historyMask": null,
+          "withholdsSqlExport": true,
           "generators": {
             "table": {
               "objectMember": null,
@@ -609,9 +601,7 @@
           "kind": "none"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

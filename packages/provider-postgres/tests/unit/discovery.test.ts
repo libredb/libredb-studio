@@ -52,7 +52,7 @@ describe("PostgreSQL's container discovery", () => {
       envKeys: ["POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB"],
       connection: "discoveredConnection",
     });
-    expect(engine?.connection.defaults.port).toBe(5432);
+    expect(engine?.connection.defaults?.port).toBe(5432);
     expect(POSTGRES_FUNCTIONS.postgres.discoveredConnection).toBe(discoveredConnection);
     expect(record.functions?.postgres?.discoveredConnection).toBe(discoveredConnection);
   });

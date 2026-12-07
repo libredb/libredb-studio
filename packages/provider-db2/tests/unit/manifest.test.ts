@@ -40,12 +40,12 @@ describe("the manifest", () => {
   test("a pasted db2:// URL is read by the package's reader on Studio's server", () => {
     // The reader reads `security=SSL` and `ssl=` into the form's TLS mode, as the legacy reader did (tests/unit/paste);
     // a stored connection string's TLS parameters are read by the session itself (src/connection.ts).
-    expect(engine?.connection.connectionString.paste).toEqual({
+    expect(engine?.connection.connectionString?.paste).toEqual({
       reader: "pasteReader",
       formats: ["db2://"],
       claims: ["db2://"],
     });
-    expect(engine?.connection.connectionString.accepted).toBe(true);
+    expect(engine?.connection.fields).toContain("connectionString");
     expect(engine?.connection.readsTrustMaterial).toBe(true);
   });
 

@@ -47,7 +47,6 @@
           "port": 3306
         },
         "connectionString": {
-          "accepted": true,
           "scheme": "mysql",
           "paste": {
             "reader": "pasteReader",
@@ -300,9 +299,7 @@
           "nameQuote": "`"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": true,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": true
         },
         "completion": {
           "formatSegment": null

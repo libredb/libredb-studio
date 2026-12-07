@@ -136,11 +136,10 @@ describe("the manifest", () => {
   });
 
   test("the dialect is cypher, offers no profiling, code generation or count query, and keeps the SQL export the legacy null dialect kept", () => {
-    // The row leaves the offers it does not make and its request templates out (#3252).
+    // The row leaves the offers it does not make and its request templates out (#3252), and its history mask and the
+    // withholding of the SQL export it offers (#3253).
     expect(engine?.editor.dialect).toStrictEqual({
       name: "cypher",
-      offersSqlExport: true,
-      historyMask: null,
       requestFunctions: { table: "cypherTableQuery", select: "cypherSelectQuery" },
     });
   });

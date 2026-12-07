@@ -1973,7 +1973,6 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
       (engine.connection.fieldRules as unknown[]).push({
         field: "serviceName",
         format: { pattern: { source: "^[a-z]+$", flags: "" }, sentence: "Service name is lowercase letters." },
-        charRange: null,
       });
     });
     const entry = {
@@ -2016,7 +2015,6 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
         engine.connection.fieldRules = ["user", "password"].map((field) => ({
           field,
           required: `Enter the ${field}. Nothing was sent.`,
-          charRange: null,
         }));
         form?.edit(engine);
       };
@@ -2248,12 +2246,8 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
     // The member left out, the declaration's only spelling of an engine no seed check reads (#3252); the planted
     // engine beside it is checked, so a check that ran for every entry would be counted twice.
     const counted = counting(admitting as ProviderFunction);
-    const unchecked = admittedFor(
-      "acme-seedunchecked",
-      admittedManifest("acmeseedunchecked", (engine) => {
-        delete (engine.connection.connectionString as { seedCheck?: unknown }).seedCheck;
-      }),
-    );
+    // The minimal manifest's engine leaves its whole connection string record out (#3253), its seed check with it.
+    const unchecked = admittedFor("acme-seedunchecked", admittedManifest("acmeseedunchecked"));
     installSeedCheck(counted.reader as ProviderFunction, { ownWords: "scrubbed" }, [unchecked]);
     const result = parsed([{ ...seedEntry, id: "unchecked", type: "acmeseedunchecked" }, seedEntry]);
 
@@ -2481,18 +2475,12 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
     expect(JSON.stringify(refused)).not.toContain(agentPassword);
   });
 
-  it("a package engine that accepts a connection string but opens no local file and lists no such field refuses the member by name", () => {
+  it("a package engine that opens no local file and lists no connectionString refuses the member by name", () => {
     // The file admission is the only core reader of an unlisted connectionString, and it runs only where the row grants
     // opensLocalFile; the package itself is handed its declared fields only, so the string would never be read.
-    install(
-      "acmeseedstringremote",
-      (engine) => {
-        (engine.connection.connectionString as Record<string, unknown>).accepted = true;
-      },
-      { opensLocalFile: false },
-    );
+    install("acmeseedstringremote", () => undefined, { opensLocalFile: false });
     const record = servedEngineRecord("acmeseedstringremote");
-    expect(record.connection.connectionStringAccepted).toBe(true);
+    expect(record.connection.connectionStringAccepted).toBe(false);
     expect(record.connection.fields).not.toContain("connectionString");
     expect(record.grants.opensLocalFile).toBe(false);
     const value = `acme://${randomUUID()}.internal:9999/orders`;
@@ -2508,12 +2496,49 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
     expect(JSON.stringify(refused)).not.toContain(value);
   });
 
+  it("an engine that opens no local file takes the same seed members whether or not its record accepts a connection string", () => {
+    const pkg = admittedFor("acme-acmeseedrowstring", admittedManifest("acmeseedrowstring"));
+    const declining = composeServerCatalog(
+      [pkg],
+      [],
+      parseGrantRegister([packageRow(pkg, "acmeseedrowstring", { opensLocalFile: false })], []),
+    );
+    const accepting = withEngineRecord(declining, "acmeseedrowstring", (engine) => ({
+      ...engine,
+      connection: { ...engine.connection, connectionStringAccepted: true },
+    }));
+    const value = `acme://${randomUUID()}.internal:9999/orders`;
+    const entries = [
+      {
+        id: "prod",
+        name: "Prod",
+        type: "acmeseedrowstring",
+        host: "db.internal",
+        connectionString: value,
+        roles: ["admin"],
+      },
+    ];
+    const read = (catalog: typeof declining) => {
+      forgetServerCatalog();
+      installServerCatalog(catalog);
+      return issues(entries);
+    };
+
+    expect(read(accepting)).toEqual(read(declining));
+    expect(read(declining)).toEqual([
+      [
+        "connections.0.connectionString",
+        'Seed connection "prod": connectionString is refused: the acmeseedrowstring engine\'s provider package declares no such connection field, so its provider would never read it. Remove connectionString from this connection.',
+      ],
+    ]);
+  });
+
   it("a package engine that accepts none refuses the member by name", () => {
     install(
       "acmeseednostring",
       (engine) => {
         opensLocalFile(engine);
-        (engine.connection.connectionString as Record<string, unknown>).accepted = false;
+        delete (engine.connection as Record<string, unknown>).connectionString;
       },
       { opensLocalFile: true },
     );

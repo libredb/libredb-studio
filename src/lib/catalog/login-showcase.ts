@@ -21,7 +21,7 @@
  * committed order.
  */
 import type { Presentation } from "@libredb/provider-sdk/manifest";
-import { composeStringEntry } from "@/lib/db/connection-compose";
+import { composeFormEntry, composeStringEntry } from "@/lib/db/connection-compose";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { inPickerOrder } from "./engine-order";
 
@@ -101,7 +101,7 @@ function entryOf(record: EngineRecord): ShowcaseEntry {
             ...(declared.color === undefined ? {} : { color: declared.color }),
           }),
     scheme: composeStringEntry(record.client.connectionString).scheme,
-    port: record.client.connection.form.defaults.port ?? null,
+    port: composeFormEntry(record.client.connection.form).defaults.port,
   });
 }
 

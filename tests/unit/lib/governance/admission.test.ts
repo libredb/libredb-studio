@@ -88,7 +88,6 @@ function hostRule(engine: EditableEngine): void {
     {
       field: "host",
       format: { pattern: { source: "^[a-z0-9.-]+$", flags: "" }, sentence: HOST_RULE },
-      charRange: null,
     },
   ];
 }

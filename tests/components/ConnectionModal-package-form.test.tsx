@@ -148,7 +148,7 @@ describe("ConnectionModal: a provider package's engine whose form lists no port"
     acmeendpoint: (engine) => {
       (engine as Record<string, unknown>).displayName = "Acme Endpoint";
       engine.connection.fields = (engine.connection.fields as string[]).filter((field) => field !== "port");
-      engine.connection.defaults = {};
+      delete engine.connection.defaults;
     },
     acmeaddressed: (engine) => {
       (engine as Record<string, unknown>).displayName = "Acme Addressed";

@@ -44,9 +44,6 @@
         "defaults": {
           "port": 7687
         },
-        "connectionString": {
-          "accepted": false
-        },
         "tls": {
           "modes": [
             "disable",
@@ -287,8 +284,6 @@
         ],
         "dialect": {
           "name": "cypher",
-          "offersSqlExport": true,
-          "historyMask": null,
           "requestFunctions": {
             "table": "cypherTableQuery",
             "select": "cypherSelectQuery"
@@ -1625,9 +1620,7 @@
           "kind": "none"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

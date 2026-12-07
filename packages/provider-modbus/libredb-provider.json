@@ -67,9 +67,6 @@
           "scope": "each",
           "refusal": "{field} is Modbus only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove {field} from this connection."
         },
-        "connectionString": {
-          "accepted": false
-        },
         "tls": {
           "modes": [
             "disable",
@@ -375,8 +372,6 @@
         ],
         "dialect": {
           "name": "modbus",
-          "offersSqlExport": true,
-          "historyMask": null,
           "requestFunctions": {
             "table": "modbusTreeRequest",
             "select": "modbusTreeRequest"
@@ -422,9 +417,7 @@
           "kind": "none"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

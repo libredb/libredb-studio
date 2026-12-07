@@ -33,9 +33,6 @@
         "defaults": {
           "port": 7000
         },
-        "connectionString": {
-          "accepted": false
-        },
         "tls": {
           "modes": ["disable", "require", "verify-system", "verify-ca", "verify-full"]
         },
@@ -100,9 +97,7 @@
           "kind": "none"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

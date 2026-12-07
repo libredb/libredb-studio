@@ -36,13 +36,13 @@ describe("the manifest", () => {
   });
 
   test("a pasted mssql:// or sqlserver:// URL or an ADO.NET string is read by the package's reader on Studio's server", () => {
-    expect(engine?.connection.connectionString.paste).toEqual({
+    expect(engine?.connection.connectionString?.paste).toEqual({
       reader: "pasteReader",
       formats: ["mssql://", "sqlserver://", "Server=\u2026 (ADO.NET)"],
       claims: ["mssql://", "sqlserver://", "server=", "server ="],
     });
-    expect(engine?.connection.connectionString.accepted).toBe(false);
-    expect(engine?.connection.connectionString.dialogOffersUri).toBeUndefined();
+    expect(engine?.connection).not.toHaveProperty(["connectionString", "accepted"]);
+    expect(engine?.connection.connectionString?.dialogOffersUri).toBeUndefined();
   });
 
   test("Generate Query bounds its rows with TOP at the head, under Studio's default quoting and generators", () => {

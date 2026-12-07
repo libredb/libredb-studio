@@ -1525,7 +1525,7 @@ describe("MySQLProvider", () => {
       expect(ENGINE.connection.defaults.port).toBe(3306);
       expect(ENGINE.editor.language.queryLanguage).toBe("sql");
       expect(ENGINE.editor.explainFormat).toBe("mysql-json");
-      expect(ENGINE.connection.connectionString.accepted).toBe(true);
+      expect(ENGINE.connection.fields).toContain("connectionString");
       // `UPDATE t SET c = v WHERE pk = v` is core MySQL DML - the shape the inline
       // row editor builds (#269).
       expect(ENGINE.sqlWriting.forms.inlineRowEdit).toBe("offered");

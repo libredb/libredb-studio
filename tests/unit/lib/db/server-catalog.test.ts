@@ -1524,8 +1524,7 @@ describe("the set rules", () => {
       (monacoId: string, accent: string, tokenizerData: EditorTokenizer) => (engine: EditableEngine) => {
         (engine.editor as Record<string, unknown>).dialect = {
           name: `${engine.id}tab`,
-          offersSqlExport: false,
-          historyMask: null,
+          withholdsSqlExport: true,
         };
         (engine.editor as Record<string, unknown>).language = {
           queryLanguage: "json",
@@ -1568,8 +1567,7 @@ describe("the set rules", () => {
   const completingIn = (monacoId: string, completionData: EditorCompletion) => (engine: EditableEngine) => {
     (engine.editor as Record<string, unknown>).dialect = {
       name: `${engine.id}tab`,
-      offersSqlExport: false,
-      historyMask: null,
+      withholdsSqlExport: true,
     };
     (engine.editor as Record<string, unknown>).language = {
       queryLanguage: "json",
@@ -1697,10 +1695,8 @@ describe("the set rules", () => {
 
     // A dialect of the packages' own naming, rendered in the JSON editor language Studio holds of its own.
     const own = `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
-    const ownOffers = {
-      offersSqlExport: true,
-      historyMask: null,
-    };
+    // The row offers the SQL export, so it states nothing beside its name and templates.
+    const ownOffers = {};
     const ownEditor: MonacoId = "json";
     const ownOf = (name: string, generators: unknown) =>
       admittedFor(
@@ -2018,7 +2014,6 @@ describe("the set rules", () => {
       name,
       admittedManifest(id, (engine) => {
         engine.connection.connectionString = {
-          accepted: true,
           paste: {
             reader: "pasteReader",
             ...(catchAll ? { catchAll: true as const } : {}),
@@ -2066,7 +2061,6 @@ describe("the set rules", () => {
       "acme-url-reader",
       admittedManifest("acmeurlreader", (engine) => {
         engine.connection.connectionString = {
-          accepted: true,
           scheme: "acmeurlreader",
           paste: {
             reader: "pasteReader",
@@ -3109,8 +3103,7 @@ describe("a package engine's register row", () => {
             name: counted ? "acmeprofilecounted" : "acmeprofilerow",
             offersColumnProfiling: true,
             ...(counted ? { offersCountQuery: true } : {}),
-            offersSqlExport: false,
-            historyMask: null,
+            withholdsSqlExport: true,
             // A row whose package writes its requests, a count among them, is profiled over the documents they read.
             ...(counted
               ? {
@@ -3168,8 +3161,7 @@ describe("a package engine's register row", () => {
       (engine.editor as Record<string, unknown>).dialect = {
         name: "acmeprofileunstated",
         offersCountQuery: true,
-        offersSqlExport: false,
-        historyMask: null,
+        withholdsSqlExport: true,
         requestFunctions: { table: "treeClickRequest", select: "generateQueryRequest", count: "countRequest" },
       };
     };

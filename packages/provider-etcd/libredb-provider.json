@@ -45,7 +45,6 @@
           "port": 2379
         },
         "connectionString": {
-          "accepted": false,
           "seedCheck": "seedCheck"
         },
         "tls": {
@@ -341,8 +340,6 @@
         ],
         "dialect": {
           "name": "etcd",
-          "offersSqlExport": true,
-          "historyMask": null,
           "requestFunctions": {
             "table": "etcdTableQuery",
             "select": "etcdSelectQuery"
@@ -1022,9 +1019,7 @@
           "kind": "none"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

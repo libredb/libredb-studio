@@ -87,11 +87,11 @@ describe("the generators", () => {
 
 describe("the rabbitmq dialect's records", () => {
   test("offers no profile, model, count statement or SQL export", () => {
-    // The row leaves the code generation and count offers out, so it states neither (#3252).
+    // The row leaves the code generation and count offers out, so it states neither (#3252), and its history mask, and
+    // it states that it withholds the SQL export (#3253).
     expect({ ...dialect, generators: null }).toStrictEqual({
       name: "rabbitmq",
-      offersSqlExport: false,
-      historyMask: null,
+      withholdsSqlExport: true,
       generators: null,
     });
     // The templates write constants past the path, never a function's answer.

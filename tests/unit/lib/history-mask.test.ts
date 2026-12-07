@@ -397,9 +397,18 @@ describe("historyMaskOf", () => {
     expect(historyMaskOf(rowStating(mask))).toEqual(mask);
   });
 
-  test("no dialect, and a row stating none, have no mask", () => {
+  test("no dialect, and a row that leaves its mask out, have no mask", () => {
     expect(historyMaskOf(null)).toBeUndefined();
-    expect(historyMaskOf(rowStating(null))).toBeUndefined();
+    // The planted engine's dialect row leaves its mask out (#3253), composed at its absent reading.
+    expect(historyMaskOf(plantedEditorEngine().engine.client.editor.dialect)).toBeUndefined();
+  });
+
+  test("a row that states credential flags masks their values and nothing else", () => {
+    const mask = historyMaskOf(rowStating({ credentialFlags: ["--token"] }));
+    expect(maskStatementForHistory(`cli get pods --token ${SECRET} --password kept -n shop`, mask)).toBe(
+      "cli get pods --token *** --password kept -n shop",
+    );
+    expect(maskStatementForHistory("cli get pods -n shop", mask)).toBe("cli get pods -n shop");
   });
 
   test("a statement of another language holding a declared flag is masked as a command line: altered, never the value", () => {

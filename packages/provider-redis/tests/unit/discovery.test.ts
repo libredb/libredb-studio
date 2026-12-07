@@ -52,7 +52,7 @@ describe("the container discovery of Redis and its compatible servers", () => {
       connection: "discoveredConnection",
       commandPasswordFlag: "--requirepass",
     });
-    expect(engine?.connection.defaults.port).toBe(6379);
+    expect(engine?.connection.defaults?.port).toBe(6379);
     expect(REDIS_FUNCTIONS.redis.discoveredConnection).toBe(discoveredConnection);
     expect(record.functions?.redis?.discoveredConnection).toBe(discoveredConnection);
   });

@@ -51,7 +51,7 @@ import {
 /** The planted engine's id: a fixture id, never one the bundled catalog serves. */
 export const PLANTED_EDITOR_ENGINE_ID = "acmeeditorjson";
 
-/** The four offers of a dialect row. */
+/** The four offers of a dialect row, as its catalog entry composes them. */
 export interface PlantedDialectOffers {
   readonly offersColumnProfiling: boolean;
   readonly offersCodeGeneration: boolean;
@@ -260,13 +260,16 @@ function plantedLanguage(options: PlantedEditorOptions): Record<string, unknown>
 }
 
 /**
- * The offers of `offers` a manifest states: each one withheld is left out, since a withheld offer's only spelling is
- * its absence, and the export offer is stated whichever it is.
+ * The members of a dialect row a manifest states for `offers`: each offer made is stated and each one withheld is left
+ * out, since a withheld offer's only spelling is its absence, but the SQL export, which the row states it withholds
+ * unless `offers` offers it, and leaves out where it offers it.
  */
-function statedOffers(offers: Partial<PlantedDialectOffers> | undefined): Partial<PlantedDialectOffers> {
-  return Object.fromEntries(
-    Object.entries(offers ?? {}).filter(([member, offered]) => offered || member === "offersSqlExport"),
-  );
+function statedOffers(offers: Partial<PlantedDialectOffers> | undefined): Record<string, true> {
+  const { offersSqlExport, ...rest } = offers ?? {};
+  return {
+    ...Object.fromEntries(Object.entries(rest).filter(([, offered]) => offered)),
+    ...(offersSqlExport === true ? {} : { withholdsSqlExport: true }),
+  };
 }
 
 /** The planted engine `PLANTED_EDITOR_ENGINE_ID` beside the bundled engines, changed as `options` asks. */
@@ -283,10 +286,8 @@ export function plantedEditorEngine(options: PlantedEditorOptions = {}): Planted
         consentDeadline,
         dialect: {
           name: generatedName("x"),
-          offersSqlExport: false,
           ...statedOffers(options.offers),
           ...(options.requests?.count === undefined ? {} : { offersCountQuery: true }),
-          historyMask: null,
           ...(options.templates === false || options.requests !== undefined
             ? {}
             : { generators: generatedTemplates() }),

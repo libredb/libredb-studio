@@ -50,7 +50,6 @@
           "port": 27017
         },
         "connectionString": {
-          "accepted": true,
           "dialogOffersUri": true,
           "scheme": "mongodb",
           "paste": {
@@ -625,8 +624,6 @@
           "offersColumnProfiling": true,
           "offersCodeGeneration": true,
           "offersCountQuery": true,
-          "offersSqlExport": true,
-          "historyMask": null,
           "requestFunctions": {
             "table": "mongodbTable",
             "select": "mongodbSelect",
@@ -1135,9 +1132,7 @@
           "reader": "redactionReader"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

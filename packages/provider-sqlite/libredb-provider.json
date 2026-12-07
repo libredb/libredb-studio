@@ -80,7 +80,6 @@
         "fields": [
           "database"
         ],
-        "defaults": {},
         "connectionString": {
           "accepted": true
         },
@@ -286,9 +285,7 @@
           "nameQuote": null
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

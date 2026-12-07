@@ -332,8 +332,8 @@ describe("the tested series, the dialog and the write reach", () => {
   });
 
   test("the dialog offers no connection string", () => {
-    expect(ENGINE.connection.connectionString.accepted).toBe(false);
-    expect(ENGINE.connection.connectionString).not.toHaveProperty("dialogOffersUri");
+    expect(ENGINE.connection).not.toHaveProperty(["connectionString", "accepted"]);
+    expect(ENGINE.connection).not.toHaveProperty(["connectionString", "dialogOffersUri"]);
   });
 
   test("the read-only label keeps the promise: the provider has no write path, so the dialog draws no box", () => {

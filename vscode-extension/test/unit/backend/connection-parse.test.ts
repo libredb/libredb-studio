@@ -75,7 +75,6 @@ describe("connection/parse", () => {
     installServerCatalog(
       plantedPackageCatalog((engine) => {
         engine.connection.connectionString = {
-          accepted: true,
           scheme: PACKAGE_ENGINE,
           paste: {
             formats: [`${PACKAGE_ENGINE}://`],

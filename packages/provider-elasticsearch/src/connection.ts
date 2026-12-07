@@ -5,7 +5,7 @@
  * A host is the only requirement. No database is read, even when the connection carries one: a cluster has no
  * namespace above its indices (measured: Elasticsearch's `SHOW TABLES` reports only a `catalog` that is the cluster
  * name and is not addressable in a statement, OpenSearch's answers `TABLE_SCHEM` null), so there is nothing to select
- * into. No connection string is accepted either: the manifest states none (`connection.connectionString.accepted`).
+ * into. No connection string is read either: the manifest lists no `connectionString` among its connection fields.
  * The API key pair is read as the connection holds it; the transport sends it where the product accepts one, and
  * Studio refuses an OpenSearch connection that sets either half before the open (the manifest's `seedOnly` refusal).
  */

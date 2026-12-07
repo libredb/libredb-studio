@@ -625,8 +625,9 @@ describe("the manifest schema", () => {
     expect(optional("sqlWriting")).toEqual(["forms"]);
     expect(optional("exportFacts")).toEqual(["compositeLiterals", "createTableKey", "declareFromSample"]);
     // An engine whose grammar takes no clause at the head of a select list leaves selectListHeads out, and one with no
-    // bare boolean type name leaves its family out (#3247).
-    expect(optional("updateTargetWords")).toEqual(["selectListHeads"]);
+    // bare boolean type name leaves its family out (#3247); so does one that adds no query opener or set operator to
+    // the shared ones (#3253).
+    expect(optional("updateTargetWords")).toEqual(["extraQueryOpeners", "extraSetOperators", "selectListHeads"]);
     expect(optional("typeFamilies")).toEqual(["boolean"]);
     // An engine no tag but its id names and one that offers no explain leave the member out (#3252).
     expect(optional("editor")).toEqual([
@@ -684,13 +685,16 @@ describe("the manifest schema", () => {
     ]);
     expect(optional("agentWalkScope")).toEqual(["alsoWalk", "whenNoDefault"]);
     // A dialect row that offers no code generation or count and states no request templates leaves the member out, and
-    // an implicit commit with no exception leaves its exceptions out (#3252).
+    // an implicit commit with no exception leaves its exceptions out (#3252); so does a row whose history keeps a
+    // statement as typed, and one whose result export menu offers the SQL formats (#3253).
     expect(optional("queryDialectRow")).toEqual([
       "generators",
+      "historyMask",
       "offersCodeGeneration",
       "offersColumnProfiling",
       "offersCountQuery",
       "requestFunctions",
+      "withholdsSqlExport",
     ]);
     expect(optional("implicitCommit")).toEqual(["exceptions"]);
     // An engine that offers no maintenance or agent reading leaves the list out, and a maintenance spec leaves out a
@@ -718,13 +722,16 @@ describe("the manifest schema", () => {
     // An engine that declares no field of its own, no seed-only field, no agent credential and no Host URI scheme
     // leaves the member out, and so does one that reads no trust material, has no server level or draws its dialog
     // as Studio does, and one that refuses no field by name, warns about no credential, checks no field in the dialog
-    // or takes the host's connect budget (#3252).
+    // or takes the host's connect budget (#3252), and one that states none of its connection string's members or whose
+    // dialog fills in nothing (#3253).
     expect(optional("connection")).toEqual([
       "agentCredential",
       "billedCompute",
       "connectBudgetMs",
+      "connectionString",
       "credentialWarnings",
       "declaredFields",
+      "defaults",
       "dialog",
       "fieldRules",
       "hostEndpoint",
@@ -740,9 +747,10 @@ describe("the manifest schema", () => {
     // dialog box, scheme or paste, a paste that names no reader, a URL form that fills no user or database, a scheme
     // that sets no TLS mode, a field whose references are not resolved and a dialog with no label, hint, placeholder,
     // placement, choices, order or absent value, a connection string no seed check reads and a field rule that refuses
-    // no blank field or states no format (#3252).
-    expect(optional("connectionStringOffer")).toEqual(["dialogOffersUri", "paste", "scheme", "seedCheck"]);
-    expect(optional("fieldRule")).toEqual(["format", "required"]);
+    // no blank field or states no format (#3252), and a field rule that checks no length and a connection string that
+    // names no local file (#3253).
+    expect(optional("connectionStringOffer")).toEqual(["accepted", "dialogOffersUri", "paste", "scheme", "seedCheck"]);
+    expect(optional("fieldRule")).toEqual(["charRange", "format", "required"]);
     expect(optional("connectionStringPaste")).toEqual(["catchAll", "claims", "reader", "urlForm"]);
     expect(optional("connectionStringUrlForm")).toEqual(["database", "queryParameter", "user"]);
     expect(optional("connectionStringUrlScheme")).toEqual(["tls"]);

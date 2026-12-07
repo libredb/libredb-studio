@@ -360,8 +360,7 @@ describe("record capabilities", () => {
         (engine.editor as Record<string, unknown>).dialect = {
           name: "acmeprofiledialect",
           offersColumnProfiling: true,
-          offersSqlExport: false,
-          historyMask: null,
+          withholdsSqlExport: true,
         };
       }
     };

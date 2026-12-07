@@ -48,7 +48,6 @@
           "host": ""
         },
         "connectionString": {
-          "accepted": false,
           "paste": {
             "reader": "pasteReader",
             "formats": [
@@ -224,28 +223,23 @@
         "fieldRules": [
           {
             "field": "host",
-            "required": "Enter Account: an account identifier such as myorg-myaccount, or its URL. Nothing was sent.",
-            "charRange": null
+            "required": "Enter Account: an account identifier such as myorg-myaccount, or its URL. Nothing was sent."
           },
           {
             "field": "user",
-            "required": "Enter the user's login name. Nothing was sent.",
-            "charRange": null
+            "required": "Enter the user's login name. Nothing was sent."
           },
           {
             "field": "privateKey",
-            "required": "Paste the private key for key-pair sign-in. Nothing was sent.",
-            "charRange": null
+            "required": "Paste the private key for key-pair sign-in. Nothing was sent."
           },
           {
             "field": "password",
-            "required": "Enter the programmatic access token. Nothing was sent.",
-            "charRange": null
+            "required": "Enter the programmatic access token. Nothing was sent."
           },
           {
             "field": "role",
-            "required": "Enter the role every statement runs as. Nothing was sent.",
-            "charRange": null
+            "required": "Enter the role every statement runs as. Nothing was sent."
           }
         ],
         "connectBudgetMs": 80000,
@@ -627,9 +621,7 @@
           "nameQuote": null
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

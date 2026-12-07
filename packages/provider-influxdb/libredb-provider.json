@@ -45,9 +45,6 @@
         "defaults": {
           "port": 8086
         },
-        "connectionString": {
-          "accepted": false
-        },
         "tls": {
           "modes": [
             "disable",
@@ -282,8 +279,6 @@
         ],
         "dialect": {
           "name": "influxql",
-          "offersSqlExport": true,
-          "historyMask": null,
           "requestFunctions": {
             "table": "influxqlTableQuery",
             "select": "influxqlSelectQuery"
@@ -1330,9 +1325,7 @@
           "kind": "none"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null
@@ -1627,9 +1620,6 @@
             "refusal": "InfluxDB 3 has no user name: clear User and put the token in Token."
           }
         ],
-        "connectionString": {
-          "accepted": false
-        },
         "tls": {
           "modes": [
             "disable",
@@ -1763,9 +1753,7 @@
           "nameQuote": null
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null
