@@ -300,7 +300,7 @@ describe("rowActions on an object row", () => {
   });
 
   test("the results grid's row-edit flag no longer decides Generate Test Data, in either direction", () => {
-    // A document engine's shape: a collection takes the generator's document insert, and the grid has no
+    // A document engine's shape: it declares the generator, and the grid has no
     // `UPDATE ... SET` to emit (#1468).
     const documentCaps = capabilitiesOf({
       queryLanguage: "json",

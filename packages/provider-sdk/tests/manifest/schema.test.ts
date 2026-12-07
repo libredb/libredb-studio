@@ -63,8 +63,8 @@ function objectSchemas(node: unknown, pointer: string, found: Map<string, unknow
 /**
  * The optional members that were written with an explicit none when the optional-fact rule of
  * `$defs/engineDeclaration`'s description was adopted (#3247), by JSON Pointer: each admits null, false or an empty
- * list besides its absence, so one fact has two spellings of none. The list only shrinks: the rule's second pull
- * request makes each one refuse its explicit none or makes it required, and no member joins it.
+ * list besides its absence, so one fact has two spellings of none. The list only shrinks: each one is made to refuse
+ * its explicit none, or made required, when its definition is converted, and no member joins it.
  */
 const EXPLICIT_NONE_OPTIONALS = [
   "/$defs/agentMcpTool/properties/answersWarnings",
