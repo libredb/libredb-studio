@@ -68,12 +68,6 @@ const ALLOWED: readonly Reader[] = [
     owner: "offersCountQuery: the language half, after the refusal of the engine's catalog entry's row",
   },
   {
-    path: "src/lib/db/types.ts",
-    text: 'return capabilities?.queryLanguage !== "cypher";',
-    owner:
-      "offersSchemaDiagram: every language but Cypher keeps the diagram it had before the gate (Neo4j spec SR20); a new language lands with the diagram, which is the shape this read decides",
-  },
-  {
     path: "src/lib/db/engine-catalog/projection.ts",
     text: "binding.queryDialect === null",
     owner:

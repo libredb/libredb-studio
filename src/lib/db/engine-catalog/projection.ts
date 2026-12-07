@@ -826,12 +826,15 @@ export interface EditorBindingEntry {
 }
 
 /**
- * A declaration as the client facts projection reads it: its authored members, its `editor.explainFormat`, its
- * `objects`, its `facets.monitoring`, the panels the dashboard draws, and its SQL statement facts'
- * `requestFunctions`. An admitted `EngineDeclaration` is one.
+ * A declaration as the client facts projection reads it: its authored members, its `editor.explainFormat` and
+ * `editor.withholdsSchemaDiagram`, its `objects`, its `facets.monitoring`, the panels the dashboard draws, and its SQL
+ * statement facts' `requestFunctions`. An admitted `EngineDeclaration` is one.
  */
 export type ClientDeclaration = AuthoredDeclaration & {
-  readonly editor: { readonly explainFormat: Editor["explainFormat"] };
+  readonly editor: {
+    readonly explainFormat: Editor["explainFormat"];
+    readonly withholdsSchemaDiagram?: Editor["withholdsSchemaDiagram"];
+  };
   readonly objects?: ObjectModel;
   readonly facets: { readonly monitoring: MonitoringPanels };
   readonly sqlStatements?: { readonly requestFunctions: SqlRequestFunctions };
@@ -858,6 +861,8 @@ export interface ClientFactsSource {
   readonly executionUi: ExecutionUiEntry;
   /** The engine's own fence aliases, in its declaration's order. */
   readonly fenceAliases: readonly string[];
+  /** Present, as true, where the engine withholds Studio's schema diagram, as its declaration states it. */
+  readonly withholdsSchemaDiagram?: Editor["withholdsSchemaDiagram"];
   readonly binding: EditorBindingEntry;
   /** The keyed records its query dialect, its tab type's editor and its editor language are read from. */
   readonly queryEditor: QueryEditorFacts;
@@ -905,7 +910,8 @@ export interface ClientDeclaredField {
  * - `connectionString`: its connection string offer, each function as its name;
  * - `editor`: its execution UI, its fence aliases, its query language, its explain format, its query dialect's name and
  *   row or null for each, the tab type its tabs open under (the dialect's name, else its query language's tab type,
- *   `QUERY_LANGUAGE_TAB_TYPES`), that tab type's editor and that editor's language;
+ *   `QUERY_LANGUAGE_TAB_TYPES`), that tab type's editor, that editor's language, and whether Studio offers the engine
+ *   its schema diagram (`offersSchemaDiagram`, false exactly where its declaration states `editor.withholdsSchemaDiagram`);
  * - `sqlRequestFunctions`: the names of the package's own functions its SQL statement facts state for its tree click
  *   and Generate Query, each written on Studio's server (src/lib/provider-host/dialect-requests.ts), null where the
  *   engine names none;
@@ -951,6 +957,7 @@ export interface ClientFactsEntry {
     readonly tabType: string;
     readonly tabEditor: DialectEditorEntry;
     readonly language: EditorLanguageEntry;
+    readonly offersSchemaDiagram: boolean;
   };
   readonly sqlRequestFunctions: SqlRequestFunctions;
   readonly sqlWriting: SqlWritingEntry | null;
@@ -1036,6 +1043,7 @@ export function clientFactsOf(source: ClientFactsSource): ClientFactsEntry {
       tabType,
       tabEditor,
       language,
+      offersSchemaDiagram: !(source.withholdsSchemaDiagram ?? absentReading("engines[].editor.withholdsSchemaDiagram")),
     }),
     sqlRequestFunctions: source.sqlRequestFunctions === null ? null : Object.freeze({ ...source.sqlRequestFunctions }),
     sqlWriting: source.sqlWriting,
@@ -1084,6 +1092,7 @@ export function projectClientFacts(
       connectionString: strings[id],
       executionUi: editorFacts.executionUi[id],
       fenceAliases: editor.fenceAliases,
+      withholdsSchemaDiagram: editor.withholdsSchemaDiagram,
       binding: {
         queryLanguage: editor.language.queryLanguage,
         queryDialect: editor.dialect?.name ?? null,

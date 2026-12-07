@@ -74,9 +74,11 @@ import { storage } from "@/lib/storage";
 import { enginePresentation } from "@/lib/engine-presentation";
 import { servedEngine } from "@/lib/catalog/client-catalog";
 import { mockPostgresConnection, mockMySQLConnection } from "../fixtures/connections";
+import { plantedClientCatalog } from "../helpers/planted-client-catalog";
 import { mockSchema } from "../fixtures/schemas";
 import type { DetailedObject } from "@/lib/db/detailed-object";
 import type { ProviderCapabilities } from "@/lib/db/types";
+import type { DatabaseConnection } from "@/lib/types";
 
 // =============================================================================
 // CommandPalette Tests
@@ -283,14 +285,42 @@ describe("CommandPalette", () => {
     expect(queryByText("Schema Diagram (ERD)")).toBeNull();
   });
 
-  test("Schema Diagram is hidden on a connection declaring Cypher (SR20)", () => {
-    const capabilities = { queryLanguage: "cypher", objectKinds: [] } as unknown as ProviderCapabilities;
-    const props = createDefaultProps({ activeConnection: mockPostgresConnection, capabilities });
-    const { queryByText } = render(<CommandPalette {...props} />);
+  test("Schema Diagram is hidden for an engine whose catalog entry withholds it, and shown for one that states nothing", () => {
+    const { client: catalog } = plantedClientCatalog(["acmediagramwithheld", "acmediagramoffered"], [], {
+      acmediagramwithheld: (engine) => {
+        engine.editor.withholdsSchemaDiagram = true;
+      },
+    });
+    const withheld = {
+      ...mockPostgresConnection,
+      id: "w-1",
+      type: "acmediagramwithheld",
+    } as unknown as DatabaseConnection;
+    const offered = {
+      ...mockPostgresConnection,
+      id: "o-1",
+      type: "acmediagramoffered",
+    } as unknown as DatabaseConnection;
+    const answered = { queryLanguage: "sql", objectKinds: [] } as unknown as ProviderCapabilities;
+    for (const [connection, shown] of [
+      [withheld, false],
+      [offered, true],
+    ] as const) {
+      for (const capabilities of [answered, undefined]) {
+        const props = createDefaultProps({ connections: [connection], activeConnection: connection, capabilities });
+        const { queryByText, unmount } = render(<CommandPalette {...props} />, { catalog });
 
-    fireEvent.keyDown(document, { key: "k", code: "KeyK", metaKey: true });
+        fireEvent.keyDown(document, { key: "k", code: "KeyK", metaKey: true });
 
-    expect(queryByText("Schema Diagram (ERD)")).toBeNull();
+        const item = queryByText("Schema Diagram (ERD)");
+        expect([connection.type, capabilities === undefined, item !== null]).toEqual([
+          connection.type,
+          capabilities === undefined,
+          shown,
+        ]);
+        unmount();
+      }
+    }
   });
 
   test("Schema Diagram is visible with activeConnection", () => {
