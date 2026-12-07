@@ -12,13 +12,26 @@
       "stored": {
         "bytes_processed": 1073741824,
         "bytes_processed_human": "1 GB"
+      },
+      "plan": {
+        "root": {
+          "label": "Dry run: 1 GB would be processed",
+          "detail": "1,073,741,824 bytes",
+          "children": []
+        },
+        "raw": {
+          "bytes_processed": 1073741824,
+          "bytes_processed_human": "1 GB"
+        },
+        "processed": "1 GB"
       }
     },
     {
       "name": "is planned by request, its statement the editor's own, and renders the byte estimate (2)",
       "raw": {
         "nope": 1
-      }
+      },
+      "plan": null
     }
   ],
   "statements": [

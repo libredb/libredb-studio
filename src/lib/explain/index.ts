@@ -18,6 +18,8 @@ import { planRowsStrategy } from "./plan-rows";
 
 export type { ExplainMode, ExplainStrategy } from "./types";
 export type { ExplainPlanInput } from "./types";
+/** The costed plan's analysis the plan view draws, read where the costed format's strategy reads it. */
+export { analyzePlan, type PlanAnalysis, wasExecuted } from "./postgres-json";
 
 // Exhaustive by construction: adding an ExplainFormat member without a
 // registry entry is a compile error.

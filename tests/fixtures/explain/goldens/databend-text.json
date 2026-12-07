@@ -12,22 +12,32 @@
         {
           "explain": "EvalScalar"
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "EvalScalar",
+          "children": []
+        },
+        "raw": "EvalScalar"
+      }
     },
     {
       "name": "stores the rows verbatim and an empty array when there are none (2)",
       "rows": null,
-      "stored": []
+      "stored": [],
+      "plan": null
     },
     {
       "name": "rejects foreign shapes",
-      "raw": null
+      "raw": null,
+      "plan": null
     },
     {
       "name": "rejects foreign shapes (2)",
       "raw": [
         "EvalScalar"
-      ]
+      ],
+      "plan": null
     },
     {
       "name": "rejects foreign shapes (3)",
@@ -38,7 +48,8 @@
         {
           "explain": "   "
         }
-      ]
+      ],
+      "plan": null
     },
     {
       "name": "the measured GROUP BY plan nests nodes by indentation with properties as detail",
@@ -136,7 +147,63 @@
         {
           "explain": "                    \u2514\u2500\u2500 estimated rows: 100.00"
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "EvalScalar",
+          "children": [
+            {
+              "label": "AggregateFinal",
+              "children": [
+                {
+                  "label": "AggregatePartial",
+                  "children": [
+                    {
+                      "label": "EvalScalar",
+                      "children": [
+                        {
+                          "label": "Filter",
+                          "children": [
+                            {
+                              "label": "TableScan",
+                              "children": [],
+                              "metrics": {
+                                "estRows": 100
+                              },
+                              "detail": "table: default.system.numbers; scan id: 0; output columns: [number (#0)]; read rows: 100; read size: < 1 KiB; partitions total: 1; partitions scanned: 1; push downs: [filters: [numbers.number (#0) > 10], limit: NONE]"
+                            }
+                          ],
+                          "metrics": {
+                            "estRows": 50
+                          },
+                          "detail": "output columns: [numbers.number (#0)]; filters: [numbers.number (#0) > 10]"
+                        }
+                      ],
+                      "metrics": {
+                        "estRows": 50
+                      },
+                      "detail": "output columns: [k (#1)]; expressions: [numbers.number (#0) % 3]"
+                    }
+                  ],
+                  "metrics": {
+                    "estRows": 16.67
+                  },
+                  "detail": "group by: [k]; aggregate functions: [count()]"
+                }
+              ],
+              "metrics": {
+                "estRows": 16.67
+              },
+              "detail": "output columns: [COUNT(*) (#2), k (#1)]; group by: [k]; aggregate functions: [count()]"
+            }
+          ],
+          "metrics": {
+            "estRows": 16.67
+          },
+          "detail": "output columns: [COUNT(*) (#2), k (#3)]; expressions: [group_item (#1)]"
+        },
+        "raw": "EvalScalar\n\u251c\u2500\u2500 output columns: [COUNT(*) (#2), k (#3)]\n\u251c\u2500\u2500 expressions: [group_item (#1)]\n\u251c\u2500\u2500 estimated rows: 16.67\n\u2514\u2500\u2500 AggregateFinal\n    \u251c\u2500\u2500 output columns: [COUNT(*) (#2), k (#1)]\n    \u251c\u2500\u2500 group by: [k]\n    \u251c\u2500\u2500 aggregate functions: [count()]\n    \u251c\u2500\u2500 estimated rows: 16.67\n    \u2514\u2500\u2500 AggregatePartial\n        \u251c\u2500\u2500 group by: [k]\n        \u251c\u2500\u2500 aggregate functions: [count()]\n        \u251c\u2500\u2500 estimated rows: 16.67\n        \u2514\u2500\u2500 EvalScalar\n            \u251c\u2500\u2500 output columns: [k (#1)]\n            \u251c\u2500\u2500 expressions: [numbers.number (#0) % 3]\n            \u251c\u2500\u2500 estimated rows: 50.00\n            \u2514\u2500\u2500 Filter\n                \u251c\u2500\u2500 output columns: [numbers.number (#0)]\n                \u251c\u2500\u2500 filters: [numbers.number (#0) > 10]\n                \u251c\u2500\u2500 estimated rows: 50.00\n                \u2514\u2500\u2500 TableScan\n                    \u251c\u2500\u2500 table: default.system.numbers\n                    \u251c\u2500\u2500 scan id: 0\n                    \u251c\u2500\u2500 output columns: [number (#0)]\n                    \u251c\u2500\u2500 read rows: 100\n                    \u251c\u2500\u2500 read size: < 1 KiB\n                    \u251c\u2500\u2500 partitions total: 1\n                    \u251c\u2500\u2500 partitions scanned: 1\n                    \u251c\u2500\u2500 push downs: [filters: [numbers.number (#0) > 10], limit: NONE]\n                    \u2514\u2500\u2500 estimated rows: 100.00"
+      }
     },
     {
       "name": "a property's own lines belong to its node, and a parenthesised role stays in the label",
@@ -183,7 +250,46 @@
         {
           "explain": "    \u2514\u2500\u2500 DummyTableScan"
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "UnionAll",
+          "children": [
+            {
+              "label": "HashJoin",
+              "children": [
+                {
+                  "label": "TableScan(Build)",
+                  "children": [],
+                  "metrics": {
+                    "estRows": 5
+                  },
+                  "detail": "table: default.system.numbers"
+                }
+              ],
+              "metrics": {
+                "estRows": 50
+              },
+              "detail": "join type: INNER; build join filters:; filter id:0, build key:b.number (#1), probe targets:[a.number (#0)@scan0], filter type:bloom,inlist,min_max"
+            },
+            {
+              "label": "EvalScalar",
+              "children": [
+                {
+                  "label": "DummyTableScan",
+                  "children": []
+                }
+              ],
+              "detail": "expressions: [1]"
+            }
+          ],
+          "metrics": {
+            "estRows": 51
+          },
+          "detail": "output columns: [number (#3)]"
+        },
+        "raw": "UnionAll\n\u251c\u2500\u2500 output columns: [number (#3)]\n\u251c\u2500\u2500 estimated rows: 51.00\n\u251c\u2500\u2500 HashJoin\n\u2502   \u251c\u2500\u2500 join type: INNER\n\u2502   \u251c\u2500\u2500 build join filters:\n\u2502   \u2502   \u2514\u2500\u2500 filter id:0, build key:b.number (#1), probe targets:[a.number (#0)@scan0], filter type:bloom,inlist,min_max\n\u2502   \u251c\u2500\u2500 estimated rows: 50.00\n\u2502   \u2514\u2500\u2500 TableScan(Build)\n\u2502       \u251c\u2500\u2500 table: default.system.numbers\n\u2502       \u2514\u2500\u2500 estimated rows: 5.00\n\u2514\u2500\u2500 EvalScalar\n    \u251c\u2500\u2500 expressions: [1]\n    \u2514\u2500\u2500 DummyTableScan"
+      }
     },
     {
       "name": "a property line with no node above it becomes a node, so nothing printed is lost",
@@ -194,7 +300,19 @@
         {
           "explain": "\u2514\u2500\u2500 EvalScalar"
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "Fragment 0:",
+          "children": [
+            {
+              "label": "EvalScalar",
+              "children": []
+            }
+          ]
+        },
+        "raw": "Fragment 0:\n\u2514\u2500\u2500 EvalScalar"
+      }
     },
     {
       "name": "several top-level nodes sit under a synthetic EXPLAIN root",
@@ -205,7 +323,23 @@
         {
           "explain": "Filter"
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "EXPLAIN",
+          "children": [
+            {
+              "label": "EvalScalar",
+              "children": []
+            },
+            {
+              "label": "Filter",
+              "children": []
+            }
+          ]
+        },
+        "raw": "EvalScalar\nFilter"
+      }
     },
     {
       "name": "an estimate that is not a number stays as detail and fabricates no metric",
@@ -219,7 +353,15 @@
         {
           "explain": "\u2514\u2500\u2500 estimated rows: "
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "EvalScalar",
+          "children": [],
+          "detail": "estimated rows: unknown; estimated rows:"
+        },
+        "raw": "EvalScalar\n\u251c\u2500\u2500 estimated rows: unknown\n\u2514\u2500\u2500 estimated rows: "
+      }
     },
     {
       "name": "reads the first column whatever it is called, and skips blank and null cells",
@@ -233,7 +375,14 @@
         {
           "plan": ""
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "EvalScalar",
+          "children": []
+        },
+        "raw": "EvalScalar"
+      }
     }
   ],
   "statements": [

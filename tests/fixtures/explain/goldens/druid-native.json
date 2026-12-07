@@ -124,6 +124,176 @@
         "attributes": {
           "statementType": "SELECT"
         }
+      },
+      "plan": {
+        "root": {
+          "label": "groupBy",
+          "children": [
+            {
+              "label": "join INNER on (\"region\" == \"j0.d0\")",
+              "children": [
+                {
+                  "label": "table libredb_demo",
+                  "children": []
+                },
+                {
+                  "label": "query",
+                  "children": [
+                    {
+                      "label": "groupBy",
+                      "children": [
+                        {
+                          "label": "table libredb_rollup",
+                          "children": []
+                        },
+                        {
+                          "label": "granularity: all",
+                          "children": []
+                        },
+                        {
+                          "label": "dimensions: region AS d0",
+                          "children": []
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "detail": "rightPrefix: j0."
+            },
+            {
+              "label": "granularity: all",
+              "children": []
+            },
+            {
+              "label": "filter: range on qty",
+              "children": []
+            },
+            {
+              "label": "dimensions: region AS d0",
+              "children": []
+            },
+            {
+              "label": "aggregations: count AS a0",
+              "children": []
+            }
+          ]
+        },
+        "raw": {
+          "plan": [
+            {
+              "query": {
+                "queryType": "groupBy",
+                "dataSource": {
+                  "type": "join",
+                  "left": {
+                    "type": "table",
+                    "name": "libredb_demo"
+                  },
+                  "right": {
+                    "type": "query",
+                    "query": {
+                      "queryType": "groupBy",
+                      "dataSource": {
+                        "type": "table",
+                        "name": "libredb_rollup"
+                      },
+                      "intervals": {
+                        "type": "intervals",
+                        "intervals": [
+                          "-146136543-09-08T08:23:32.096Z/146140482-04-24T15:36:27.903Z"
+                        ]
+                      },
+                      "granularity": {
+                        "type": "all"
+                      },
+                      "dimensions": [
+                        {
+                          "type": "default",
+                          "dimension": "region",
+                          "outputName": "d0",
+                          "outputType": "STRING"
+                        }
+                      ],
+                      "limitSpec": {
+                        "type": "NoopLimitSpec"
+                      }
+                    }
+                  },
+                  "rightPrefix": "j0.",
+                  "condition": "(\"region\" == \"j0.d0\")",
+                  "joinType": "INNER"
+                },
+                "intervals": {
+                  "type": "intervals",
+                  "intervals": [
+                    "-146136543-09-08T08:23:32.096Z/146140482-04-24T15:36:27.903Z"
+                  ]
+                },
+                "filter": {
+                  "type": "range",
+                  "column": "qty",
+                  "matchValueType": "LONG",
+                  "lower": 5,
+                  "lowerOpen": true
+                },
+                "granularity": {
+                  "type": "all"
+                },
+                "dimensions": [
+                  {
+                    "type": "default",
+                    "dimension": "region",
+                    "outputName": "d0",
+                    "outputType": "STRING"
+                  }
+                ],
+                "aggregations": [
+                  {
+                    "type": "count",
+                    "name": "a0"
+                  }
+                ],
+                "limitSpec": {
+                  "type": "NoopLimitSpec"
+                }
+              },
+              "signature": [
+                {
+                  "name": "d0",
+                  "type": "STRING"
+                },
+                {
+                  "name": "a0",
+                  "type": "LONG"
+                }
+              ],
+              "columnMappings": [
+                {
+                  "queryColumn": "d0",
+                  "outputColumn": "region"
+                },
+                {
+                  "queryColumn": "a0",
+                  "outputColumn": "c"
+                }
+              ]
+            }
+          ],
+          "resources": [
+            {
+              "name": "libredb_demo",
+              "type": "DATASOURCE"
+            },
+            {
+              "name": "libredb_rollup",
+              "type": "DATASOURCE"
+            }
+          ],
+          "attributes": {
+            "statementType": "SELECT"
+          }
+        }
       }
     },
     {
@@ -185,6 +355,72 @@
         "attributes": {
           "statementType": "SELECT"
         }
+      },
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "table libredb_demo",
+              "children": []
+            },
+            {
+              "label": "granularity: all",
+              "children": []
+            }
+          ]
+        },
+        "raw": {
+          "plan": [
+            {
+              "query": {
+                "queryType": "scan",
+                "dataSource": {
+                  "type": "table",
+                  "name": "libredb_demo"
+                },
+                "intervals": {
+                  "type": "intervals",
+                  "intervals": [
+                    "-146136543-09-08T08:23:32.096Z/146140482-04-24T15:36:27.903Z"
+                  ]
+                },
+                "resultFormat": "compactedList",
+                "limit": 5,
+                "columns": [
+                  "__time",
+                  "id",
+                  "region"
+                ],
+                "columnTypes": [
+                  "LONG",
+                  "LONG",
+                  "STRING"
+                ],
+                "granularity": {
+                  "type": "all"
+                },
+                "legacy": false
+              },
+              "signature": [
+                {
+                  "name": "id",
+                  "type": "LONG"
+                }
+              ],
+              "columnMappings": [
+                {
+                  "queryColumn": "id",
+                  "outputColumn": "id"
+                }
+              ]
+            }
+          ],
+          "resources": [],
+          "attributes": {
+            "statementType": "SELECT"
+          }
+        }
       }
     },
     {
@@ -212,6 +448,40 @@
             }
           }
         ]
+      },
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "table libredb_demo",
+              "children": []
+            },
+            {
+              "label": "filter: equals on snowflake_id",
+              "children": []
+            }
+          ]
+        },
+        "raw": {
+          "plan": [
+            {
+              "query": {
+                "queryType": "scan",
+                "dataSource": {
+                  "type": "table",
+                  "name": "libredb_demo"
+                },
+                "filter": {
+                  "type": "equals",
+                  "column": "snowflake_id",
+                  "matchValueType": "LONG",
+                  "matchValue": "9007199254740993"
+                }
+              }
+            }
+          ]
+        }
       }
     },
     {
@@ -227,7 +497,8 @@
         "plan": "[{ oops",
         "resources": "",
         "attributes": "{"
-      }
+      },
+      "plan": null
     },
     {
       "name": "extractPlan tolerates any of the three columns being absent",
@@ -238,7 +509,8 @@
       ],
       "stored": {
         "plan": []
-      }
+      },
+      "plan": null
     },
     {
       "name": "extractPlan tolerates any of the three columns being absent (2)",
@@ -251,7 +523,8 @@
         "attributes": {
           "statementType": "SELECT"
         }
-      }
+      },
+      "plan": null
     },
     {
       "name": "extractPlan ignores a column whose cell is not text",
@@ -264,7 +537,8 @@
       ],
       "stored": {
         "attributes": []
-      }
+      },
+      "plan": null
     },
     {
       "name": "extractPlan falls back to the raw rows when none of the three columns is present",
@@ -277,16 +551,19 @@
         {
           "nope": 1
         }
-      ]
+      ],
+      "plan": null
     },
     {
       "name": "extractPlan falls back to the raw rows when none of the three columns is present (2)",
       "rows": [],
-      "stored": []
+      "stored": [],
+      "plan": null
     },
     {
       "name": "extractPlan falls back to the raw rows when none of the three columns is present (3)",
-      "rows": null
+      "rows": null,
+      "plan": null
     },
     {
       "name": "toRenderModel renders the simplest scan plan as a query over one table",
@@ -348,6 +625,81 @@
         ],
         "attributes": {
           "statementType": "SELECT"
+        }
+      },
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "table libredb_demo",
+              "children": []
+            },
+            {
+              "label": "granularity: all",
+              "children": []
+            }
+          ]
+        },
+        "raw": {
+          "plan": [
+            {
+              "query": {
+                "queryType": "scan",
+                "dataSource": {
+                  "type": "table",
+                  "name": "libredb_demo"
+                },
+                "intervals": {
+                  "type": "intervals",
+                  "intervals": [
+                    "-146136543-09-08T08:23:32.096Z/146140482-04-24T15:36:27.903Z"
+                  ]
+                },
+                "resultFormat": "compactedList",
+                "limit": 5,
+                "columns": [
+                  "__time",
+                  "id",
+                  "region"
+                ],
+                "columnTypes": [
+                  "LONG",
+                  "LONG",
+                  "STRING"
+                ],
+                "granularity": {
+                  "type": "all"
+                },
+                "legacy": false
+              },
+              "signature": [
+                {
+                  "name": "id",
+                  "type": "LONG"
+                }
+              ],
+              "columnMappings": [
+                {
+                  "queryColumn": "id",
+                  "outputColumn": "id"
+                }
+              ]
+            }
+          ],
+          "resources": [
+            {
+              "name": "libredb_demo",
+              "type": "DATASOURCE"
+            },
+            {
+              "name": "libredb_rollup",
+              "type": "DATASOURCE"
+            }
+          ],
+          "attributes": {
+            "statementType": "SELECT"
+          }
         }
       }
     },
@@ -423,6 +775,114 @@
         "attributes": {
           "statementType": "SELECT"
         }
+      },
+      "plan": {
+        "root": {
+          "label": "groupBy",
+          "children": [
+            {
+              "label": "query",
+              "children": [
+                {
+                  "label": "groupBy",
+                  "children": [
+                    {
+                      "label": "table libredb_demo",
+                      "children": []
+                    },
+                    {
+                      "label": "granularity: all",
+                      "children": []
+                    },
+                    {
+                      "label": "dimensions: region AS d0",
+                      "children": []
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "label": "granularity: all",
+              "children": []
+            },
+            {
+              "label": "aggregations: count AS a0",
+              "children": []
+            }
+          ]
+        },
+        "raw": {
+          "plan": [
+            {
+              "query": {
+                "queryType": "groupBy",
+                "dataSource": {
+                  "type": "query",
+                  "query": {
+                    "queryType": "groupBy",
+                    "dataSource": {
+                      "type": "table",
+                      "name": "libredb_demo"
+                    },
+                    "intervals": {
+                      "type": "intervals",
+                      "intervals": [
+                        "-146136543-09-08T08:23:32.096Z/146140482-04-24T15:36:27.903Z"
+                      ]
+                    },
+                    "granularity": {
+                      "type": "all"
+                    },
+                    "dimensions": [
+                      {
+                        "type": "default",
+                        "dimension": "region",
+                        "outputName": "d0",
+                        "outputType": "STRING"
+                      }
+                    ],
+                    "limitSpec": {
+                      "type": "NoopLimitSpec"
+                    }
+                  }
+                },
+                "intervals": {
+                  "type": "intervals",
+                  "intervals": [
+                    "-146136543-09-08T08:23:32.096Z/146140482-04-24T15:36:27.903Z"
+                  ]
+                },
+                "granularity": {
+                  "type": "all"
+                },
+                "dimensions": [],
+                "aggregations": [
+                  {
+                    "type": "count",
+                    "name": "a0"
+                  }
+                ],
+                "limitSpec": {
+                  "type": "NoopLimitSpec"
+                }
+              }
+            }
+          ],
+          "resources": [
+            {
+              "name": "libredb_demo",
+              "type": "DATASOURCE"
+            },
+            {
+              "name": "libredb_rollup",
+              "type": "DATASOURCE"
+            }
+          ],
+          "attributes": {
+            "statementType": "SELECT"
+          }
+        }
       }
     },
     {
@@ -469,6 +929,74 @@
         ],
         "attributes": {
           "statementType": "SELECT"
+        }
+      },
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "union (2 sources)",
+              "children": [
+                {
+                  "label": "table libredb_demo",
+                  "children": []
+                },
+                {
+                  "label": "table libredb_rollup",
+                  "children": []
+                }
+              ]
+            },
+            {
+              "label": "granularity: all",
+              "children": []
+            }
+          ]
+        },
+        "raw": {
+          "plan": [
+            {
+              "query": {
+                "queryType": "scan",
+                "dataSource": {
+                  "type": "union",
+                  "dataSources": [
+                    {
+                      "type": "table",
+                      "name": "libredb_demo"
+                    },
+                    {
+                      "type": "table",
+                      "name": "libredb_rollup"
+                    }
+                  ]
+                },
+                "intervals": {
+                  "type": "intervals",
+                  "intervals": [
+                    "-146136543-09-08T08:23:32.096Z/146140482-04-24T15:36:27.903Z"
+                  ]
+                },
+                "granularity": {
+                  "type": "all"
+                }
+              }
+            }
+          ],
+          "resources": [
+            {
+              "name": "libredb_demo",
+              "type": "DATASOURCE"
+            },
+            {
+              "name": "libredb_rollup",
+              "type": "DATASOURCE"
+            }
+          ],
+          "attributes": {
+            "statementType": "SELECT"
+          }
         }
       }
     },
@@ -519,6 +1047,75 @@
         "attributes": {
           "statementType": "SELECT"
         }
+      },
+      "plan": {
+        "root": {
+          "label": "topN",
+          "children": [
+            {
+              "label": "table libredb_demo",
+              "children": []
+            },
+            {
+              "label": "granularity: all",
+              "children": []
+            },
+            {
+              "label": "dimensions: region AS d0",
+              "children": []
+            },
+            {
+              "label": "aggregations: count AS a0",
+              "children": []
+            }
+          ]
+        },
+        "raw": {
+          "plan": [
+            {
+              "query": {
+                "queryType": "topN",
+                "dataSource": {
+                  "type": "table",
+                  "name": "libredb_demo"
+                },
+                "dimension": {
+                  "type": "default",
+                  "dimension": "region",
+                  "outputName": "d0",
+                  "outputType": "STRING"
+                },
+                "metric": {
+                  "type": "numeric",
+                  "metric": "a0"
+                },
+                "threshold": 3,
+                "granularity": {
+                  "type": "all"
+                },
+                "aggregations": [
+                  {
+                    "type": "count",
+                    "name": "a0"
+                  }
+                ]
+              }
+            }
+          ],
+          "resources": [
+            {
+              "name": "libredb_demo",
+              "type": "DATASOURCE"
+            },
+            {
+              "name": "libredb_rollup",
+              "type": "DATASOURCE"
+            }
+          ],
+          "attributes": {
+            "statementType": "SELECT"
+          }
+        }
       }
     },
     {
@@ -562,6 +1159,66 @@
         ],
         "attributes": {
           "statementType": "SELECT"
+        }
+      },
+      "plan": {
+        "root": {
+          "label": "timeseries",
+          "children": [
+            {
+              "label": "table libredb_demo",
+              "children": []
+            },
+            {
+              "label": "granularity: DAY",
+              "children": []
+            },
+            {
+              "label": "aggregations: count AS a0",
+              "children": []
+            }
+          ]
+        },
+        "raw": {
+          "plan": [
+            {
+              "query": {
+                "queryType": "timeseries",
+                "dataSource": {
+                  "type": "table",
+                  "name": "libredb_demo"
+                },
+                "intervals": {
+                  "type": "intervals",
+                  "intervals": [
+                    "-146136543-09-08T08:23:32.096Z/146140482-04-24T15:36:27.903Z"
+                  ]
+                },
+                "granularity": "DAY",
+                "dimensions": null,
+                "virtualColumns": null,
+                "aggregations": [
+                  {
+                    "type": "count",
+                    "name": "a0"
+                  }
+                ]
+              }
+            }
+          ],
+          "resources": [
+            {
+              "name": "libredb_demo",
+              "type": "DATASOURCE"
+            },
+            {
+              "name": "libredb_rollup",
+              "type": "DATASOURCE"
+            }
+          ],
+          "attributes": {
+            "statementType": "SELECT"
+          }
         }
       }
     },
@@ -636,6 +1293,125 @@
         "attributes": {
           "statementType": "SELECT"
         }
+      },
+      "plan": {
+        "root": {
+          "label": "2 native queries",
+          "children": [
+            {
+              "label": "groupBy",
+              "children": [
+                {
+                  "label": "table libredb_demo",
+                  "children": []
+                },
+                {
+                  "label": "granularity: all",
+                  "children": []
+                },
+                {
+                  "label": "dimensions: region AS d0",
+                  "children": []
+                },
+                {
+                  "label": "aggregations: longSum(qty) AS a0",
+                  "children": []
+                }
+              ]
+            },
+            {
+              "label": "groupBy",
+              "children": [
+                {
+                  "label": "table libredb_rollup",
+                  "children": []
+                },
+                {
+                  "label": "granularity: all",
+                  "children": []
+                },
+                {
+                  "label": "dimensions: name AS d0",
+                  "children": []
+                },
+                {
+                  "label": "aggregations: count AS a0",
+                  "children": []
+                }
+              ]
+            }
+          ]
+        },
+        "raw": {
+          "plan": [
+            {
+              "query": {
+                "queryType": "groupBy",
+                "dataSource": {
+                  "type": "table",
+                  "name": "libredb_demo"
+                },
+                "granularity": {
+                  "type": "all"
+                },
+                "dimensions": [
+                  {
+                    "type": "default",
+                    "dimension": "region",
+                    "outputName": "d0",
+                    "outputType": "STRING"
+                  }
+                ],
+                "aggregations": [
+                  {
+                    "type": "longSum",
+                    "name": "a0",
+                    "fieldName": "qty"
+                  }
+                ]
+              }
+            },
+            {
+              "query": {
+                "queryType": "groupBy",
+                "dataSource": {
+                  "type": "table",
+                  "name": "libredb_rollup"
+                },
+                "granularity": {
+                  "type": "all"
+                },
+                "dimensions": [
+                  {
+                    "type": "default",
+                    "dimension": "name",
+                    "outputName": "d0",
+                    "outputType": "STRING"
+                  }
+                ],
+                "aggregations": [
+                  {
+                    "type": "count",
+                    "name": "a0"
+                  }
+                ]
+              }
+            }
+          ],
+          "resources": [
+            {
+              "name": "libredb_demo",
+              "type": "DATASOURCE"
+            },
+            {
+              "name": "libredb_rollup",
+              "type": "DATASOURCE"
+            }
+          ],
+          "attributes": {
+            "statementType": "SELECT"
+          }
+        }
       }
     },
     {
@@ -687,6 +1463,70 @@
         "attributes": {
           "statementType": "SELECT"
         }
+      },
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "inline (2 rows)",
+              "children": [],
+              "detail": "columns: x"
+            },
+            {
+              "label": "granularity: all",
+              "children": []
+            }
+          ]
+        },
+        "raw": {
+          "plan": [
+            {
+              "query": {
+                "queryType": "scan",
+                "dataSource": {
+                  "type": "inline",
+                  "columnNames": [
+                    "x"
+                  ],
+                  "columnTypes": [
+                    "LONG"
+                  ],
+                  "rows": [
+                    [
+                      1
+                    ],
+                    [
+                      2
+                    ]
+                  ]
+                },
+                "intervals": {
+                  "type": "intervals",
+                  "intervals": [
+                    "-146136543-09-08T08:23:32.096Z/146140482-04-24T15:36:27.903Z"
+                  ]
+                },
+                "granularity": {
+                  "type": "all"
+                }
+              }
+            }
+          ],
+          "resources": [
+            {
+              "name": "libredb_demo",
+              "type": "DATASOURCE"
+            },
+            {
+              "name": "libredb_rollup",
+              "type": "DATASOURCE"
+            }
+          ],
+          "attributes": {
+            "statementType": "SELECT"
+          }
+        }
       }
     },
     {
@@ -735,7 +1575,67 @@
             }
           ]
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "table libredb_demo",
+              "children": []
+            },
+            {
+              "label": "granularity: all",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "dataSource": {
+                "type": "table",
+                "name": "libredb_demo"
+              },
+              "intervals": {
+                "type": "intervals",
+                "intervals": [
+                  "-146136543-09-08T08:23:32.096Z/146140482-04-24T15:36:27.903Z"
+                ]
+              },
+              "resultFormat": "compactedList",
+              "limit": 5,
+              "columns": [
+                "__time",
+                "id",
+                "region"
+              ],
+              "columnTypes": [
+                "LONG",
+                "LONG",
+                "STRING"
+              ],
+              "granularity": {
+                "type": "all"
+              },
+              "legacy": false
+            },
+            "signature": [
+              {
+                "name": "id",
+                "type": "LONG"
+              }
+            ],
+            "columnMappings": [
+              {
+                "queryColumn": "id",
+                "outputColumn": "id"
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "toRenderModel accepts the plan at every wrapper depth storage may present (2)",
@@ -785,15 +1685,109 @@
             ]
           }
         ]
+      },
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "table libredb_demo",
+              "children": []
+            },
+            {
+              "label": "granularity: all",
+              "children": []
+            }
+          ]
+        },
+        "raw": {
+          "plan": [
+            {
+              "query": {
+                "queryType": "scan",
+                "dataSource": {
+                  "type": "table",
+                  "name": "libredb_demo"
+                },
+                "intervals": {
+                  "type": "intervals",
+                  "intervals": [
+                    "-146136543-09-08T08:23:32.096Z/146140482-04-24T15:36:27.903Z"
+                  ]
+                },
+                "resultFormat": "compactedList",
+                "limit": 5,
+                "columns": [
+                  "__time",
+                  "id",
+                  "region"
+                ],
+                "columnTypes": [
+                  "LONG",
+                  "LONG",
+                  "STRING"
+                ],
+                "granularity": {
+                  "type": "all"
+                },
+                "legacy": false
+              },
+              "signature": [
+                {
+                  "name": "id",
+                  "type": "LONG"
+                }
+              ],
+              "columnMappings": [
+                {
+                  "queryColumn": "id",
+                  "outputColumn": "id"
+                }
+              ]
+            }
+          ]
+        }
       }
     },
     {
       "name": "toRenderModel accepts the plan at every wrapper depth storage may present (3)",
-      "raw": "[{\"query\":{\"queryType\":\"scan\",\"dataSource\":{\"type\":\"table\",\"name\":\"libredb_demo\"},\"intervals\":{\"type\":\"intervals\",\"intervals\":[\"-146136543-09-08T08:23:32.096Z/146140482-04-24T15:36:27.903Z\"]},\"resultFormat\":\"compactedList\",\"limit\":5,\"columns\":[\"__time\",\"id\",\"region\"],\"columnTypes\":[\"LONG\",\"LONG\",\"STRING\"],\"granularity\":{\"type\":\"all\"},\"legacy\":false},\"signature\":[{\"name\":\"id\",\"type\":\"LONG\"}],\"columnMappings\":[{\"queryColumn\":\"id\",\"outputColumn\":\"id\"}]}]"
+      "raw": "[{\"query\":{\"queryType\":\"scan\",\"dataSource\":{\"type\":\"table\",\"name\":\"libredb_demo\"},\"intervals\":{\"type\":\"intervals\",\"intervals\":[\"-146136543-09-08T08:23:32.096Z/146140482-04-24T15:36:27.903Z\"]},\"resultFormat\":\"compactedList\",\"limit\":5,\"columns\":[\"__time\",\"id\",\"region\"],\"columnTypes\":[\"LONG\",\"LONG\",\"STRING\"],\"granularity\":{\"type\":\"all\"},\"legacy\":false},\"signature\":[{\"name\":\"id\",\"type\":\"LONG\"}],\"columnMappings\":[{\"queryColumn\":\"id\",\"outputColumn\":\"id\"}]}]",
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "table libredb_demo",
+              "children": []
+            },
+            {
+              "label": "granularity: all",
+              "children": []
+            }
+          ]
+        },
+        "raw": "[{\"query\":{\"queryType\":\"scan\",\"dataSource\":{\"type\":\"table\",\"name\":\"libredb_demo\"},\"intervals\":{\"type\":\"intervals\",\"intervals\":[\"-146136543-09-08T08:23:32.096Z/146140482-04-24T15:36:27.903Z\"]},\"resultFormat\":\"compactedList\",\"limit\":5,\"columns\":[\"__time\",\"id\",\"region\"],\"columnTypes\":[\"LONG\",\"LONG\",\"STRING\"],\"granularity\":{\"type\":\"all\"},\"legacy\":false},\"signature\":[{\"name\":\"id\",\"type\":\"LONG\"}],\"columnMappings\":[{\"queryColumn\":\"id\",\"outputColumn\":\"id\"}]}]"
+      }
     },
     {
       "name": "toRenderModel accepts the plan at every wrapper depth storage may present (4)",
-      "raw": "{\"plan\":[{\"query\":{\"queryType\":\"scan\",\"dataSource\":{\"type\":\"table\",\"name\":\"libredb_demo\"},\"intervals\":{\"type\":\"intervals\",\"intervals\":[\"-146136543-09-08T08:23:32.096Z/146140482-04-24T15:36:27.903Z\"]},\"resultFormat\":\"compactedList\",\"limit\":5,\"columns\":[\"__time\",\"id\",\"region\"],\"columnTypes\":[\"LONG\",\"LONG\",\"STRING\"],\"granularity\":{\"type\":\"all\"},\"legacy\":false},\"signature\":[{\"name\":\"id\",\"type\":\"LONG\"}],\"columnMappings\":[{\"queryColumn\":\"id\",\"outputColumn\":\"id\"}]}]}"
+      "raw": "{\"plan\":[{\"query\":{\"queryType\":\"scan\",\"dataSource\":{\"type\":\"table\",\"name\":\"libredb_demo\"},\"intervals\":{\"type\":\"intervals\",\"intervals\":[\"-146136543-09-08T08:23:32.096Z/146140482-04-24T15:36:27.903Z\"]},\"resultFormat\":\"compactedList\",\"limit\":5,\"columns\":[\"__time\",\"id\",\"region\"],\"columnTypes\":[\"LONG\",\"LONG\",\"STRING\"],\"granularity\":{\"type\":\"all\"},\"legacy\":false},\"signature\":[{\"name\":\"id\",\"type\":\"LONG\"}],\"columnMappings\":[{\"queryColumn\":\"id\",\"outputColumn\":\"id\"}]}]}",
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "table libredb_demo",
+              "children": []
+            },
+            {
+              "label": "granularity: all",
+              "children": []
+            }
+          ]
+        },
+        "raw": "{\"plan\":[{\"query\":{\"queryType\":\"scan\",\"dataSource\":{\"type\":\"table\",\"name\":\"libredb_demo\"},\"intervals\":{\"type\":\"intervals\",\"intervals\":[\"-146136543-09-08T08:23:32.096Z/146140482-04-24T15:36:27.903Z\"]},\"resultFormat\":\"compactedList\",\"limit\":5,\"columns\":[\"__time\",\"id\",\"region\"],\"columnTypes\":[\"LONG\",\"LONG\",\"STRING\"],\"granularity\":{\"type\":\"all\"},\"legacy\":false},\"signature\":[{\"name\":\"id\",\"type\":\"LONG\"}],\"columnMappings\":[{\"queryColumn\":\"id\",\"outputColumn\":\"id\"}]}]}"
+      }
     },
     {
       "name": "toRenderModel skips a plan entry that carries no native query",
@@ -844,7 +1838,70 @@
             }
           ]
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "table libredb_demo",
+              "children": []
+            },
+            {
+              "label": "granularity: all",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "signature": []
+          },
+          {
+            "query": {
+              "queryType": "scan",
+              "dataSource": {
+                "type": "table",
+                "name": "libredb_demo"
+              },
+              "intervals": {
+                "type": "intervals",
+                "intervals": [
+                  "-146136543-09-08T08:23:32.096Z/146140482-04-24T15:36:27.903Z"
+                ]
+              },
+              "resultFormat": "compactedList",
+              "limit": 5,
+              "columns": [
+                "__time",
+                "id",
+                "region"
+              ],
+              "columnTypes": [
+                "LONG",
+                "LONG",
+                "STRING"
+              ],
+              "granularity": {
+                "type": "all"
+              },
+              "legacy": false
+            },
+            "signature": [
+              {
+                "name": "id",
+                "type": "LONG"
+              }
+            ],
+            "columnMappings": [
+              {
+                "queryColumn": "id",
+                "outputColumn": "id"
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "toRenderModel skips a plan entry that carries no native query (2)",
@@ -898,7 +1955,73 @@
             }
           ]
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "table libredb_demo",
+              "children": []
+            },
+            {
+              "label": "granularity: all",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          7,
+          {
+            "query": {
+              "queryType": 7
+            }
+          },
+          {
+            "query": {
+              "queryType": "scan",
+              "dataSource": {
+                "type": "table",
+                "name": "libredb_demo"
+              },
+              "intervals": {
+                "type": "intervals",
+                "intervals": [
+                  "-146136543-09-08T08:23:32.096Z/146140482-04-24T15:36:27.903Z"
+                ]
+              },
+              "resultFormat": "compactedList",
+              "limit": 5,
+              "columns": [
+                "__time",
+                "id",
+                "region"
+              ],
+              "columnTypes": [
+                "LONG",
+                "LONG",
+                "STRING"
+              ],
+              "granularity": {
+                "type": "all"
+              },
+              "legacy": false
+            },
+            "signature": [
+              {
+                "name": "id",
+                "type": "LONG"
+              }
+            ],
+            "columnMappings": [
+              {
+                "queryColumn": "id",
+                "outputColumn": "id"
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "table without a name degrades to the bare type",
@@ -911,7 +2034,28 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "table",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "dataSource": {
+                "type": "table"
+              }
+            }
+          }
+        ]
+      }
     },
     {
       "name": "a query dataSource whose inner query is foreign renders as a leaf",
@@ -927,7 +2071,31 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "query",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "dataSource": {
+                "type": "query",
+                "query": {
+                  "nope": 1
+                }
+              }
+            }
+          }
+        ]
+      }
     },
     {
       "name": "a query dataSource whose inner query is foreign renders as a leaf (2)",
@@ -940,7 +2108,28 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "query",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "dataSource": {
+                "type": "query"
+              }
+            }
+          }
+        ]
+      }
     },
     {
       "name": "join degrades when joinType or condition is missing",
@@ -954,7 +2143,29 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "join LEFT",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "dataSource": {
+                "type": "join",
+                "joinType": "LEFT"
+              }
+            }
+          }
+        ]
+      }
     },
     {
       "name": "join degrades when joinType or condition is missing (2)",
@@ -968,7 +2179,29 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "join on (\"a\" == \"b\")",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "dataSource": {
+                "type": "join",
+                "condition": "(\"a\" == \"b\")"
+              }
+            }
+          }
+        ]
+      }
     },
     {
       "name": "join degrades when joinType or condition is missing (3)",
@@ -981,7 +2214,28 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "join",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "dataSource": {
+                "type": "join"
+              }
+            }
+          }
+        ]
+      }
     },
     {
       "name": "join drops a leg that is not a dataSource rather than rendering an empty node",
@@ -999,7 +2253,38 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "join",
+              "children": [
+                {
+                  "label": "table t",
+                  "children": []
+                }
+              ]
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "dataSource": {
+                "type": "join",
+                "left": {
+                  "type": "table",
+                  "name": "t"
+                },
+                "right": "nope"
+              }
+            }
+          }
+        ]
+      }
     },
     {
       "name": "union tolerates a missing or foreign dataSources list",
@@ -1012,7 +2297,28 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "union (0 sources)",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "dataSource": {
+                "type": "union"
+              }
+            }
+          }
+        ]
+      }
     },
     {
       "name": "union tolerates a missing or foreign dataSources list (2)",
@@ -1026,7 +2332,29 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "union (0 sources)",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "dataSource": {
+                "type": "union",
+                "dataSources": "nope"
+              }
+            }
+          }
+        ]
+      }
     },
     {
       "name": "union tolerates a missing or foreign dataSources list (3)",
@@ -1046,7 +2374,40 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "union (2 sources)",
+              "children": [
+                {
+                  "label": "table t",
+                  "children": []
+                }
+              ]
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "dataSource": {
+                "type": "union",
+                "dataSources": [
+                  7,
+                  {
+                    "type": "table",
+                    "name": "t"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
     },
     {
       "name": "lookup names the lookup it reads",
@@ -1060,7 +2421,29 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "lookup region_names",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "dataSource": {
+                "type": "lookup",
+                "lookup": "region_names"
+              }
+            }
+          }
+        ]
+      }
     },
     {
       "name": "lookup names the lookup it reads (2)",
@@ -1073,7 +2456,28 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "lookup",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "dataSource": {
+                "type": "lookup"
+              }
+            }
+          }
+        ]
+      }
     },
     {
       "name": "inline tolerates a missing or foreign rows list and column names",
@@ -1086,7 +2490,28 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "inline (0 rows)",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "dataSource": {
+                "type": "inline"
+              }
+            }
+          }
+        ]
+      }
     },
     {
       "name": "inline tolerates a missing or foreign rows list and column names (2)",
@@ -1101,7 +2526,30 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "inline (0 rows)",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "dataSource": {
+                "type": "inline",
+                "rows": "nope",
+                "columnNames": "nope"
+              }
+            }
+          }
+        ]
+      }
     },
     {
       "name": "inline tolerates a missing or foreign rows list and column names (3)",
@@ -1124,7 +2572,39 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "inline (1 row)",
+              "children": [],
+              "detail": "columns: a"
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "dataSource": {
+                "type": "inline",
+                "rows": [
+                  [
+                    1
+                  ]
+                ],
+                "columnNames": [
+                  "a",
+                  7,
+                  ""
+                ]
+              }
+            }
+          }
+        ]
+      }
     },
     {
       "name": "a count of one reads as singular",
@@ -1142,7 +2622,33 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "inline (1 row)",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "dataSource": {
+                "type": "inline",
+                "rows": [
+                  [
+                    1
+                  ]
+                ]
+              }
+            }
+          }
+        ]
+      }
     },
     {
       "name": "a count of one reads as singular (2)",
@@ -1161,7 +2667,39 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "union (1 source)",
+              "children": [
+                {
+                  "label": "table t",
+                  "children": []
+                }
+              ]
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "dataSource": {
+                "type": "union",
+                "dataSources": [
+                  {
+                    "type": "table",
+                    "name": "t"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
     },
     {
       "name": "external names its input source",
@@ -1177,7 +2715,31 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "external inline",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "dataSource": {
+                "type": "external",
+                "inputSource": {
+                  "type": "inline"
+                }
+              }
+            }
+          }
+        ]
+      }
     },
     {
       "name": "external names its input source (2)",
@@ -1191,7 +2753,29 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "external",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "dataSource": {
+                "type": "external",
+                "inputSource": 7
+              }
+            }
+          }
+        ]
+      }
     },
     {
       "name": "external names its input source (3)",
@@ -1204,7 +2788,28 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "external",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "dataSource": {
+                "type": "external"
+              }
+            }
+          }
+        ]
+      }
     },
     {
       "name": "an unrecognised type renders as a leaf labelled with that type",
@@ -1221,7 +2826,32 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "unnest",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "dataSource": {
+                "type": "unnest",
+                "base": {
+                  "type": "table",
+                  "name": "t"
+                }
+              }
+            }
+          }
+        ]
+      }
     },
     {
       "name": "a dataSource with no type at all still renders a leaf",
@@ -1234,7 +2864,28 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "unknown",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "dataSource": {
+                "type": 7
+              }
+            }
+          }
+        ]
+      }
     },
     {
       "name": "a dataSource with no type at all still renders a leaf (2)",
@@ -1245,7 +2896,26 @@
             "dataSource": {}
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "unknown",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "dataSource": {}
+            }
+          }
+        ]
+      }
     },
     {
       "name": "a query with no dataSource renders its attribute rows only",
@@ -1258,7 +2928,28 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "granularity: all",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "granularity": {
+                "type": "all"
+              }
+            }
+          }
+        ]
+      }
     },
     {
       "name": "a query with no dataSource renders its attribute rows only (2)",
@@ -1269,7 +2960,21 @@
             "dataSource": "libredb_demo"
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": []
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "dataSource": "libredb_demo"
+            }
+          }
+        ]
+      }
     },
     {
       "name": "granularity reads a period spec, falls back to the type and skips anything else",
@@ -1284,7 +2989,30 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "granularity: P1D",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "granularity": {
+                "type": "period",
+                "period": "P1D",
+                "timeZone": "UTC"
+              }
+            }
+          }
+        ]
+      }
     },
     {
       "name": "granularity reads a period spec, falls back to the type and skips anything else (2)",
@@ -1297,7 +3025,23 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": []
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "granularity": {
+                "period": 7
+              }
+            }
+          }
+        ]
+      }
     },
     {
       "name": "granularity reads a period spec, falls back to the type and skips anything else (3)",
@@ -1308,7 +3052,21 @@
             "granularity": 7
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": []
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "granularity": 7
+            }
+          }
+        ]
+      }
     },
     {
       "name": "granularity reads a period spec, falls back to the type and skips anything else (4)",
@@ -1319,7 +3077,21 @@
             "granularity": ""
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": []
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "granularity": ""
+            }
+          }
+        ]
+      }
     },
     {
       "name": "filter names the column it restricts, or the number of clauses it combines",
@@ -1334,7 +3106,30 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "filter: equals on region",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "filter": {
+                "type": "equals",
+                "column": "region",
+                "matchValue": "emea"
+              }
+            }
+          }
+        ]
+      }
     },
     {
       "name": "filter names the column it restricts, or the number of clauses it combines (2)",
@@ -1355,7 +3150,36 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "filter: and (2 clauses)",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "filter": {
+                "type": "and",
+                "fields": [
+                  {
+                    "type": "equals"
+                  },
+                  {
+                    "type": "range"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
     },
     {
       "name": "filter names the column it restricts, or the number of clauses it combines (3)",
@@ -1368,7 +3192,28 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "filter: true",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "filter": {
+                "type": "true"
+              }
+            }
+          }
+        ]
+      }
     },
     {
       "name": "filter names the column it restricts, or the number of clauses it combines (4)",
@@ -1381,7 +3226,28 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "filter: unknown (0 clauses)",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "filter": {
+                "fields": []
+              }
+            }
+          }
+        ]
+      }
     },
     {
       "name": "filter names the column it restricts, or the number of clauses it combines (5)",
@@ -1392,7 +3258,21 @@
             "filter": "qty > 5"
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": []
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "filter": "qty > 5"
+            }
+          }
+        ]
+      }
     },
     {
       "name": "dimensions fall back to the output name and drop entries that name nothing",
@@ -1408,7 +3288,31 @@
             ]
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "groupBy",
+          "children": [
+            {
+              "label": "dimensions: d0",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "groupBy",
+              "dimensions": [
+                {
+                  "type": "default",
+                  "outputName": "d0"
+                }
+              ]
+            }
+          }
+        ]
+      }
     },
     {
       "name": "dimensions fall back to the output name and drop entries that name nothing (2)",
@@ -1425,7 +3329,32 @@
             ]
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "groupBy",
+          "children": [
+            {
+              "label": "dimensions: region",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "groupBy",
+              "dimensions": [
+                {
+                  "type": "default",
+                  "dimension": "region",
+                  "outputName": "region"
+                }
+              ]
+            }
+          }
+        ]
+      }
     },
     {
       "name": "dimensions fall back to the output name and drop entries that name nothing (3)",
@@ -1441,7 +3370,31 @@
             ]
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "groupBy",
+          "children": [
+            {
+              "label": "dimensions: region",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "groupBy",
+              "dimensions": [
+                {
+                  "type": "default",
+                  "dimension": "region"
+                }
+              ]
+            }
+          }
+        ]
+      }
     },
     {
       "name": "dimensions fall back to the output name and drop entries that name nothing (4)",
@@ -1459,7 +3412,33 @@
             ]
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "groupBy",
+          "children": [
+            {
+              "label": "dimensions: qty AS d1",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "groupBy",
+              "dimensions": [
+                7,
+                {},
+                {
+                  "dimension": "qty",
+                  "outputName": "d1"
+                }
+              ]
+            }
+          }
+        ]
+      }
     },
     {
       "name": "dimensions fall back to the output name and drop entries that name nothing (5)",
@@ -1472,7 +3451,23 @@
             ]
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "groupBy",
+          "children": []
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "groupBy",
+              "dimensions": [
+                7
+              ]
+            }
+          }
+        ]
+      }
     },
     {
       "name": "aggregations name the aggregated column and drop entries with no type",
@@ -1489,7 +3484,32 @@
             ]
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "groupBy",
+          "children": [
+            {
+              "label": "aggregations: longMax(qty) AS a0",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "groupBy",
+              "aggregations": [
+                {
+                  "type": "longMax",
+                  "name": "a0",
+                  "fieldName": "qty"
+                }
+              ]
+            }
+          }
+        ]
+      }
     },
     {
       "name": "aggregations name the aggregated column and drop entries with no type (2)",
@@ -1504,7 +3524,30 @@
             ]
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "groupBy",
+          "children": [
+            {
+              "label": "aggregations: count",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "groupBy",
+              "aggregations": [
+                {
+                  "type": "count"
+                }
+              ]
+            }
+          }
+        ]
+      }
     },
     {
       "name": "aggregations name the aggregated column and drop entries with no type (3)",
@@ -1524,7 +3567,35 @@
             ]
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "groupBy",
+          "children": [
+            {
+              "label": "aggregations: count AS a0",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "groupBy",
+              "aggregations": [
+                {
+                  "type": "count",
+                  "name": "a0"
+                },
+                7,
+                {
+                  "name": "a1"
+                }
+              ]
+            }
+          }
+        ]
+      }
     },
     {
       "name": "aggregations name the aggregated column and drop entries with no type (4)",
@@ -1535,7 +3606,21 @@
             "aggregations": "count"
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "groupBy",
+          "children": []
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "groupBy",
+              "aggregations": "count"
+            }
+          }
+        ]
+      }
     },
     {
       "name": "toRenderModel bounds the dataSource recursion depth",
@@ -1789,7 +3874,589 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "query",
+              "children": [
+                {
+                  "label": "groupBy",
+                  "children": [
+                    {
+                      "label": "query",
+                      "children": [
+                        {
+                          "label": "groupBy",
+                          "children": [
+                            {
+                              "label": "query",
+                              "children": [
+                                {
+                                  "label": "groupBy",
+                                  "children": [
+                                    {
+                                      "label": "query",
+                                      "children": [
+                                        {
+                                          "label": "groupBy",
+                                          "children": [
+                                            {
+                                              "label": "query",
+                                              "children": [
+                                                {
+                                                  "label": "groupBy",
+                                                  "children": [
+                                                    {
+                                                      "label": "query",
+                                                      "children": [
+                                                        {
+                                                          "label": "groupBy",
+                                                          "children": [
+                                                            {
+                                                              "label": "query",
+                                                              "children": [
+                                                                {
+                                                                  "label": "groupBy",
+                                                                  "children": [
+                                                                    {
+                                                                      "label": "query",
+                                                                      "children": [
+                                                                        {
+                                                                          "label": "groupBy",
+                                                                          "children": [
+                                                                            {
+                                                                              "label": "query",
+                                                                              "children": [
+                                                                                {
+                                                                                  "label": "groupBy",
+                                                                                  "children": [
+                                                                                    {
+                                                                                      "label": "query",
+                                                                                      "children": [
+                                                                                        {
+                                                                                          "label": "groupBy",
+                                                                                          "children": [
+                                                                                            {
+                                                                                              "label": "query",
+                                                                                              "children": [
+                                                                                                {
+                                                                                                  "label": "groupBy",
+                                                                                                  "children": [
+                                                                                                    {
+                                                                                                      "label": "query",
+                                                                                                      "children": [
+                                                                                                        {
+                                                                                                          "label": "groupBy",
+                                                                                                          "children": [
+                                                                                                            {
+                                                                                                              "label": "query",
+                                                                                                              "children": [
+                                                                                                                {
+                                                                                                                  "label": "groupBy",
+                                                                                                                  "children": [
+                                                                                                                    {
+                                                                                                                      "label": "query",
+                                                                                                                      "children": [
+                                                                                                                        {
+                                                                                                                          "label": "groupBy",
+                                                                                                                          "children": [
+                                                                                                                            {
+                                                                                                                              "label": "query",
+                                                                                                                              "children": [
+                                                                                                                                {
+                                                                                                                                  "label": "groupBy",
+                                                                                                                                  "children": [
+                                                                                                                                    {
+                                                                                                                                      "label": "query",
+                                                                                                                                      "children": [
+                                                                                                                                        {
+                                                                                                                                          "label": "groupBy",
+                                                                                                                                          "children": [
+                                                                                                                                            {
+                                                                                                                                              "label": "query",
+                                                                                                                                              "children": [
+                                                                                                                                                {
+                                                                                                                                                  "label": "groupBy",
+                                                                                                                                                  "children": [
+                                                                                                                                                    {
+                                                                                                                                                      "label": "query",
+                                                                                                                                                      "children": [
+                                                                                                                                                        {
+                                                                                                                                                          "label": "groupBy",
+                                                                                                                                                          "children": [
+                                                                                                                                                            {
+                                                                                                                                                              "label": "query",
+                                                                                                                                                              "children": [
+                                                                                                                                                                {
+                                                                                                                                                                  "label": "groupBy",
+                                                                                                                                                                  "children": [
+                                                                                                                                                                    {
+                                                                                                                                                                      "label": "query",
+                                                                                                                                                                      "children": [
+                                                                                                                                                                        {
+                                                                                                                                                                          "label": "groupBy",
+                                                                                                                                                                          "children": [
+                                                                                                                                                                            {
+                                                                                                                                                                              "label": "query",
+                                                                                                                                                                              "children": [
+                                                                                                                                                                                {
+                                                                                                                                                                                  "label": "groupBy",
+                                                                                                                                                                                  "children": [
+                                                                                                                                                                                    {
+                                                                                                                                                                                      "label": "query",
+                                                                                                                                                                                      "children": [
+                                                                                                                                                                                        {
+                                                                                                                                                                                          "label": "groupBy",
+                                                                                                                                                                                          "children": [
+                                                                                                                                                                                            {
+                                                                                                                                                                                              "label": "query",
+                                                                                                                                                                                              "children": [
+                                                                                                                                                                                                {
+                                                                                                                                                                                                  "label": "groupBy",
+                                                                                                                                                                                                  "children": [
+                                                                                                                                                                                                    {
+                                                                                                                                                                                                      "label": "query",
+                                                                                                                                                                                                      "children": [
+                                                                                                                                                                                                        {
+                                                                                                                                                                                                          "label": "groupBy",
+                                                                                                                                                                                                          "children": [
+                                                                                                                                                                                                            {
+                                                                                                                                                                                                              "label": "query",
+                                                                                                                                                                                                              "children": [
+                                                                                                                                                                                                                {
+                                                                                                                                                                                                                  "label": "groupBy",
+                                                                                                                                                                                                                  "children": [
+                                                                                                                                                                                                                    {
+                                                                                                                                                                                                                      "label": "query",
+                                                                                                                                                                                                                      "children": [
+                                                                                                                                                                                                                        {
+                                                                                                                                                                                                                          "label": "groupBy",
+                                                                                                                                                                                                                          "children": [
+                                                                                                                                                                                                                            {
+                                                                                                                                                                                                                              "label": "query",
+                                                                                                                                                                                                                              "children": [
+                                                                                                                                                                                                                                {
+                                                                                                                                                                                                                                  "label": "groupBy",
+                                                                                                                                                                                                                                  "children": [
+                                                                                                                                                                                                                                    {
+                                                                                                                                                                                                                                      "label": "query",
+                                                                                                                                                                                                                                      "children": [
+                                                                                                                                                                                                                                        {
+                                                                                                                                                                                                                                          "label": "groupBy",
+                                                                                                                                                                                                                                          "children": [
+                                                                                                                                                                                                                                            {
+                                                                                                                                                                                                                                              "label": "query",
+                                                                                                                                                                                                                                              "children": [
+                                                                                                                                                                                                                                                {
+                                                                                                                                                                                                                                                  "label": "groupBy",
+                                                                                                                                                                                                                                                  "children": [
+                                                                                                                                                                                                                                                    {
+                                                                                                                                                                                                                                                      "label": "query",
+                                                                                                                                                                                                                                                      "children": [
+                                                                                                                                                                                                                                                        {
+                                                                                                                                                                                                                                                          "label": "groupBy",
+                                                                                                                                                                                                                                                          "children": [
+                                                                                                                                                                                                                                                            {
+                                                                                                                                                                                                                                                              "label": "query",
+                                                                                                                                                                                                                                                              "children": [
+                                                                                                                                                                                                                                                                {
+                                                                                                                                                                                                                                                                  "label": "groupBy",
+                                                                                                                                                                                                                                                                  "children": [
+                                                                                                                                                                                                                                                                    {
+                                                                                                                                                                                                                                                                      "label": "query",
+                                                                                                                                                                                                                                                                      "children": [
+                                                                                                                                                                                                                                                                        {
+                                                                                                                                                                                                                                                                          "label": "groupBy",
+                                                                                                                                                                                                                                                                          "children": [
+                                                                                                                                                                                                                                                                            {
+                                                                                                                                                                                                                                                                              "label": "plan truncated: nesting limit reached",
+                                                                                                                                                                                                                                                                              "children": []
+                                                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                                                          ]
+                                                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                                                      ]
+                                                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                                                  ]
+                                                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                                                              ]
+                                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                                          ]
+                                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                                      ]
+                                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                                  ]
+                                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                                              ]
+                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                          ]
+                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                      ]
+                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                  ]
+                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                              ]
+                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                          ]
+                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                      ]
+                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                  ]
+                                                                                                                                                                                                                }
+                                                                                                                                                                                                              ]
+                                                                                                                                                                                                            }
+                                                                                                                                                                                                          ]
+                                                                                                                                                                                                        }
+                                                                                                                                                                                                      ]
+                                                                                                                                                                                                    }
+                                                                                                                                                                                                  ]
+                                                                                                                                                                                                }
+                                                                                                                                                                                              ]
+                                                                                                                                                                                            }
+                                                                                                                                                                                          ]
+                                                                                                                                                                                        }
+                                                                                                                                                                                      ]
+                                                                                                                                                                                    }
+                                                                                                                                                                                  ]
+                                                                                                                                                                                }
+                                                                                                                                                                              ]
+                                                                                                                                                                            }
+                                                                                                                                                                          ]
+                                                                                                                                                                        }
+                                                                                                                                                                      ]
+                                                                                                                                                                    }
+                                                                                                                                                                  ]
+                                                                                                                                                                }
+                                                                                                                                                              ]
+                                                                                                                                                            }
+                                                                                                                                                          ]
+                                                                                                                                                        }
+                                                                                                                                                      ]
+                                                                                                                                                    }
+                                                                                                                                                  ]
+                                                                                                                                                }
+                                                                                                                                              ]
+                                                                                                                                            }
+                                                                                                                                          ]
+                                                                                                                                        }
+                                                                                                                                      ]
+                                                                                                                                    }
+                                                                                                                                  ]
+                                                                                                                                }
+                                                                                                                              ]
+                                                                                                                            }
+                                                                                                                          ]
+                                                                                                                        }
+                                                                                                                      ]
+                                                                                                                    }
+                                                                                                                  ]
+                                                                                                                }
+                                                                                                              ]
+                                                                                                            }
+                                                                                                          ]
+                                                                                                        }
+                                                                                                      ]
+                                                                                                    }
+                                                                                                  ]
+                                                                                                }
+                                                                                              ]
+                                                                                            }
+                                                                                          ]
+                                                                                        }
+                                                                                      ]
+                                                                                    }
+                                                                                  ]
+                                                                                }
+                                                                              ]
+                                                                            }
+                                                                          ]
+                                                                        }
+                                                                      ]
+                                                                    }
+                                                                  ]
+                                                                }
+                                                              ]
+                                                            }
+                                                          ]
+                                                        }
+                                                      ]
+                                                    }
+                                                  ]
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "dataSource": {
+                "type": "query",
+                "query": {
+                  "queryType": "groupBy",
+                  "dataSource": {
+                    "type": "query",
+                    "query": {
+                      "queryType": "groupBy",
+                      "dataSource": {
+                        "type": "query",
+                        "query": {
+                          "queryType": "groupBy",
+                          "dataSource": {
+                            "type": "query",
+                            "query": {
+                              "queryType": "groupBy",
+                              "dataSource": {
+                                "type": "query",
+                                "query": {
+                                  "queryType": "groupBy",
+                                  "dataSource": {
+                                    "type": "query",
+                                    "query": {
+                                      "queryType": "groupBy",
+                                      "dataSource": {
+                                        "type": "query",
+                                        "query": {
+                                          "queryType": "groupBy",
+                                          "dataSource": {
+                                            "type": "query",
+                                            "query": {
+                                              "queryType": "groupBy",
+                                              "dataSource": {
+                                                "type": "query",
+                                                "query": {
+                                                  "queryType": "groupBy",
+                                                  "dataSource": {
+                                                    "type": "query",
+                                                    "query": {
+                                                      "queryType": "groupBy",
+                                                      "dataSource": {
+                                                        "type": "query",
+                                                        "query": {
+                                                          "queryType": "groupBy",
+                                                          "dataSource": {
+                                                            "type": "query",
+                                                            "query": {
+                                                              "queryType": "groupBy",
+                                                              "dataSource": {
+                                                                "type": "query",
+                                                                "query": {
+                                                                  "queryType": "groupBy",
+                                                                  "dataSource": {
+                                                                    "type": "query",
+                                                                    "query": {
+                                                                      "queryType": "groupBy",
+                                                                      "dataSource": {
+                                                                        "type": "query",
+                                                                        "query": {
+                                                                          "queryType": "groupBy",
+                                                                          "dataSource": {
+                                                                            "type": "query",
+                                                                            "query": {
+                                                                              "queryType": "groupBy",
+                                                                              "dataSource": {
+                                                                                "type": "query",
+                                                                                "query": {
+                                                                                  "queryType": "groupBy",
+                                                                                  "dataSource": {
+                                                                                    "type": "query",
+                                                                                    "query": {
+                                                                                      "queryType": "groupBy",
+                                                                                      "dataSource": {
+                                                                                        "type": "query",
+                                                                                        "query": {
+                                                                                          "queryType": "groupBy",
+                                                                                          "dataSource": {
+                                                                                            "type": "query",
+                                                                                            "query": {
+                                                                                              "queryType": "groupBy",
+                                                                                              "dataSource": {
+                                                                                                "type": "query",
+                                                                                                "query": {
+                                                                                                  "queryType": "groupBy",
+                                                                                                  "dataSource": {
+                                                                                                    "type": "query",
+                                                                                                    "query": {
+                                                                                                      "queryType": "groupBy",
+                                                                                                      "dataSource": {
+                                                                                                        "type": "query",
+                                                                                                        "query": {
+                                                                                                          "queryType": "groupBy",
+                                                                                                          "dataSource": {
+                                                                                                            "type": "query",
+                                                                                                            "query": {
+                                                                                                              "queryType": "groupBy",
+                                                                                                              "dataSource": {
+                                                                                                                "type": "query",
+                                                                                                                "query": {
+                                                                                                                  "queryType": "groupBy",
+                                                                                                                  "dataSource": {
+                                                                                                                    "type": "query",
+                                                                                                                    "query": {
+                                                                                                                      "queryType": "groupBy",
+                                                                                                                      "dataSource": {
+                                                                                                                        "type": "query",
+                                                                                                                        "query": {
+                                                                                                                          "queryType": "groupBy",
+                                                                                                                          "dataSource": {
+                                                                                                                            "type": "query",
+                                                                                                                            "query": {
+                                                                                                                              "queryType": "groupBy",
+                                                                                                                              "dataSource": {
+                                                                                                                                "type": "query",
+                                                                                                                                "query": {
+                                                                                                                                  "queryType": "groupBy",
+                                                                                                                                  "dataSource": {
+                                                                                                                                    "type": "query",
+                                                                                                                                    "query": {
+                                                                                                                                      "queryType": "groupBy",
+                                                                                                                                      "dataSource": {
+                                                                                                                                        "type": "query",
+                                                                                                                                        "query": {
+                                                                                                                                          "queryType": "groupBy",
+                                                                                                                                          "dataSource": {
+                                                                                                                                            "type": "query",
+                                                                                                                                            "query": {
+                                                                                                                                              "queryType": "groupBy",
+                                                                                                                                              "dataSource": {
+                                                                                                                                                "type": "query",
+                                                                                                                                                "query": {
+                                                                                                                                                  "queryType": "groupBy",
+                                                                                                                                                  "dataSource": {
+                                                                                                                                                    "type": "query",
+                                                                                                                                                    "query": {
+                                                                                                                                                      "queryType": "groupBy",
+                                                                                                                                                      "dataSource": {
+                                                                                                                                                        "type": "query",
+                                                                                                                                                        "query": {
+                                                                                                                                                          "queryType": "groupBy",
+                                                                                                                                                          "dataSource": {
+                                                                                                                                                            "type": "query",
+                                                                                                                                                            "query": {
+                                                                                                                                                              "queryType": "groupBy",
+                                                                                                                                                              "dataSource": {
+                                                                                                                                                                "type": "query",
+                                                                                                                                                                "query": {
+                                                                                                                                                                  "queryType": "groupBy",
+                                                                                                                                                                  "dataSource": {
+                                                                                                                                                                    "type": "query",
+                                                                                                                                                                    "query": {
+                                                                                                                                                                      "queryType": "groupBy",
+                                                                                                                                                                      "dataSource": {
+                                                                                                                                                                        "type": "query",
+                                                                                                                                                                        "query": {
+                                                                                                                                                                          "queryType": "groupBy",
+                                                                                                                                                                          "dataSource": {
+                                                                                                                                                                            "type": "query",
+                                                                                                                                                                            "query": {
+                                                                                                                                                                              "queryType": "groupBy",
+                                                                                                                                                                              "dataSource": {
+                                                                                                                                                                                "type": "table",
+                                                                                                                                                                                "name": "libredb_demo"
+                                                                                                                                                                              }
+                                                                                                                                                                            }
+                                                                                                                                                                          }
+                                                                                                                                                                        }
+                                                                                                                                                                      }
+                                                                                                                                                                    }
+                                                                                                                                                                  }
+                                                                                                                                                                }
+                                                                                                                                                              }
+                                                                                                                                                            }
+                                                                                                                                                          }
+                                                                                                                                                        }
+                                                                                                                                                      }
+                                                                                                                                                    }
+                                                                                                                                                  }
+                                                                                                                                                }
+                                                                                                                                              }
+                                                                                                                                            }
+                                                                                                                                          }
+                                                                                                                                        }
+                                                                                                                                      }
+                                                                                                                                    }
+                                                                                                                                  }
+                                                                                                                                }
+                                                                                                                              }
+                                                                                                                            }
+                                                                                                                          }
+                                                                                                                        }
+                                                                                                                      }
+                                                                                                                    }
+                                                                                                                  }
+                                                                                                                }
+                                                                                                              }
+                                                                                                            }
+                                                                                                          }
+                                                                                                        }
+                                                                                                      }
+                                                                                                    }
+                                                                                                  }
+                                                                                                }
+                                                                                              }
+                                                                                            }
+                                                                                          }
+                                                                                        }
+                                                                                      }
+                                                                                    }
+                                                                                  }
+                                                                                }
+                                                                              }
+                                                                            }
+                                                                          }
+                                                                        }
+                                                                      }
+                                                                    }
+                                                                  }
+                                                                }
+                                                              }
+                                                            }
+                                                          }
+                                                        }
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
     },
     {
       "name": "toRenderModel bounds the dataSource recursion depth (2)",
@@ -1821,19 +4488,92 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "query",
+              "children": [
+                {
+                  "label": "groupBy",
+                  "children": [
+                    {
+                      "label": "query",
+                      "children": [
+                        {
+                          "label": "groupBy",
+                          "children": [
+                            {
+                              "label": "query",
+                              "children": [
+                                {
+                                  "label": "groupBy",
+                                  "children": [
+                                    {
+                                      "label": "table libredb_demo",
+                                      "children": []
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "raw": [
+          {
+            "query": {
+              "queryType": "scan",
+              "dataSource": {
+                "type": "query",
+                "query": {
+                  "queryType": "groupBy",
+                  "dataSource": {
+                    "type": "query",
+                    "query": {
+                      "queryType": "groupBy",
+                      "dataSource": {
+                        "type": "query",
+                        "query": {
+                          "queryType": "groupBy",
+                          "dataSource": {
+                            "type": "table",
+                            "name": "libredb_demo"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
     },
     {
       "name": "toRenderModel rejects shapes that are not Druid plans",
-      "raw": null
+      "raw": null,
+      "plan": null
     },
     {
       "name": "toRenderModel rejects shapes that are not Druid plans (2)",
-      "raw": 7
+      "raw": 7,
+      "plan": null
     },
     {
       "name": "toRenderModel rejects shapes that are not Druid plans (3)",
-      "raw": {}
+      "raw": {},
+      "plan": null
     },
     {
       "name": "toRenderModel rejects shapes that are not Druid plans (4)",
@@ -1841,7 +4581,8 @@
         {
           "signature": []
         }
-      ]
+      ],
+      "plan": null
     },
     {
       "name": "toRenderModel rejects shapes that are not Druid plans (5)",
@@ -1851,15 +4592,18 @@
           "parent": 0,
           "detail": "SCAN users"
         }
-      ]
+      ],
+      "plan": null
     },
     {
       "name": "toRenderModel rejects column text that is not JSON, and a pathological wrapper chain",
-      "raw": "[{ oops"
+      "raw": "[{ oops",
+      "plan": null
     },
     {
       "name": "toRenderModel rejects column text that is not JSON, and a pathological wrapper chain (2)",
-      "raw": ""
+      "raw": "",
+      "plan": null
     },
     {
       "name": "toRenderModel rejects column text that is not JSON, and a pathological wrapper chain (3)",
@@ -1915,7 +4659,8 @@
             }
           }
         }
-      }
+      },
+      "plan": null
     },
     {
       "name": "runs the strategy's statement and renders the plan Druid answered with",
@@ -1990,6 +4735,87 @@
         ],
         "attributes": {
           "statementType": "SELECT"
+        }
+      },
+      "plan": {
+        "root": {
+          "label": "scan",
+          "children": [
+            {
+              "label": "table libredb_demo",
+              "children": []
+            },
+            {
+              "label": "granularity: all",
+              "children": []
+            }
+          ]
+        },
+        "raw": {
+          "plan": [
+            {
+              "query": {
+                "queryType": "scan",
+                "dataSource": {
+                  "type": "table",
+                  "name": "libredb_demo"
+                },
+                "intervals": {
+                  "type": "intervals",
+                  "intervals": [
+                    "-146136543-09-08T08:23:32.096Z/146140482-04-24T15:36:27.903Z"
+                  ]
+                },
+                "resultFormat": "compactedList",
+                "limit": 500,
+                "columns": [
+                  "__time",
+                  "snowflake_id",
+                  "id",
+                  "name",
+                  "region",
+                  "qty",
+                  "amount",
+                  "row_count"
+                ],
+                "columnTypes": [
+                  "LONG",
+                  "LONG",
+                  "LONG",
+                  "STRING",
+                  "STRING",
+                  "LONG",
+                  "DOUBLE",
+                  "LONG"
+                ],
+                "granularity": {
+                  "type": "all"
+                },
+                "legacy": false
+              },
+              "signature": [
+                {
+                  "name": "id",
+                  "type": "LONG"
+                }
+              ],
+              "columnMappings": [
+                {
+                  "queryColumn": "id",
+                  "outputColumn": "id"
+                }
+              ]
+            }
+          ],
+          "resources": [
+            {
+              "name": "libredb_demo",
+              "type": "DATASOURCE"
+            }
+          ],
+          "attributes": {
+            "statementType": "SELECT"
+          }
         }
       }
     }

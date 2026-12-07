@@ -1,4 +1,4 @@
-import type { ExplainPlanInput, ExplainStrategy, ExplainTreeNode } from "./types";
+import { type ExplainPlanInput, type ExplainStrategy, type ExplainTreeNode, treePlan } from "./types";
 
 /**
  * How deep a plan row is drawn: a record or list nested deeper is drawn as its JSON text in its node's detail, so a
@@ -60,6 +60,7 @@ export const planRowsStrategy: ExplainStrategy = {
   extractPlan(result) {
     return result.rows ?? [];
   },
+  toPlan: (raw) => treePlan(planRowsStrategy.toRenderModel(raw)),
   toRenderModel(raw): ExplainPlanInput | null {
     if (!Array.isArray(raw) || !raw.every(isRecord)) return null;
     return {

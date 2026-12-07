@@ -53,6 +53,77 @@
             }
           ]
         ]
+      },
+      "plan": {
+        "root": {
+          "label": "Snowflake plan",
+          "children": [
+            {
+              "label": "Result",
+              "children": [
+                {
+                  "label": "Filter",
+                  "children": [
+                    {
+                      "label": "TableScan DB.PUBLIC.T",
+                      "children": [],
+                      "detail": "A | B | 3 of 12 partitions, 4,096 bytes"
+                    }
+                  ],
+                  "detail": "T.A > 1"
+                }
+              ],
+              "detail": "T.A | T.B"
+            }
+          ],
+          "detail": "3 of 12 partitions assigned, 4,096 bytes assigned"
+        },
+        "raw": {
+          "GlobalStats": {
+            "partitionsTotal": 12,
+            "partitionsAssigned": 3,
+            "bytesAssigned": 4096
+          },
+          "Operations": [
+            [
+              {
+                "id": 0,
+                "operation": "Result",
+                "expressions": [
+                  "T.A",
+                  "T.B"
+                ]
+              },
+              {
+                "id": 1,
+                "parentOperators": [
+                  0
+                ],
+                "operation": "Filter",
+                "expressions": [
+                  "T.A > 1"
+                ]
+              },
+              {
+                "id": 2,
+                "parentOperators": [
+                  1
+                ],
+                "operation": "TableScan",
+                "objects": [
+                  "DB.PUBLIC.T"
+                ],
+                "expressions": [
+                  "A",
+                  "B"
+                ],
+                "partitionsAssigned": 3,
+                "partitionsTotal": 12,
+                "bytesAssigned": 4096
+              }
+            ]
+          ]
+        }
       }
     },
     {
@@ -62,7 +133,8 @@
           "content": "not json"
         }
       ],
-      "stored": null
+      "stored": null,
+      "plan": null
     },
     {
       "name": "an unreadable plan is null (2)",
@@ -71,17 +143,20 @@
           "content": 1
         }
       ],
-      "stored": null
+      "stored": null,
+      "plan": null
     },
     {
       "name": "an unreadable plan is null (3)",
       "rows": [],
-      "stored": null
+      "stored": null,
+      "plan": null
     },
     {
       "name": "an unreadable plan is null (4)",
       "rows": null,
-      "stored": null
+      "stored": null,
+      "plan": null
     },
     {
       "name": "a root that names parent -1, as a live plan does, is drawn with the operations under it",
@@ -171,6 +246,135 @@
             }
           ]
         ]
+      },
+      "plan": {
+        "root": {
+          "label": "Snowflake plan",
+          "children": [
+            {
+              "label": "Sort",
+              "children": [
+                {
+                  "label": "Aggregate",
+                  "children": [
+                    {
+                      "label": "InnerJoin",
+                      "children": [
+                        {
+                          "label": "TableScan SNOWFLAKE_SAMPLE_DATA.TPCH_SF1.NATION",
+                          "children": [],
+                          "detail": "N_NATIONKEY | N_NAME | 1 of 1 partitions, 4,096 bytes"
+                        },
+                        {
+                          "label": "JoinFilter",
+                          "children": [
+                            {
+                              "label": "TableScan SNOWFLAKE_SAMPLE_DATA.TPCH_SF1.CUSTOMER",
+                              "children": [],
+                              "detail": "C_NATIONKEY | 3 of 3 partitions, 10,747,904 bytes"
+                            }
+                          ],
+                          "detail": "joinKey: (N.N_NATIONKEY = C.C_NATIONKEY)"
+                        }
+                      ],
+                      "detail": "joinKey: (N.N_NATIONKEY = C.C_NATIONKEY)"
+                    }
+                  ],
+                  "detail": "aggExprs: [COUNT(*)] | groupKeys: [N.N_NAME]"
+                }
+              ],
+              "detail": "COUNT(*) DESC NULLS FIRST"
+            }
+          ],
+          "detail": "4 of 4 partitions assigned, 10,752,000 bytes assigned"
+        },
+        "raw": {
+          "GlobalStats": {
+            "partitionsTotal": 4,
+            "partitionsAssigned": 4,
+            "bytesAssigned": 10752000
+          },
+          "Operations": [
+            [
+              {
+                "id": 0,
+                "operation": "Sort",
+                "expressions": [
+                  "COUNT(*) DESC NULLS FIRST"
+                ],
+                "parentOperators": [
+                  -1
+                ]
+              },
+              {
+                "id": 1,
+                "operation": "Aggregate",
+                "expressions": [
+                  "aggExprs: [COUNT(*)]",
+                  "groupKeys: [N.N_NAME]"
+                ],
+                "parentOperators": [
+                  0
+                ]
+              },
+              {
+                "id": 2,
+                "operation": "InnerJoin",
+                "expressions": [
+                  "joinKey: (N.N_NATIONKEY = C.C_NATIONKEY)"
+                ],
+                "parentOperators": [
+                  1
+                ]
+              },
+              {
+                "id": 3,
+                "operation": "TableScan",
+                "objects": [
+                  "SNOWFLAKE_SAMPLE_DATA.TPCH_SF1.NATION"
+                ],
+                "expressions": [
+                  "N_NATIONKEY",
+                  "N_NAME"
+                ],
+                "alias": "N",
+                "partitionsAssigned": 1,
+                "partitionsTotal": 1,
+                "bytesAssigned": 4096,
+                "parentOperators": [
+                  2
+                ]
+              },
+              {
+                "id": 4,
+                "operation": "JoinFilter",
+                "expressions": [
+                  "joinKey: (N.N_NATIONKEY = C.C_NATIONKEY)"
+                ],
+                "parentOperators": [
+                  2
+                ]
+              },
+              {
+                "id": 5,
+                "operation": "TableScan",
+                "objects": [
+                  "SNOWFLAKE_SAMPLE_DATA.TPCH_SF1.CUSTOMER"
+                ],
+                "expressions": [
+                  "C_NATIONKEY"
+                ],
+                "alias": "C",
+                "partitionsAssigned": 3,
+                "partitionsTotal": 3,
+                "bytesAssigned": 10747904,
+                "parentOperators": [
+                  4
+                ]
+              }
+            ]
+          ]
+        }
       }
     },
     {
@@ -239,6 +443,85 @@
             }
           ]
         ]
+      },
+      "plan": {
+        "root": {
+          "label": "Snowflake plan",
+          "children": [
+            {
+              "label": "Limit",
+              "children": [
+                {
+                  "label": "TableScan STUDIO_DEMO.PROBE.EVERY_TYPE",
+                  "children": [],
+                  "detail": "ID | N38 | N_SCALED | I | F | DF | VC | CH | BIN | B | D | T | TS_NTZ | TS_LTZ | TS_TZ | V | O | A | SO | SA | M | U | VEC | FL | 1 of 1 partitions, 6,656 bytes"
+                }
+              ],
+              "detail": "rowCount: 100001"
+            }
+          ],
+          "detail": "1 of 1 partitions assigned, 6,656 bytes assigned"
+        },
+        "raw": {
+          "GlobalStats": {
+            "partitionsTotal": 1,
+            "partitionsAssigned": 1,
+            "bytesAssigned": 6656
+          },
+          "Operations": [
+            [
+              {
+                "id": 0,
+                "operation": "Limit",
+                "expressions": [
+                  "rowCount: 100001"
+                ],
+                "parentOperators": [
+                  -1
+                ]
+              },
+              {
+                "id": 1,
+                "operation": "TableScan",
+                "objects": [
+                  "STUDIO_DEMO.PROBE.EVERY_TYPE"
+                ],
+                "expressions": [
+                  "ID",
+                  "N38",
+                  "N_SCALED",
+                  "I",
+                  "F",
+                  "DF",
+                  "VC",
+                  "CH",
+                  "BIN",
+                  "B",
+                  "D",
+                  "T",
+                  "TS_NTZ",
+                  "TS_LTZ",
+                  "TS_TZ",
+                  "V",
+                  "O",
+                  "A",
+                  "SO",
+                  "SA",
+                  "M",
+                  "U",
+                  "VEC",
+                  "FL"
+                ],
+                "partitionsAssigned": 1,
+                "partitionsTotal": 1,
+                "bytesAssigned": 6656,
+                "parentOperators": [
+                  0
+                ]
+              }
+            ]
+          ]
+        }
       }
     },
     {
@@ -263,6 +546,53 @@
             }
           ]
         ]
+      },
+      "plan": {
+        "root": {
+          "label": "Snowflake plan",
+          "children": [
+            {
+              "label": "Step 1",
+              "children": [
+                {
+                  "label": "Result",
+                  "children": []
+                }
+              ]
+            },
+            {
+              "label": "Step 2",
+              "children": [
+                {
+                  "label": "Insert",
+                  "children": []
+                }
+              ]
+            }
+          ],
+          "detail": "1 of 1 partitions assigned, 10 bytes assigned"
+        },
+        "raw": {
+          "GlobalStats": {
+            "partitionsTotal": 1,
+            "partitionsAssigned": 1,
+            "bytesAssigned": 10
+          },
+          "Operations": [
+            [
+              {
+                "id": 0,
+                "operation": "Result"
+              }
+            ],
+            [
+              {
+                "id": 0,
+                "operation": "Insert"
+              }
+            ]
+          ]
+        }
       }
     },
     {
@@ -291,17 +621,65 @@
             }
           ]
         ]
+      },
+      "plan": {
+        "root": {
+          "label": "Snowflake plan",
+          "children": [
+            {
+              "label": "Result",
+              "children": [
+                {
+                  "label": "A",
+                  "children": [
+                    {
+                      "label": "B",
+                      "children": []
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "raw": {
+          "Operations": [
+            [
+              {
+                "id": 0,
+                "operation": "Result"
+              },
+              {
+                "id": 1,
+                "parentOperators": [
+                  0,
+                  2
+                ],
+                "operation": "A"
+              },
+              {
+                "id": 2,
+                "parentOperators": [
+                  1
+                ],
+                "operation": "B"
+              }
+            ]
+          ]
+        }
       }
     },
     {
       "name": "a foreign shape renders nothing",
-      "raw": {}
+      "raw": {},
+      "plan": null
     },
     {
       "name": "a foreign shape renders nothing (2)",
       "raw": {
         "Operations": "x"
-      }
+      },
+      "plan": null
     },
     {
       "name": "a foreign shape renders nothing (3)",
@@ -313,7 +691,8 @@
             }
           ]
         ]
-      }
+      },
+      "plan": null
     },
     {
       "name": "stats missing from GlobalStats are left out of the root",
@@ -326,6 +705,27 @@
             }
           ]
         ]
+      },
+      "plan": {
+        "root": {
+          "label": "Snowflake plan",
+          "children": [
+            {
+              "label": "Result",
+              "children": []
+            }
+          ]
+        },
+        "raw": {
+          "Operations": [
+            [
+              {
+                "id": 0,
+                "operation": "Result"
+              }
+            ]
+          ]
+        }
       }
     }
   ],

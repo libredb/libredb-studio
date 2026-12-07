@@ -7,7 +7,8 @@
  * - `<format>.json` holds `plans`, the format's cases, and `statements`, what its builder answers for each text of
  *   {@link STATEMENT_CORPUS} in both modes. A case is either `rows`, the rows a plan request answered as the route
  *   answers them (`null` for an answer with no rows member), with `stored`, the value `extractPlan` stores for them, or
- *   `raw`, a stored value handed straight to the drawing. A statement answer is `{ statement }`, the text the builder
+ *   `raw`, a stored value handed straight to the drawing; each case also holds `plan`, the neutral plan `toPlan` answers
+ *   for its stored value (`null` where it reads none). A statement answer is `{ statement }`, the text the builder
  *   built, or `{ declined }`, the builder's null with the strategy's decline sentence (null where it has none).
  * - `<format>.dom.json` holds, per case, the markup `VisualExplain` draws for the case's stored value: `opens`, the label
  *   of the tab it opens on (the markup itself where it shows no tab strip), `tabs`, each tab of its strip by the tab's
@@ -99,8 +100,13 @@ export interface StatementGolden {
 
 /** One case: rows a plan request answered, or a stored value handed straight to the drawing. */
 export type PlanCase =
-  | { readonly name: string; readonly rows: readonly Record<string, unknown>[] | null; readonly stored?: unknown }
-  | { readonly name: string; readonly raw: unknown };
+  | {
+      readonly name: string;
+      readonly rows: readonly Record<string, unknown>[] | null;
+      readonly stored?: unknown;
+      readonly plan?: unknown;
+    }
+  | { readonly name: string; readonly raw: unknown; readonly plan?: unknown };
 
 /** A format's golden. */
 export interface FormatGolden {
@@ -213,11 +219,26 @@ export function storedValueOf(format: ExplainFormat, planCase: PlanCase): unknow
   return strategyOf(format).extractPlan(result);
 }
 
-/** `plans` with each rows case's `stored` answered by the code as it is, every input kept. */
+/** The neutral plan `format`'s strategy answers for `planCase`'s stored value, or null where it reads none. */
+export function planValueOf(format: ExplainFormat, planCase: PlanCase): unknown {
+  return strategyOf(format).toPlan(storedValueOf(format, planCase));
+}
+
+/** `plans` with each rows case's `stored` and every case's `plan` answered by the code as it is, every input kept. */
 export function answeredPlans(format: ExplainFormat, plans: readonly PlanCase[]): PlanCase[] {
   return plans.map((planCase) =>
     "raw" in planCase
-      ? { name: planCase.name, raw: planCase.raw }
-      : { name: planCase.name, rows: planCase.rows, stored: storedValueOf(format, planCase) },
+      ? { name: planCase.name, raw: planCase.raw, plan: planValueOf(format, planCase) }
+      : {
+          name: planCase.name,
+          rows: planCase.rows,
+          stored: storedValueOf(format, planCase),
+          plan: planValueOf(format, planCase),
+        },
   );
+}
+
+/** `planCase` without its `plan`: the input and the stored value alone. */
+export function withoutPlan(planCase: PlanCase): PlanCase {
+  return Object.fromEntries(Object.entries(planCase).filter(([key]) => key !== "plan")) as PlanCase;
 }

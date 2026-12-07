@@ -79,6 +79,73 @@
             }
           }
         ]
+      },
+      "plan": {
+        "root": {
+          "label": "Sequence",
+          "children": [
+            {
+              "label": "IndexScan3",
+              "children": [],
+              "detail": "travel.inventory.hotel index: idx_hotel_city"
+            },
+            {
+              "label": "Fetch",
+              "children": [],
+              "detail": "travel.inventory.hotel"
+            },
+            {
+              "label": "Parallel",
+              "children": [
+                {
+                  "label": "Sequence",
+                  "children": [
+                    {
+                      "label": "InitialProject",
+                      "children": []
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "raw": {
+          "#operator": "Sequence",
+          "~children": [
+            {
+              "#operator": "IndexScan3",
+              "index": "idx_hotel_city",
+              "keyspace": "hotel",
+              "scope": "inventory",
+              "bucket": "travel",
+              "using": "gsi"
+            },
+            {
+              "#operator": "Fetch",
+              "keyspace": "hotel",
+              "scope": "inventory",
+              "bucket": "travel"
+            },
+            {
+              "#operator": "Parallel",
+              "~child": {
+                "#operator": "Sequence",
+                "~children": [
+                  {
+                    "#operator": "InitialProject",
+                    "result_terms": [
+                      {
+                        "expr": "self",
+                        "star": true
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
       }
     },
     {
@@ -92,22 +159,36 @@
         {
           "nope": 1
         }
-      ]
+      ],
+      "plan": null
     },
     {
       "name": "extractPlan falls back to the raw rows when no plan field is present (2)",
       "rows": [],
-      "stored": []
+      "stored": [],
+      "plan": null
     },
     {
       "name": "extractPlan falls back to the raw rows when no plan field is present (3)",
-      "rows": null
+      "rows": null,
+      "plan": null
     },
     {
       "name": "toRenderModel puts keyspace path and index name in detail",
       "raw": {
         "#operator": "IndexScan3",
         "index": "idx_city"
+      },
+      "plan": {
+        "root": {
+          "label": "IndexScan3",
+          "children": [],
+          "detail": "index: idx_city"
+        },
+        "raw": {
+          "#operator": "IndexScan3",
+          "index": "idx_city"
+        }
       }
     },
     {
@@ -125,6 +206,31 @@
             "#operator": "Fetch"
           }
         ]
+      },
+      "plan": {
+        "root": {
+          "label": "Sequence",
+          "children": [
+            {
+              "label": "Fetch",
+              "children": []
+            }
+          ]
+        },
+        "raw": {
+          "#operator": "Sequence",
+          "~versions": [
+            "8.0.2"
+          ],
+          "~children": [
+            {
+              "notAnOperator": true
+            },
+            {
+              "#operator": "Fetch"
+            }
+          ]
+        }
       }
     },
     {
@@ -133,6 +239,21 @@
         "#operator": "PrimaryScan3",
         "cost": 12.5,
         "cardinality": 3
+      },
+      "plan": {
+        "root": {
+          "label": "PrimaryScan3",
+          "children": [],
+          "metrics": {
+            "estCost": 12.5,
+            "estRows": 3
+          }
+        },
+        "raw": {
+          "#operator": "PrimaryScan3",
+          "cost": 12.5,
+          "cardinality": 3
+        }
       }
     },
     {
@@ -145,6 +266,25 @@
           "fr_cost": 10.6,
           "size": 25
         }
+      },
+      "plan": {
+        "root": {
+          "label": "IndexScan3",
+          "children": [],
+          "metrics": {
+            "estCost": 20.32,
+            "estRows": 187
+          }
+        },
+        "raw": {
+          "#operator": "IndexScan3",
+          "optimizer_estimates": {
+            "cardinality": 187,
+            "cost": 20.32,
+            "fr_cost": 10.6,
+            "size": 25
+          }
+        }
       }
     },
     {
@@ -152,12 +292,34 @@
       "raw": {
         "#operator": "Fetch",
         "cost": 4
+      },
+      "plan": {
+        "root": {
+          "label": "Fetch",
+          "children": [],
+          "metrics": {
+            "estCost": 4
+          }
+        },
+        "raw": {
+          "#operator": "Fetch",
+          "cost": 4
+        }
       }
     },
     {
       "name": "toRenderModel omits metrics when estimates are absent, sentinel or non-numeric",
       "raw": {
         "#operator": "Fetch"
+      },
+      "plan": {
+        "root": {
+          "label": "Fetch",
+          "children": []
+        },
+        "raw": {
+          "#operator": "Fetch"
+        }
       }
     },
     {
@@ -166,6 +328,17 @@
         "#operator": "Fetch",
         "cost": -1,
         "cardinality": -1
+      },
+      "plan": {
+        "root": {
+          "label": "Fetch",
+          "children": []
+        },
+        "raw": {
+          "#operator": "Fetch",
+          "cost": -1,
+          "cardinality": -1
+        }
       }
     },
     {
@@ -176,6 +349,19 @@
           "cost": -1,
           "cardinality": null
         }
+      },
+      "plan": {
+        "root": {
+          "label": "Fetch",
+          "children": []
+        },
+        "raw": {
+          "#operator": "Fetch",
+          "optimizer_estimates": {
+            "cost": -1,
+            "cardinality": null
+          }
+        }
       }
     },
     {
@@ -183,6 +369,16 @@
       "raw": {
         "#operator": "Fetch",
         "optimizer_estimates": "none"
+      },
+      "plan": {
+        "root": {
+          "label": "Fetch",
+          "children": []
+        },
+        "raw": {
+          "#operator": "Fetch",
+          "optimizer_estimates": "none"
+        }
       }
     },
     {
@@ -223,6 +419,75 @@
               }
             }
           ]
+        }
+      },
+      "plan": {
+        "root": {
+          "label": "Sequence",
+          "children": [
+            {
+              "label": "IndexScan3",
+              "children": [],
+              "detail": "travel.inventory.hotel index: idx_hotel_city"
+            },
+            {
+              "label": "Fetch",
+              "children": [],
+              "detail": "travel.inventory.hotel"
+            },
+            {
+              "label": "Parallel",
+              "children": [
+                {
+                  "label": "Sequence",
+                  "children": [
+                    {
+                      "label": "InitialProject",
+                      "children": []
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "raw": {
+          "plan": {
+            "#operator": "Sequence",
+            "~children": [
+              {
+                "#operator": "IndexScan3",
+                "index": "idx_hotel_city",
+                "keyspace": "hotel",
+                "scope": "inventory",
+                "bucket": "travel",
+                "using": "gsi"
+              },
+              {
+                "#operator": "Fetch",
+                "keyspace": "hotel",
+                "scope": "inventory",
+                "bucket": "travel"
+              },
+              {
+                "#operator": "Parallel",
+                "~child": {
+                  "#operator": "Sequence",
+                  "~children": [
+                    {
+                      "#operator": "InitialProject",
+                      "result_terms": [
+                        {
+                          "expr": "self",
+                          "star": true
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
         }
       }
     },
@@ -267,19 +532,93 @@
             ]
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "Sequence",
+          "children": [
+            {
+              "label": "IndexScan3",
+              "children": [],
+              "detail": "travel.inventory.hotel index: idx_hotel_city"
+            },
+            {
+              "label": "Fetch",
+              "children": [],
+              "detail": "travel.inventory.hotel"
+            },
+            {
+              "label": "Parallel",
+              "children": [
+                {
+                  "label": "Sequence",
+                  "children": [
+                    {
+                      "label": "InitialProject",
+                      "children": []
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "raw": [
+          {
+            "plan": {
+              "#operator": "Sequence",
+              "~children": [
+                {
+                  "#operator": "IndexScan3",
+                  "index": "idx_hotel_city",
+                  "keyspace": "hotel",
+                  "scope": "inventory",
+                  "bucket": "travel",
+                  "using": "gsi"
+                },
+                {
+                  "#operator": "Fetch",
+                  "keyspace": "hotel",
+                  "scope": "inventory",
+                  "bucket": "travel"
+                },
+                {
+                  "#operator": "Parallel",
+                  "~child": {
+                    "#operator": "Sequence",
+                    "~children": [
+                      {
+                        "#operator": "InitialProject",
+                        "result_terms": [
+                          {
+                            "expr": "self",
+                            "star": true
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
     },
     {
       "name": "toRenderModel rejects shapes that are not Couchbase plans",
-      "raw": null
+      "raw": null,
+      "plan": null
     },
     {
       "name": "toRenderModel rejects shapes that are not Couchbase plans (2)",
-      "raw": "EXPLAIN"
+      "raw": "EXPLAIN",
+      "plan": null
     },
     {
       "name": "toRenderModel rejects shapes that are not Couchbase plans (3)",
-      "raw": {}
+      "raw": {},
+      "plan": null
     },
     {
       "name": "toRenderModel rejects shapes that are not Couchbase plans (4)",
@@ -289,13 +628,15 @@
           "parent": 0,
           "detail": "SCAN employee"
         }
-      ]
+      ],
+      "plan": null
     },
     {
       "name": "toRenderModel rejects shapes that are not Couchbase plans (5)",
       "raw": {
         "#operator": 7
-      }
+      },
+      "plan": null
     },
     {
       "name": "toRenderModel rejects shapes that are not Couchbase plans (6)",
@@ -342,7 +683,8 @@
             }
           }
         }
-      }
+      },
+      "plan": null
     }
   ],
   "statements": [

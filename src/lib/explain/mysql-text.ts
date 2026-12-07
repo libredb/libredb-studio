@@ -1,6 +1,6 @@
 import { classifySelectPrefix } from "./select-prefix";
 import { INDENT, buildTree, cellText, isRecord, withRoot, type PlanLine } from "./text-plan";
-import type { ExplainPlanInput, ExplainStrategy, ExplainTreeNode } from "./types";
+import { type ExplainPlanInput, type ExplainStrategy, type ExplainTreeNode, treePlan } from "./types";
 
 /**
  * Plain `EXPLAIN <sql>` for the MySQL-wire relatives whose grammar refuses
@@ -82,6 +82,7 @@ export const mysqlTextStrategy: ExplainStrategy = {
   extractPlan(result) {
     return result.rows ?? [];
   },
+  toPlan: (raw) => treePlan(mysqlTextStrategy.toRenderModel(raw)),
   toRenderModel(raw): ExplainPlanInput | null {
     if (!Array.isArray(raw) || raw.length === 0 || !raw.every(isRecord)) return null;
     const lines = raw.map(toPlanLine).filter((line): line is PlanLine => line !== null);

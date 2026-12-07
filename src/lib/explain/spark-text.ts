@@ -1,6 +1,6 @@
 import { classifySelectPrefix } from "./select-prefix";
 import { buildTree, cellText, isRecord, type PlanLine, withRoot } from "./text-plan";
-import type { ExplainPlanInput, ExplainStrategy, ExplainTreeNode } from "./types";
+import { type ExplainPlanInput, type ExplainStrategy, type ExplainTreeNode, treePlan } from "./types";
 
 const PHYSICAL_PLAN = "== Physical Plan ==";
 
@@ -79,4 +79,5 @@ export const sparkTextStrategy: ExplainStrategy = {
   buildSql: (sql, _mode, grammar) => (classifySelectPrefix(sql, grammar) === null ? null : `EXPLAIN FORMATTED ${sql}`),
   extractPlan: (result) => result.rows ?? [],
   toRenderModel: (raw) => sparkPlanTree(raw),
+  toPlan: (raw) => treePlan(sparkPlanTree(raw)),
 };

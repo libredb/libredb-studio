@@ -18,12 +18,46 @@
         {
           "step": "filter"
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "Query plan",
+          "detail": "2 rows",
+          "children": [
+            {
+              "label": "Row 1",
+              "detail": "step: scan",
+              "children": []
+            },
+            {
+              "label": "Row 2",
+              "detail": "step: filter",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "step": "scan"
+          },
+          {
+            "step": "filter"
+          }
+        ]
+      }
     },
     {
       "name": "sends the statement as written, asks no plan beside a run, and keeps every row the plan answered (2)",
       "rows": null,
-      "stored": []
+      "stored": [],
+      "plan": {
+        "root": {
+          "label": "Query plan",
+          "detail": "0 rows",
+          "children": []
+        },
+        "raw": []
+      }
     },
     {
       "name": "draws each row as a node, a nested record or list beneath it, and every scalar member in its detail",
@@ -41,37 +75,87 @@
           "step": "limit",
           "rows": 3
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "Query plan",
+          "detail": "2 rows",
+          "children": [
+            {
+              "label": "Row 1",
+              "detail": "executionStats: null",
+              "children": [
+                {
+                  "label": "indexesUsed (1)",
+                  "children": [
+                    {
+                      "label": "1",
+                      "detail": "properties: (a ASC, __name__ ASC); query_scope: Collection",
+                      "children": []
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "label": "Row 2",
+              "detail": "step: limit; rows: 3",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "indexesUsed": [
+              {
+                "properties": "(a ASC, __name__ ASC)",
+                "query_scope": "Collection"
+              }
+            ],
+            "executionStats": null
+          },
+          {
+            "step": "limit",
+            "rows": 3
+          }
+        ]
+      }
     },
     {
       "name": "a plan that is no list of records is drawn as nothing, and a nesting past the bound is drawn as its text",
-      "raw": null
+      "raw": null,
+      "plan": null
     },
     {
       "name": "a plan that is no list of records is drawn as nothing, and a nesting past the bound is drawn as its text (2)",
-      "raw": {}
+      "raw": {},
+      "plan": null
     },
     {
       "name": "a plan that is no list of records is drawn as nothing, and a nesting past the bound is drawn as its text (3)",
-      "raw": "plan"
+      "raw": "plan",
+      "plan": null
     },
     {
       "name": "a plan that is no list of records is drawn as nothing, and a nesting past the bound is drawn as its text (4)",
       "raw": [
         1
-      ]
+      ],
+      "plan": null
     },
     {
       "name": "a plan that is no list of records is drawn as nothing, and a nesting past the bound is drawn as its text (5)",
       "raw": [
         null
-      ]
+      ],
+      "plan": null
     },
     {
       "name": "a plan that is no list of records is drawn as nothing, and a nesting past the bound is drawn as its text (6)",
       "raw": [
         []
-      ]
+      ],
+      "plan": null
     },
     {
       "name": "a plan that is no list of records is drawn as nothing, and a nesting past the bound is drawn as its text (7)",
@@ -159,7 +243,260 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "Query plan",
+          "detail": "1 row",
+          "children": [
+            {
+              "label": "Row 1",
+              "children": [
+                {
+                  "label": "inner",
+                  "children": [
+                    {
+                      "label": "inner",
+                      "children": [
+                        {
+                          "label": "inner",
+                          "children": [
+                            {
+                              "label": "inner",
+                              "children": [
+                                {
+                                  "label": "inner",
+                                  "children": [
+                                    {
+                                      "label": "inner",
+                                      "children": [
+                                        {
+                                          "label": "inner",
+                                          "children": [
+                                            {
+                                              "label": "inner",
+                                              "children": [
+                                                {
+                                                  "label": "inner",
+                                                  "children": [
+                                                    {
+                                                      "label": "inner",
+                                                      "children": [
+                                                        {
+                                                          "label": "inner",
+                                                          "children": [
+                                                            {
+                                                              "label": "inner",
+                                                              "children": [
+                                                                {
+                                                                  "label": "inner",
+                                                                  "children": [
+                                                                    {
+                                                                      "label": "inner",
+                                                                      "children": [
+                                                                        {
+                                                                          "label": "inner",
+                                                                          "children": [
+                                                                            {
+                                                                              "label": "inner",
+                                                                              "children": [
+                                                                                {
+                                                                                  "label": "inner",
+                                                                                  "children": [
+                                                                                    {
+                                                                                      "label": "inner",
+                                                                                      "children": [
+                                                                                        {
+                                                                                          "label": "inner",
+                                                                                          "children": [
+                                                                                            {
+                                                                                              "label": "inner",
+                                                                                              "children": [
+                                                                                                {
+                                                                                                  "label": "inner",
+                                                                                                  "children": [
+                                                                                                    {
+                                                                                                      "label": "inner",
+                                                                                                      "children": [
+                                                                                                        {
+                                                                                                          "label": "inner",
+                                                                                                          "children": [
+                                                                                                            {
+                                                                                                              "label": "inner",
+                                                                                                              "children": [
+                                                                                                                {
+                                                                                                                  "label": "inner",
+                                                                                                                  "children": [
+                                                                                                                    {
+                                                                                                                      "label": "inner",
+                                                                                                                      "children": [
+                                                                                                                        {
+                                                                                                                          "label": "inner",
+                                                                                                                          "children": [
+                                                                                                                            {
+                                                                                                                              "label": "inner",
+                                                                                                                              "children": [
+                                                                                                                                {
+                                                                                                                                  "label": "inner",
+                                                                                                                                  "children": [
+                                                                                                                                    {
+                                                                                                                                      "label": "inner",
+                                                                                                                                      "children": [
+                                                                                                                                        {
+                                                                                                                                          "label": "inner",
+                                                                                                                                          "detail": "{\"inner\":{\"inner\":{\"inner\":{\"inner\":{\"inner\":{\"inner\":{\"inner\":{\"inner\":{\"inner\":{\"leaf\":1}}}}}}}}}}",
+                                                                                                                                          "children": []
+                                                                                                                                        }
+                                                                                                                                      ]
+                                                                                                                                    }
+                                                                                                                                  ]
+                                                                                                                                }
+                                                                                                                              ]
+                                                                                                                            }
+                                                                                                                          ]
+                                                                                                                        }
+                                                                                                                      ]
+                                                                                                                    }
+                                                                                                                  ]
+                                                                                                                }
+                                                                                                              ]
+                                                                                                            }
+                                                                                                          ]
+                                                                                                        }
+                                                                                                      ]
+                                                                                                    }
+                                                                                                  ]
+                                                                                                }
+                                                                                              ]
+                                                                                            }
+                                                                                          ]
+                                                                                        }
+                                                                                      ]
+                                                                                    }
+                                                                                  ]
+                                                                                }
+                                                                              ]
+                                                                            }
+                                                                          ]
+                                                                        }
+                                                                      ]
+                                                                    }
+                                                                  ]
+                                                                }
+                                                              ]
+                                                            }
+                                                          ]
+                                                        }
+                                                      ]
+                                                    }
+                                                  ]
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "raw": [
+          {
+            "inner": {
+              "inner": {
+                "inner": {
+                  "inner": {
+                    "inner": {
+                      "inner": {
+                        "inner": {
+                          "inner": {
+                            "inner": {
+                              "inner": {
+                                "inner": {
+                                  "inner": {
+                                    "inner": {
+                                      "inner": {
+                                        "inner": {
+                                          "inner": {
+                                            "inner": {
+                                              "inner": {
+                                                "inner": {
+                                                  "inner": {
+                                                    "inner": {
+                                                      "inner": {
+                                                        "inner": {
+                                                          "inner": {
+                                                            "inner": {
+                                                              "inner": {
+                                                                "inner": {
+                                                                  "inner": {
+                                                                    "inner": {
+                                                                      "inner": {
+                                                                        "inner": {
+                                                                          "inner": {
+                                                                            "inner": {
+                                                                              "inner": {
+                                                                                "inner": {
+                                                                                  "inner": {
+                                                                                    "inner": {
+                                                                                      "inner": {
+                                                                                        "inner": {
+                                                                                          "inner": {
+                                                                                            "leaf": 1
+                                                                                          }
+                                                                                        }
+                                                                                      }
+                                                                                    }
+                                                                                  }
+                                                                                }
+                                                                              }
+                                                                            }
+                                                                          }
+                                                                        }
+                                                                      }
+                                                                    }
+                                                                  }
+                                                                }
+                                                              }
+                                                            }
+                                                          }
+                                                        }
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
     }
   ],
   "statements": [

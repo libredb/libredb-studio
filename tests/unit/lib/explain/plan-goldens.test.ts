@@ -1,7 +1,7 @@
 /**
- * Holds what every explain format builds, declines and stores to the goldens written from the strategies as they were
- * before the plan's building and reading moved (#3255): a characterisation test, so a move that changes one statement,
- * one decline sentence or one stored value fails here. The goldens and how they are rewritten are described in
+ * Holds what every explain format builds, declines, stores and answers as its neutral plan to the goldens written from
+ * the strategies as they were before the plan's building and reading moved (#3255): a characterisation test, so a move
+ * that changes one statement, one decline sentence, one stored value or one plan fails here. The goldens and how they are rewritten are described in
  * tests/helpers/plan-goldens.ts.
  */
 import { describe, expect, test } from "bun:test";
@@ -17,6 +17,7 @@ import {
   statementGoldens,
   STATEMENT_CORPUS,
   WRITING_GOLDENS,
+  withoutPlan,
   writeGoldenFile,
 } from "../../../helpers/plan-goldens";
 
@@ -61,6 +62,17 @@ describe("the plan goldens", () => {
     const { held, answered } = answeredGolden(format);
     expect(held.plans.length).toBeGreaterThan(0);
     expect(new Set(held.plans.map(({ name }) => name)).size).toBe(held.plans.length);
-    expect(answered.plans).toEqual(held.plans);
+    expect(answered.plans.map(withoutPlan)).toEqual(held.plans.map(withoutPlan));
   });
+
+  test.each([...EXPLAIN_FORMATS])(
+    "every format answers a plan whose root, raw and costing are its golden's: %s",
+    (format) => {
+      const { held, answered } = answeredGolden(format);
+      for (const planCase of held.plans) expect(Object.hasOwn(planCase, "plan")).toBe(true);
+      expect(answered.plans.map(({ name, plan }) => ({ name, plan }))).toEqual(
+        held.plans.map(({ name, plan }) => ({ name, plan })),
+      );
+    },
+  );
 });

@@ -2,7 +2,7 @@
 // from a provider would tie the registry to it (the rule clickhouse-json.ts records).
 import { quoteUnsafeIntegers } from "@libredb/provider-sdk/values";
 import { classifySelectPrefix } from "./select-prefix";
-import type { ExplainStrategy, ExplainTreeNode } from "./types";
+import { type ExplainStrategy, type ExplainTreeNode, treePlan } from "./types";
 
 /**
  * Druid's EXPLAIN is a statement prefix, not a modifier with options, and it never
@@ -314,6 +314,7 @@ export const druidNativeStrategy: ExplainStrategy = {
     if (plan === undefined && resources === undefined && attributes === undefined) return result.rows;
     return { plan, resources, attributes };
   },
+  toPlan: (raw) => treePlan(druidNativeStrategy.toRenderModel(raw)),
   toRenderModel(raw) {
     const entries = toPlanEntries(raw);
     if (entries === null) return null;

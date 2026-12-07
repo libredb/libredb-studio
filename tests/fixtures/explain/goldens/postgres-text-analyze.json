@@ -43,7 +43,41 @@
         {
           "info": "        \u2502 filter: amount > 10"
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "EXPLAIN",
+          "children": [
+            {
+              "label": "distribution: local",
+              "children": []
+            },
+            {
+              "label": "\u2022 group (hash)",
+              "children": [
+                {
+                  "label": "\u2022 hash join",
+                  "children": [
+                    {
+                      "label": "\u2022 scan",
+                      "children": [],
+                      "detail": "table: customers@customers_pkey"
+                    },
+                    {
+                      "label": "\u2022 filter",
+                      "children": [],
+                      "detail": "filter: amount > 10"
+                    }
+                  ],
+                  "detail": "equality: (id) = (cust)"
+                }
+              ],
+              "detail": "group by: name"
+            }
+          ]
+        },
+        "raw": "distribution: local\n\u2022 group (hash)\n\u2502 group by: name\n\u2514\u2500\u2500 \u2022 hash join\n    \u2502 equality: (id) = (cust)\n    \u251c\u2500\u2500 \u2022 scan\n    \u2502     table: customers@customers_pkey\n    \u2514\u2500\u2500 \u2022 filter\n        \u2502 filter: amount > 10"
+      }
     }
   ],
   "statements": [

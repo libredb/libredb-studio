@@ -84,12 +84,47 @@
         {
           "info": "        \u2502 filter: amount > 10"
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "EXPLAIN",
+          "children": [
+            {
+              "label": "distribution: local",
+              "children": []
+            },
+            {
+              "label": "\u2022 group (hash)",
+              "children": [
+                {
+                  "label": "\u2022 hash join",
+                  "children": [
+                    {
+                      "label": "\u2022 scan",
+                      "children": [],
+                      "detail": "table: customers@customers_pkey"
+                    },
+                    {
+                      "label": "\u2022 filter",
+                      "children": [],
+                      "detail": "filter: amount > 10"
+                    }
+                  ],
+                  "detail": "equality: (id) = (cust)"
+                }
+              ],
+              "detail": "group by: name"
+            }
+          ]
+        },
+        "raw": "distribution: local\n\u2022 group (hash)\n\u2502 group by: name\n\u2514\u2500\u2500 \u2022 hash join\n    \u2502 equality: (id) = (cust)\n    \u251c\u2500\u2500 \u2022 scan\n    \u2502     table: customers@customers_pkey\n    \u2514\u2500\u2500 \u2022 filter\n        \u2502 filter: amount > 10"
+      }
     },
     {
       "name": "a result with no rows at all is an empty plan, not a crash",
       "rows": null,
-      "stored": []
+      "stored": [],
+      "plan": null
     },
     {
       "name": "splits the cell into a tree, so a plan Materialize prints whole still nests",
@@ -97,7 +132,47 @@
         {
           "Physical Plan": "Explained Query:\n  \u2192Accumulable GroupAggregate\n    Simple aggregates: sum(#0{amount})\n    \u2192Differential Join %0:orders[#0{cust}] \u00bb %1:customers[#0{id}]\n      \u2192Arrange (#0{cust})\n        \u2192Read materialize.public.orders\n\nTarget cluster: quickstart\n"
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "EXPLAIN",
+          "children": [
+            {
+              "label": "Explained Query:",
+              "children": [
+                {
+                  "label": "\u2192Accumulable GroupAggregate",
+                  "children": [
+                    {
+                      "label": "Simple aggregates: sum(#0{amount})",
+                      "children": []
+                    },
+                    {
+                      "label": "\u2192Differential Join %0:orders[#0{cust}] \u00bb %1:customers[#0{id}]",
+                      "children": [
+                        {
+                          "label": "\u2192Arrange (#0{cust})",
+                          "children": [
+                            {
+                              "label": "\u2192Read materialize.public.orders",
+                              "children": []
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "label": "Target cluster: quickstart",
+              "children": []
+            }
+          ]
+        },
+        "raw": "Explained Query:\n  \u2192Accumulable GroupAggregate\n    Simple aggregates: sum(#0{amount})\n    \u2192Differential Join %0:orders[#0{cust}] \u00bb %1:customers[#0{id}]\n      \u2192Arrange (#0{cust})\n        \u2192Read materialize.public.orders\nTarget cluster: quickstart"
+      }
     },
     {
       "name": "every attribute of a node is kept, joined",
@@ -111,11 +186,20 @@
         {
           "info": "\u2502 spans: FULL SCAN"
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "\u2022 scan",
+          "children": [],
+          "detail": "table: orders@orders_pkey, spans: FULL SCAN"
+        },
+        "raw": "\u2022 scan\n\u2502 table: orders@orders_pkey\n\u2502 spans: FULL SCAN"
+      }
     },
     {
       "name": "a line before the first bulleted node stays a node of its own",
-      "raw": 42
+      "raw": 42,
+      "plan": null
     },
     {
       "name": "a line before the first bulleted node stays a node of its own (2)",
@@ -125,7 +209,8 @@
             "Node Type": "Seq Scan"
           }
         }
-      ]
+      ],
+      "plan": null
     },
     {
       "name": "a line before the first bulleted node stays a node of its own (3)",
@@ -133,7 +218,8 @@
         [
           "\u2022 scan"
         ]
-      ]
+      ],
+      "plan": null
     },
     {
       "name": "a line before the first bulleted node stays a node of its own (4)",
@@ -144,7 +230,8 @@
         {
           "info": "   "
         }
-      ]
+      ],
+      "plan": null
     }
   ],
   "statements": [

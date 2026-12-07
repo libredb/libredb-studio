@@ -19,7 +19,35 @@
         {
           "plan": "====="
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "EXPLAIN",
+          "children": [
+            {
+              "label": "=====",
+              "children": []
+            },
+            {
+              "label": "|ID|OPERATOR   |NAME|",
+              "children": []
+            },
+            {
+              "label": "-----",
+              "children": []
+            },
+            {
+              "label": "|0 |HASH JOIN  |    |",
+              "children": []
+            },
+            {
+              "label": "=====",
+              "children": []
+            }
+          ]
+        },
+        "raw": "=====\n|ID|OPERATOR   |NAME|\n-----\n|0 |HASH JOIN  |    |\n====="
+      }
     },
     {
       "name": "a JSON document of an unknown shape is shown as text, never as an empty plan",
@@ -27,7 +55,14 @@
         {
           "plan": "{\"steps\":[]}"
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "{\"steps\":[]}",
+          "children": []
+        },
+        "raw": "{\"steps\":[]}"
+      }
     },
     {
       "name": "nothing to read is no plan",
@@ -35,7 +70,8 @@
         {
           "plan": ""
         }
-      ]
+      ],
+      "plan": null
     },
     {
       "name": "extractPlan stores the rows verbatim and an empty array when there are none",
@@ -120,32 +156,93 @@
         {
           "Explain String": "         NULL"
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "EXPLAIN",
+          "children": [
+            {
+              "label": "EXECUTE IN FE",
+              "children": []
+            },
+            {
+              "label": "PLAN FRAGMENT 0",
+              "children": [
+                {
+                  "label": "OUTPUT EXPRS:2: expr",
+                  "children": [
+                    {
+                      "label": "PARTITION: UNPARTITIONED",
+                      "children": []
+                    },
+                    {
+                      "label": "RESULT SINK",
+                      "children": []
+                    },
+                    {
+                      "label": "1:Project",
+                      "children": []
+                    },
+                    {
+                      "label": "|  <slot 2> : 1",
+                      "children": []
+                    },
+                    {
+                      "label": "|  ",
+                      "children": []
+                    },
+                    {
+                      "label": "0:UNION",
+                      "children": [
+                        {
+                          "label": "constant exprs: ",
+                          "children": [
+                            {
+                              "label": "NULL",
+                              "children": []
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "raw": "EXECUTE IN FE\nPLAN FRAGMENT 0\n OUTPUT EXPRS:2: expr\n  PARTITION: UNPARTITIONED\n  RESULT SINK\n  1:Project\n  |  <slot 2> : 1\n  |  \n  0:UNION\n     constant exprs: \n         NULL"
+      }
     },
     {
       "name": "extractPlan stores the rows verbatim and an empty array when there are none (2)",
       "rows": null,
-      "stored": []
+      "stored": [],
+      "plan": null
     },
     {
       "name": "toRenderModel rejects foreign shapes",
-      "raw": null
+      "raw": null,
+      "plan": null
     },
     {
       "name": "toRenderModel rejects foreign shapes (2)",
-      "raw": "EXPLAIN"
+      "raw": "EXPLAIN",
+      "plan": null
     },
     {
       "name": "toRenderModel rejects foreign shapes (3)",
       "raw": [
         "a line"
-      ]
+      ],
+      "plan": null
     },
     {
       "name": "toRenderModel rejects foreign shapes (4)",
       "raw": [
         {}
-      ]
+      ],
+      "plan": null
     },
     {
       "name": "TiDB join fixture nests by indentation and reads estRows",
@@ -220,7 +317,98 @@
           "access object": "table:c",
           "operator info": "keep order:false, stats:pseudo"
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "Sort_10",
+          "children": [
+            {
+              "label": "Projection_12",
+              "children": [
+                {
+                  "label": "HashAgg_13",
+                  "children": [
+                    {
+                      "label": "Projection_31",
+                      "children": [
+                        {
+                          "label": "HashJoin_24",
+                          "children": [
+                            {
+                              "label": "TableReader_27(Build)",
+                              "children": [
+                                {
+                                  "label": "Selection_26",
+                                  "children": [
+                                    {
+                                      "label": "TableFullScan_25",
+                                      "children": [],
+                                      "detail": "estRows: 10000.00, task: cop[tikv], access object: table:o, operator info: keep order:false, stats:pseudo",
+                                      "metrics": {
+                                        "estRows": 10000
+                                      }
+                                    }
+                                  ],
+                                  "detail": "estRows: 3330.00, task: cop[tikv], operator info: gt(test.probe_wire_orders.amount, 5)",
+                                  "metrics": {
+                                    "estRows": 3330
+                                  }
+                                }
+                              ],
+                              "detail": "estRows: 3330.00, task: root, operator info: data:Selection_26",
+                              "metrics": {
+                                "estRows": 3330
+                              }
+                            },
+                            {
+                              "label": "TableReader_29(Probe)",
+                              "children": [
+                                {
+                                  "label": "TableFullScan_28",
+                                  "children": [],
+                                  "detail": "estRows: 10000.00, task: cop[tikv], access object: table:c, operator info: keep order:false, stats:pseudo",
+                                  "metrics": {
+                                    "estRows": 10000
+                                  }
+                                }
+                              ],
+                              "detail": "estRows: 10000.00, task: root, operator info: data:TableFullScan_28",
+                              "metrics": {
+                                "estRows": 10000
+                              }
+                            }
+                          ],
+                          "detail": "estRows: 4162.50, task: root, operator info: inner join, equal:[eq(test.probe_wire_orders.customer_id, test.probe_wire_customers.id)]",
+                          "metrics": {
+                            "estRows": 4162.5
+                          }
+                        }
+                      ],
+                      "detail": "estRows: 4162.50, task: root, operator info: cast(test.probe_wire_orders.amount, decimal(10,0) BINARY)->Column#7",
+                      "metrics": {
+                        "estRows": 4162.5
+                      }
+                    }
+                  ],
+                  "detail": "estRows: 4162.50, task: root, operator info: group by:Column#8, funcs:sum(Column#7)->Column#6",
+                  "metrics": {
+                    "estRows": 4162.5
+                  }
+                }
+              ],
+              "detail": "estRows: 4162.50, task: root, operator info: test.probe_wire_customers.country, Column#6",
+              "metrics": {
+                "estRows": 4162.5
+              }
+            }
+          ],
+          "detail": "estRows: 4162.50, task: root, operator info: Column#6:desc",
+          "metrics": {
+            "estRows": 4162.5
+          }
+        },
+        "raw": "Sort_10  4162.50  root    Column#6:desc\n\u2514\u2500Projection_12  4162.50  root    test.probe_wire_customers.country, Column#6\n  \u2514\u2500HashAgg_13  4162.50  root    group by:Column#8, funcs:sum(Column#7)->Column#6\n    \u2514\u2500Projection_31  4162.50  root    cast(test.probe_wire_orders.amount, decimal(10,0) BINARY)->Column#7\n      \u2514\u2500HashJoin_24  4162.50  root    inner join, equal:[eq(test.probe_wire_orders.customer_id, test.probe_wire_customers.id)]\n        \u251c\u2500TableReader_27(Build)  3330.00  root    data:Selection_26\n        \u2502 \u2514\u2500Selection_26  3330.00  cop[tikv]    gt(test.probe_wire_orders.amount, 5)\n        \u2502   \u2514\u2500TableFullScan_25  10000.00  cop[tikv]  table:o  keep order:false, stats:pseudo\n        \u2514\u2500TableReader_29(Probe)  10000.00  root    data:TableFullScan_28\n          \u2514\u2500TableFullScan_28  10000.00  cop[tikv]  table:c  keep order:false, stats:pseudo"
+      }
     },
     {
       "name": "a non-numeric estRows column produces no metrics",
@@ -229,7 +417,15 @@
           "id": "Sort_1",
           "estRows": "n/a"
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "Sort_1",
+          "children": [],
+          "detail": "estRows: n/a"
+        },
+        "raw": "Sort_1  n/a"
+      }
     },
     {
       "name": "an empty or null estRows cell is an absent reading, never a fabricated 0",
@@ -238,7 +434,14 @@
           "id": "Sort_1",
           "estRows": ""
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "Sort_1",
+          "children": []
+        },
+        "raw": "Sort_1  "
+      }
     },
     {
       "name": "an empty or null estRows cell is an absent reading, never a fabricated 0 (2)",
@@ -247,7 +450,14 @@
           "id": "Sort_1",
           "estRows": null
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "Sort_1",
+          "children": []
+        },
+        "raw": "Sort_1  "
+      }
     },
     {
       "name": "an empty or null estRows cell is an absent reading, never a fabricated 0 (3)",
@@ -256,7 +466,15 @@
           "id": "Sort_1",
           "estRows": "   "
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "Sort_1",
+          "children": [],
+          "detail": "estRows:    "
+        },
+        "raw": "Sort_1     "
+      }
     },
     {
       "name": "a null cell is neither detail nor a line break",
@@ -265,7 +483,14 @@
           "Explain String(Nereids Planner)": "PLAN FRAGMENT 0",
           "extra": null
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "PLAN FRAGMENT 0",
+          "children": []
+        },
+        "raw": "PLAN FRAGMENT 0  "
+      }
     }
   ],
   "statements": [

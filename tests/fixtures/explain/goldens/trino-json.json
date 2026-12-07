@@ -157,6 +157,223 @@
             }
           ]
         }
+      },
+      "plan": {
+        "root": {
+          "label": "2 fragments",
+          "children": [
+            {
+              "label": "Fragment 0",
+              "children": [
+                {
+                  "label": "Output[columnNames = [_col0]]",
+                  "children": [
+                    {
+                      "label": "Aggregate[type = FINAL]",
+                      "children": [
+                        {
+                          "label": "LocalExchange[partitioning = SINGLE]",
+                          "children": [
+                            {
+                              "label": "RemoteSource[sourceFragmentIds = [1]]",
+                              "children": []
+                            }
+                          ],
+                          "metrics": {
+                            "estRows": 25,
+                            "estCost": 0
+                          }
+                        }
+                      ],
+                      "detail": "count := count(count_0)",
+                      "metrics": {
+                        "estRows": 1,
+                        "estCost": 225
+                      }
+                    }
+                  ],
+                  "detail": "_col0 := count",
+                  "metrics": {
+                    "estRows": 1,
+                    "estCost": 0
+                  }
+                }
+              ]
+            },
+            {
+              "label": "Fragment 1",
+              "children": [
+                {
+                  "label": "Aggregate[type = PARTIAL]",
+                  "children": [
+                    {
+                      "label": "TableScan[table = tpch:sf1:nation]",
+                      "children": [],
+                      "metrics": {
+                        "estRows": 25,
+                        "estCost": 0
+                      }
+                    }
+                  ],
+                  "detail": "count_0 := count(*)",
+                  "metrics": {
+                    "estRows": 25
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "raw": {
+          "0": {
+            "id": "9",
+            "name": "Output",
+            "descriptor": {
+              "columnNames": "[_col0]"
+            },
+            "outputs": [
+              {
+                "type": "bigint",
+                "name": "count"
+              }
+            ],
+            "details": [
+              "_col0 := count"
+            ],
+            "estimates": [
+              {
+                "outputRowCount": 1,
+                "outputSizeInBytes": 9,
+                "cpuCost": 0,
+                "memoryCost": 0,
+                "networkCost": 0
+              }
+            ],
+            "children": [
+              {
+                "id": "4",
+                "name": "Aggregate",
+                "descriptor": {
+                  "type": "FINAL",
+                  "keys": "",
+                  "hash": "[]"
+                },
+                "outputs": [
+                  {
+                    "type": "bigint",
+                    "name": "count"
+                  }
+                ],
+                "details": [
+                  "count := count(count_0)"
+                ],
+                "estimates": [
+                  {
+                    "outputRowCount": 1,
+                    "outputSizeInBytes": 9,
+                    "cpuCost": 225,
+                    "memoryCost": 9,
+                    "networkCost": 0
+                  }
+                ],
+                "children": [
+                  {
+                    "id": "183",
+                    "name": "LocalExchange",
+                    "descriptor": {
+                      "partitioning": "SINGLE",
+                      "isReplicateNullsAndAny": "",
+                      "hashColumn": "[]",
+                      "arguments": "[]"
+                    },
+                    "outputs": [
+                      {
+                        "type": "bigint",
+                        "name": "count_0"
+                      }
+                    ],
+                    "details": [],
+                    "estimates": [
+                      {
+                        "outputRowCount": 25,
+                        "outputSizeInBytes": 225,
+                        "cpuCost": 0,
+                        "memoryCost": 0,
+                        "networkCost": 0
+                      }
+                    ],
+                    "children": [
+                      {
+                        "id": "189",
+                        "name": "RemoteSource",
+                        "descriptor": {
+                          "sourceFragmentIds": "[1]"
+                        },
+                        "outputs": [
+                          {
+                            "type": "bigint",
+                            "name": "count_0"
+                          }
+                        ],
+                        "details": [],
+                        "estimates": [],
+                        "children": []
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "1": {
+            "id": "187",
+            "name": "Aggregate",
+            "descriptor": {
+              "type": "PARTIAL",
+              "keys": "",
+              "hash": "[]"
+            },
+            "outputs": [
+              {
+                "type": "bigint",
+                "name": "count_0"
+              }
+            ],
+            "details": [
+              "count_0 := count(*)"
+            ],
+            "estimates": [
+              {
+                "outputRowCount": 25,
+                "outputSizeInBytes": 225,
+                "cpuCost": "NaN",
+                "memoryCost": "NaN",
+                "networkCost": "NaN"
+              }
+            ],
+            "children": [
+              {
+                "id": "0",
+                "name": "TableScan",
+                "descriptor": {
+                  "table": "tpch:sf1:nation"
+                },
+                "outputs": [],
+                "details": [],
+                "estimates": [
+                  {
+                    "outputRowCount": 25,
+                    "outputSizeInBytes": 0,
+                    "cpuCost": 0,
+                    "memoryCost": 0,
+                    "networkCost": 0
+                  }
+                ],
+                "children": []
+              }
+            ]
+          }
+        }
       }
     },
     {
@@ -170,11 +387,13 @@
         {
           "other": 1
         }
-      ]
+      ],
+      "plan": null
     },
     {
       "name": "hands the rows through when the cell is not the plan text (2)",
-      "rows": null
+      "rows": null,
+      "plan": null
     },
     {
       "name": "keeps the text when it will not parse, so nothing is lost",
@@ -183,7 +402,8 @@
           "Query Plan": "not json"
         }
       ],
-      "stored": "not json"
+      "stored": "not json",
+      "plan": null
     },
     {
       "name": "a node with an empty descriptor is named by itself alone",
@@ -244,19 +464,127 @@
             }
           ]
         }
+      },
+      "plan": {
+        "root": {
+          "label": "Fragment 0",
+          "children": [
+            {
+              "label": "Output[columnNames = [a]]",
+              "children": [
+                {
+                  "label": "Values",
+                  "children": [],
+                  "detail": "(integer '1')",
+                  "metrics": {
+                    "estRows": 1,
+                    "estCost": 0
+                  }
+                }
+              ],
+              "detail": "a := expr",
+              "metrics": {
+                "estRows": 1,
+                "estCost": 0
+              }
+            }
+          ]
+        },
+        "raw": {
+          "0": {
+            "id": "5",
+            "name": "Output",
+            "descriptor": {
+              "columnNames": "[a]"
+            },
+            "outputs": [
+              {
+                "type": "integer",
+                "name": "expr"
+              }
+            ],
+            "details": [
+              "a := expr"
+            ],
+            "estimates": [
+              {
+                "outputRowCount": 1,
+                "outputSizeInBytes": 5,
+                "cpuCost": 0,
+                "memoryCost": 0,
+                "networkCost": 0
+              }
+            ],
+            "children": [
+              {
+                "id": "0",
+                "name": "Values",
+                "descriptor": {},
+                "outputs": [
+                  {
+                    "type": "integer",
+                    "name": "expr"
+                  }
+                ],
+                "details": [
+                  "(integer '1')"
+                ],
+                "estimates": [
+                  {
+                    "outputRowCount": 1,
+                    "outputSizeInBytes": 5,
+                    "cpuCost": 0,
+                    "memoryCost": 0,
+                    "networkCost": 0
+                  }
+                ],
+                "children": []
+              }
+            ]
+          }
+        }
       }
     },
     {
       "name": "accepts the plan still unparsed, because an older tab may hold the cell text",
-      "raw": "{\n  \"0\" : {\n    \"id\" : \"5\",\n    \"name\" : \"Output\",\n    \"descriptor\" : {\n      \"columnNames\" : \"[a]\"\n    },\n    \"outputs\" : [ {\n      \"type\" : \"integer\",\n      \"name\" : \"expr\"\n    } ],\n    \"details\" : [ \"a := expr\" ],\n    \"estimates\" : [ {\n      \"outputRowCount\" : 1.0,\n      \"outputSizeInBytes\" : 5.0,\n      \"cpuCost\" : 0.0,\n      \"memoryCost\" : 0.0,\n      \"networkCost\" : 0.0\n    } ],\n    \"children\" : [ {\n      \"id\" : \"0\",\n      \"name\" : \"Values\",\n      \"descriptor\" : { },\n      \"outputs\" : [ {\n        \"type\" : \"integer\",\n        \"name\" : \"expr\"\n      } ],\n      \"details\" : [ \"(integer '1')\" ],\n      \"estimates\" : [ {\n        \"outputRowCount\" : 1.0,\n        \"outputSizeInBytes\" : 5.0,\n        \"cpuCost\" : 0.0,\n        \"memoryCost\" : 0.0,\n        \"networkCost\" : 0.0\n      } ],\n      \"children\" : [ ]\n    } ]\n  }\n}"
+      "raw": "{\n  \"0\" : {\n    \"id\" : \"5\",\n    \"name\" : \"Output\",\n    \"descriptor\" : {\n      \"columnNames\" : \"[a]\"\n    },\n    \"outputs\" : [ {\n      \"type\" : \"integer\",\n      \"name\" : \"expr\"\n    } ],\n    \"details\" : [ \"a := expr\" ],\n    \"estimates\" : [ {\n      \"outputRowCount\" : 1.0,\n      \"outputSizeInBytes\" : 5.0,\n      \"cpuCost\" : 0.0,\n      \"memoryCost\" : 0.0,\n      \"networkCost\" : 0.0\n    } ],\n    \"children\" : [ {\n      \"id\" : \"0\",\n      \"name\" : \"Values\",\n      \"descriptor\" : { },\n      \"outputs\" : [ {\n        \"type\" : \"integer\",\n        \"name\" : \"expr\"\n      } ],\n      \"details\" : [ \"(integer '1')\" ],\n      \"estimates\" : [ {\n        \"outputRowCount\" : 1.0,\n        \"outputSizeInBytes\" : 5.0,\n        \"cpuCost\" : 0.0,\n        \"memoryCost\" : 0.0,\n        \"networkCost\" : 0.0\n      } ],\n      \"children\" : [ ]\n    } ]\n  }\n}",
+      "plan": {
+        "root": {
+          "label": "Fragment 0",
+          "children": [
+            {
+              "label": "Output[columnNames = [a]]",
+              "children": [
+                {
+                  "label": "Values",
+                  "children": [],
+                  "detail": "(integer '1')",
+                  "metrics": {
+                    "estRows": 1,
+                    "estCost": 0
+                  }
+                }
+              ],
+              "detail": "a := expr",
+              "metrics": {
+                "estRows": 1,
+                "estCost": 0
+              }
+            }
+          ]
+        },
+        "raw": "{\n  \"0\" : {\n    \"id\" : \"5\",\n    \"name\" : \"Output\",\n    \"descriptor\" : {\n      \"columnNames\" : \"[a]\"\n    },\n    \"outputs\" : [ {\n      \"type\" : \"integer\",\n      \"name\" : \"expr\"\n    } ],\n    \"details\" : [ \"a := expr\" ],\n    \"estimates\" : [ {\n      \"outputRowCount\" : 1.0,\n      \"outputSizeInBytes\" : 5.0,\n      \"cpuCost\" : 0.0,\n      \"memoryCost\" : 0.0,\n      \"networkCost\" : 0.0\n    } ],\n    \"children\" : [ {\n      \"id\" : \"0\",\n      \"name\" : \"Values\",\n      \"descriptor\" : { },\n      \"outputs\" : [ {\n        \"type\" : \"integer\",\n        \"name\" : \"expr\"\n      } ],\n      \"details\" : [ \"(integer '1')\" ],\n      \"estimates\" : [ {\n        \"outputRowCount\" : 1.0,\n        \"outputSizeInBytes\" : 5.0,\n        \"cpuCost\" : 0.0,\n        \"memoryCost\" : 0.0,\n        \"networkCost\" : 0.0\n      } ],\n      \"children\" : [ ]\n    } ]\n  }\n}"
+      }
     },
     {
       "name": "returns null for a shape that is not a Trino plan",
-      "raw": null
+      "raw": null,
+      "plan": null
     },
     {
       "name": "returns null for a shape that is not a Trino plan (2)",
-      "raw": {}
+      "raw": {},
+      "plan": null
     },
     {
       "name": "returns null for a shape that is not a Trino plan (3)",
@@ -264,7 +592,8 @@
         {
           "name": "Output"
         }
-      ]
+      ],
+      "plan": null
     },
     {
       "name": "returns null for a shape that is not a Trino plan (4)",
@@ -272,11 +601,13 @@
         "0": {
           "id": "1"
         }
-      }
+      },
+      "plan": null
     },
     {
       "name": "gives up rather than unwrapping text forever",
-      "raw": "\"\\\"\\\\\\\"{\\\\\\\\n  \\\\\\\\\\\\\\\"0\\\\\\\\\\\\\\\" : {\\\\\\\\n    \\\\\\\\\\\\\\\"id\\\\\\\\\\\\\\\" : \\\\\\\\\\\\\\\"5\\\\\\\\\\\\\\\",\\\\\\\\n    \\\\\\\\\\\\\\\"name\\\\\\\\\\\\\\\" : \\\\\\\\\\\\\\\"Output\\\\\\\\\\\\\\\",\\\\\\\\n    \\\\\\\\\\\\\\\"descriptor\\\\\\\\\\\\\\\" : {\\\\\\\\n      \\\\\\\\\\\\\\\"columnNames\\\\\\\\\\\\\\\" : \\\\\\\\\\\\\\\"[a]\\\\\\\\\\\\\\\"\\\\\\\\n    },\\\\\\\\n    \\\\\\\\\\\\\\\"outputs\\\\\\\\\\\\\\\" : [ {\\\\\\\\n      \\\\\\\\\\\\\\\"type\\\\\\\\\\\\\\\" : \\\\\\\\\\\\\\\"integer\\\\\\\\\\\\\\\",\\\\\\\\n      \\\\\\\\\\\\\\\"name\\\\\\\\\\\\\\\" : \\\\\\\\\\\\\\\"expr\\\\\\\\\\\\\\\"\\\\\\\\n    } ],\\\\\\\\n    \\\\\\\\\\\\\\\"details\\\\\\\\\\\\\\\" : [ \\\\\\\\\\\\\\\"a := expr\\\\\\\\\\\\\\\" ],\\\\\\\\n    \\\\\\\\\\\\\\\"estimates\\\\\\\\\\\\\\\" : [ {\\\\\\\\n      \\\\\\\\\\\\\\\"outputRowCount\\\\\\\\\\\\\\\" : 1.0,\\\\\\\\n      \\\\\\\\\\\\\\\"outputSizeInBytes\\\\\\\\\\\\\\\" : 5.0,\\\\\\\\n      \\\\\\\\\\\\\\\"cpuCost\\\\\\\\\\\\\\\" : 0.0,\\\\\\\\n      \\\\\\\\\\\\\\\"memoryCost\\\\\\\\\\\\\\\" : 0.0,\\\\\\\\n      \\\\\\\\\\\\\\\"networkCost\\\\\\\\\\\\\\\" : 0.0\\\\\\\\n    } ],\\\\\\\\n    \\\\\\\\\\\\\\\"children\\\\\\\\\\\\\\\" : [ {\\\\\\\\n      \\\\\\\\\\\\\\\"id\\\\\\\\\\\\\\\" : \\\\\\\\\\\\\\\"0\\\\\\\\\\\\\\\",\\\\\\\\n      \\\\\\\\\\\\\\\"name\\\\\\\\\\\\\\\" : \\\\\\\\\\\\\\\"Values\\\\\\\\\\\\\\\",\\\\\\\\n      \\\\\\\\\\\\\\\"descriptor\\\\\\\\\\\\\\\" : { },\\\\\\\\n      \\\\\\\\\\\\\\\"outputs\\\\\\\\\\\\\\\" : [ {\\\\\\\\n        \\\\\\\\\\\\\\\"type\\\\\\\\\\\\\\\" : \\\\\\\\\\\\\\\"integer\\\\\\\\\\\\\\\",\\\\\\\\n        \\\\\\\\\\\\\\\"name\\\\\\\\\\\\\\\" : \\\\\\\\\\\\\\\"expr\\\\\\\\\\\\\\\"\\\\\\\\n      } ],\\\\\\\\n      \\\\\\\\\\\\\\\"details\\\\\\\\\\\\\\\" : [ \\\\\\\\\\\\\\\"(integer '1')\\\\\\\\\\\\\\\" ],\\\\\\\\n      \\\\\\\\\\\\\\\"estimates\\\\\\\\\\\\\\\" : [ {\\\\\\\\n        \\\\\\\\\\\\\\\"outputRowCount\\\\\\\\\\\\\\\" : 1.0,\\\\\\\\n        \\\\\\\\\\\\\\\"outputSizeInBytes\\\\\\\\\\\\\\\" : 5.0,\\\\\\\\n        \\\\\\\\\\\\\\\"cpuCost\\\\\\\\\\\\\\\" : 0.0,\\\\\\\\n        \\\\\\\\\\\\\\\"memoryCost\\\\\\\\\\\\\\\" : 0.0,\\\\\\\\n        \\\\\\\\\\\\\\\"networkCost\\\\\\\\\\\\\\\" : 0.0\\\\\\\\n      } ],\\\\\\\\n      \\\\\\\\\\\\\\\"children\\\\\\\\\\\\\\\" : [ ]\\\\\\\\n    } ]\\\\\\\\n  }\\\\\\\\n}\\\\\\\"\\\"\""
+      "raw": "\"\\\"\\\\\\\"{\\\\\\\\n  \\\\\\\\\\\\\\\"0\\\\\\\\\\\\\\\" : {\\\\\\\\n    \\\\\\\\\\\\\\\"id\\\\\\\\\\\\\\\" : \\\\\\\\\\\\\\\"5\\\\\\\\\\\\\\\",\\\\\\\\n    \\\\\\\\\\\\\\\"name\\\\\\\\\\\\\\\" : \\\\\\\\\\\\\\\"Output\\\\\\\\\\\\\\\",\\\\\\\\n    \\\\\\\\\\\\\\\"descriptor\\\\\\\\\\\\\\\" : {\\\\\\\\n      \\\\\\\\\\\\\\\"columnNames\\\\\\\\\\\\\\\" : \\\\\\\\\\\\\\\"[a]\\\\\\\\\\\\\\\"\\\\\\\\n    },\\\\\\\\n    \\\\\\\\\\\\\\\"outputs\\\\\\\\\\\\\\\" : [ {\\\\\\\\n      \\\\\\\\\\\\\\\"type\\\\\\\\\\\\\\\" : \\\\\\\\\\\\\\\"integer\\\\\\\\\\\\\\\",\\\\\\\\n      \\\\\\\\\\\\\\\"name\\\\\\\\\\\\\\\" : \\\\\\\\\\\\\\\"expr\\\\\\\\\\\\\\\"\\\\\\\\n    } ],\\\\\\\\n    \\\\\\\\\\\\\\\"details\\\\\\\\\\\\\\\" : [ \\\\\\\\\\\\\\\"a := expr\\\\\\\\\\\\\\\" ],\\\\\\\\n    \\\\\\\\\\\\\\\"estimates\\\\\\\\\\\\\\\" : [ {\\\\\\\\n      \\\\\\\\\\\\\\\"outputRowCount\\\\\\\\\\\\\\\" : 1.0,\\\\\\\\n      \\\\\\\\\\\\\\\"outputSizeInBytes\\\\\\\\\\\\\\\" : 5.0,\\\\\\\\n      \\\\\\\\\\\\\\\"cpuCost\\\\\\\\\\\\\\\" : 0.0,\\\\\\\\n      \\\\\\\\\\\\\\\"memoryCost\\\\\\\\\\\\\\\" : 0.0,\\\\\\\\n      \\\\\\\\\\\\\\\"networkCost\\\\\\\\\\\\\\\" : 0.0\\\\\\\\n    } ],\\\\\\\\n    \\\\\\\\\\\\\\\"children\\\\\\\\\\\\\\\" : [ {\\\\\\\\n      \\\\\\\\\\\\\\\"id\\\\\\\\\\\\\\\" : \\\\\\\\\\\\\\\"0\\\\\\\\\\\\\\\",\\\\\\\\n      \\\\\\\\\\\\\\\"name\\\\\\\\\\\\\\\" : \\\\\\\\\\\\\\\"Values\\\\\\\\\\\\\\\",\\\\\\\\n      \\\\\\\\\\\\\\\"descriptor\\\\\\\\\\\\\\\" : { },\\\\\\\\n      \\\\\\\\\\\\\\\"outputs\\\\\\\\\\\\\\\" : [ {\\\\\\\\n        \\\\\\\\\\\\\\\"type\\\\\\\\\\\\\\\" : \\\\\\\\\\\\\\\"integer\\\\\\\\\\\\\\\",\\\\\\\\n        \\\\\\\\\\\\\\\"name\\\\\\\\\\\\\\\" : \\\\\\\\\\\\\\\"expr\\\\\\\\\\\\\\\"\\\\\\\\n      } ],\\\\\\\\n      \\\\\\\\\\\\\\\"details\\\\\\\\\\\\\\\" : [ \\\\\\\\\\\\\\\"(integer '1')\\\\\\\\\\\\\\\" ],\\\\\\\\n      \\\\\\\\\\\\\\\"estimates\\\\\\\\\\\\\\\" : [ {\\\\\\\\n        \\\\\\\\\\\\\\\"outputRowCount\\\\\\\\\\\\\\\" : 1.0,\\\\\\\\n        \\\\\\\\\\\\\\\"outputSizeInBytes\\\\\\\\\\\\\\\" : 5.0,\\\\\\\\n        \\\\\\\\\\\\\\\"cpuCost\\\\\\\\\\\\\\\" : 0.0,\\\\\\\\n        \\\\\\\\\\\\\\\"memoryCost\\\\\\\\\\\\\\\" : 0.0,\\\\\\\\n        \\\\\\\\\\\\\\\"networkCost\\\\\\\\\\\\\\\" : 0.0\\\\\\\\n      } ],\\\\\\\\n      \\\\\\\\\\\\\\\"children\\\\\\\\\\\\\\\" : [ ]\\\\\\\\n    } ]\\\\\\\\n  }\\\\\\\\n}\\\\\\\"\\\"\"",
+      "plan": null
     },
     {
       "name": "orders fragments numerically, not lexicographically",
@@ -295,6 +626,57 @@
           "id": "10",
           "name": "Output",
           "children": []
+        }
+      },
+      "plan": {
+        "root": {
+          "label": "3 fragments",
+          "children": [
+            {
+              "label": "Fragment 1",
+              "children": [
+                {
+                  "label": "Output",
+                  "children": []
+                }
+              ]
+            },
+            {
+              "label": "Fragment 2",
+              "children": [
+                {
+                  "label": "Output",
+                  "children": []
+                }
+              ]
+            },
+            {
+              "label": "Fragment 10",
+              "children": [
+                {
+                  "label": "Output",
+                  "children": []
+                }
+              ]
+            }
+          ]
+        },
+        "raw": {
+          "1": {
+            "id": "1",
+            "name": "Output",
+            "children": []
+          },
+          "2": {
+            "id": "2",
+            "name": "Output",
+            "children": []
+          },
+          "10": {
+            "id": "10",
+            "name": "Output",
+            "children": []
+          }
         }
       }
     },
@@ -315,6 +697,57 @@
           "id": "stage-a",
           "name": "Output",
           "children": []
+        }
+      },
+      "plan": {
+        "root": {
+          "label": "3 fragments",
+          "children": [
+            {
+              "label": "Fragment 2",
+              "children": [
+                {
+                  "label": "Output",
+                  "children": []
+                }
+              ]
+            },
+            {
+              "label": "Fragment stage-a",
+              "children": [
+                {
+                  "label": "Output",
+                  "children": []
+                }
+              ]
+            },
+            {
+              "label": "Fragment stage-b",
+              "children": [
+                {
+                  "label": "Output",
+                  "children": []
+                }
+              ]
+            }
+          ]
+        },
+        "raw": {
+          "2": {
+            "id": "2",
+            "name": "Output",
+            "children": []
+          },
+          "stage-b": {
+            "id": "stage-b",
+            "name": "Output",
+            "children": []
+          },
+          "stage-a": {
+            "id": "stage-a",
+            "name": "Output",
+            "children": []
+          }
         }
       }
     },
@@ -724,6 +1157,743 @@
               ]
             }
           ]
+        }
+      },
+      "plan": {
+        "root": {
+          "label": "Fragment 0",
+          "children": [
+            {
+              "label": "Project",
+              "children": [
+                {
+                  "label": "Project",
+                  "children": [
+                    {
+                      "label": "Project",
+                      "children": [
+                        {
+                          "label": "Project",
+                          "children": [
+                            {
+                              "label": "Project",
+                              "children": [
+                                {
+                                  "label": "Project",
+                                  "children": [
+                                    {
+                                      "label": "Project",
+                                      "children": [
+                                        {
+                                          "label": "Project",
+                                          "children": [
+                                            {
+                                              "label": "Project",
+                                              "children": [
+                                                {
+                                                  "label": "Project",
+                                                  "children": [
+                                                    {
+                                                      "label": "Project",
+                                                      "children": [
+                                                        {
+                                                          "label": "Project",
+                                                          "children": [
+                                                            {
+                                                              "label": "Project",
+                                                              "children": [
+                                                                {
+                                                                  "label": "Project",
+                                                                  "children": [
+                                                                    {
+                                                                      "label": "Project",
+                                                                      "children": [
+                                                                        {
+                                                                          "label": "Project",
+                                                                          "children": [
+                                                                            {
+                                                                              "label": "Project",
+                                                                              "children": [
+                                                                                {
+                                                                                  "label": "Project",
+                                                                                  "children": [
+                                                                                    {
+                                                                                      "label": "Project",
+                                                                                      "children": [
+                                                                                        {
+                                                                                          "label": "Project",
+                                                                                          "children": [
+                                                                                            {
+                                                                                              "label": "Project",
+                                                                                              "children": [
+                                                                                                {
+                                                                                                  "label": "Project",
+                                                                                                  "children": [
+                                                                                                    {
+                                                                                                      "label": "Project",
+                                                                                                      "children": [
+                                                                                                        {
+                                                                                                          "label": "Project",
+                                                                                                          "children": [
+                                                                                                            {
+                                                                                                              "label": "Project",
+                                                                                                              "children": [
+                                                                                                                {
+                                                                                                                  "label": "Project",
+                                                                                                                  "children": [
+                                                                                                                    {
+                                                                                                                      "label": "Project",
+                                                                                                                      "children": [
+                                                                                                                        {
+                                                                                                                          "label": "Project",
+                                                                                                                          "children": [
+                                                                                                                            {
+                                                                                                                              "label": "Project",
+                                                                                                                              "children": [
+                                                                                                                                {
+                                                                                                                                  "label": "Project",
+                                                                                                                                  "children": [
+                                                                                                                                    {
+                                                                                                                                      "label": "Project",
+                                                                                                                                      "children": [
+                                                                                                                                        {
+                                                                                                                                          "label": "Project",
+                                                                                                                                          "children": [
+                                                                                                                                            {
+                                                                                                                                              "label": "Project",
+                                                                                                                                              "children": [
+                                                                                                                                                {
+                                                                                                                                                  "label": "Project",
+                                                                                                                                                  "children": [
+                                                                                                                                                    {
+                                                                                                                                                      "label": "Project",
+                                                                                                                                                      "children": [
+                                                                                                                                                        {
+                                                                                                                                                          "label": "Project",
+                                                                                                                                                          "children": [
+                                                                                                                                                            {
+                                                                                                                                                              "label": "Project",
+                                                                                                                                                              "children": [
+                                                                                                                                                                {
+                                                                                                                                                                  "label": "Project",
+                                                                                                                                                                  "children": [
+                                                                                                                                                                    {
+                                                                                                                                                                      "label": "Project",
+                                                                                                                                                                      "children": [
+                                                                                                                                                                        {
+                                                                                                                                                                          "label": "Project",
+                                                                                                                                                                          "children": [
+                                                                                                                                                                            {
+                                                                                                                                                                              "label": "Project",
+                                                                                                                                                                              "children": [
+                                                                                                                                                                                {
+                                                                                                                                                                                  "label": "Project",
+                                                                                                                                                                                  "children": [
+                                                                                                                                                                                    {
+                                                                                                                                                                                      "label": "Project",
+                                                                                                                                                                                      "children": [
+                                                                                                                                                                                        {
+                                                                                                                                                                                          "label": "Project",
+                                                                                                                                                                                          "children": [
+                                                                                                                                                                                            {
+                                                                                                                                                                                              "label": "Project",
+                                                                                                                                                                                              "children": [
+                                                                                                                                                                                                {
+                                                                                                                                                                                                  "label": "Project",
+                                                                                                                                                                                                  "children": [
+                                                                                                                                                                                                    {
+                                                                                                                                                                                                      "label": "Project",
+                                                                                                                                                                                                      "children": [
+                                                                                                                                                                                                        {
+                                                                                                                                                                                                          "label": "Project",
+                                                                                                                                                                                                          "children": [
+                                                                                                                                                                                                            {
+                                                                                                                                                                                                              "label": "Project",
+                                                                                                                                                                                                              "children": [
+                                                                                                                                                                                                                {
+                                                                                                                                                                                                                  "label": "Project",
+                                                                                                                                                                                                                  "children": [
+                                                                                                                                                                                                                    {
+                                                                                                                                                                                                                      "label": "Project",
+                                                                                                                                                                                                                      "children": [
+                                                                                                                                                                                                                        {
+                                                                                                                                                                                                                          "label": "Project",
+                                                                                                                                                                                                                          "children": [
+                                                                                                                                                                                                                            {
+                                                                                                                                                                                                                              "label": "Project",
+                                                                                                                                                                                                                              "children": [
+                                                                                                                                                                                                                                {
+                                                                                                                                                                                                                                  "label": "Project",
+                                                                                                                                                                                                                                  "children": [
+                                                                                                                                                                                                                                    {
+                                                                                                                                                                                                                                      "label": "Project",
+                                                                                                                                                                                                                                      "children": [
+                                                                                                                                                                                                                                        {
+                                                                                                                                                                                                                                          "label": "Project",
+                                                                                                                                                                                                                                          "children": [
+                                                                                                                                                                                                                                            {
+                                                                                                                                                                                                                                              "label": "Project",
+                                                                                                                                                                                                                                              "children": [
+                                                                                                                                                                                                                                                {
+                                                                                                                                                                                                                                                  "label": "Project",
+                                                                                                                                                                                                                                                  "children": [
+                                                                                                                                                                                                                                                    {
+                                                                                                                                                                                                                                                      "label": "Project",
+                                                                                                                                                                                                                                                      "children": [
+                                                                                                                                                                                                                                                        {
+                                                                                                                                                                                                                                                          "label": "Project",
+                                                                                                                                                                                                                                                          "children": [
+                                                                                                                                                                                                                                                            {
+                                                                                                                                                                                                                                                              "label": "Project",
+                                                                                                                                                                                                                                                              "children": [
+                                                                                                                                                                                                                                                                {
+                                                                                                                                                                                                                                                                  "label": "Project",
+                                                                                                                                                                                                                                                                  "children": [
+                                                                                                                                                                                                                                                                    {
+                                                                                                                                                                                                                                                                      "label": "Project",
+                                                                                                                                                                                                                                                                      "children": [
+                                                                                                                                                                                                                                                                        {
+                                                                                                                                                                                                                                                                          "label": "Project",
+                                                                                                                                                                                                                                                                          "children": [
+                                                                                                                                                                                                                                                                            {
+                                                                                                                                                                                                                                                                              "label": "plan truncated: nesting limit reached",
+                                                                                                                                                                                                                                                                              "children": []
+                                                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                                                          ]
+                                                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                                                      ]
+                                                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                                                  ]
+                                                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                                                              ]
+                                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                                          ]
+                                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                                      ]
+                                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                                  ]
+                                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                                              ]
+                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                          ]
+                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                      ]
+                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                  ]
+                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                              ]
+                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                          ]
+                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                      ]
+                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                  ]
+                                                                                                                                                                                                                }
+                                                                                                                                                                                                              ]
+                                                                                                                                                                                                            }
+                                                                                                                                                                                                          ]
+                                                                                                                                                                                                        }
+                                                                                                                                                                                                      ]
+                                                                                                                                                                                                    }
+                                                                                                                                                                                                  ]
+                                                                                                                                                                                                }
+                                                                                                                                                                                              ]
+                                                                                                                                                                                            }
+                                                                                                                                                                                          ]
+                                                                                                                                                                                        }
+                                                                                                                                                                                      ]
+                                                                                                                                                                                    }
+                                                                                                                                                                                  ]
+                                                                                                                                                                                }
+                                                                                                                                                                              ]
+                                                                                                                                                                            }
+                                                                                                                                                                          ]
+                                                                                                                                                                        }
+                                                                                                                                                                      ]
+                                                                                                                                                                    }
+                                                                                                                                                                  ]
+                                                                                                                                                                }
+                                                                                                                                                              ]
+                                                                                                                                                            }
+                                                                                                                                                          ]
+                                                                                                                                                        }
+                                                                                                                                                      ]
+                                                                                                                                                    }
+                                                                                                                                                  ]
+                                                                                                                                                }
+                                                                                                                                              ]
+                                                                                                                                            }
+                                                                                                                                          ]
+                                                                                                                                        }
+                                                                                                                                      ]
+                                                                                                                                    }
+                                                                                                                                  ]
+                                                                                                                                }
+                                                                                                                              ]
+                                                                                                                            }
+                                                                                                                          ]
+                                                                                                                        }
+                                                                                                                      ]
+                                                                                                                    }
+                                                                                                                  ]
+                                                                                                                }
+                                                                                                              ]
+                                                                                                            }
+                                                                                                          ]
+                                                                                                        }
+                                                                                                      ]
+                                                                                                    }
+                                                                                                  ]
+                                                                                                }
+                                                                                              ]
+                                                                                            }
+                                                                                          ]
+                                                                                        }
+                                                                                      ]
+                                                                                    }
+                                                                                  ]
+                                                                                }
+                                                                              ]
+                                                                            }
+                                                                          ]
+                                                                        }
+                                                                      ]
+                                                                    }
+                                                                  ]
+                                                                }
+                                                              ]
+                                                            }
+                                                          ]
+                                                        }
+                                                      ]
+                                                    }
+                                                  ]
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "raw": {
+          "0": {
+            "name": "Project",
+            "children": [
+              {
+                "name": "Project",
+                "children": [
+                  {
+                    "name": "Project",
+                    "children": [
+                      {
+                        "name": "Project",
+                        "children": [
+                          {
+                            "name": "Project",
+                            "children": [
+                              {
+                                "name": "Project",
+                                "children": [
+                                  {
+                                    "name": "Project",
+                                    "children": [
+                                      {
+                                        "name": "Project",
+                                        "children": [
+                                          {
+                                            "name": "Project",
+                                            "children": [
+                                              {
+                                                "name": "Project",
+                                                "children": [
+                                                  {
+                                                    "name": "Project",
+                                                    "children": [
+                                                      {
+                                                        "name": "Project",
+                                                        "children": [
+                                                          {
+                                                            "name": "Project",
+                                                            "children": [
+                                                              {
+                                                                "name": "Project",
+                                                                "children": [
+                                                                  {
+                                                                    "name": "Project",
+                                                                    "children": [
+                                                                      {
+                                                                        "name": "Project",
+                                                                        "children": [
+                                                                          {
+                                                                            "name": "Project",
+                                                                            "children": [
+                                                                              {
+                                                                                "name": "Project",
+                                                                                "children": [
+                                                                                  {
+                                                                                    "name": "Project",
+                                                                                    "children": [
+                                                                                      {
+                                                                                        "name": "Project",
+                                                                                        "children": [
+                                                                                          {
+                                                                                            "name": "Project",
+                                                                                            "children": [
+                                                                                              {
+                                                                                                "name": "Project",
+                                                                                                "children": [
+                                                                                                  {
+                                                                                                    "name": "Project",
+                                                                                                    "children": [
+                                                                                                      {
+                                                                                                        "name": "Project",
+                                                                                                        "children": [
+                                                                                                          {
+                                                                                                            "name": "Project",
+                                                                                                            "children": [
+                                                                                                              {
+                                                                                                                "name": "Project",
+                                                                                                                "children": [
+                                                                                                                  {
+                                                                                                                    "name": "Project",
+                                                                                                                    "children": [
+                                                                                                                      {
+                                                                                                                        "name": "Project",
+                                                                                                                        "children": [
+                                                                                                                          {
+                                                                                                                            "name": "Project",
+                                                                                                                            "children": [
+                                                                                                                              {
+                                                                                                                                "name": "Project",
+                                                                                                                                "children": [
+                                                                                                                                  {
+                                                                                                                                    "name": "Project",
+                                                                                                                                    "children": [
+                                                                                                                                      {
+                                                                                                                                        "name": "Project",
+                                                                                                                                        "children": [
+                                                                                                                                          {
+                                                                                                                                            "name": "Project",
+                                                                                                                                            "children": [
+                                                                                                                                              {
+                                                                                                                                                "name": "Project",
+                                                                                                                                                "children": [
+                                                                                                                                                  {
+                                                                                                                                                    "name": "Project",
+                                                                                                                                                    "children": [
+                                                                                                                                                      {
+                                                                                                                                                        "name": "Project",
+                                                                                                                                                        "children": [
+                                                                                                                                                          {
+                                                                                                                                                            "name": "Project",
+                                                                                                                                                            "children": [
+                                                                                                                                                              {
+                                                                                                                                                                "name": "Project",
+                                                                                                                                                                "children": [
+                                                                                                                                                                  {
+                                                                                                                                                                    "name": "Project",
+                                                                                                                                                                    "children": [
+                                                                                                                                                                      {
+                                                                                                                                                                        "name": "Project",
+                                                                                                                                                                        "children": [
+                                                                                                                                                                          {
+                                                                                                                                                                            "name": "Project",
+                                                                                                                                                                            "children": [
+                                                                                                                                                                              {
+                                                                                                                                                                                "name": "Project",
+                                                                                                                                                                                "children": [
+                                                                                                                                                                                  {
+                                                                                                                                                                                    "name": "Project",
+                                                                                                                                                                                    "children": [
+                                                                                                                                                                                      {
+                                                                                                                                                                                        "name": "Project",
+                                                                                                                                                                                        "children": [
+                                                                                                                                                                                          {
+                                                                                                                                                                                            "name": "Project",
+                                                                                                                                                                                            "children": [
+                                                                                                                                                                                              {
+                                                                                                                                                                                                "name": "Project",
+                                                                                                                                                                                                "children": [
+                                                                                                                                                                                                  {
+                                                                                                                                                                                                    "name": "Project",
+                                                                                                                                                                                                    "children": [
+                                                                                                                                                                                                      {
+                                                                                                                                                                                                        "name": "Project",
+                                                                                                                                                                                                        "children": [
+                                                                                                                                                                                                          {
+                                                                                                                                                                                                            "name": "Project",
+                                                                                                                                                                                                            "children": [
+                                                                                                                                                                                                              {
+                                                                                                                                                                                                                "name": "Project",
+                                                                                                                                                                                                                "children": [
+                                                                                                                                                                                                                  {
+                                                                                                                                                                                                                    "name": "Project",
+                                                                                                                                                                                                                    "children": [
+                                                                                                                                                                                                                      {
+                                                                                                                                                                                                                        "name": "Project",
+                                                                                                                                                                                                                        "children": [
+                                                                                                                                                                                                                          {
+                                                                                                                                                                                                                            "name": "Project",
+                                                                                                                                                                                                                            "children": [
+                                                                                                                                                                                                                              {
+                                                                                                                                                                                                                                "name": "Project",
+                                                                                                                                                                                                                                "children": [
+                                                                                                                                                                                                                                  {
+                                                                                                                                                                                                                                    "name": "Project",
+                                                                                                                                                                                                                                    "children": [
+                                                                                                                                                                                                                                      {
+                                                                                                                                                                                                                                        "name": "Project",
+                                                                                                                                                                                                                                        "children": [
+                                                                                                                                                                                                                                          {
+                                                                                                                                                                                                                                            "name": "Project",
+                                                                                                                                                                                                                                            "children": [
+                                                                                                                                                                                                                                              {
+                                                                                                                                                                                                                                                "name": "Project",
+                                                                                                                                                                                                                                                "children": [
+                                                                                                                                                                                                                                                  {
+                                                                                                                                                                                                                                                    "name": "Project",
+                                                                                                                                                                                                                                                    "children": [
+                                                                                                                                                                                                                                                      {
+                                                                                                                                                                                                                                                        "name": "Project",
+                                                                                                                                                                                                                                                        "children": [
+                                                                                                                                                                                                                                                          {
+                                                                                                                                                                                                                                                            "name": "Project",
+                                                                                                                                                                                                                                                            "children": [
+                                                                                                                                                                                                                                                              {
+                                                                                                                                                                                                                                                                "name": "Project",
+                                                                                                                                                                                                                                                                "children": [
+                                                                                                                                                                                                                                                                  {
+                                                                                                                                                                                                                                                                    "name": "Project",
+                                                                                                                                                                                                                                                                    "children": [
+                                                                                                                                                                                                                                                                      {
+                                                                                                                                                                                                                                                                        "name": "Project",
+                                                                                                                                                                                                                                                                        "children": [
+                                                                                                                                                                                                                                                                          {
+                                                                                                                                                                                                                                                                            "name": "Project",
+                                                                                                                                                                                                                                                                            "children": [
+                                                                                                                                                                                                                                                                              {
+                                                                                                                                                                                                                                                                                "name": "Project",
+                                                                                                                                                                                                                                                                                "children": [
+                                                                                                                                                                                                                                                                                  {
+                                                                                                                                                                                                                                                                                    "name": "Project",
+                                                                                                                                                                                                                                                                                    "children": [
+                                                                                                                                                                                                                                                                                      {
+                                                                                                                                                                                                                                                                                        "name": "Project",
+                                                                                                                                                                                                                                                                                        "children": [
+                                                                                                                                                                                                                                                                                          {
+                                                                                                                                                                                                                                                                                            "name": "Project",
+                                                                                                                                                                                                                                                                                            "children": [
+                                                                                                                                                                                                                                                                                              {
+                                                                                                                                                                                                                                                                                                "name": "Project",
+                                                                                                                                                                                                                                                                                                "children": [
+                                                                                                                                                                                                                                                                                                  {
+                                                                                                                                                                                                                                                                                                    "name": "Project",
+                                                                                                                                                                                                                                                                                                    "children": [
+                                                                                                                                                                                                                                                                                                      {
+                                                                                                                                                                                                                                                                                                        "name": "Project",
+                                                                                                                                                                                                                                                                                                        "children": [
+                                                                                                                                                                                                                                                                                                          {
+                                                                                                                                                                                                                                                                                                            "name": "Project",
+                                                                                                                                                                                                                                                                                                            "children": [
+                                                                                                                                                                                                                                                                                                              {
+                                                                                                                                                                                                                                                                                                                "name": "Project",
+                                                                                                                                                                                                                                                                                                                "children": [
+                                                                                                                                                                                                                                                                                                                  {
+                                                                                                                                                                                                                                                                                                                    "name": "Project",
+                                                                                                                                                                                                                                                                                                                    "children": [
+                                                                                                                                                                                                                                                                                                                      {
+                                                                                                                                                                                                                                                                                                                        "name": "Project",
+                                                                                                                                                                                                                                                                                                                        "children": [
+                                                                                                                                                                                                                                                                                                                          {
+                                                                                                                                                                                                                                                                                                                            "name": "Project",
+                                                                                                                                                                                                                                                                                                                            "children": [
+                                                                                                                                                                                                                                                                                                                              {
+                                                                                                                                                                                                                                                                                                                                "name": "Project",
+                                                                                                                                                                                                                                                                                                                                "children": [
+                                                                                                                                                                                                                                                                                                                                  {
+                                                                                                                                                                                                                                                                                                                                    "name": "Project",
+                                                                                                                                                                                                                                                                                                                                    "children": [
+                                                                                                                                                                                                                                                                                                                                      {
+                                                                                                                                                                                                                                                                                                                                        "name": "Project",
+                                                                                                                                                                                                                                                                                                                                        "children": [
+                                                                                                                                                                                                                                                                                                                                          {
+                                                                                                                                                                                                                                                                                                                                            "name": "TableScan",
+                                                                                                                                                                                                                                                                                                                                            "children": []
+                                                                                                                                                                                                                                                                                                                                          }
+                                                                                                                                                                                                                                                                                                                                        ]
+                                                                                                                                                                                                                                                                                                                                      }
+                                                                                                                                                                                                                                                                                                                                    ]
+                                                                                                                                                                                                                                                                                                                                  }
+                                                                                                                                                                                                                                                                                                                                ]
+                                                                                                                                                                                                                                                                                                                              }
+                                                                                                                                                                                                                                                                                                                            ]
+                                                                                                                                                                                                                                                                                                                          }
+                                                                                                                                                                                                                                                                                                                        ]
+                                                                                                                                                                                                                                                                                                                      }
+                                                                                                                                                                                                                                                                                                                    ]
+                                                                                                                                                                                                                                                                                                                  }
+                                                                                                                                                                                                                                                                                                                ]
+                                                                                                                                                                                                                                                                                                              }
+                                                                                                                                                                                                                                                                                                            ]
+                                                                                                                                                                                                                                                                                                          }
+                                                                                                                                                                                                                                                                                                        ]
+                                                                                                                                                                                                                                                                                                      }
+                                                                                                                                                                                                                                                                                                    ]
+                                                                                                                                                                                                                                                                                                  }
+                                                                                                                                                                                                                                                                                                ]
+                                                                                                                                                                                                                                                                                              }
+                                                                                                                                                                                                                                                                                            ]
+                                                                                                                                                                                                                                                                                          }
+                                                                                                                                                                                                                                                                                        ]
+                                                                                                                                                                                                                                                                                      }
+                                                                                                                                                                                                                                                                                    ]
+                                                                                                                                                                                                                                                                                  }
+                                                                                                                                                                                                                                                                                ]
+                                                                                                                                                                                                                                                                              }
+                                                                                                                                                                                                                                                                            ]
+                                                                                                                                                                                                                                                                          }
+                                                                                                                                                                                                                                                                        ]
+                                                                                                                                                                                                                                                                      }
+                                                                                                                                                                                                                                                                    ]
+                                                                                                                                                                                                                                                                  }
+                                                                                                                                                                                                                                                                ]
+                                                                                                                                                                                                                                                              }
+                                                                                                                                                                                                                                                            ]
+                                                                                                                                                                                                                                                          }
+                                                                                                                                                                                                                                                        ]
+                                                                                                                                                                                                                                                      }
+                                                                                                                                                                                                                                                    ]
+                                                                                                                                                                                                                                                  }
+                                                                                                                                                                                                                                                ]
+                                                                                                                                                                                                                                              }
+                                                                                                                                                                                                                                            ]
+                                                                                                                                                                                                                                          }
+                                                                                                                                                                                                                                        ]
+                                                                                                                                                                                                                                      }
+                                                                                                                                                                                                                                    ]
+                                                                                                                                                                                                                                  }
+                                                                                                                                                                                                                                ]
+                                                                                                                                                                                                                              }
+                                                                                                                                                                                                                            ]
+                                                                                                                                                                                                                          }
+                                                                                                                                                                                                                        ]
+                                                                                                                                                                                                                      }
+                                                                                                                                                                                                                    ]
+                                                                                                                                                                                                                  }
+                                                                                                                                                                                                                ]
+                                                                                                                                                                                                              }
+                                                                                                                                                                                                            ]
+                                                                                                                                                                                                          }
+                                                                                                                                                                                                        ]
+                                                                                                                                                                                                      }
+                                                                                                                                                                                                    ]
+                                                                                                                                                                                                  }
+                                                                                                                                                                                                ]
+                                                                                                                                                                                              }
+                                                                                                                                                                                            ]
+                                                                                                                                                                                          }
+                                                                                                                                                                                        ]
+                                                                                                                                                                                      }
+                                                                                                                                                                                    ]
+                                                                                                                                                                                  }
+                                                                                                                                                                                ]
+                                                                                                                                                                              }
+                                                                                                                                                                            ]
+                                                                                                                                                                          }
+                                                                                                                                                                        ]
+                                                                                                                                                                      }
+                                                                                                                                                                    ]
+                                                                                                                                                                  }
+                                                                                                                                                                ]
+                                                                                                                                                              }
+                                                                                                                                                            ]
+                                                                                                                                                          }
+                                                                                                                                                        ]
+                                                                                                                                                      }
+                                                                                                                                                    ]
+                                                                                                                                                  }
+                                                                                                                                                ]
+                                                                                                                                              }
+                                                                                                                                            ]
+                                                                                                                                          }
+                                                                                                                                        ]
+                                                                                                                                      }
+                                                                                                                                    ]
+                                                                                                                                  }
+                                                                                                                                ]
+                                                                                                                              }
+                                                                                                                            ]
+                                                                                                                          }
+                                                                                                                        ]
+                                                                                                                      }
+                                                                                                                    ]
+                                                                                                                  }
+                                                                                                                ]
+                                                                                                              }
+                                                                                                            ]
+                                                                                                          }
+                                                                                                        ]
+                                                                                                      }
+                                                                                                    ]
+                                                                                                  }
+                                                                                                ]
+                                                                                              }
+                                                                                            ]
+                                                                                          }
+                                                                                        ]
+                                                                                      }
+                                                                                    ]
+                                                                                  }
+                                                                                ]
+                                                                              }
+                                                                            ]
+                                                                          }
+                                                                        ]
+                                                                      }
+                                                                    ]
+                                                                  }
+                                                                ]
+                                                              }
+                                                            ]
+                                                          }
+                                                        ]
+                                                      }
+                                                    ]
+                                                  }
+                                                ]
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
         }
       }
     }

@@ -3,7 +3,7 @@ import { hasConfirmCodeForm } from "@/lib/sql/confirm-forms";
 import { readOperativeKeyword } from "@/lib/sql/operative-keyword";
 import { findCodeWord } from "@/lib/sql/words";
 import { classifySelectPrefix } from "./select-prefix";
-import type { ExplainStrategy, ExplainTreeNode } from "./types";
+import { type ExplainStrategy, type ExplainTreeNode, treePlan } from "./types";
 
 /**
  * The prefix, and the decision behind it.
@@ -169,6 +169,7 @@ export const snowflakeJsonStrategy: ExplainStrategy = {
       return null;
     }
   },
+  toPlan: (raw) => treePlan(snowflakeJsonStrategy.toRenderModel(raw)),
   toRenderModel(raw) {
     const steps = readSteps(raw);
     if (steps === null || !isRecord(raw)) return null;

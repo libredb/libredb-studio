@@ -12,12 +12,22 @@
         {
           "EXPLAIN": "{\"query_block\":{}}"
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "query block",
+          "children": []
+        },
+        "raw": {
+          "query_block": {}
+        }
+      }
     },
     {
       "name": "extractPlan keeps the rows: the plan is read from them when drawn (2)",
       "rows": null,
-      "stored": []
+      "stored": [],
+      "plan": null
     },
     {
       "name": "MySQL 26.7 format 2: the operations nest by their inputs, with estimates",
@@ -25,7 +35,113 @@
         {
           "EXPLAIN": "{\"query\":\"/* select#1 */ select ...\",\"query_plan\":{\"inputs\":[{\"inputs\":[{\"inputs\":[{\"alias\":\"c\",\"operation\":\"Table scan on c\",\"table_name\":\"customers\",\"access_type\":\"table\",\"used_columns\":[\"id\",\"city\"],\"estimated_rows\":3,\"estimated_total_cost\":0.55}],\"condition\":\"(c.city = 'x')\",\"operation\":\"Filter: (c.city = 'x')\",\"access_type\":\"filter\",\"estimated_rows\":1.0000000298023224,\"estimated_total_cost\":0.55},{\"alias\":\"o\",\"operation\":\"Index lookup on o using idx_c (customer_id = c.id)\",\"index_name\":\"idx_c\",\"table_name\":\"orders\",\"access_type\":\"index\",\"estimated_rows\":1.3333333730697632,\"estimated_total_cost\":0.4666666766007741}],\"join_type\":\"inner join\",\"operation\":\"Nested loop inner join\",\"access_type\":\"join\",\"estimated_rows\":1.3333334128061942,\"estimated_total_cost\":1.016666694482168}],\"group_by\":true,\"functions\":[\"sum(o.amount)\"],\"operation\":\"Group aggregate: sum(o.amount)\",\"access_type\":\"aggregate\",\"estimated_rows\":1,\"estimated_total_cost\":1.323886374852259},\"query_type\":\"select\",\"json_schema_version\":\"2.0\"}"
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "Group aggregate: sum(o.amount)",
+          "children": [
+            {
+              "label": "Nested loop inner join",
+              "children": [
+                {
+                  "label": "Filter: (c.city = 'x')",
+                  "children": [
+                    {
+                      "label": "Table scan on c",
+                      "children": [],
+                      "metrics": {
+                        "estRows": 3,
+                        "estCost": 0.55
+                      },
+                      "detail": "alias: c, table_name: customers, access_type: table, used_columns: id, city"
+                    }
+                  ],
+                  "metrics": {
+                    "estRows": 1.0000000298023224,
+                    "estCost": 0.55
+                  },
+                  "detail": "condition: (c.city = 'x'), access_type: filter"
+                },
+                {
+                  "label": "Index lookup on o using idx_c (customer_id = c.id)",
+                  "children": [],
+                  "metrics": {
+                    "estRows": 1.3333333730697632,
+                    "estCost": 0.4666666766007741
+                  },
+                  "detail": "alias: o, index_name: idx_c, table_name: orders, access_type: index"
+                }
+              ],
+              "metrics": {
+                "estRows": 1.3333334128061942,
+                "estCost": 1.016666694482168
+              },
+              "detail": "join_type: inner join, access_type: join"
+            }
+          ],
+          "metrics": {
+            "estRows": 1,
+            "estCost": 1.323886374852259
+          },
+          "detail": "group_by: true, functions: sum(o.amount), access_type: aggregate"
+        },
+        "raw": {
+          "query": "/* select#1 */ select ...",
+          "query_plan": {
+            "inputs": [
+              {
+                "inputs": [
+                  {
+                    "inputs": [
+                      {
+                        "alias": "c",
+                        "operation": "Table scan on c",
+                        "table_name": "customers",
+                        "access_type": "table",
+                        "used_columns": [
+                          "id",
+                          "city"
+                        ],
+                        "estimated_rows": 3,
+                        "estimated_total_cost": 0.55
+                      }
+                    ],
+                    "condition": "(c.city = 'x')",
+                    "operation": "Filter: (c.city = 'x')",
+                    "access_type": "filter",
+                    "estimated_rows": 1.0000000298023224,
+                    "estimated_total_cost": 0.55
+                  },
+                  {
+                    "alias": "o",
+                    "operation": "Index lookup on o using idx_c (customer_id = c.id)",
+                    "index_name": "idx_c",
+                    "table_name": "orders",
+                    "access_type": "index",
+                    "estimated_rows": 1.3333333730697632,
+                    "estimated_total_cost": 0.4666666766007741
+                  }
+                ],
+                "join_type": "inner join",
+                "operation": "Nested loop inner join",
+                "access_type": "join",
+                "estimated_rows": 1.3333334128061942,
+                "estimated_total_cost": 1.016666694482168
+              }
+            ],
+            "group_by": true,
+            "functions": [
+              "sum(o.amount)"
+            ],
+            "operation": "Group aggregate: sum(o.amount)",
+            "access_type": "aggregate",
+            "estimated_rows": 1,
+            "estimated_total_cost": 1.323886374852259
+          },
+          "query_type": "select",
+          "json_schema_version": "2.0"
+        }
+      }
     },
     {
       "name": "a cell the driver already parsed reads the same as its JSON text",
@@ -88,7 +204,113 @@
             "json_schema_version": "2.0"
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "Group aggregate: sum(o.amount)",
+          "children": [
+            {
+              "label": "Nested loop inner join",
+              "children": [
+                {
+                  "label": "Filter: (c.city = 'x')",
+                  "children": [
+                    {
+                      "label": "Table scan on c",
+                      "children": [],
+                      "metrics": {
+                        "estRows": 3,
+                        "estCost": 0.55
+                      },
+                      "detail": "alias: c, table_name: customers, access_type: table, used_columns: id, city"
+                    }
+                  ],
+                  "metrics": {
+                    "estRows": 1.0000000298023224,
+                    "estCost": 0.55
+                  },
+                  "detail": "condition: (c.city = 'x'), access_type: filter"
+                },
+                {
+                  "label": "Index lookup on o using idx_c (customer_id = c.id)",
+                  "children": [],
+                  "metrics": {
+                    "estRows": 1.3333333730697632,
+                    "estCost": 0.4666666766007741
+                  },
+                  "detail": "alias: o, index_name: idx_c, table_name: orders, access_type: index"
+                }
+              ],
+              "metrics": {
+                "estRows": 1.3333334128061942,
+                "estCost": 1.016666694482168
+              },
+              "detail": "join_type: inner join, access_type: join"
+            }
+          ],
+          "metrics": {
+            "estRows": 1,
+            "estCost": 1.323886374852259
+          },
+          "detail": "group_by: true, functions: sum(o.amount), access_type: aggregate"
+        },
+        "raw": {
+          "query": "/* select#1 */ select ...",
+          "query_plan": {
+            "inputs": [
+              {
+                "inputs": [
+                  {
+                    "inputs": [
+                      {
+                        "alias": "c",
+                        "operation": "Table scan on c",
+                        "table_name": "customers",
+                        "access_type": "table",
+                        "used_columns": [
+                          "id",
+                          "city"
+                        ],
+                        "estimated_rows": 3,
+                        "estimated_total_cost": 0.55
+                      }
+                    ],
+                    "condition": "(c.city = 'x')",
+                    "operation": "Filter: (c.city = 'x')",
+                    "access_type": "filter",
+                    "estimated_rows": 1.0000000298023224,
+                    "estimated_total_cost": 0.55
+                  },
+                  {
+                    "alias": "o",
+                    "operation": "Index lookup on o using idx_c (customer_id = c.id)",
+                    "index_name": "idx_c",
+                    "table_name": "orders",
+                    "access_type": "index",
+                    "estimated_rows": 1.3333333730697632,
+                    "estimated_total_cost": 0.4666666766007741
+                  }
+                ],
+                "join_type": "inner join",
+                "operation": "Nested loop inner join",
+                "access_type": "join",
+                "estimated_rows": 1.3333334128061942,
+                "estimated_total_cost": 1.016666694482168
+              }
+            ],
+            "group_by": true,
+            "functions": [
+              "sum(o.amount)"
+            ],
+            "operation": "Group aggregate: sum(o.amount)",
+            "access_type": "aggregate",
+            "estimated_rows": 1,
+            "estimated_total_cost": 1.323886374852259
+          },
+          "query_type": "select",
+          "json_schema_version": "2.0"
+        }
+      }
     },
     {
       "name": "classic MySQL query_block: tables by name, figures from cost_info",
@@ -96,7 +318,77 @@
         {
           "EXPLAIN": "{\"query_block\":{\"select_id\":1,\"cost_info\":{\"query_cost\":\"1.02\"},\"grouping_operation\":{\"using_filesort\":false,\"nested_loop\":[{\"table\":{\"table_name\":\"c\",\"access_type\":\"ALL\",\"rows_examined_per_scan\":3,\"filtered\":\"33.33\",\"cost_info\":{\"read_cost\":\"0.45\",\"prefix_cost\":\"0.55\"}}},{\"table\":{\"table_name\":\"o\",\"access_type\":\"ref\",\"key\":\"idx_c\",\"rows_examined_per_scan\":1,\"cost_info\":{\"prefix_cost\":\"1.02\"}}}]}}}"
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "query block #1",
+          "children": [
+            {
+              "label": "grouping operation",
+              "children": [
+                {
+                  "label": "table c",
+                  "children": [],
+                  "metrics": {
+                    "estRows": 3,
+                    "estCost": 0.55
+                  },
+                  "detail": "access_type: ALL, filtered: 33.33"
+                },
+                {
+                  "label": "table o",
+                  "children": [],
+                  "metrics": {
+                    "estRows": 1,
+                    "estCost": 1.02
+                  },
+                  "detail": "access_type: ref, key: idx_c"
+                }
+              ],
+              "detail": "using_filesort: false"
+            }
+          ],
+          "metrics": {
+            "estCost": 1.02
+          }
+        },
+        "raw": {
+          "query_block": {
+            "select_id": 1,
+            "cost_info": {
+              "query_cost": "1.02"
+            },
+            "grouping_operation": {
+              "using_filesort": false,
+              "nested_loop": [
+                {
+                  "table": {
+                    "table_name": "c",
+                    "access_type": "ALL",
+                    "rows_examined_per_scan": 3,
+                    "filtered": "33.33",
+                    "cost_info": {
+                      "read_cost": "0.45",
+                      "prefix_cost": "0.55"
+                    }
+                  }
+                },
+                {
+                  "table": {
+                    "table_name": "o",
+                    "access_type": "ref",
+                    "key": "idx_c",
+                    "rows_examined_per_scan": 1,
+                    "cost_info": {
+                      "prefix_cost": "1.02"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
     },
     {
       "name": "MariaDB 13.0.2 query_block: rows and cost, wrappers nested",
@@ -104,7 +396,77 @@
         {
           "EXPLAIN": "{\"query_block\":{\"select_id\":1,\"cost\":0.020341354,\"nested_loop\":[{\"read_sorted_file\":{\"filesort\":{\"sort_key\":\"customers.`name`\",\"table\":{\"table_name\":\"customers\",\"access_type\":\"ALL\",\"rows\":3,\"cost\":0.0113438,\"filtered\":100}}}},{\"table\":{\"table_name\":\"orders\",\"access_type\":\"ref\",\"key\":\"idx_c\",\"rows\":1,\"cost\":0.00709888}}]}}"
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "query block #1",
+          "children": [
+            {
+              "label": "read sorted file",
+              "children": [
+                {
+                  "label": "filesort",
+                  "children": [
+                    {
+                      "label": "table customers",
+                      "children": [],
+                      "metrics": {
+                        "estRows": 3,
+                        "estCost": 0.0113438
+                      },
+                      "detail": "access_type: ALL, filtered: 100"
+                    }
+                  ],
+                  "detail": "sort_key: customers.`name`"
+                }
+              ]
+            },
+            {
+              "label": "table orders",
+              "children": [],
+              "metrics": {
+                "estRows": 1,
+                "estCost": 0.00709888
+              },
+              "detail": "access_type: ref, key: idx_c"
+            }
+          ],
+          "metrics": {
+            "estCost": 0.020341354
+          }
+        },
+        "raw": {
+          "query_block": {
+            "select_id": 1,
+            "cost": 0.020341354,
+            "nested_loop": [
+              {
+                "read_sorted_file": {
+                  "filesort": {
+                    "sort_key": "customers.`name`",
+                    "table": {
+                      "table_name": "customers",
+                      "access_type": "ALL",
+                      "rows": 3,
+                      "cost": 0.0113438,
+                      "filtered": 100
+                    }
+                  }
+                }
+              },
+              {
+                "table": {
+                  "table_name": "orders",
+                  "access_type": "ref",
+                  "key": "idx_c",
+                  "rows": 1,
+                  "cost": 0.00709888
+                }
+              }
+            ]
+          }
+        }
+      }
     },
     {
       "name": "OceanBase's text plan is shown as text, one line per node",
@@ -112,7 +474,35 @@
         {
           "Query Plan": "=====\n|ID|OPERATOR   |NAME|\n-----\n|0 |HASH JOIN  |    |\n====="
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "EXPLAIN",
+          "children": [
+            {
+              "label": "=====",
+              "children": []
+            },
+            {
+              "label": "|ID|OPERATOR   |NAME|",
+              "children": []
+            },
+            {
+              "label": "-----",
+              "children": []
+            },
+            {
+              "label": "|0 |HASH JOIN  |    |",
+              "children": []
+            },
+            {
+              "label": "=====",
+              "children": []
+            }
+          ]
+        },
+        "raw": "=====\n|ID|OPERATOR   |NAME|\n-----\n|0 |HASH JOIN  |    |\n====="
+      }
     },
     {
       "name": "a JSON document of an unknown shape is shown as text, never as an empty plan",
@@ -120,11 +510,19 @@
         {
           "EXPLAIN": "{\"steps\":[]}"
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "{\"steps\":[]}",
+          "children": []
+        },
+        "raw": "{\"steps\":[]}"
+      }
     },
     {
       "name": "nothing to read is no plan",
-      "raw": null
+      "raw": null,
+      "plan": null
     },
     {
       "name": "nothing to read is no plan (2)",
@@ -133,7 +531,8 @@
           "EXPLAIN": 7
         },
         "x"
-      ]
+      ],
+      "plan": null
     },
     {
       "name": "nothing to read is no plan (3)",
@@ -141,7 +540,8 @@
         {
           "EXPLAIN": null
         }
-      ]
+      ],
+      "plan": null
     },
     {
       "name": "a plan nested past any optimizer's depth is cut, visibly",
@@ -653,7 +1053,838 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "level 99",
+          "children": [
+            {
+              "label": "level 98",
+              "children": [
+                {
+                  "label": "level 97",
+                  "children": [
+                    {
+                      "label": "level 96",
+                      "children": [
+                        {
+                          "label": "level 95",
+                          "children": [
+                            {
+                              "label": "level 94",
+                              "children": [
+                                {
+                                  "label": "level 93",
+                                  "children": [
+                                    {
+                                      "label": "level 92",
+                                      "children": [
+                                        {
+                                          "label": "level 91",
+                                          "children": [
+                                            {
+                                              "label": "level 90",
+                                              "children": [
+                                                {
+                                                  "label": "level 89",
+                                                  "children": [
+                                                    {
+                                                      "label": "level 88",
+                                                      "children": [
+                                                        {
+                                                          "label": "level 87",
+                                                          "children": [
+                                                            {
+                                                              "label": "level 86",
+                                                              "children": [
+                                                                {
+                                                                  "label": "level 85",
+                                                                  "children": [
+                                                                    {
+                                                                      "label": "level 84",
+                                                                      "children": [
+                                                                        {
+                                                                          "label": "level 83",
+                                                                          "children": [
+                                                                            {
+                                                                              "label": "level 82",
+                                                                              "children": [
+                                                                                {
+                                                                                  "label": "level 81",
+                                                                                  "children": [
+                                                                                    {
+                                                                                      "label": "level 80",
+                                                                                      "children": [
+                                                                                        {
+                                                                                          "label": "level 79",
+                                                                                          "children": [
+                                                                                            {
+                                                                                              "label": "level 78",
+                                                                                              "children": [
+                                                                                                {
+                                                                                                  "label": "level 77",
+                                                                                                  "children": [
+                                                                                                    {
+                                                                                                      "label": "level 76",
+                                                                                                      "children": [
+                                                                                                        {
+                                                                                                          "label": "level 75",
+                                                                                                          "children": [
+                                                                                                            {
+                                                                                                              "label": "level 74",
+                                                                                                              "children": [
+                                                                                                                {
+                                                                                                                  "label": "level 73",
+                                                                                                                  "children": [
+                                                                                                                    {
+                                                                                                                      "label": "level 72",
+                                                                                                                      "children": [
+                                                                                                                        {
+                                                                                                                          "label": "level 71",
+                                                                                                                          "children": [
+                                                                                                                            {
+                                                                                                                              "label": "level 70",
+                                                                                                                              "children": [
+                                                                                                                                {
+                                                                                                                                  "label": "level 69",
+                                                                                                                                  "children": [
+                                                                                                                                    {
+                                                                                                                                      "label": "level 68",
+                                                                                                                                      "children": [
+                                                                                                                                        {
+                                                                                                                                          "label": "level 67",
+                                                                                                                                          "children": [
+                                                                                                                                            {
+                                                                                                                                              "label": "level 66",
+                                                                                                                                              "children": [
+                                                                                                                                                {
+                                                                                                                                                  "label": "level 65",
+                                                                                                                                                  "children": [
+                                                                                                                                                    {
+                                                                                                                                                      "label": "level 64",
+                                                                                                                                                      "children": [
+                                                                                                                                                        {
+                                                                                                                                                          "label": "level 63",
+                                                                                                                                                          "children": [
+                                                                                                                                                            {
+                                                                                                                                                              "label": "level 62",
+                                                                                                                                                              "children": [
+                                                                                                                                                                {
+                                                                                                                                                                  "label": "level 61",
+                                                                                                                                                                  "children": [
+                                                                                                                                                                    {
+                                                                                                                                                                      "label": "level 60",
+                                                                                                                                                                      "children": [
+                                                                                                                                                                        {
+                                                                                                                                                                          "label": "level 59",
+                                                                                                                                                                          "children": [
+                                                                                                                                                                            {
+                                                                                                                                                                              "label": "level 58",
+                                                                                                                                                                              "children": [
+                                                                                                                                                                                {
+                                                                                                                                                                                  "label": "level 57",
+                                                                                                                                                                                  "children": [
+                                                                                                                                                                                    {
+                                                                                                                                                                                      "label": "level 56",
+                                                                                                                                                                                      "children": [
+                                                                                                                                                                                        {
+                                                                                                                                                                                          "label": "level 55",
+                                                                                                                                                                                          "children": [
+                                                                                                                                                                                            {
+                                                                                                                                                                                              "label": "level 54",
+                                                                                                                                                                                              "children": [
+                                                                                                                                                                                                {
+                                                                                                                                                                                                  "label": "level 53",
+                                                                                                                                                                                                  "children": [
+                                                                                                                                                                                                    {
+                                                                                                                                                                                                      "label": "level 52",
+                                                                                                                                                                                                      "children": [
+                                                                                                                                                                                                        {
+                                                                                                                                                                                                          "label": "level 51",
+                                                                                                                                                                                                          "children": [
+                                                                                                                                                                                                            {
+                                                                                                                                                                                                              "label": "level 50",
+                                                                                                                                                                                                              "children": [
+                                                                                                                                                                                                                {
+                                                                                                                                                                                                                  "label": "level 49",
+                                                                                                                                                                                                                  "children": [
+                                                                                                                                                                                                                    {
+                                                                                                                                                                                                                      "label": "level 48",
+                                                                                                                                                                                                                      "children": [
+                                                                                                                                                                                                                        {
+                                                                                                                                                                                                                          "label": "level 47",
+                                                                                                                                                                                                                          "children": [
+                                                                                                                                                                                                                            {
+                                                                                                                                                                                                                              "label": "level 46",
+                                                                                                                                                                                                                              "children": [
+                                                                                                                                                                                                                                {
+                                                                                                                                                                                                                                  "label": "level 45",
+                                                                                                                                                                                                                                  "children": [
+                                                                                                                                                                                                                                    {
+                                                                                                                                                                                                                                      "label": "level 44",
+                                                                                                                                                                                                                                      "children": [
+                                                                                                                                                                                                                                        {
+                                                                                                                                                                                                                                          "label": "level 43",
+                                                                                                                                                                                                                                          "children": [
+                                                                                                                                                                                                                                            {
+                                                                                                                                                                                                                                              "label": "level 42",
+                                                                                                                                                                                                                                              "children": [
+                                                                                                                                                                                                                                                {
+                                                                                                                                                                                                                                                  "label": "level 41",
+                                                                                                                                                                                                                                                  "children": [
+                                                                                                                                                                                                                                                    {
+                                                                                                                                                                                                                                                      "label": "level 40",
+                                                                                                                                                                                                                                                      "children": [
+                                                                                                                                                                                                                                                        {
+                                                                                                                                                                                                                                                          "label": "level 39",
+                                                                                                                                                                                                                                                          "children": [
+                                                                                                                                                                                                                                                            {
+                                                                                                                                                                                                                                                              "label": "level 38",
+                                                                                                                                                                                                                                                              "children": [
+                                                                                                                                                                                                                                                                {
+                                                                                                                                                                                                                                                                  "label": "level 37",
+                                                                                                                                                                                                                                                                  "children": [
+                                                                                                                                                                                                                                                                    {
+                                                                                                                                                                                                                                                                      "label": "level 36",
+                                                                                                                                                                                                                                                                      "children": [
+                                                                                                                                                                                                                                                                        {
+                                                                                                                                                                                                                                                                          "label": "plan truncated: nesting limit reached",
+                                                                                                                                                                                                                                                                          "children": []
+                                                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                                                      ]
+                                                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                                                  ]
+                                                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                                                              ]
+                                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                                          ]
+                                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                                      ]
+                                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                                  ]
+                                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                                              ]
+                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                          ]
+                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                      ]
+                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                  ]
+                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                              ]
+                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                          ]
+                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                      ]
+                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                  ]
+                                                                                                                                                                                                                }
+                                                                                                                                                                                                              ]
+                                                                                                                                                                                                            }
+                                                                                                                                                                                                          ]
+                                                                                                                                                                                                        }
+                                                                                                                                                                                                      ]
+                                                                                                                                                                                                    }
+                                                                                                                                                                                                  ]
+                                                                                                                                                                                                }
+                                                                                                                                                                                              ]
+                                                                                                                                                                                            }
+                                                                                                                                                                                          ]
+                                                                                                                                                                                        }
+                                                                                                                                                                                      ]
+                                                                                                                                                                                    }
+                                                                                                                                                                                  ]
+                                                                                                                                                                                }
+                                                                                                                                                                              ]
+                                                                                                                                                                            }
+                                                                                                                                                                          ]
+                                                                                                                                                                        }
+                                                                                                                                                                      ]
+                                                                                                                                                                    }
+                                                                                                                                                                  ]
+                                                                                                                                                                }
+                                                                                                                                                              ]
+                                                                                                                                                            }
+                                                                                                                                                          ]
+                                                                                                                                                        }
+                                                                                                                                                      ]
+                                                                                                                                                    }
+                                                                                                                                                  ]
+                                                                                                                                                }
+                                                                                                                                              ]
+                                                                                                                                            }
+                                                                                                                                          ]
+                                                                                                                                        }
+                                                                                                                                      ]
+                                                                                                                                    }
+                                                                                                                                  ]
+                                                                                                                                }
+                                                                                                                              ]
+                                                                                                                            }
+                                                                                                                          ]
+                                                                                                                        }
+                                                                                                                      ]
+                                                                                                                    }
+                                                                                                                  ]
+                                                                                                                }
+                                                                                                              ]
+                                                                                                            }
+                                                                                                          ]
+                                                                                                        }
+                                                                                                      ]
+                                                                                                    }
+                                                                                                  ]
+                                                                                                }
+                                                                                              ]
+                                                                                            }
+                                                                                          ]
+                                                                                        }
+                                                                                      ]
+                                                                                    }
+                                                                                  ]
+                                                                                }
+                                                                              ]
+                                                                            }
+                                                                          ]
+                                                                        }
+                                                                      ]
+                                                                    }
+                                                                  ]
+                                                                }
+                                                              ]
+                                                            }
+                                                          ]
+                                                        }
+                                                      ]
+                                                    }
+                                                  ]
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "raw": {
+          "query_plan": {
+            "operation": "level 99",
+            "inputs": [
+              {
+                "operation": "level 98",
+                "inputs": [
+                  {
+                    "operation": "level 97",
+                    "inputs": [
+                      {
+                        "operation": "level 96",
+                        "inputs": [
+                          {
+                            "operation": "level 95",
+                            "inputs": [
+                              {
+                                "operation": "level 94",
+                                "inputs": [
+                                  {
+                                    "operation": "level 93",
+                                    "inputs": [
+                                      {
+                                        "operation": "level 92",
+                                        "inputs": [
+                                          {
+                                            "operation": "level 91",
+                                            "inputs": [
+                                              {
+                                                "operation": "level 90",
+                                                "inputs": [
+                                                  {
+                                                    "operation": "level 89",
+                                                    "inputs": [
+                                                      {
+                                                        "operation": "level 88",
+                                                        "inputs": [
+                                                          {
+                                                            "operation": "level 87",
+                                                            "inputs": [
+                                                              {
+                                                                "operation": "level 86",
+                                                                "inputs": [
+                                                                  {
+                                                                    "operation": "level 85",
+                                                                    "inputs": [
+                                                                      {
+                                                                        "operation": "level 84",
+                                                                        "inputs": [
+                                                                          {
+                                                                            "operation": "level 83",
+                                                                            "inputs": [
+                                                                              {
+                                                                                "operation": "level 82",
+                                                                                "inputs": [
+                                                                                  {
+                                                                                    "operation": "level 81",
+                                                                                    "inputs": [
+                                                                                      {
+                                                                                        "operation": "level 80",
+                                                                                        "inputs": [
+                                                                                          {
+                                                                                            "operation": "level 79",
+                                                                                            "inputs": [
+                                                                                              {
+                                                                                                "operation": "level 78",
+                                                                                                "inputs": [
+                                                                                                  {
+                                                                                                    "operation": "level 77",
+                                                                                                    "inputs": [
+                                                                                                      {
+                                                                                                        "operation": "level 76",
+                                                                                                        "inputs": [
+                                                                                                          {
+                                                                                                            "operation": "level 75",
+                                                                                                            "inputs": [
+                                                                                                              {
+                                                                                                                "operation": "level 74",
+                                                                                                                "inputs": [
+                                                                                                                  {
+                                                                                                                    "operation": "level 73",
+                                                                                                                    "inputs": [
+                                                                                                                      {
+                                                                                                                        "operation": "level 72",
+                                                                                                                        "inputs": [
+                                                                                                                          {
+                                                                                                                            "operation": "level 71",
+                                                                                                                            "inputs": [
+                                                                                                                              {
+                                                                                                                                "operation": "level 70",
+                                                                                                                                "inputs": [
+                                                                                                                                  {
+                                                                                                                                    "operation": "level 69",
+                                                                                                                                    "inputs": [
+                                                                                                                                      {
+                                                                                                                                        "operation": "level 68",
+                                                                                                                                        "inputs": [
+                                                                                                                                          {
+                                                                                                                                            "operation": "level 67",
+                                                                                                                                            "inputs": [
+                                                                                                                                              {
+                                                                                                                                                "operation": "level 66",
+                                                                                                                                                "inputs": [
+                                                                                                                                                  {
+                                                                                                                                                    "operation": "level 65",
+                                                                                                                                                    "inputs": [
+                                                                                                                                                      {
+                                                                                                                                                        "operation": "level 64",
+                                                                                                                                                        "inputs": [
+                                                                                                                                                          {
+                                                                                                                                                            "operation": "level 63",
+                                                                                                                                                            "inputs": [
+                                                                                                                                                              {
+                                                                                                                                                                "operation": "level 62",
+                                                                                                                                                                "inputs": [
+                                                                                                                                                                  {
+                                                                                                                                                                    "operation": "level 61",
+                                                                                                                                                                    "inputs": [
+                                                                                                                                                                      {
+                                                                                                                                                                        "operation": "level 60",
+                                                                                                                                                                        "inputs": [
+                                                                                                                                                                          {
+                                                                                                                                                                            "operation": "level 59",
+                                                                                                                                                                            "inputs": [
+                                                                                                                                                                              {
+                                                                                                                                                                                "operation": "level 58",
+                                                                                                                                                                                "inputs": [
+                                                                                                                                                                                  {
+                                                                                                                                                                                    "operation": "level 57",
+                                                                                                                                                                                    "inputs": [
+                                                                                                                                                                                      {
+                                                                                                                                                                                        "operation": "level 56",
+                                                                                                                                                                                        "inputs": [
+                                                                                                                                                                                          {
+                                                                                                                                                                                            "operation": "level 55",
+                                                                                                                                                                                            "inputs": [
+                                                                                                                                                                                              {
+                                                                                                                                                                                                "operation": "level 54",
+                                                                                                                                                                                                "inputs": [
+                                                                                                                                                                                                  {
+                                                                                                                                                                                                    "operation": "level 53",
+                                                                                                                                                                                                    "inputs": [
+                                                                                                                                                                                                      {
+                                                                                                                                                                                                        "operation": "level 52",
+                                                                                                                                                                                                        "inputs": [
+                                                                                                                                                                                                          {
+                                                                                                                                                                                                            "operation": "level 51",
+                                                                                                                                                                                                            "inputs": [
+                                                                                                                                                                                                              {
+                                                                                                                                                                                                                "operation": "level 50",
+                                                                                                                                                                                                                "inputs": [
+                                                                                                                                                                                                                  {
+                                                                                                                                                                                                                    "operation": "level 49",
+                                                                                                                                                                                                                    "inputs": [
+                                                                                                                                                                                                                      {
+                                                                                                                                                                                                                        "operation": "level 48",
+                                                                                                                                                                                                                        "inputs": [
+                                                                                                                                                                                                                          {
+                                                                                                                                                                                                                            "operation": "level 47",
+                                                                                                                                                                                                                            "inputs": [
+                                                                                                                                                                                                                              {
+                                                                                                                                                                                                                                "operation": "level 46",
+                                                                                                                                                                                                                                "inputs": [
+                                                                                                                                                                                                                                  {
+                                                                                                                                                                                                                                    "operation": "level 45",
+                                                                                                                                                                                                                                    "inputs": [
+                                                                                                                                                                                                                                      {
+                                                                                                                                                                                                                                        "operation": "level 44",
+                                                                                                                                                                                                                                        "inputs": [
+                                                                                                                                                                                                                                          {
+                                                                                                                                                                                                                                            "operation": "level 43",
+                                                                                                                                                                                                                                            "inputs": [
+                                                                                                                                                                                                                                              {
+                                                                                                                                                                                                                                                "operation": "level 42",
+                                                                                                                                                                                                                                                "inputs": [
+                                                                                                                                                                                                                                                  {
+                                                                                                                                                                                                                                                    "operation": "level 41",
+                                                                                                                                                                                                                                                    "inputs": [
+                                                                                                                                                                                                                                                      {
+                                                                                                                                                                                                                                                        "operation": "level 40",
+                                                                                                                                                                                                                                                        "inputs": [
+                                                                                                                                                                                                                                                          {
+                                                                                                                                                                                                                                                            "operation": "level 39",
+                                                                                                                                                                                                                                                            "inputs": [
+                                                                                                                                                                                                                                                              {
+                                                                                                                                                                                                                                                                "operation": "level 38",
+                                                                                                                                                                                                                                                                "inputs": [
+                                                                                                                                                                                                                                                                  {
+                                                                                                                                                                                                                                                                    "operation": "level 37",
+                                                                                                                                                                                                                                                                    "inputs": [
+                                                                                                                                                                                                                                                                      {
+                                                                                                                                                                                                                                                                        "operation": "level 36",
+                                                                                                                                                                                                                                                                        "inputs": [
+                                                                                                                                                                                                                                                                          {
+                                                                                                                                                                                                                                                                            "operation": "level 35",
+                                                                                                                                                                                                                                                                            "inputs": [
+                                                                                                                                                                                                                                                                              {
+                                                                                                                                                                                                                                                                                "operation": "level 34",
+                                                                                                                                                                                                                                                                                "inputs": [
+                                                                                                                                                                                                                                                                                  {
+                                                                                                                                                                                                                                                                                    "operation": "level 33",
+                                                                                                                                                                                                                                                                                    "inputs": [
+                                                                                                                                                                                                                                                                                      {
+                                                                                                                                                                                                                                                                                        "operation": "level 32",
+                                                                                                                                                                                                                                                                                        "inputs": [
+                                                                                                                                                                                                                                                                                          {
+                                                                                                                                                                                                                                                                                            "operation": "level 31",
+                                                                                                                                                                                                                                                                                            "inputs": [
+                                                                                                                                                                                                                                                                                              {
+                                                                                                                                                                                                                                                                                                "operation": "level 30",
+                                                                                                                                                                                                                                                                                                "inputs": [
+                                                                                                                                                                                                                                                                                                  {
+                                                                                                                                                                                                                                                                                                    "operation": "level 29",
+                                                                                                                                                                                                                                                                                                    "inputs": [
+                                                                                                                                                                                                                                                                                                      {
+                                                                                                                                                                                                                                                                                                        "operation": "level 28",
+                                                                                                                                                                                                                                                                                                        "inputs": [
+                                                                                                                                                                                                                                                                                                          {
+                                                                                                                                                                                                                                                                                                            "operation": "level 27",
+                                                                                                                                                                                                                                                                                                            "inputs": [
+                                                                                                                                                                                                                                                                                                              {
+                                                                                                                                                                                                                                                                                                                "operation": "level 26",
+                                                                                                                                                                                                                                                                                                                "inputs": [
+                                                                                                                                                                                                                                                                                                                  {
+                                                                                                                                                                                                                                                                                                                    "operation": "level 25",
+                                                                                                                                                                                                                                                                                                                    "inputs": [
+                                                                                                                                                                                                                                                                                                                      {
+                                                                                                                                                                                                                                                                                                                        "operation": "level 24",
+                                                                                                                                                                                                                                                                                                                        "inputs": [
+                                                                                                                                                                                                                                                                                                                          {
+                                                                                                                                                                                                                                                                                                                            "operation": "level 23",
+                                                                                                                                                                                                                                                                                                                            "inputs": [
+                                                                                                                                                                                                                                                                                                                              {
+                                                                                                                                                                                                                                                                                                                                "operation": "level 22",
+                                                                                                                                                                                                                                                                                                                                "inputs": [
+                                                                                                                                                                                                                                                                                                                                  {
+                                                                                                                                                                                                                                                                                                                                    "operation": "level 21",
+                                                                                                                                                                                                                                                                                                                                    "inputs": [
+                                                                                                                                                                                                                                                                                                                                      {
+                                                                                                                                                                                                                                                                                                                                        "operation": "level 20",
+                                                                                                                                                                                                                                                                                                                                        "inputs": [
+                                                                                                                                                                                                                                                                                                                                          {
+                                                                                                                                                                                                                                                                                                                                            "operation": "level 19",
+                                                                                                                                                                                                                                                                                                                                            "inputs": [
+                                                                                                                                                                                                                                                                                                                                              {
+                                                                                                                                                                                                                                                                                                                                                "operation": "level 18",
+                                                                                                                                                                                                                                                                                                                                                "inputs": [
+                                                                                                                                                                                                                                                                                                                                                  {
+                                                                                                                                                                                                                                                                                                                                                    "operation": "level 17",
+                                                                                                                                                                                                                                                                                                                                                    "inputs": [
+                                                                                                                                                                                                                                                                                                                                                      {
+                                                                                                                                                                                                                                                                                                                                                        "operation": "level 16",
+                                                                                                                                                                                                                                                                                                                                                        "inputs": [
+                                                                                                                                                                                                                                                                                                                                                          {
+                                                                                                                                                                                                                                                                                                                                                            "operation": "level 15",
+                                                                                                                                                                                                                                                                                                                                                            "inputs": [
+                                                                                                                                                                                                                                                                                                                                                              {
+                                                                                                                                                                                                                                                                                                                                                                "operation": "level 14",
+                                                                                                                                                                                                                                                                                                                                                                "inputs": [
+                                                                                                                                                                                                                                                                                                                                                                  {
+                                                                                                                                                                                                                                                                                                                                                                    "operation": "level 13",
+                                                                                                                                                                                                                                                                                                                                                                    "inputs": [
+                                                                                                                                                                                                                                                                                                                                                                      {
+                                                                                                                                                                                                                                                                                                                                                                        "operation": "level 12",
+                                                                                                                                                                                                                                                                                                                                                                        "inputs": [
+                                                                                                                                                                                                                                                                                                                                                                          {
+                                                                                                                                                                                                                                                                                                                                                                            "operation": "level 11",
+                                                                                                                                                                                                                                                                                                                                                                            "inputs": [
+                                                                                                                                                                                                                                                                                                                                                                              {
+                                                                                                                                                                                                                                                                                                                                                                                "operation": "level 10",
+                                                                                                                                                                                                                                                                                                                                                                                "inputs": [
+                                                                                                                                                                                                                                                                                                                                                                                  {
+                                                                                                                                                                                                                                                                                                                                                                                    "operation": "level 9",
+                                                                                                                                                                                                                                                                                                                                                                                    "inputs": [
+                                                                                                                                                                                                                                                                                                                                                                                      {
+                                                                                                                                                                                                                                                                                                                                                                                        "operation": "level 8",
+                                                                                                                                                                                                                                                                                                                                                                                        "inputs": [
+                                                                                                                                                                                                                                                                                                                                                                                          {
+                                                                                                                                                                                                                                                                                                                                                                                            "operation": "level 7",
+                                                                                                                                                                                                                                                                                                                                                                                            "inputs": [
+                                                                                                                                                                                                                                                                                                                                                                                              {
+                                                                                                                                                                                                                                                                                                                                                                                                "operation": "level 6",
+                                                                                                                                                                                                                                                                                                                                                                                                "inputs": [
+                                                                                                                                                                                                                                                                                                                                                                                                  {
+                                                                                                                                                                                                                                                                                                                                                                                                    "operation": "level 5",
+                                                                                                                                                                                                                                                                                                                                                                                                    "inputs": [
+                                                                                                                                                                                                                                                                                                                                                                                                      {
+                                                                                                                                                                                                                                                                                                                                                                                                        "operation": "level 4",
+                                                                                                                                                                                                                                                                                                                                                                                                        "inputs": [
+                                                                                                                                                                                                                                                                                                                                                                                                          {
+                                                                                                                                                                                                                                                                                                                                                                                                            "operation": "level 3",
+                                                                                                                                                                                                                                                                                                                                                                                                            "inputs": [
+                                                                                                                                                                                                                                                                                                                                                                                                              {
+                                                                                                                                                                                                                                                                                                                                                                                                                "operation": "level 2",
+                                                                                                                                                                                                                                                                                                                                                                                                                "inputs": [
+                                                                                                                                                                                                                                                                                                                                                                                                                  {
+                                                                                                                                                                                                                                                                                                                                                                                                                    "operation": "level 1",
+                                                                                                                                                                                                                                                                                                                                                                                                                    "inputs": [
+                                                                                                                                                                                                                                                                                                                                                                                                                      {
+                                                                                                                                                                                                                                                                                                                                                                                                                        "operation": "level 0",
+                                                                                                                                                                                                                                                                                                                                                                                                                        "inputs": [
+                                                                                                                                                                                                                                                                                                                                                                                                                          {
+                                                                                                                                                                                                                                                                                                                                                                                                                            "operation": "leaf"
+                                                                                                                                                                                                                                                                                                                                                                                                                          }
+                                                                                                                                                                                                                                                                                                                                                                                                                        ]
+                                                                                                                                                                                                                                                                                                                                                                                                                      }
+                                                                                                                                                                                                                                                                                                                                                                                                                    ]
+                                                                                                                                                                                                                                                                                                                                                                                                                  }
+                                                                                                                                                                                                                                                                                                                                                                                                                ]
+                                                                                                                                                                                                                                                                                                                                                                                                              }
+                                                                                                                                                                                                                                                                                                                                                                                                            ]
+                                                                                                                                                                                                                                                                                                                                                                                                          }
+                                                                                                                                                                                                                                                                                                                                                                                                        ]
+                                                                                                                                                                                                                                                                                                                                                                                                      }
+                                                                                                                                                                                                                                                                                                                                                                                                    ]
+                                                                                                                                                                                                                                                                                                                                                                                                  }
+                                                                                                                                                                                                                                                                                                                                                                                                ]
+                                                                                                                                                                                                                                                                                                                                                                                              }
+                                                                                                                                                                                                                                                                                                                                                                                            ]
+                                                                                                                                                                                                                                                                                                                                                                                          }
+                                                                                                                                                                                                                                                                                                                                                                                        ]
+                                                                                                                                                                                                                                                                                                                                                                                      }
+                                                                                                                                                                                                                                                                                                                                                                                    ]
+                                                                                                                                                                                                                                                                                                                                                                                  }
+                                                                                                                                                                                                                                                                                                                                                                                ]
+                                                                                                                                                                                                                                                                                                                                                                              }
+                                                                                                                                                                                                                                                                                                                                                                            ]
+                                                                                                                                                                                                                                                                                                                                                                          }
+                                                                                                                                                                                                                                                                                                                                                                        ]
+                                                                                                                                                                                                                                                                                                                                                                      }
+                                                                                                                                                                                                                                                                                                                                                                    ]
+                                                                                                                                                                                                                                                                                                                                                                  }
+                                                                                                                                                                                                                                                                                                                                                                ]
+                                                                                                                                                                                                                                                                                                                                                              }
+                                                                                                                                                                                                                                                                                                                                                            ]
+                                                                                                                                                                                                                                                                                                                                                          }
+                                                                                                                                                                                                                                                                                                                                                        ]
+                                                                                                                                                                                                                                                                                                                                                      }
+                                                                                                                                                                                                                                                                                                                                                    ]
+                                                                                                                                                                                                                                                                                                                                                  }
+                                                                                                                                                                                                                                                                                                                                                ]
+                                                                                                                                                                                                                                                                                                                                              }
+                                                                                                                                                                                                                                                                                                                                            ]
+                                                                                                                                                                                                                                                                                                                                          }
+                                                                                                                                                                                                                                                                                                                                        ]
+                                                                                                                                                                                                                                                                                                                                      }
+                                                                                                                                                                                                                                                                                                                                    ]
+                                                                                                                                                                                                                                                                                                                                  }
+                                                                                                                                                                                                                                                                                                                                ]
+                                                                                                                                                                                                                                                                                                                              }
+                                                                                                                                                                                                                                                                                                                            ]
+                                                                                                                                                                                                                                                                                                                          }
+                                                                                                                                                                                                                                                                                                                        ]
+                                                                                                                                                                                                                                                                                                                      }
+                                                                                                                                                                                                                                                                                                                    ]
+                                                                                                                                                                                                                                                                                                                  }
+                                                                                                                                                                                                                                                                                                                ]
+                                                                                                                                                                                                                                                                                                              }
+                                                                                                                                                                                                                                                                                                            ]
+                                                                                                                                                                                                                                                                                                          }
+                                                                                                                                                                                                                                                                                                        ]
+                                                                                                                                                                                                                                                                                                      }
+                                                                                                                                                                                                                                                                                                    ]
+                                                                                                                                                                                                                                                                                                  }
+                                                                                                                                                                                                                                                                                                ]
+                                                                                                                                                                                                                                                                                              }
+                                                                                                                                                                                                                                                                                            ]
+                                                                                                                                                                                                                                                                                          }
+                                                                                                                                                                                                                                                                                        ]
+                                                                                                                                                                                                                                                                                      }
+                                                                                                                                                                                                                                                                                    ]
+                                                                                                                                                                                                                                                                                  }
+                                                                                                                                                                                                                                                                                ]
+                                                                                                                                                                                                                                                                              }
+                                                                                                                                                                                                                                                                            ]
+                                                                                                                                                                                                                                                                          }
+                                                                                                                                                                                                                                                                        ]
+                                                                                                                                                                                                                                                                      }
+                                                                                                                                                                                                                                                                    ]
+                                                                                                                                                                                                                                                                  }
+                                                                                                                                                                                                                                                                ]
+                                                                                                                                                                                                                                                              }
+                                                                                                                                                                                                                                                            ]
+                                                                                                                                                                                                                                                          }
+                                                                                                                                                                                                                                                        ]
+                                                                                                                                                                                                                                                      }
+                                                                                                                                                                                                                                                    ]
+                                                                                                                                                                                                                                                  }
+                                                                                                                                                                                                                                                ]
+                                                                                                                                                                                                                                              }
+                                                                                                                                                                                                                                            ]
+                                                                                                                                                                                                                                          }
+                                                                                                                                                                                                                                        ]
+                                                                                                                                                                                                                                      }
+                                                                                                                                                                                                                                    ]
+                                                                                                                                                                                                                                  }
+                                                                                                                                                                                                                                ]
+                                                                                                                                                                                                                              }
+                                                                                                                                                                                                                            ]
+                                                                                                                                                                                                                          }
+                                                                                                                                                                                                                        ]
+                                                                                                                                                                                                                      }
+                                                                                                                                                                                                                    ]
+                                                                                                                                                                                                                  }
+                                                                                                                                                                                                                ]
+                                                                                                                                                                                                              }
+                                                                                                                                                                                                            ]
+                                                                                                                                                                                                          }
+                                                                                                                                                                                                        ]
+                                                                                                                                                                                                      }
+                                                                                                                                                                                                    ]
+                                                                                                                                                                                                  }
+                                                                                                                                                                                                ]
+                                                                                                                                                                                              }
+                                                                                                                                                                                            ]
+                                                                                                                                                                                          }
+                                                                                                                                                                                        ]
+                                                                                                                                                                                      }
+                                                                                                                                                                                    ]
+                                                                                                                                                                                  }
+                                                                                                                                                                                ]
+                                                                                                                                                                              }
+                                                                                                                                                                            ]
+                                                                                                                                                                          }
+                                                                                                                                                                        ]
+                                                                                                                                                                      }
+                                                                                                                                                                    ]
+                                                                                                                                                                  }
+                                                                                                                                                                ]
+                                                                                                                                                              }
+                                                                                                                                                            ]
+                                                                                                                                                          }
+                                                                                                                                                        ]
+                                                                                                                                                      }
+                                                                                                                                                    ]
+                                                                                                                                                  }
+                                                                                                                                                ]
+                                                                                                                                              }
+                                                                                                                                            ]
+                                                                                                                                          }
+                                                                                                                                        ]
+                                                                                                                                      }
+                                                                                                                                    ]
+                                                                                                                                  }
+                                                                                                                                ]
+                                                                                                                              }
+                                                                                                                            ]
+                                                                                                                          }
+                                                                                                                        ]
+                                                                                                                      }
+                                                                                                                    ]
+                                                                                                                  }
+                                                                                                                ]
+                                                                                                              }
+                                                                                                            ]
+                                                                                                          }
+                                                                                                        ]
+                                                                                                      }
+                                                                                                    ]
+                                                                                                  }
+                                                                                                ]
+                                                                                              }
+                                                                                            ]
+                                                                                          }
+                                                                                        ]
+                                                                                      }
+                                                                                    ]
+                                                                                  }
+                                                                                ]
+                                                                              }
+                                                                            ]
+                                                                          }
+                                                                        ]
+                                                                      }
+                                                                    ]
+                                                                  }
+                                                                ]
+                                                              }
+                                                            ]
+                                                          }
+                                                        ]
+                                                      }
+                                                    ]
+                                                  }
+                                                ]
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
     },
     {
       "name": "an array of objects that are not single-key wrappers is one child per element",
@@ -673,7 +1904,37 @@
             }
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "query block #1",
+          "children": [
+            {
+              "label": "attached subqueries",
+              "children": [
+                {
+                  "label": "query block #2",
+                  "children": []
+                }
+              ],
+              "detail": "dependent: true"
+            }
+          ]
+        },
+        "raw": {
+          "query_block": {
+            "select_id": 1,
+            "attached_subqueries": [
+              {
+                "dependent": true,
+                "query_block": {
+                  "select_id": 2
+                }
+              }
+            ]
+          }
+        }
+      }
     },
     {
       "name": "mysql-json draws its plan as a tree",
@@ -681,7 +1942,18 @@
         {
           "EXPLAIN": "{\"query_block\":{\"select_id\":1}}"
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "query block #1",
+          "children": []
+        },
+        "raw": {
+          "query_block": {
+            "select_id": 1
+          }
+        }
+      }
     }
   ],
   "statements": [

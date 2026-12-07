@@ -12,12 +12,14 @@
         {
           "plan": "x"
         }
-      ]
+      ],
+      "plan": null
     },
     {
       "name": "extractPlan hands over the rows (2)",
       "rows": null,
-      "stored": []
+      "stored": [],
+      "plan": null
     },
     {
       "name": "the measured text becomes the tree, each node with its numbered details, and the raw text as printed",
@@ -30,7 +32,57 @@
         {
           "plan": "== Physical Plan ==\nAdaptiveSparkPlan (9)\n+- Sort (8)\n   +- Exchange (7)\n      +- HashAggregate (6)\n         +- Exchange (5)\n            +- HashAggregate (4)\n               +- Project (3)\n                  +- Filter (2)\n                     +- Scan parquet spark_catalog.p01db.t1 (1)\n\n\n(1) Scan parquet spark_catalog.p01db.t1\nOutput [3]: [id#1481L, name#1482, day#1487]\nBatched: true\nReadSchema: struct<id:bigint,name:string>\n\n(2) Filter\nInput [3]: [id#1481L, name#1482, day#1487]\nCondition : (isnotnull(id#1481L) AND (id#1481L > 0))\n\n(9) AdaptiveSparkPlan\nOutput [2]: [name#1482, n#1523L]\nArguments: isFinalPlan=false\n"
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "AdaptiveSparkPlan (9)",
+          "detail": "Output [2]: [name#1482, n#1523L]\nArguments: isFinalPlan=false",
+          "children": [
+            {
+              "label": "Sort (8)",
+              "children": [
+                {
+                  "label": "Exchange (7)",
+                  "children": [
+                    {
+                      "label": "HashAggregate (6)",
+                      "children": [
+                        {
+                          "label": "Exchange (5)",
+                          "children": [
+                            {
+                              "label": "HashAggregate (4)",
+                              "children": [
+                                {
+                                  "label": "Project (3)",
+                                  "children": [
+                                    {
+                                      "label": "Filter (2)",
+                                      "detail": "Input [3]: [id#1481L, name#1482, day#1487]\nCondition : (isnotnull(id#1481L) AND (id#1481L > 0))",
+                                      "children": [
+                                        {
+                                          "label": "Scan parquet spark_catalog.p01db.t1 (1)",
+                                          "detail": "Output [3]: [id#1481L, name#1482, day#1487]\nBatched: true\nReadSchema: struct<id:bigint,name:string>",
+                                          "children": []
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "raw": "== Physical Plan ==\nAdaptiveSparkPlan (9)\n+- Sort (8)\n   +- Exchange (7)\n      +- HashAggregate (6)\n         +- Exchange (5)\n            +- HashAggregate (4)\n               +- Project (3)\n                  +- Filter (2)\n                     +- Scan parquet spark_catalog.p01db.t1 (1)\n\n\n(1) Scan parquet spark_catalog.p01db.t1\nOutput [3]: [id#1481L, name#1482, day#1487]\nBatched: true\nReadSchema: struct<id:bigint,name:string>\n\n(2) Filter\nInput [3]: [id#1481L, name#1482, day#1487]\nCondition : (isnotnull(id#1481L) AND (id#1481L > 0))\n\n(9) AdaptiveSparkPlan\nOutput [2]: [name#1482, n#1523L]\nArguments: isFinalPlan=false\n"
+      }
     },
     {
       "name": "`:-` and `:` place a join's two inputs side by side",
@@ -43,7 +95,39 @@
         {
           "plan": "== Physical Plan ==\nAdaptiveSparkPlan (6)\n+- BroadcastHashJoin Inner BuildRight (5)\n   :- Filter (2)\n   :  +- Scan parquet spark_catalog.studio.orders (1)\n   +- BroadcastExchange (4)\n      +- Scan parquet spark_catalog.studio.customers (3)\n\n\n(1) Scan parquet spark_catalog.studio.orders\nOutput [2]: [id#1L, customer_id#2L]\n"
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "AdaptiveSparkPlan (6)",
+          "children": [
+            {
+              "label": "BroadcastHashJoin Inner BuildRight (5)",
+              "children": [
+                {
+                  "label": "Filter (2)",
+                  "children": [
+                    {
+                      "label": "Scan parquet spark_catalog.studio.orders (1)",
+                      "detail": "Output [2]: [id#1L, customer_id#2L]",
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "label": "BroadcastExchange (4)",
+                  "children": [
+                    {
+                      "label": "Scan parquet spark_catalog.studio.customers (3)",
+                      "children": []
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "raw": "== Physical Plan ==\nAdaptiveSparkPlan (6)\n+- BroadcastHashJoin Inner BuildRight (5)\n   :- Filter (2)\n   :  +- Scan parquet spark_catalog.studio.orders (1)\n   +- BroadcastExchange (4)\n      +- Scan parquet spark_catalog.studio.customers (3)\n\n\n(1) Scan parquet spark_catalog.studio.orders\nOutput [2]: [id#1L, customer_id#2L]\n"
+      }
     },
     {
       "name": "a line with no number keeps no detail",
@@ -56,17 +140,26 @@
         {
           "plan": "== Physical Plan ==\nLocalTableScan [a#1]\n"
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "LocalTableScan [a#1]",
+          "children": []
+        },
+        "raw": "== Physical Plan ==\nLocalTableScan [a#1]\n"
+      }
     },
     {
       "name": "a line with no number keeps no detail (2)",
-      "raw": "== Physical Plan =="
+      "raw": "== Physical Plan ==",
+      "plan": null
     },
     {
       "name": "a line with no number keeps no detail (3)",
       "raw": [
         42
-      ]
+      ],
+      "plan": null
     },
     {
       "name": "a line with no number keeps no detail (4)",
@@ -74,7 +167,8 @@
         {
           "plan": "== Parsed Logical Plan ==\nProject"
         }
-      ]
+      ],
+      "plan": null
     },
     {
       "name": "a line with no number keeps no detail (5)",
@@ -82,7 +176,8 @@
         {
           "plan": "== Physical Plan ==\n\n(1) Scan"
         }
-      ]
+      ],
+      "plan": null
     },
     {
       "name": "the captured EXPLAIN FORMATTED text of 4.2.0 becomes its tree",
@@ -95,7 +190,27 @@
         {
           "plan": "== Physical Plan ==\n* Filter (3)\n+- * ColumnarToRow (2)\n   +- Scan parquet spark_catalog.studio.every_type (1)\n\n\n(1) Scan parquet spark_catalog.studio.every_type\nOutput [2]: [c_int#328, c_string#338]\nBatched: true\nLocation: InMemoryFileIndex [file:/opt/spark/work-dir/spark-warehouse/studio.db/every_type]\nPushedFilters: [IsNotNull(c_int), GreaterThan(c_int,0)]\nReadSchema: struct<c_int:int,c_string:string>\n\n(2) ColumnarToRow [codegen id : 1]\nInput [2]: [c_int#328, c_string#338]\n\n(3) Filter [codegen id : 1]\nInput [2]: [c_int#328, c_string#338]\nCondition : (isnotnull(c_int#328) AND (c_int#328 > 0))\n\n"
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "* Filter (3)",
+          "detail": "Input [2]: [c_int#328, c_string#338]\nCondition : (isnotnull(c_int#328) AND (c_int#328 > 0))",
+          "children": [
+            {
+              "label": "* ColumnarToRow (2)",
+              "detail": "Input [2]: [c_int#328, c_string#338]",
+              "children": [
+                {
+                  "label": "Scan parquet spark_catalog.studio.every_type (1)",
+                  "detail": "Output [2]: [c_int#328, c_string#338]\nBatched: true\nLocation: InMemoryFileIndex [file:/opt/spark/work-dir/spark-warehouse/studio.db/every_type]\nPushedFilters: [IsNotNull(c_int), GreaterThan(c_int,0)]\nReadSchema: struct<c_int:int,c_string:string>",
+                  "children": []
+                }
+              ]
+            }
+          ]
+        },
+        "raw": "== Physical Plan ==\n* Filter (3)\n+- * ColumnarToRow (2)\n   +- Scan parquet spark_catalog.studio.every_type (1)\n\n\n(1) Scan parquet spark_catalog.studio.every_type\nOutput [2]: [c_int#328, c_string#338]\nBatched: true\nLocation: InMemoryFileIndex [file:/opt/spark/work-dir/spark-warehouse/studio.db/every_type]\nPushedFilters: [IsNotNull(c_int), GreaterThan(c_int,0)]\nReadSchema: struct<c_int:int,c_string:string>\n\n(2) ColumnarToRow [codegen id : 1]\nInput [2]: [c_int#328, c_string#338]\n\n(3) Filter [codegen id : 1]\nInput [2]: [c_int#328, c_string#338]\nCondition : (isnotnull(c_int#328) AND (c_int#328 > 0))\n\n"
+      }
     }
   ],
   "statements": [

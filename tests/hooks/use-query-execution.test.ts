@@ -6020,6 +6020,7 @@ describe("the background plan opt-out and the non-SQL explain gate", () => {
     buildSql: (sql) => sql,
     extractPlan: () => null,
     toRenderModel: () => null,
+    toPlan: () => null,
     ...extra,
   });
 

@@ -1,5 +1,5 @@
 import { classifySelectPrefix } from "./select-prefix";
-import type { ExplainStrategy, ExplainTreeNode } from "./types";
+import { type ExplainStrategy, type ExplainTreeNode, treePlan } from "./types";
 
 /**
  * The prefix, and the decision behind it.
@@ -230,6 +230,7 @@ export const trinoJsonStrategy: ExplainStrategy = {
     if (typeof cell !== "string") return result.rows;
     return parseJsonText(cell) ?? cell;
   },
+  toPlan: (raw) => treePlan(trinoJsonStrategy.toRenderModel(raw)),
   toRenderModel(raw) {
     const fragments = toFragments(raw);
     if (fragments === null) return null;

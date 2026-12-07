@@ -1,6 +1,6 @@
 import { classifySelectPrefix } from "./select-prefix";
 import { type AccessTally, type AgentPlanSummary, accessOf } from "./plan-access";
-import type { ExplainAgentReading, ExplainStrategy, ExplainTreeNode } from "./types";
+import { type ExplainAgentReading, type ExplainStrategy, type ExplainTreeNode, treePlan } from "./types";
 
 interface QueryPlanRow {
   id: number;
@@ -87,6 +87,7 @@ export const sqliteQueryplanStrategy: ExplainStrategy = {
   extractPlan(result) {
     return result.rows;
   },
+  toPlan: (raw) => treePlan(sqliteQueryplanStrategy.toRenderModel(raw)),
   toRenderModel(raw) {
     if (!Array.isArray(raw) || raw.length === 0 || !raw.every(isQueryPlanRow)) return null;
     const nodes = new Map<number, ExplainTreeNode>();

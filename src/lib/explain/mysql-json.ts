@@ -1,7 +1,7 @@
 import { classifySelectPrefix } from "./select-prefix";
 import { cellText, isRecord } from "./text-plan";
 import { mysqlTextStrategy } from "./mysql-text";
-import type { ExplainPlanInput, ExplainStrategy, ExplainTreeNode } from "./types";
+import { type ExplainPlanInput, type ExplainStrategy, type ExplainTreeNode, treePlan } from "./types";
 
 /**
  * `EXPLAIN FORMAT=JSON` on the servers whose connect probe accepts it (issue #1389).
@@ -177,6 +177,7 @@ export const mysqlJsonStrategy: ExplainStrategy = {
   extractPlan(result) {
     return result.rows ?? [];
   },
+  toPlan: (raw) => treePlan(mysqlJsonStrategy.toRenderModel(raw)),
   toRenderModel(raw): ExplainPlanInput | null {
     const document = planDocument(raw);
     const rootKey =

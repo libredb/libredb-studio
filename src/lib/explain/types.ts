@@ -34,6 +34,72 @@ export interface ExplainTreeNode {
   children: ExplainTreeNode[];
 }
 
+/** How the costed view draws a step: its icon and its tint. */
+export type PlanNodeRole = "full-scan" | "index-scan" | "scan" | "join" | "sort" | "limit" | "aggregate" | "hash";
+
+interface PlanNodeMetrics {
+  readonly estRows?: number;
+  readonly estCost?: number;
+  readonly actualRows?: number;
+  readonly actualTimeMs?: number;
+}
+
+/** One step of a plan: a step with none of the optional members is drawn as the tree view draws it. */
+export interface PlanNode {
+  readonly label: string;
+  /** What the step reads, drawn beside its label. */
+  readonly target?: string;
+  readonly detail?: string;
+  readonly role?: PlanNodeRole;
+  readonly metrics?: PlanNodeMetrics;
+  readonly filter?: string;
+  readonly index?: string;
+  readonly cacheHits?: number;
+  readonly diskReads?: number;
+  readonly children: readonly PlanNode[];
+}
+
+interface PlanFinding {
+  readonly severity: "critical" | "warning" | "info";
+  readonly title: string;
+  readonly description: string;
+}
+
+interface PlanInsight {
+  readonly label: string;
+  readonly value: string;
+  readonly status: "good" | "warning" | "critical";
+}
+
+/** What a plan that reports costs or measurements adds: its presence selects the costed view. */
+export interface PlanCosting {
+  readonly executed: boolean;
+  readonly plannedRows: number;
+  readonly executionTimeMs: number;
+  readonly totalRows: number;
+  readonly totalCost: number;
+  readonly findings: readonly PlanFinding[];
+  readonly insights: readonly PlanInsight[];
+}
+
+/** One plan as every format answers it, whatever engine produced it: the one shape the plan view draws. */
+export interface Plan {
+  /** The plan's root step; null only beside `costing`, for a plan whose steps the renderer could not read. */
+  readonly root: PlanNode | null;
+  /** What the raw tab shows and the AI tab reads: a text as written, any other value as JSON. */
+  readonly raw: unknown;
+  readonly costing?: PlanCosting;
+  /** What the statement would process when run, as the engine words the amount. */
+  readonly processed?: string;
+}
+
+/** The plan of a tree render model: its root and its raw value, or null where the strategy drew none. */
+export function treePlan(model: ExplainPlanInput | null): Plan | null {
+  if (model === null) return null;
+  if (model.kind !== "tree") throw new Error("treePlan reads a tree render model, not a costed one");
+  return { root: model.root, raw: model.raw };
+}
+
 export type ExplainPlanInput =
   | { kind: "postgres-json"; plan: ExplainPlanResult[] }
   | { kind: "tree"; root: ExplainTreeNode; raw: unknown };
@@ -112,6 +178,8 @@ export interface ExplainStrategy {
   extractPlan(result: { rows?: Array<Record<string, unknown>> }): unknown;
   /** Maps the stored raw value to the VisualExplain render model. Never throws; null on foreign shapes. */
   toRenderModel(raw: unknown): ExplainPlanInput | null;
+  /** Maps the stored raw value to the neutral plan. Never throws; null on foreign shapes. */
+  toPlan(raw: unknown): Plan | null;
   /** The agent's reading of this format's estimating plan, once verified; absent reads as unverified. */
   readonly agentReading?: ExplainAgentReading;
 }

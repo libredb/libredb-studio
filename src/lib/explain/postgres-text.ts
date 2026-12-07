@@ -1,7 +1,7 @@
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { isExplainableUnderGrammar } from "./postgres-json";
 import { INDENT, buildTree, cellText, isRecord, withRoot, type PlanLine } from "./text-plan";
-import type { ExplainMode, ExplainPlanInput, ExplainStrategy, ExplainTreeNode } from "./types";
+import { type ExplainMode, type ExplainPlanInput, type ExplainStrategy, type ExplainTreeNode, treePlan } from "./types";
 
 /**
  * Plain `EXPLAIN <sql>` for the PostgreSQL-wire relatives whose grammar refuses
@@ -143,6 +143,7 @@ const readsTextPlans = {
     return result.rows ?? [];
   },
   toRenderModel,
+  toPlan: (raw: unknown) => treePlan(toRenderModel(raw)),
 } as const;
 
 /**

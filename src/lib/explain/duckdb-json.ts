@@ -1,5 +1,5 @@
 import { classifySelectPrefix } from "./select-prefix";
-import type { ExplainStrategy, ExplainTreeNode } from "./types";
+import { type ExplainStrategy, type ExplainTreeNode, treePlan } from "./types";
 
 /**
  * The prefix, and the decision behind it.
@@ -223,6 +223,7 @@ export const duckdbJsonStrategy: ExplainStrategy = {
     if (typeof cell !== "string") return result.rows;
     return parseJsonText(cell) ?? cell;
   },
+  toPlan: (raw) => treePlan(duckdbJsonStrategy.toRenderModel(raw)),
   toRenderModel(raw) {
     const roots = toRoots(raw);
     if (roots === null) return null;

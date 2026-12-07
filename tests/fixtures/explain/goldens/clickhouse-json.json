@@ -65,7 +65,102 @@
             ]
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "Expression: Project names",
+          "children": [
+            {
+              "label": "Limit: preliminary LIMIT",
+              "children": [
+                {
+                  "label": "Sorting: Sorting for ORDER BY",
+                  "children": [
+                    {
+                      "label": "Expression: (Before ORDER BY + Projection)",
+                      "children": [
+                        {
+                          "label": "Expression: (WHERE + Change column names to column identifiers)",
+                          "children": [
+                            {
+                              "label": "ReadFromMergeTree: demo.users",
+                              "children": [
+                                {
+                                  "label": "Index PrimaryKey (id): parts 1/1, granules 1/1",
+                                  "children": [],
+                                  "detail": "condition: (id in [2, +Inf)) | search: binary search"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "raw": [
+          {
+            "Plan": {
+              "Node Type": "Expression",
+              "Node Id": "Expression_7",
+              "Description": "Project names",
+              "Plans": [
+                {
+                  "Node Type": "Limit",
+                  "Node Id": "Limit_6",
+                  "Description": "preliminary LIMIT",
+                  "Plans": [
+                    {
+                      "Node Type": "Sorting",
+                      "Node Id": "Sorting_5",
+                      "Description": "Sorting for ORDER BY",
+                      "Plans": [
+                        {
+                          "Node Type": "Expression",
+                          "Node Id": "Expression_9",
+                          "Description": "(Before ORDER BY + Projection)",
+                          "Plans": [
+                            {
+                              "Node Type": "Expression",
+                              "Node Id": "Expression_10",
+                              "Description": "(WHERE + Change column names to column identifiers)",
+                              "Plans": [
+                                {
+                                  "Node Type": "ReadFromMergeTree",
+                                  "Node Id": "ReadFromMergeTree_0",
+                                  "Description": "demo.users",
+                                  "Indexes": [
+                                    {
+                                      "Type": "PrimaryKey",
+                                      "Keys": [
+                                        "id"
+                                      ],
+                                      "Condition": "(id in [2, +Inf))",
+                                      "Search Algorithm": "binary search",
+                                      "Initial Parts": 1,
+                                      "Selected Parts": 1,
+                                      "Initial Granules": 1,
+                                      "Selected Granules": 1
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
     },
     {
       "name": "extractPlan keeps the cell text when the inner JSON cannot be parsed",
@@ -74,7 +169,8 @@
           "explain": "[{ oops"
         }
       ],
-      "stored": "[{ oops"
+      "stored": "[{ oops",
+      "plan": null
     },
     {
       "name": "extractPlan keeps the cell text when the inner JSON cannot be parsed (2)",
@@ -83,7 +179,8 @@
           "explain": ""
         }
       ],
-      "stored": ""
+      "stored": "",
+      "plan": null
     },
     {
       "name": "extractPlan falls back to the raw rows when there is no explain cell",
@@ -96,20 +193,61 @@
         {
           "nope": 1
         }
-      ]
+      ],
+      "plan": null
     },
     {
       "name": "extractPlan falls back to the raw rows when there is no explain cell (2)",
       "rows": [],
-      "stored": []
+      "stored": [],
+      "plan": null
     },
     {
       "name": "extractPlan falls back to the raw rows when there is no explain cell (3)",
-      "rows": null
+      "rows": null,
+      "plan": null
     },
     {
       "name": "toRenderModel accepts the unparsed cell text as well as the parsed array",
-      "raw": "[{\"Plan\":{\"Node Type\":\"Expression\",\"Node Id\":\"Expression_7\",\"Description\":\"Project names\",\"Plans\":[{\"Node Type\":\"Limit\",\"Node Id\":\"Limit_6\",\"Description\":\"preliminary LIMIT\",\"Plans\":[{\"Node Type\":\"Sorting\",\"Node Id\":\"Sorting_5\",\"Description\":\"Sorting for ORDER BY\",\"Plans\":[{\"Node Type\":\"Expression\",\"Node Id\":\"Expression_9\",\"Description\":\"(Before ORDER BY + Projection)\",\"Plans\":[{\"Node Type\":\"Expression\",\"Node Id\":\"Expression_10\",\"Description\":\"(WHERE + Change column names to column identifiers)\",\"Plans\":[{\"Node Type\":\"ReadFromMergeTree\",\"Node Id\":\"ReadFromMergeTree_0\",\"Description\":\"demo.users\",\"Indexes\":[{\"Type\":\"PrimaryKey\",\"Keys\":[\"id\"],\"Condition\":\"(id in [2, +Inf))\",\"Search Algorithm\":\"binary search\",\"Initial Parts\":1,\"Selected Parts\":1,\"Initial Granules\":1,\"Selected Granules\":1}]}]}]}]}]}]}}]"
+      "raw": "[{\"Plan\":{\"Node Type\":\"Expression\",\"Node Id\":\"Expression_7\",\"Description\":\"Project names\",\"Plans\":[{\"Node Type\":\"Limit\",\"Node Id\":\"Limit_6\",\"Description\":\"preliminary LIMIT\",\"Plans\":[{\"Node Type\":\"Sorting\",\"Node Id\":\"Sorting_5\",\"Description\":\"Sorting for ORDER BY\",\"Plans\":[{\"Node Type\":\"Expression\",\"Node Id\":\"Expression_9\",\"Description\":\"(Before ORDER BY + Projection)\",\"Plans\":[{\"Node Type\":\"Expression\",\"Node Id\":\"Expression_10\",\"Description\":\"(WHERE + Change column names to column identifiers)\",\"Plans\":[{\"Node Type\":\"ReadFromMergeTree\",\"Node Id\":\"ReadFromMergeTree_0\",\"Description\":\"demo.users\",\"Indexes\":[{\"Type\":\"PrimaryKey\",\"Keys\":[\"id\"],\"Condition\":\"(id in [2, +Inf))\",\"Search Algorithm\":\"binary search\",\"Initial Parts\":1,\"Selected Parts\":1,\"Initial Granules\":1,\"Selected Granules\":1}]}]}]}]}]}]}}]",
+      "plan": {
+        "root": {
+          "label": "Expression: Project names",
+          "children": [
+            {
+              "label": "Limit: preliminary LIMIT",
+              "children": [
+                {
+                  "label": "Sorting: Sorting for ORDER BY",
+                  "children": [
+                    {
+                      "label": "Expression: (Before ORDER BY + Projection)",
+                      "children": [
+                        {
+                          "label": "Expression: (WHERE + Change column names to column identifiers)",
+                          "children": [
+                            {
+                              "label": "ReadFromMergeTree: demo.users",
+                              "children": [
+                                {
+                                  "label": "Index PrimaryKey (id): parts 1/1, granules 1/1",
+                                  "children": [],
+                                  "detail": "condition: (id in [2, +Inf)) | search: binary search"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "raw": "[{\"Plan\":{\"Node Type\":\"Expression\",\"Node Id\":\"Expression_7\",\"Description\":\"Project names\",\"Plans\":[{\"Node Type\":\"Limit\",\"Node Id\":\"Limit_6\",\"Description\":\"preliminary LIMIT\",\"Plans\":[{\"Node Type\":\"Sorting\",\"Node Id\":\"Sorting_5\",\"Description\":\"Sorting for ORDER BY\",\"Plans\":[{\"Node Type\":\"Expression\",\"Node Id\":\"Expression_9\",\"Description\":\"(Before ORDER BY + Projection)\",\"Plans\":[{\"Node Type\":\"Expression\",\"Node Id\":\"Expression_10\",\"Description\":\"(WHERE + Change column names to column identifiers)\",\"Plans\":[{\"Node Type\":\"ReadFromMergeTree\",\"Node Id\":\"ReadFromMergeTree_0\",\"Description\":\"demo.users\",\"Indexes\":[{\"Type\":\"PrimaryKey\",\"Keys\":[\"id\"],\"Condition\":\"(id in [2, +Inf))\",\"Search Algorithm\":\"binary search\",\"Initial Parts\":1,\"Selected Parts\":1,\"Initial Granules\":1,\"Selected Granules\":1}]}]}]}]}]}]}}]"
+      }
     },
     {
       "name": "toRenderModel surfaces every Indexes entry as a child of the read node",
@@ -156,7 +294,78 @@
             ]
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "ReadFromMergeTree: demo.orders",
+          "children": [
+            {
+              "label": "Index Min-Max: parts 3/3, granules 3/3",
+              "children": [],
+              "detail": "condition: true"
+            },
+            {
+              "label": "Index Partition: parts 3/3, granules 3/3",
+              "children": [],
+              "detail": "condition: true"
+            },
+            {
+              "label": "Index PrimaryKey: parts 3/3, granules 3/3",
+              "children": [],
+              "detail": "condition: true"
+            },
+            {
+              "label": "Index Skip idx_status: parts 0/3, granules 0/3",
+              "children": [],
+              "detail": "condition: (status in ['paid', 'paid']) | definition: set GRANULARITY 4"
+            }
+          ]
+        },
+        "raw": [
+          {
+            "Plan": {
+              "Node Type": "ReadFromMergeTree",
+              "Description": "demo.orders",
+              "Indexes": [
+                {
+                  "Type": "Min-Max",
+                  "Condition": "true",
+                  "Initial Parts": 3,
+                  "Selected Parts": 3,
+                  "Initial Granules": 3,
+                  "Selected Granules": 3
+                },
+                {
+                  "Type": "Partition",
+                  "Condition": "true",
+                  "Initial Parts": 3,
+                  "Selected Parts": 3,
+                  "Initial Granules": 3,
+                  "Selected Granules": 3
+                },
+                {
+                  "Type": "PrimaryKey",
+                  "Condition": "true",
+                  "Initial Parts": 3,
+                  "Selected Parts": 3,
+                  "Initial Granules": 3,
+                  "Selected Granules": 3
+                },
+                {
+                  "Type": "Skip",
+                  "Name": "idx_status",
+                  "Description": "set GRANULARITY 4",
+                  "Condition": "(status in ['paid', 'paid'])",
+                  "Initial Parts": 3,
+                  "Selected Parts": 0,
+                  "Initial Granules": 3,
+                  "Selected Granules": 0
+                }
+              ]
+            }
+          }
+        ]
+      }
     },
     {
       "name": "toRenderModel keeps plan children ahead of index children",
@@ -176,7 +385,39 @@
             ]
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "ReadFromMergeTree",
+          "children": [
+            {
+              "label": "ReadFromSystemNumbers",
+              "children": []
+            },
+            {
+              "label": "Index PrimaryKey",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "Plan": {
+              "Node Type": "ReadFromMergeTree",
+              "Plans": [
+                {
+                  "Node Type": "ReadFromSystemNumbers"
+                }
+              ],
+              "Indexes": [
+                {
+                  "Type": "PrimaryKey"
+                }
+              ]
+            }
+          }
+        ]
+      }
     },
     {
       "name": "toRenderModel degrades an index entry that omits type, keys or counts",
@@ -205,7 +446,52 @@
             ]
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "ReadFromMergeTree: demo.orders",
+          "children": [
+            {
+              "label": "Index",
+              "children": []
+            },
+            {
+              "label": "Index Skip (status)",
+              "children": []
+            },
+            {
+              "label": "Index MinMax: granules 0/4",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "Plan": {
+              "Node Type": "ReadFromMergeTree",
+              "Description": "demo.orders",
+              "Indexes": [
+                {},
+                {
+                  "Type": "Skip",
+                  "Keys": [
+                    "status",
+                    7,
+                    ""
+                  ],
+                  "Selected Parts": 1
+                },
+                {
+                  "Type": "MinMax",
+                  "Selected Granules": 0,
+                  "Initial Granules": 4,
+                  "Initial Parts": "3"
+                }
+              ]
+            }
+          }
+        ]
+      }
     },
     {
       "name": "toRenderModel treats a node without Plans as a leaf",
@@ -216,7 +502,21 @@
             "Description": "SystemOne"
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "ReadFromStorage: SystemOne",
+          "children": []
+        },
+        "raw": [
+          {
+            "Plan": {
+              "Node Type": "ReadFromStorage",
+              "Description": "SystemOne"
+            }
+          }
+        ]
+      }
     },
     {
       "name": "toRenderModel ignores Plans and Indexes values that are not the expected shape",
@@ -228,7 +528,22 @@
             "Indexes": "none"
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "Union",
+          "children": []
+        },
+        "raw": [
+          {
+            "Plan": {
+              "Node Type": "Union",
+              "Plans": "none",
+              "Indexes": "none"
+            }
+          }
+        ]
+      }
     },
     {
       "name": "toRenderModel ignores Plans and Indexes values that are not the expected shape (2)",
@@ -249,7 +564,36 @@
             ]
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "Union",
+          "children": [
+            {
+              "label": "Limit",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "Plan": {
+              "Node Type": "Union",
+              "Plans": [
+                {
+                  "nope": 1
+                },
+                {
+                  "Node Type": "Limit"
+                }
+              ],
+              "Indexes": [
+                7
+              ]
+            }
+          }
+        ]
+      }
     },
     {
       "name": "toRenderModel omits the description suffix when the node has none",
@@ -279,7 +623,54 @@
             ]
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "Expression",
+          "children": [
+            {
+              "label": "Join: JOIN FillRightFirst",
+              "children": [
+                {
+                  "label": "Expression: Left Pre Join Actions",
+                  "children": []
+                },
+                {
+                  "label": "Expression: Right Pre Join Actions",
+                  "children": []
+                }
+              ]
+            }
+          ]
+        },
+        "raw": [
+          {
+            "Plan": {
+              "Node Type": "Expression",
+              "Node Id": "Expression_20",
+              "Plans": [
+                {
+                  "Node Type": "Join",
+                  "Node Id": "Join_18",
+                  "Description": "JOIN FillRightFirst",
+                  "Plans": [
+                    {
+                      "Node Type": "Expression",
+                      "Node Id": "Expression_16",
+                      "Description": "Left Pre Join Actions"
+                    },
+                    {
+                      "Node Type": "Expression",
+                      "Node Id": "Expression_17",
+                      "Description": "Right Pre Join Actions"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
     },
     {
       "name": "toRenderModel omits the description suffix when the node has none (2)",
@@ -290,12 +681,35 @@
             "Description": ""
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "Limit",
+          "children": []
+        },
+        "raw": [
+          {
+            "Plan": {
+              "Node Type": "Limit",
+              "Description": ""
+            }
+          }
+        ]
+      }
     },
     {
       "name": "toRenderModel accepts the plan node at every wrapper depth the server or storage may present",
       "raw": {
         "Node Type": "Limit"
+      },
+      "plan": {
+        "root": {
+          "label": "Limit",
+          "children": []
+        },
+        "raw": {
+          "Node Type": "Limit"
+        }
       }
     },
     {
@@ -303,6 +717,17 @@
       "raw": {
         "Plan": {
           "Node Type": "Limit"
+        }
+      },
+      "plan": {
+        "root": {
+          "label": "Limit",
+          "children": []
+        },
+        "raw": {
+          "Plan": {
+            "Node Type": "Limit"
+          }
         }
       }
     },
@@ -314,19 +739,35 @@
             "Node Type": "Limit"
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "Limit",
+          "children": []
+        },
+        "raw": [
+          {
+            "Plan": {
+              "Node Type": "Limit"
+            }
+          }
+        ]
+      }
     },
     {
       "name": "toRenderModel rejects shapes that are not ClickHouse plans",
-      "raw": null
+      "raw": null,
+      "plan": null
     },
     {
       "name": "toRenderModel rejects shapes that are not ClickHouse plans (2)",
-      "raw": 7
+      "raw": 7,
+      "plan": null
     },
     {
       "name": "toRenderModel rejects shapes that are not ClickHouse plans (3)",
-      "raw": {}
+      "raw": {},
+      "plan": null
     },
     {
       "name": "toRenderModel rejects shapes that are not ClickHouse plans (4)",
@@ -334,13 +775,15 @@
         {
           "Plan": {}
         }
-      ]
+      ],
+      "plan": null
     },
     {
       "name": "toRenderModel rejects shapes that are not ClickHouse plans (5)",
       "raw": {
         "Node Type": 7
-      }
+      },
+      "plan": null
     },
     {
       "name": "toRenderModel rejects shapes that are not ClickHouse plans (6)",
@@ -350,7 +793,8 @@
           "parent": 0,
           "detail": "SCAN users"
         }
-      ]
+      ],
+      "plan": null
     },
     {
       "name": "toRenderModel rejects cell text that is not JSON",
@@ -368,7 +812,8 @@
             }
           ]
         }
-      ]
+      ],
+      "plan": null
     }
   ],
   "statements": [

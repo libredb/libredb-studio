@@ -1,5 +1,5 @@
 import { classifySelectPrefix } from "./select-prefix";
-import type { ExplainStrategy, ExplainTreeNode } from "./types";
+import { type ExplainStrategy, type ExplainTreeNode, treePlan } from "./types";
 
 /** How many wrapper layers ({ plan }, row arrays) toPlanRoot peels before giving up. */
 const MAX_UNWRAP_DEPTH = 4;
@@ -126,6 +126,7 @@ export const couchbaseJsonStrategy: ExplainStrategy = {
     const plan = result.rows?.[0]?.plan;
     return plan === undefined ? result.rows : plan;
   },
+  toPlan: (raw) => treePlan(couchbaseJsonStrategy.toRenderModel(raw)),
   toRenderModel(raw) {
     const root = toPlanRoot(raw);
     if (!root) return null;

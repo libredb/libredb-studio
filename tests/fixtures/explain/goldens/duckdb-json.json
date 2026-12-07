@@ -55,7 +55,83 @@
             "Order By": "o.total ASC"
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "TOP_N (Top: 3 | Order By: o.total ASC)",
+          "children": [
+            {
+              "label": "HASH_JOIN (Join Type: INNER | Conditions: id = customer_id)",
+              "children": [
+                {
+                  "label": "SEQ_SCAN (Table: warehouse.main.customers | Type: Sequential Scan | Projections: id, name)",
+                  "children": [],
+                  "metrics": {
+                    "estRows": 5
+                  }
+                },
+                {
+                  "label": "SEQ_SCAN (Table: warehouse.main.orders | Type: Sequential Scan | Projections: customer_id, total)",
+                  "children": [],
+                  "metrics": {
+                    "estRows": 1
+                  }
+                }
+              ],
+              "metrics": {
+                "estRows": 1
+              }
+            }
+          ]
+        },
+        "raw": [
+          {
+            "name": "TOP_N",
+            "children": [
+              {
+                "name": "HASH_JOIN",
+                "children": [
+                  {
+                    "name": "SEQ_SCAN",
+                    "children": [],
+                    "extra_info": {
+                      "Table": "warehouse.main.customers",
+                      "Type": "Sequential Scan",
+                      "Projections": [
+                        "id",
+                        "name"
+                      ],
+                      "Estimated Cardinality": "5"
+                    }
+                  },
+                  {
+                    "name": "SEQ_SCAN",
+                    "children": [],
+                    "extra_info": {
+                      "Table": "warehouse.main.orders",
+                      "Type": "Sequential Scan",
+                      "Projections": [
+                        "customer_id",
+                        "total"
+                      ],
+                      "Estimated Cardinality": "1"
+                    }
+                  }
+                ],
+                "extra_info": {
+                  "Join Type": "INNER",
+                  "Conditions": "id = customer_id",
+                  "Estimated Cardinality": "1"
+                }
+              }
+            ],
+            "extra_info": {
+              "Top": "3",
+              "Order By": "o.total ASC"
+            }
+          }
+        ]
+      }
     },
     {
       "name": "hands the rows through when the cell is not the plan text",
@@ -68,16 +144,19 @@
         {
           "other": 1
         }
-      ]
+      ],
+      "plan": null
     },
     {
       "name": "hands the rows through when the cell is not the plan text (2)",
-      "rows": null
+      "rows": null,
+      "plan": null
     },
     {
       "name": "hands the rows through when the cell is not the plan text (3)",
       "rows": [],
-      "stored": []
+      "stored": [],
+      "plan": null
     },
     {
       "name": "keeps the text when it will not parse, so nothing is lost",
@@ -87,7 +166,8 @@
           "explain_value": "not json"
         }
       ],
-      "stored": "not json"
+      "stored": "not json",
+      "plan": null
     },
     {
       "name": "names a node with nothing to say by its operator alone",
@@ -112,7 +192,37 @@
             "Estimated Cardinality": "1"
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "PROJECTION (Projections: 1)",
+          "children": [
+            {
+              "label": "DUMMY_SCAN",
+              "children": []
+            }
+          ],
+          "metrics": {
+            "estRows": 1
+          }
+        },
+        "raw": [
+          {
+            "name": "PROJECTION",
+            "children": [
+              {
+                "name": "DUMMY_SCAN",
+                "children": [],
+                "extra_info": {}
+              }
+            ],
+            "extra_info": {
+              "Projections": "1",
+              "Estimated Cardinality": "1"
+            }
+          }
+        ]
+      }
     },
     {
       "name": "names a node with nothing to say by its operator alone (2)",
@@ -120,7 +230,18 @@
         {
           "name": "SEQ_SCAN"
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "SEQ_SCAN",
+          "children": []
+        },
+        "raw": [
+          {
+            "name": "SEQ_SCAN"
+          }
+        ]
+      }
     },
     {
       "name": "drops an extra_info entry that describes nothing",
@@ -134,7 +255,24 @@
             "Table Index": 7
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "FILTER (Table: t)",
+          "children": []
+        },
+        "raw": [
+          {
+            "name": "FILTER",
+            "extra_info": {
+              "Expression": "",
+              "Projections": [],
+              "Table": "t",
+              "Table Index": 7
+            }
+          }
+        ]
+      }
     },
     {
       "name": "reports no metrics for a node that publishes no estimate",
@@ -145,11 +283,40 @@
             "Estimated Cardinality": "many"
           }
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "SEQ_SCAN",
+          "children": []
+        },
+        "raw": [
+          {
+            "name": "SEQ_SCAN",
+            "extra_info": {
+              "Estimated Cardinality": "many"
+            }
+          }
+        ]
+      }
     },
     {
       "name": "accepts the plan still unparsed, because an older tab may hold the cell text",
-      "raw": "[\n    {\n        \"name\": \"PROJECTION\",\n        \"children\": [\n            {\n                \"name\": \"DUMMY_SCAN\",\n                \"children\": [],\n                \"extra_info\": {}\n            }\n        ],\n        \"extra_info\": {\n            \"Projections\": \"1\",\n            \"Estimated Cardinality\": \"1\"\n        }\n    }\n]"
+      "raw": "[\n    {\n        \"name\": \"PROJECTION\",\n        \"children\": [\n            {\n                \"name\": \"DUMMY_SCAN\",\n                \"children\": [],\n                \"extra_info\": {}\n            }\n        ],\n        \"extra_info\": {\n            \"Projections\": \"1\",\n            \"Estimated Cardinality\": \"1\"\n        }\n    }\n]",
+      "plan": {
+        "root": {
+          "label": "PROJECTION (Projections: 1)",
+          "children": [
+            {
+              "label": "DUMMY_SCAN",
+              "children": []
+            }
+          ],
+          "metrics": {
+            "estRows": 1
+          }
+        },
+        "raw": "[\n    {\n        \"name\": \"PROJECTION\",\n        \"children\": [\n            {\n                \"name\": \"DUMMY_SCAN\",\n                \"children\": [],\n                \"extra_info\": {}\n            }\n        ],\n        \"extra_info\": {\n            \"Projections\": \"1\",\n            \"Estimated Cardinality\": \"1\"\n        }\n    }\n]"
+      }
     },
     {
       "name": "shows every root when the array carries more than one",
@@ -160,7 +327,30 @@
         {
           "name": "DUMMY_SCAN"
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "2 plans",
+          "children": [
+            {
+              "label": "PROJECTION",
+              "children": []
+            },
+            {
+              "label": "DUMMY_SCAN",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "name": "PROJECTION"
+          },
+          {
+            "name": "DUMMY_SCAN"
+          }
+        ]
+      }
     },
     {
       "name": "ignores an array entry that is not a plan node",
@@ -169,7 +359,19 @@
         {
           "name": "PROJECTION"
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "PROJECTION",
+          "children": []
+        },
+        "raw": [
+          null,
+          {
+            "name": "PROJECTION"
+          }
+        ]
+      }
     },
     {
       "name": "ignores a child that is not a plan node, and a children field that is not a list",
@@ -183,7 +385,29 @@
             }
           ]
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "PROJECTION",
+          "children": [
+            {
+              "label": "SEQ_SCAN",
+              "children": []
+            }
+          ]
+        },
+        "raw": [
+          {
+            "name": "PROJECTION",
+            "children": [
+              "nope",
+              {
+                "name": "SEQ_SCAN"
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "ignores a child that is not a plan node, and a children field that is not a list (2)",
@@ -192,25 +416,41 @@
           "name": "PROJECTION",
           "children": "nope"
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "PROJECTION",
+          "children": []
+        },
+        "raw": [
+          {
+            "name": "PROJECTION",
+            "children": "nope"
+          }
+        ]
+      }
     },
     {
       "name": "returns null for the analyze payload DuckDB answers when profiling fails",
-      "raw": "{\n    \"result\": \"error\"\n}"
+      "raw": "{\n    \"result\": \"error\"\n}",
+      "plan": null
     },
     {
       "name": "returns null for the analyze payload DuckDB answers when profiling fails (2)",
       "raw": {
         "result": "error"
-      }
+      },
+      "plan": null
     },
     {
       "name": "returns null for a shape that is not a DuckDB plan",
-      "raw": null
+      "raw": null,
+      "plan": null
     },
     {
       "name": "returns null for a shape that is not a DuckDB plan (2)",
-      "raw": {}
+      "raw": {},
+      "plan": null
     },
     {
       "name": "returns null for a shape that is not a DuckDB plan (3)",
@@ -218,15 +458,18 @@
         {
           "operator": "SEQ_SCAN"
         }
-      ]
+      ],
+      "plan": null
     },
     {
       "name": "returns null for a shape that is not a DuckDB plan (4)",
-      "raw": 42
+      "raw": 42,
+      "plan": null
     },
     {
       "name": "gives up rather than unwrapping text forever",
-      "raw": "\"\\\"\\\\\\\"[\\\\\\\\n    {\\\\\\\\n        \\\\\\\\\\\\\\\"name\\\\\\\\\\\\\\\": \\\\\\\\\\\\\\\"PROJECTION\\\\\\\\\\\\\\\",\\\\\\\\n        \\\\\\\\\\\\\\\"children\\\\\\\\\\\\\\\": [\\\\\\\\n            {\\\\\\\\n                \\\\\\\\\\\\\\\"name\\\\\\\\\\\\\\\": \\\\\\\\\\\\\\\"DUMMY_SCAN\\\\\\\\\\\\\\\",\\\\\\\\n                \\\\\\\\\\\\\\\"children\\\\\\\\\\\\\\\": [],\\\\\\\\n                \\\\\\\\\\\\\\\"extra_info\\\\\\\\\\\\\\\": {}\\\\\\\\n            }\\\\\\\\n        ],\\\\\\\\n        \\\\\\\\\\\\\\\"extra_info\\\\\\\\\\\\\\\": {\\\\\\\\n            \\\\\\\\\\\\\\\"Projections\\\\\\\\\\\\\\\": \\\\\\\\\\\\\\\"1\\\\\\\\\\\\\\\",\\\\\\\\n            \\\\\\\\\\\\\\\"Estimated Cardinality\\\\\\\\\\\\\\\": \\\\\\\\\\\\\\\"1\\\\\\\\\\\\\\\"\\\\\\\\n        }\\\\\\\\n    }\\\\\\\\n]\\\\\\\"\\\"\""
+      "raw": "\"\\\"\\\\\\\"[\\\\\\\\n    {\\\\\\\\n        \\\\\\\\\\\\\\\"name\\\\\\\\\\\\\\\": \\\\\\\\\\\\\\\"PROJECTION\\\\\\\\\\\\\\\",\\\\\\\\n        \\\\\\\\\\\\\\\"children\\\\\\\\\\\\\\\": [\\\\\\\\n            {\\\\\\\\n                \\\\\\\\\\\\\\\"name\\\\\\\\\\\\\\\": \\\\\\\\\\\\\\\"DUMMY_SCAN\\\\\\\\\\\\\\\",\\\\\\\\n                \\\\\\\\\\\\\\\"children\\\\\\\\\\\\\\\": [],\\\\\\\\n                \\\\\\\\\\\\\\\"extra_info\\\\\\\\\\\\\\\": {}\\\\\\\\n            }\\\\\\\\n        ],\\\\\\\\n        \\\\\\\\\\\\\\\"extra_info\\\\\\\\\\\\\\\": {\\\\\\\\n            \\\\\\\\\\\\\\\"Projections\\\\\\\\\\\\\\\": \\\\\\\\\\\\\\\"1\\\\\\\\\\\\\\\",\\\\\\\\n            \\\\\\\\\\\\\\\"Estimated Cardinality\\\\\\\\\\\\\\\": \\\\\\\\\\\\\\\"1\\\\\\\\\\\\\\\"\\\\\\\\n        }\\\\\\\\n    }\\\\\\\\n]\\\\\\\"\\\"\"",
+      "plan": null
     },
     {
       "name": "stops at a nesting ceiling rather than following a plan that never ends",
@@ -635,7 +878,739 @@
             }
           ]
         }
-      ]
+      ],
+      "plan": {
+        "root": {
+          "label": "PROJECTION",
+          "children": [
+            {
+              "label": "PROJECTION",
+              "children": [
+                {
+                  "label": "PROJECTION",
+                  "children": [
+                    {
+                      "label": "PROJECTION",
+                      "children": [
+                        {
+                          "label": "PROJECTION",
+                          "children": [
+                            {
+                              "label": "PROJECTION",
+                              "children": [
+                                {
+                                  "label": "PROJECTION",
+                                  "children": [
+                                    {
+                                      "label": "PROJECTION",
+                                      "children": [
+                                        {
+                                          "label": "PROJECTION",
+                                          "children": [
+                                            {
+                                              "label": "PROJECTION",
+                                              "children": [
+                                                {
+                                                  "label": "PROJECTION",
+                                                  "children": [
+                                                    {
+                                                      "label": "PROJECTION",
+                                                      "children": [
+                                                        {
+                                                          "label": "PROJECTION",
+                                                          "children": [
+                                                            {
+                                                              "label": "PROJECTION",
+                                                              "children": [
+                                                                {
+                                                                  "label": "PROJECTION",
+                                                                  "children": [
+                                                                    {
+                                                                      "label": "PROJECTION",
+                                                                      "children": [
+                                                                        {
+                                                                          "label": "PROJECTION",
+                                                                          "children": [
+                                                                            {
+                                                                              "label": "PROJECTION",
+                                                                              "children": [
+                                                                                {
+                                                                                  "label": "PROJECTION",
+                                                                                  "children": [
+                                                                                    {
+                                                                                      "label": "PROJECTION",
+                                                                                      "children": [
+                                                                                        {
+                                                                                          "label": "PROJECTION",
+                                                                                          "children": [
+                                                                                            {
+                                                                                              "label": "PROJECTION",
+                                                                                              "children": [
+                                                                                                {
+                                                                                                  "label": "PROJECTION",
+                                                                                                  "children": [
+                                                                                                    {
+                                                                                                      "label": "PROJECTION",
+                                                                                                      "children": [
+                                                                                                        {
+                                                                                                          "label": "PROJECTION",
+                                                                                                          "children": [
+                                                                                                            {
+                                                                                                              "label": "PROJECTION",
+                                                                                                              "children": [
+                                                                                                                {
+                                                                                                                  "label": "PROJECTION",
+                                                                                                                  "children": [
+                                                                                                                    {
+                                                                                                                      "label": "PROJECTION",
+                                                                                                                      "children": [
+                                                                                                                        {
+                                                                                                                          "label": "PROJECTION",
+                                                                                                                          "children": [
+                                                                                                                            {
+                                                                                                                              "label": "PROJECTION",
+                                                                                                                              "children": [
+                                                                                                                                {
+                                                                                                                                  "label": "PROJECTION",
+                                                                                                                                  "children": [
+                                                                                                                                    {
+                                                                                                                                      "label": "PROJECTION",
+                                                                                                                                      "children": [
+                                                                                                                                        {
+                                                                                                                                          "label": "PROJECTION",
+                                                                                                                                          "children": [
+                                                                                                                                            {
+                                                                                                                                              "label": "PROJECTION",
+                                                                                                                                              "children": [
+                                                                                                                                                {
+                                                                                                                                                  "label": "PROJECTION",
+                                                                                                                                                  "children": [
+                                                                                                                                                    {
+                                                                                                                                                      "label": "PROJECTION",
+                                                                                                                                                      "children": [
+                                                                                                                                                        {
+                                                                                                                                                          "label": "PROJECTION",
+                                                                                                                                                          "children": [
+                                                                                                                                                            {
+                                                                                                                                                              "label": "PROJECTION",
+                                                                                                                                                              "children": [
+                                                                                                                                                                {
+                                                                                                                                                                  "label": "PROJECTION",
+                                                                                                                                                                  "children": [
+                                                                                                                                                                    {
+                                                                                                                                                                      "label": "PROJECTION",
+                                                                                                                                                                      "children": [
+                                                                                                                                                                        {
+                                                                                                                                                                          "label": "PROJECTION",
+                                                                                                                                                                          "children": [
+                                                                                                                                                                            {
+                                                                                                                                                                              "label": "PROJECTION",
+                                                                                                                                                                              "children": [
+                                                                                                                                                                                {
+                                                                                                                                                                                  "label": "PROJECTION",
+                                                                                                                                                                                  "children": [
+                                                                                                                                                                                    {
+                                                                                                                                                                                      "label": "PROJECTION",
+                                                                                                                                                                                      "children": [
+                                                                                                                                                                                        {
+                                                                                                                                                                                          "label": "PROJECTION",
+                                                                                                                                                                                          "children": [
+                                                                                                                                                                                            {
+                                                                                                                                                                                              "label": "PROJECTION",
+                                                                                                                                                                                              "children": [
+                                                                                                                                                                                                {
+                                                                                                                                                                                                  "label": "PROJECTION",
+                                                                                                                                                                                                  "children": [
+                                                                                                                                                                                                    {
+                                                                                                                                                                                                      "label": "PROJECTION",
+                                                                                                                                                                                                      "children": [
+                                                                                                                                                                                                        {
+                                                                                                                                                                                                          "label": "PROJECTION",
+                                                                                                                                                                                                          "children": [
+                                                                                                                                                                                                            {
+                                                                                                                                                                                                              "label": "PROJECTION",
+                                                                                                                                                                                                              "children": [
+                                                                                                                                                                                                                {
+                                                                                                                                                                                                                  "label": "PROJECTION",
+                                                                                                                                                                                                                  "children": [
+                                                                                                                                                                                                                    {
+                                                                                                                                                                                                                      "label": "PROJECTION",
+                                                                                                                                                                                                                      "children": [
+                                                                                                                                                                                                                        {
+                                                                                                                                                                                                                          "label": "PROJECTION",
+                                                                                                                                                                                                                          "children": [
+                                                                                                                                                                                                                            {
+                                                                                                                                                                                                                              "label": "PROJECTION",
+                                                                                                                                                                                                                              "children": [
+                                                                                                                                                                                                                                {
+                                                                                                                                                                                                                                  "label": "PROJECTION",
+                                                                                                                                                                                                                                  "children": [
+                                                                                                                                                                                                                                    {
+                                                                                                                                                                                                                                      "label": "PROJECTION",
+                                                                                                                                                                                                                                      "children": [
+                                                                                                                                                                                                                                        {
+                                                                                                                                                                                                                                          "label": "PROJECTION",
+                                                                                                                                                                                                                                          "children": [
+                                                                                                                                                                                                                                            {
+                                                                                                                                                                                                                                              "label": "PROJECTION",
+                                                                                                                                                                                                                                              "children": [
+                                                                                                                                                                                                                                                {
+                                                                                                                                                                                                                                                  "label": "PROJECTION",
+                                                                                                                                                                                                                                                  "children": [
+                                                                                                                                                                                                                                                    {
+                                                                                                                                                                                                                                                      "label": "PROJECTION",
+                                                                                                                                                                                                                                                      "children": [
+                                                                                                                                                                                                                                                        {
+                                                                                                                                                                                                                                                          "label": "PROJECTION",
+                                                                                                                                                                                                                                                          "children": [
+                                                                                                                                                                                                                                                            {
+                                                                                                                                                                                                                                                              "label": "PROJECTION",
+                                                                                                                                                                                                                                                              "children": [
+                                                                                                                                                                                                                                                                {
+                                                                                                                                                                                                                                                                  "label": "PROJECTION",
+                                                                                                                                                                                                                                                                  "children": [
+                                                                                                                                                                                                                                                                    {
+                                                                                                                                                                                                                                                                      "label": "PROJECTION",
+                                                                                                                                                                                                                                                                      "children": [
+                                                                                                                                                                                                                                                                        {
+                                                                                                                                                                                                                                                                          "label": "plan truncated: nesting limit reached",
+                                                                                                                                                                                                                                                                          "children": []
+                                                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                                                      ]
+                                                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                                                  ]
+                                                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                                                              ]
+                                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                                          ]
+                                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                                      ]
+                                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                                  ]
+                                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                                              ]
+                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                          ]
+                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                      ]
+                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                  ]
+                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                              ]
+                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                          ]
+                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                      ]
+                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                  ]
+                                                                                                                                                                                                                }
+                                                                                                                                                                                                              ]
+                                                                                                                                                                                                            }
+                                                                                                                                                                                                          ]
+                                                                                                                                                                                                        }
+                                                                                                                                                                                                      ]
+                                                                                                                                                                                                    }
+                                                                                                                                                                                                  ]
+                                                                                                                                                                                                }
+                                                                                                                                                                                              ]
+                                                                                                                                                                                            }
+                                                                                                                                                                                          ]
+                                                                                                                                                                                        }
+                                                                                                                                                                                      ]
+                                                                                                                                                                                    }
+                                                                                                                                                                                  ]
+                                                                                                                                                                                }
+                                                                                                                                                                              ]
+                                                                                                                                                                            }
+                                                                                                                                                                          ]
+                                                                                                                                                                        }
+                                                                                                                                                                      ]
+                                                                                                                                                                    }
+                                                                                                                                                                  ]
+                                                                                                                                                                }
+                                                                                                                                                              ]
+                                                                                                                                                            }
+                                                                                                                                                          ]
+                                                                                                                                                        }
+                                                                                                                                                      ]
+                                                                                                                                                    }
+                                                                                                                                                  ]
+                                                                                                                                                }
+                                                                                                                                              ]
+                                                                                                                                            }
+                                                                                                                                          ]
+                                                                                                                                        }
+                                                                                                                                      ]
+                                                                                                                                    }
+                                                                                                                                  ]
+                                                                                                                                }
+                                                                                                                              ]
+                                                                                                                            }
+                                                                                                                          ]
+                                                                                                                        }
+                                                                                                                      ]
+                                                                                                                    }
+                                                                                                                  ]
+                                                                                                                }
+                                                                                                              ]
+                                                                                                            }
+                                                                                                          ]
+                                                                                                        }
+                                                                                                      ]
+                                                                                                    }
+                                                                                                  ]
+                                                                                                }
+                                                                                              ]
+                                                                                            }
+                                                                                          ]
+                                                                                        }
+                                                                                      ]
+                                                                                    }
+                                                                                  ]
+                                                                                }
+                                                                              ]
+                                                                            }
+                                                                          ]
+                                                                        }
+                                                                      ]
+                                                                    }
+                                                                  ]
+                                                                }
+                                                              ]
+                                                            }
+                                                          ]
+                                                        }
+                                                      ]
+                                                    }
+                                                  ]
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "raw": [
+          {
+            "name": "PROJECTION",
+            "children": [
+              {
+                "name": "PROJECTION",
+                "children": [
+                  {
+                    "name": "PROJECTION",
+                    "children": [
+                      {
+                        "name": "PROJECTION",
+                        "children": [
+                          {
+                            "name": "PROJECTION",
+                            "children": [
+                              {
+                                "name": "PROJECTION",
+                                "children": [
+                                  {
+                                    "name": "PROJECTION",
+                                    "children": [
+                                      {
+                                        "name": "PROJECTION",
+                                        "children": [
+                                          {
+                                            "name": "PROJECTION",
+                                            "children": [
+                                              {
+                                                "name": "PROJECTION",
+                                                "children": [
+                                                  {
+                                                    "name": "PROJECTION",
+                                                    "children": [
+                                                      {
+                                                        "name": "PROJECTION",
+                                                        "children": [
+                                                          {
+                                                            "name": "PROJECTION",
+                                                            "children": [
+                                                              {
+                                                                "name": "PROJECTION",
+                                                                "children": [
+                                                                  {
+                                                                    "name": "PROJECTION",
+                                                                    "children": [
+                                                                      {
+                                                                        "name": "PROJECTION",
+                                                                        "children": [
+                                                                          {
+                                                                            "name": "PROJECTION",
+                                                                            "children": [
+                                                                              {
+                                                                                "name": "PROJECTION",
+                                                                                "children": [
+                                                                                  {
+                                                                                    "name": "PROJECTION",
+                                                                                    "children": [
+                                                                                      {
+                                                                                        "name": "PROJECTION",
+                                                                                        "children": [
+                                                                                          {
+                                                                                            "name": "PROJECTION",
+                                                                                            "children": [
+                                                                                              {
+                                                                                                "name": "PROJECTION",
+                                                                                                "children": [
+                                                                                                  {
+                                                                                                    "name": "PROJECTION",
+                                                                                                    "children": [
+                                                                                                      {
+                                                                                                        "name": "PROJECTION",
+                                                                                                        "children": [
+                                                                                                          {
+                                                                                                            "name": "PROJECTION",
+                                                                                                            "children": [
+                                                                                                              {
+                                                                                                                "name": "PROJECTION",
+                                                                                                                "children": [
+                                                                                                                  {
+                                                                                                                    "name": "PROJECTION",
+                                                                                                                    "children": [
+                                                                                                                      {
+                                                                                                                        "name": "PROJECTION",
+                                                                                                                        "children": [
+                                                                                                                          {
+                                                                                                                            "name": "PROJECTION",
+                                                                                                                            "children": [
+                                                                                                                              {
+                                                                                                                                "name": "PROJECTION",
+                                                                                                                                "children": [
+                                                                                                                                  {
+                                                                                                                                    "name": "PROJECTION",
+                                                                                                                                    "children": [
+                                                                                                                                      {
+                                                                                                                                        "name": "PROJECTION",
+                                                                                                                                        "children": [
+                                                                                                                                          {
+                                                                                                                                            "name": "PROJECTION",
+                                                                                                                                            "children": [
+                                                                                                                                              {
+                                                                                                                                                "name": "PROJECTION",
+                                                                                                                                                "children": [
+                                                                                                                                                  {
+                                                                                                                                                    "name": "PROJECTION",
+                                                                                                                                                    "children": [
+                                                                                                                                                      {
+                                                                                                                                                        "name": "PROJECTION",
+                                                                                                                                                        "children": [
+                                                                                                                                                          {
+                                                                                                                                                            "name": "PROJECTION",
+                                                                                                                                                            "children": [
+                                                                                                                                                              {
+                                                                                                                                                                "name": "PROJECTION",
+                                                                                                                                                                "children": [
+                                                                                                                                                                  {
+                                                                                                                                                                    "name": "PROJECTION",
+                                                                                                                                                                    "children": [
+                                                                                                                                                                      {
+                                                                                                                                                                        "name": "PROJECTION",
+                                                                                                                                                                        "children": [
+                                                                                                                                                                          {
+                                                                                                                                                                            "name": "PROJECTION",
+                                                                                                                                                                            "children": [
+                                                                                                                                                                              {
+                                                                                                                                                                                "name": "PROJECTION",
+                                                                                                                                                                                "children": [
+                                                                                                                                                                                  {
+                                                                                                                                                                                    "name": "PROJECTION",
+                                                                                                                                                                                    "children": [
+                                                                                                                                                                                      {
+                                                                                                                                                                                        "name": "PROJECTION",
+                                                                                                                                                                                        "children": [
+                                                                                                                                                                                          {
+                                                                                                                                                                                            "name": "PROJECTION",
+                                                                                                                                                                                            "children": [
+                                                                                                                                                                                              {
+                                                                                                                                                                                                "name": "PROJECTION",
+                                                                                                                                                                                                "children": [
+                                                                                                                                                                                                  {
+                                                                                                                                                                                                    "name": "PROJECTION",
+                                                                                                                                                                                                    "children": [
+                                                                                                                                                                                                      {
+                                                                                                                                                                                                        "name": "PROJECTION",
+                                                                                                                                                                                                        "children": [
+                                                                                                                                                                                                          {
+                                                                                                                                                                                                            "name": "PROJECTION",
+                                                                                                                                                                                                            "children": [
+                                                                                                                                                                                                              {
+                                                                                                                                                                                                                "name": "PROJECTION",
+                                                                                                                                                                                                                "children": [
+                                                                                                                                                                                                                  {
+                                                                                                                                                                                                                    "name": "PROJECTION",
+                                                                                                                                                                                                                    "children": [
+                                                                                                                                                                                                                      {
+                                                                                                                                                                                                                        "name": "PROJECTION",
+                                                                                                                                                                                                                        "children": [
+                                                                                                                                                                                                                          {
+                                                                                                                                                                                                                            "name": "PROJECTION",
+                                                                                                                                                                                                                            "children": [
+                                                                                                                                                                                                                              {
+                                                                                                                                                                                                                                "name": "PROJECTION",
+                                                                                                                                                                                                                                "children": [
+                                                                                                                                                                                                                                  {
+                                                                                                                                                                                                                                    "name": "PROJECTION",
+                                                                                                                                                                                                                                    "children": [
+                                                                                                                                                                                                                                      {
+                                                                                                                                                                                                                                        "name": "PROJECTION",
+                                                                                                                                                                                                                                        "children": [
+                                                                                                                                                                                                                                          {
+                                                                                                                                                                                                                                            "name": "PROJECTION",
+                                                                                                                                                                                                                                            "children": [
+                                                                                                                                                                                                                                              {
+                                                                                                                                                                                                                                                "name": "PROJECTION",
+                                                                                                                                                                                                                                                "children": [
+                                                                                                                                                                                                                                                  {
+                                                                                                                                                                                                                                                    "name": "PROJECTION",
+                                                                                                                                                                                                                                                    "children": [
+                                                                                                                                                                                                                                                      {
+                                                                                                                                                                                                                                                        "name": "PROJECTION",
+                                                                                                                                                                                                                                                        "children": [
+                                                                                                                                                                                                                                                          {
+                                                                                                                                                                                                                                                            "name": "PROJECTION",
+                                                                                                                                                                                                                                                            "children": [
+                                                                                                                                                                                                                                                              {
+                                                                                                                                                                                                                                                                "name": "PROJECTION",
+                                                                                                                                                                                                                                                                "children": [
+                                                                                                                                                                                                                                                                  {
+                                                                                                                                                                                                                                                                    "name": "PROJECTION",
+                                                                                                                                                                                                                                                                    "children": [
+                                                                                                                                                                                                                                                                      {
+                                                                                                                                                                                                                                                                        "name": "PROJECTION",
+                                                                                                                                                                                                                                                                        "children": [
+                                                                                                                                                                                                                                                                          {
+                                                                                                                                                                                                                                                                            "name": "PROJECTION",
+                                                                                                                                                                                                                                                                            "children": [
+                                                                                                                                                                                                                                                                              {
+                                                                                                                                                                                                                                                                                "name": "PROJECTION",
+                                                                                                                                                                                                                                                                                "children": [
+                                                                                                                                                                                                                                                                                  {
+                                                                                                                                                                                                                                                                                    "name": "PROJECTION",
+                                                                                                                                                                                                                                                                                    "children": [
+                                                                                                                                                                                                                                                                                      {
+                                                                                                                                                                                                                                                                                        "name": "PROJECTION",
+                                                                                                                                                                                                                                                                                        "children": [
+                                                                                                                                                                                                                                                                                          {
+                                                                                                                                                                                                                                                                                            "name": "PROJECTION",
+                                                                                                                                                                                                                                                                                            "children": [
+                                                                                                                                                                                                                                                                                              {
+                                                                                                                                                                                                                                                                                                "name": "PROJECTION",
+                                                                                                                                                                                                                                                                                                "children": [
+                                                                                                                                                                                                                                                                                                  {
+                                                                                                                                                                                                                                                                                                    "name": "PROJECTION",
+                                                                                                                                                                                                                                                                                                    "children": [
+                                                                                                                                                                                                                                                                                                      {
+                                                                                                                                                                                                                                                                                                        "name": "PROJECTION",
+                                                                                                                                                                                                                                                                                                        "children": [
+                                                                                                                                                                                                                                                                                                          {
+                                                                                                                                                                                                                                                                                                            "name": "PROJECTION",
+                                                                                                                                                                                                                                                                                                            "children": [
+                                                                                                                                                                                                                                                                                                              {
+                                                                                                                                                                                                                                                                                                                "name": "PROJECTION",
+                                                                                                                                                                                                                                                                                                                "children": [
+                                                                                                                                                                                                                                                                                                                  {
+                                                                                                                                                                                                                                                                                                                    "name": "PROJECTION",
+                                                                                                                                                                                                                                                                                                                    "children": [
+                                                                                                                                                                                                                                                                                                                      {
+                                                                                                                                                                                                                                                                                                                        "name": "PROJECTION",
+                                                                                                                                                                                                                                                                                                                        "children": [
+                                                                                                                                                                                                                                                                                                                          {
+                                                                                                                                                                                                                                                                                                                            "name": "PROJECTION",
+                                                                                                                                                                                                                                                                                                                            "children": [
+                                                                                                                                                                                                                                                                                                                              {
+                                                                                                                                                                                                                                                                                                                                "name": "PROJECTION",
+                                                                                                                                                                                                                                                                                                                                "children": [
+                                                                                                                                                                                                                                                                                                                                  {
+                                                                                                                                                                                                                                                                                                                                    "name": "PROJECTION",
+                                                                                                                                                                                                                                                                                                                                    "children": [
+                                                                                                                                                                                                                                                                                                                                      {
+                                                                                                                                                                                                                                                                                                                                        "name": "PROJECTION",
+                                                                                                                                                                                                                                                                                                                                        "children": [
+                                                                                                                                                                                                                                                                                                                                          {
+                                                                                                                                                                                                                                                                                                                                            "name": "SEQ_SCAN",
+                                                                                                                                                                                                                                                                                                                                            "children": []
+                                                                                                                                                                                                                                                                                                                                          }
+                                                                                                                                                                                                                                                                                                                                        ]
+                                                                                                                                                                                                                                                                                                                                      }
+                                                                                                                                                                                                                                                                                                                                    ]
+                                                                                                                                                                                                                                                                                                                                  }
+                                                                                                                                                                                                                                                                                                                                ]
+                                                                                                                                                                                                                                                                                                                              }
+                                                                                                                                                                                                                                                                                                                            ]
+                                                                                                                                                                                                                                                                                                                          }
+                                                                                                                                                                                                                                                                                                                        ]
+                                                                                                                                                                                                                                                                                                                      }
+                                                                                                                                                                                                                                                                                                                    ]
+                                                                                                                                                                                                                                                                                                                  }
+                                                                                                                                                                                                                                                                                                                ]
+                                                                                                                                                                                                                                                                                                              }
+                                                                                                                                                                                                                                                                                                            ]
+                                                                                                                                                                                                                                                                                                          }
+                                                                                                                                                                                                                                                                                                        ]
+                                                                                                                                                                                                                                                                                                      }
+                                                                                                                                                                                                                                                                                                    ]
+                                                                                                                                                                                                                                                                                                  }
+                                                                                                                                                                                                                                                                                                ]
+                                                                                                                                                                                                                                                                                              }
+                                                                                                                                                                                                                                                                                            ]
+                                                                                                                                                                                                                                                                                          }
+                                                                                                                                                                                                                                                                                        ]
+                                                                                                                                                                                                                                                                                      }
+                                                                                                                                                                                                                                                                                    ]
+                                                                                                                                                                                                                                                                                  }
+                                                                                                                                                                                                                                                                                ]
+                                                                                                                                                                                                                                                                              }
+                                                                                                                                                                                                                                                                            ]
+                                                                                                                                                                                                                                                                          }
+                                                                                                                                                                                                                                                                        ]
+                                                                                                                                                                                                                                                                      }
+                                                                                                                                                                                                                                                                    ]
+                                                                                                                                                                                                                                                                  }
+                                                                                                                                                                                                                                                                ]
+                                                                                                                                                                                                                                                              }
+                                                                                                                                                                                                                                                            ]
+                                                                                                                                                                                                                                                          }
+                                                                                                                                                                                                                                                        ]
+                                                                                                                                                                                                                                                      }
+                                                                                                                                                                                                                                                    ]
+                                                                                                                                                                                                                                                  }
+                                                                                                                                                                                                                                                ]
+                                                                                                                                                                                                                                              }
+                                                                                                                                                                                                                                            ]
+                                                                                                                                                                                                                                          }
+                                                                                                                                                                                                                                        ]
+                                                                                                                                                                                                                                      }
+                                                                                                                                                                                                                                    ]
+                                                                                                                                                                                                                                  }
+                                                                                                                                                                                                                                ]
+                                                                                                                                                                                                                              }
+                                                                                                                                                                                                                            ]
+                                                                                                                                                                                                                          }
+                                                                                                                                                                                                                        ]
+                                                                                                                                                                                                                      }
+                                                                                                                                                                                                                    ]
+                                                                                                                                                                                                                  }
+                                                                                                                                                                                                                ]
+                                                                                                                                                                                                              }
+                                                                                                                                                                                                            ]
+                                                                                                                                                                                                          }
+                                                                                                                                                                                                        ]
+                                                                                                                                                                                                      }
+                                                                                                                                                                                                    ]
+                                                                                                                                                                                                  }
+                                                                                                                                                                                                ]
+                                                                                                                                                                                              }
+                                                                                                                                                                                            ]
+                                                                                                                                                                                          }
+                                                                                                                                                                                        ]
+                                                                                                                                                                                      }
+                                                                                                                                                                                    ]
+                                                                                                                                                                                  }
+                                                                                                                                                                                ]
+                                                                                                                                                                              }
+                                                                                                                                                                            ]
+                                                                                                                                                                          }
+                                                                                                                                                                        ]
+                                                                                                                                                                      }
+                                                                                                                                                                    ]
+                                                                                                                                                                  }
+                                                                                                                                                                ]
+                                                                                                                                                              }
+                                                                                                                                                            ]
+                                                                                                                                                          }
+                                                                                                                                                        ]
+                                                                                                                                                      }
+                                                                                                                                                    ]
+                                                                                                                                                  }
+                                                                                                                                                ]
+                                                                                                                                              }
+                                                                                                                                            ]
+                                                                                                                                          }
+                                                                                                                                        ]
+                                                                                                                                      }
+                                                                                                                                    ]
+                                                                                                                                  }
+                                                                                                                                ]
+                                                                                                                              }
+                                                                                                                            ]
+                                                                                                                          }
+                                                                                                                        ]
+                                                                                                                      }
+                                                                                                                    ]
+                                                                                                                  }
+                                                                                                                ]
+                                                                                                              }
+                                                                                                            ]
+                                                                                                          }
+                                                                                                        ]
+                                                                                                      }
+                                                                                                    ]
+                                                                                                  }
+                                                                                                ]
+                                                                                              }
+                                                                                            ]
+                                                                                          }
+                                                                                        ]
+                                                                                      }
+                                                                                    ]
+                                                                                  }
+                                                                                ]
+                                                                              }
+                                                                            ]
+                                                                          }
+                                                                        ]
+                                                                      }
+                                                                    ]
+                                                                  }
+                                                                ]
+                                                              }
+                                                            ]
+                                                          }
+                                                        ]
+                                                      }
+                                                    ]
+                                                  }
+                                                ]
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
     }
   ],
   "statements": [

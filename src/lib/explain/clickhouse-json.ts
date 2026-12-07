@@ -1,5 +1,5 @@
 import { classifySelectPrefix } from "./select-prefix";
-import type { ExplainStrategy, ExplainTreeNode } from "./types";
+import { type ExplainStrategy, type ExplainTreeNode, treePlan } from "./types";
 
 /**
  * `FORMAT <Name>` where nothing but a `SETTINGS` clause or a semicolon follows it.
@@ -189,6 +189,7 @@ export const clickhouseJsonStrategy: ExplainStrategy = {
     if (typeof cell !== "string") return result.rows;
     return parseJsonText(cell) ?? cell;
   },
+  toPlan: (raw) => treePlan(clickhouseJsonStrategy.toRenderModel(raw)),
   toRenderModel(raw) {
     const root = toPlanRoot(raw);
     if (!root) return null;

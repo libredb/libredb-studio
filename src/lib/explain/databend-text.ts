@@ -3,7 +3,7 @@ import { readSqlSpan, type SqlSpan } from "@/lib/sql/spans";
 import { readSqlWord } from "@/lib/sql/words";
 import { classifySelectPrefix } from "./select-prefix";
 import { INDENT, buildTree, cellText, isRecord, withRoot, type PlanLine } from "./text-plan";
-import type { ExplainMode, ExplainPlanInput, ExplainStrategy, ExplainTreeNode } from "./types";
+import { type ExplainMode, type ExplainPlanInput, type ExplainStrategy, type ExplainTreeNode, treePlan } from "./types";
 
 /**
  * The prefix, and the decision behind it.
@@ -377,6 +377,7 @@ export const databendTextStrategy: ExplainStrategy = {
   extractPlan(result) {
     return result.rows ?? [];
   },
+  toPlan: (raw) => treePlan(databendTextStrategy.toRenderModel(raw)),
   toRenderModel(raw): ExplainPlanInput | null {
     if (!Array.isArray(raw) || raw.length === 0 || !raw.every(isRecord)) return null;
     // Shape-driven, as mysql-text: the first column is the plan text whatever it is
