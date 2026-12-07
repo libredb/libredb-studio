@@ -27,7 +27,6 @@ const NO_STATEMENT_FACTS: SqlStatements = {
   identifierQuoting: null,
   terminator: "semicolon",
   previewTimeWindow: null,
-  writtenIn: null,
   selectRowBound: "limit",
   constantPredicate: true,
   multiRowInsert: true,

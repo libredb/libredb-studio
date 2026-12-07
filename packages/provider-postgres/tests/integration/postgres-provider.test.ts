@@ -4812,7 +4812,7 @@ describe("PostgresProvider", () => {
       expect(ENGINE.sqlWriting.forms.inlineRowEdit).toBe("offered");
       expect(ENGINE.sqlWriting.forms.testData).toBe("offered");
       // `LIMIT n OFFSET m`, which Studio's host writes into the statement (#816).
-      expect(ENGINE.sqlText.paging).toEqual({ clause: "limit-offset", unpagedEndings: [] });
+      expect(ENGINE.sqlText.paging).toEqual({ clause: "limit-offset" });
       // BEGIN/COMMIT/ROLLBACK run over one held pool client here, so the toolbar's
       // transaction trio and the sandbox toggle are offered (#464).
       expect(manifestJson.calls.console.transaction).toBe("offered");

@@ -44,7 +44,6 @@ const SLOTS: readonly (readonly [string, (writing: Draft, name: string) => void]
   ["/sqlWriting/unescapeLiteral", (w, name) => (w.unescapeLiteral = name)],
   ["/sqlWriting/quoteIdentifier", (w, name) => (w.quoteIdentifier = name)],
   ["/sqlWriting/placeholder", (w, name) => (w.placeholder = name)],
-  ["/sqlWriting/temporalLiteral", (w, name) => (w.temporalLiteral = name)],
   ["/sqlWriting/inlineEdit/boundEdit", (w, name) => (w.inlineEdit.boundEdit = name)],
   ["/sqlWriting/export/binaryLiteral", (w, name) => (w.export.binaryLiteral = name)],
   ["/sqlWriting/export/declareFromSample", (w, name) => (w.export.declareFromSample = name)],

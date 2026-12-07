@@ -60,7 +60,7 @@ describe("the manifest", () => {
   });
 
   test("the capability answers the legacy provider gave are stated as data: the page, the refresh pattern, Create Table, inline edit and test data", () => {
-    expect(engine?.sqlText?.paging).toEqual({ clause: "limit-offset", unpagedEndings: [] });
+    expect(engine?.sqlText?.paging).toEqual({ clause: "limit-offset" });
     // The SQL base's pattern, which SQLite's provider did not override.
     expect(engine?.editor.schemaRefresh).toEqual({ source: "(CREATE|DROP|ALTER|TRUNCATE)\\b", flags: "i" });
     expect(engine?.sqlWriting?.forms).toEqual({

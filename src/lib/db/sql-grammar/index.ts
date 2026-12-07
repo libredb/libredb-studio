@@ -1,8 +1,8 @@
 /**
  * The SQL grammar row of an engine a catalog entry serves (docs/providers/CONTRACT.md, clause M-78), composed from the
  * SQL text the engine's catalog entry serves, `sqlText.readsSqlText`, `grammar`, `updateTarget` and `completion`, from
- * its package's manifest. Studio binds no function to a grammar slot: an engine's completion quoting is stated as data,
- * and a completion reader named as text is refused by its slot, since admission refuses one a package's engine names.
+ * its package's manifest. Studio binds no function to a grammar slot: an engine's completion quoting and its quoted
+ * qualifier reading are stated as data, which is the only form the schema admits there.
  *
  * A row holds no redaction: the redaction reaches the query event log only as the engine record's grant of it, from the
  * engine's register row, composed per event by ./statement-redaction.ts. That module stays out of this one because the
@@ -31,19 +31,6 @@ export { grammarFromFacts };
 
 type CompletionEntry = SqlTextEntry["completion"];
 
-/**
- * The refusal of a completion reader named as text: engine `id` names `name` at completion slot `slot`, which Studio
- * never binds. A completion reader runs in the browser, so no package function can stand there, and the SDK's manifest
- * validator, which admission runs, refuses a completion reader a package's engine names
- * (packages/provider-sdk/src/manifest/validate.ts): only an entry that reached the composition past admission names
- * one, a host defect.
- */
-function namedCompletionReader(id: string, name: string, slot: keyof CompletionEntry): Error {
-  return new Error(
-    `${id} names the function ${JSON.stringify(name)} at sqlText.completion.${slot}, which Studio never binds: admission refuses a completion function a package's engine names.`,
-  );
-}
-
 /** `name` wrapped in `quote`, each `quote` in it doubled: the delimited name a completion quoting stated as data writes. */
 function delimited(name: string, quote: string): string {
   return `${quote}${name.replaceAll(quote, quote + quote)}${quote}`;
@@ -53,12 +40,9 @@ function delimited(name: string, quote: string): string {
  * The segment formatter `declared` states: for an engine's completion quoting stated as data (`completionQuoting`), a
  * formatter that writes a segment bare exactly where the bare name pattern, compiled once here with no flag, matches it
  * whole and the quoted words do not list it, and otherwise delimited in the quote; null where it states none.
- *
- * @throws {Error} `namedCompletionReader`'s sentence, for a formatter named as text.
  */
-function segmentFormatterOf(id: string, declared: CompletionEntry["formatSegment"]): SegmentFormatter | null {
+function segmentFormatterOf(declared: CompletionEntry["formatSegment"]): SegmentFormatter | null {
   if (declared === null) return null;
-  if (typeof declared === "string") throw namedCompletionReader(id, declared, "formatSegment");
   const bare = new RegExp(declared.bareName);
   const quoted: ReadonlySet<string> = new Set(declared.quotedWords);
   const { quote } = declared;
@@ -73,32 +57,26 @@ function literalSource(text: string): string {
 /**
  * The quoted qualifier reader `declared` states: for a reading stated as data (`quotedQualifierReading`), a reader of
  * the qualifier the text up to a dot ends in when it is written inside the quote, a doubled quote in it read as one,
- * and none otherwise; null where it states none.
- *
- * @throws {Error} `namedCompletionReader`'s sentence, for a reader named as text.
+ * and none otherwise; null where it states none, the reading left out (`absentReading`).
  */
-function quotedQualifierReaderOf(
-  id: string,
-  declared: CompletionEntry["readQuotedQualifier"],
-): QuotedQualifierReader | null {
-  if (declared === null) return null;
-  if (typeof declared === "string") throw namedCompletionReader(id, declared, "readQuotedQualifier");
-  const quote = literalSource(declared.quote);
+function quotedQualifierReaderOf(declared: CompletionEntry["readQuotedQualifier"]): QuotedQualifierReader | null {
+  const reading = declared ?? absentReading("engines[].sqlText.completion.readQuotedQualifier");
+  if (reading === null) return null;
+  const quote = literalSource(reading.quote);
   const qualifier = new RegExp(`${quote}((?:[^${quote}]|${quote}${quote})+)${quote}\\.$`);
-  const doubled = declared.quote + declared.quote;
-  return (textToDot) => textToDot.match(qualifier)?.[1]?.replaceAll(doubled, declared.quote);
+  const doubled = reading.quote + reading.quote;
+  return (textToDot) => textToDot.match(qualifier)?.[1]?.replaceAll(doubled, reading.quote);
 }
 
 /**
- * Engine `id`'s grammar row, composed from `entry`, its projected SQL text: the grammar by `grammarFromFacts`;
+ * The grammar row composed from `entry`, an engine's projected SQL text: the grammar by `grammarFromFacts`;
  * `readsSqlText` as declared; the update target's flag, its two word lists and its select list heads as sets in the
  * declared order, the heads a declaration leaves out composed as an empty set (`absentReading`); and each completion reader written from
- * its data, or null. The row holds no redaction. The row and every record in it are frozen, a trailing limit clause
- * apart, whose `lastIndex` is the engine's to write.
- *
- * @throws {Error} Naming the engine, the name and the slot, for a completion reader named as text at either slot.
+ * its data, or null, the quoted qualifier reading a declaration leaves out composed as none. The row holds no
+ * redaction. The row and every record in it are frozen, a trailing limit clause apart, whose `lastIndex` is the
+ * engine's to write.
  */
-export function composeSqlGrammar(id: string, entry: SqlTextEntry): SqlGrammarSpec {
+export function composeSqlGrammar(entry: SqlTextEntry): SqlGrammarSpec {
   const { updateTarget, completion } = entry;
   return Object.freeze({
     grammar: grammarFromFacts(entry.grammar),
@@ -112,8 +90,8 @@ export function composeSqlGrammar(id: string, entry: SqlTextEntry): SqlGrammarSp
       ),
     }),
     completion: Object.freeze({
-      formatSegment: segmentFormatterOf(id, completion.formatSegment),
-      readQuotedQualifier: quotedQualifierReaderOf(id, completion.readQuotedQualifier),
+      formatSegment: segmentFormatterOf(completion.formatSegment),
+      readQuotedQualifier: quotedQualifierReaderOf(completion.readQuotedQualifier),
     }),
   });
 }
@@ -154,12 +132,9 @@ const COMPOSED_SQL_TEXT = new WeakMap<object, Map<string, SqlGrammarSpec>>();
  * `engine`'s grammar row, the one every browser reader of its statement text reads: Studio's no-connection row for
  * undefined; null where its catalog entry serves no SQL text, which is every engine whose register row reviewed no
  * grammar and every engine that states none (docs/providers/CONTRACT.md, clause C-116); and otherwise the row
- * `composeSqlGrammar` composes from the entry's declared SQL text under its id, once per entry. A browser reader
- * handed null reads the text with no grammar: it declines what it would read the text for, by name where the reader
- * has a surface to say so on, and never reads the text under another grammar.
- *
- * @throws {Error} `composeSqlGrammar`'s sentence naming the engine, the name and the slot, for a completion reader the
- * entry names as text: a host defect, since admission refuses a package's engine that names one.
+ * `composeSqlGrammar` composes from the entry's declared SQL text, once per entry and id. A browser reader handed null
+ * reads the text with no grammar: it declines what it would read the text for, by name where the reader has a surface
+ * to say so on, and never reads the text under another grammar.
  */
 export function sqlTextOf(engine: SqlTextEngine | undefined): SqlGrammarSpec | null {
   if (engine === undefined) return NO_CONNECTION_SQL_GRAMMAR;
@@ -168,7 +143,7 @@ export function sqlTextOf(engine: SqlTextEngine | undefined): SqlGrammarSpec | n
   const composed = COMPOSED_SQL_TEXT.get(entry) ?? new Map<string, SqlGrammarSpec>();
   const known = composed.get(engine.id);
   if (known !== undefined) return known;
-  const row = composeSqlGrammar(engine.id, entry);
+  const row = composeSqlGrammar(entry);
   composed.set(engine.id, row);
   COMPOSED_SQL_TEXT.set(entry, composed);
   return row;

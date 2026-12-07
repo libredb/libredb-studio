@@ -167,11 +167,8 @@ describe("the manifest", () => {
       source: "\\b(CREATE|DROP|ALTER|RENAME|TRUNCATE|ATTACH|DETACH)\\b",
       flags: "i",
     });
-    expect(engine?.sqlWriting?.forms).toEqual({
-      createTable: null,
-      inlineRowEdit: "not-offered",
-      testData: "not-offered",
-    });
+    // An engine that offers no Create Table form, no inline row edit and no test data leaves its forms out (#3252).
+    expect(engine?.sqlWriting?.forms).toBeUndefined();
     expect(engine?.editor.explainFormat).toBe("clickhouse-json");
     expect(engine?.connection.defaults).toEqual({ port: 8123 });
   });

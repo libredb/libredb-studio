@@ -25,6 +25,7 @@
  * The input is held to `SqlWritingInput` here (`sqlWritingInput`) before anything is called, for the route and the
  * library alike, since both read a value a browser sent.
  */
+import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import { ANSWER_LIST_MAX } from "@libredb/provider-sdk/calls";
 import {
   type MigrationColumn,
@@ -350,7 +351,10 @@ function packageBoundEdit(engine: EngineRecord): NonNullable<InlineEditSpec["bou
 function serverSqlWriting(engine: EngineRecord): SqlWritingSpec {
   const entry = engine.client.sqlWriting;
   if (entry === null) throw new Error(`serverSqlWriting: the engine ${engine.id} states no SQL writing`);
-  const { typedLiteral, declareFromSample, createTableKey } = entry.export;
+  const { typedLiteral } = entry.export;
+  const declareFromSample =
+    entry.export.declareFromSample ?? absentReading("engines[].sqlWriting.export.declareFromSample");
+  const createTableKey = entry.export.createTableKey ?? absentReading("engines[].sqlWriting.export.createTableKey");
   const own: PackageSqlWritingFunctions = Object.freeze({
     ...(ownSqlWritingName("typedLiteral", typedLiteral) === undefined
       ? {}
@@ -361,7 +365,7 @@ function serverSqlWriting(engine: EngineRecord): SqlWritingSpec {
     ...(ownSqlWritingName("boundEdit", entry.inlineEdit.boundEdit) === undefined
       ? {}
       : { boundEdit: packageBoundEdit(engine) }),
-    ...(ownSqlWritingName("createTableKeyClause", createTableKey?.clause ?? null) === undefined
+    ...(ownSqlWritingName("createTableKeyClause", createTableKey === null ? null : createTableKey.clause) === undefined
       ? {}
       : { createTableKeyClause: packageCreateTableKeyClause(engine) }),
   });

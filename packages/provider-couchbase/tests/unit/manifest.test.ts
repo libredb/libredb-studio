@@ -47,7 +47,6 @@ describe("the manifest", () => {
       identifierQuoting: "backtick-always",
       terminator: "semicolon",
       previewTimeWindow: null,
-      writtenIn: null,
       // The legacy provider answered no TOP bound, so Generate Query wrote the shared LIMIT.
       selectRowBound: "limit",
       // The legacy provider answered neither grammar fact false, so Generate Query wrote WHERE 1=1 and an INSERT
@@ -103,7 +102,7 @@ describe("the manifest", () => {
   test("Studio pages with LIMIT and OFFSET, run_read_query names a SELECT, and the refresh pattern is the legacy one", () => {
     // The legacy `prepareQuery` paged through the shared limiter with LIMIT n OFFSET m, and the read query forms row
     // of src/lib/sql/read-query-forms.ts at 99045ca7a named "a SELECT (a WITH is fine)".
-    expect(engine?.sqlText?.paging).toEqual({ clause: "limit-offset", unpagedEndings: [] });
+    expect(engine?.sqlText?.paging).toEqual({ clause: "limit-offset" });
     expect(engine?.sqlText?.readQueryForms).toEqual({ statements: "a SELECT (a WITH is fine)" });
     expect(engine?.editor.schemaRefresh).toEqual({
       source: "\\b(CREATE|DROP|ALTER)\\s+(COLLECTION|SCOPE|INDEX)\\b",

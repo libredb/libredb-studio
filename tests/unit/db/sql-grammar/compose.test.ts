@@ -3,8 +3,8 @@
  * declaration authors. A row holds no redaction: the query event log reads the engine record's grant of it, composed by
  * src/lib/db/sql-grammar/statement-redaction.ts.
  *
- * This file holds the composition itself: the absent readings left out, each clause compiled once, every level frozen,
- * and a completion reader named as text refused naming the engine and the slot.
+ * This file holds the composition itself: the absent readings left out, each clause compiled once and every level
+ * frozen.
  */
 import { describe, expect, test } from "bun:test";
 import type { GrammarFacts } from "@libredb/provider-sdk/manifest";
@@ -20,7 +20,7 @@ import { byCodeUnit, composeSqlGrammar } from "@/lib/db/sql-grammar";
  */
 const LIBREDB_TEXT = committedPackageEngineDeclaration("provider-libredb", "libredb")
   .sqlText as unknown as SqlTextEntry;
-const LIBREDB_GRAMMAR = composeSqlGrammar("libredb", LIBREDB_TEXT);
+const LIBREDB_GRAMMAR = composeSqlGrammar(LIBREDB_TEXT);
 
 /** The facts every grammar states, which the composition never leaves out. */
 const REQUIRED_FACTS = [
@@ -70,7 +70,6 @@ describe("Studio's SQL grammar, composed from the declarations", () => {
 
   test("a grammar fact at the reading its absence has is left out, and every other fact is the declaration's", () => {
     const absent = composeSqlGrammar(
-      "libredb",
       libredbWith({
         tripleQuotedStrings: false,
         backtickBackslashEscapes: false,
@@ -119,7 +118,7 @@ describe("Studio's SQL grammar, composed from the declarations", () => {
       confirmConfigKeys: [],
       explainExecutesWithAnalyze: true,
     };
-    const composed = composeSqlGrammar("libredb", libredbWith(stated));
+    const composed = composeSqlGrammar(libredbWith(stated));
     const facts = Object.fromEntries(
       Object.entries(composed.grammar).filter(([fact]) => fact !== "trailingLimitClauses"),
     );
@@ -134,26 +133,24 @@ describe("Studio's SQL grammar, composed from the declarations", () => {
     });
     // The facts in the declaration's member order: a declaration stating them in another order composes in that order.
     const reordered = Object.fromEntries(Object.entries(LIBREDB_TEXT.grammar).reverse()) as GrammarFacts;
-    const libredb = composeSqlGrammar("libredb", { ...LIBREDB_TEXT, grammar: reordered });
+    const libredb = composeSqlGrammar({ ...LIBREDB_TEXT, grammar: reordered });
     expect(Object.keys(libredb.grammar)).toEqual([...Object.keys(LIBREDB_GRAMMAR.grammar)].reverse());
   });
 
   test("a fact at the reading its absence has is left out whatever order its members are stated in", () => {
     // The browser's catalog is its canonical text parsed back, so every record in it arrives with its members sorted.
     const sorted = JSON.parse(canonicalJsonText(LIBREDB_TEXT, "SQL text")) as SqlTextEntry;
-    const composed = composeSqlGrammar("libredb", sorted);
+    const composed = composeSqlGrammar(sorted);
     expect(composed.grammar).toEqual(LIBREDB_GRAMMAR.grammar);
     expect(Object.hasOwn(composed.grammar, "completionWords")).toBe(
       Object.hasOwn(LIBREDB_GRAMMAR.grammar, "completionWords"),
     );
     // A record at its absent reading in another member order is left out, and one that states words is kept.
     const reversed = composeSqlGrammar(
-      "libredb",
       libredbWith({ completionWords: { functions: [], keywords: [] } as GrammarFacts["completionWords"] }),
     );
     expect(Object.hasOwn(reversed.grammar, "completionWords")).toBe(false);
     const words = composeSqlGrammar(
-      "libredb",
       libredbWith({ completionWords: { functions: ["NOW"], keywords: [] } as GrammarFacts["completionWords"] }),
     );
     expect(words.grammar.completionWords).toEqual({ functions: ["NOW"], keywords: [] });
@@ -164,20 +161,35 @@ describe("Studio's SQL grammar, composed from the declarations", () => {
     // composition writes its none, so a reader never meets an absent list.
     const updateTarget = structuredClone(LIBREDB_TEXT.updateTarget);
     Reflect.deleteProperty(updateTarget, "selectListHeads");
-    const row = composeSqlGrammar("libredb", { ...LIBREDB_TEXT, updateTarget });
+    const row = composeSqlGrammar({ ...LIBREDB_TEXT, updateTarget });
     expect(row.updateTarget.selectListHeads).toBeInstanceOf(Set);
     expect([...row.updateTarget.selectListHeads]).toEqual([]);
     expect(Object.isFrozen(row.updateTarget.selectListHeads)).toBe(true);
-    const topped = composeSqlGrammar("libredb", {
+    const topped = composeSqlGrammar({
       ...LIBREDB_TEXT,
       updateTarget: { ...updateTarget, selectListHeads: ["top"] },
     });
     expect([...topped.updateTarget.selectListHeads]).toEqual(["top"]);
   });
 
+  test("a completion that states no quoted qualifier reader composes none", () => {
+    // An engine with no quoted qualifier reading leaves the member out (#3252); the composition writes its none, so a
+    // reader never meets an absent reading.
+    const completion = structuredClone(LIBREDB_TEXT.completion);
+    Reflect.deleteProperty(completion, "readQuotedQualifier");
+    const row = composeSqlGrammar({ ...LIBREDB_TEXT, completion });
+    expect(row.completion.readQuotedQualifier).toBeNull();
+    // A stated reading is read: the quoted qualifier before the dot, a doubled quote in it read as one.
+    const read = composeSqlGrammar({
+      ...LIBREDB_TEXT,
+      completion: { ...completion, readQuotedQualifier: { quote: '"' } },
+    });
+    expect(read.completion.readQuotedQualifier?.('SELECT "My ""T""".')).toBe('My "T"');
+  });
+
   test("each trailing limit clause is compiled once, when its row is composed", () => {
     const entry = libredbWith({ trailingLimitClauses: [PLANTED_CLAUSE] });
-    const row = composeSqlGrammar("libredb", entry);
+    const row = composeSqlGrammar(entry);
     const clauses = row.grammar.trailingLimitClauses;
     expect(clauses.map((clause) => ({ source: clause.source, flags: clause.flags }))).toEqual([PLANTED_CLAUSE]);
     expect(clauses.every((clause) => clause instanceof RegExp)).toBe(true);
@@ -186,7 +198,7 @@ describe("Studio's SQL grammar, composed from the declarations", () => {
     // The registry's resolution of a type to its composed row read the same objects until LibreDB, the last bundled
     // engine, moved into its provider package (#3182): a package record holds its own composed grammar (backlog PP398).
     // A composition compiles its own.
-    const again = composeSqlGrammar("libredb", entry);
+    const again = composeSqlGrammar(entry);
     expect(again.grammar.trailingLimitClauses[0]).not.toBe(clauses[0]);
     expect(again.grammar.trailingLimitClauses[0]).toEqual(clauses[0]);
   });
@@ -195,40 +207,9 @@ describe("Studio's SQL grammar, composed from the declarations", () => {
     expect(frozenThrough(LIBREDB_GRAMMAR)).toBe(true);
     expect(Object.isFrozen(LIBREDB_GRAMMAR.grammar.trailingLimitClauses)).toBe(true);
     // A clause is a RegExp, left unfrozen: its lastIndex is the engine's to write.
-    const planted = composeSqlGrammar("libredb", libredbWith({ trailingLimitClauses: [PLANTED_CLAUSE] }));
+    const planted = composeSqlGrammar(libredbWith({ trailingLimitClauses: [PLANTED_CLAUSE] }));
     expect(Object.isFrozen(planted.grammar.trailingLimitClauses)).toBe(true);
     expect(Object.isFrozen(planted.grammar.trailingLimitClauses[0])).toBe(false);
-  });
-
-  test("a completion reader named as text is refused naming the engine and the slot", () => {
-    const libredb = LIBREDB_TEXT;
-    const refusal = (name: string, slot: string) =>
-      `libredb names the function ${JSON.stringify(name)} at sqlText.completion.${slot}, which Studio never binds: admission refuses a completion function a package's engine names.`;
-    expect(() =>
-      composeSqlGrammar("libredb", {
-        ...libredb,
-        completion: { ...libredb.completion, formatSegment: "formatSegment" },
-      }),
-    ).toThrow(refusal("formatSegment", "formatSegment"));
-    expect(() =>
-      composeSqlGrammar("libredb", {
-        ...libredb,
-        completion: { formatSegment: null, readQuotedQualifier: "readQuotedQualifier" },
-      }),
-    ).toThrow(refusal("readQuotedQualifier", "readQuotedQualifier"));
-    // A slot's name given at the other slot is refused at the slot it is given at.
-    expect(() =>
-      composeSqlGrammar("libredb", {
-        ...libredb,
-        completion: { formatSegment: "readQuotedQualifier", readQuotedQualifier: null },
-      }),
-    ).toThrow(refusal("readQuotedQualifier", "formatSegment"));
-    expect(() =>
-      composeSqlGrammar("libredb", {
-        ...libredb,
-        completion: { formatSegment: null, readQuotedQualifier: "formatSegment" },
-      }),
-    ).toThrow(refusal("formatSegment", "readQuotedQualifier"));
   });
 });
 

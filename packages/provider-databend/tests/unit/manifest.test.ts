@@ -243,7 +243,6 @@ describe("the manifest", () => {
       identifierQuoting: capabilities.identifierQuoting as "backtick-always",
       terminator: "semicolon",
       previewTimeWindow: null,
-      writtenIn: null,
       // The legacy provider answered no TOP bound, so Generate Query wrote the shared LIMIT.
       selectRowBound: "limit",
       // The legacy provider answered neither grammar fact false, so Generate Query wrote WHERE 1=1 and an INSERT
@@ -254,7 +253,7 @@ describe("the manifest", () => {
       requestFunctions: null,
     });
     expect(capabilities.supportsResultPagination).toBe(true);
-    expect(engine.sqlText?.paging).toEqual({ clause: "limit-offset", unpagedEndings: [] });
+    expect(engine.sqlText?.paging).toEqual({ clause: "limit-offset" });
     expect(engine.sqlText).not.toHaveProperty("readQueryForms");
     // Studio compiles the pattern with the flag i.
     expect(engine.editor.schemaRefresh).toEqual({ source: capabilities.schemaRefreshPattern, flags: "i" });

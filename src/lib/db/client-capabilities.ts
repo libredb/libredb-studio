@@ -332,9 +332,10 @@ function sqlStatementMembers(
 
 /**
  * The members `forms`, the forms an engine's SQL writing states, answers: the Create Table form in Studio's form
- * (`CreateTableSpec`), its auto-increment key left out where the form states none and `sequence` written only where
- * true, the form's identifier byte bound as `maxIdentifierBytes` where it states one, and the inline row edit and test
- * data offers as booleans; none where the engine states no forms, or no SQL writing; see `recordCapabilities`.
+ * (`CreateTableSpec`), none where the forms leave it out (`absentReading`), its auto-increment key left out where the
+ * form states none and `sequence` written only where true, the form's identifier byte bound as `maxIdentifierBytes`
+ * where it states one, and the inline row edit and test data offers as booleans; none where the engine states no
+ * forms, or no SQL writing; see `recordCapabilities`.
  *
  * @throws {Error} A host defect, naming the engine, when a stated Create Table form lists no column type, which
  * admission refuses.
@@ -347,18 +348,18 @@ function writingFormMembers(
   "createTable" | "maxIdentifierBytes" | "supportsInlineRowEdit" | "supportsTestDataGeneration"
 > {
   if (forms === undefined) return {};
+  const createTable = forms.createTable ?? absentReading("engines[].sqlWriting.forms.createTable");
   return {
-    ...(forms.createTable === null ? {} : { createTable: createTableSpec(engine, forms.createTable) }),
-    ...(forms.createTable?.maxIdentifierBytes === undefined
-      ? {}
-      : { maxIdentifierBytes: forms.createTable.maxIdentifierBytes }),
+    ...(createTable === null ? {} : { createTable: createTableSpec(engine, createTable) }),
+    ...(createTable?.maxIdentifierBytes === undefined ? {} : { maxIdentifierBytes: createTable.maxIdentifierBytes }),
     supportsInlineRowEdit: forms.inlineRowEdit === "offered",
     supportsTestDataGeneration: forms.testData === "offered",
   };
 }
 
 /**
- * `form`, a Create Table form `engine` states, in Studio's form; see `writingFormMembers`.
+ * `form`, a Create Table form `engine` states, in Studio's form, its auto-increment key and column constraints a form
+ * leaves out composed as none (`absentReading`); see `writingFormMembers`.
  *
  * @throws {Error} A host defect, naming the engine, when `form` lists no column type, which admission refuses.
  */
@@ -372,16 +373,18 @@ function createTableSpec(
       `The engine ${quoteTypeId(engine.id)} declares a Create Table form listing no column type, which admission refuses: a host defect.`,
     );
   }
+  const autoIncrement = form.autoIncrement ?? absentReading("engines[].sqlWriting.forms.createTable.autoIncrement");
   return Object.freeze({
-    ...(form.autoIncrement === null
+    ...(autoIncrement === null
       ? {}
       : {
           autoIncrement: Object.freeze({
-            clause: form.autoIncrement.clause,
-            ...(form.autoIncrement.sequence ? { sequence: true as const } : {}),
+            clause: autoIncrement.clause,
+            ...(autoIncrement.sequence ? { sequence: true as const } : {}),
           }),
         }),
-    columnConstraints: form.columnConstraints,
+    columnConstraints:
+      form.columnConstraints ?? absentReading("engines[].sqlWriting.forms.createTable.columnConstraints"),
     keyType: form.keyType,
     types: Object.freeze([first, ...rest] as const),
   });

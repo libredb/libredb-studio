@@ -633,12 +633,10 @@
           "extraSetOperators": []
         },
         "completion": {
-          "formatSegment": null,
-          "readQuotedQualifier": null
+          "formatSegment": null
         },
         "paging": {
-          "clause": "limit-offset",
-          "unpagedEndings": []
+          "clause": "limit-offset"
         }
       },
       "sqlWriting": {
@@ -763,11 +761,6 @@
           "insertForm": "select",
           "declareFromSample": "snowflakeDeclareFromSample",
           "typedLiteral": "snowflakeLiteral"
-        },
-        "forms": {
-          "createTable": null,
-          "inlineRowEdit": "not-offered",
-          "testData": "not-offered"
         }
       },
       "migrationDdl": {
@@ -799,7 +792,6 @@
         "identifierQuoting": "double-always",
         "terminator": "semicolon",
         "previewTimeWindow": null,
-        "writtenIn": null,
         "selectRowBound": "limit",
         "constantPredicate": true,
         "multiRowInsert": true,

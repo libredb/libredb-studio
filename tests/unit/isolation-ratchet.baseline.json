@@ -21,7 +21,7 @@
     "parity.openGaps": 0,
     "coreSource.filesWithEngineInPath": 25,
     "contract.singleConsumerMembers": 162,
-    "contract.unclassifiedStampedMembers": 9,
+    "contract.unclassifiedStampedMembers": 1,
     "contract.smallestEngineMembers": 60,
     "legacyForks.offersLegacyProvider": 0,
     "legacyForks.legacyProviderType": 0,
@@ -410,15 +410,7 @@
       "runtime.stateDirectory"
     ],
     "contract.unclassifiedStampedMemberNames": [
-      "engines[].migrationDdl.reasons",
-      "engines[].sqlStatements.writtenIn",
-      "engines[].sqlText.completion.readQuotedQualifier",
-      "engines[].sqlText.paging.unpagedEndings",
-      "engines[].sqlText.readQueryForms.sessionPaging.pagesWithOffset",
-      "engines[].sqlWriting.export.declareFromSample",
-      "engines[].sqlWriting.forms.createTable",
-      "engines[].sqlWriting.forms.createTable.autoIncrement",
-      "engines[].sqlWriting.forms.createTable.columnConstraints"
+      "engines[].migrationDdl.reasons"
     ],
     "contract.smallestEngineMemberNames": [
       "engines[].connection",

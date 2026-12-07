@@ -2,8 +2,7 @@
  * The browser reads an engine's SQL text from its catalog entry, never its type: `sqlTextOf` composes the entry's
  * served declared SQL text once per entry under the engine's id, so a package engine's row holds the grammar the server
  * composes its record's statement grammar from (docs/providers/CONTRACT.md, clause C-116). No connection reads Studio's
- * no-connection grammar, an entry serving none has none, and a completion reader named as text is refused naming the
- * engine and the slot.
+ * no-connection grammar, and an entry serving none has none.
  *
  * Every engine is read from a browser's copy of a catalog, the canonical text parsed back: the published one
  * (tests/helpers/generator-engine.ts) or one serving a planted package engine whose id is generated at run time
@@ -61,22 +60,6 @@ describe("an engine's SQL text from its catalog entry", () => {
     expect([...row.updateTarget.extraQueryOpeners]).toEqual([...record.sqlText.updateTarget.extraQueryOpeners]);
     expect([...row.updateTarget.extraSetOperators]).toEqual([...record.sqlText.updateTarget.extraSetOperators]);
     expect(row.completion).toEqual({ formatSegment: null, readQuotedQualifier: null });
-  });
-
-  test("an entry naming a completion reader as text is refused naming the engine and the slot", () => {
-    const { engine } = plantedSqlEngine();
-    // Admission refuses a completion function a package's engine names, so only a planted entry reaches these arms:
-    // each slot's own name, and a name Studio never held.
-    expect(() =>
-      sqlTextOf(withCompletion(engine, { formatSegment: "formatSegment", readQuotedQualifier: null })),
-    ).toThrow(
-      `${engine.id} names the function "formatSegment" at sqlText.completion.formatSegment, which Studio never binds: admission refuses a completion function a package's engine names.`,
-    );
-    expect(() =>
-      sqlTextOf(withCompletion(engine, { formatSegment: null, readQuotedQualifier: "acmeReadQualifier" })),
-    ).toThrow(
-      `${engine.id} names the function "acmeReadQualifier" at sqlText.completion.readQuotedQualifier, which Studio never binds: admission refuses a completion function a package's engine names.`,
-    );
   });
 
   test("completion quoting stated as data quotes a segment its bare name pattern or quoted words refuse, and reads a quoted qualifier back", () => {

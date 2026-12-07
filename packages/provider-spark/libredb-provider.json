@@ -349,8 +349,7 @@
           "extraSetOperators": []
         },
         "completion": {
-          "formatSegment": null,
-          "readQuotedQualifier": null
+          "formatSegment": null
         }
       },
       "sqlWriting": {
@@ -473,13 +472,7 @@
             "-Infinity": "CAST('-Infinity' AS DOUBLE)"
           },
           "insertForm": "values",
-          "declareFromSample": null,
           "typedLiteral": "sparkLiteral"
-        },
-        "forms": {
-          "createTable": null,
-          "inlineRowEdit": "not-offered",
-          "testData": "not-offered"
         }
       },
       "migrationDdl": {

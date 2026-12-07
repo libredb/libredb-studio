@@ -202,12 +202,10 @@
           "extraSetOperators": []
         },
         "completion": {
-          "formatSegment": null,
-          "readQuotedQualifier": null
+          "formatSegment": null
         },
         "paging": {
-          "clause": "offset-limit",
-          "unpagedEndings": []
+          "clause": "offset-limit"
         }
       },
       "sqlWriting": {
@@ -336,7 +334,6 @@
             "-Infinity": "NULL"
           },
           "insertForm": "values",
-          "declareFromSample": null,
           "typedLiteral": "trinoLiteral",
           "compositeLiterals": {
             "array": {
@@ -366,8 +363,6 @@
         },
         "forms": {
           "createTable": {
-            "autoIncrement": null,
-            "columnConstraints": false,
             "keyType": "INTEGER",
             "types": [
               "VARCHAR(255)",
@@ -428,7 +423,6 @@
         "identifierQuoting": "double",
         "terminator": "none",
         "previewTimeWindow": null,
-        "writtenIn": null,
         "selectRowBound": "limit",
         "constantPredicate": true,
         "multiRowInsert": true,

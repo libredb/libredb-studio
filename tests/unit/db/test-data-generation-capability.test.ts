@@ -25,8 +25,7 @@ describe("supportsTestDataGeneration (#1468)", () => {
       });
       return offersTestDataGeneration(capabilities, "item");
     };
-    const forms = (testData: "offered" | "not-offered") =>
-      withWritingForms({ createTable: null, inlineRowEdit: "not-offered", testData });
+    const forms = (testData: "offered" | "not-offered") => withWritingForms({ inlineRowEdit: "offered", testData });
 
     expect(offeredOnItem(forms("offered"))).toBe(true);
     expect(offeredOnItem(forms("not-offered"))).toBe(false);

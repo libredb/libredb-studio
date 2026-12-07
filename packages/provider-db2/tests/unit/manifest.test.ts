@@ -47,7 +47,6 @@ describe("the manifest", () => {
       identifierQuoting: "double",
       terminator: "semicolon",
       previewTimeWindow: null,
-      writtenIn: null,
       selectRowBound: "limit",
       constantPredicate: true,
       multiRowInsert: true,
@@ -95,7 +94,8 @@ describe("the manifest", () => {
     expect(engine?.editor.schemaRefresh).toEqual({ source: "(CREATE|DROP|ALTER|TRUNCATE)\\b", flags: "i" });
     // An implicit commit with no exception leaves its exceptions out, their only spelling of none (#3252).
     expect(engine?.editor.implicitCommit).toStrictEqual({ statements: ["BEGIN", "CALL"] });
-    expect(engine?.sqlWriting?.forms).toEqual({ createTable: null, inlineRowEdit: "offered", testData: "offered" });
+    // An engine that offers no Create Table form leaves it out (#3252).
+    expect(engine?.sqlWriting?.forms).toEqual({ inlineRowEdit: "offered", testData: "offered" });
     expect(Object.hasOwn(engine?.editor ?? {}, "explainFormat")).toBe(false);
     expect(engine?.connection.defaults).toEqual({ port: 50000 });
     expect(engine?.safeguards.inlineEditRefusedColumns).toEqual({

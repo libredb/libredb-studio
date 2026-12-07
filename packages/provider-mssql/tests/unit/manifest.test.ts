@@ -43,7 +43,6 @@ describe("the manifest", () => {
       identifierQuoting: null,
       terminator: "semicolon",
       previewTimeWindow: null,
-      writtenIn: null,
       selectRowBound: "top",
       // The legacy provider answered neither grammar fact false, so Generate Query wrote WHERE 1=1 and an INSERT
       // carried several rows.

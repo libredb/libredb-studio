@@ -186,8 +186,7 @@
           "extraSetOperators": []
         },
         "completion": {
-          "formatSegment": null,
-          "readQuotedQualifier": null
+          "formatSegment": null
         }
       },
       "sqlWriting": {
@@ -274,7 +273,6 @@
             "-Infinity": "'-Infinity'"
           },
           "insertForm": "select",
-          "declareFromSample": null,
           "typedLiteral": null
         }
       },

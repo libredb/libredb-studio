@@ -265,8 +265,7 @@
           "selectListHeads": ["top"]
         },
         "completion": {
-          "formatSegment": null,
-          "readQuotedQualifier": null
+          "formatSegment": null
         },
         "readQueryForms": {
           "statements": "a SELECT (a WITH is fine)",
@@ -409,7 +408,6 @@
             "-Infinity": "NULL"
           },
           "insertForm": "values",
-          "declareFromSample": null,
           "typedLiteral": "mssqlLiteral"
         },
         "forms": {
@@ -462,7 +460,6 @@
         "identifierQuoting": null,
         "terminator": "semicolon",
         "previewTimeWindow": null,
-        "writtenIn": null,
         "selectRowBound": "top",
         "constantPredicate": true,
         "multiRowInsert": true,

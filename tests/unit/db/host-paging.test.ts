@@ -165,11 +165,27 @@ describe("the host's page writer", () => {
     expect(composeHostPaging(declared, PLANTED_GRAMMAR, { ...REVIEWED, reviewedGrammar: false })).toBeNull();
     expect(composeHostPaging(declared, PLANTED_GRAMMAR, { ...REVIEWED, readsSqlText: false })).toBeNull();
   });
+
+  test("a paging that states no unpaged ending bounds every SELECT", () => {
+    // An engine with no unpaged ending leaves the member out (#3252); the composition writes its none, so no SELECT is
+    // sent unbounded, the planted ending's statement included.
+    const paging = composeHostPaging({ clause: "limit-offset" }, PLANTED_GRAMMAR, REVIEWED);
+    if (paging === null) throw new Error("a reviewed planted engine is host-paged");
+
+    expect(paging.unpagedEndings).toEqual([]);
+    expect(Object.isFrozen(paging.unpagedEndings)).toBe(true);
+    expect(prepareHostPage(paging, "SELECT * FROM t KEEP ROWS", { limit: 2 })).toEqual({
+      query: "SELECT * FROM t KEEP ROWS LIMIT 2",
+      wasLimited: true,
+      limit: 2,
+      offset: 0,
+    });
+  });
 });
 
 /** The planted engine's host paging under the offset-limit clause, with no unpaged ending. */
 function offsetLimitPaging(): HostPaging {
-  const paging = composeHostPaging({ clause: "offset-limit", unpagedEndings: [] }, PLANTED_GRAMMAR, REVIEWED);
+  const paging = composeHostPaging({ clause: "offset-limit" }, PLANTED_GRAMMAR, REVIEWED);
   if (paging === null) throw new Error("a reviewed planted engine is host-paged");
   return paging;
 }
@@ -287,7 +303,7 @@ describe("the host's page writer against the bundled providers", () => {
     const again: QueryPrepareOptions[] = [{}, { unlimited: true }];
     let bounded = 0;
     for (const grammar of grammars) {
-      const paging = composeHostPaging({ clause: "limit-offset", unpagedEndings: [] }, grammar, REVIEWED);
+      const paging = composeHostPaging({ clause: "limit-offset" }, grammar, REVIEWED);
       if (paging === null) throw new Error("a reviewed grammar is host-paged");
       for (const statement of STATEMENTS) {
         for (const options of OPTIONS) {

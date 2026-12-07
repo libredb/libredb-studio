@@ -110,11 +110,11 @@ describe("composeReadQueryForms for an engine whose session writes its own page"
     expect(Object.isFrozen(forms?.rowLimit)).toBe(true);
     // A session paging with no row limit states none, and the refusals name LIMIT.
     const unlimited = composeReadQueryForms(
-      { statements, sessionPaging: { paging: SESSION_PAGING.paging, pagesWithOffset: false } },
+      { statements, sessionPaging: { paging: SESSION_PAGING.paging, pagesWithOffset: true } },
       null,
       REVIEWED,
     );
-    expect(unlimited).toEqual({ statements, paging: SESSION_PAGING.paging, pagesWithOffset: false });
+    expect(unlimited).toEqual({ statements, paging: SESSION_PAGING.paging, pagesWithOffset: true });
     expect("rowLimit" in (unlimited ?? {})).toBe(false);
 
     // Over a served record: the forms its declaration states, with no paging Studio writes.
@@ -125,6 +125,21 @@ describe("composeReadQueryForms for an engine whose session writes its own page"
       expect(readQueryFormsOf(engine)).toEqual({ statements, ...SESSION_PAGING });
       expect(mcpStatementToolFor(id)).toBe("run_read_query");
     });
+  });
+
+  test("a session paging that leaves its offset claim out refuses an offset", () => {
+    // An engine whose session pages with no offset leaves the claim out (#3252); the composition writes its none, so
+    // run_read_query names no next offset and refuses one before anything is sent.
+    const statements = `a SELECT, or a planted ${randomUUID()}`;
+    const forms = composeReadQueryForms(
+      { statements, sessionPaging: { paging: SESSION_PAGING.paging } },
+      null,
+      REVIEWED,
+    );
+
+    expect(forms?.pagesWithOffset).toBe(false);
+    expect(Object.hasOwn(forms ?? {}, "pagesWithOffset")).toBe(true);
+    expect(forms).toEqual({ statements, paging: SESSION_PAGING.paging, pagesWithOffset: false });
   });
 
   test("session paging under a grammar no register row reviews serves nothing", async () => {

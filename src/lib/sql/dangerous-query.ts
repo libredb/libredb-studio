@@ -733,8 +733,7 @@ const NO_CONNECTION_READING: StatementReading = Object.freeze({
  * too, since the server reads no grammar a row did not review. An entry whose grants say a row reviewed its grammar
  * while it serves none is refused by `grantsWithoutGrammarDefect` when a statement is read.
  *
- * @throws {Error} `engineStatementLanguageRow`'s host defect, and `sqlTextOf`'s for a completion reader Studio holds
- * no function for.
+ * @throws {Error} `engineStatementLanguageRow`'s host defect.
  */
 export function readingOfEngine(engine?: ClientEngine): StatementReading {
   if (engine === undefined) return NO_CONNECTION_READING;

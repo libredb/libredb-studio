@@ -1166,7 +1166,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason:
       "At its none, null, Studio writes and runs its shared SELECT, which an engine needing its own request answers with a wrong or unsafe result and no error.",
   },
-  { member: "engines[].sqlStatements.writtenIn", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].sqlText.completion.formatSegment",
     fails: "direction",
@@ -1176,13 +1175,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason:
       "At its none, null, a suggested name is written in the connection's shared quoting, which leaves a reserved word bare.",
-  },
-  { member: "engines[].sqlText.completion.readQuotedQualifier", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].sqlText.paging.unpagedEndings", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  {
-    member: "engines[].sqlText.readQueryForms.sessionPaging.pagesWithOffset",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
   },
   {
     member: "engines[].sqlText.readsSqlText",
@@ -1238,7 +1230,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason:
       "At its none, an empty list, a CREATE TABLE export declares a bare type name the engine narrows below the value its driver hands back, accepted silently.",
   },
-  { member: "engines[].sqlWriting.export.declareFromSample", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].sqlWriting.export.standsAlone",
     fails: "direction",
@@ -1259,12 +1250,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason:
       "At its none, null, the generic writer writes the cell, which an engine reading the literal through a session setting can store as another value with no error.",
   },
-  { member: "engines[].sqlWriting.forms.createTable", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  {
-    member: "engines[].sqlWriting.forms.createTable.autoIncrement",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
-  },
   {
     member: "engines[].sqlWriting.forms.createTable.autoIncrement.sequence",
     fails: "direction",
@@ -1273,11 +1258,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
       test: "duckdb creates the sequence its default reads, ahead of the table",
     },
     reason: "At its none, false, the form writes a key the engine accepts with no generated value.",
-  },
-  {
-    member: "engines[].sqlWriting.forms.createTable.columnConstraints",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
   },
   {
     member: "engines[].sqlWriting.inlineEdit.boundEdit",

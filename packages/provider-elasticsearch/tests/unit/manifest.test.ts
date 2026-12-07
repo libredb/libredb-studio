@@ -104,12 +104,12 @@ describe("the manifest", () => {
     // The legacy provider wrote LIMIT n through the shared limiter on both products and refused a later page on
     // Elasticsearch, whose SQL has no OFFSET (measured on 9.1.4: parsing_exception), while OpenSearch 3.8.0 answers
     // LIMIT n OFFSET m. The statements are the two rows of src/lib/sql/read-query-forms.ts at fd6431523.
-    expect(engine("elasticsearch").sqlText?.paging).toEqual({ clause: "limit", unpagedEndings: [] });
+    expect(engine("elasticsearch").sqlText?.paging).toEqual({ clause: "limit" });
     expect(engine("elasticsearch").sqlText?.readQueryForms).toEqual({
       statements:
         "a SELECT that reads at most one index expression, with no comment, subquery, WITH or JOIN, or an EXPLAIN of such a SELECT",
     });
-    expect(engine("opensearch").sqlText?.paging).toEqual({ clause: "limit-offset", unpagedEndings: [] });
+    expect(engine("opensearch").sqlText?.paging).toEqual({ clause: "limit-offset" });
     expect(engine("opensearch").sqlText?.readQueryForms).toEqual({
       statements:
         "a SELECT that reads at most one index expression, with no comment, subquery, WITH, JOIN or double quote (quote a name in backticks)",

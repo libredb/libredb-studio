@@ -52,9 +52,8 @@
  * The SQL text answers, per engine, whether its statement text is SQL, its grammar facts, its update target words and
  * its completion quoting (`sqlText.readsSqlText`, `grammar`, `updateTarget` and `completion`), each as the declaration
  * states it: a clause as its source and flags, each word list a list, and the completion quoting as data, which
- * src/lib/db/sql-grammar/index.ts composes into each engine's grammar row. A completion reader named as text is a name
- * admission refuses for a package's engine, and the composition refuses it naming the slot. Its
- * `sqlText.redaction` is a claim, so it is never projected: Studio grants it from the engine's register row.
+ * src/lib/db/sql-grammar/index.ts composes into each engine's grammar row. A completion reader named as text fits no
+ * form of its slot, so the SDK's validator refuses it before any entry is served. Its `sqlText.redaction` is a claim, so it is never projected: Studio grants it from the engine's register row.
  *
  * The SQL writing answers, per engine, its whole `sqlWriting` segment as the declaration states it: each type name list
  * a list, each type pattern its source and flags, and each function its name, which src/lib/db/sql-writing/index.ts

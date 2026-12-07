@@ -59,7 +59,6 @@ export function withBacktickSqlWriting(engine: EditableEngine): void {
     identifierQuoting: "backtick",
     terminator: "semicolon",
     previewTimeWindow: null,
-    writtenIn: null,
     selectRowBound: "limit",
     constantPredicate: true,
     multiRowInsert: true,

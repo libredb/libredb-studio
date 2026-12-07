@@ -1132,7 +1132,7 @@ describe("useInlineEditing", () => {
         plantedSqlEngine({
           edit: (engine) => {
             declaring(null)(engine);
-            withWritingForms({ createTable: null, inlineRowEdit, testData: "not-offered" })(engine as EditableEngine);
+            withWritingForms({ inlineRowEdit, testData: "offered" })(engine as EditableEngine);
           },
         });
       // The grid offers the edit exactly where provider-meta's answer says so (`canEditRows` in the shell).

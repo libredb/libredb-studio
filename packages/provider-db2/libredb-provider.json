@@ -270,8 +270,7 @@
           "extraSetOperators": []
         },
         "completion": {
-          "formatSegment": null,
-          "readQuotedQualifier": null
+          "formatSegment": null
         },
         "readQueryForms": {
           "statements": "a SELECT (a WITH is fine), or VALUES",
@@ -405,11 +404,9 @@
             "-Infinity": "NULL"
           },
           "insertForm": "values",
-          "declareFromSample": null,
           "typedLiteral": null
         },
         "forms": {
-          "createTable": null,
           "inlineRowEdit": "offered",
           "testData": "offered"
         }
@@ -441,7 +438,6 @@
         "identifierQuoting": "double",
         "terminator": "semicolon",
         "previewTimeWindow": null,
-        "writtenIn": null,
         "selectRowBound": "limit",
         "constantPredicate": true,
         "multiRowInsert": true,

@@ -160,7 +160,6 @@ describe("the manifest", () => {
       identifierQuoting: "double-always",
       terminator: "semicolon",
       previewTimeWindow: null,
-      writtenIn: null,
       // The legacy provider answered no TOP bound, so Generate Query wrote the shared LIMIT.
       selectRowBound: "limit",
       // The legacy provider answered neither grammar fact false, so Generate Query wrote WHERE 1=1 and an INSERT
@@ -176,12 +175,9 @@ describe("the manifest", () => {
     });
     expect(engine?.editor.withholdsColumnProfile).toBe(true);
     expect(engine?.editor.explainFormat).toBe("snowflake-json");
-    expect(engine?.sqlText?.paging).toEqual({ clause: "limit-offset", unpagedEndings: [] });
-    expect(engine?.sqlWriting?.forms).toEqual({
-      createTable: null,
-      inlineRowEdit: "not-offered",
-      testData: "not-offered",
-    });
+    expect(engine?.sqlText?.paging).toEqual({ clause: "limit-offset" });
+    // An engine that offers no Create Table form, no inline row edit and no test data leaves its forms out (#3252).
+    expect(engine?.sqlWriting?.forms).toBeUndefined();
   });
 
   test("the object model states the Database and Schema levels and the ten kinds the tree lists, in the legacy order", () => {

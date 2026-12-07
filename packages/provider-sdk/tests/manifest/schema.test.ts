@@ -485,7 +485,7 @@ describe("the manifest schema", () => {
         .sort();
 
     expect(optional("sqlWriting")).toEqual(["forms"]);
-    expect(optional("exportFacts")).toEqual(["compositeLiterals", "createTableKey"]);
+    expect(optional("exportFacts")).toEqual(["compositeLiterals", "createTableKey", "declareFromSample"]);
     // An engine whose grammar takes no clause at the head of a select list leaves selectListHeads out, and one with no
     // bare boolean type name leaves its family out (#3247).
     expect(optional("updateTargetWords")).toEqual(["selectListHeads"]);
@@ -621,10 +621,16 @@ describe("the manifest schema", () => {
     expect(optional("discoveryVariant")).toEqual(["envMatch", "images"]);
     expect(optional("hostEndpointScheme")).toEqual(["defaultPort"]);
     // An engine that shortens a long name without an error states its identifier byte bound; every other leaves it out.
-    expect(optional("createTableForm")).toEqual(["maxIdentifierBytes"]);
+    // So does one with no auto-increment key or no column constraint, forms that offer no Create Table form, a
+    // completion with no quoted qualifier reader, a paging with no unpaged ending and a session paging that takes no
+    // offset (#3252).
+    expect(optional("createTableForm")).toEqual(["autoIncrement", "columnConstraints", "maxIdentifierBytes"]);
+    expect(optional("writingForms")).toEqual(["createTable"]);
+    expect(optional("completionReaders")).toEqual(["readQuotedQualifier"]);
+    expect(optional("hostPaging")).toEqual(["unpagedEndings"]);
+    expect(optional("readQuerySessionPaging")).toEqual(["pagesWithOffset", "rowLimit"]);
     // Inside each new member every fact is required.
     for (const name of [
-      "writingForms",
       "autoIncrementKey",
       "schemaRefreshPattern",
       "compositeLiterals",

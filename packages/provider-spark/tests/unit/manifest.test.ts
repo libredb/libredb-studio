@@ -76,11 +76,8 @@ describe("the manifest", () => {
     expect(legacyDeclaration.sqlWriting.export.typedLiteral).toBe("typedLiteral");
     expect(engineRecord().sqlWriting.export.typedLiteral).toBe("sparkLiteral");
     expect(engineRecord().sqlWriting.export.compositeLiterals).toBeUndefined();
-    expect(engineRecord().sqlWriting.forms).toEqual({
-      createTable: null,
-      inlineRowEdit: "not-offered",
-      testData: "not-offered",
-    });
+    // An engine that offers no Create Table form, no inline row edit and no test data leaves its forms out (#3252).
+    expect(engineRecord().sqlWriting.forms).toBeUndefined();
     expect(legacyCapabilities.capabilities.supportsInlineRowEdit).toBe(false);
     expect(legacyCapabilities.capabilities.supportsTestDataGeneration).toBe(false);
   });

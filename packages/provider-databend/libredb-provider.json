@@ -267,12 +267,10 @@
           "extraSetOperators": []
         },
         "completion": {
-          "formatSegment": null,
-          "readQuotedQualifier": null
+          "formatSegment": null
         },
         "paging": {
-          "clause": "limit-offset",
-          "unpagedEndings": []
+          "clause": "limit-offset"
         }
       },
       "sqlWriting": {
@@ -399,7 +397,6 @@
             "-Infinity": "'-inf'::FLOAT"
           },
           "insertForm": "values",
-          "declareFromSample": null,
           "typedLiteral": "databendLiteral"
         }
       },
@@ -445,7 +442,6 @@
         "identifierQuoting": "backtick-always",
         "terminator": "semicolon",
         "previewTimeWindow": null,
-        "writtenIn": null,
         "selectRowBound": "limit",
         "constantPredicate": true,
         "multiRowInsert": true,

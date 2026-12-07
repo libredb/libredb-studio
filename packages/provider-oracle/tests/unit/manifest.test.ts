@@ -98,7 +98,6 @@ describe("the manifest", () => {
       identifierQuoting: "double-always",
       terminator: "none",
       previewTimeWindow: null,
-      writtenIn: null,
       selectRowBound: "fetch-first",
       constantPredicate: true,
       multiRowInsert: true,

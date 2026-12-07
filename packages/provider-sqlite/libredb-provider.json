@@ -299,12 +299,10 @@
           "extraSetOperators": []
         },
         "completion": {
-          "formatSegment": null,
-          "readQuotedQualifier": null
+          "formatSegment": null
         },
         "paging": {
-          "clause": "limit-offset",
-          "unpagedEndings": []
+          "clause": "limit-offset"
         },
         "readQueryForms": {
           "statements": "a SELECT (a WITH is fine), VALUES, or EXPLAIN"
@@ -447,7 +445,6 @@
             "-Infinity": "-9e999"
           },
           "insertForm": "values",
-          "declareFromSample": null,
           "typedLiteral": null
         },
         "forms": {

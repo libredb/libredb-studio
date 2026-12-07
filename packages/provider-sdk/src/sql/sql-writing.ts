@@ -60,7 +60,6 @@ export const SHARED_SQL_WRITING_FUNCTIONS = Object.freeze({
     "placeholderDollar",
     "placeholderQuestion",
   ] as const),
-  temporalLiteral: Object.freeze([] as const),
   boundEdit: Object.freeze([] as const),
   binaryLiteral: Object.freeze([
     "binaryBinaryHex",

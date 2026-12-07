@@ -19,6 +19,7 @@ import {
   SQL_WRITING_FUNCTIONS,
   SqlWrittenOnServerError,
   sqlWritingOf,
+  sqlWrittenOnServer,
 } from "@/lib/db/sql-writing";
 import * as exportShared from "@/lib/db/sql-writing/export-shared";
 import * as shared from "@/lib/db/sql-writing/shared";
@@ -53,7 +54,6 @@ type OwnKind =
   | "unescapeLiterals"
   | "quoteIdentifiers"
   | "placeholders"
-  | "temporalLiterals"
   | "boundEdits"
   | "binaryLiterals"
   | "declareFromSamples"
@@ -66,11 +66,9 @@ const SLOT_NAMES: Readonly<Record<OwnKind, (entry: SqlWritingEntry) => string | 
   unescapeLiterals: (entry) => entry.unescapeLiteral,
   quoteIdentifiers: (entry) => entry.quoteIdentifier,
   placeholders: (entry) => entry.placeholder,
-  // Templates stated as data name no function.
-  temporalLiterals: (entry) => (typeof entry.temporalLiteral === "string" ? entry.temporalLiteral : null),
   boundEdits: (entry) => entry.inlineEdit.boundEdit,
   binaryLiterals: (entry) => entry.export.binaryLiteral,
-  declareFromSamples: (entry) => entry.export.declareFromSample,
+  declareFromSamples: (entry) => entry.export.declareFromSample ?? null,
   typedLiterals: (entry) => entry.export.typedLiteral,
   createTableKeyClauses: (entry) => entry.export.createTableKey?.clause ?? null,
 };
@@ -81,7 +79,6 @@ const ROW_FUNCTIONS: Readonly<Record<OwnKind, (row: SqlWritingSpec) => unknown>>
   unescapeLiterals: (row) => row.unescapeLiteral,
   quoteIdentifiers: (row) => row.quoteIdentifier,
   placeholders: (row) => row.placeholder,
-  temporalLiterals: (row) => row.temporalLiteral,
   boundEdits: (row) => row.inlineEdit.boundEdit,
   binaryLiterals: (row) => row.export.binaryLiteral,
   declareFromSamples: (row) => row.export.declareFromSample,
@@ -95,7 +92,6 @@ const KIND_SLOTS: Readonly<Record<OwnKind, { readonly slot: SqlWritingSlot; read
   unescapeLiterals: { slot: "unescapeLiteral", path: "sqlWriting.unescapeLiteral" },
   quoteIdentifiers: { slot: "quoteIdentifier", path: "sqlWriting.quoteIdentifier" },
   placeholders: { slot: "placeholder", path: "sqlWriting.placeholder" },
-  temporalLiterals: { slot: "temporalLiteral", path: "sqlWriting.temporalLiteral" },
   boundEdits: { slot: "boundEdit", path: "sqlWriting.inlineEdit.boundEdit" },
   binaryLiterals: { slot: "binaryLiteral", path: "sqlWriting.export.binaryLiteral" },
   declareFromSamples: { slot: "declareFromSample", path: "sqlWriting.export.declareFromSample" },
@@ -118,8 +114,6 @@ function naming(entry: SqlWritingEntry, kind: OwnKind, name: string): SqlWriting
       return { ...entry, quoteIdentifier: name };
     case "placeholders":
       return { ...entry, placeholder: name };
-    case "temporalLiterals":
-      return { ...entry, temporalLiteral: name };
     case "boundEdits":
       return { ...entry, inlineEdit: { ...entry.inlineEdit, boundEdit: name } };
     case "binaryLiterals":
@@ -145,7 +139,7 @@ function isShared(kind: OwnKind, name: string): boolean {
 const PACKAGE_ENGINE = `acme${randomUUID().replaceAll("-", "").slice(0, 12)}`;
 
 describe("Studio's SQL writing, composed from the declarations", () => {
-  test("a hook the declaration states as null is left out, and a placeholder or temporal literal stated as null is null", () => {
+  test("a hook the declaration states as null or leaves out is left out, and a placeholder or temporal literal stated as null is null", () => {
     const libredb = LIBREDB_ROW;
     expect(Object.keys(libredb)).toEqual([
       "escapeLiteral",
@@ -196,14 +190,16 @@ describe("Studio's SQL writing, composed from the declarations", () => {
       note: "-- keyed on the first column",
       clause: createTableKeyClause,
     });
-    // A composition of an entry stating every hook null leaves every hook out.
+    // A composition of an entry stating every hook null or leaving it out leaves every hook out.
+    const bareExport = structuredClone(LIBREDB_WRITING.export);
+    Reflect.deleteProperty(bareExport, "declareFromSample");
     const bare = composeSqlWriting(
       "libredb",
       {
         ...LIBREDB_WRITING,
         temporalLiteral: null,
         inlineEdit: { ...LIBREDB_WRITING.inlineEdit, boundEdit: null },
-        export: { ...LIBREDB_WRITING.export, declareFromSample: null, typedLiteral: null },
+        export: { ...bareExport, typedLiteral: null },
       },
       {},
     );
@@ -243,6 +239,24 @@ describe("Studio's SQL writing, composed from the declarations", () => {
       {},
     );
     expect(named.export.typeVocabulary.bareTypeFamily.bit).toBe("boolean");
+  });
+
+  test("an export that states no sample declaration binds none and writes nothing on the server for it", () => {
+    // An engine that reads no type from a value leaves the member out (#3252); the composition writes its none, so no
+    // hook is bound, neither in the browser nor on the server, and the export is not written on the server for it.
+    const exportFacts = structuredClone(LIBREDB_WRITING.export);
+    Reflect.deleteProperty(exportFacts, "declareFromSample");
+    const entry: SqlWritingEntry = { ...LIBREDB_WRITING, export: exportFacts };
+    expect(Object.hasOwn(composeSqlWriting("libredb", entry, {}).export, "declareFromSample")).toBe(false);
+    expect(Object.hasOwn(composeSharedSqlWriting(PACKAGE_ENGINE, entry).export, "declareFromSample")).toBe(false);
+    expect(sqlWrittenOnServer({ id: PACKAGE_ENGINE, client: { sqlWriting: entry } })).toEqual({
+      export: false,
+      boundEdit: false,
+    });
+    // A package's own function stated there is written on the server.
+    const own = `acme${randomUUID().replaceAll("-", "")}`;
+    const named: SqlWritingEntry = { ...LIBREDB_WRITING, export: { ...exportFacts, declareFromSample: own } };
+    expect(sqlWrittenOnServer({ id: PACKAGE_ENGINE, client: { sqlWriting: named } }).export).toBe(true);
   });
 
   test("a temporal literal stated as data writes a text of its kind's ISO shape through its template, and answers none for any other", () => {
@@ -328,9 +342,6 @@ describe("Studio's SQL writing, composed from the declarations", () => {
     const refusal = (name: string, path: string) =>
       `libredb names the SQL writing function "${name}" at sqlWriting.${path}, which is none of Studio's shared SQL writing functions.`;
     for (const compose of composers) {
-      expect(() => compose({ ...libredb, temporalLiteral: "temporalLiteral" })).toThrow(
-        refusal("temporalLiteral", "temporalLiteral"),
-      );
       expect(() => compose({ ...libredb, escapeLiteral: "binaryLiteral" })).toThrow(
         refusal("binaryLiteral", "escapeLiteral"),
       );
@@ -420,7 +431,6 @@ describe("Studio's SQL writing, composed from the declarations", () => {
       ["quoteIdentifiers", `acme${randomUUID().slice(0, 8)}`],
       ["quoteIdentifiers", "toString"],
       ["placeholders", "constructor"],
-      ["temporalLiterals", "temporalLiteral"],
     ];
     for (const [kind, name] of cases) {
       expect(() => composeSharedSqlWriting(PACKAGE_ENGINE, naming(entry, kind, name))).toThrow(refused(kind, name));

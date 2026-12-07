@@ -11,6 +11,7 @@
  *
  * Server tier: it reads the record's package, so no client module imports it.
  */
+import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import { composeCompletionData } from "@libredb/provider-sdk/completion";
 import {
   type ComposedObjectModel,
@@ -144,7 +145,7 @@ function addressSpellingOf(engine: EngineRecord, declaration: EngineDeclaration)
  * where its register row grants its statement language, and none otherwise. See `agentEngineDeclarations`.
  */
 function grantedWrittenIn(engine: EngineRecord): Pick<AgentEngineLabels, "statementLanguage"> {
-  const writtenIn = engine.sqlStatements?.writtenIn ?? null;
+  const writtenIn = engine.sqlStatements?.writtenIn ?? absentReading("engines[].sqlStatements.writtenIn");
   if (writtenIn === null || engine.grants.statementLanguage === null) return {};
   return { statementLanguage: writtenIn };
 }

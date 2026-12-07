@@ -166,11 +166,15 @@ export interface PlantedEnding {
 
 /**
  * An engine edit that states `sqlText.paging` (docs/providers/CONTRACT.md, clause S-25): Studio writes the engine's pages
- * with its one clause, and leaves unpaged a statement whose end matches one of `endings`, none where left out.
+ * with its one clause, and leaves unpaged a statement whose end matches one of `endings`; an engine with none leaves
+ * its unpaged endings out.
  */
 export function withHostPaging(endings: readonly PlantedEnding[] = []): (engine: EditableEngine) => void {
   return (engine) => {
-    engine.sqlText.paging = { clause: "limit-offset", unpagedEndings: endings.map((ending) => ({ ...ending })) };
+    engine.sqlText.paging = {
+      clause: "limit-offset",
+      ...(endings.length === 0 ? {} : { unpagedEndings: endings.map((ending) => ({ ...ending })) }),
+    };
   };
 }
 
@@ -198,10 +202,13 @@ export function withSqlStatements(facts: SqlStatements): (engine: EditableEngine
   };
 }
 
-/** A Create Table form as a case declares it, in the manifest's form. */
+/**
+ * A Create Table form as a case declares it, in the manifest's form: its auto-increment key and column constraints left
+ * out where the engine has neither.
+ */
 export interface PlantedCreateTableForm {
-  readonly autoIncrement: { readonly clause: string; readonly sequence: boolean } | null;
-  readonly columnConstraints: boolean;
+  readonly autoIncrement?: { readonly clause: string; readonly sequence: boolean };
+  readonly columnConstraints?: true;
   readonly keyType: string;
   readonly types: readonly string[];
   readonly maxIdentifierBytes?: number;
@@ -218,9 +225,12 @@ export const PLANTED_CREATE_TABLE_FORM: PlantedCreateTableForm = Object.freeze({
   types: Object.freeze(["ACME_INT", "ACME_TEXT", "ACME_DECIMAL(12, 2)"]),
 });
 
-/** The forms a case declares under an engine's SQL writing: a Create Table form or null, and the two offers. */
+/**
+ * The forms a case declares under an engine's SQL writing: a Create Table form, left out where it offers none, and the
+ * two offers.
+ */
 export interface PlantedWritingForms {
-  readonly createTable: PlantedCreateTableForm | null;
+  readonly createTable?: PlantedCreateTableForm;
   readonly inlineRowEdit: "offered" | "not-offered";
   readonly testData: "offered" | "not-offered";
 }

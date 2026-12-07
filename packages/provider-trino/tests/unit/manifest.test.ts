@@ -78,7 +78,6 @@ describe("the manifest", () => {
       identifierQuoting: legacy.identifierQuoting as "double",
       terminator: legacy.statementTerminator as "none",
       previewTimeWindow: null,
-      writtenIn: null,
       // The legacy provider answered no TOP bound, so Generate Query wrote the shared LIMIT.
       selectRowBound: "limit",
       // The legacy provider answered neither grammar fact false, so Generate Query wrote WHERE 1=1 and an INSERT
@@ -89,10 +88,14 @@ describe("the manifest", () => {
       requestFunctions: null,
     });
     // The legacy `prepareQuery` wrote a page as OFFSET m LIMIT n, the only order Trino's grammar reads.
-    expect(engine?.sqlText?.paging).toEqual({ clause: "offset-limit", unpagedEndings: [] });
+    expect(engine?.sqlText?.paging).toEqual({ clause: "offset-limit" });
     expect(engine?.sqlText?.readQueryForms).toBeUndefined();
+    // The legacy form less its column constraints: a form whose engine takes none and has no auto-increment key leaves
+    // both out (#3252).
+    const { columnConstraints, ...createTable } = legacy.createTable;
+    expect(columnConstraints).toBe(false);
     expect(engine?.sqlWriting?.forms).toEqual({
-      createTable: { autoIncrement: null, ...legacy.createTable },
+      createTable,
       inlineRowEdit: legacy.supportsInlineRowEdit ? "offered" : "not-offered",
       testData: legacy.supportsTestDataGeneration ? "offered" : "not-offered",
     });

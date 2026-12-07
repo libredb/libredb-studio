@@ -192,7 +192,7 @@ describe("open and close", () => {
     expect(engine?.connection.opensLocalFile).toBe(true);
     expect(engine?.editor.explainFormat).toBe("sqlite-queryplan");
     expect(engine?.sqlWriting.forms).toMatchObject({ inlineRowEdit: "offered", testData: "offered" });
-    expect(engine?.sqlText.paging).toEqual({ clause: "limit-offset", unpagedEndings: [] });
+    expect(engine?.sqlText.paging).toEqual({ clause: "limit-offset" });
     expect(engine?.objects.declaresForeignKeys).toBe(true);
     expect(engine?.facets.maintenance).toEqual(["vacuum", "analyze", "reindex", "check"]);
     // No transaction call: the package holds no session for one, so Studio offers no transaction controls.

@@ -8,9 +8,9 @@
  *   S-16). Studio holds no function of any one engine's.
  *
  * Each type name list becomes a set in its declared order, each type pattern is compiled once, here, and a function a
- * declaration states as null is left out of the row, or is the row's null where the row's member takes one
- * (`placeholder` and `temporalLiteral`); a temporal literal stated as templates is written from them, no function named
- * (`temporalLiteralOf`). `composeSharedSqlWriting` composes
+ * declaration states as null or leaves out is left out of the row, or is the row's null where the row's member takes
+ * one (`placeholder`); a temporal literal is stated as templates and written from them, no function named
+ * (`temporalLiteralOf`), or null. `composeSharedSqlWriting` composes
  * an engine's row from the shared functions alone, reading no table keyed by engine id; an engine's composite cells are
  * written from the composite literal forms its declaration states (`compositeLiteralWriter`, ./composite-literals),
  * which name no function. Studio holds no row by type id: the browser reads an engine's row from its catalog entry with
@@ -74,7 +74,6 @@ interface SlotFunctions {
   readonly unescapeLiteral: SqlWritingSpec["unescapeLiteral"];
   readonly quoteIdentifier: SqlWritingSpec["quoteIdentifier"];
   readonly placeholder: NonNullable<SqlWritingSpec["placeholder"]>;
-  readonly temporalLiteral: NonNullable<SqlWritingSpec["temporalLiteral"]>;
   readonly boundEdit: NonNullable<InlineEditSpec["boundEdit"]>;
   readonly binaryLiteral: ExportSpec["binaryLiteral"];
   readonly declareFromSample: NonNullable<ExportSpec["declareFromSample"]>;
@@ -127,7 +126,6 @@ export const SQL_WRITING_FUNCTIONS: SharedSqlWritingFunctions = frozenSlots({
     identifierDoubleQuoted,
   },
   placeholder: { placeholderAtP, placeholderColon, placeholderDollar, placeholderQuestion },
-  temporalLiteral: {},
   boundEdit: {},
   binaryLiteral: {
     binaryBinaryHex,
@@ -188,7 +186,6 @@ const SLOT_PATHS: Readonly<Record<SqlWritingSlot, string>> = {
   unescapeLiteral: "sqlWriting.unescapeLiteral",
   quoteIdentifier: "sqlWriting.quoteIdentifier",
   placeholder: "sqlWriting.placeholder",
-  temporalLiteral: "sqlWriting.temporalLiteral",
   boundEdit: "sqlWriting.inlineEdit.boundEdit",
   binaryLiteral: "sqlWriting.export.binaryLiteral",
   declareFromSample: "sqlWriting.export.declareFromSample",
@@ -237,17 +234,13 @@ const TEMPORAL_TEXT_SHAPES = Object.freeze({
 });
 
 /**
- * The temporal literal `declared` states: a named function bound through `bind`; for templates stated as data
- * (`temporalLiteralForms`), a writer that fills its kind's template with a text of the kind's ISO shape
- * (`TEMPORAL_TEXT_SHAPES`), written in place of `{text}`, and answers none, so the caller quotes the text, for a kind
- * stating no template or a text of any other shape; null where it states none.
+ * The temporal literal `declared` states: for templates stated as data (`temporalLiteralForms`), a writer that fills
+ * its kind's template with a text of the kind's ISO shape (`TEMPORAL_TEXT_SHAPES`), written in place of `{text}`, and
+ * answers none, so the caller quotes the text, for a kind stating no template or a text of any other shape; null where
+ * it states none.
  */
-function temporalLiteralOf(
-  declared: SqlWritingEntry["temporalLiteral"],
-  bind: Binder,
-): SqlWritingSpec["temporalLiteral"] {
+function temporalLiteralOf(declared: SqlWritingEntry["temporalLiteral"]): SqlWritingSpec["temporalLiteral"] {
   if (declared === null) return null;
-  if (typeof declared === "string") return bind("temporalLiteral", declared);
   const templates = Object.freeze({ date: declared.date, timestamp: declared.timestamp });
   return (text, kind) => {
     const template = templates[kind];
@@ -315,11 +308,11 @@ function typedLiteralOf(facts: SqlWritingEntry["export"], vocabulary: ExportType
 }
 
 /**
- * The export hooks `facts` declares, each bound through `bind`, a hook stated as null left out, and the CREATE TABLE key
- * a declaration leaves out composed as none (`absentReading`).
+ * The export hooks `facts` declares, each bound through `bind`, a hook stated as null left out, and the type read from
+ * a sample and the CREATE TABLE key a declaration leaves out composed as none (`absentReading`).
  */
 function optionalHooksOf(facts: SqlWritingEntry["export"], vocabulary: ExportTypeVocabulary, bind: Binder) {
-  const { declareFromSample } = facts;
+  const declareFromSample = facts.declareFromSample ?? absentReading("engines[].sqlWriting.export.declareFromSample");
   const createTableKey = facts.createTableKey ?? absentReading("engines[].sqlWriting.export.createTableKey");
   return {
     ...(declareFromSample === null ? {} : { declareFromSample: bind("declareFromSample", declareFromSample) }),
@@ -360,7 +353,7 @@ function composeWith(entry: SqlWritingEntry, bind: Binder): SqlWritingSpec {
     unescapeLiteral: bind("unescapeLiteral", entry.unescapeLiteral),
     quoteIdentifier: bind("quoteIdentifier", entry.quoteIdentifier),
     placeholder: boundOrNull(bind, "placeholder", entry.placeholder),
-    temporalLiteral: temporalLiteralOf(entry.temporalLiteral, bind),
+    temporalLiteral: temporalLiteralOf(entry.temporalLiteral),
     inlineEdit: inlineEditOf(entry.inlineEdit, bind),
     export: exportOf(entry.export, bind),
   });
@@ -370,7 +363,7 @@ function composeWith(entry: SqlWritingEntry, bind: Binder): SqlWritingSpec {
  * Engine `id`'s SQL writing row, composed from `entry`, its projected SQL writing, and `own`, its package's own
  * functions, as Studio's server composes it: each function bound by `binder`, a shared function by its vocabulary name
  * for any engine and a package's own function at its slot from `own`, `placeholder` bound or null, `temporalLiteral`
- * bound, written from its templates (`temporalLiteralOf`) or null, the inline edit by `inlineEditOf` and the export by `exportOf`. The row and every record in it are frozen, a type pattern apart; a
+ * written from its templates (`temporalLiteralOf`) or null, the inline edit by `inlineEditOf` and the export by `exportOf`. The row and every record in it are frozen, a type pattern apart; a
  * type name set is read-only by its `ReadonlySet` type, since freezing a Set does not stop its `add`.
  *
  * @throws {Error} Naming the engine, the name and the slot's path, for a name that is none of Studio's shared SQL
@@ -439,18 +432,21 @@ function namesPackageFunction(slot: PackageSqlWritingSlot, name: string | null):
 /**
  * Which forms of `engine`'s SQL Studio's server writes (`SqlWrittenOnServer`), read from its catalog entry: the export
  * where its entry names its provider package's own typed literal, type read from a sample or CREATE TABLE key clause,
- * and the bound edit where
- * it names its own bound edit; neither where it states no SQL writing. The browser asks the server for those forms,
- * since its own row binds `writtenOnServer`'s refusal at those slots.
+ * and the bound edit where it names its own bound edit; neither where it states no SQL writing. A hook the entry leaves
+ * out names none (`absentReading`). The browser asks the server for those forms, since its own row binds
+ * `writtenOnServer`'s refusal at those slots.
  */
 export function sqlWrittenOnServer(engine: SqlWritingEngine | undefined): SqlWrittenOnServer {
   const entry = engine?.client.sqlWriting ?? null;
   if (engine === undefined || entry === null) return Object.freeze({ export: false, boundEdit: false });
+  const declareFromSample =
+    entry.export.declareFromSample ?? absentReading("engines[].sqlWriting.export.declareFromSample");
+  const createTableKey = entry.export.createTableKey ?? absentReading("engines[].sqlWriting.export.createTableKey");
   return Object.freeze({
     export:
       namesPackageFunction("typedLiteral", entry.export.typedLiteral) ||
-      namesPackageFunction("declareFromSample", entry.export.declareFromSample) ||
-      namesPackageFunction("createTableKeyClause", entry.export.createTableKey?.clause ?? null),
+      namesPackageFunction("declareFromSample", declareFromSample) ||
+      namesPackageFunction("createTableKeyClause", createTableKey === null ? null : createTableKey.clause),
     boundEdit: namesPackageFunction("boundEdit", entry.inlineEdit.boundEdit),
   });
 }

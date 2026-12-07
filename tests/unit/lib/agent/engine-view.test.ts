@@ -302,7 +302,8 @@ describe("a package SQL engine's written-in words", () => {
 
   /**
    * The record of a package SQL engine that requests the sql statement language and states `writtenIn` among its SQL
-   * statement facts, composed beside a register row granting `rowGrants`, or beside no row where it is null.
+   * statement facts, left out where it is null, composed beside a register row granting `rowGrants`, or beside no row
+   * where it is null.
    */
   function writing(writtenIn: string | null, rowGrants: Partial<RegisterGrants> | null): EngineRecord {
     const id = plantedEngineId();
@@ -314,7 +315,7 @@ describe("a package SQL engine's written-in words", () => {
           identifierQuoting: null,
           terminator: "none",
           previewTimeWindow: null,
-          writtenIn,
+          ...(writtenIn === null ? {} : { writtenIn }),
           selectRowBound: "limit",
           constantPredicate: true,
           multiRowInsert: true,

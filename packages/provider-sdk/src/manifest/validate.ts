@@ -143,6 +143,7 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "sql-requests-beside-dialect",
   "function-name-shared",
   "sql-statements-empty",
+  "writing-forms-empty",
   "select-row-bound-unread",
   "temporal-literal-empty",
   "completion-quoting-unread",
@@ -881,7 +882,9 @@ function clausePatternRefusals(engine: EngineDeclaration, at: string): SchemaRef
   const clauses = engine.sqlText.grammar.trailingLimitClauses.flatMap(({ source, flags }, index) =>
     clausePatternRefusal(source, flags, `${at}/sqlText/grammar/trailingLimitClauses/${index}/source`),
   );
-  const endings = (engine.sqlText.paging?.unpagedEndings ?? []).flatMap(({ source, flags }, index) =>
+  const endings = (
+    engine.sqlText.paging?.unpagedEndings ?? absentReading("engines[].sqlText.paging.unpagedEndings")
+  ).flatMap(({ source, flags }, index) =>
     endingPatternRefusal(source, flags, `${at}/sqlText/paging/unpagedEndings/${index}/source`),
   );
   return [...clauses, ...endings];
@@ -891,18 +894,17 @@ function clausePatternRefusals(engine: EngineDeclaration, at: string): SchemaRef
  * The rules of an engine's completion quoting stated as data the schema cannot state, at pointers under `at`: the bare
  * name pattern compiles with no flag, holds no group `portablePattern` refuses and closes with an unescaped `$`
  * (`endingPatternRefusal`), and an engine that offers names quoted by data reads a quoted qualifier back by data
- * (`completion-quoting-unread`), so a name it offers quoted completes its columns after the dot. An engine whose
- * `sqlText` is null, or whose segment quoting is a name or null, states none of these, so none is refused.
+ * (`completion-quoting-unread`), so a name it offers quoted completes its columns after the dot; a reading left out
+ * reads as none. An engine whose `sqlText` is null, or whose segment quoting is null, states none of these, so none is
+ * refused.
  */
 function completionQuotingRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
   const completion = engine.sqlText?.completion;
-  if (completion === undefined || completion.formatSegment === null || typeof completion.formatSegment === "string") {
-    return [];
-  }
+  if (completion === undefined || completion.formatSegment === null) return [];
   const pointer = `${at}/sqlText/completion`;
   const refusals = endingPatternRefusal(completion.formatSegment.bareName, "", `${pointer}/formatSegment/bareName`);
-  const reading = completion.readQuotedQualifier;
-  if (reading === null || typeof reading === "string") {
+  const reading = completion.readQuotedQualifier ?? absentReading("engines[].sqlText.completion.readQuotedQualifier");
+  if (reading === null) {
     refusals.push(schemaRefusal("completion-quoting-unread", `${pointer}/readQuotedQualifier`));
   }
   return refusals;
@@ -934,13 +936,15 @@ function readQueryFormsRefusals(engine: EngineDeclaration, at: string): SchemaRe
  * steps past (`sqlText.updateTarget.selectListHeads`), since otherwise every Generate Query statement Studio writes for
  * the engine would read as a list whose first item is `TOP 100 ...`, and its rows could never be edited inline; and a
  * member stating every fact at its none value says what the member left out says, so "states none" has one spelling.
+ * Written-in words left out read as none.
  */
 function sqlStatementsRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
   const facts = engine.sqlStatements;
   if (facts === undefined) return [];
   const pointer = `${at}/sqlStatements`;
   if (engine.editor.language.queryLanguage !== "sql") return [schemaRefusal("sql-statements-without-sql", pointer)];
-  if (facts.writtenIn !== null && engine.statementLanguageData !== null) {
+  const writtenIn = facts.writtenIn ?? absentReading("engines[].sqlStatements.writtenIn");
+  if (writtenIn !== null && engine.statementLanguageData !== null) {
     return [schemaRefusal("written-in-beside-language-data", `${pointer}/writtenIn`)];
   }
   if (facts.requestFunctions !== null && engine.editor.dialect?.requestFunctions !== undefined) {
@@ -953,7 +957,7 @@ function sqlStatementsRefusals(engine: EngineDeclaration, at: string): SchemaRef
     facts.identifierQuoting === null &&
     facts.terminator === "semicolon" &&
     facts.previewTimeWindow === null &&
-    facts.writtenIn === null &&
+    writtenIn === null &&
     facts.selectRowBound === "limit" &&
     facts.constantPredicate &&
     facts.multiRowInsert &&
@@ -3143,16 +3147,20 @@ const SQL_WRITING_VOCABULARY: readonly string[] = Object.freeze(Object.values(SH
 /**
  * The names `engine` states at the SQL writing slots a package's engine may name a function of its own at (the SDK's
  * `PACKAGE_SQL_WRITING_SLOTS`), each with its path under `sqlWriting`; none where its SQL writing is null or a slot is
- * null. No shared name is listed at any of those slots, so every name there is the package's own.
+ * null or left out. No shared name is listed at any of those slots, so every name there is the package's own.
  */
 function packageSqlWritingNames(engine: EngineDeclaration): (readonly [string, string])[] {
   const writing = engine.sqlWriting;
   if (writing === null) return [];
+  const createTableKey = writing.export.createTableKey ?? absentReading("engines[].sqlWriting.export.createTableKey");
   const named: (readonly [string, string | null])[] = [
     ["export/typedLiteral", writing.export.typedLiteral],
-    ["export/declareFromSample", writing.export.declareFromSample],
+    [
+      "export/declareFromSample",
+      writing.export.declareFromSample ?? absentReading("engines[].sqlWriting.export.declareFromSample"),
+    ],
     ["inlineEdit/boundEdit", writing.inlineEdit.boundEdit],
-    ["export/createTableKey/clause", writing.export.createTableKey?.clause ?? null],
+    ["export/createTableKey/clause", createTableKey === null ? null : createTableKey.clause],
   ];
   return named.filter((entry): entry is readonly [string, string] => entry[1] !== null);
 }
@@ -3366,12 +3374,20 @@ function readingCallRefusals(manifest: ProviderManifest): SchemaRefusal[] {
 }
 
 /**
- * The rule of an engine's Create Table form the schema cannot state, at its pointer under `at`: the key type is one of
- * the types the form lists, compared as written, since the form's dropdown offers exactly those.
+ * The rules of an engine's forms the schema cannot state, at their pointer under `at`: forms that state no Create Table
+ * form and offer neither the inline row edit nor the test data say what the forms left out say, so "offers none" has
+ * one spelling (`writing-forms-empty`); and a Create Table form's key type is one of the types the form lists, compared
+ * as written, since the form's dropdown offers exactly those. A Create Table form left out reads as none.
  */
 function writingFormRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
-  const form = engine.sqlWriting?.forms?.createTable ?? null;
-  if (form === null || form.types.includes(form.keyType)) return [];
+  const forms = engine.sqlWriting?.forms;
+  if (forms === undefined) return [];
+  const form = forms.createTable ?? absentReading("engines[].sqlWriting.forms.createTable");
+  if (form === null) {
+    const offersNone = forms.inlineRowEdit === "not-offered" && forms.testData === "not-offered";
+    return offersNone ? [schemaRefusal("writing-forms-empty", `${at}/sqlWriting/forms`)] : [];
+  }
+  if (form.types.includes(form.keyType)) return [];
   return [schemaRefusal("create-table-key-type-unlisted", `${at}/sqlWriting/forms/createTable/keyType`)];
 }
 
@@ -3549,17 +3565,17 @@ const PROXY_VARIABLES: readonly string[] = Object.freeze(["HTTP_PROXY", "HTTPS_P
  * Edit offer by the record), no maintenance spec kind or catalog capture kind word in an
  * engine that states no model, since no model states that kind, and statement sessions of execute, where stated, that
  * list readOnly exactly where execute honours it, so the read-only statement session is one fact stated twice alike,
- * no completion reader named by a package's engine (S-9), since a completion reader runs in the browser and no
- * package function runs there (M-32), so a package states its completion quoting as data or none, no migration DDL function a package's engine names but one of Studio's shared
- * functions for its slot (`SHARED_MIGRATION_DDL_FUNCTIONS`, S-19), for the same reason, but at the slots of
+ * no migration DDL function a package's engine names but one of Studio's shared functions for its slot
+ * (`SHARED_MIGRATION_DDL_FUNCTIONS`, S-19), since no package function runs in the browser (M-32), but at the slots of
  * `PACKAGE_MIGRATION_DDL_SLOTS`, where its own function is called on Studio's server, no name of its own, at those slots
  * or at the SQL writing slots of `PACKAGE_SQL_WRITING_SLOTS`, that is a shared function of another slot
  * (`function-name-shared`), since Studio reads a shared name as the shared function, and a row action function its
  * dialect row names exactly where its object model declares at least one row action, since a package engine's row
  * action request is written by that function alone and Studio never calls one named for an engine that declares none.
- * Those last three rules are the manifest's and not the engine's: a bundled engine's declaration, read alone by
- * `validateEngine`, names Studio's own completion readers and migration DDL functions, and its row actions are written
- * by Studio's own dialect generators.
+ * Those last two rules are the manifest's and not the engine's: a bundled engine's declaration, read alone by
+ * `validateEngine`, names Studio's own migration DDL functions, and its row actions are written by Studio's own dialect
+ * generators. A completion reader and a temporal literal are stated as data, which the schema holds for an engine read
+ * alone as well.
  */
 function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVocabularies): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
@@ -3641,13 +3657,6 @@ function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVoc
       }
     }
     refusals.push(...engineRuleRefusals(engine, `/engines/${index}`, vocabularies));
-    if (engine.sqlText !== null) {
-      for (const slot of ["formatSegment", "readQuotedQualifier"] as const) {
-        if (typeof engine.sqlText.completion[slot] === "string") {
-          refusals.push(schemaRefusal("value-not-allowed", `/engines/${index}/sqlText/completion/${slot}`));
-        }
-      }
-    }
     for (const { slot, path, value } of migrationDdlSlots(engine)) {
       const shared: readonly string[] = SHARED_MIGRATION_DDL_FUNCTIONS[slot];
       if (typeof value !== "string" || shared.includes(value)) continue;
@@ -3917,6 +3926,8 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The function name at ${at} is a shared function of another slot, so Studio could not tell the package's own function from it: name the package's function apart from every shared name.`;
     case "sql-statements-empty":
       return `The SQL statement facts at ${at} state nothing: an engine that states none leaves the member out.`;
+    case "writing-forms-empty":
+      return `The forms at ${at} offer nothing: an engine that offers no Create Table form, no inline row edit and no test data leaves the member out.`;
     case "select-row-bound-unread":
       return `The row bound at ${at} writes TOP at the head of Generate Query's SELECT, which the engine's update target reader does not step past, so no row of that statement could be edited inline: state top in sqlText.updateTarget.selectListHeads.`;
     case "completion-quoting-unread":
