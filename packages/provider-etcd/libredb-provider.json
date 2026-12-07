@@ -1203,8 +1203,7 @@
             }
           },
           "transaction": {
-            "reach": "absent",
-            "proof": null
+            "reach": "absent"
           }
         },
         "metadataOnly": [
@@ -1380,8 +1379,7 @@
               }
             ]
           }
-        ],
-        "inlineEditRefusedColumns": null
+        ]
       },
       "objects": {
         "containerLevels": [],

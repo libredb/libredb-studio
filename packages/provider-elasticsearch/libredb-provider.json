@@ -349,8 +349,7 @@
             "reach": "open"
           }
         },
-        "metadataOnly": null,
-        "inlineEditRefusedColumns": null
+        "metadataOnly": null
       },
       "objects": {
         "containerLevels": [],
@@ -828,8 +827,7 @@
             "reach": "open"
           }
         },
-        "metadataOnly": null,
-        "inlineEditRefusedColumns": null
+        "metadataOnly": null
       },
       "objects": {
         "containerLevels": [],

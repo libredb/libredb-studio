@@ -675,6 +675,10 @@ describe("the manifest schema", () => {
       "singleWriterFile",
     ]);
     expect(optional("mcpClaims")).toEqual(["exposable", "metadataReadChangesState", "statementRead"]);
+    // A write path that names no proof and an engine whose inline editor refuses no column by type leave the member out;
+    // the metadata-only operations stay required, since under their none the host holds no read-only answer (#3252).
+    expect(optional("writePathAbsent")).toEqual(["proof"]);
+    expect(optional("safeguards")).toEqual(["inlineEditRefusedColumns"]);
     // Inside each new member every fact is required.
     for (const name of [
       "autoIncrementKey",

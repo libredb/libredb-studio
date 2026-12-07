@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "91cbd266dd8eb995bae8d662beb8a380293ed7f41d280e702b0f8f403f5e7692";
+export const MANIFEST_SCHEMA_SHA256 = "96ff461ffe8d559b6cadf0eba4632ae2826e90a11137393a9146469e2b1e2592";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -165,7 +165,7 @@ export type ExecuteRequestField = "params" | "offset" | "readOnly" | "plan";
 /** An engine's type-id: a lower-case letter, then up to 31 lower-case letters or digits. */
 export type EngineId = string;
 
-/** One engine the package serves. A member is required unless it passes three tests, and a member that passes is optional, its absence the only spelling of none. One spelling: exactly one value, null, false or an empty list, says the engine states nothing there; an enum, a number, a name, a member with two such values, or one whose absent reading would be a positive value is required. Direction: under that value Studio only does less, offering, accepting or stepping past less; a member under whose none value Studio skips a refusal, a confirmation, a mask or a guard, reads a comment, string or statement boundary differently, or writes its own shared form where the engine would not loudly refuse it is required, and a probe shows the direction: one input Studio handles differently under the two values. History: the absent reading is what Studio did before the member existed. An optional member's schema refuses the explicit none by its shape (minItems 1, const true, or no null branch), and the one composer of its segment writes its default as its absent reading: null, false or an empty list, or true for a claim the next sentence names. A policy or MCP claim passes the three tests where its absence reads as its restrictive value, the value under which Studio grants least, or as a none that adds no request of its own: a claim whose restrictive value is true is stated only as false, its shape const false, and reads true where it is left out. A required member of the grants, the SQL grammar, the statement language data, the console data or the safeguards is never converted to optional; a member added there later answers the same three tests. A required member is written as null, false or an empty list where the engine has none; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, the agent segment, agent, by an engine that speaks no statement language, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, the presentation, presentation, the cautions, cautions, the sample, sample, the container discovery, discovery, and the SQL statement facts, sqlStatements, among them, is left out where the engine has none. */
+/** One engine the package serves. A member is required unless it passes three tests, and a member that passes is optional, its absence the only spelling of none. One spelling: exactly one value, null, false or an empty list, says the engine states nothing there; an enum, a number, a name, a member with two such values, or one whose absent reading would be a positive value is required. Direction: under that value Studio only does less, offering, accepting or stepping past less; a member under whose none value Studio skips a refusal, a confirmation, a mask or a guard, reads a comment, string or statement boundary differently, or writes its own shared form where the engine would not loudly refuse it is required, and a probe shows the direction: one input Studio handles differently under the two values. History: the absent reading is what Studio did before the member existed. An optional member's schema refuses the explicit none by its shape (minItems 1, const true, or no null branch), and the one composer of its segment writes its default as its absent reading: null, false or an empty list, or true for a claim the next sentence names. A policy or MCP claim passes the three tests where its absence reads as its restrictive value, the value under which Studio grants least, or as a none that adds no request of its own: a claim whose restrictive value is true is stated only as false, its shape const false, and reads true where it is left out. A required member of the grants, the SQL grammar, the statement language data or the console data is never converted to optional; a member added there later answers the same three tests. A required member is written as null, false or an empty list where the engine has none; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, the agent segment, agent, by an engine that speaks no statement language, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, the presentation, presentation, the cautions, cautions, the sample, sample, the container discovery, discovery, and the SQL statement facts, sqlStatements, among them, is left out where the engine has none. */
 export interface EngineDeclaration {
   readonly id: EngineId;
   readonly displayName: string;
@@ -2577,7 +2577,7 @@ export interface Safeguards {
   readonly writePaths: WritePaths;
   /** Each operation the engine's metadata-only read permits, in the provider's order, with the columns its answer holds; null where the provider answers its machine surfaces as it reads, which no empty list states. */
   readonly metadataOnly: readonly MetadataOnlyOperation[] | null;
-  readonly inlineEditRefusedColumns: InlineEditRefusal;
+  readonly inlineEditRefusedColumns?: InlineEditRefusal;
 }
 
 /** What the provider's code can send on each of Studio's four write paths: the query editor, object edit, maintenance and transactions. A provider that states no path is written open on every path, the reading Studio gives that absence. The policy claim writeReach is their summary: open where any path is open, else guarded where any is gated, else none. */
@@ -2591,10 +2591,10 @@ export interface WritePaths {
 /** One write path's reach: absent, gated or open. */
 export type WritePathEvidence = WritePathAbsent | WritePathGated | WritePathOpen;
 
-/** The provider has no code on the path that can send a write. On the editor path it names the structural proof that keeps it so; elsewhere the proof is null where it names none. */
+/** The provider has no code on the path that can send a write. On the editor path it names the structural proof that keeps it so; elsewhere the proof is left out where it names none. */
 export interface WritePathAbsent {
   readonly reach: "absent";
-  readonly proof: WritePathProof | null;
+  readonly proof?: WritePathProof;
 }
 
 /** Provider code refuses every write on the path while read-only mode holds, naming the mode, before any request, and the gate names that code. */
@@ -2629,12 +2629,12 @@ export interface MetadataOnlyColumn {
 /** name: a name the store keeps for an object of its own, printable, 1 to 512 characters. count: a non-negative safe integer. flag: true or false. */
 export type MetadataOnlyKind = "name" | "count" | "flag";
 
-/** The result columns the engine's inline editor refuses to edit, by their type, and the reason a refused cell shows; null where it refuses none by type. */
-export type InlineEditRefusal = {
+/** The result columns the engine's inline editor refuses to edit, by their type, and the reason a refused cell shows; left out where it refuses none by type. */
+export interface InlineEditRefusal {
   /** A regular expression over a result column's type name, compiled with no flag. */
   readonly type: string;
   readonly reason: string;
-} | null;
+}
 
 /** The engine's object model, which an engine whose package offers objects.tree, objects.source or objects.keyScan, or whose maintenance specs or catalog capture name an object kind, states and every other engine may leave out: the container levels its tree draws, the object kinds its containers hold with what each kind's objects offer, the actions a row offers, how a container is addressed, named and walked, and the shape of its key scan. Every member is required, written as null, false or an empty list where the engine has none, except rowActions, tablesNeedContainer, maskedNameKinds and keyScan, each left out where the engine has none, and the members added after M-8's amendment (docs/providers/CONTRACT.md): declaresForeignKeys, whose absence claims neither, and addressNameList, the name list by whose spelling the agent's grounding writes an object's address, whose absence reads as the dotted segments. */
 export interface ObjectModel {

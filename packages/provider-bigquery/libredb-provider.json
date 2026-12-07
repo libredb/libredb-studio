@@ -414,8 +414,7 @@
             "reach": "open"
           }
         },
-        "metadataOnly": null,
-        "inlineEditRefusedColumns": null
+        "metadataOnly": null
       },
       "objects": {
         "containerLevels": [

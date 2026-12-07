@@ -50,7 +50,9 @@ describe("the manifest", () => {
         gate: { module: "src/write-policy.ts", symbol: legacyPaths[name].gate.symbol },
       });
     }
-    expect(paths.transaction).toEqual(legacyPaths.transaction);
+    // The transaction path is absent, as the legacy one, and names no proof, which the manifest leaves out (#3252).
+    expect(legacyPaths.transaction).toEqual({ reach: "absent", proof: null });
+    expect(engine?.safeguards.writePaths.transaction).toEqual({ reach: "absent" });
     // The dialect names no generator of Studio's table.
     expect(engine?.editor.dialect?.generators).toBeUndefined();
     // The legacy provider answers no caution at open and states no credential warning, so the manifest states none.

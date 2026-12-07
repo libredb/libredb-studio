@@ -27,7 +27,7 @@ function packageProofs(): Array<{ readonly label: string; readonly directory: st
     ) as ProviderManifest;
     for (const engine of manifest.engines) {
       for (const [path, reach] of Object.entries(engine.safeguards.writePaths)) {
-        if (!("proof" in reach) || reach.proof === null) continue;
+        if (!("proof" in reach) || reach.proof === undefined) continue;
         named.push({ label: `${directory} ${engine.id} ${path}`, directory, proof: reach.proof });
       }
     }

@@ -286,7 +286,7 @@ describe("the manifest", () => {
     expect(LEGACY.influxdb3.declaration.safeguards.writePaths.editor.proof?.symbol).toBe("evaluateInfluxSql");
     for (const id of IDS) {
       for (const writePath of ["objectEdit", "maintenance", "transaction"] as const) {
-        expect(engineOf(id).safeguards.writePaths[writePath]).toEqual({ reach: "absent", proof: null });
+        expect(engineOf(id).safeguards.writePaths[writePath]).toEqual({ reach: "absent" });
       }
     }
   });

@@ -211,7 +211,7 @@ describe("the manifest", () => {
     expect(Object.isFrozen(httpTransport.PATHS)).toBe(true);
     expect(httpTransport.PATHS.QUERY).toBe("/api/v1/query");
     for (const path of ["objectEdit", "maintenance", "transaction"] as const) {
-      expect(engine?.safeguards.writePaths[path]).toEqual({ reach: "absent", proof: null });
+      expect(engine?.safeguards.writePaths[path]).toEqual({ reach: "absent" });
     }
   });
 

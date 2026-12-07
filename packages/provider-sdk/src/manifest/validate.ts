@@ -1459,7 +1459,7 @@ function summaryOf(paths: WritePaths): WriteReachClaim {
 /**
  * The rules of one engine's safeguards the schema cannot state, at pointers under `at`. The write reach claim is the
  * summary of the write paths, so the request and its evidence are one statement; an absent editor path names its
- * proof; the inline edit refusal's type pattern compiles with no flag, the way the inline editor compiles it; and the
+ * proof, a proof left out naming none; the inline edit refusal's type pattern compiles with no flag, the way the inline editor compiles it; and the
  * metadata-only answer names each operation once, and each column once within its operation, the later repeat refused.
  */
 function safeguardRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
@@ -1469,10 +1469,13 @@ function safeguardRuleRefusals(engine: EngineDeclaration, at: string): SchemaRef
   if (policy.writeReach !== summaryOf(safeguards.writePaths)) {
     refusals.push(schemaRefusal("write-reach-summary-differs", `${at}/policy/writeReach`));
   }
-  if (editor.reach === "absent" && editor.proof === null) {
+  if (
+    editor.reach === "absent" &&
+    (editor.proof ?? absentReading("engines[].safeguards.writePaths.editor.proof")) === null
+  ) {
     refusals.push(schemaRefusal("editor-write-path-unproven", `${at}/safeguards/writePaths/editor/proof`));
   }
-  const inline = safeguards.inlineEditRefusedColumns;
+  const inline = safeguards.inlineEditRefusedColumns ?? absentReading("engines[].safeguards.inlineEditRefusedColumns");
   if (inline !== null && compiled(inline.type, "") === null) {
     refusals.push(schemaRefusal("pattern-invalid", `${at}/safeguards/inlineEditRefusedColumns/type`));
   }
