@@ -813,7 +813,16 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
       "At its none, an empty list, the seed refusal of an agent credential beside a superseding field is skipped.",
   },
   { member: "engines[].connection.connectBudgetMs", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].connection.connectionString.accepted", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].connection.connectionString.accepted",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/lib/provider-host/open-context.test.ts",
+      test: "a connection string that names Studio's storage is refused for a local file engine that accepts the string, and not read for one that does not",
+    },
+    reason:
+      "At its none, false, the connection string is not read, so the reserved-path refusal is not applied to the file it names.",
+  },
   {
     member: "engines[].connection.connectionString.dialogOffersUri",
     fails: "unclassified",
@@ -851,10 +860,24 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
   { member: "engines[].connection.declaredFields", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].connection.declaredFields[].agentIdentity",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
+    fails: "direction",
+    probe: {
+      file: "tests/unit/lib/declared-field-roles.test.ts",
+      test: "a declared field marked as agent identity moves the agent's connection identity, so two connections differing only in it are told apart, and an unmarked one does not",
+    },
+    reason:
+      "At its none, false, the field is not framed, so two connections differing only in it share one agent identity.",
   },
-  { member: "engines[].connection.declaredFields[].cacheKey", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].connection.declaredFields[].cacheKey",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/lib/db/provider-cache-key.test.ts",
+      test: "a declared field stored as secret or stating cacheKey true splits the key, and a granted readable one stating false does not",
+    },
+    reason:
+      "At its none, false, a field Studio stores readable is not framed, so two connections differing only in it share one cached provider.",
+  },
   {
     member: "engines[].connection.declaredFields[].dialog.control.offerNone",
     fails: "direction",
@@ -919,7 +942,16 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason: "At its none, an empty list, the reserved-path refusal is skipped and the raw path is handed over.",
   },
   { member: "engines[].connection.hostUriSchemes", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].connection.opensLocalFile", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].connection.opensLocalFile",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/lib/provider-host/open-context.test.ts",
+      test: "a database path that names Studio's storage is refused for an engine granted a local file, and handed on for one that is not",
+    },
+    reason:
+      "At its none, false, under a row that grants no local file, the reserved-path refusal is skipped and the name is handed on as a field.",
+  },
   {
     member: "engines[].connection.readsTrustMaterial",
     fails: "direction",
@@ -940,7 +972,16 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, null, governance admission skips its server level refusal.",
   },
-  { member: "engines[].connection.tls.modes", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].connection.tls.modes",
+    fails: "one spelling",
+    probe: {
+      file: "tests/unit/lib/provider-host/open-context.test.ts",
+      test: "an engine that lists no TLS mode is refused every ssl a connection sets, and one that lists the mode is handed it",
+    },
+    reason:
+      "Its none, an empty list, states that the engine takes no TLS, while the reading natural to a member left out is every mode, which most engines state.",
+  },
   {
     member: "engines[].editor.consentDeadline",
     fails: "direction",

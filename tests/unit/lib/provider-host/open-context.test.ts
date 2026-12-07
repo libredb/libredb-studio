@@ -301,6 +301,28 @@ describe("the open context of a provider package's engine", () => {
     );
   });
 
+  // The probe of `engines[].connection.tls.modes` in the isolation ratchet's STAMPED_MEMBERS: its none, an empty list,
+  // is a statement that the engine takes no TLS, while the reading natural to a member left out is every mode.
+  test("an engine that lists no TLS mode is refused every ssl a connection sets, and one that lists the mode is handed it", () => {
+    const noTls = engineOf("acmeocnotls", (engine) => {
+      (engine.connection.tls as Record<string, unknown>).modes = [];
+    });
+    const open = (engine: EngineRecord) =>
+      packageOpenContext({
+        connection: connectionOf(engine, { ssl: { mode: "require" } }),
+        engine,
+        execution: {},
+        deadline: Date.now() + 1000,
+        signal,
+      });
+    expect(open(narrow).tls).toEqual({ mode: "require" });
+    const error = refusalOf(() => open(noTls));
+    expect(error.message).toBe(
+      "The connection's TLS mode is not one its provider package declares for the engine, so Studio does not open it.",
+    );
+    expect(errorOutcome(error)).toBe("not-sent");
+  });
+
   test("trust material is read only for a declaration that reads it, and egress is core's decision", () => {
     const reads = engineOf("acmeoctrust", (engine) => {
       engine.connection.readsTrustMaterial = true;
@@ -770,6 +792,68 @@ describe("the local file a package's open is handed", () => {
     expect(error.message).toBe(RESERVED_STORAGE_PATH);
     expect(error.provider).toBeUndefined();
     expect(errorOutcome(error)).toBe("not-sent");
+  });
+
+  /** The open context of `id` in a catalog of `admitted` whose register rows all state no local file. */
+  const rowRefusedContext = (
+    admitted: readonly ReturnType<typeof admittedFor>[],
+    ids: readonly string[],
+    id: string,
+    fields: Record<string, unknown>,
+  ) => {
+    const catalog = composeServerCatalog(
+      admitted,
+      [],
+      STUDIO_GRANT_REGISTER.withPackageRows(
+        admitted.map((pkg, index) => packageRow(pkg, ids[index] as string, { opensLocalFile: false })),
+      ),
+    );
+    const engine = catalog.engines.get(id) as EngineRecord;
+    return packageOpenContext({
+      connection: connectionOf(engine, fields),
+      engine,
+      execution: {},
+      deadline: Date.now() + 1000,
+      signal,
+    });
+  };
+
+  // The probe of `engines[].connection.opensLocalFile` in the isolation ratchet's STAMPED_MEMBERS: at its none, false,
+  // under a row that grants no local file, the reserved-path refusal is skipped and the name is handed on as a field.
+  test("a database path that names Studio's storage is refused for an engine granted a local file, and handed on for one that is not", () => {
+    const declaring = admittedFor("acme-ocdeclfile", admittedManifest("acmeocdeclfile", opensLocalFile));
+    const plainFile = admittedFor("acme-ocplainfile", admittedManifest("acmeocplainfile"));
+    const ids = ["acmeocdeclfile", "acmeocplainfile"];
+    const fields = { database: scratch.storageFile };
+
+    const error = refusalOf(() => rowRefusedContext([declaring, plainFile], ids, "acmeocdeclfile", fields));
+    expect(error.message).toBe(RESERVED_STORAGE_PATH);
+    expect(errorOutcome(error)).toBe("not-sent");
+    const handed = rowRefusedContext([declaring, plainFile], ids, "acmeocplainfile", fields);
+    expect(Object.hasOwn(handed, "admittedFile")).toBe(false);
+    expect(handed.connection).toEqual(fields);
+  });
+
+  // The probe of `engines[].connection.connectionString.accepted` in the isolation ratchet's STAMPED_MEMBERS: at its
+  // none, false, the reserved-path refusal is not applied to the connection string, which is not read at all.
+  test("a connection string that names Studio's storage is refused for a local file engine that accepts the string, and not read for one that does not", () => {
+    const accepting = admittedFor("acme-ocstringfile", admittedManifest("acmeocstringfile", opensLocalFile));
+    const declining = admittedFor(
+      "acme-ocnostringfile",
+      admittedManifest("acmeocnostringfile", (engine) => {
+        opensLocalFile(engine);
+        (engine.connection.connectionString as Record<string, unknown>).accepted = false;
+      }),
+    );
+    const ids = ["acmeocstringfile", "acmeocnostringfile"];
+    const fields = { database: "x.db", connectionString: scratch.storageFile };
+
+    const error = refusalOf(() => rowRefusedContext([accepting, declining], ids, "acmeocstringfile", fields));
+    expect(error.message).toBe(RESERVED_STORAGE_PATH);
+    expect(errorOutcome(error)).toBe("not-sent");
+    expect(rowRefusedContext([accepting, declining], ids, "acmeocnostringfile", fields).admittedFile).toBe(
+      path.resolve("x.db"),
+    );
   });
 });
 

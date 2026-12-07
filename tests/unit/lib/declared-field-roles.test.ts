@@ -294,6 +294,19 @@ describe("class and frames of a declared field", () => {
     expect(connectionIdentity(connection, fields)).toBe(expected);
   });
 
+  // The probe of `engines[].connection.declaredFields[].agentIdentity` in the isolation ratchet's STAMPED_MEMBERS: at its
+  // none, false, a field is not framed, so two connections differing only in it share one agent identity.
+  test("a declared field marked as agent identity moves the agent's connection identity, so two connections differing only in it are told apart, and an unmarked one does not", () => {
+    const fields = roles().agentIdentityFields;
+    expect(connectionIdentity(withFields({ brokerPort: "a" }), fields)).not.toBe(
+      connectionIdentity(withFields({ brokerPort: "b" }), fields),
+    );
+    // brokerLane is granted identity and in the fingerprint, so only its unmarked declaration keeps it out of the frame.
+    expect(connectionIdentity(withFields({ brokerLane: "a" }), fields)).toBe(
+      connectionIdentity(withFields({ brokerLane: "b" }), fields),
+    );
+  });
+
   test("a field Studio stores as secret is framed in neither", async () => {
     const plainFingerprint = await connectionFingerprint(base, roles().fingerprintFields);
     const plainIdentity = connectionIdentity(base, roles().agentIdentityFields);
