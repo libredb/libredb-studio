@@ -50,6 +50,7 @@ describe("the container discovery of Redis and its compatible servers", () => {
       ],
       envKeys: ["REDIS_PASSWORD", "VALKEY_EXTRA_FLAGS", "KEYDB_PASSWORD", "DFLY_requirepass"],
       connection: "discoveredConnection",
+      commandPasswordFlag: "--requirepass",
     });
     expect(engine?.connection.defaults.port).toBe(6379);
     expect(REDIS_FUNCTIONS.redis.discoveredConnection).toBe(discoveredConnection);

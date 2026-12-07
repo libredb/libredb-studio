@@ -46,6 +46,7 @@ import {
 } from "@libredb/provider-sdk/agent";
 import { discoveredConnection } from "./discovery";
 import { pasteReader } from "./paste";
+import { resourceConnection } from "./resource-discovery";
 import { postgresLiteral } from "./sql-writing";
 
 /** `LIKE` for the email shape (B26, `PROFILE_SHAPES`). */
@@ -578,7 +579,8 @@ export const captureBuild: AgentCaptureBuilder = (rows, kindOf) => {
 
 /**
  * The record's function table: postgres's ten overlay functions, its export's typed literal (./sql-writing), its paste
- * reader (`paste.ts`) and its container discovery function (`discovery.ts`), under the names its manifest states.
+ * reader (`paste.ts`), its container discovery function (`discovery.ts`) and its resource discovery function
+ * (`resource-discovery.ts`), under the names its manifest states.
  */
 export const POSTGRES_FUNCTIONS = {
   postgres: {
@@ -595,5 +597,6 @@ export const POSTGRES_FUNCTIONS = {
     statisticsBuild,
     pasteReader,
     discoveredConnection,
+    resourceConnection,
   },
 };

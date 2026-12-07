@@ -925,6 +925,208 @@
           "POSTGRES_DB"
         ],
         "connection": "discoveredConnection"
+      },
+      "resourceDiscovery": {
+        "connection": "resourceConnection",
+        "kinds": [
+          {
+            "slug": "cnpg",
+            "label": "CloudNativePG",
+            "group": "postgresql.cnpg.io",
+            "version": "v1",
+            "kind": "Cluster",
+            "plural": "clusters",
+            "service": {
+              "name": "{name}-rw"
+            },
+            "secret": {
+              "type": "kubernetes.io/basic-auth",
+              "name": "{name}-app",
+              "kept": [
+                "username",
+                "password",
+                "dbname",
+                "port"
+              ],
+              "others": [
+                "fqdn-jdbc-uri",
+                "fqdn-uri",
+                "host",
+                "jdbc-uri",
+                "pgpass",
+                "uri",
+                "user"
+              ],
+              "ownerLabel": "cnpg.io/cluster",
+              "supplied": {
+                "field": "supplied",
+                "required": [
+                  "username",
+                  "password"
+                ]
+              }
+            },
+            "fields": [
+              {
+                "id": "database",
+                "at": "/spec/bootstrap/initdb/database",
+                "as": "text63"
+              },
+              {
+                "id": "supplied",
+                "at": "/spec/bootstrap/initdb/secret/name",
+                "as": "reference"
+              }
+            ],
+            "reserves": [
+              "/spec/certificates/serverCASecret",
+              "/spec/certificates/serverTLSSecret",
+              "/spec/certificates/replicationTLSSecret",
+              "/spec/certificates/clientCASecret",
+              "/spec/superuserSecret/name",
+              "/spec/managed/roles/*/passwordSecret/name"
+            ],
+            "reservedSuffixes": [
+              "-ca",
+              "-server",
+              "-replication",
+              "-superuser",
+              "-pooler"
+            ]
+          },
+          {
+            "slug": "edbpg",
+            "label": "EDB Postgres for Kubernetes",
+            "group": "postgresql.k8s.enterprisedb.io",
+            "version": "v1",
+            "kind": "Cluster",
+            "plural": "clusters",
+            "service": {
+              "name": "{name}-rw"
+            },
+            "secret": {
+              "type": "kubernetes.io/basic-auth",
+              "name": "{name}-app",
+              "kept": [
+                "username",
+                "password",
+                "dbname",
+                "port"
+              ],
+              "others": [
+                "fqdn-jdbc-uri",
+                "fqdn-uri",
+                "host",
+                "jdbc-uri",
+                "pgpass",
+                "uri",
+                "user"
+              ],
+              "ownerLabel": "k8s.enterprisedb.io/cluster",
+              "supplied": {
+                "field": "supplied",
+                "required": [
+                  "username",
+                  "password"
+                ]
+              }
+            },
+            "fields": [
+              {
+                "id": "database",
+                "at": "/spec/bootstrap/initdb/database",
+                "as": "text63"
+              },
+              {
+                "id": "supplied",
+                "at": "/spec/bootstrap/initdb/secret/name",
+                "as": "reference"
+              }
+            ],
+            "reserves": [
+              "/spec/certificates/serverCASecret",
+              "/spec/certificates/serverTLSSecret",
+              "/spec/certificates/replicationTLSSecret",
+              "/spec/certificates/clientCASecret",
+              "/spec/superuserSecret/name",
+              "/spec/managed/roles/*/passwordSecret/name"
+            ],
+            "reservedSuffixes": [
+              "-ca",
+              "-server",
+              "-replication",
+              "-superuser",
+              "-pooler"
+            ]
+          },
+          {
+            "slug": "pgo",
+            "label": "Crunchy PGO",
+            "group": "postgres-operator.crunchydata.com",
+            "version": "v1beta1",
+            "kind": "PostgresCluster",
+            "plural": "postgresclusters",
+            "service": {
+              "name": "{name}-primary"
+            },
+            "secret": {
+              "type": "Opaque",
+              "name": "{name}-pguser-{user}",
+              "kept": [
+                "user",
+                "password",
+                "host",
+                "port",
+                "dbname"
+              ],
+              "others": [
+                "jdbc-uri",
+                "uri",
+                "verifier",
+                "pgbouncer-host",
+                "pgbouncer-port",
+                "pgbouncer-uri",
+                "pgbouncer-jdbc-uri"
+              ]
+            },
+            "users": {
+              "at": "/spec/users",
+              "name": "label",
+              "defaultUser": true,
+              "databasesAt": "/databases"
+            },
+            "reserves": [
+              "/spec/customTLSSecret/name",
+              "/spec/customReplicationTLSSecret/name"
+            ],
+            "reservedSuffixes": [
+              "-cluster-cert",
+              "-replication-cert",
+              "-certs",
+              "-pgbackrest",
+              "-pgbouncer",
+              "-monitoring",
+              "-pguser"
+            ],
+            "reservedNames": [
+              "pgo-root-cacert"
+            ]
+          }
+        ],
+        "refusals": [
+          {
+            "id": "user",
+            "sentence": "the credential Secret {secret} holds a user other than {user}"
+          },
+          {
+            "id": "host",
+            "sentence": "the credential Secret {secret} holds a host other than {service}"
+          },
+          {
+            "id": "port",
+            "sentence": "the credential Secret {secret} has no valid port"
+          }
+        ]
       }
     }
   ],

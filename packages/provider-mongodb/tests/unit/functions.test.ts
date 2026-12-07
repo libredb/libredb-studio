@@ -6,7 +6,8 @@
  * dialect's request functions under the names its `editor.dialect.requestFunctions` states, its paste reader under the
  * name its `connection.connectionString.paste.reader` states, and its recommendation card's check under the name its
  * `statementLanguageData.agent.card.check` states, and its inventory check under the name its
- * `statementLanguageData.agent.request.inventoryCheck` states. The SDK refuses a table
+ * `statementLanguageData.agent.request.inventoryCheck` states, and its resource discovery function under the name its
+ * `resourceDiscovery.connection` states. The SDK refuses a table
  * holding a name the manifest states at no slot, so each name joins the table with its slot.
  */
 import { describe, expect, test } from "bun:test";
@@ -21,6 +22,7 @@ import { mongodbCount, mongodbSelect, mongodbTable } from "../../src/generators"
 import { mongoInventoryCheck } from "../../src/inventory-check";
 import { pasteReader } from "../../src/paste";
 import { redactMongoCommand } from "../../src/redaction";
+import { resourceConnection } from "../../src/resource-discovery";
 
 const [engine] = (manifestJson as unknown as ProviderManifest).engines;
 
@@ -35,6 +37,7 @@ describe("the function table", () => {
       { slot: "/editor/dialect/requestFunctions/count", name: "mongodbCount" },
       { slot: "/editor/dialect/requestFunctions/select", name: "mongodbSelect" },
       { slot: "/editor/dialect/requestFunctions/table", name: "mongodbTable" },
+      { slot: "/resourceDiscovery/connection", name: "resourceConnection" },
       { slot: "/sqlText/redaction/reader", name: "redactionReader" },
       { slot: "/statementLanguageData/agent/card/check", name: "mongoIndexCardCheck" },
       { slot: "/statementLanguageData/agent/request/inventoryCheck", name: "inventoryCheck" },
@@ -53,6 +56,7 @@ describe("the function table", () => {
     expect(MONGODB_FUNCTIONS.mongodb.pasteReader).toBe(pasteReader);
     expect(MONGODB_FUNCTIONS.mongodb.mongoIndexCardCheck).toBe(mongoIndexCardCheck);
     expect(MONGODB_FUNCTIONS.mongodb.inventoryCheck).toBe(mongoInventoryCheck);
+    expect(MONGODB_FUNCTIONS.mongodb.resourceConnection).toBe(resourceConnection);
     expect(Object.isFrozen(MONGODB_FUNCTIONS) && Object.isFrozen(MONGODB_FUNCTIONS.mongodb)).toBe(true);
   });
 });
