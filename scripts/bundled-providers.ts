@@ -213,6 +213,15 @@ function declaredNative(directory: string): unknown {
   return isObject(runtime) ? runtime.native : undefined;
 }
 
+/** A declared native target's name: `<os>-<cpu>`, with `-<libc>` where it states one; see the module's docblock, step 4. */
+export function nativeTargetName(target: {
+  readonly os: string;
+  readonly cpu: string;
+  readonly libc?: string;
+}): string {
+  return target.libc === undefined ? `${target.os}-${target.cpu}` : `${target.os}-${target.cpu}-${target.libc}`;
+}
+
 /** A declared native target of a packed package: its name, `<os>-<cpu>[-<libc>]`, and its addon and libraries. */
 interface DeclaredTarget {
   readonly name: string;
@@ -240,8 +249,7 @@ function declaredTargets(directory: string, label: string): readonly DeclaredTar
       if (libc !== undefined && typeof libc !== "string") return refusal;
       if (!Array.isArray(libraries)) return refusal;
       if (!libraries.every((library) => typeof library === "string" && NATIVE_LIBRARY.test(library))) return refusal;
-      const name = libc === undefined ? `${targetOs}-${cpu}` : `${targetOs}-${cpu}-${libc}`;
-      declared.push({ name, files: [file, ...(libraries as string[])] });
+      declared.push({ name: nativeTargetName({ os: targetOs, cpu, libc }), files: [file, ...(libraries as string[])] });
     }
   }
   return declared;
