@@ -463,24 +463,9 @@ describe("checkMonitoringPanelRequest", () => {
   });
 });
 
-/** An object kind `id`, every member written out as a declaration states a plain relation. */
+/** An object kind `id`, a relation with columns, stating only the members a declaration must and its columns. */
 function kindOf(id: string): ObjectKind {
-  return {
-    id,
-    role: "relation",
-    label: id,
-    labelPlural: id,
-    hasSource: false,
-    sourceLanguage: null,
-    hasColumns: true,
-    acceptsSourceEdits: false,
-    childKinds: [],
-    attachedTo: null,
-    acceptsRowWrites: false,
-    enumeratedBy: null,
-    countIsListing: false,
-    machineNames: null,
-  };
+  return { id, role: "relation", label: id, labelPlural: id, hasColumns: true, enumeratedBy: null, machineNames: null };
 }
 
 /**
@@ -503,7 +488,6 @@ function authoredModelOf(
     tablesAreDerivedGroupings: false,
     agentWalkScope: null,
     schemaDiffScope: null,
-    maskedNameKinds: [],
   };
 }
 
@@ -644,7 +628,13 @@ function sourceKindOf(
   attachedTo: string | null = null,
   enumeratedBy: ObjectKind["enumeratedBy"] = null,
 ): ObjectKind {
-  return { ...kindOf(id), role: "routine", hasSource: true, sourceLanguage: "sql", attachedTo, enumeratedBy };
+  return {
+    ...kindOf(id),
+    role: "routine",
+    sourceLanguage: "sql",
+    ...(attachedTo === null ? {} : { attachedTo }),
+    enumeratedBy,
+  };
 }
 
 const SOURCE_KIND_AT_KIND: CallRefusal = { rule: "request-source-not-stated", pointer: "/kind" };
@@ -716,6 +706,8 @@ describe("checkSourceRequest", () => {
     // the session's model is the composed one, so the check reads each such member at its absent reading.
     const authored = sourceKindOf("routine");
     expect(Object.hasOwn(authored, "group")).toBe(false);
+    // A kind that leaves attachedTo out hangs off its container, so its path is no deeper than its container's.
+    expect(Object.hasOwn(authored, "attachedTo")).toBe(false);
     const model = composeObjectModel({ ...authoredModelOf(1, "exact", []), objectKinds: [authored] });
 
     expect(model.objectKinds[0]?.attachedTo).toBeNull();
@@ -791,6 +783,20 @@ describe("checkEditRequest", () => {
       'The request names at "/kind" an object kind the engine\'s object model does not state accepts source edits, so the call was not made.',
     );
     expect(CALL_REFUSAL_RULES).toContain("request-edit-not-stated");
+  });
+
+  test("an edit of a kind that leaves acceptsSourceEdits out is refused, and a source read of a kind that states no language is refused", () => {
+    // Each kind states only the members a declaration must, and the source kind its language.
+    const bare = { id: "routine", role: "routine", label: "Routine", labelPlural: "Routines" } as const;
+    const stated = { ...bare, enumeratedBy: null, machineNames: null } as ObjectKind;
+    const sourced = { ...stated, sourceLanguage: "sql" } as ObjectKind;
+    const model = (kind: ObjectKind) => composeObjectModel({ ...authoredModelOf(1, "exact", []), objectKinds: [kind] });
+
+    for (const request of requests(pathOf(2), "routine")) {
+      expect(checkEditRequest(model(sourced), request)).toEqual([EDIT_KIND_AT_KIND]);
+    }
+    expect(checkSourceRequest(model(sourced), { path: pathOf(2), kind: "routine" })).toEqual([]);
+    expect(checkSourceRequest(model(stated), { path: pathOf(2), kind: "routine" })).toEqual([SOURCE_KIND_AT_KIND]);
   });
 });
 

@@ -72,7 +72,13 @@ import type {
   ObjectSourceDocument,
   ObjectSourcePart,
 } from "@libredb/provider-sdk/calls";
-import type { ContainerLevel, ObjectKind, ObjectModel } from "@libredb/provider-sdk/manifest";
+import { composeObjectModel } from "@libredb/provider-sdk/compose";
+import type {
+  ContainerLevel,
+  ComposedObjectKind,
+  ComposedObjectModel,
+  ObjectModel,
+} from "@libredb/provider-sdk/manifest";
 import { comparePaths } from "@libredb/provider-sdk/objects";
 import manifest from "../libredb-provider.json" with { type: "json" };
 import { ClickHouseQueryError } from "./errors";
@@ -135,7 +141,9 @@ function callerBoundTruncationReason(limit: number): string {
  * `role: "config"`, and that is the measurement rather than the role: `describeDictionary()` reads its key and
  * attribute columns out of `system.dictionaries`, the only catalog both flavours of dictionary are in.
  */
-export const CLICKHOUSE_OBJECT_MODEL: ObjectModel = manifest.engines[0].objects as ObjectModel;
+export const CLICKHOUSE_OBJECT_MODEL: ComposedObjectModel = composeObjectModel(
+  manifest.engines[0].objects as ObjectModel,
+);
 
 /**
  * Which catalog answers for each declared kind, written once.
@@ -488,12 +496,12 @@ function objectIndexesSql(database: string, name: string): string {
 /**
  * The container levels the model declares: at most two, which the manifest's schema holds, so the list is the depth.
  */
-function declaredLevels(model: ObjectModel): readonly ContainerLevel[] {
+function declaredLevels(model: ComposedObjectModel): readonly ContainerLevel[] {
   return model.containerLevels;
 }
 
 /** The declared kind of `id`, or undefined for one the model does not state. */
-function findKind(model: ObjectModel, id: string): ObjectKind | undefined {
+function findKind(model: ComposedObjectModel, id: string): ComposedObjectKind | undefined {
   return model.objectKinds.find((kind) => kind.id === id);
 }
 
@@ -501,7 +509,7 @@ function findKind(model: ObjectModel, id: string): ObjectKind | undefined {
  * The container paths the model accepts, each the levels it names: every level under `exact`, and each prefix of one
  * level or more under `prefixes`.
  */
-function acceptedContainerShapes(model: ObjectModel): readonly (readonly ContainerLevel[])[] {
+function acceptedContainerShapes(model: ComposedObjectModel): readonly (readonly ContainerLevel[])[] {
   const levels = declaredLevels(model);
   if (model.containerPathShapes === "exact") return [levels];
   return levels.map((_, index) => levels.slice(0, index + 1));
@@ -511,7 +519,7 @@ function acceptedContainerShapes(model: ObjectModel): readonly (readonly Contain
  * Refuses a container path that is not one of the shapes the model describes, in the words Studio's shared check wrote
  * for the legacy provider: the shapes spelled by their levels' labels, in lower case.
  */
-function assertContainerPathShape(model: ObjectModel, container: readonly string[]): void {
+function assertContainerPathShape(model: ComposedObjectModel, container: readonly string[]): void {
   const shapes = acceptedContainerShapes(model);
   if (shapes.some((shape) => shape.length === container.length)) return;
   const rendered =
@@ -528,7 +536,12 @@ function assertContainerPathShape(model: ObjectModel, container: readonly string
  * a kind attached to another hangs off, and the name. No ClickHouse kind declares `attachedTo`, so the shape is always
  * the declared levels plus the name.
  */
-function assertObjectPathShape(model: ObjectModel, spec: ObjectKind, kind: string, path: readonly string[]): void {
+function assertObjectPathShape(
+  model: ComposedObjectModel,
+  spec: ComposedObjectKind,
+  kind: string,
+  path: readonly string[],
+): void {
   const levels = declaredLevels(model).map((level) => level.label.toLowerCase());
   const shape = spec.attachedTo === null ? [...levels, "name"] : [...levels, spec.attachedTo, "name"];
   if (shape.length === path.length) return;
@@ -542,7 +555,10 @@ function assertObjectPathShape(model: ObjectModel, spec: ObjectKind, kind: strin
  * publishes no definition text, and a kind that declares source and no language to render it with, in the words
  * Studio's shared check wrote for the legacy provider.
  */
-function requireSourceKind(model: ObjectModel, kind: string): ObjectKind & { readonly sourceLanguage: string } {
+function requireSourceKind(
+  model: ComposedObjectModel,
+  kind: string,
+): ComposedObjectKind & { readonly sourceLanguage: string } {
   const spec = findKind(model, kind);
   if (spec === undefined) throw new ClickHouseQueryError(`ClickHouse declares no object kind "${kind}"`);
   if (!spec.hasSource) {
@@ -575,7 +591,7 @@ function requireSourceKind(model: ObjectModel, kind: string): ObjectKind & { rea
  * which would reach `literal()` as the string "undefined" and quietly read a database
  * of that name.
  */
-function containerSegment(model: ObjectModel, path: readonly string[], id: ContainerLevel["id"]): string {
+function containerSegment(model: ComposedObjectModel, path: readonly string[], id: ContainerLevel["id"]): string {
   const levels = declaredLevels(model);
   const index = levels.findIndex((level) => level.id === id);
   const segment = index < 0 ? undefined : path.slice(0, levels.length)[index];
@@ -598,7 +614,7 @@ function containerSegment(model: ObjectModel, path: readonly string[], id: Conta
  * and carrying on: an empty folder looks exactly like a database holding nothing,
  * which is the worst way to report a caller mistake.
  */
-function containerDatabase(model: ObjectModel, container: readonly string[]): string {
+function containerDatabase(model: ComposedObjectModel, container: readonly string[]): string {
   assertContainerPathShape(model, container);
   return containerSegment(model, container, "schema");
 }
@@ -611,7 +627,7 @@ function containerDatabase(model: ObjectModel, container: readonly string[]): st
  * out entirely, and an absent kind already means something else and stronger: the
  * engine has no such concept, so the tree draws no folder at all.
  */
-function seedZeroCounts(kinds: readonly ObjectKind[]): Record<string, KindCount> {
+function seedZeroCounts(kinds: readonly ComposedObjectKind[]): Record<string, KindCount> {
   return Object.fromEntries(kinds.map((kind) => [kind.id, { count: 0 } as KindCount]));
 }
 
@@ -723,7 +739,7 @@ export async function listContainers(reader: ClickHouseObjectReader, parent?: re
  */
 export async function countObjects(
   reader: ClickHouseObjectReader,
-  model: ObjectModel,
+  model: ComposedObjectModel,
   container: readonly string[],
 ): Promise<Record<string, KindCount>> {
   const database = containerDatabase(model, container);
@@ -788,7 +804,7 @@ export async function countObjects(
  */
 export async function listObjects(
   reader: ClickHouseObjectReader,
-  model: ObjectModel,
+  model: ComposedObjectModel,
   container: readonly string[],
   kind: string,
 ): Promise<DatabaseObject[]> {
@@ -969,7 +985,7 @@ function objectDetailFromRows(
  */
 export async function describeObject(
   reader: ClickHouseObjectReader,
-  model: ObjectModel,
+  model: ComposedObjectModel,
   path: readonly string[],
   kind: string,
 ): Promise<ObjectDetail> {
@@ -1063,7 +1079,7 @@ export async function describeObject(
  */
 export async function describeObjects(
   reader: ClickHouseObjectReader,
-  model: ObjectModel,
+  model: ComposedObjectModel,
   container: readonly string[],
   kind: string,
   limit?: number,
@@ -1479,7 +1495,7 @@ const SOURCE_PART_LABEL = "Definition";
  */
 export async function readObjectSource(
   reader: ClickHouseObjectReader,
-  model: ObjectModel,
+  model: ComposedObjectModel,
   path: readonly string[],
   kind: string,
 ): Promise<ObjectSourceDocument> {

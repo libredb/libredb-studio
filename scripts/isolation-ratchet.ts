@@ -1066,7 +1066,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, null, the agent's grounding walk reads every container.",
   },
-  { member: "engines[].objects.agentWalkScope.whenNoDefault", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].objects.agentWalkScope.whenNoDefault.skip",
     fails: "direction",
@@ -1107,20 +1106,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
       "At its none, false, a named container is read for every kind and the refusal of one its parent's listing lacks is skipped.",
   },
   {
-    member: "engines[].objects.maskedNameKinds",
-    fails: "direction",
-    probe: {
-      file: "tests/unit/db/record-capabilities.test.ts",
-      test: "a model that masks a kind's names declares machine redaction for it, and one that masks none declares none",
-    },
-    reason: "At its none, an empty list, the masking claim is the permissive one.",
-  },
-  { member: "engines[].objects.objectKinds[].acceptsRowWrites", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].objects.objectKinds[].acceptsSourceEdits", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].objects.objectKinds[].attachedTo", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].objects.objectKinds[].childKinds", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].objects.objectKinds[].countIsListing", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  {
     member: "engines[].objects.objectKinds[].enumeratedBy",
     fails: "one spelling",
     probe: {
@@ -1130,8 +1115,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason:
       "Its none, null, is the positive reading that the object tree enumerates the kind, so a member left out would put a key browser kind's names in the tree, the inventory, the agent and MCP.",
   },
-  { member: "engines[].objects.objectKinds[].hasColumns", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].objects.objectKinds[].hasSource", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].objects.objectKinds[].machineNames",
     fails: "direction",
@@ -1141,7 +1124,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, null, a kind's names reach machine surfaces unmasked.",
   },
-  { member: "engines[].objects.objectKinds[].sourceLanguage", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].objects.schemaDiffScope",
     fails: "direction",

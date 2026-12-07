@@ -48,6 +48,7 @@ import type {
   TableStats,
   TrustMaterial,
 } from "@libredb/provider-sdk/calls";
+import { composeObjectModel } from "@libredb/provider-sdk/compose";
 import type { MaintenanceOperation, ObjectModel } from "@libredb/provider-sdk/manifest";
 import manifest from "../libredb-provider.json" with { type: "json" };
 import {
@@ -110,7 +111,7 @@ const DB2_DEFAULT_STATEMENT_TIMEOUT_MS = 60_000;
 const TIME_BUDGET_PREFIX = "Read-only execution exceeded the time budget";
 
 /** Db2's object model, the manifest's `objects`, which the object surface reads (./objects). */
-export const DB2_OBJECT_MODEL = manifest.engines[0].objects as ObjectModel;
+export const DB2_OBJECT_MODEL = composeObjectModel(manifest.engines[0].objects as ObjectModel);
 
 /** How a console statement is bounded: the page's size and offset, or the most an unlimited read takes. */
 export interface QueryPrepareOptions {

@@ -545,42 +545,42 @@ const OBJECTS = "/engines/0/objects";
 /** The object model of the fixture's one engine. */
 const objectsOf = (m: Json): Json => m.engines[0].objects;
 
-/** An object kind `id`, a relation with columns and nothing else, every member written out, then `rest`. */
+/** An object kind `id`, a relation with columns and nothing else, stating the members a kind must, then `rest`. */
 function objectKind(id: string, rest: Json = {}): Json {
   return {
     id,
     role: "relation",
     label: "Item",
     labelPlural: "Items",
-    hasSource: false,
-    sourceLanguage: null,
     hasColumns: true,
-    acceptsSourceEdits: false,
-    childKinds: [],
-    attachedTo: null,
-    acceptsRowWrites: false,
     enumeratedBy: null,
-    countIsListing: false,
     machineNames: null,
     ...rest,
   };
 }
 
+/** `objectKind`'s kind `id` with no columns, then `rest`. */
+function columnlessKind(id: string, rest: Json = {}): Json {
+  const kind = objectKind(id, rest);
+  delete kind.hasColumns;
+  return kind;
+}
+
 /**
- * A small object model, every member written out: one schema level, a kind `item`, a kind `part` attached to it, and
- * no row action, since an engine that declares one names the function that writes its request (`withRowAction`).
+ * A small object model, every required member written out: one schema level, a kind `item`, a kind `part` attached to
+ * it, and no row action, since an engine that declares one names the function that writes its request
+ * (`withRowAction`).
  */
 function objectModel(): Json {
   return {
     containerLevels: [{ id: "schema", label: "Schema", labelPlural: "Schemas" }],
     containerPathShapes: "exact",
     containerNameSpelling: null,
-    objectKinds: [objectKind("item"), objectKind("part", { role: "attached", attachedTo: "item", hasColumns: false })],
+    objectKinds: [objectKind("item"), columnlessKind("part", { role: "attached", attachedTo: "item" })],
     containersNameKinds: false,
     tablesAreDerivedGroupings: false,
     agentWalkScope: null,
     schemaDiffScope: null,
-    maskedNameKinds: [],
   };
 }
 
@@ -9336,11 +9336,9 @@ describe("the object model", () => {
       });
       m.calls.objects.source = "offered";
       objectsOf(m).objectKinds.push(
-        objectKind("routine", {
+        columnlessKind("routine", {
           role: "routine",
-          hasSource: true,
           sourceLanguage: "sql",
-          hasColumns: false,
           acceptsSourceEdits: true,
           childKinds: ["item"],
           acceptsRowWrites: true,
@@ -9362,7 +9360,7 @@ describe("the object model", () => {
         refusal("missing-key", OBJECTS, member),
       ]);
     }
-    for (const member of Object.keys(objectKind("item"))) {
+    for (const member of Object.keys(columnlessKind("item"))) {
       expect(refusalsFor(modelled((m) => delete objectsOf(m).objectKinds[0][member]))).toEqual([
         refusal("missing-key", `${OBJECTS}/objectKinds/0`, member),
       ]);
@@ -9418,9 +9416,7 @@ describe("the object model", () => {
       manifest((m) => {
         m.calls.objects.source = "offered";
         m.engines[0].objects = objectModel();
-        objectsOf(m).objectKinds.push(
-          objectKind("routine", { role: "routine", hasSource: true, sourceLanguage: "sql" }),
-        );
+        objectsOf(m).objectKinds.push(objectKind("routine", { role: "routine", sourceLanguage: "sql" }));
         change(m);
       });
 
@@ -9433,44 +9429,37 @@ describe("the object model", () => {
     expect(
       refusalsFor(manifest((m) => ((m.calls.objects.source = "offered"), (m.engines[0].objects = objectModel())))),
     ).toEqual([]);
-    // A kind with source states its language; only a kind with source states one or accepts source edits.
+    // A kind has source exactly where it states its language, and only a kind with source accepts source edits.
     const inconsistent = sourced((m) => {
-      objectsOf(m).objectKinds[2].sourceLanguage = null;
       objectsOf(m).objectKinds[0].sourceLanguage = "sql";
       objectsOf(m).objectKinds[1].acceptsSourceEdits = true;
     });
     expect(refusalsFor(inconsistent)).toEqual([
-      refusal("object-source-inconsistent", `${OBJECTS}/objectKinds/0/sourceLanguage`),
       refusal("object-source-inconsistent", `${OBJECTS}/objectKinds/1/acceptsSourceEdits`),
-      refusal("object-source-inconsistent", `${OBJECTS}/objectKinds/2/sourceLanguage`),
     ]);
     // An engine read alone is held to the same rule, at pointers relative to it.
     expect(validator.validateEngine(inconsistent.engines[0])).toEqual({
       admitted: false,
-      refusals: [
-        refusal("object-source-inconsistent", "/objects/objectKinds/0/sourceLanguage"),
-        refusal("object-source-inconsistent", "/objects/objectKinds/1/acceptsSourceEdits"),
-        refusal("object-source-inconsistent", "/objects/objectKinds/2/sourceLanguage"),
-      ],
+      refusals: [refusal("object-source-inconsistent", "/objects/objectKinds/1/acceptsSourceEdits")],
     });
-    expect(refusalSentence(refusal("object-source-inconsistent", `${OBJECTS}/objectKinds/0/sourceLanguage`))).toBe(
-      `The object kind member at ${OBJECTS}/objectKinds/0/sourceLanguage contradicts the kind's hasSource: a kind with source states its source language, and only a kind with source states one or accepts source edits.`,
+    expect(refusalSentence(refusal("object-source-inconsistent", `${OBJECTS}/objectKinds/1/acceptsSourceEdits`))).toBe(
+      `The object kind member at ${OBJECTS}/objectKinds/1/acceptsSourceEdits accepts source edits for a kind that states no source language: only a kind with source, which states its source language, accepts source edits.`,
     );
     expect(refusalSentence(refusal("object-model-missing", "/engines/0"))).toBe(
       "The engine declaration at /engines/0 states no object model, which an engine of a package that offers objects.tree, objects.source or objects.keyScan states.",
     );
   });
 
-  test("a kind with source in a package that does not offer objects.source is refused at its hasSource", () => {
+  test("a kind with source in a package that does not offer objects.source is refused at its source language", () => {
     const withSource = (m: Json) =>
       objectsOf(m).objectKinds.push(
-        objectKind("routine", { role: "routine", hasSource: true, sourceLanguage: "sql" }),
-        objectKind("view", { hasSource: true, sourceLanguage: "sql" }),
+        objectKind("routine", { role: "routine", sourceLanguage: "sql" }),
+        objectKind("view", { sourceLanguage: "sql" }),
       );
 
     expect(refusalsFor(modelled(withSource))).toEqual([
-      refusal("object-source-not-offered", `${OBJECTS}/objectKinds/2/hasSource`),
-      refusal("object-source-not-offered", `${OBJECTS}/objectKinds/3/hasSource`),
+      refusal("object-source-not-offered", `${OBJECTS}/objectKinds/2/sourceLanguage`),
+      refusal("object-source-not-offered", `${OBJECTS}/objectKinds/3/sourceLanguage`),
     ]);
     expect(
       refusalsFor(
@@ -9482,8 +9471,8 @@ describe("the object model", () => {
     ).toEqual([]);
     // An engine read alone has no package calls, so it is not held to this rule.
     expect(validator.validateEngine(modelled(withSource).engines[0]).admitted).toBe(true);
-    expect(refusalSentence(refusal("object-source-not-offered", `${OBJECTS}/objectKinds/2/hasSource`))).toBe(
-      `The object kind at ${OBJECTS}/objectKinds/2/hasSource has source, which an engine reads only through objects.source, and the package does not offer it.`,
+    expect(refusalSentence(refusal("object-source-not-offered", `${OBJECTS}/objectKinds/2/sourceLanguage`))).toBe(
+      `The source language at ${OBJECTS}/objectKinds/2/sourceLanguage gives its object kind a source, which an engine reads only through objects.source, and the package does not offer it.`,
     );
   });
 
@@ -9707,7 +9696,7 @@ describe("the object model", () => {
       m.calls.objects.edit = "offered";
       m.engines[0].objects = objectModel();
       objectsOf(m).objectKinds.push(
-        objectKind("routine", { role: "routine", hasSource: true, sourceLanguage: "sql", acceptsSourceEdits: true }),
+        objectKind("routine", { role: "routine", sourceLanguage: "sql", acceptsSourceEdits: true }),
       );
       change(m);
     });
@@ -9731,7 +9720,7 @@ describe("the object model", () => {
   test("objects.edit without objects.source is refused", () => {
     expect(refusalsFor(editing((m) => (m.calls.objects.source = "not-offered")))).toEqual([
       refusal("object-edit-without-source", EDIT_OFFER),
-      refusal("object-source-not-offered", `${OBJECTS}/objectKinds/2/hasSource`),
+      refusal("object-source-not-offered", `${OBJECTS}/objectKinds/2/sourceLanguage`),
     ]);
     expect(refusalSentence(refusal("object-edit-without-source", EDIT_OFFER))).toBe(
       `The offer at ${EDIT_OFFER} offers objects.edit without objects.source, whose source document alone carries an object's Edit offer.`,
@@ -9739,7 +9728,7 @@ describe("the object model", () => {
   });
 
   test("objects.edit with no editable kind is refused", () => {
-    const uneditable = editing((m) => (objectsOf(m).objectKinds[2].acceptsSourceEdits = false));
+    const uneditable = editing((m) => delete objectsOf(m).objectKinds[2].acceptsSourceEdits);
     expect(refusalsFor(uneditable)).toEqual([refusal("object-edit-no-kind", `${OBJECTS}/objectKinds`)]);
     expect(refusalSentence(refusal("object-edit-no-kind", `${OBJECTS}/objectKinds`))).toBe(
       `The object kinds at ${OBJECTS}/objectKinds state no kind that accepts source edits, which an engine of a package that offers objects.edit states.`,
@@ -10094,7 +10083,7 @@ describe("the object model", () => {
     const SCOPE = `${OBJECTS}/agentWalkScope`;
     const withheld = (change: (m: Json) => void = () => {}) =>
       modelled((m) => {
-        objectsOf(m).agentWalkScope = { mode: "none", whenNoDefault: null };
+        objectsOf(m).agentWalkScope = { mode: "none" };
         change(m);
       });
 
@@ -10147,7 +10136,7 @@ describe("the object model", () => {
     expect(named).toEqual([refusal("agent-walk-none-reads-containers", `${SCOPE}/alsoWalk`)]);
     expect(JSON.stringify(named)).not.toContain(planted);
     expect(refusalSentence(refusal("agent-walk-none-reads-containers", `${SCOPE}/alsoWalk`))).toBe(
-      `The agent walk scope member at ${SCOPE}/alsoWalk names a container to read, and a scope of none reads no container: leave alsoWalk out and state a null whenNoDefault.`,
+      `The agent walk scope member at ${SCOPE}/alsoWalk names a container to read, and a scope of none reads no container: leave alsoWalk and whenNoDefault out.`,
     );
     expect(refusalSentence(refusal("agent-walk-none-schema-diff", `${OBJECTS}/schemaDiffScope`))).toBe(
       `The schema diff scope at ${OBJECTS}/schemaDiffScope reads the agent walk, and an agent walk scope of none walks no container: state session-container or null.`,
@@ -13087,7 +13076,7 @@ describe("the optional facts of the connection", () => {
 describe("the optional facts of the object model and the editor's dialect", () => {
   const ENGINE = "/engines/0";
   /** The model's agent walk scope reading the session's default container, then `members`. */
-  const sessionDefaultScope = (members: Json = {}) => ({ mode: "session-default", whenNoDefault: null, ...members });
+  const sessionDefaultScope = (members: Json = {}) => ({ mode: "session-default", ...members });
   // Each converted member by its path, the oneOf parent that also matches none of its shapes where there is one, a
   // change that leaves it out and a change that states its default (#3247): absence is the member's only spelling of
   // none, and its default stated is refused as default-stated. Each change is made to the fixture whose package offers
@@ -13188,6 +13177,59 @@ describe("the optional facts of the agent overlay and the SQL statements", () =>
   });
 });
 
+describe("the optional facts of the object model", () => {
+  const OBJECTS = "/engines/0/objects";
+  // Each converted member by its pointer under the model, a change that removes it and a change that states its default
+  // (#3252): absence is the member's only spelling of none, and its default stated is refused as default-stated. The
+  // fixture's kind 0 is a relation with columns and kind 1 a kind without columns attached to it.
+  const kindMember = (index: number, member: string, none: unknown) =>
+    [
+      `objectKinds/${index}/${member}`,
+      (model: Json) => delete model.objectKinds[index][member],
+      (model: Json) => (model.objectKinds[index][member] = none),
+    ] as const;
+  const converted: readonly (readonly [string, (model: Json) => void, (model: Json) => void])[] = [
+    kindMember(0, "sourceLanguage", null),
+    kindMember(1, "hasColumns", false),
+    kindMember(0, "acceptsSourceEdits", false),
+    kindMember(0, "childKinds", []),
+    kindMember(0, "attachedTo", null),
+    kindMember(0, "acceptsRowWrites", false),
+    kindMember(0, "countIsListing", false),
+    ["maskedNameKinds", (model) => delete model.maskedNameKinds, (model) => (model.maskedNameKinds = [])],
+  ];
+
+  test.each(converted)(
+    "a manifest that leaves out %s is admitted, and one stating its default is refused as default-stated",
+    (pointer, leaveOut, stateNone) => {
+      expect(refusalsFor(modelled((m) => leaveOut(objectsOf(m))))).toEqual([]);
+      expect(refusalsFor(modelled((m) => stateNone(objectsOf(m))))).toEqual([
+        refusal("default-stated", `${OBJECTS}/${pointer}`),
+      ]);
+    },
+  );
+
+  test("a manifest that leaves out agentWalkScope/whenNoDefault is admitted, and one stating its default is refused as default-stated", () => {
+    const scoped = (whenNoDefault: Json) =>
+      modelled((m) => (objectsOf(m).agentWalkScope = { mode: "session-default", ...whenNoDefault }));
+
+    expect(refusalsFor(scoped({}))).toEqual([]);
+    // The member is under a oneOf parent, which also matches none of its shapes.
+    expect(refusalsFor(scoped({ whenNoDefault: null }))).toEqual([
+      refusal("no-variant", `${OBJECTS}/agentWalkScope`),
+      refusal("default-stated", `${OBJECTS}/agentWalkScope/whenNoDefault`),
+    ]);
+  });
+
+  test("a manifest stating an object kind's hasSource is refused as an unknown key", () => {
+    // Whether a kind has source is whether it states its source language, so the restated fact is gone (#3252).
+    for (const hasSource of [true, false]) {
+      const stated = modelled((m) => (objectsOf(m).objectKinds[0].hasSource = hasSource));
+      expect(refusalsFor(stated)).toEqual([refusal("unknown-key", `${OBJECTS}/objectKinds/0`, "hasSource")]);
+    }
+  });
+});
+
 describe("a stated value equal to a member's absent reading", () => {
   const OBJECTS = "/engines/0/objects";
   // Each row: a member #3247 converted, a change stating its absent reading, and the refusals that statement answers: a
@@ -13211,7 +13253,7 @@ describe("a stated value equal to a member's absent reading", () => {
     ],
     [
       "a member under a oneOf parent",
-      (m) => (objectsOf(m).agentWalkScope = { mode: "session-default", whenNoDefault: null, alsoWalk: [] }),
+      (m) => (objectsOf(m).agentWalkScope = { mode: "session-default", alsoWalk: [] }),
       [
         refusal("no-variant", `${OBJECTS}/agentWalkScope`),
         refusal("default-stated", `${OBJECTS}/agentWalkScope/alsoWalk`),

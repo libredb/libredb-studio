@@ -31,7 +31,7 @@ import {
   type TlsSettings,
 } from "@libredb/provider-sdk/calls";
 import { PROVIDER_ERROR_KEY, type ProviderErrorRecord } from "@libredb/provider-sdk/errors";
-import type { ObjectKind, ObjectModel } from "@libredb/provider-sdk/manifest";
+import type { ComposedObjectKind, ComposedObjectModel } from "@libredb/provider-sdk/manifest";
 import { createTextTransport, type TextRequest } from "@libredb/provider-sdk/net";
 import { REFUSED_LOOPBACK_PORT, serve } from "@libredb/provider-sdk/testing";
 import manifest from "../../libredb-provider.json" with { type: "json" };
@@ -1706,7 +1706,7 @@ describe("Couchbase object tree (#789)", () => {
   let objects: ReturnType<typeof tree>;
 
   /** The kind of `id` the manifest's model states. */
-  function kindOf(id: string): ObjectKind {
+  function kindOf(id: string): ComposedObjectKind {
     const kind = COUCHBASE_OBJECT_MODEL.objectKinds.find((candidate) => candidate.id === id);
     if (kind === undefined) throw new Error(`the manifest states no kind ${id}`);
     return kind;
@@ -1766,7 +1766,7 @@ describe("Couchbase object tree (#789)", () => {
   test("reads a parent as a tree cursor, so a bucket lists its scopes when only exact addresses are declared", async () => {
     // `containerPathShapes` governs the paths an object read ADDRESSES. A listing parent is
     // not one: `[bucket]` is where the tree is, so an address check would refuse it here.
-    const exact: ObjectModel = { ...COUCHBASE_OBJECT_MODEL, containerPathShapes: "exact" };
+    const exact: ComposedObjectModel = { ...COUCHBASE_OBJECT_MODEL, containerPathShapes: "exact" };
     expect((await listContainers(readerOf(session), exact, [BUCKET])).map((container) => container.path)).toEqual([
       [BUCKET, "_default"],
       [BUCKET, "inventory"],
@@ -1861,7 +1861,7 @@ describe("Couchbase object tree (#789)", () => {
   });
 
   test("never counts a kind the declaration does not carry", async () => {
-    const functionsOnly: ObjectModel = { ...COUCHBASE_OBJECT_MODEL, objectKinds: [kindOf("function")] };
+    const functionsOnly: ComposedObjectModel = { ...COUCHBASE_OBJECT_MODEL, objectKinds: [kindOf("function")] };
     expect(await countObjects(readerOf(session), functionsOnly, [BUCKET])).toEqual({ function: { count: 2 } });
   });
 
@@ -2144,7 +2144,7 @@ describe("Couchbase object tree (#789)", () => {
    * refusal: with the declaration reversed, a positional read binds the scope as the bucket.
    */
   test("the bulk read follows the DECLARED levels, not the container's positions", async () => {
-    const reversed: ObjectModel = {
+    const reversed: ComposedObjectModel = {
       ...COUCHBASE_OBJECT_MODEL,
       containerLevels: [
         { id: "schema", label: "Scope", labelPlural: "Scopes" },
@@ -2173,7 +2173,7 @@ describe("Couchbase object tree (#789)", () => {
     // both spellings agree while the declared order happens to be [catalog, schema].
     // Reversing the declaration separates them, and the assertion is on the BOUND
     // VALUE the cluster was sent rather than on a refusal.
-    const reversed: ObjectModel = {
+    const reversed: ComposedObjectModel = {
       ...COUCHBASE_OBJECT_MODEL,
       containerLevels: [
         { id: "schema", label: "Scope", labelPlural: "Scopes" },
@@ -2210,7 +2210,7 @@ describe("Couchbase object tree (#789)", () => {
     // `collection` kind carrying `attachedTo` is addressed at four segments, and the two
     // spellings then name different things. The assertion is on the keyspace the INFER
     // statement was BUILT with, not on a refusal.
-    const attached: ObjectModel = {
+    const attached: ComposedObjectModel = {
       ...COUCHBASE_OBJECT_MODEL,
       objectKinds: [{ ...kindOf("collection"), attachedTo: "collection" }],
     };
@@ -2283,7 +2283,7 @@ describe("Couchbase object tree (#789)", () => {
   });
 
   test("refuses a declaration carrying no bucket level rather than binding undefined", async () => {
-    const scopesOnly: ObjectModel = {
+    const scopesOnly: ComposedObjectModel = {
       ...COUCHBASE_OBJECT_MODEL,
       containerLevels: [{ id: "schema", label: "Scope", labelPlural: "Scopes" }],
     };
@@ -2421,7 +2421,7 @@ describe("Couchbase object tree (#789)", () => {
   });
 
   test("refuses a declaration that gained hasSource and no sourceLanguage rather than defaulting one", async () => {
-    const noLanguage: ObjectModel = {
+    const noLanguage: ComposedObjectModel = {
       ...COUCHBASE_OBJECT_MODEL,
       objectKinds: [{ ...kindOf("function"), sourceLanguage: null }],
     };
@@ -2442,7 +2442,7 @@ describe("Couchbase object tree (#789)", () => {
     // implementation hardcoding `bucket = path[0]` and `scope = path[1]`. The second
     // declaration swaps the two levels over and the path is fed in the swapped order, so
     // the SAME row must still be found and the same body returned.
-    const reversed: ObjectModel = {
+    const reversed: ComposedObjectModel = {
       ...COUCHBASE_OBJECT_MODEL,
       containerLevels: [
         { id: "schema", label: "Scope", labelPlural: "Scopes" },
@@ -2461,7 +2461,7 @@ describe("Couchbase object tree (#789)", () => {
     // DECLARATION is varied instead: a `function` kind handed an `attachedTo` is addressed
     // at four segments, and `path[2]` then names the base object while the last segment
     // names the function itself.
-    const attached: ObjectModel = {
+    const attached: ComposedObjectModel = {
       ...COUCHBASE_OBJECT_MODEL,
       objectKinds: [{ ...kindOf("function"), attachedTo: "collection" }],
     };

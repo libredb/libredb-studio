@@ -9,12 +9,14 @@
  * answers the session's tree calls (`walkedEngineSessions`), as `mockProviderImpl` maps each call onto a member.
  */
 import type { CallContext, TreeAnswer, TreeRequest } from "@libredb/provider-sdk/calls";
+import type { ObjectKind } from "@libredb/provider-sdk/manifest";
 import type { RegisterGrants } from "@libredb/grant-register";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import type { EngineConnection, EngineRecord, ServerCatalog } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import type { DatabaseProvider, ObjectKindSpec, ProviderCapabilities } from "@/lib/db/types";
 import type { CommittedPackages } from "./committed-package-catalog";
+import { declaredObjectKind } from "./declared-object-model";
 import { mockProviderImpl } from "./mock-provider";
 import { admittedFor, admittedManifest, type EditableEngine, packageRow } from "./package-catalog";
 import { type PackageEngineSessions, packageEngineSessions } from "./planted-sql-overlay";
@@ -22,27 +24,16 @@ import { type PackageEngineSessions, packageEngineSessions } from "./planted-sql
 /** The planted engine's id: no engine Studio ships. */
 export const WALKED_ENGINE = "acmewalked";
 
-/** A kind of the planted model: `spec`'s members over the absent values of every other member. */
-function plantedKind(spec: ObjectKindSpec): Record<string, unknown> {
-  return {
-    hasSource: false,
-    sourceLanguage: null,
-    hasColumns: spec.role === "relation",
-    acceptsSourceEdits: false,
-    childKinds: [],
-    attachedTo: null,
-    acceptsRowWrites: false,
-    enumeratedBy: null,
-    countIsListing: false,
-    machineNames: null,
-    ...spec,
-  };
+/** A kind of the planted model: `spec`'s members, a relation having columns unless `spec` says otherwise. */
+function plantedKind(spec: ObjectKindSpec): ObjectKind {
+  return declaredObjectKind({ hasColumns: spec.role === "relation", ...spec });
 }
 
 /**
  * The object model `capabilities` states, in the manifest's shape: its container levels, path shapes and kinds,
  * whether its containers name the kinds they hold, whether its relation rows are derived groupings, its agent walk
- * scope and the kinds whose names its machine readers mask; every other member at its absent value.
+ * scope and the kinds whose names its machine readers mask; every other required member at its absent value, and every
+ * member the manifest may leave out left out where `capabilities` states none.
  */
 export function walkedModel(capabilities: ProviderCapabilities): Record<string, unknown> {
   const scope = capabilities.agentWalkScope;
@@ -63,13 +54,15 @@ export function walkedModel(capabilities: ProviderCapabilities): Record<string, 
         : {
             mode: scope.mode,
             ...(scope.alsoWalk === undefined || scope.alsoWalk.length === 0 ? {} : { alsoWalk: scope.alsoWalk }),
-            whenNoDefault:
-              scope.whenNoDefault === undefined
-                ? null
-                : { walk: scope.whenNoDefault.walk, skip: scope.whenNoDefault.skip ?? [] },
+            ...(scope.whenNoDefault === undefined
+              ? {}
+              : { whenNoDefault: { walk: scope.whenNoDefault.walk, skip: scope.whenNoDefault.skip ?? [] } }),
           },
     schemaDiffScope: null,
-    maskedNameKinds: capabilities.machineRedaction?.maskedNameKinds ?? [],
+    ...(capabilities.machineRedaction?.maskedNameKinds === undefined ||
+    capabilities.machineRedaction.maskedNameKinds.length === 0
+      ? {}
+      : { maskedNameKinds: capabilities.machineRedaction.maskedNameKinds }),
   };
 }
 

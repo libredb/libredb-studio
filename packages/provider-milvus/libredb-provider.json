@@ -1136,13 +1136,8 @@
             "role": "relation",
             "label": "Collection",
             "labelPlural": "Collections",
-            "hasSource": true,
             "sourceLanguage": "json",
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": true,
             "machineNames": null
@@ -1151,7 +1146,6 @@
         "containersNameKinds": false,
         "tablesAreDerivedGroupings": false,
         "schemaDiffScope": null,
-        "maskedNameKinds": [],
         "declaresForeignKeys": false,
         "agentWalkScope": null
       },

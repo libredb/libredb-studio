@@ -407,22 +407,14 @@ export function kindWordsModel(kindWords: readonly { readonly kind: string }[]):
       role: "relation",
       label: id,
       labelPlural: id,
-      hasSource: false,
-      sourceLanguage: null,
       hasColumns: true,
-      acceptsSourceEdits: false,
-      childKinds: [],
-      attachedTo: null,
-      acceptsRowWrites: false,
       enumeratedBy: null,
-      countIsListing: false,
       machineNames: null,
     })),
     containersNameKinds: false,
     tablesAreDerivedGroupings: false,
     agentWalkScope: null,
     schemaDiffScope: null,
-    maskedNameKinds: [],
   };
 }
 

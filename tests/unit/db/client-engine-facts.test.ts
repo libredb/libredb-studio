@@ -90,15 +90,8 @@ const PLANTED_MODEL = {
       role: "relation",
       label: "Item",
       labelPlural: "Items",
-      hasSource: false,
-      sourceLanguage: null,
       hasColumns: true,
-      acceptsSourceEdits: false,
-      childKinds: [],
-      attachedTo: null,
-      acceptsRowWrites: false,
       enumeratedBy: null,
-      countIsListing: false,
       machineNames: null,
     },
   ],
@@ -106,7 +99,6 @@ const PLANTED_MODEL = {
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,
-  maskedNameKinds: [],
 };
 
 /** The texts the rich planted engine declares, each carrying a marker generated at run time. */

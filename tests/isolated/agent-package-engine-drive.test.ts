@@ -154,15 +154,8 @@ const TREE_MODEL: ObjectModel = {
       role: "relation",
       label: "Collection",
       labelPlural: "Collections",
-      hasSource: false,
-      sourceLanguage: null,
       hasColumns: true,
-      acceptsSourceEdits: false,
-      childKinds: [],
-      attachedTo: null,
-      acceptsRowWrites: false,
       enumeratedBy: null,
-      countIsListing: false,
       machineNames: null,
     },
   ],
@@ -170,7 +163,6 @@ const TREE_MODEL: ObjectModel = {
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,
-  maskedNameKinds: [],
 };
 
 /**
@@ -220,7 +212,6 @@ const withWithheldModelAndLanguage = (engine: EditableEngine) => {
   withModelAndLanguageOf(WITHHELD_DATA)(engine);
   ((engine as Record<string, unknown>).objects as Record<string, unknown>).agentWalkScope = {
     mode: "none",
-    whenNoDefault: null,
   };
 };
 const PLANNED = "acmedriveplanned";
@@ -242,7 +233,6 @@ const withPlannedModelAndLanguage = (engine: EditableEngine) => {
   withModelAndLanguageOf(PLANNED_DATA)(engine);
   ((engine as Record<string, unknown>).objects as Record<string, unknown>).agentWalkScope = {
     mode: "none",
-    whenNoDefault: null,
   };
 };
 const READS_PAIR = "acmedrivereadspair";

@@ -1518,15 +1518,7 @@ describe("the import and the record", () => {
             role: "config",
             label: "Widget",
             labelPlural: "Widgets",
-            hasSource: false,
-            sourceLanguage: null,
-            hasColumns: false,
-            acceptsSourceEdits: false,
-            childKinds: [],
-            attachedTo: null,
-            acceptsRowWrites: false,
             enumeratedBy: null,
-            countIsListing: false,
             machineNames: null,
           },
         ],
@@ -1535,7 +1527,6 @@ describe("the import and the record", () => {
         tablesAreDerivedGroupings: false,
         agentWalkScope: null,
         schemaDiffScope: null,
-        maskedNameKinds: [],
       };
       (engine.editor as Record<string, unknown>).dialect = {
         name: `acme${randomUUID().replaceAll("-", "").slice(0, 12)}`,

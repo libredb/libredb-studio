@@ -107,7 +107,13 @@
  */
 
 import type { ColumnSchema, DatabaseObject, IndexSchema, ObjectDetail } from "@libredb/provider-sdk/calls";
-import type { ContainerLevel, ObjectKind, ObjectModel } from "@libredb/provider-sdk/manifest";
+import { composeObjectModel } from "@libredb/provider-sdk/compose";
+import type {
+  ContainerLevel,
+  ComposedObjectKind,
+  ComposedObjectModel,
+  ObjectModel,
+} from "@libredb/provider-sdk/manifest";
 import manifest from "../libredb-provider.json" with { type: "json" };
 import { CouchbaseQueryError } from "./errors";
 import { DOCUMENT_KEY_EXPRESSION, unquoteIndexKey } from "./introspect";
@@ -145,7 +151,9 @@ import type { CouchbaseRow, Keyspace } from "./transport";
  * address one (measurement 5 above), so it declares `attachedTo` the collection and its path
  * carries the collection segment.
  */
-export const COUCHBASE_OBJECT_MODEL: ObjectModel = manifest.engines[0].objects as ObjectModel;
+export const COUCHBASE_OBJECT_MODEL: ComposedObjectModel = composeObjectModel(
+  manifest.engines[0].objects as ObjectModel,
+);
 
 export const COUCHBASE_KIND_FUNCTION = "function";
 export const COUCHBASE_KIND_INDEX = "index";
@@ -306,7 +314,7 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
  *
  * Every derivation below starts here rather than from a length or an index.
  */
-function declaredLevels(model: ObjectModel): readonly ContainerLevel[] {
+function declaredLevels(model: ComposedObjectModel): readonly ContainerLevel[] {
   return model.containerLevels;
 }
 
@@ -316,7 +324,10 @@ function declaredLevels(model: ObjectModel): readonly ContainerLevel[] {
  * This is what replaces `container[0]` and `path[1]`: a caller asks for `catalog` or
  * `schema` BY NAME, so a level added, removed or reordered moves every read with it.
  */
-function containerSegments(model: ObjectModel, path: readonly string[]): Partial<Record<ContainerLevel["id"], string>> {
+function containerSegments(
+  model: ComposedObjectModel,
+  path: readonly string[],
+): Partial<Record<ContainerLevel["id"], string>> {
   const levels = declaredLevels(model);
   return Object.fromEntries(
     path.slice(0, levels.length).map((segment, index) => [levels[index].id, segment]),
@@ -347,7 +358,7 @@ function requiredSegment(segments: Partial<Record<ContainerLevel["id"], string>>
  * ADDRESSES, so running `assertContainerPathShape` here would refuse a valid `[bucket]` the
  * moment the declaration said `exact`, while the route had already accepted it.
  */
-export function parentCatalog(model: ObjectModel, parent: readonly string[]): string {
+export function parentCatalog(model: ComposedObjectModel, parent: readonly string[]): string {
   return requiredSegment(containerSegments(model, parent), "catalog");
 }
 
@@ -368,7 +379,7 @@ export interface ContainerRead {
  * `exact`, and each prefix of one level or more under `prefixes`, which is what Couchbase
  * declares, since a bucket named alone is a real address.
  */
-function acceptedContainerShapes(model: ObjectModel): readonly (readonly ContainerLevel[])[] {
+function acceptedContainerShapes(model: ComposedObjectModel): readonly (readonly ContainerLevel[])[] {
   const levels = declaredLevels(model);
   if (model.containerPathShapes === "exact") return [levels];
   return levels.map((_, index) => levels.slice(0, index + 1));
@@ -383,7 +394,7 @@ function acceptedContainerShapes(model: ObjectModel): readonly (readonly Contain
  * answers an empty folder that looks exactly like a container holding nothing, and a path
  * one segment too long would bind the object's own name as the missing level.
  */
-function assertContainerPathShape(model: ObjectModel, container: readonly string[]): void {
+function assertContainerPathShape(model: ComposedObjectModel, container: readonly string[]): void {
   const shapes = acceptedContainerShapes(model);
   if (shapes.some((shape) => shape.length === container.length)) return;
   const rendered =
@@ -395,7 +406,7 @@ function assertContainerPathShape(model: ObjectModel, container: readonly string
   throw new CouchbaseQueryError(`A Couchbase container path is ${rendered}, received ${JSON.stringify(container)}`);
 }
 
-export function containerRead(model: ObjectModel, container: readonly string[]): ContainerRead {
+export function containerRead(model: ComposedObjectModel, container: readonly string[]): ContainerRead {
   assertContainerPathShape(model, container);
   const segments = containerSegments(model, container);
   return { bucket: requiredSegment(segments, "catalog"), scope: segments.schema };
@@ -418,7 +429,12 @@ export function containerRead(model: ObjectModel, container: readonly string[]):
  * asked for, separately from the spec it reads `attachedTo` off. Callers resolve the spec by
  * that id, so the two carry the same id and the sentence is unchanged.
  */
-export function checkObjectPath(model: ObjectModel, spec: ObjectKind, kind: string, path: readonly string[]): void {
+export function checkObjectPath(
+  model: ComposedObjectModel,
+  spec: ComposedObjectKind,
+  kind: string,
+  path: readonly string[],
+): void {
   const levels = declaredLevels(model).map((level) => level.label.toLowerCase());
   const shape = spec.attachedTo === null ? [...levels, "name"] : [...levels, spec.attachedTo, "name"];
   if (shape.length === path.length) return;
@@ -442,7 +458,7 @@ export function checkObjectPath(model: ObjectModel, spec: ObjectKind, kind: stri
  * `path[1]`, which is the third spelling of the same ruling and the one that keeps
  * surviving, because it is depth-identical on every one-level engine and wrong here.
  */
-export function relationKeyspace(model: ObjectModel, path: readonly string[]): Keyspace {
+export function relationKeyspace(model: ComposedObjectModel, path: readonly string[]): Keyspace {
   const segments = containerSegments(model, path);
   return {
     bucket: requiredSegment(segments, "catalog"),
@@ -516,7 +532,7 @@ export interface FunctionIdentity {
  * reordered the two levels moves both with it, and the name is `path[path.length - 1]`, so a
  * kind addressed at a fourth segment still names the function rather than its base object.
  */
-export function functionAddress(model: ObjectModel, path: readonly string[]): FunctionIdentity {
+export function functionAddress(model: ComposedObjectModel, path: readonly string[]): FunctionIdentity {
   const segments = containerSegments(model, path);
   return {
     bucket: requiredSegment(segments, "catalog"),
@@ -583,7 +599,7 @@ export function resolveFunctionIdentity(row: CouchbaseFunctionRow): FunctionIden
  * said scope then bucket would hand the conformance helper a path its own `describeObject`
  * resolves backwards.
  */
-export function objectPath(model: ObjectModel, keyspace: Keyspace, tail: readonly string[]): string[] {
+export function objectPath(model: ComposedObjectModel, keyspace: Keyspace, tail: readonly string[]): string[] {
   const segments: Record<ContainerLevel["id"], string> = {
     catalog: keyspace.bucket,
     schema: keyspace.scope,

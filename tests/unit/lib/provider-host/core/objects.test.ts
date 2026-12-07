@@ -58,22 +58,15 @@ function callsOf(tree = true): Calls {
   };
 }
 
-/** A relation kind `id`, every member written out as a declaration states it. */
+/** A relation kind `id` with columns, stating the members a declaration must and its columns. */
 function kindOf(id: string): ObjectModel["objectKinds"][number] {
   return {
     id,
     role: "relation",
     label: id,
     labelPlural: id,
-    hasSource: false,
-    sourceLanguage: null,
     hasColumns: true,
-    acceptsSourceEdits: false,
-    childKinds: [],
-    attachedTo: null,
-    acceptsRowWrites: false,
     enumeratedBy: null,
-    countIsListing: false,
     machineNames: null,
   };
 }
@@ -92,7 +85,6 @@ function authoredModelOf(): ObjectModel {
     tablesAreDerivedGroupings: false,
     agentWalkScope: null,
     schemaDiffScope: null,
-    maskedNameKinds: [],
   };
 }
 
@@ -484,7 +476,7 @@ describe("treeCall", () => {
         ...fx.session,
         objectModel: composeObjectModel({
           ...authoredModelOf(),
-          agentWalkScope: { mode: "none", whenNoDefault: null },
+          agentWalkScope: { mode: "none" },
         }),
         withholdsInventory: true,
       };
@@ -536,9 +528,17 @@ function sourceModelOf(): ComposedObjectModel {
   return composeObjectModel({
     ...authoredModelOf(),
     objectKinds: [
-      { ...kindOf("routine"), role: "routine", hasSource: true, sourceLanguage: "sql", hasColumns: false },
+      {
+        id: "routine",
+        role: "routine",
+        label: "routine",
+        labelPlural: "routine",
+        sourceLanguage: "sql",
+        enumeratedBy: null,
+        machineNames: null,
+      },
       kindOf("item"),
-      { ...kindOf("trigger"), role: "attached", hasSource: true, sourceLanguage: "sql", attachedTo: "item" },
+      { ...kindOf("trigger"), role: "attached", sourceLanguage: "sql", attachedTo: "item" },
     ],
   });
 }
@@ -1135,10 +1135,9 @@ describe("editCall", () => {
     const reads: { readonly request: EditRequest; readonly ctx: CallContext }[] = [];
     const called = Promise.withResolvers<void>();
     const calls = callsOf(false);
-    const routine = {
+    const routine: ObjectModel["objectKinds"][number] = {
       ...kindOf("routine"),
-      role: "routine" as const,
-      hasSource: true,
+      role: "routine",
       sourceLanguage: "sql",
       acceptsSourceEdits: true,
     };

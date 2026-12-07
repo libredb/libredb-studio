@@ -806,21 +806,13 @@ describe("Browse Keys is gated on the walk and on the rows being key patterns", 
   });
 
   test("a package engine's root kind rows offer Browse Keys", () => {
-    /** A kind of the planted package model, every member at its plain value but `members`. */
+    /** A kind of the planted package model, stating the members a kind must, then `members`. */
     const kindOf = (id: string, members: Partial<ObjectKind> = {}): ObjectKind => ({
       id,
       role: "config",
       label: id,
       labelPlural: `${id}s`,
-      hasColumns: false,
-      hasSource: false,
-      sourceLanguage: null,
-      acceptsSourceEdits: false,
-      childKinds: [],
-      attachedTo: null,
-      acceptsRowWrites: false,
       enumeratedBy: null,
-      countIsListing: false,
       machineNames: null,
       ...members,
     });
@@ -840,7 +832,6 @@ describe("Browse Keys is gated on the walk and on the rows being key patterns", 
         tablesAreDerivedGroupings: false,
         agentWalkScope: null,
         schemaDiffScope: null,
-        maskedNameKinds: [],
         keyScan: {
           defaultCount: 500,
           maxCount: 1000,

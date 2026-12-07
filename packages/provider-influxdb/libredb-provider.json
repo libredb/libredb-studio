@@ -1563,15 +1563,8 @@
             "role": "relation",
             "label": "Measurement",
             "labelPlural": "Measurements",
-            "hasSource": false,
-            "sourceLanguage": null,
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           }
         ],
@@ -1579,7 +1572,6 @@
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,
-        "maskedNameKinds": [],
         "declaresForeignKeys": false,
         "addressNameList": "measurements"
       },
@@ -2082,15 +2074,8 @@
             "role": "relation",
             "label": "Table",
             "labelPlural": "Tables",
-            "hasSource": false,
-            "sourceLanguage": null,
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           }
         ],
@@ -2098,7 +2083,6 @@
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,
-        "maskedNameKinds": [],
         "declaresForeignKeys": false
       },
       "grants": {

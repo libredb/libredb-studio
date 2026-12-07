@@ -341,6 +341,6 @@ describe("the tested series, the dialog and the write reach", () => {
 
   test("a label is never a source: the provider writes no readObjectSource", () => {
     expect(manifest.calls.objects.source).toBe("not-offered");
-    expect(ENGINE.objects.objectKinds.every((kind) => kind.hasSource === false)).toBe(true);
+    expect(ENGINE.objects.objectKinds.some((kind) => "sourceLanguage" in kind)).toBe(false);
   });
 });

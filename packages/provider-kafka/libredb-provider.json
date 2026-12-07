@@ -159,15 +159,9 @@
             "role": "relation",
             "label": "Topic",
             "labelPlural": "Topics",
-            "hasSource": true,
             "sourceLanguage": "json",
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -175,13 +169,7 @@
             "role": "group",
             "label": "Consumer Group",
             "labelPlural": "Consumer Groups",
-            "hasSource": true,
             "sourceLanguage": "json",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": true,
             "machineNames": null
@@ -191,15 +179,8 @@
             "role": "config",
             "label": "Broker",
             "labelPlural": "Brokers",
-            "hasSource": true,
             "sourceLanguage": "json",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           }
         ],
@@ -207,7 +188,6 @@
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,
-        "maskedNameKinds": [],
         "declaresForeignKeys": false
       },
       "agent": {

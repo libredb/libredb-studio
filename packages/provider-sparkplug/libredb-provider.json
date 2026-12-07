@@ -137,15 +137,9 @@
             "role": "relation",
             "label": "Edge node metrics",
             "labelPlural": "Edge node metrics",
-            "hasSource": true,
             "sourceLanguage": "json",
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -153,23 +147,16 @@
             "role": "relation",
             "label": "Device",
             "labelPlural": "Devices",
-            "hasSource": true,
             "sourceLanguage": "json",
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           }
         ],
         "containersNameKinds": false,
         "tablesAreDerivedGroupings": false,
-        "agentWalkScope": { "mode": "none", "whenNoDefault": null },
+        "agentWalkScope": { "mode": "none" },
         "schemaDiffScope": null,
-        "maskedNameKinds": [],
         "declaresForeignKeys": false
       },
       "agent": {

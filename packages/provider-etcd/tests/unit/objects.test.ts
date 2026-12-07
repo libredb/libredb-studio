@@ -153,7 +153,6 @@ describe("the declaration (spec 4.1, 3.4)", () => {
     ]);
     expect(ETCD_OBJECT_KINDS.find((kind) => kind.id === "key")).toMatchObject({
       enumeratedBy: "key-browser",
-      hasSource: true,
       sourceLanguage: "json",
       acceptsSourceEdits: true,
     });
@@ -165,7 +164,10 @@ describe("the declaration (spec 4.1, 3.4)", () => {
     ]);
     expect(ETCD_OBJECT_KINDS.filter((kind) => kind.hasColumns === true).map((kind) => kind.id)).toEqual(["prefix"]);
     expect(
-      ETCD_OBJECT_KINDS.filter((kind) => kind.hasSource === true).map((kind) => [kind.id, kind.sourceLanguage]),
+      ETCD_OBJECT_KINDS.filter((kind) => kind.sourceLanguage !== undefined).map((kind) => [
+        kind.id,
+        kind.sourceLanguage,
+      ]),
     ).toEqual([
       ["key", "json"],
       ["member", "json"],
@@ -173,7 +175,7 @@ describe("the declaration (spec 4.1, 3.4)", () => {
       ["user", "json"],
       ["role", "json"],
     ]);
-    for (const kind of ETCD_OBJECT_KINDS) expect(kind.acceptsRowWrites).toBe(false);
+    expect(ETCD_OBJECT_KINDS.some((kind) => "acceptsRowWrites" in kind)).toBe(false);
   });
 
   test("the surface counts exactly the kinds the manifest does not leave to the Keys panel, and never the key", async () => {

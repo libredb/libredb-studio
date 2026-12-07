@@ -72,15 +72,8 @@ const MODEL: ComposedObjectModel = composeObjectModel({
       role: "routine",
       label: "Routine",
       labelPlural: "Routines",
-      hasSource: true,
       sourceLanguage: "sql",
-      hasColumns: false,
-      acceptsSourceEdits: false,
-      childKinds: [],
-      attachedTo: null,
-      acceptsRowWrites: false,
       enumeratedBy: null,
-      countIsListing: false,
       machineNames: null,
     },
   ],
@@ -88,7 +81,6 @@ const MODEL: ComposedObjectModel = composeObjectModel({
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,
-  maskedNameKinds: [],
 });
 
 /** The document a read of `request` answers: its path and kind, and one readable part of `text`. */
@@ -177,7 +169,6 @@ function readingProvider(queryTimeout?: number) {
           role: "routine",
           label: "Routine",
           labelPlural: "Routines",
-          hasSource: true,
           sourceLanguage: "sql",
         },
       ],

@@ -16,6 +16,7 @@ import {
   type TreeAnswerOf,
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
+import { composeObjectModel, type ObjectModel } from "@libredb/provider-sdk/manifest";
 import manifest from "../../libredb-provider.json" with { type: "json" };
 import { buildRedisConnectionOptions } from "../../src/connection-options";
 import {
@@ -137,10 +138,10 @@ describe("object surface (#789)", () => {
     // The derived-grouping refusal, carried forward: `keyspace` rows are this server's own summary of a bounded SCAN,
     // so nothing may offer to write rows into one.
     const [engine] = manifest.engines;
-    expect(engine.objects.objectKinds.find((kind) => kind.id === "keyspace")?.acceptsRowWrites).toBe(false);
+    expect(engine.objects.objectKinds.find((kind) => kind.id === "keyspace")).not.toHaveProperty("acceptsRowWrites");
     expect(engine.objects.tablesAreDerivedGroupings).toBe(true);
-    // The model the surface reads is the manifest's own.
-    expect(REDIS_OBJECT_MODEL.objectKinds).toBe(engine.objects.objectKinds);
+    // The model the surface reads is the manifest's own, composed.
+    expect(REDIS_OBJECT_MODEL).toEqual(composeObjectModel(engine.objects as ObjectModel));
   });
 
   test("reads a function library's Lua source, selecting the byte-equal name", async () => {

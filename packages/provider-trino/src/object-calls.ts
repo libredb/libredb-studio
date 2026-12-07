@@ -40,7 +40,7 @@ import {
   type TreeAnswer,
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
-import type { ObjectKind, ObjectModel } from "@libredb/provider-sdk/manifest";
+import type { ComposedObjectKind, ComposedObjectModel } from "@libredb/provider-sdk/manifest";
 import { comparePaths } from "@libredb/provider-sdk/objects";
 import { mapTrinoError, TrinoQueryError, toThrown } from "./errors";
 import { TRINO_CATALOG_LIST_SQL } from "./introspect";
@@ -157,17 +157,17 @@ function oneLine(text: string): string {
  * How deep the declaration's container levels go: at most two, which the manifest's schema holds (#789 standing ruling
  * 1), so the count of declared levels is the depth.
  */
-function containerDepth(model: ObjectModel): number {
+function containerDepth(model: ComposedObjectModel): number {
   return model.containerLevels.length;
 }
 
 /** The declared kind of `id`, or undefined for one the model does not state. */
-function findKind(model: ObjectModel, id: string): ObjectKind | undefined {
+function findKind(model: ComposedObjectModel, id: string): ComposedObjectKind | undefined {
   return model.objectKinds.find((kind) => kind.id === id);
 }
 
 /** A kind the model states, or the refusal naming the engine and the kind. */
-function requireKind(model: ObjectModel, kind: string): ObjectKind {
+function requireKind(model: ComposedObjectModel, kind: string): ComposedObjectKind {
   const spec = findKind(model, kind);
   if (spec === undefined) throw new TrinoQueryError(`Trino declares no object kind "${kind}"`);
   return spec;
@@ -178,7 +178,10 @@ function requireKind(model: ObjectModel, kind: string): ObjectKind {
  * publishes no definition text, and a kind that declares source and no language to render it with, in the words
  * Studio's shared check wrote for the legacy provider.
  */
-function requireSourceKind(model: ObjectModel, kind: string): ObjectKind & { readonly sourceLanguage: string } {
+function requireSourceKind(
+  model: ComposedObjectModel,
+  kind: string,
+): ComposedObjectKind & { readonly sourceLanguage: string } {
   const spec = requireKind(model, kind);
   if (!spec.hasSource) throw new TrinoQueryError(`Trino publishes no definition text for the kind "${kind}"`);
   const { sourceLanguage } = spec;
@@ -195,7 +198,10 @@ function requireSourceKind(model: ObjectModel, kind: string): ObjectKind & { rea
  * editable kind with no language, each in its own sentence, as Studio's shared guard wrote them for the legacy
  * provider.
  */
-function requireEditableKind(model: ObjectModel, kind: string): ObjectKind & { readonly sourceLanguage: string } {
+function requireEditableKind(
+  model: ComposedObjectModel,
+  kind: string,
+): ComposedObjectKind & { readonly sourceLanguage: string } {
   const spec = requireKind(model, kind);
   if (spec.acceptsSourceEdits !== true) {
     throw new TrinoQueryError(`Trino does not apply an edited definition for the kind "${kind}"`);
@@ -255,7 +261,7 @@ const FUNCTION_SCOPE_REFUSAL =
  */
 async function listContainers(
   reader: TrinoObjectReader,
-  model: ObjectModel,
+  model: ComposedObjectModel,
   parent?: readonly string[],
 ): Promise<Container[]> {
   const parentPath = parent ?? [];
@@ -332,7 +338,7 @@ async function countFunctions(reader: TrinoObjectReader, read: TrinoContainer): 
  */
 async function countObjects(
   reader: TrinoObjectReader,
-  model: ObjectModel,
+  model: ComposedObjectModel,
   container: readonly string[],
 ): Promise<Record<string, KindCount>> {
   const read = containerRead(model, container);
@@ -372,7 +378,7 @@ async function countObjects(
 /** Every relation of one kind, from whichever catalog publishes that kind. */
 async function listRelations(
   reader: TrinoObjectReader,
-  model: ObjectModel,
+  model: ComposedObjectModel,
   read: TrinoContainer,
   kind: string,
 ): Promise<DatabaseObject[]> {
@@ -401,7 +407,7 @@ async function listRelations(
  */
 async function listFunctions(
   reader: TrinoObjectReader,
-  model: ObjectModel,
+  model: ComposedObjectModel,
   read: TrinoContainer,
 ): Promise<DatabaseObject[]> {
   if (read.schema === undefined) throw new TrinoQueryError(FUNCTION_SCOPE_REFUSAL);
@@ -428,7 +434,7 @@ async function listFunctions(
  */
 async function listObjects(
   reader: TrinoObjectReader,
-  model: ObjectModel,
+  model: ComposedObjectModel,
   container: readonly string[],
   kind: string,
 ): Promise<DatabaseObject[]> {
@@ -462,7 +468,7 @@ async function listObjects(
  */
 async function describeObject(
   reader: TrinoObjectReader,
-  model: ObjectModel,
+  model: ComposedObjectModel,
   path: readonly string[],
   kind: string,
 ): Promise<ObjectDetail> {
@@ -517,7 +523,7 @@ async function describeObject(
  */
 async function describeObjects(
   reader: TrinoObjectReader,
-  model: ObjectModel,
+  model: ComposedObjectModel,
   container: readonly string[],
   kind: string,
   limit?: number,
@@ -638,7 +644,7 @@ async function resolveOverload(
  */
 async function readObjectSource(
   reader: TrinoObjectReader,
-  model: ObjectModel,
+  model: ComposedObjectModel,
   path: readonly string[],
   kind: string,
 ): Promise<ObjectSourceDocument> {
@@ -766,8 +772,8 @@ async function readObjectSource(
  */
 async function readOverload(
   reader: TrinoObjectReader,
-  model: ObjectModel,
-  spec: ObjectKind,
+  model: ComposedObjectModel,
+  spec: ComposedObjectKind,
   path: readonly string[],
   kind: string,
 ): Promise<{ definition: string | undefined; overloads: number }> {
@@ -799,7 +805,10 @@ async function readOverload(
 }
 
 /** The editable kind an edit request names, after its part is checked: Trino's source has one part. */
-function editedKind(model: ObjectModel, request: EditRequest): ObjectKind & { readonly sourceLanguage: string } {
+function editedKind(
+  model: ComposedObjectModel,
+  request: EditRequest,
+): ComposedObjectKind & { readonly sourceLanguage: string } {
   const spec = requireEditableKind(model, request.kind);
   if (request.partId !== TRINO_SOURCE_PART_ID) {
     throw new TrinoQueryError(
@@ -839,7 +848,7 @@ function editedKind(model: ObjectModel, request: EditRequest): ObjectKind & { re
  */
 async function planEdit(
   reader: TrinoObjectReader,
-  model: ObjectModel,
+  model: ComposedObjectModel,
   request: EditPlanRequest,
 ): Promise<EditPlanAnswer> {
   const spec = editedKind(model, request);
@@ -997,7 +1006,7 @@ async function planEdit(
  */
 async function currentText(
   reader: TrinoObjectReader,
-  model: ObjectModel,
+  model: ComposedObjectModel,
   request: EditRequest,
 ): Promise<EditCurrentAnswer> {
   const spec = editedKind(model, request);
@@ -1138,7 +1147,7 @@ function applyFailure(step: EditStep, error: unknown): EditApplyAnswer {
  */
 async function applyEdit(
   reader: TrinoObjectReader,
-  model: ObjectModel,
+  model: ComposedObjectModel,
   request: EditApplyRequest,
 ): Promise<EditApplyAnswer> {
   if (request.unit.medium !== "statement") {
@@ -1273,7 +1282,7 @@ export async function tree(
   session: TrinoSession,
   request: TreeRequest,
   ctx: CallContext,
-  model: ObjectModel = TRINO_OBJECT_MODEL,
+  model: ComposedObjectModel = TRINO_OBJECT_MODEL,
 ): Promise<TreeAnswer> {
   try {
     const reader = objectReader(session, ctx);
@@ -1299,7 +1308,7 @@ export async function source(
   session: TrinoSession,
   request: SourceRequest,
   ctx: CallContext,
-  model: ObjectModel = TRINO_OBJECT_MODEL,
+  model: ComposedObjectModel = TRINO_OBJECT_MODEL,
 ): Promise<ObjectSourceDocument> {
   try {
     return await readObjectSource(objectReader(session, ctx), model, request.path, request.kind);
@@ -1316,7 +1325,7 @@ export async function edit(
   session: TrinoSession,
   request: EditRequest,
   ctx: CallContext,
-  model: ObjectModel = TRINO_OBJECT_MODEL,
+  model: ComposedObjectModel = TRINO_OBJECT_MODEL,
 ): Promise<EditAnswer> {
   try {
     const reader = objectReader(session, ctx);

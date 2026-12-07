@@ -587,15 +587,8 @@
             "role": "relation",
             "label": "Table",
             "labelPlural": "Tables",
-            "hasSource": false,
-            "sourceLanguage": null,
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -603,15 +596,8 @@
             "role": "relation",
             "label": "Collection",
             "labelPlural": "Collections",
-            "hasSource": false,
-            "sourceLanguage": null,
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -619,15 +605,8 @@
             "role": "relation",
             "label": "Key Prefix",
             "labelPlural": "Key Prefixes",
-            "hasSource": false,
-            "sourceLanguage": null,
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           }
         ],
@@ -635,7 +614,6 @@
         "tablesAreDerivedGroupings": true,
         "agentWalkScope": null,
         "schemaDiffScope": null,
-        "maskedNameKinds": [],
         "declaresForeignKeys": false
       },
       "grants": {

@@ -532,15 +532,9 @@
             "role": "relation",
             "label": "Table",
             "labelPlural": "Tables",
-            "hasSource": true,
             "sourceLanguage": "sql",
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -548,15 +542,9 @@
             "role": "relation",
             "label": "View",
             "labelPlural": "Views",
-            "hasSource": true,
             "sourceLanguage": "sql",
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -564,15 +552,9 @@
             "role": "relation",
             "label": "Materialized View",
             "labelPlural": "Materialized Views",
-            "hasSource": true,
             "sourceLanguage": "sql",
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -580,15 +562,9 @@
             "role": "relation",
             "label": "Dynamic Table",
             "labelPlural": "Dynamic Tables",
-            "hasSource": true,
             "sourceLanguage": "sql",
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           }
         ],
@@ -596,7 +572,6 @@
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,
-        "maskedNameKinds": [],
         "declaresForeignKeys": false
       },
       "grants": {

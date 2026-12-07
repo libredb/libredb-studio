@@ -229,15 +229,8 @@ const MODEL: ComposedObjectModel = composeObjectModel({
       role: "relation",
       label: "Item",
       labelPlural: "Items",
-      hasSource: false,
-      sourceLanguage: null,
       hasColumns: true,
-      acceptsSourceEdits: false,
-      childKinds: [],
-      attachedTo: null,
-      acceptsRowWrites: false,
       enumeratedBy: null,
-      countIsListing: false,
       machineNames: null,
     },
   ],
@@ -245,7 +238,6 @@ const MODEL: ComposedObjectModel = composeObjectModel({
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,
-  maskedNameKinds: [],
 });
 
 const declared = (calls: Calls) => ({ calls, maintenance: MAINTENANCE, panels: PANELS, objectModel: MODEL });

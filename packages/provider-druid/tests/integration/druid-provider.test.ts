@@ -690,7 +690,7 @@ describe("DruidProvider metadata", () => {
     // `Unsupported SQL statement [UPDATE]`, so the inline row editor's statement
     // could never run. Druid SQL has no row-level DML at all.
     expect(engine?.sqlWriting?.forms).toBeUndefined();
-    expect(engine?.objects?.objectKinds.every((kind) => kind.acceptsRowWrites === false)).toBe(true);
+    expect(engine?.objects?.objectKinds.some((kind) => kind.acceptsRowWrites === true)).toBe(false);
   });
 
   test("declares declaresForeignKeys false because a datasource cannot reference another", () => {

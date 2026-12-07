@@ -110,15 +110,9 @@ function kindOf(id: string, hasSource: boolean): ObjectModel["objectKinds"][numb
     role: "relation",
     label: id,
     labelPlural: `${id}s`,
-    hasSource,
-    sourceLanguage: hasSource ? "sql" : null,
+    ...(hasSource ? { sourceLanguage: "sql" } : {}),
     hasColumns: true,
-    acceptsSourceEdits: false,
-    childKinds: [],
-    attachedTo: null,
-    acceptsRowWrites: false,
     enumeratedBy: null,
-    countIsListing: false,
     machineNames: null,
   };
 }
@@ -133,7 +127,6 @@ const MODEL: ObjectModel = {
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,
-  maskedNameKinds: [],
   keyScan: {
     defaultCount: 20,
     maxCount: 50,
@@ -2399,7 +2392,7 @@ async function expectMembersReach(
   expect(await reaches(seen, "execute", () => provider.query("x"))).toBe(true);
   expect(await reaches(seen, "health", () => provider.getHealth())).toBe(true);
   expect(await reaches(seen, "tree", () => provider.listContainers())).toBe(calls.objects.tree === "offered");
-  const sourceKind = declared.objects?.objectKinds.find((kind) => kind.hasSource);
+  const sourceKind = declared.objects?.objectKinds.find((kind) => kind.sourceLanguage !== undefined);
   if (provider.readObjectSource !== undefined && sourceKind !== undefined) {
     const levels = declared.objects?.containerLevels.length ?? 0;
     const sourcePath = [...Array.from({ length: levels }, (_, at) => `c${at}`), "o"];

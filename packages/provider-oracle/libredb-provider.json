@@ -702,15 +702,10 @@
             "role": "relation",
             "label": "Table",
             "labelPlural": "Tables",
-            "hasSource": true,
             "sourceLanguage": "sql",
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
             "acceptsRowWrites": true,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -718,15 +713,9 @@
             "role": "relation",
             "label": "View",
             "labelPlural": "Views",
-            "hasSource": true,
             "sourceLanguage": "sql",
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -734,15 +723,9 @@
             "role": "relation",
             "label": "Materialized View",
             "labelPlural": "Materialized Views",
-            "hasSource": true,
             "sourceLanguage": "sql",
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -750,15 +733,8 @@
             "role": "config",
             "label": "Synonym",
             "labelPlural": "Synonyms",
-            "hasSource": true,
             "sourceLanguage": "sql",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -766,15 +742,8 @@
             "role": "config",
             "label": "Sequence",
             "labelPlural": "Sequences",
-            "hasSource": true,
             "sourceLanguage": "sql",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -782,18 +751,12 @@
             "role": "group",
             "label": "Package",
             "labelPlural": "Packages",
-            "hasSource": true,
             "sourceLanguage": "sql",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
             "childKinds": [
               "procedure",
               "function"
             ],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -801,15 +764,8 @@
             "role": "routine",
             "label": "Procedure",
             "labelPlural": "Procedures",
-            "hasSource": true,
             "sourceLanguage": "sql",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -817,15 +773,8 @@
             "role": "routine",
             "label": "Function",
             "labelPlural": "Functions",
-            "hasSource": true,
             "sourceLanguage": "sql",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -833,15 +782,9 @@
             "role": "attached",
             "label": "Trigger",
             "labelPlural": "Triggers",
-            "hasSource": true,
             "sourceLanguage": "sql",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
             "attachedTo": "table",
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           }
         ],
@@ -849,7 +792,6 @@
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,
-        "maskedNameKinds": [],
         "declaresForeignKeys": true
       },
       "grants": {

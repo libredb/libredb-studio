@@ -338,23 +338,14 @@
             "role": "config",
             "label": "Entry",
             "labelPlural": "Entries",
-            "hasSource": false,
-            "sourceLanguage": null,
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           }
         ],
         "containersNameKinds": false,
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
-        "schemaDiffScope": null,
-        "maskedNameKinds": []
+        "schemaDiffScope": null
       }
     }
   ],

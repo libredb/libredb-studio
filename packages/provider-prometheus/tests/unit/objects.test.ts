@@ -15,7 +15,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { type ObjectSourcePart, SOURCE_PART_LIMIT, sourceBoundTruncationReason } from "@libredb/provider-sdk/calls";
-import type { ObjectKind, ObjectModel } from "@libredb/provider-sdk/manifest";
+import type { ComposedObjectKind, ComposedObjectModel } from "@libredb/provider-sdk/manifest";
 import { createHttpTransport, type PrometheusEndpoint, RESPONSE_BYTE_CAP } from "../../src/http-transport";
 import { ConnectionError, QueryError } from "../../src/kinds";
 import {
@@ -51,13 +51,13 @@ import {
 import { capture, captureBody, captureVm, captureVmBody } from "../helpers/fixtures";
 
 /** The object model the manifest states (#1085 6.3): no container level and the six kinds. */
-const MODEL: ObjectModel = PROMETHEUS_OBJECT_MODEL;
+const MODEL: ComposedObjectModel = PROMETHEUS_OBJECT_MODEL;
 
 /** A path as one text, so a set of paths counts each distinct path once. */
 const pathKey = (path: readonly string[]): string => JSON.stringify(path);
 
-/** A kind the manifest does not state, with every member a stated kind carries. */
-function undeclaredKind(overrides: Partial<ObjectKind> = {}): ObjectKind {
+/** A kind the manifest does not state, with every member a composed kind carries. */
+function undeclaredKind(overrides: Partial<ComposedObjectKind> = {}): ComposedObjectKind {
   return {
     id: "exemplar",
     role: "config",
@@ -73,6 +73,7 @@ function undeclaredKind(overrides: Partial<ObjectKind> = {}): ObjectKind {
     enumeratedBy: null,
     countIsListing: false,
     machineNames: null,
+    group: null,
     ...overrides,
   };
 }
@@ -329,7 +330,7 @@ interface Answers {
   /** How many series each exact existence expression, `count(last_over_time(...))`, finds; any other finds none. */
   readonly counts?: Readonly<Record<string, number>>;
   readonly failures?: Partial<Record<keyof ObjectsTransport, Error>>;
-  readonly model?: ObjectModel;
+  readonly model?: ComposedObjectModel;
 }
 
 /** An `exclude_alerts` answer: the server leaves the alerts out and the decoder answers none. */
@@ -598,7 +599,7 @@ describe("PROMETHEUS_OBJECT_KINDS", () => {
 
   test("the two parents declare their children and the three children declare their parent", () => {
     // The manifest states an empty list where a kind holds no child, which reads here as none.
-    const children = (kind: ObjectKind) => (kind.childKinds.length === 0 ? null : kind.childKinds);
+    const children = (kind: ComposedObjectKind) => (kind.childKinds.length === 0 ? null : kind.childKinds);
     expect(PROMETHEUS_OBJECT_KINDS.map((kind) => [kind.id, children(kind), kind.attachedTo])).toEqual([
       ["metric", null, null],
       ["rule_group", ["recording_rule", "alerting_rule"], null],
@@ -686,7 +687,7 @@ describe("path shapes (#1085 4.1)", () => {
     const metric = MODEL.objectKinds.find((candidate) => candidate.id === "metric")!;
     const planted = Object.fromEntries(
       Object.entries(metric).filter(([member]) => member !== "attachedTo"),
-    ) as unknown as ObjectKind;
+    ) as unknown as ComposedObjectKind;
     expect("attachedTo" in planted).toBe(false);
     expect(() => assertObjectPathShape(MODEL, planted, "metric", ["up"])).not.toThrow();
     expect(() => assertObjectPathShape(MODEL, planted, "metric", ["a", "b"])).toThrow(
@@ -888,7 +889,7 @@ describe("countObjects and listObjects (#1085 4.3)", () => {
   });
 
   test("a kind the declaration gains without a reader fails loudly instead of counting zero", async () => {
-    const model: ObjectModel = { ...MODEL, objectKinds: [...PROMETHEUS_OBJECT_KINDS, undeclaredKind()] };
+    const model: ComposedObjectModel = { ...MODEL, objectKinds: [...PROMETHEUS_OBJECT_KINDS, undeclaredKind()] };
     const { objects } = surface({ model });
     await expect(objects.countObjects([])).rejects.toThrow(
       'Prometheus declares the object kind "exemplar" and has no reader for it',
@@ -1576,7 +1577,7 @@ describe("readObjectSource: absence, bounds and guards (#1085 4.4)", () => {
   });
 
   test("a source kind the declaration gains without a reader fails loudly", async () => {
-    const model: ObjectModel = {
+    const model: ComposedObjectModel = {
       ...MODEL,
       objectKinds: [...PROMETHEUS_OBJECT_KINDS, undeclaredKind({ hasSource: true, sourceLanguage: "json" })],
     };

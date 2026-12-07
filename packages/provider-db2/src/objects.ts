@@ -15,7 +15,7 @@ import {
   type ObjectDetailBatch,
   type ObjectSourceDocument,
 } from "@libredb/provider-sdk/calls";
-import type { ObjectKind, ObjectModel } from "@libredb/provider-sdk/manifest";
+import type { ComposedObjectKind, ComposedObjectModel } from "@libredb/provider-sdk/manifest";
 import { comparePaths } from "@libredb/provider-sdk/objects";
 import type { Db2ColumnMeta } from "./driver";
 import { QueryError } from "./errors";
@@ -63,7 +63,7 @@ import {
 } from "./catalog";
 
 /** The parts of Db2's object model the object surface reads: its one container level, its path shapes and its kinds. */
-export type Db2ObjectModel = Pick<ObjectModel, "containerLevels" | "containerPathShapes" | "objectKinds">;
+export type Db2ObjectModel = Pick<ComposedObjectModel, "containerLevels" | "containerPathShapes" | "objectKinds">;
 
 /** How the object surface reaches the catalog. */
 export interface CatalogReader {
@@ -112,7 +112,7 @@ function containerSchema(model: Db2ObjectModel, container: readonly string[]): s
 }
 
 /** A kind the declaration names, or a refusal in this engine's words. */
-function declaredKind(model: Db2ObjectModel, kind: string): ObjectKind {
+function declaredKind(model: Db2ObjectModel, kind: string): ComposedObjectKind {
   const spec = findKind(model, kind);
   if (spec === undefined) throw new QueryError(`Db2 declares no object kind "${kind}"`);
   return spec;

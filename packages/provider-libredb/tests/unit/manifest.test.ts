@@ -12,7 +12,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { version } from "@libredb/libredb";
-import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
@@ -103,7 +103,8 @@ describe("the manifest", () => {
   });
 
   test("the object model states the legacy provider's three kinds at the root container, derived groupings and no foreign key", () => {
-    const objects = engine?.objects;
+    // The model as a session reads it, each member it leaves out at its absent reading (#3252).
+    const objects = engine?.objects && composeObjectModel(engine.objects);
     if (objects === undefined) throw new Error("The manifest states no object model.");
     const legacy = legacyCapabilities.capabilities;
     expect(objects.containerLevels).toEqual([]);

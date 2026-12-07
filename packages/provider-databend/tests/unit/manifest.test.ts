@@ -14,7 +14,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration-databend.json" with { type: "json" };
@@ -197,7 +197,8 @@ describe("the manifest", () => {
 
   test("the object model and labels equal the legacy provider's", () => {
     const { capabilities, labels } = legacyCapabilities;
-    const objects = engine.objects;
+    // The model as a session reads it, each member it leaves out at its absent reading (#3252).
+    const objects = engine.objects && composeObjectModel(engine.objects);
     if (objects === undefined) throw new Error("The manifest states no object model.");
     expect(objects.containerLevels).toEqual(capabilities.containerLevels as never);
     expect(objects.containerPathShapes).toBe(capabilities.containerPathShapes as "exact");
@@ -207,6 +208,9 @@ describe("the manifest", () => {
       capabilities.objectKinds.map((kind) =>
         Object.assign(
           {
+            hasSource: false,
+            sourceLanguage: null,
+            hasColumns: false,
             acceptsSourceEdits: false,
             childKinds: [],
             attachedTo: null,
@@ -214,6 +218,7 @@ describe("the manifest", () => {
             enumeratedBy: null,
             countIsListing: false,
             machineNames: null,
+            group: null,
           },
           kind,
         ),

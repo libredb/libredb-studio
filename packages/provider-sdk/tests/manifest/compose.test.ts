@@ -7,22 +7,15 @@
 import { describe, expect, test } from "bun:test";
 import { composeObjectModel, type ObjectModel } from "@libredb/provider-sdk/manifest";
 
-/** A kind `id`, a relation with columns, then `rest`; it leaves its group out. */
+/** A kind `id`, a relation with columns, then `rest`; it leaves out every member it has none of. */
 function kind(id: string, rest: Partial<ObjectModel["objectKinds"][number]> = {}): ObjectModel["objectKinds"][number] {
   return {
     id,
     role: "relation",
     label: "Item",
     labelPlural: "Items",
-    hasSource: false,
-    sourceLanguage: null,
     hasColumns: true,
-    acceptsSourceEdits: false,
-    childKinds: [],
-    attachedTo: null,
-    acceptsRowWrites: false,
     enumeratedBy: null,
-    countIsListing: false,
     machineNames: null,
     ...rest,
   };
@@ -37,14 +30,45 @@ function model(rest: Partial<ObjectModel> = {}): ObjectModel {
     objectKinds: [kind("item")],
     containersNameKinds: false,
     tablesAreDerivedGroupings: false,
-    agentWalkScope: { mode: "session-default", whenNoDefault: null },
+    agentWalkScope: { mode: "session-default" },
     schemaDiffScope: null,
-    maskedNameKinds: [],
     ...rest,
   };
 }
 
 describe("the composed object model", () => {
+  test("a kind that states only its id and role composes every other member at its default, and has a source exactly where it states a source language", () => {
+    // The kind states only the members a declaration must; the model leaves its masked kinds out, and its walk scope
+    // the extra containers and the fallback where no default is marked.
+    const bare: ObjectModel["objectKinds"][number] = {
+      id: "item",
+      role: "relation",
+      label: "Item",
+      labelPlural: "Items",
+      enumeratedBy: null,
+      machineNames: null,
+    };
+    const sourced: typeof bare = { ...bare, id: "routine", role: "routine", sourceLanguage: "sql" };
+    const composed = composeObjectModel(model({ objectKinds: [bare, sourced] }));
+
+    expect(composed.objectKinds[0]).toEqual({
+      ...bare,
+      hasSource: false,
+      sourceLanguage: null,
+      hasColumns: false,
+      acceptsSourceEdits: false,
+      childKinds: [],
+      attachedTo: null,
+      acceptsRowWrites: false,
+      countIsListing: false,
+      group: null,
+    });
+    expect(composed.objectKinds[1]).toMatchObject({ hasSource: true, sourceLanguage: "sql" });
+    expect(composed.maskedNameKinds).toEqual([]);
+    expect(composed.agentWalkScope).toEqual({ mode: "session-default", alsoWalk: [], whenNoDefault: null });
+    expect(composed.objectKinds.every((kind) => Object.isFrozen(kind))).toBe(true);
+  });
+
   test("a model that states no row actions, kind group, container need or extra walk composes each at its none", () => {
     const composed = composeObjectModel(model());
 
@@ -63,7 +87,7 @@ describe("the composed object model", () => {
         rowActions: [action],
         tablesNeedContainer: true,
         objectKinds: [kind("item", { group })],
-        agentWalkScope: { mode: "session-default", alsoWalk: [["main"]], whenNoDefault: null },
+        agentWalkScope: { mode: "session-default", alsoWalk: [["main"]] },
       }),
     );
 

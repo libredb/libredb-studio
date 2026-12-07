@@ -481,15 +481,10 @@
             "role": "relation",
             "label": "Table",
             "labelPlural": "Tables",
-            "hasSource": true,
             "sourceLanguage": "sql",
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
             "acceptsRowWrites": true,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -497,15 +492,9 @@
             "role": "relation",
             "label": "Materialized View",
             "labelPlural": "Materialized Views",
-            "hasSource": true,
             "sourceLanguage": "sql",
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -513,15 +502,8 @@
             "role": "config",
             "label": "Index",
             "labelPlural": "Indexes",
-            "hasSource": true,
             "sourceLanguage": "sql",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -529,15 +511,9 @@
             "role": "config",
             "label": "Type",
             "labelPlural": "Types",
-            "hasSource": true,
             "sourceLanguage": "sql",
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -545,15 +521,8 @@
             "role": "routine",
             "label": "Function",
             "labelPlural": "Functions",
-            "hasSource": true,
             "sourceLanguage": "sql",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -561,15 +530,8 @@
             "role": "routine",
             "label": "Aggregate",
             "labelPlural": "Aggregates",
-            "hasSource": true,
             "sourceLanguage": "sql",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -577,15 +539,8 @@
             "role": "attached",
             "label": "Trigger",
             "labelPlural": "Triggers",
-            "hasSource": false,
-            "sourceLanguage": null,
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
             "attachedTo": "table",
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           }
         ],
@@ -593,7 +548,6 @@
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,
-        "maskedNameKinds": [],
         "declaresForeignKeys": false
       },
       "grants": {

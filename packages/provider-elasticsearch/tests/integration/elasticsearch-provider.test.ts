@@ -74,7 +74,7 @@ import {
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
 import { PROVIDER_ERROR_KEY, type ProviderErrorRecord } from "@libredb/provider-sdk/errors";
-import type { ObjectModel } from "@libredb/provider-sdk/manifest";
+import type { ComposedObjectModel, ObjectModel } from "@libredb/provider-sdk/manifest";
 import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import {
   CHARACTER_REFUSAL,
@@ -3545,7 +3545,7 @@ describe("Elasticsearch object source", () => {
     // without the second, a declared kind with no reader would call `undefined`.
     const opened = await connectProvider();
     const { model } = opened.handle;
-    const withKinds = (objectKinds: ObjectModel["objectKinds"]) =>
+    const withKinds = (objectKinds: ComposedObjectModel["objectKinds"]) =>
       callsOf({ ...opened.handle, model: { ...model, objectKinds } });
     sent = [];
 

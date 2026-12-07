@@ -10,11 +10,11 @@
  * address; `DatabaseObject.name` stays the plain name a person reads.
  */
 import type { ColumnSchema, DatabaseObject, IndexSchema } from "@libredb/provider-sdk/calls";
-import type { ContainerLevel, ObjectKind } from "@libredb/provider-sdk/manifest";
+import type { ContainerLevel, ComposedObjectKind } from "@libredb/provider-sdk/manifest";
 
 /** The members of an object kind the legacy model wrote out; the manifest states the others at their defaults. */
 type ObjectKindSpec = Pick<
-  ObjectKind,
+  ComposedObjectKind,
   "id" | "role" | "label" | "labelPlural" | "hasColumns" | "hasSource" | "acceptsSourceEdits" | "acceptsRowWrites"
 >;
 

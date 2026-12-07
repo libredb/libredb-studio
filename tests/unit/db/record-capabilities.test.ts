@@ -881,8 +881,7 @@ describe("record capabilities", () => {
     expect(declaredObjectModel(claiming({ declaresForeignKeys: false }))).toStrictEqual(PLANTED_BARE_MODEL);
   });
 
-  // The probe of `engines[].objects.maskedNameKinds` in the isolation ratchet's STAMPED_MEMBERS: at its none, an empty
-  // list, no kind's names are masked, the permissive claim.
+  // `engines[].objects.maskedNameKinds` at its none, left out, masks no kind's names, the permissive claim.
   test("a model that masks a kind's names declares machine redaction for it, and one that masks none declares none", () => {
     const catalog = plantedCapabilitiesCatalog();
     const answerOf = (id: string) => {
@@ -891,7 +890,7 @@ describe("record capabilities", () => {
     };
     expect(PLANTED_RICH_MODEL.maskedNameKinds).toEqual(["recipe"]);
     expect(answerOf(PLANTED_CAPABILITY_ENGINES.modelled).machineRedaction).toEqual({ maskedNameKinds: ["recipe"] });
-    expect(PLANTED_BARE_MODEL.maskedNameKinds).toEqual([]);
+    expect(Object.hasOwn(PLANTED_BARE_MODEL, "maskedNameKinds")).toBe(false);
     expect(Object.hasOwn(answerOf(PLANTED_CAPABILITY_ENGINES.bare), "machineRedaction")).toBe(false);
   });
 

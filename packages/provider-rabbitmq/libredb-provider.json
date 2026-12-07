@@ -854,13 +854,8 @@
             "role": "relation",
             "label": "Stream",
             "labelPlural": "Streams",
-            "hasSource": true,
             "sourceLanguage": "json",
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": true,
             "machineNames": null
@@ -870,13 +865,7 @@
             "role": "config",
             "label": "Queue",
             "labelPlural": "Queues",
-            "hasSource": true,
             "sourceLanguage": "json",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": true,
             "machineNames": null
@@ -886,13 +875,7 @@
             "role": "config",
             "label": "Exchange",
             "labelPlural": "Exchanges",
-            "hasSource": true,
             "sourceLanguage": "json",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": true,
             "machineNames": null
@@ -901,11 +884,9 @@
         "containersNameKinds": false,
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": {
-          "mode": "session-default",
-          "whenNoDefault": null
+          "mode": "session-default"
         },
         "schemaDiffScope": null,
-        "maskedNameKinds": [],
         "declaresForeignKeys": false
       },
       "grants": {

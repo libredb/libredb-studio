@@ -696,7 +696,6 @@ describe("one engine record for every engine", () => {
           tablesAreDerivedGroupings: false,
           agentWalkScope: null,
           schemaDiffScope: null,
-          maskedNameKinds: [],
           keyScan: {
             defaultCount: 1_000,
             maxCount: 10_000,
@@ -749,7 +748,6 @@ describe("one engine record for every engine", () => {
       tablesAreDerivedGroupings: false,
       agentWalkScope: null,
       schemaDiffScope: null,
-      maskedNameKinds: [],
       keyScan: {
         defaultCount: 1_000,
         maxCount: 10_000,
@@ -835,15 +833,9 @@ describe("one engine record for every engine", () => {
             role: "routine",
             label: "Routine",
             labelPlural: "Routines",
-            hasSource: true,
             sourceLanguage: "plaintext",
-            hasColumns: false,
             acceptsSourceEdits: true,
-            childKinds: [],
-            attachedTo: null,
-            acceptsRowWrites: false,
             enumeratedBy: null,
-            countIsListing: false,
             machineNames: null,
           },
         ],
@@ -851,7 +843,6 @@ describe("one engine record for every engine", () => {
         tablesAreDerivedGroupings: false,
         agentWalkScope: null,
         schemaDiffScope: null,
-        maskedNameKinds: [],
       };
       const verdict = VALIDATOR.validate(raw);
       if (!verdict.admitted) throw new Error(`the manifest of ${name} is refused: ${JSON.stringify(verdict.refusals)}`);
@@ -1121,15 +1112,8 @@ describe("one engine record for every engine", () => {
             role: "relation",
             label: "Item",
             labelPlural: "Items",
-            hasSource: false,
-            sourceLanguage: null,
             hasColumns: true,
-            acceptsSourceEdits: false,
-            childKinds: [],
-            attachedTo: null,
-            acceptsRowWrites: false,
             enumeratedBy: null,
-            countIsListing: false,
             machineNames: null,
           },
         ],
@@ -1137,7 +1121,6 @@ describe("one engine record for every engine", () => {
         tablesAreDerivedGroupings: false,
         agentWalkScope: null,
         schemaDiffScope: null,
-        maskedNameKinds: [],
       };
     });
     installServerCatalog(
@@ -1150,10 +1133,14 @@ describe("one engine record for every engine", () => {
     const declared = modelled.engines[0]?.objects;
     expect(declared).toBeDefined();
     // The model the declaration states, composed with each member it leaves out at its absent reading, as the record's
-    // declared session holds it: the kind's group, the row actions, the container need and the walk scope's extras.
+    // declared session holds it: each kind's group, source and other facts it leaves out, the row actions, the container
+    // need and the masked kinds.
     const composed = declaredSessionModel(servedRecord("acmemodelled"));
     expect(composed).toStrictEqual(composeObjectModel(declared as ObjectModel));
-    expect(composed?.objectKinds.map(({ group }) => group)).toEqual([null]);
+    expect(composed?.objectKinds.map(({ group, hasSource, childKinds }) => [group, hasSource, childKinds])).toEqual([
+      [null, false, []],
+    ]);
+    expect(composed?.maskedNameKinds).toEqual([]);
     expect(composed?.rowActions).toEqual([]);
     expect(composed?.tablesNeedContainer).toBe(false);
     expect(Object.isFrozen(composed)).toBe(true);

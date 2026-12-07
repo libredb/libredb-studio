@@ -993,15 +993,8 @@
             "role": "relation",
             "label": "Key Pattern",
             "labelPlural": "Key Patterns",
-            "hasSource": false,
-            "sourceLanguage": null,
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -1009,15 +1002,9 @@
             "role": "routine",
             "label": "Function Library",
             "labelPlural": "Function Libraries",
-            "hasSource": true,
             "sourceLanguage": "lua",
-            "hasColumns": false,
             "acceptsSourceEdits": true,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           }
         ],
@@ -1025,7 +1012,6 @@
         "tablesAreDerivedGroupings": true,
         "agentWalkScope": null,
         "schemaDiffScope": null,
-        "maskedNameKinds": [],
         "keyScan": {
           "defaultCount": 500,
           "maxCount": 1000,

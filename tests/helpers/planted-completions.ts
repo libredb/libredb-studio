@@ -34,15 +34,7 @@ function kindOf(id: string, members: Record<string, unknown> = {}): Record<strin
     role: "relation",
     label: `Acme ${id}`,
     labelPlural: `Acme ${id}s`,
-    hasSource: false,
-    sourceLanguage: null,
-    hasColumns: false,
-    acceptsSourceEdits: false,
-    childKinds: [],
-    attachedTo: null,
-    acceptsRowWrites: false,
     enumeratedBy: null,
-    countIsListing: false,
     machineNames: null,
     ...members,
   };
@@ -61,7 +53,6 @@ export const PLANTED_COMPLETION_MODEL: ObjectModel = {
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,
-  maskedNameKinds: [],
 } as unknown as ObjectModel;
 
 const KEYWORDS = ["FROM", "PICK", "WHERE"] as const;

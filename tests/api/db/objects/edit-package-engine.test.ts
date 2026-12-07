@@ -71,15 +71,9 @@ function kindOf(id: string, editable: boolean): ObjectModel["objectKinds"][numbe
     role: "config",
     label: id,
     labelPlural: `${id}s`,
-    hasSource: true,
     sourceLanguage: "plaintext",
-    hasColumns: false,
-    acceptsSourceEdits: editable,
-    childKinds: [],
-    attachedTo: null,
-    acceptsRowWrites: false,
+    ...(editable ? { acceptsSourceEdits: true as const } : {}),
     enumeratedBy: null,
-    countIsListing: false,
     machineNames: null,
   };
 }
@@ -94,7 +88,6 @@ const EDIT_MODEL: ObjectModel = {
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,
-  maskedNameKinds: [],
 };
 
 /** A package offering the object edit, granted no words; the same granted its words; one offering the source read alone. */

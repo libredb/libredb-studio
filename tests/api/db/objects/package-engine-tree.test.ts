@@ -73,15 +73,8 @@ const TREE_MODEL: ObjectModel = {
       role: "relation",
       label: "Item",
       labelPlural: "Items",
-      hasSource: false,
-      sourceLanguage: null,
       hasColumns: true,
-      acceptsSourceEdits: false,
-      childKinds: [],
-      attachedTo: null,
-      acceptsRowWrites: false,
       enumeratedBy: null,
-      countIsListing: false,
       machineNames: null,
     },
   ],
@@ -89,13 +82,12 @@ const TREE_MODEL: ObjectModel = {
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,
-  maskedNameKinds: [],
 };
 
 /** `TREE_MODEL` with its one kind stating source, for a package that offers the source read too. */
 const SOURCE_MODEL: ObjectModel = {
   ...TREE_MODEL,
-  objectKinds: TREE_MODEL.objectKinds.map((kind) => ({ ...kind, hasSource: true, sourceLanguage: "sql" })),
+  objectKinds: TREE_MODEL.objectKinds.map((kind) => ({ ...kind, sourceLanguage: "sql" })),
 };
 
 /**

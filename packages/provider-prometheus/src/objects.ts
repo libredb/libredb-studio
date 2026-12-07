@@ -49,7 +49,8 @@ import {
   type ObjectSourcePart,
   SOURCE_PART_LIMIT,
 } from "@libredb/provider-sdk/calls";
-import type { ObjectKind, ObjectModel } from "@libredb/provider-sdk/manifest";
+import { composeObjectModel } from "@libredb/provider-sdk/compose";
+import type { ComposedObjectKind, ComposedObjectModel, ObjectModel } from "@libredb/provider-sdk/manifest";
 import { comparePaths } from "@libredb/provider-sdk/objects";
 import manifest from "../libredb-provider.json" with { type: "json" };
 import { PrometheusFailure, QueryError } from "./kinds";
@@ -109,10 +110,12 @@ const TARGET_KIND = "target";
  * walk then leaves the kind out with that sentence instead of sending the listing and losing the whole inventory on
  * it.
  */
-export const PROMETHEUS_OBJECT_MODEL: ObjectModel = manifest.engines[0].objects as ObjectModel;
+export const PROMETHEUS_OBJECT_MODEL: ComposedObjectModel = composeObjectModel(
+  manifest.engines[0].objects as ObjectModel,
+);
 
 /** The manifest's six kinds, in its order. */
-export const PROMETHEUS_OBJECT_KINDS: readonly ObjectKind[] = PROMETHEUS_OBJECT_MODEL.objectKinds;
+export const PROMETHEUS_OBJECT_KINDS: readonly ComposedObjectKind[] = PROMETHEUS_OBJECT_MODEL.objectKinds;
 
 /**
  * This provider's name, in the sentences about its own declaration and a caller's arguments. A
@@ -131,7 +134,7 @@ export interface ObjectSurfaceDeps {
   /** Milliseconds since the epoch: the inventory window ends here. */
   readonly now: () => number;
   /** The object model the surface reads its kinds from: the manifest's, `PROMETHEUS_OBJECT_MODEL`. */
-  readonly model: ObjectModel;
+  readonly model: ComposedObjectModel;
   /** The options the existence read, `count(last_over_time(<selector>[1h]))`, runs with. */
   readonly queryOptions: () => PrometheusQueryOptions;
 }
@@ -330,7 +333,7 @@ export class PrometheusObjects {
     return KIND_READERS[kind](reads);
   }
 
-  private requireKind(kind: string): ObjectKind {
+  private requireKind(kind: string): ComposedObjectKind {
     const spec = findKind(this.deps.model, kind);
     if (spec === undefined) throw new QueryError(`${ENGINE_NAME} declares no object kind "${kind}"`);
     return spec;
@@ -939,7 +942,7 @@ function stated<T>(value: T | null | undefined): value is T {
 }
 
 /** The declared kind of `id`, or undefined for one the model does not state. */
-function findKind(model: ObjectModel, id: string): ObjectKind | undefined {
+function findKind(model: ComposedObjectModel, id: string): ComposedObjectKind | undefined {
   return model.objectKinds.find((kind) => kind.id === id);
 }
 
@@ -950,8 +953,8 @@ function findKind(model: ObjectModel, id: string): ObjectKind | undefined {
  * legacy provider.
  */
 export function assertObjectPathShape(
-  model: ObjectModel,
-  spec: ObjectKind,
+  model: ComposedObjectModel,
+  spec: ComposedObjectKind,
   kind: string,
   path: readonly string[],
 ): void {
@@ -967,7 +970,10 @@ export function assertObjectPathShape(
  * publishes no definition text, and a kind that declares source and no language to render it with, in the words
  * Studio's shared check wrote for the legacy provider.
  */
-function requireSourceKind(model: ObjectModel, kind: string): ObjectKind & { readonly sourceLanguage: string } {
+function requireSourceKind(
+  model: ComposedObjectModel,
+  kind: string,
+): ComposedObjectKind & { readonly sourceLanguage: string } {
   const spec = findKind(model, kind);
   if (spec === undefined) throw new QueryError(`${ENGINE_NAME} declares no object kind "${kind}"`);
   if (!spec.hasSource) throw new QueryError(`${ENGINE_NAME} publishes no definition text for the kind "${kind}"`);

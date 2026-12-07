@@ -64,7 +64,13 @@
  */
 
 import type { ColumnSchema, DatabaseObject, KindCount, ObjectDetail } from "@libredb/provider-sdk/calls";
-import type { ContainerLevel, ObjectKind, ObjectModel } from "@libredb/provider-sdk/manifest";
+import { composeObjectModel } from "@libredb/provider-sdk/compose";
+import type {
+  ContainerLevel,
+  ComposedObjectKind,
+  ComposedObjectModel,
+  ObjectModel,
+} from "@libredb/provider-sdk/manifest";
 import manifest from "../libredb-provider.json" with { type: "json" };
 import { TrinoQueryError } from "./errors";
 import { TRINO_METADATA_SCHEMA, TRINO_UNKNOWN_TEXT } from "./introspect";
@@ -76,7 +82,7 @@ import { TrinoTransportError, type TrinoRow } from "./transport";
  * `prefixes`), and four kinds, a table, a view, a materialized view and a function. Which paths this engine accepts is
  * the model's `containerPathShapes`, which the object routes read too (#1147).
  */
-export const TRINO_OBJECT_MODEL: ObjectModel = manifest.engines[0].objects as ObjectModel;
+export const TRINO_OBJECT_MODEL: ComposedObjectModel = composeObjectModel(manifest.engines[0].objects as ObjectModel);
 
 // ============================================================================
 // Quoting
@@ -431,7 +437,7 @@ function readCount(value: unknown): number | undefined {
  * hardcoded `container.length !== 1` refuses every valid schema path, `path[1]` is the
  * SCHEMA and not the object name, and `path[0]` is the CATALOG and not the schema.
  */
-function declaredLevels(model: ObjectModel): readonly ContainerLevel[] {
+function declaredLevels(model: ComposedObjectModel): readonly ContainerLevel[] {
   return model.containerLevels;
 }
 
@@ -441,7 +447,10 @@ function declaredLevels(model: ObjectModel): readonly ContainerLevel[] {
  * This is what replaces `container[0]` and `path[1]`: a caller asks for `catalog` or
  * `schema` BY NAME, so a level added, removed or reordered moves every read with it.
  */
-function containerSegments(model: ObjectModel, path: readonly string[]): Partial<Record<ContainerLevel["id"], string>> {
+function containerSegments(
+  model: ComposedObjectModel,
+  path: readonly string[],
+): Partial<Record<ContainerLevel["id"], string>> {
   const levels = declaredLevels(model);
   return Object.fromEntries(
     path.slice(0, levels.length).map((segment, index) => [levels[index].id, segment]),
@@ -475,7 +484,7 @@ function requiredSegment(segments: Partial<Record<ContainerLevel["id"], string>>
  * ADDRESSES, so running `assertContainerPathShape` here would refuse a valid `[catalog]` the
  * moment the declaration said `exact`, while the route had already accepted it.
  */
-export function parentCatalog(model: ObjectModel, parent: readonly string[]): string {
+export function parentCatalog(model: ComposedObjectModel, parent: readonly string[]): string {
   return requiredSegment(containerSegments(model, parent), "catalog");
 }
 
@@ -488,7 +497,7 @@ function shapeList(shapes: readonly string[][]): string {
  * The container paths the model accepts, each the levels it names: every level under `exact`, and each prefix of one
  * level or more under `prefixes`.
  */
-function acceptedContainerShapes(model: ObjectModel): readonly (readonly ContainerLevel[])[] {
+function acceptedContainerShapes(model: ComposedObjectModel): readonly (readonly ContainerLevel[])[] {
   const levels = declaredLevels(model);
   if (model.containerPathShapes === "exact") return [levels];
   return levels.map((_, index) => levels.slice(0, index + 1));
@@ -498,7 +507,7 @@ function acceptedContainerShapes(model: ObjectModel): readonly (readonly Contain
  * Refuses a container path that is not one of the shapes the model describes, in the words Studio's shared check wrote
  * for the legacy provider: the shapes spelled by their levels' ids.
  */
-function assertContainerPathShape(model: ObjectModel, container: readonly string[]): void {
+function assertContainerPathShape(model: ComposedObjectModel, container: readonly string[]): void {
   const shapes = acceptedContainerShapes(model);
   if (shapes.some((shape) => shape.length === container.length)) return;
   const rendered =
@@ -517,7 +526,7 @@ function assertContainerPathShape(model: ObjectModel, container: readonly string
  * long would otherwise bind the object's own name as a schema and answer an empty folder
  * that looks exactly like a schema holding nothing.
  */
-export function containerRead(model: ObjectModel, container: readonly string[]): TrinoContainer {
+export function containerRead(model: ComposedObjectModel, container: readonly string[]): TrinoContainer {
   assertContainerPathShape(model, container);
   const segments = containerSegments(model, container);
   const catalog = requiredSegment(segments, "catalog");
@@ -543,7 +552,11 @@ export interface TrinoObjectRead {
   readonly name: string;
 }
 
-export function objectRead(model: ObjectModel, spec: ObjectKind, path: readonly string[]): TrinoObjectRead {
+export function objectRead(
+  model: ComposedObjectModel,
+  spec: ComposedObjectKind,
+  path: readonly string[],
+): TrinoObjectRead {
   if (spec.attachedTo !== null) {
     throw new TrinoQueryError(
       `Trino holds no object attached to another, so the kind "${spec.id}" cannot declare attachedTo "${spec.attachedTo}"`,
@@ -574,7 +587,7 @@ export function objectRead(model: ObjectModel, spec: ObjectKind, path: readonly 
  * entirely, and an absent kind already means something else and stronger: the engine has no
  * such concept, so the tree draws no folder at all.
  */
-export function seedZeroCounts(kinds: readonly ObjectKind[]): Record<string, KindCount> {
+export function seedZeroCounts(kinds: readonly ComposedObjectKind[]): Record<string, KindCount> {
   return Object.fromEntries(kinds.map((kind) => [kind.id, { count: 0 } as KindCount]));
 }
 
@@ -625,7 +638,7 @@ export function applyKindCounts(counts: Record<string, KindCount>, rows: readonl
  * the DECLARED order, because `objectRead()` reads the same path back by level.
  */
 export function listedObject(
-  model: ObjectModel,
+  model: ComposedObjectModel,
   catalog: string,
   kind: string,
   schema: string,

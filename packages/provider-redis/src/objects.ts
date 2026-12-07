@@ -42,6 +42,8 @@ import {
   PAGE_MAX_BYTES,
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
+import { composeObjectModel } from "@libredb/provider-sdk/compose";
+import type { ObjectModel } from "@libredb/provider-sdk/manifest";
 import { comparePaths } from "@libredb/provider-sdk/objects";
 import manifest from "../libredb-provider.json" with { type: "json" };
 import { KEY_NAMES_WITHHELD, PROFILE_SURFACE_REFUSED } from "./agent-surface";
@@ -76,8 +78,8 @@ export interface RedisObjectModel {
   readonly objectKinds: readonly RedisObjectKind[];
 }
 
-/** The manifest's object model: the one the record serves. */
-export const REDIS_OBJECT_MODEL: RedisObjectModel = manifest.engines[0].objects;
+/** The manifest's object model composed (`composeObjectModel`): the one the record serves. */
+export const REDIS_OBJECT_MODEL: RedisObjectModel = composeObjectModel(manifest.engines[0].objects as ObjectModel);
 
 /** How many keys one `SCAN` walk samples before it stops: the key pattern kind's whole bound. */
 const KEY_SCAN_LIMIT = 1000;

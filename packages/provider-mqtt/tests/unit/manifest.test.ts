@@ -8,6 +8,7 @@ import path from "node:path";
 import { checkMetadataOnlyColumns, checkMetadataOnlyRows } from "@libredb/provider-sdk/calls";
 import {
   compileManifestValidator,
+  composeObjectModel,
   type ProviderManifest,
   type StatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
@@ -41,7 +42,8 @@ describe("the manifest", () => {
     expect(objects.rowActions).toBeUndefined();
     expect(objects.objectKinds.map((kind) => kind.id)).toEqual(MQTT_OBJECT_KINDS.map((kind) => kind.id));
     for (const served of MQTT_OBJECT_KINDS) {
-      expect(objects.objectKinds.find((kind) => kind.id === served.id)).toMatchObject({
+      // Each kind as a session reads it, every member it leaves out at its absent reading (#3252).
+      expect(composeObjectModel(objects).objectKinds.find((kind) => kind.id === served.id)).toMatchObject({
         ...served,
         // Nothing this package serves writes to a broker: no kind takes an edited source or a row write.
         acceptsSourceEdits: false,

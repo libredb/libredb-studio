@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
-import type { ObjectModel } from "@libredb/provider-sdk/manifest";
+import { composeObjectModel, type ObjectModel } from "@libredb/provider-sdk/manifest";
 import { agentEngineDeclarations } from "@/lib/agent/engine-view";
 import { renderErDiagram } from "@/lib/agent/er-diagram";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
@@ -45,9 +45,8 @@ const MODEL: ObjectModel = {
   ],
   containersNameKinds: false,
   tablesAreDerivedGroupings: true,
-  agentWalkScope: { mode: "session-default", alsoWalk: [["shared"]], whenNoDefault: null },
+  agentWalkScope: { mode: "session-default", alsoWalk: [["shared"]] },
   schemaDiffScope: null,
-  maskedNameKinds: [],
 };
 
 /** An object kind of `role` with its words and no member beyond them. */
@@ -62,15 +61,8 @@ function kind(
     role,
     label,
     labelPlural,
-    hasSource: false,
-    sourceLanguage: null,
-    hasColumns: role === "relation",
-    acceptsSourceEdits: false,
-    childKinds: [],
-    attachedTo: null,
-    acceptsRowWrites: false,
+    ...(role === "relation" ? { hasColumns: true as const } : {}),
     enumeratedBy: null,
-    countIsListing: false,
     machineNames: null,
   };
 }
@@ -104,9 +96,9 @@ describe("agentEngineDeclarations", () => {
       capabilities: {
         containerLevels: MODEL.containerLevels,
         containerPathShapes: "exact",
-        // The model composed once: a kind that leaves its group out has none, and a model that leaves its row actions out
-        // declares none.
-        objectKinds: MODEL.objectKinds.map((declared) => ({ ...declared, group: null })),
+        // The model composed once: each kind with every member it leaves out at its none, its group and its source among
+        // them, and a model that leaves its row actions out declares none.
+        objectKinds: composeObjectModel(MODEL).objectKinds,
         rowActions: [],
         containersNameKinds: false,
         tablesAreDerivedGroupings: true,

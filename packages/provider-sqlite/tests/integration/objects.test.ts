@@ -530,9 +530,9 @@ describe("SQLite object source (#789)", () => {
   test("every object of every source-bearing kind reads back the DDL the fixture file wrote", async () => {
     const objects = await connectedWithObjects();
     const sourceKinds = (manifest.engines[0]?.objects.objectKinds ?? []).filter(
-      (kind) => (kind as { hasSource?: boolean }).hasSource === true,
+      (kind) => (kind as { sourceLanguage?: string }).sourceLanguage !== undefined,
     );
-    if (sourceKinds.length === 0) throw new Error("no kind declares hasSource, so this test reads nothing");
+    if (sourceKinds.length === 0) throw new Error("no kind states a source language, so this test reads nothing");
     let read = 0;
     for (const spec of sourceKinds) {
       const listed = await objects.listObjects([], spec.id);

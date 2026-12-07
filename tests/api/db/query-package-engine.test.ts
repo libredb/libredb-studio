@@ -327,7 +327,6 @@ const NUMBERED_PACKAGE: SessionPackage = {
       tablesAreDerivedGroupings: false,
       agentWalkScope: null,
       schemaDiffScope: null,
-      maskedNameKinds: [],
       keyScan: {
         defaultCount: 20,
         maxCount: 50,

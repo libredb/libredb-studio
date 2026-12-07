@@ -887,15 +887,9 @@
             "role": "relation",
             "label": "Table",
             "labelPlural": "Tables",
-            "hasSource": true,
             "sourceLanguage": "sql",
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -903,15 +897,9 @@
             "role": "relation",
             "label": "View",
             "labelPlural": "Views",
-            "hasSource": true,
             "sourceLanguage": "sql",
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -919,15 +907,8 @@
             "role": "relation",
             "label": "Stream",
             "labelPlural": "Streams",
-            "hasSource": true,
             "sourceLanguage": "sql",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -935,15 +916,8 @@
             "role": "config",
             "label": "Task",
             "labelPlural": "Tasks",
-            "hasSource": true,
             "sourceLanguage": "sql",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -951,15 +925,8 @@
             "role": "config",
             "label": "Sequence",
             "labelPlural": "Sequences",
-            "hasSource": true,
             "sourceLanguage": "sql",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -967,15 +934,7 @@
             "role": "config",
             "label": "Stage",
             "labelPlural": "Stages",
-            "hasSource": false,
-            "sourceLanguage": null,
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -983,15 +942,8 @@
             "role": "config",
             "label": "File format",
             "labelPlural": "File formats",
-            "hasSource": true,
             "sourceLanguage": "sql",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -999,15 +951,8 @@
             "role": "config",
             "label": "Pipe",
             "labelPlural": "Pipes",
-            "hasSource": true,
             "sourceLanguage": "sql",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -1015,15 +960,8 @@
             "role": "routine",
             "label": "Function",
             "labelPlural": "Functions",
-            "hasSource": true,
             "sourceLanguage": "sql",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -1031,15 +969,8 @@
             "role": "routine",
             "label": "Procedure",
             "labelPlural": "Procedures",
-            "hasSource": true,
             "sourceLanguage": "sql",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           }
         ],
@@ -1055,7 +986,6 @@
           }
         },
         "schemaDiffScope": "agent-walk",
-        "maskedNameKinds": [],
         "declaresForeignKeys": false
       },
       "grants": {

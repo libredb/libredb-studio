@@ -16,7 +16,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { readFunctionSlots } from "@libredb/provider-sdk/calls";
-import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { canonicalJsonText } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import { promqlSelectQuery, promqlTableQuery } from "../../src/generators";
@@ -109,7 +109,8 @@ describe("the manifest", () => {
   });
 
   test("the object model is the legacy capabilities' model", () => {
-    const objects = engine?.objects;
+    // The model as a session reads it, each member it leaves out at its absent reading (#3252).
+    const objects = engine?.objects && composeObjectModel(engine.objects);
     if (objects === undefined) throw new Error("The manifest states no object model.");
     const legacy = legacyCapabilities.capabilities;
     expect(objects.containerLevels).toEqual([]);
@@ -118,8 +119,7 @@ describe("the manifest", () => {
     expect(objects.declaresForeignKeys).toBe(false);
     expect(objects.declaresForeignKeys).toBe(legacy.declaresForeignKeys);
     expect(objects.agentWalkScope).toBeNull();
-    // The members the legacy capabilities left out: the manifest leaves out the ones it may, and states each other at the
-    // default an absent member read as.
+    // The members the legacy capabilities left out, each read at the default an absent member read as.
     const legacyModel = legacy as Record<string, unknown>;
     expect({
       containerNameSpelling: objects.containerNameSpelling,
@@ -131,9 +131,9 @@ describe("the manifest", () => {
       schemaDiffScope: objects.schemaDiffScope,
     }).toEqual({
       containerNameSpelling: legacyModel.containerNameSpelling ?? null,
-      rowActions: legacyModel.rowActions,
+      rowActions: legacyModel.rowActions ?? [],
       containersNameKinds: legacyModel.containersNameKinds ?? false,
-      tablesNeedContainer: legacyModel.tablesNeedContainer,
+      tablesNeedContainer: legacyModel.tablesNeedContainer ?? false,
       tablesAreDerivedGroupings: legacyModel.tablesAreDerivedGroupings ?? false,
       maskedNameKinds: legacyModel.maskedNameKinds ?? [],
       schemaDiffScope: legacyModel.schemaDiffScope ?? null,
@@ -152,8 +152,7 @@ describe("the manifest", () => {
       countIsListing: kind.countIsListing ?? false,
       enumeratedBy: kind.enumeratedBy ?? null,
       machineNames: kind.machineNames ?? null,
-      // A kind the legacy capabilities drew in its container leaves its group out, as the manifest does.
-      group: kind.group,
+      group: kind.group ?? null,
     }));
     expect(
       objects.objectKinds.map(

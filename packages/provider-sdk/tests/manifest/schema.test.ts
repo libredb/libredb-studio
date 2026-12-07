@@ -512,16 +512,28 @@ describe("the manifest schema", () => {
     expect(optional("editorTokenizerRule")).toEqual(["pop", "push", "switchTo", "words"]);
     expect(optional("consoleQueryKey")).toEqual(["words"]);
     // A model with no row action, no container a bare table name needs, no kind group and no extra walked container, and a
-    // dialect row that offers no column profile, leave the member out (#3247).
+    // dialect row that offers no column profile, leave the member out (#3247); so does a model with no masked kind, a
+    // kind with no source, columns, source edits, children, attachment, row writes or count listing, and a walk scope
+    // with no rule for when no default is marked (#3252).
     expect(optional("objectModel")).toEqual([
       "addressNameList",
       "declaresForeignKeys",
       "keyScan",
+      "maskedNameKinds",
       "rowActions",
       "tablesNeedContainer",
     ]);
-    expect(optional("objectKind")).toEqual(["group"]);
-    expect(optional("agentWalkScope")).toEqual(["alsoWalk"]);
+    expect(optional("objectKind")).toEqual([
+      "acceptsRowWrites",
+      "acceptsSourceEdits",
+      "attachedTo",
+      "childKinds",
+      "countIsListing",
+      "group",
+      "hasColumns",
+      "sourceLanguage",
+    ]);
+    expect(optional("agentWalkScope")).toEqual(["alsoWalk", "whenNoDefault"]);
     expect(optional("queryDialectRow")).toEqual(["offersColumnProfiling", "requestFunctions"]);
     expect(optional("keyScanShape")).toEqual(["count", "database", "levels"]);
     // A catalog read with no retry, a profile that counts every type and a preview window with no example line leave

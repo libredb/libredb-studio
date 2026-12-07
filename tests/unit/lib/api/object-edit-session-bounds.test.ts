@@ -46,15 +46,9 @@ const child = boundedChild({
       role: "config",
       label: "entry",
       labelPlural: "entries",
-      hasSource: true,
       sourceLanguage: "plaintext",
-      hasColumns: false,
       acceptsSourceEdits: true,
-      childKinds: [],
-      attachedTo: null,
-      acceptsRowWrites: false,
       enumeratedBy: null,
-      countIsListing: false,
       machineNames: null,
     };
     // A session offering the object edit, whose apply never settles; no container level and one editable kind.
@@ -79,7 +73,6 @@ const child = boundedChild({
         tablesAreDerivedGroupings: false,
         agentWalkScope: null,
         schemaDiffScope: null,
-        maskedNameKinds: [],
       },
       edit: () => new Promise<never>(() => {}),
     };

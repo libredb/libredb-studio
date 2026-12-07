@@ -860,15 +860,9 @@
             "role": "relation",
             "label": "Metric",
             "labelPlural": "Metrics",
-            "hasSource": true,
             "sourceLanguage": "json",
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -876,18 +870,12 @@
             "role": "group",
             "label": "Rule group",
             "labelPlural": "Rule groups",
-            "hasSource": true,
             "sourceLanguage": "json",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
             "childKinds": [
               "recording_rule",
               "alerting_rule"
             ],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -895,15 +883,9 @@
             "role": "config",
             "label": "Recording rule",
             "labelPlural": "Recording rules",
-            "hasSource": true,
             "sourceLanguage": "json",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
             "attachedTo": "rule_group",
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -911,15 +893,9 @@
             "role": "config",
             "label": "Alerting rule",
             "labelPlural": "Alerting rules",
-            "hasSource": true,
             "sourceLanguage": "json",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
             "attachedTo": "rule_group",
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -927,15 +903,10 @@
             "role": "group",
             "label": "Scrape pool",
             "labelPlural": "Scrape pools",
-            "hasSource": true,
             "sourceLanguage": "json",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
             "childKinds": [
               "target"
             ],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": true,
             "machineNames": null
@@ -945,15 +916,9 @@
             "role": "config",
             "label": "Target",
             "labelPlural": "Targets",
-            "hasSource": true,
             "sourceLanguage": "json",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
             "attachedTo": "scrape_pool",
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           }
         ],
@@ -961,7 +926,6 @@
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,
-        "maskedNameKinds": [],
         "declaresForeignKeys": false
       },
       "grants": {

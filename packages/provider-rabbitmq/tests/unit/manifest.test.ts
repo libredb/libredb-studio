@@ -14,7 +14,7 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { checkProviderModule, readFunctionSlots } from "@libredb/provider-sdk/calls";
-import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { canonicalJsonText } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import record from "../../src/index";
@@ -91,16 +91,17 @@ describe("the manifest", () => {
   });
 
   test("the object model states one virtual host level, the three kinds and no foreign keys, as the legacy capabilities did", () => {
-    const objects = engine?.objects;
+    // The model as a session reads it, each member it leaves out at its absent reading (#3252).
+    const objects = engine?.objects && composeObjectModel(engine.objects);
     if (objects === undefined) throw new Error("The manifest states no object model.");
     const legacy = legacyCapabilities.capabilities;
     expect(objects.containerLevels).toEqual(legacy.containerLevels as never);
     expect(objects.containerPathShapes).toBe(legacy.containerPathShapes as never);
     expect(objects.tablesAreDerivedGroupings).toBe(legacy.tablesAreDerivedGroupings);
     expect(objects.declaresForeignKeys).toBe(legacy.declaresForeignKeys);
-    // The manifest spells the walk's rule for no default out, as null, where the legacy capabilities left it out; both
-    // leave out the containers walked besides the default.
-    expect(objects.agentWalkScope).toEqual({ ...legacy.agentWalkScope, whenNoDefault: null } as never);
+    // The manifest leaves out the walk's rule for no default and the containers walked besides the default, as the
+    // legacy capabilities did, and the session reads each at its absent reading.
+    expect(objects.agentWalkScope).toEqual({ ...legacy.agentWalkScope, alsoWalk: [], whenNoDefault: null } as never);
     expect(
       objects.objectKinds.map(
         ({ id, role, label, labelPlural, hasColumns, hasSource, sourceLanguage, countIsListing }) => ({

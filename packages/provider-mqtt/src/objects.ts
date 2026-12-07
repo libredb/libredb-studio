@@ -10,12 +10,12 @@
  * package, so a kind the model does not state never reaches `mqttSourceDocument`.
  */
 import type { ObjectSourceDocument } from "@libredb/provider-sdk/calls";
-import type { ObjectKind } from "@libredb/provider-sdk/manifest";
+import type { ComposedObjectKind } from "@libredb/provider-sdk/manifest";
 import type { MqttTopicRow } from "./session";
 
 /** The one kind, with the members of the manifest's object kind that say how it is served. */
 export type MqttObjectKind = Pick<
-  ObjectKind,
+  ComposedObjectKind,
   "id" | "role" | "label" | "labelPlural" | "enumeratedBy" | "hasSource" | "sourceLanguage"
 >;
 
