@@ -1,5 +1,5 @@
-import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { NextRequest, NextResponse } from "next/server";
+import { ApiErrorCode } from "@/lib/api/error-codes";
 import { INVALID_REQUEST_BODY, readJsonObject } from "@/lib/api/json-object-body";
 import { createErrorResponse } from "@/lib/api/errors";
 import { connectionTextScrub, type ProviderTextScrub } from "@/lib/db/operations/provider-text";
@@ -12,12 +12,13 @@ import { checkEditorQuery, openWithinBudget, runEditorQuery } from "@/lib/api/ed
 import { isPackageFailure, packageFailureAnswer } from "@/lib/api/package-errors";
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import { packageConnectBudget } from "@/lib/provider-host/open-context";
-import { recordExplainSupport } from "@/lib/db/client-capabilities";
 import { ObjectRouteError, objectRouteErrorBody, optionalDatabase } from "@/lib/api/object-route";
-import { getExplainStrategy, type ExplainMode } from "@/lib/explain";
+import type { ExplainMode } from "@/lib/explain";
+import { classifySelectPrefix } from "@/lib/explain/select-prefix";
+import { planGrammar, planOf, planOfferOf, planStatementOf } from "@/lib/plan/server-plan";
 import { countCodeStatements } from "@/lib/sql/statement-splitter";
 import { hasLoneCarriageReturnInLineComment, hasUnterminatedSpan } from "@/lib/sql/spans";
-import type { ExplainFormat, QueryPrepareOptions } from "@/lib/db/types";
+import type { QueryPrepareOptions } from "@/lib/db/types";
 import { admitQueryExecution } from "@/lib/query-events/admission";
 import { gateRun } from "@/lib/api/run-confirmation";
 import { runConfirmationIssuerForSession } from "@/lib/api/run-confirmation-token";
@@ -62,29 +63,29 @@ function readExplainRequest(value: unknown): ExplainRequestResult {
   return { valid: true, explain: { mode } };
 }
 
+/** The sentence of a declined plan whose builder gives no reason of its own. */
+const NOT_A_QUERY = "Only SELECT statements can be explained";
+
 /**
- * The statement grammar a plan of `engine`'s statement is read under: its record's, the one its count and its strategy
- * read. A record that offers a plan holds one, so none is a host defect.
- *
- * @throws {Error} Naming the engine, for a record that offers a plan and holds no statement grammar.
+ * The answer to an explain of a statement the engine does not explain: 400 `PLAN_DECLINED`, with the builder's
+ * sentence as `reason` and as `error`, or `reason` null and `error` saying only that a SELECT is explained.
  */
-function planGrammar(engine: EngineRecord): SqlGrammar {
-  if (engine.statementGrammar === null) {
-    throw new Error(`The engine record ${engine.id} offers a plan and holds no statement grammar`);
-  }
-  return engine.statementGrammar;
+function planDeclined(reason: string | null): NextResponse {
+  return NextResponse.json({ error: reason ?? NOT_A_QUERY, code: ApiErrorCode.PLAN_DECLINED, reason }, { status: 400 });
 }
 
 /**
- * How a plan of `engine`'s statement is asked, as the gate reads it: by sending the statement itself with the execute
- * request field `plan` where the explain format its record declares is planned by request (`planByRequest`), and with
- * a statement the route builds otherwise. Composition withholds the plan of an engine whose declared formats are planned
- * both ways (`packagePlanOffer`), so the declared format answers for every format a session may state.
+ * How `engine`'s plan is asked, for an explain request that passed `assertEditorFieldsOffered`, which refuses an explain
+ * on an engine whose record offers no plan.
+ *
+ * @throws {Error} Naming the engine, a host defect, for a record with no plan offer.
  */
-function planKind(engine: EngineRecord): "built" | "by-request" {
-  return getExplainStrategy(recordExplainSupport(engine).explainFormat)?.planByRequest === true
-    ? "by-request"
-    : "built";
+function offeredPlan(engine: EngineRecord): NonNullable<ReturnType<typeof planOfferOf>> {
+  const offer = planOfferOf(engine);
+  if (offer === null) {
+    throw new Error(`An explain request on ${engine.id} passed the field check, and its record offers no plan`);
+  }
+  return offer;
 }
 
 export async function POST(req: NextRequest) {
@@ -234,6 +235,15 @@ export async function POST(req: NextRequest) {
       unlimited: options.unlimited === true,
     });
 
+    // How the plan is asked: by a statement the server builds of the engine's own language, or by sending the editor's
+    // statement with the execute request field `plan` (`planOfferOf`). The gate reads it, and a built plan is asked only
+    // of a text that leads with SELECT or WITH under the engine record's grammar: any other is declined before the gate
+    // and the open, so nothing is classified, opened or sent for it.
+    const offer = explain.explain === undefined ? null : offeredPlan(engine);
+    if (offer?.asked === "statement" && classifySelectPrefix(sql, planGrammar(engine)) === null) {
+      return planDeclined(null);
+    }
+
     if (database !== undefined) {
       /*
        * A key-space `database`: the record's offer answered whether its walk names a numbered database and its grant
@@ -258,7 +268,7 @@ export async function POST(req: NextRequest) {
       sql,
       params: bound.params,
       confirmation: body.confirmation,
-      explain: explain.explain === undefined ? false : planKind(engine),
+      explain: offer === null ? false : offer.asked === "statement" ? "built" : "by-request",
     });
     if (gate.kind === "answer") return NextResponse.json(gate.body, { status: gate.status });
 
@@ -281,58 +291,43 @@ export async function POST(req: NextRequest) {
       editorTarget(guard.session, opening, engine, requestCatalog(body), wait),
     ).catch(answeredFailure(engine, "open", scrub, failure));
 
-    // The statement that actually runs. For an explain request it is the one the
-    // strategy of the format the console target supports builds under the engine record's
-    // grammar, never the caller's own SQL: falling back to that would execute e.g. an UPDATE
-    // the user only asked to see (#201). It is marked as a statement Studio composed, so a
-    // provider package's session is sent it as built, every row as its page. A format planned
-    // by request is the one exception: the caller's own statement is sent with the execute
-    // request field `plan`, as written and every row as its page, to a session whose execute
-    // honours `plan` (`packagePlanOffer`), and only once the gate above found that it runs
-    // without asking (`PLAN_BY_REQUEST_REFUSAL`).
+    // The statement that actually runs. For an explain request whose plan is a statement it is the one the server's plan
+    // seam builds in the format the console target supports, under the engine record's grammar, never the caller's own
+    // SQL: falling back to that would execute e.g. an UPDATE the user only asked to see (#201). A statement the builder
+    // declines is answered `PLAN_DECLINED` with its sentence, and nothing is sent. It is marked as a statement Studio
+    // composed, so a provider package's session is sent it as built, every row as its page. A plan asked by request is
+    // the one exception: the caller's own statement is sent with the execute request field `plan`, as written and every
+    // row as its page, to a session whose execute honours `plan` (`packagePlanOffer`), and only once the gate above
+    // found that it runs without asking (`PLAN_BY_REQUEST_REFUSAL`).
     //
     // Bound `params` may come with it and are bound to the BUILT statement: every
-    // strategy only prefixes the statement, so the placeholders are the same ones
+    // builder only prefixes the statement, so the placeholders are the same ones
     // in the same order, which is what the background plan request of PR #304
     // relies on. Refusing them would take the plan away from every generated
     // statement that sends its values separately (#290).
     let statement = sql;
-    let explainFormat: ExplainFormat | undefined;
-    let planned = false;
-    if (explain.explain) {
+    let planFormat: string | undefined;
+    if (explain.explain && offer !== null) {
       // Only an engine whose record offers a plan reaches here (`assertEditorFieldsOffered`): a provider package's
       // session's, the format its open stated or else its record's, the format provider-meta names for the same session.
       const capabilities = target.explainSupport();
-      // `getExplainStrategy` indexes a Record, so a format outside this build's union
-      // (an external implementer of the published interface can declare anything)
-      // comes back undefined rather than null; a strict null check let that reach
-      // `strategy.buildSql` and surface as a TypeError 500 instead of this 400.
-      const strategy = capabilities.supportsExplain ? getExplainStrategy(capabilities.explainFormat) : null;
-      if (!strategy) {
+      if (!capabilities.supportsExplain || capabilities.explainFormat === undefined) {
         return NextResponse.json({ error: "This server does not support EXPLAIN" }, { status: 400 });
       }
-      planned = strategy.planByRequest === true;
-      if (planned !== (planKind(engine) === "by-request")) {
-        throw new Error(
-          `The engine record ${engine.id} answered an explain format planned otherwise than the one its record declares, which composition withholds`,
-        );
+      planFormat = capabilities.explainFormat;
+      if (offer.asked === "statement") {
+        const built = planStatementOf(engine, planFormat, sql, explain.explain.mode);
+        if ("declined" in built) return planDeclined(built.declined);
+        statement = built.statement;
       }
-      const built = planned ? sql : strategy.buildSql(sql, explain.explain.mode, planGrammar(engine));
-      if (built === null) {
-        return NextResponse.json({ error: "Only SELECT statements can be explained" }, { status: 400 });
-      }
-      statement = built;
-      // Named in the response so the client stores the plan under the format that
-      // really produced it, rather than under the static one provider-meta gave it.
-      explainFormat = strategy.format;
     }
 
     // The run itself, one for every engine, the steps the VS Code extension's backend child runs too
     // (`src/lib/api/editor-query.ts`), on what the open answered.
     const { body: answered } = await runEditorQuery(target, {
       statement,
-      ...(explainFormat !== undefined && !planned && { composed: true as const }),
-      ...(planned && { plan: true as const }),
+      ...(planFormat !== undefined && offer?.asked === "statement" && { composed: true as const }),
+      ...(planFormat !== undefined && offer?.asked === "request" && { plan: true as const }),
       options,
       params: bound.params,
       queryId,
@@ -349,7 +344,9 @@ export async function POST(req: NextRequest) {
     });
     return NextResponse.json({
       ...answered,
-      ...(explainFormat !== undefined && { explainFormat }),
+      // The plan drawn on the server from the rows the plan request answered, or null for rows its reader cannot read;
+      // the browser draws it as it arrives and reads no format.
+      ...(planFormat !== undefined && { plan: planOf(engine, planFormat, answered.rows) }),
       ...(gate.unconfirmed && { confirmation: "unconfirmed" }),
     });
   } catch (error) {

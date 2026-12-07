@@ -223,16 +223,13 @@ function explainRefusal(
 /**
  * Which strategy reads a plan the server just answered.
  *
- * The EXPLAIN statement is built on the server now (#574), so the response names
- * the format that really produced the plan and that naming wins: on a wire-compatible
- * family the provider only learns which form its server accepts once connected
- * (measured 2026-09-06: `EXPLAIN FORMAT=JSON SELECT 1` was refused by four wire-compatible
- * servers, while a plain `EXPLAIN SELECT 1` is accepted on every one of them), and provider-meta
- * answers this hook without connecting at all (#457).
- *
- * The static strategy stays as the fallback for the two cases where the response
- * says nothing usable: an older server that names no format, and a format this build
- * does not register.
+ * The EXPLAIN statement is built on the server (#574), in the format the open session
+ * states: on a wire-compatible family the provider only learns which form its server
+ * accepts once connected (measured 2026-09-06: `EXPLAIN FORMAT=JSON SELECT 1` was refused
+ * by four wire-compatible servers, while a plain `EXPLAIN SELECT 1` is accepted on every
+ * one of them). A response that names a format this build registers is read by that
+ * format's strategy; the static strategy reads any other, which is every response of
+ * the query route, since it answers the plan it drew (`plan`) and names no format.
  */
 function planStrategy(payload: unknown, fallback: ExplainStrategy): ExplainStrategy {
   const named =

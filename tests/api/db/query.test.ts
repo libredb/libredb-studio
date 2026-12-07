@@ -42,6 +42,7 @@ import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { servingCommittedPackageOver, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
 import { withEngineRecord } from "../../helpers/package-catalog";
+import { getExplainStrategy } from "@/lib/explain";
 
 // The editor query reads the process's host core (src/lib/provider-host/instance.ts), so this file composes its own.
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -1284,8 +1285,14 @@ describe("POST /api/db/query with an explain request", () => {
     );
   });
 
-  test("runs the statement the connected provider's strategy builds and names the format", async () => {
-    const provider = explainCapableProvider();
+  test("an explain answers the plan drawn and names no format", async () => {
+    // The rows the plan statement answers: one cell holding the plan as the driver parsed it.
+    const planCell = [
+      { Plan: { "Node Type": "Seq Scan", "Relation Name": "users", "Total Cost": 4.5, "Plan Rows": 3 } },
+    ];
+    const provider = createMockProvider({
+      queryResult: { rows: [{ "QUERY PLAN": planCell }], fields: ["QUERY PLAN"], rowCount: 1, executionTime: 1 },
+    });
     mockGetOrCreateEditorSession.mockResolvedValueOnce(await entryOf(provider));
 
     const req = createMockRequest("/api/db/query", {
@@ -1299,7 +1306,7 @@ describe("POST /api/db/query with an explain request", () => {
     });
 
     const res = await POST(req as never);
-    const data = await parseResponseJSON<{ explainFormat: string }>(res);
+    const data = await parseResponseJSON<Record<string, unknown>>(res);
 
     expect(res.status).toBe(200);
     // The estimate plans without ANALYZE, so the statement is never executed (#1311).
@@ -1309,7 +1316,43 @@ describe("POST /api/db/query with an explain request", () => {
       undefined,
       undefined,
     );
-    expect(data.explainFormat).toBe("postgres-json");
+    // The plan drawn on the server beside the rows it was drawn from; nothing names the format that drew it.
+    expect(data.rows).toEqual([{ "QUERY PLAN": planCell }]);
+    expect(data.plan).toMatchObject({
+      root: { label: "Seq Scan", target: "users", role: "full-scan", metrics: { estRows: 3, estCost: 4.5 } },
+      raw: planCell,
+    });
+    expect("explainFormat" in data).toBe(false);
+  });
+
+  test("the renderer is handed the rows the response serialises", async () => {
+    // A member JSON leaves out and a date JSON writes as text: the renderer reads what the response carries.
+    const planCell = [{ Plan: { "Node Type": "Result", gone: undefined }, at: new Date(0) }];
+    const provider = createMockProvider({
+      queryResult: { rows: [{ "QUERY PLAN": planCell }], fields: ["QUERY PLAN"], rowCount: 1, executionTime: 1 },
+    });
+    mockGetOrCreateEditorSession.mockResolvedValueOnce(await entryOf(provider));
+    const strategy = getExplainStrategy("postgres-json");
+    if (strategy === null) throw new Error("Studio holds no strategy for the engine's format");
+    const extract = spyOn(strategy, "extractPlan");
+    try {
+      const res = await POST(
+        createMockRequest("/api/db/query", {
+          method: "POST",
+          body: { connection: validConnection, sql: "SELECT 1", explain: { mode: "estimate" } },
+        }) as never,
+      );
+      const data = await parseResponseJSON<{ rows: Record<string, unknown>[] }>(res);
+
+      expect(res.status).toBe(200);
+      expect(data.rows).toStrictEqual([
+        { "QUERY PLAN": [{ Plan: { "Node Type": "Result" }, at: "1970-01-01T00:00:00.000Z" }] },
+      ]);
+      expect(extract).toHaveBeenCalledTimes(1);
+      expect(extract.mock.calls[0]?.[0]).toStrictEqual({ rows: data.rows });
+    } finally {
+      extract.mockRestore();
+    }
   });
 
   test("an analyze request builds the executing form the Explain button asks for", async () => {
@@ -1415,7 +1458,30 @@ describe("POST /api/db/query with an explain request", () => {
   // legacy provider's capabilities read after its open (backlog PP398): a package's record states its format in its
   // manifest, which admission refuses where Studio holds no strategy for it, and offers a plan only with a format.
 
-  test("returns 400 and runs nothing for a statement the strategy declines", async () => {
+  test("a text that leads with neither SELECT nor WITH is answered PLAN_DECLINED before the open", async () => {
+    for (const mode of ["estimate", "analyze"]) {
+      const req = createMockRequest("/api/db/query", {
+        method: "POST",
+        body: { connection: validConnection, sql: "UPDATE users SET name = 'x'", explain: { mode } },
+      });
+
+      // oxlint-disable-next-line no-await-in-loop -- one request per mode, one after another.
+      const res = await POST(req as never);
+
+      expect(res.status).toBe(400);
+      // oxlint-disable-next-line no-await-in-loop -- the answer of this mode's request.
+      expect(await parseResponseJSON(res)).toEqual({
+        error: "Only SELECT statements can be explained",
+        code: "PLAN_DECLINED",
+        reason: null,
+      });
+    }
+    expect(mockProvider.query).not.toHaveBeenCalled();
+    expect(mockGetOrCreateEditorSession).not.toHaveBeenCalled();
+  });
+
+  test("a statement the engine's builder declines is answered 400 PLAN_DECLINED, and nothing is sent", async () => {
+    // A WITH that writes leads with WITH, so it passes the screen, and the builder of a plan that executes declines it.
     const provider = explainCapableProvider();
     mockGetOrCreateEditorSession.mockResolvedValueOnce(await entryOf(provider));
 
@@ -1423,16 +1489,20 @@ describe("POST /api/db/query with an explain request", () => {
       method: "POST",
       body: {
         connection: validConnection,
-        sql: "UPDATE users SET name = 'x'",
+        sql: "WITH gone AS (DELETE FROM users RETURNING id) SELECT * FROM gone",
         explain: { mode: "analyze" },
       },
     });
 
     const res = await POST(req as never);
-    const data = await parseResponseJSON<{ error: string }>(res);
 
     expect(res.status).toBe(400);
-    expect(data.error).toBe("Only SELECT statements can be explained");
+    expect(await parseResponseJSON(res)).toEqual({
+      error: "Only SELECT statements can be explained",
+      code: "PLAN_DECLINED",
+      reason: null,
+    });
+    expect(mockGetOrCreateEditorSession).toHaveBeenCalledTimes(1);
     expect(provider.query).not.toHaveBeenCalled();
   });
 
@@ -1457,7 +1527,6 @@ describe("POST /api/db/query with an explain request", () => {
     });
 
     const res = await POST(req as never);
-    const data = await parseResponseJSON<{ explainFormat: string }>(res);
 
     expect(res.status).toBe(200);
     expect(provider.query).toHaveBeenCalledWith(
@@ -1466,7 +1535,6 @@ describe("POST /api/db/query with an explain request", () => {
       undefined,
       undefined,
     );
-    expect(data.explainFormat).toBe("postgres-json");
   });
 
   test.each([
@@ -1488,7 +1556,7 @@ describe("POST /api/db/query with an explain request", () => {
     expect(mockProvider.query).not.toHaveBeenCalled();
   });
 
-  test("a request without an explain field runs the statement and names no format", async () => {
+  test("a request without an explain field runs the statement and answers no plan", async () => {
     const req = createMockRequest("/api/db/query", {
       method: "POST",
       body: { connection: validConnection, sql: "SELECT * FROM users" },
@@ -1499,7 +1567,7 @@ describe("POST /api/db/query with an explain request", () => {
 
     expect(res.status).toBe(200);
     expect(mockProvider.query).toHaveBeenCalledWith("SELECT * FROM users LIMIT 501", undefined, undefined, undefined);
-    expect("explainFormat" in data).toBe(false);
+    expect(["explainFormat" in data, "plan" in data]).toEqual([false, false]);
   });
 });
 
@@ -2598,12 +2666,25 @@ describe("POST /api/db/query: the server's confirmation of a run", () => {
 
     test("an explain request is not classified: the route's own explain rules answer it", async () => {
       process.env.LIBREDB_RUN_CONFIRMATION = "required";
-      const res = await run({ connection: validConnection, sql: "DELETE FROM t", explain: { mode: "estimate" } });
-      // Past the gate: the provider was built, and its explain strategy, not a confirmation, answers the DELETE.
+      // A WITH that writes passes the screen of a built plan, so it reaches the gate, which does not classify it.
+      const res = await run({
+        connection: validConnection,
+        sql: "WITH gone AS (DELETE FROM t RETURNING id) SELECT * FROM gone",
+        explain: { mode: "analyze" },
+      });
+      // Past the gate: the provider was built, and its plan builder, not a confirmation, answers the write.
       expect(mockGetOrCreateEditorSession).toHaveBeenCalledTimes(1);
       expect(res.status).toBe(400);
-      expect(await parseResponseJSON<Record<string, unknown>>(res)).not.toHaveProperty("confirmation");
+      expect(await parseResponseJSON<Record<string, unknown>>(res)).toMatchObject({ code: "PLAN_DECLINED" });
       expect(mockProvider.query).not.toHaveBeenCalled();
+    });
+
+    test("an explain of a text that is no query is declined before the gate", async () => {
+      process.env.LIBREDB_RUN_CONFIRMATION = "required";
+      const res = await run({ connection: validConnection, sql: "DELETE FROM t", explain: { mode: "estimate" } });
+      expect(res.status).toBe(400);
+      expect(await parseResponseJSON<Record<string, unknown>>(res)).toMatchObject({ code: "PLAN_DECLINED" });
+      nothingRan();
     });
   });
 
