@@ -71,8 +71,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "options must be an object" }, { status: 400 });
     }
     // A limit that is not a whole number from 1 to its list's answer bound, or a schema filter that is not text naming
-    // a schema, is refused by name before any connection resolves: it reached the provider as it came (BigQuery's
-    // `LIMIT NaN`), and the host core refuses a panel request whose limit is past that bound as a defect of Studio.
+    // a schema, is refused by name before any connection resolves: it reached the provider as it came (a
+    // `LIMIT NaN` in one engine's statement), and the host core refuses a panel request whose limit is past that bound as a defect of Studio.
     const optionsRefusal = options === undefined ? undefined : monitoringOptionsRefusal(options);
     if (optionsRefusal !== undefined) {
       return NextResponse.json({ error: optionsRefusal }, { status: 400 });
@@ -93,7 +93,7 @@ export async function POST(req: NextRequest) {
     const monitoringData = await providerMonitoring(target, answers, req.signal).readDashboard(options ?? {});
     // The maintenance this connected server accepts (#1387). Read here, off the session the
     // panels came from, because `POST /api/db/provider-meta` never connects and can only answer
-    // the type id's declaration, which offers PostgreSQL's and MySQL's whole sets to every
+    // the type id's declaration, which offers an engine's whole set to every
     // wire-compatible engine.
     const { maintenanceOperations, maintenanceOperationSpecs } = target.accepted();
 

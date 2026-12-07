@@ -140,25 +140,25 @@ const CONNECTION_RELEVANCE: Record<keyof DatabaseConnection, FieldRelevance> = {
   // The secret half authenticates but does not itself decide the catalog view.
   apiKeyId: "resolution",
   apiKeySecret: "resolution",
-  // Whether a Db2 connection may connect with no TLS at all (#786): like every transport field
+  // Whether a connection may connect with no TLS at all (#786): like every transport field
   // below, it decides whether, and how, the connection connects.
   allowInsecureAuth: "resolution",
   // The warehouse a statement runs on (X21): two copies differing only here reach different compute, so a copy
   // naming another warehouse does not resolve to the seed's connection.
   warehouse: "resolution",
   location: "resolution",
-  // Snowflake: the sign-in method, the key and its passphrase decide as whom the connection signs in, as user and
+  // The sign-in method, the key and its passphrase decide as whom the connection signs in, as user and
   // password do, and the role decides what every statement may read and change, so a copy differing in any of them
   // does not resolve to the seed's connection.
   authMethod: "resolution",
   privateKey: "resolution",
   privateKeyPassphrase: "resolution",
   role: "resolution",
-  // The region every S3 request is signed for: a copy naming another region signs for another scope and a server
+  // The region every request is signed for: a copy naming another region signs for another scope and a server
   // with a region of its own refuses it, so it does not resolve to the seed's connection, the warehouse reasoning.
   region: "resolution",
-  // Kubernetes: the API path and the TLS server name pick which cluster answers behind one host and port, so a copy
-  // differing in either reaches another cluster; RabbitMQ's Path prefix, the same field, picks the broker the same way.
+  // The API path and the TLS server name pick which cluster answers behind one host and port, so a copy
+  // differing in either reaches another cluster; a broker's path prefix, the same field, picks the broker the same way.
   // The namespace list changes only which namespaces the tree draws, so a run may still be started on the seed's id.
   apiPath: "resolution",
   tlsServerName: "resolution",

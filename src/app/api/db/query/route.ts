@@ -46,12 +46,9 @@ type ExplainRequestResult =
  * Read a request's `explain` field: the ASK for a plan, not a statement (#574).
  *
  * The EXPLAIN statement is built on this side because the accepted form is not
- * always knowable before connecting. Measured 2026-09-06 over the MySQL wire
- * protocol (mysql2 3.24.2, text protocol): `EXPLAIN FORMAT=JSON SELECT 1` is
- * refused by TiDB v8.5.1 (errno 1105, "explain format 'json' is not supported
- * now"), Apache Doris 4.1.3 (errno 1105, "mismatched input '='"), StarRocks
- * 3.3.22 and SingleStore (both errno 1064), while a plain `EXPLAIN SELECT 1` is
- * accepted on every one of them. `POST /api/db/provider-meta` never connects
+ * always knowable before connecting. Measured 2026-09-06 over one wire
+ * protocol: `EXPLAIN FORMAT=JSON SELECT 1` is refused by four wire-compatible
+ * servers, while a plain `EXPLAIN SELECT 1` is accepted on every one of them. `POST /api/db/provider-meta` never connects
  * (#457), so the client cannot be told which form to build; it asks for a mode
  * and the connected provider's capabilities decide the rest.
  */
@@ -144,7 +141,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Connection and query are required" }, { status: 400 });
     }
     // The id a provider tracks the run under and the cancel route names it by: a provider
-    // sends it on to the engine (ClickHouse) or keys a Map with it, so only a string (#1364).
+    // sends it on to the engine or keys a Map with it, so only a string (#1364).
     if (queryId !== undefined && typeof queryId !== "string") {
       return NextResponse.json({ error: "queryId must be a string" }, { status: 400 });
     }
@@ -177,19 +174,19 @@ export async function POST(req: NextRequest) {
 
     // AN EXPLAIN PREFIXES ONE STATEMENT (#1311). Handed `SELECT 1 AS a; INSERT ...` it
     // explained the SELECT and the simple-query protocol then RAN the INSERT as a
-    // statement of its own: measured on Materialize 26.44.1, AlloyDB Omni 17.9 and
-    // Cloudberry 2.1.0, one RUN of that text applied the INSERT twice, once in the run
+    // statement of its own: measured on three wire-compatible servers, one RUN of that
+    // text applied the INSERT twice, once in the run
     // and once in its background plan request. A plan of several statements is not a
     // plan of anything, so the text is refused before a provider is opened. It is read
     // under the engine record's statement grammar, the one the editor splits a run with, so a
     // `;` inside a quote or a comment is not a second statement, and neither is a note
     // after the final `;` (a fragment of comments only is not counted). A text with a
     // run the grammar cannot close is refused too: the splitter finds no boundary in
-    // it, yet `SELECT E'\''; INSERT ...` is two statements to PostgreSQL. So is a text whose
-    // line comment holds a lone carriage return, which ends the comment on PostgreSQL and
-    // not on CockroachDB, so the code after it is a second statement to one. Only SQL text
+    // it, yet `SELECT E'\''; INSERT ...` is two statements to an engine with escape strings. So is a text whose
+    // line comment holds a lone carriage return, which ends the comment on one engine and
+    // not on a wire-compatible one, so the code after it is a second statement to one. Only SQL text
     // is counted, as the record's grants read it, never as a declaration states it: an engine
-    // whose text Studio reads as not SQL enforces one statement in its own parser (Firestore's
+    // whose text Studio reads as not SQL enforces one statement in its own parser (its
     // provider refuses a second statement), and the SQL counter would read a `;` in its comment
     // as a boundary; a provider package's engine whose plan Studio builds is offered one only
     // where Studio reads its text as SQL, so its text is always counted, and one whose plan is
@@ -271,10 +268,10 @@ export async function POST(req: NextRequest) {
     stage = "execution";
 
     // THE OPEN, ONE FOR EVERY ENGINE: the editor's session of the connection's record in the factory's editor cache
-    // (`editorTarget`), a provider package's session. The DuckDB editor
+    // (`editorTarget`), a provider package's session. The editor
     // file-access posture rides on the server-derived execution context: an admin keeps the full editor reach, every
     // other role opens with external access off, and so does every role on a seed a non-admin role can use, whose one
-    // handle they share (non-admin DuckDB file access). The open is waited for within the connect budget the engine's
+    // handle they share (non-admin file access to an embedded engine). The open is waited for within the connect budget the engine's
     // record states (`packageConnectBudget`) and while the request stays (`openWithinBudget`): a wait that ends answers
     // 504 or 499, not-sent, and the open goes on for the next request. A failure is answered in the words the record
     // offers (`answeredFailure`). `opening` holds the connection narrowed for the callback, which TypeScript does not

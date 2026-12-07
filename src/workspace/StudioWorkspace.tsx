@@ -363,9 +363,9 @@ function StudioWorkspaceView({
    * whatever capabilities the host declares, so the tabs are typed before any capabilities arrive.
    *
    * The tab manager starts from one SQL tab and types only the tabs it creates afterwards, so a
-   * host connection declaring `queryLanguage: "promql"` opened Query 1 as an SQL tab: SQL
+   * host connection declaring a metrics query language opened Query 1 as an SQL tab: SQL
    * highlighting, SQL completions, and a Format button whose SQL formatter rewrote `up == 0` as
-   * `up = = 0`. The same SQL Query 1 met every Redis, LibreDB and MongoDB host.
+   * `up = = 0`. The same SQL Query 1 met every key-value and document engine host.
    * `src/components/Studio.tsx` retypes the open tabs from its active engine's entry in an effect
    * of its own, and this is the same rule.
    *
@@ -684,7 +684,7 @@ function StudioWorkspaceView({
       }
       /*
        * A NON-RELATION row whose kind declares an ACTIVATING row action runs it, ahead of its source,
-       * as `src/components/Studio.tsx` does: a Kubernetes pod runs its Logs. Refused on the same rules
+       * as `src/components/Studio.tsx` does: a pod row runs its Logs. Refused on the same rules
        * as the menu's row action, because it opens and activates a tab too.
        */
       const activation = activationRowActionForKind(capabilities, object.kind);
@@ -1358,7 +1358,7 @@ function StudioWorkspaceView({
                                 one: this shell's declaration is the HOST's own, per connection,
                                 and nothing type-checks a host. MEASURED with a stub host during
                                 this phase's browser probe: the host declared `package`, the shell
-                                drew a `Packages 1` folder for it, and the connected MariaDB had
+                                drew a `Packages 1` folder for it, and the connected server had
                                 no such thing. The affordance travels with the READ instead, on
                                 the part, from whoever answered it.
                               */

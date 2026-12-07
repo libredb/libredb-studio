@@ -37,8 +37,8 @@ export async function POST(req: NextRequest) {
 
     // The one test of a connection for every engine, which the VS Code extension's `connection/test` shares
     // (`src/lib/api/test-connection.ts`): what differs between engines it reads from the record.
-    // The DuckDB editor file-access posture is server-derived from the session role and the resolved
-    // connection (non-admin DuckDB file access), so the core opens its handle with the right posture.
+    // The editor file-access posture is server-derived from the session role and the resolved
+    // connection (non-admin file access to an embedded engine), so the core opens its handle with the right posture.
     return NextResponse.json(
       await testConnection(
         connection,

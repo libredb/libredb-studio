@@ -70,8 +70,8 @@ const PROFILED_COLUMN_LIMIT = 20;
 /**
  * `row[name]`, or the field whose name differs from it only in case.
  *
- * An unquoted alias is folded by the engine, and not always to lower case: Oracle answers
- * `TOTAL` for `total`, which made every Oracle profile report 0 rows. The exact name is
+ * An unquoted alias is folded by the engine, and not always to lower case: an engine that
+ * folds to upper case answers `TOTAL` for `total`, which made its every profile report 0 rows. The exact name is
  * tried first, so a result holding both `id` and `ID` still reads the one asked for.
  */
 function field(row: Record<string, unknown> | undefined, name: string): unknown {
@@ -128,14 +128,14 @@ function refusalOf(scrub: ProviderTextScrub, error: unknown): string {
  * One column's statistics, in as few statements as the engine allows.
  *
  * Every statement is plain SQL every SQL engine here reads: no cast and no arithmetic,
- * because a cast is dialect syntax (`::text` is PostgreSQL's, and the one statement this
+ * because a cast is dialect syntax (`::text` is one dialect's, and the one statement this
  * route used to send failed on every other engine), and MIN and MAX are read on the
  * column's own type so a number is ordered as a number (ids 1..200 answered `max 99`
  * through the text cast). The null count is worked out here rather than in SQL for the
- * same reason, since CQL has no arithmetic on aggregates.
+ * same reason, since a wide-column query language may have no arithmetic on aggregates.
  *
- * Not every type takes every aggregate: SQL Server refuses COUNT(DISTINCT) on `text`,
- * PostgreSQL has no MIN(boolean), CQL has no COUNT(DISTINCT) at all. So when the one
+ * Not every type takes every aggregate: an engine may refuse COUNT(DISTINCT) on a
+ * large-object type, have no MIN(boolean), or have no COUNT(DISTINCT) at all. So when the one
  * statement fails, each measure is asked on its own and a refused one is reported with
  * the engine's reason, instead of the whole column reading as 0 % null and 0 distinct.
  */
@@ -162,8 +162,8 @@ async function profileSqlColumn(
       row = { ...(await read(counts)) };
     } catch (countError) {
       const countRefusal = refusalOf(scrub, countError);
-      // A large-object type takes no aggregate at all (SQL Server `text`: "Operand data type
-      // text is invalid for count operator"; Oracle CLOB: ORA-22849), but IS NULL still
+      // A large-object type takes no aggregate at all (two shipped engines refuse it on their
+      // large-object types), but IS NULL still
       // reads it, so its nulls are counted in a filter against the table's own total. The
       // other two measures are aggregates too, so they are reported refused for that same
       // reason rather than sent to be refused again.
@@ -440,8 +440,8 @@ export async function POST(req: NextRequest) {
         }
 
         // Sample values for the first five columns. The bound is the engine's own spelling, through
-        // the target's sample read of a page of five: `LIMIT 5` written here was a syntax error on Oracle,
-        // SQL Server and Db2. The engine is asked one row past the page, and five are kept.
+        // the target's sample read of a page of five: `LIMIT 5` written here was a syntax error on every
+        // engine with no `LIMIT` clause. The engine is asked one row past the page, and five are kept.
         const topCols = profiled.slice(0, 5);
         const safeCols = topCols.map((c) => quoteIdentifier(c, engine, capabilities, { always: true })).join(", ");
         try {

@@ -99,7 +99,7 @@ export async function POST(request: Request) {
           scrub = connectionTextScrub(resolved, undefined, "any");
           const answers = packageAnswers(engine, scrub, "api/admin/fleet-health");
           /*
-           * A connection that resumes billed compute (a suspended Databend Cloud warehouse wakes on any
+           * A connection that resumes billed compute (a suspended cloud warehouse wakes on any
            * statement) is answered without a session or a statement, since a check on every dashboard
            * refresh would keep it awake and billed. Its record's billed compute is read
            * (`recordResumesBilledCompute`), from the connection's own fields and host, before its

@@ -122,7 +122,7 @@ const FIELD_OWNERSHIP: Record<keyof DatabaseConnection, FieldOwnership> = {
   // The checkbox owns it, so unticking it has to CLEAR it (#1089): `preserved` would leave the box
   // unticked on screen while the saved connection went on refusing writes.
   readOnly: "edited",
-  // The checkbox owns it, so unticking it has to CLEAR it (#786): `preserved` would keep a Db2
+  // The checkbox owns it, so unticking it has to CLEAR it (#786): `preserved` would keep a
   // connection sending its password without TLS after the user took the consent back.
   allowInsecureAuth: "edited",
   group: "preserved",
@@ -220,7 +220,7 @@ export const CONNECTION_FORM_DEFAULTS = {
   caCert: "",
   clientCert: "",
   clientKey: "",
-  // Advanced (Oracle/MSSQL)
+  // Advanced
   showAdvanced: false,
   // A leftover choice would open the next connection with no object list and no
   // explanation, which reads as an engine that answered nothing.
@@ -228,7 +228,7 @@ export const CONNECTION_FORM_DEFAULTS = {
   // A leftover mode would make the next connection, on an engine whose provider enforces it, refuse
   // every write with nobody having asked it to.
   readOnly: false,
-  // A leftover consent would send the next Db2 connection's password without TLS, a risk nobody
+  // A leftover consent would send the next connection's password without TLS, a risk nobody
   // accepted for it (#786).
   allowInsecureAuth: false,
   // SSH tunnel. A leftover tunnel sends the next connection through the previous one's
@@ -392,7 +392,7 @@ function declaredValuesOf(
 
 /**
  * A connection without the fields its type's `fieldShownWhen` hides under the values it holds, so a credential the
- * dialog is not drawing (Snowflake's token under a key pair, or its key under a token) is never saved or sent.
+ * dialog is not drawing (a token under a key pair sign-in, or a key under a token) is never saved or sent.
  */
 function withoutHiddenFields(config: ConnectionFormSpec, connection: DatabaseConnection): DatabaseConnection {
   const values = connection as Partial<Record<ConnectionField, unknown>>;
@@ -409,7 +409,7 @@ function withoutHiddenFields(config: ConnectionFormSpec, connection: DatabaseCon
  * What to show for a connection that exists and answers no health data.
  *
  * The server's own sentence, because it is the only thing that says which surface
- * refused - `Keyspace system_views does not exist` on ScyllaDB - and a house phrasing
+ * refused - a missing keyspace, measured on a wire-compatible server - and a house phrasing
  * would replace it with something less specific.
  */
 function degradedSentence(result: TestOutcome): string {
@@ -421,7 +421,7 @@ function degradedSentence(result: TestOutcome): string {
  *
  * Two sources, and either one makes the outcome a caution rather than a green tick: a
  * health read the server refused (`degraded`), and what the server itself said while
- * the connection opened (#1401). The second is the only sign that Materialize accepted
+ * the connection opened (#1401). The second is the only sign that a server accepted
  * a session database that does not exist, which is a connection to the wrong place
  * rather than a degraded one, so its words are given whole.
  */
@@ -784,7 +784,7 @@ export function useConnectionForm({
    */
   const [readOnly, setReadOnly] = useState(D.readOnly);
   /**
-   * Accept that a Db2 connection with no TLS sends its password in cleartext (#786). Drawn only
+   * Accept that a connection with no TLS sends its password in cleartext (#786). Drawn only
    * for an engine that takes the field, and only while SSL Mode is disable; the provider refuses a
    * connection with no TLS unless this is set.
    */
@@ -874,7 +874,7 @@ export function useConnectionForm({
   /**
    * A drawn field's setter for one type: the value, with every field the type draws only while this one holds
    * another value (`fieldShownWhen`) cleared from form state, so a credential of a method no longer chosen is not
-   * kept out of sight. Switching Snowflake's Sign-in to a token and back asks for the key again; loading a connection
+   * kept out of sight. Switching a Sign-in field to a token and back asks for the key again; loading a connection
    * to edit sets the record directly.
    */
   const applyFieldValue = useCallback(
@@ -1217,9 +1217,9 @@ export function useConnectionForm({
       modal renders inputs from, which is now true: the dialog draws a box only for a field
       the engine declares (src/lib/db/connection-field-layout.ts), so a box exists exactly
       where a value is written. It did not hold when this comment was first written, and the gap was
-      silent in both directions — libSQL and the search engines drew boxes nothing carried,
-      while Redis had its ACL user discarded by a list that omitted the field its own
-      provider authenticates with. A file-addressed engine (SQLite, LibreDB) takes a
+      silent in both directions - some engines drew boxes nothing carried,
+      while a key-value engine had its ACL user discarded by a list that omitted the field its own
+      provider authenticates with. A file-addressed engine takes a
       path and nothing else, yet this used to write `host: "localhost"`, an empty user
       and password, and a port parsed out of an empty string. That looks harmless and
       is not: a seed descriptor carries none of them, so a copy the editor had touched
@@ -1236,8 +1236,8 @@ export function useConnectionForm({
     // core field's, so neither writes the other's.
     Object.assign(savedFields, savedDeclaredValues(config, declaredValues));
 
-    // A field the type hides under the values below (`fieldShownWhen`) is dropped last, so one saved Snowflake
-    // connection holds one credential.
+    // A field the type hides under the values below (`fieldShownWhen`) is dropped last, so one saved connection
+    // holds one credential.
     return withoutHiddenFields(config, {
       // First, so a form-owned field always wins.
       ...preservedFields(editConnection, FIELD_OWNERSHIP),
@@ -1259,7 +1259,7 @@ export function useConnectionForm({
           : ENVIRONMENT_COLORS[environment],
       ...(sslConfig && sslPanelOffered(config) ? { ssl: sslConfig } : {}),
       // Only for an engine that offers the tunnel (#1088). A type switch keeps the SSH state, so a
-      // tunnel switched on under another engine would otherwise reach a Kafka connection while its
+      // tunnel switched on under another engine would otherwise reach a connection with no tunnel while its
       // panel, and so the one control that turns it off, is hidden. `sshTunnel` is form-owned, so
       // an edit saved without it also clears a stored one.
       ...(sshConfig && offersSshTunnel(engineCatalog, engine) ? { sshTunnel: sshConfig } : {}),
@@ -1427,9 +1427,9 @@ export function useConnectionForm({
       /*
         A server that connects and runs statements is usable, so the save no longer
         depends on its health surface answering. Three published engines
-        were unsaveable on that gate alone - ScyllaDB, whose health read asks for a
-        `system_views` keyspace the build does not have, plus StarRocks and SingleStore
-        (whose health reads died on the prepared-statement protocol until 2026-08-24) -
+        were unsaveable on that gate alone - one whose health read asks for a
+        keyspace the build does not have, plus two (whose health reads died on the
+        prepared-statement protocol until 2026-08-24) -
         while the editor and the object browser worked in full.
 
         What the save may NOT become is silent. The first click reports what the server
@@ -1560,7 +1560,7 @@ export function useConnectionForm({
       // A paste that names a server names its warehouse too, or none: a leftover one would go to the new host and
       // resume, and bill, the previous DSN's compute there.
       if (parsed.host) setField("warehouse", parsed.warehouse ?? "");
-      // A scheme that IS the transport (https:// for ClickHouse) carries TLS that no
+      // A scheme that IS the transport (an https:// URL) carries TLS that no
       // field can express. Without this the form keeps its "disable" default and the
       // connection goes out as plaintext HTTP to a TLS port.
       if (parsed.sslMode) setSSLMode(parsed.sslMode);
@@ -1571,7 +1571,7 @@ export function useConnectionForm({
         else setDeclaredValue(field, value);
       }
 
-      // A provider whose form offers the URI mode (MongoDB, Couchbase) switches to it,
+      // A provider whose form offers the URI mode (`showConnectionStringToggle`) switches to it,
       // so the pasted string is what gets connected with rather than a lossy re-assembly
       // of the fields parsed out of it.
       if (parsedForm.showConnectionStringToggle && parsed.connectionString) {

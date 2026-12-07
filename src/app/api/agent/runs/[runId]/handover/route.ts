@@ -24,7 +24,7 @@ import { resolveServedConnection, SeedConnectionError } from "@/lib/seed/resolve
  * The defect this route replaces: the hand-over ran the answer's statement through
  * `POST /api/db/query`, the ordinary editor path, in a plain read-write session. The
  * agent's own read is not merely *called* read-only — the ENGINE enforces it, with
- * `BEGIN READ ONLY` on PostgreSQL and `PRAGMA query_only` on SQLite — and the editor
+ * a read-only transaction or a read-only open, as the engine's record states it - and the editor
  * path has neither. Its only protection was `isDangerousQuery`, which reads the
  * statement's TEXT, and text is not where the difference lives: a `SELECT` may invoke
  * a VOLATILE function that performs an `INSERT`, which the agent's transaction

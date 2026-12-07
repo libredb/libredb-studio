@@ -65,8 +65,8 @@ const updates = (count: number) => `${count} UPDATE statement${count === 1 ? "" 
  * - `date-time`: a column declared as a date or a timestamp.
  * - `float64`: a column declared as a 64-bit IEEE float, the one width a JavaScript number
  *   is. A value read out of such a column IS the value the row holds, exactly.
- * - `decimal`: a column declared as an EXACT DECIMAL — Oracle's `NUMBER`, T-SQL's
- *   `decimal`, `numeric` and `money` — which holds more digits than a double carries. A
+ * - `decimal`: a column declared as an EXACT DECIMAL - a `NUMBER`, `decimal`, `numeric` or
+ *   `money` column, as the engine's writing row lists them - which holds more digits than a double carries. A
  *   number read out of one is a ROUNDING of the value the row holds, not that value.
  * - `declared`: a column declared as something else. Its values are what they look like.
  * - `undeclared`: the result carried no type for this column at all.
@@ -77,7 +77,7 @@ type KeyColumnKind = "date-time" | "float64" | "decimal" | "declared" | "undecla
  * Reads one declared type down to its first word, and that word down to a kind.
  *
  * The ENGINE is read alongside the word, because one word is two widths across engines:
- * `REAL` is 64 bits on SQLite and 32 on PostgreSQL, and the same declaration therefore
+ * `REAL` is 64 bits on one shipped engine and 32 on another, and the same declaration therefore
  * settles the question on one and settles nothing on the other. The engine's SQL writing,
  * the row its catalog entry composes, answers which words mean what (`inlineEdit`), with the
  * measurements behind each.
@@ -105,8 +105,8 @@ function keyColumnKind(declaredType: string | undefined, writing: SqlWritingSpec
  * Every other kind here — binary data, a date, a document — is measurably a different value
  * by the time `String()` has had it. A fractional number is not: its decimal is exact, and
  * what is missing is any statement of the WIDTH the engine will read it back at. Saying it
- * "does not reach the table as the row holds it" was false about it — measured on
- * PostgreSQL 16.15, 0.30000000000000004 in a `double precision` column reaches the table
+ * "does not reach the table as the row holds it" was false about it - measured on one
+ * shipped engine, 0.30000000000000004 in a `double precision` column reaches the table
  * exactly, and `WHERE f_id = 0.30000000000000004` found the row — so it gets its own reason.
  */
 const FRACTIONAL = "a fractional number";
@@ -134,12 +134,12 @@ const DOUBLE_EXACT_DIGITS = 15;
 /**
  * The PRECISION an exact-decimal declaration names, or `Infinity` when it names none.
  *
- * `decimal` alone is the dangerous case and the one `ROUNDED_DECIMAL` was written for: Oracle
- * `NUMBER` carries 38 digits and says so nowhere the driver passes on, so nothing in front of
- * the editor tells a decimal that is its own row's from one the driver rounded.
+ * `decimal` alone is the dangerous case and the one `ROUNDED_DECIMAL` was written for: an
+ * exact decimal may carry 38 digits and say so nowhere the driver passes on, so nothing in front
+ * of the editor tells a decimal that is its own row's from one the driver rounded.
  *
- * A declaration that NAMES its precision answers that question outright, and ClickHouse is the
- * engine that does. MEASURED 2026-09-19 on ClickHouse 26.8.6.5, two rows one unit apart in the
+ * A declaration that NAMES its precision answers that question outright, and one shipped engine
+ * declares it. MEASURED 2026-09-19 on that engine, two rows one unit apart in the
  * last place, read back over JSON as `JSON.parse` leaves them:
  *
  *  - `Decimal(15, 6)`: 123456789.012345 and ...346 stay two doubles, `WHERE k = ...345` matched
@@ -185,24 +185,24 @@ function significantDigits(value: number): number {
  * agree with, and asking about it matches nothing.
  *
  * MEASURED 2026-09-18, and both halves are needed:
- *  - The declaration settles it where there is one. PostgreSQL 16.15 `double precision` and
- *    MySQL 8.4.11 `DOUBLE` matched every fractional key put to them, 1.5 and
+ *  - The declaration settles it where there is one. The 64-bit float columns of two shipped
+ *    engines (`double precision`, `DOUBLE`) matched every fractional key put to them, 1.5 and
  *    0.30000000000000004 alike.
- *  - Where there is none, the LENGTH of the decimal still settles half of it. MySQL's
+ *  - Where there is none, the LENGTH of the decimal still settles half of it. One engine's
  *    binary protocol hands a `FLOAT` over as the 17-digit 0.10000000149011612, and sending
  *    that back matched; its text protocol hands the same column over as 0.1, and sending
  *    THAT back matched nothing. Nine digits or fewer is a spelling a 32-bit column can
  *    produce, so it is refused; more than nine is one no 32-bit column can produce.
  *
  * Fail closed, in other words: allowed only where the value is provably the one the row
- * holds. A `numeric`/`DECIMAL` over `pg` or mysql2 never reaches here at all — both hand
- * those back as STRINGS, exactly so nothing rounds them — and a driver that hands one back
- * as a NUMBER, which oracledb and tedious both do, is the first case below.
+ * holds. A `numeric`/`DECIMAL` over either measured driver never reaches here at all - both hand
+ * those back as STRINGS, exactly so nothing rounds them - and a driver that hands one back
+ * as a NUMBER, which two shipped drivers do, is the first case below.
  */
 function describeFraction(value: number, column: KeyColumnKind): string | null {
   // An exact decimal is settled by the DECLARATION and by nothing else. The digits printed
   // here are the driver's rounding of the row's, and one row's rounding is another row's
-  // key: Oracle handed .10000000000000000001 over as the one-digit 0.1 and
+  // key: one shipped driver handed .10000000000000000001 over as the one-digit 0.1 and
   // 1234567890123456.7891 over as the seventeen-digit 1234567890123456.8, and wrote to the
   // neighbour both times. No length rule separates those two from a decimal that is its
   // own, which is why this asks the column and not the number.
@@ -239,13 +239,13 @@ function isSerializedDate(value: string): boolean {
  * String(key)`. That is faithful for text, for a bigint's digits, for `true`/`false` and
  * for an integer a double can hold exactly, and for nothing else.
  *
- * MEASURED, and the reason this exists. A `bytea` on PostgreSQL 16 and a `BINARY(16)` on
- * MySQL 8.4 both reach the grid as a Buffer over the library path and as
+ * MEASURED, and the reason this exists. A binary column on two shipped engines (a `bytea`, a
+ * `BINARY(16)`) reaches the grid as a Buffer over the library path and as
  * `{"type":"Buffer","data":[…]}` over the HTTP one, since the response is JSON.
  * `String()` turns the first into its bytes read as text and the second into
  * "[object Object]", and the check below then asked the engine about that:
- * PostgreSQL refused the parameter (`invalid byte sequence for encoding "UTF8": 0x00`),
- * MySQL accepted it and matched nothing — so the apply answered "some of the rows you
+ * one engine refused the parameter as an invalid byte sequence, the other accepted it and
+ * matched nothing - so the apply answered "some of the rows you
  * edited are no longer in the table. Run the query again" about a row that `SELECT
  * count(*)` put at one. The advice is a loop: the same query produces the same Buffer and
  * the same refusal for ever. A `timestamptz` is the same defect with a different value:
@@ -262,11 +262,11 @@ function isSerializedDate(value: string): boolean {
  *
  * AND THE VALUE IS NOT THE ONLY WITNESS. A `Date` is only ever a `Date` where this hook
  * runs in-process; the browser reads its rows from `/api/db/query`, which is JSON, and
- * `JSON.stringify(date)` is a STRING. MEASURED 2026-09-18 against PostgreSQL 16.15 and
- * MySQL 8.4.11 through this hook, with the rows put through `JSON.parse(JSON.stringify())`
+ * `JSON.stringify(date)` is a STRING. MEASURED 2026-09-18 against two shipped engines
+ * through this hook, with the rows put through `JSON.parse(JSON.stringify())`
  * exactly as the route delivers them: a `timestamp`, a `timestamptz` and a `DATETIME(6)`
- * key all arrive as `"2026-01-01T10:00:00.123Z"` — the microseconds gone, and a `Z` on a
- * value PostgreSQL stores with no zone at all — the string was waved through as its own
+ * key all arrive as `"2026-01-01T10:00:00.123Z"` - the microseconds gone, and a `Z` on a
+ * value the first engine stores with no zone at all - the string was waved through as its own
  * text, the engine WAS asked, it matched nothing, and the user was told "some of the rows
  * you edited are no longer in the table. Run the query again" while `SELECT count(*)`
  * answered 2. So the check reads the column's DECLARED type, which those same results
@@ -293,7 +293,7 @@ function describeUncarriableKey(value: unknown, column: KeyColumnKind): string |
     if (!Number.isInteger(value)) return describeFraction(value, column);
     // Whole, and past the range a double spells every integer in. WHAT THE COLUMN IS
     // decides this one, not how big the number is, and the two halves were measured
-    // 2026-09-18 on PostgreSQL 16.15 and MySQL 8.4.11 through this hook's own path:
+    // 2026-09-18 on two shipped engines through this hook's own path:
     //
     //  - A column the result declares 64 bits wide is exactly as wide as the number in
     //    front of us, so 1e21 read out of a `double precision` / `DOUBLE` column IS the
@@ -303,7 +303,7 @@ function describeUncarriableKey(value: unknown, column: KeyColumnKind): string |
     //    row. Refusing it took away work the engine does perfectly — and said something
     //    untrue about the data while doing it: nothing is out of range about a double a
     //    `double precision` column holds exactly.
-    //  - An INTEGER column is the opposite: `mysql2` rounds a BIGINT past 2^53, so
+    //  - An INTEGER column is the opposite: one shipped driver rounds a BIGINT past 2^53, so
     //    9007199254740993 arrives as ...992 — the key of the NEIGHBOURING row, which the
     //    engine would answer about perfectly. Measured on `zz43_big(b_id bigint)` holding
     //    both keys: `WHERE b_id = 9007199254740992` matched one row, the neighbour's.
@@ -357,8 +357,8 @@ const uncarriableReason = (keyColumn: string, found: { readonly count: number; r
  * The key is a GUESS: the first field called `id` or ending in `_id`. On a result that
  * carries a foreign key and not the table's own key — `SELECT category_id, product_name
  * FROM products` — the guess lands on `category_id`, and the `UPDATE ... WHERE
- * category_id = 5` that follows rewrites every product in that category. Measured on
- * PostgreSQL 16 against the sample data: editing one cell changed FIFTEEN rows, and the
+ * category_id = 5` that follows rewrites every product in that category. Measured on one
+ * shipped engine against the sample data: editing one cell changed FIFTEEN rows, and the
  * apply reported one statement accepted, so nothing on screen said otherwise. Resolving
  * the right TABLE (#881) does not help here; this is the right table and the wrong rows.
  *
@@ -374,9 +374,9 @@ const uncarriableReason = (keyColumn: string, found: { readonly count: number; r
  * is the ordinary thing to do, so this needed no coincidence at all.
  *
  * GROUPED is the second, and a plain total would not have caught it: the engine decides
- * what counts as the same key, not JavaScript. MySQL's default collation is
- * case-insensitive, so two rows keyed `abc` and `ABC` are two distinct keys here and one
- * key there. Measured on MySQL 8.4: `IN ('abc', 'ABC')` counts two rows, two equals two,
+ * what counts as the same key, not JavaScript. Under a case-insensitive default collation
+ * two rows keyed `abc` and `ABC` are two distinct keys here and one key there. Measured on
+ * one shipped engine with such a collation: `IN ('abc', 'ABC')` counts two rows, two equals two,
  * and `WHERE k = 'abc'` then writes to BOTH. Grouped, the engine answers one group of two
  * and the apply refuses. The same argument covers trailing spaces on CHAR columns and
  * every other collation the engine applies and this side cannot see.
@@ -386,9 +386,9 @@ const uncarriableReason = (keyColumn: string, found: { readonly count: number; r
  *
  * And the rows ON SCREEN have to answer as many keys as there are of them. Two grid rows
  * that collapse to one key are not told apart by that column either, and this side cannot
- * always see it: `bun:sqlite` hands back the text `'1'` and the integer `1` from the same
- * dynamically typed column, and `mysql2` rounds a BIGINT past 2^53, so `9007199254740993`
- * arrives as `...992` — the same number as its neighbour. Measured on both. In each case
+ * always see it: one embedded driver hands back the text `'1'` and the integer `1` from the same
+ * dynamically typed column, and another driver rounds a BIGINT past 2^53, so `9007199254740993`
+ * arrives as `...992` - the same number as its neighbour. Measured on both. In each case
  * the engine was asked about ONE key, answered one group holding one row, and two UPDATEs
  * then went out carrying the raw values the grid still held: a row the user never edited
  * was overwritten and the apply reported success. So the dedup key carries the type as
@@ -457,7 +457,7 @@ async function keyAddressesOneRow(
   });
   const key = writing.quoteIdentifier(keyColumn);
   // The count gets a name of its own, quoted so its case survives an engine that folds an
-  // unquoted one (Oracle and Db2 upper-case it), and is read back by that name below. The key
+  // unquoted one (an engine may upper-case it), and is read back by that name below. The key
   // is `id` or ends in `_id` (`handleApplyChanges` picks no other), so it is never this name.
   const countName = "key_rows";
   const count = writing.quoteIdentifier(countName);
@@ -490,9 +490,9 @@ async function keyAddressesOneRow(
   }
 
   // `/api/db/query` answers rows as objects, so the count is read by the name the statement
-  // gave it. Not by position: a bare `COUNT(*)` is named by the engine, and Db2 names it by
+  // gave it. Not by position: a bare `COUNT(*)` is named by the engine, and one engine names it by
   // its position, `2`, which a JavaScript object lists BEFORE the key, so `{"2":1,"ID":2}`
-  // read the key as the count. PostgreSQL returns the count as a STRING, which is
+  // read the key as the count. Another returns the count as a STRING, which is
   // why it goes through `Number`. A row without it is `NaN`, refused just below.
   const groups = data.rows ?? [];
   const counts = groups.map((row) => Number(Object.hasOwn(row, countName) ? row[countName] : undefined));
@@ -503,7 +503,7 @@ async function keyAddressesOneRow(
   if (groups.length === distinct.length && counts.every((count) => count === 1)) return { ok: true };
 
   // Two independent things can be wrong with the same answer, and a refusal that reports
-  // one of them hides the other. MEASURED on PostgreSQL 16: a grid read while `zz_dup_keys`
+  // one of them hides the other. MEASURED on one shipped engine: a grid read while `zz_dup_keys`
   // held k_id 1 twice and k_id 2 once, with the k_id 2 row deleted afterwards, comes back
   // as ONE group of two rows — so the totals read two-into-two, "the 2 rows you edited
   // would write to 2 rows" sounds like a rounding error, and the row that has gone is
@@ -520,8 +520,8 @@ async function keyAddressesOneRow(
   }
 
   // What the engine LITERALLY answered, in both halves. The second one is deliberately not
-  // read as "these rows are gone": an engine that reads two of the keys as one — MySQL's
-  // default collation does — answers with fewer groups than it was asked about while every
+  // read as "these rows are gone": an engine that reads two of the keys as one - a
+  // case-insensitive default collation does - answers with fewer groups than it was asked about while every
   // row is still there, and "a row is missing" would be false about exactly that case.
   const short =
     unanswered > 0
@@ -665,7 +665,7 @@ export function useInlineEditing({
     // by name where the entry serves none, and hands back the table reference exactly as
     // the query spells it, so a name the engine only accepts quoted stays quoted and a bare one is
     // validated as an identifier rather than quoted — quoting a hand-typed lowercase name
-    // would break Oracle, where the real table is upper-cased.
+    // would break an engine that upper-cases a bare name, where the real table is upper-cased.
     // `resultQuery` and not `query`: the buffer is rewritten on every keystroke and a run
     // may have executed only a selection of it, so the buffer can name a different table
     // than the one on screen — the same wrong-table write as #881, reached by typing
@@ -769,8 +769,8 @@ export function useInlineEditing({
       let served = 0;
       // A value is arbitrary text — pasted, imported, or read back from the table —
       // so it is bound rather than written into the statement. Interpolating it and
-      // doubling the quote is only enough where a backslash is data: MySQL reads
-      // `\'` as an escaped quote, so a value could close its own literal and have
+      // doubling the quote is only enough where a backslash is data: an engine that reads
+      // `\'` as an escaped quote lets a value close its own literal and have
       // the rest read as SQL, and applying edits skips the dangerous-query dialog
       // that would otherwise show the user that statement (#290). Where the dialect
       // has no positional bind form, a dialect-aware quoted literal is the fallback.

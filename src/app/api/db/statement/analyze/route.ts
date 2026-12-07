@@ -20,9 +20,9 @@ export const dynamic = "force-dynamic";
  * The longest text this route analyses, in UTF-16 code units, the unit of its offsets (#2204, decision 1).
  *
  * The analysis is CPU on the event loop, and every reader in it is linear in the text. Measured on 2026-11-05 on
- * `analyzeStatement` under Bun 1.4.4 with the whole text selected: a 1,000,000-unit PostgreSQL script took about
- * 45 ms, 166,666 words `BEGIN ` on Snowflake about 48 ms, and the slowest texts found about 0.22 s, a SQL Server script
- * of 100,000 short statements and CTE bodies nested 83,000 deep. The proxy truncates a body at 10 MB rather than
+ * `analyzeStatement` under Bun 1.4.4 with the whole text selected: a 1,000,000-unit script took about
+ * 45 ms, 166,666 words `BEGIN ` about 48 ms, and the slowest texts found about 0.22 s, a batch-separated script
+ * of 100,000 short statements and CTE bodies nested 83,000 deep, each read under one shipped engine's grammar. The proxy truncates a body at 10 MB rather than
  * refusing it, so without a bound of its own one request could hold every other request of the process for ten times
  * as long. It is the LibreDB Mobile editor's own cap, so that client never meets it; the web editor and the VS Code
  * extension analyse their text locally and never send it here.
