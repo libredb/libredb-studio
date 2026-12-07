@@ -218,7 +218,7 @@ export function planExecutableLength(unit: ObjectEditUnit): number {
  * about a different thing, and it is MEASURED FALSE. The class is closed and the fact is a value
  * an engine answered, so the only thing left to get wrong is one sentence with one owner.
  *
- * Seven of the eight classes have no day-one producer. Each is named with its engine and version
+ * Seven of the eight classes have no day-one producer. Each is named with its measured behaviour
  * in `ObjectEditConsequenceClass`, each appears in a provider doc, and each is exercised here by
  * a unit test, which is what stops the record being seven dead arms.
  */

@@ -556,6 +556,32 @@
         "kubernetes"
       ],
       "reason": "the platform Studio reviews access with (the cluster access review and the cluster Secret a seed row names), not the engine"
+    },
+    {
+      "file": "src/lib/db/types.ts",
+      "line": "queryLanguage: \"sql\" | \"json\" | \"promql\" | \"cypher\" | \"influxql\";",
+      "words": [
+        "cypher",
+        "influxql",
+        "promql"
+      ],
+      "reason": "the published query language union of the contract's vocabulary: language names, not engines (N1 Q4)"
+    },
+    {
+      "file": "src/lib/db/types.ts",
+      "line": "* (K24 in `docs/providers/db2.md`).",
+      "words": [
+        "db2"
+      ],
+      "reason": "cites a parked per-engine document by its repository path, which stays as written until M18b (CLAUDE.md, Layout)"
+    },
+    {
+      "file": "src/lib/db/types.ts",
+      "line": "* before this change, and `docs/providers/postgres.md` section 3.1.2 records what that",
+      "words": [
+        "postgres"
+      ],
+      "reason": "cites a parked per-engine document by its repository path, which stays as written until M18b (CLAUDE.md, Layout)"
     }
   ],
   "jsonMembers": [
