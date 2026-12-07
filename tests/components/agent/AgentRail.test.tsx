@@ -40,6 +40,7 @@ import type { DatabaseConnection } from "@/lib/types";
 import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
 import { holdWorkspaceOwner } from "@/lib/config/base-path";
 import { WORKSPACE_OWNER_KEY } from "@/lib/storage/local-storage";
+import { enginesNamedIn } from "../../helpers/published-engines";
 
 /**
  * The standalone agent rail (#329 T10a): the gated surface, its two modes and the
@@ -2612,16 +2613,13 @@ describe("AgentRail", () => {
     });
 
     /**
-     * An on-disk SQLite statement runs in a killable child process, so the timeout
-     * preempts it. A meter that said "refused once it returns" would understate what
-     * the path now performs.
+     * The meter's caveats are shown on every run on every engine, so they name none: what a long read costs on one
+     * engine is that engine's consent deadline sentence, which its catalog entry states and the consent step shows.
      */
-    test("the meter says plainly that a SQLite statement is killed at its timeout", () => {
+    test("the meter's caveats name no engine", () => {
       const { getByTestId } = render(<AgentRail {...DEFAULT_PROPS} />);
 
-      const caveats = getByTestId("agent-budget-caveats").textContent ?? "";
-      expect(caveats).toContain("SQLite");
-      expect(caveats).toContain("killed mid-flight");
+      expect(enginesNamedIn(getByTestId("agent-budget-caveats").textContent ?? "")).toEqual([]);
     });
 
     /**
@@ -4055,11 +4053,11 @@ describe("AgentRail", () => {
     test("a connection whose engine's entry states a consent deadline is told what a long read there costs; another engine is not", async () => {
       const planted = deadlineEngine();
       const told = await consentOf({ connectionType: planted.record.id }, planted.catalog);
-      expect(told.getByTestId("agent-auto-execute-sqlite").textContent).toBe(planted.deadline.sentence);
+      expect(told.getByTestId("agent-auto-execute-deadline").textContent).toBe(planted.deadline.sentence);
       cleanup();
 
       const postgres = await consentOf({ connectionType: "postgres" }, planted.catalog);
-      expect(postgres.queryByTestId("agent-auto-execute-sqlite")).toBeNull();
+      expect(postgres.queryByTestId("agent-auto-execute-deadline")).toBeNull();
     });
 
     test("the setting is sent at start, and off is sent as off", async () => {
@@ -5356,7 +5354,7 @@ describe("AgentRail", () => {
         await startWith(view);
 
         expect(view.getByTestId("agent-consent-workflow").textContent).toContain("on Sales");
-        expect(view.getByTestId("agent-auto-execute-sqlite")).toBeTruthy();
+        expect(view.getByTestId("agent-auto-execute-deadline")).toBeTruthy();
 
         view.rerender(
           <AgentRail
@@ -5370,7 +5368,7 @@ describe("AgentRail", () => {
 
         expect(view.getByTestId("agent-consent-workflow").textContent).toContain("on Sales");
         expect(view.getByTestId("agent-consent-workflow").textContent).not.toContain("Analytics");
-        expect(view.getByTestId("agent-auto-execute-sqlite")).toBeTruthy();
+        expect(view.getByTestId("agent-auto-execute-deadline")).toBeTruthy();
       });
 
       test("a start held by the classification opens on the connection it was asked on too", async () => {

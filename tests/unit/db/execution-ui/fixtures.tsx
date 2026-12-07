@@ -160,7 +160,7 @@ function consentLine(engine: string | undefined, autoExecute: boolean): string {
     />,
   );
   try {
-    const sentenceNode = screen.queryByTestId("agent-auto-execute-sqlite");
+    const sentenceNode = screen.queryByTestId("agent-auto-execute-deadline");
     const sentence = sentenceNode === null ? null : sentenceNode.textContent;
     if (!autoExecute) return JSON.stringify({ sentence });
     const chips = Array.from(screen.getByTestId("agent-consent-bounds").children).map((span) => span.textContent);

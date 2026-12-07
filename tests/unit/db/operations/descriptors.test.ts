@@ -5,6 +5,7 @@ import path from "node:path";
 import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { composeDeclaredAdmission, declaredLanguageReadDescriptor } from "@/lib/db/operations/declared-language-read";
 import { acmereadText } from "../../../helpers/declared-agent-language";
+import { enginesNamedIn } from "../../../helpers/published-engines";
 import { OperationRegistry } from "@/lib/db/operations/registry";
 import {
   createCanonicalOperationRegistry,
@@ -167,7 +168,7 @@ describe("canonical operation registry", () => {
     });
     // R1 is registrable only with a substantive verification marker naming its
     // boundary; the registry refuses a blank one.
-    expect(sqlTableProfileDescriptor.verification?.boundary).toContain("READ ONLY");
+    expect(sqlTableProfileDescriptor.verification?.boundary).toContain("read-only transaction");
     expect(sqlTableProfileDescriptor.verification?.reviewedBy).toContain("#330");
   });
 
@@ -196,19 +197,20 @@ describe("sql.query.read", () => {
     expect(sqlQueryReadDescriptor.supportsDryRun).toBe(false);
     expect(sqlQueryReadDescriptor.requiresApproval).toBe(false);
     expect(sqlQueryReadDescriptor.verification?.reviewedBy.trim().length).toBeGreaterThan(0);
-    expect(sqlQueryReadDescriptor.verification?.boundary).toContain("READ ONLY");
-    expect(sqlQueryReadDescriptor.verification?.boundary).toContain("query_only");
-    // The marker must state what each SQLite control actually covers. An
-    // earlier version claimed the read-only open alone was the boundary, which
-    // was false for writes to OTHER files (VACUUM INTO) — and the two
-    // assertions above were satisfied by that false wording too.
+    expect(sqlQueryReadDescriptor.verification?.boundary).toContain("not a parser");
+    expect(sqlQueryReadDescriptor.verification?.boundary).toContain("read-only transaction");
+    expect(sqlQueryReadDescriptor.verification?.boundary).toContain("read-only open");
+    // The marker must state what each control actually covers. An earlier
+    // version claimed a read-only open of the target alone was the boundary,
+    // which was false for writes to OTHER files, and the assertions above were
+    // satisfied by that false wording too.
     expect(sqlQueryReadDescriptor.verification?.boundary).toContain("before every statement");
     expect(sqlQueryReadDescriptor.verification?.boundary).toContain("other files");
-    // Same correction on the PostgreSQL half: a read-only transaction forbids
-    // changing the database, not writing server files or running programs
-    // (verified on 18), so the least-privilege role is part of the boundary and
-    // the marker has to say so.
-    expect(sqlQueryReadDescriptor.verification?.boundary).toContain("least-privilege role verified at open");
+    // The same correction for a read-only transaction: it forbids changing the
+    // database, not reaching server files or running programs, so the
+    // least-privilege credential is part of the boundary and the marker has to
+    // say so. Each engine's package states its own controls and measurements.
+    expect(sqlQueryReadDescriptor.verification?.boundary).toContain("least-privilege credential verified at open");
     expect(sqlQueryReadDescriptor.verification?.boundary).toContain("program execution");
   });
 });
@@ -297,6 +299,9 @@ describe("the R1 boundary contract", () => {
       const boundary = descriptor.verification.boundary;
       expect(boundary.trim().length).toBeGreaterThan(0);
       expect(boundary).not.toMatch(/\bparser (is|bounds)\b/i);
+      // The core operations serve every engine, so their boundary names none; an engine's own controls are its
+      // package's to state.
+      expect(enginesNamedIn(boundary)).toEqual([]);
     }
     const declared = readDescriptorOf(acmereadData());
     if (declared.riskClass !== 1) throw new Error(`expected ${declared.id} at R1, got R${declared.riskClass}`);

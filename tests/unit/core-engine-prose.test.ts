@@ -66,6 +66,7 @@ const EMPTY_LISTS: ProseLists = {
   otherSenses: [],
   markers: [],
   exactLines: [],
+  jsonMembers: [],
   debt: [],
 };
 
@@ -353,6 +354,49 @@ describe("exclusions", () => {
     expect(measured.stale.some((line) => line.includes("explain"))).toBe(false);
   });
 
+  test("a JSON member removes every word on the lines of its list, and one that removes nothing is stale", () => {
+    const listing = JSON.stringify(
+      { name: "planted", description: "Query quokka.", keywords: ["sql", "quokka", "Numbat Store"], tags: ["sql"] },
+      null,
+      2,
+    );
+    const measured = measureFiles(
+      { "package.json": `${listing}\n`, "other.json": `${listing}\n` },
+      {
+        jsonMembers: [
+          { file: "package.json", member: "keywords", reason: "the planted listing copy" },
+          { file: "package.json", member: "tags", reason: "a planted member that names no engine" },
+        ],
+      },
+    );
+    expect(measured.hits.map((hit) => `${hit.file}:${hit.line} ${hit.words.join(",")}`)).toEqual([
+      "other.json:3 quokka",
+      "other.json:6 quokka",
+      "other.json:7 numbatstore",
+      "package.json:3 quokka",
+    ]);
+    expect(measured.report["excluded.wordLines"]).toBe(2);
+    expect(measured.stale.some((line) => line.includes("a planted member that names no engine"))).toBe(true);
+    expect(measured.stale.some((line) => line.includes("the planted listing copy"))).toBe(false);
+  });
+
+  test.each([
+    ["not JSON", "quokka {\n"],
+    ["a member that is not a list of strings", `${JSON.stringify({ keywords: "quokka" }, null, 2)}\n`],
+    ["a list not written one item per line", '{ "keywords": ["quokka", "sql"] }\n'],
+    [
+      "a member key written twice",
+      `${JSON.stringify({ keywords: ["quokka"], nested: { keywords: ["quokka"] } }, null, 2)}\n`,
+    ],
+  ] as const)("a JSON member in a file that is %s is refused by name", (_title, text) => {
+    expect(() =>
+      measureFiles(
+        { "package.json": text },
+        { jsonMembers: [{ file: "package.json", member: "keywords", reason: "the planted listing copy" }] },
+      ),
+    ).toThrow("package.json keywords");
+  });
+
   test("an entry of any form with an empty reason is stale", () => {
     const measured = measureFiles(
       { "docs/planted.md": "quokka\n", "src/lib/planted.ts": "// quokka\n" },
@@ -492,6 +536,7 @@ describe("the lists file", () => {
       otherSenses: [],
       markers: [],
       exactLines: [],
+      jsonMembers: [],
       ...members,
     });
   }
@@ -505,6 +550,7 @@ describe("the lists file", () => {
         otherSenses: [{ paths: "^src/lib/store/", words: ["quokka"], reason: "a planted reason" }],
         markers: [{ token: "QUOKKA_STORE_URL", words: ["quokka"], reason: "a planted reason" }],
         exactLines: [{ file: "src/lib/a.ts", line: "kept();", words: ["quokka"], reason: "a planted reason" }],
+        jsonMembers: [{ file: "package.json", member: "keywords", reason: "a planted reason" }],
       }),
     );
     expect(lists.productWords).toEqual(["libredb"]);
@@ -514,6 +560,7 @@ describe("the lists file", () => {
     expect(lists.otherSenses[0]?.paths.test("src/lib/store/a.ts")).toBe(true);
     expect(lists.markers[0]?.token).toBe("QUOKKA_STORE_URL");
     expect(lists.exactLines[0]?.line).toBe("kept();");
+    expect(lists.jsonMembers[0]?.member).toBe("keywords");
     expect(lists.nonEnginePackages.map((entry) => entry.directory)).toEqual(["provider-sdk"]);
   });
 

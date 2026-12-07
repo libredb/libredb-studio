@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { createErrorResponse } from "@/lib/api/errors";
 import { DatabaseConfigError, ProviderUnavailableError } from "@/lib/db/errors";
 import type { DatabaseConnection } from "@/lib/db/types";
+import { enginesNamedIn } from "../../../helpers/published-engines";
 
 const createSSHTunnel = mock(async () => {
   throw new Error("the tunnel was dialled");
@@ -341,8 +342,10 @@ describe("an entry naming an engine the installed catalog serves", () => {
     const error = read.kind === "refused" ? read.error : undefined;
     expect(error).toBeInstanceOf(DatabaseConfigError);
     expect(error?.message).toBe(
-      'LIBREDB_ENABLED_PROVIDERS names "acmenone", which names no engine this LibreDB Studio knows, from an admitted provider package or from a refused one. List engine ids such as postgres, separated by commas.',
+      'LIBREDB_ENABLED_PROVIDERS names "acmenone", which names no engine this LibreDB Studio knows, from an admitted provider package or from a refused one. List the ids of served engines, separated by commas.',
     );
+    // The refusal is read on every deployment, whatever engines it serves, so it names none as an example.
+    expect(enginesNamedIn(error?.message ?? "")).toEqual([]);
     expect(() => enabledProviderTypes()).toThrow(error as DatabaseConfigError);
   });
 

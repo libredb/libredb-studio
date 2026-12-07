@@ -13,7 +13,7 @@ function buildSafetySystemPrompt(databaseType: string, schemaContext: string): s
   const schemaBlock = schemaContext ? fenceForPrompt(schemaContext, "query-safety") : "No schema available.";
   return `You are a Database Safety Analyst. Your job is to analyze SQL queries BEFORE they are executed and warn the user about potential dangers.
 
-DATABASE TYPE: ${databaseType || "PostgreSQL"}
+DATABASE TYPE: ${databaseType}
 
 SCHEMA CONTEXT:
 ${schemaBlock}
@@ -71,6 +71,10 @@ export async function POST(req: NextRequest) {
 
     if (!query) {
       return NextResponse.json({ error: "Query is required" }, { status: 400 });
+    }
+    // The prompt names the engine the caller's connection is: with none named, no engine is assumed for it.
+    if (!databaseType) {
+      return NextResponse.json({ error: "Database type is required" }, { status: 400 });
     }
 
     const provider = await createLLMProvider();

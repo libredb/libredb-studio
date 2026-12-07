@@ -37,7 +37,7 @@ function refuse(path: string, reason: string): false {
       ` Path: ${path}`,
       ` Reason: ${reason}`,
       " Node would warn and trust none or only part of it, or, for a legacy label,",
-      " trust a CA that Studio's Db2 connections would not, so TLS connections",
+      " trust a CA that a provider's own TLS stack would not, so TLS connections",
       " behind the private CA would fail later. Fix it either way:",
       "   1. Point NODE_EXTRA_CA_CERTS at a PEM file holding the CA certificates",
       "   2. Unset NODE_EXTRA_CA_CERTS when no private CA is needed",

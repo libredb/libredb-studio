@@ -535,13 +535,13 @@ const FAILURE_SENTENCES = {
   "agent-principal-underprivileged":
     "The credential this run would execute as, a database user or a token, lacks a privilege the read-only path needs, so the profile refused it. Grant it that privilege, or connect with a credential that holds it.",
   // Neither user repair helps on a server that holds no user read-only, so this names the
-  // server setting; engine-neutral, with MongoDB's spelling of it in parentheses.
+  // server setting, in words true of every engine that can refuse a run for it.
   "server-authorization-off":
-    "This database server does not enforce authorization, so no user's read-only boundary holds there and agent mode cannot run. Turn on the server's authorization (on MongoDB, security.authorization) and connect as a read-only user.",
-  // One code for several targets on several engines, so it names examples of each kind
+    "This database server does not enforce authorization, so no user's read-only boundary holds there and agent mode cannot run. Turn on the server's authorization and connect as a read-only user.",
+  // One code for several targets on several engines, so it names each kind of target
   // and claims nothing about the engine itself, which does run agent mode.
   "profile-target-unsupported":
-    "Agent mode runs on this engine, but not against this server or target: a compatible server whose read-only enforcement is not measured, such as FerretDB on the MongoDB wire or Percona on the MySQL wire, or an in-memory database. Plan mode and the operations workflow still work.",
+    "Agent mode runs on this engine, but not against this server or target: a compatible server whose read-only enforcement is not measured, or an in-memory database. Plan mode and the operations workflow still work.",
   "connection-unresolvable": "This run's database connection no longer resolves on the server.",
   "provider-unknown": "No provider for this run's connection type is installed in this LibreDB Studio.",
   internal: "The server could not carry this run. The reason is in the server log.",
