@@ -1741,11 +1741,8 @@
       "policy": {
         "writeReach": "none",
         "readsFileAccessPosture": false,
-        "deniedFileAccessRefusal": null,
-        "singleWriterFile": false,
         "readRootsRequired": false,
-        "agentCredentialForm": "dedicated-user",
-        "maskingExemptColumns": null
+        "agentCredentialForm": "dedicated-user"
       },
       "mcp": {
         "exposable": true,
@@ -1763,16 +1760,13 @@
             }
           },
           "objectEdit": {
-            "reach": "absent",
-            "proof": null
+            "reach": "absent"
           },
           "maintenance": {
-            "reach": "absent",
-            "proof": null
+            "reach": "absent"
           },
           "transaction": {
-            "reach": "absent",
-            "proof": null
+            "reach": "absent"
           }
         },
         "metadataOnly": [
@@ -1878,8 +1872,7 @@
               }
             ]
           }
-        ],
-        "inlineEditRefusedColumns": null
+        ]
       },
       "objects": {
         "containerLevels": [],

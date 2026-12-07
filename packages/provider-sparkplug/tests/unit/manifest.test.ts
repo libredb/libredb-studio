@@ -88,7 +88,7 @@ describe("the manifest", () => {
   test("the editor write path's proof names an export of the package's own module", () => {
     const editor = engine.safeguards.writePaths.editor;
     expect(editor.reach).toBe("absent");
-    if (!("proof" in editor) || editor.proof === null) throw new Error("the editor's write path states no proof");
+    if (!("proof" in editor) || editor.proof === undefined) throw new Error("the editor's write path states no proof");
     const proof = editor.proof;
     expect(proof).toEqual({ module: "src/encoder.ts", symbol: "PACKET" });
     const text = readFileSync(path.join(PACKAGE, proof.module), "utf8");

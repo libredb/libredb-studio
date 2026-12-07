@@ -456,11 +456,8 @@
       "policy": {
         "writeReach": "open",
         "readsFileAccessPosture": false,
-        "deniedFileAccessRefusal": null,
-        "singleWriterFile": false,
         "readRootsRequired": false,
-        "agentCredentialForm": "token",
-        "maskingExemptColumns": null
+        "agentCredentialForm": "token"
       },
       "mcp": {
         "exposable": true,
@@ -483,8 +480,7 @@
             "reach": "open"
           }
         },
-        "metadataOnly": null,
-        "inlineEditRefusedColumns": null
+        "metadataOnly": null
       },
       "objects": {
         "containerLevels": [],

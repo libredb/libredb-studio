@@ -298,7 +298,8 @@ describe("the language's words", () => {
     expect(`${detail}\n${filled(text.grounding.ungrounded, { noun })}`).toBe(legacy.grounding.ungrounded.text);
     expect(text.writtenIn).toBe(legacyCapabilities.labels.statementLanguage);
     expect(agent.mcp).toBeNull();
-    expect(engine.mcp.statementRead).toBe(false);
+    // The claim is left out, read at its restrictive value, false (#3252).
+    expect(engine.mcp.statementRead).toBeUndefined();
   });
 });
 

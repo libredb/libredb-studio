@@ -42,8 +42,8 @@ const SQL_PACKAGE: SessionPackage = {
   offered: ["monitoring.panel", "objects.tree"],
   edit: (engine) => {
     withLoosestClaims(engine);
-    // One handle per file is a claim the rows below do not grant.
-    engine.policy = { ...engine.policy, singleWriterFile: false };
+    // One handle per file is a claim the rows below do not grant, so the policy leaves it out.
+    delete engine.policy.singleWriterFile;
     withHostPaging()(engine);
     withReadQueryForms(`a SELECT, or a planted ${randomUUID()}`)(engine);
     (engine as Record<string, unknown>).displayName = `Acme SQL ${randomUUID()}`;

@@ -88,7 +88,7 @@ describe("the manifest", () => {
       symbol: "buildRequest",
     });
     for (const writePath of ["objectEdit", "maintenance", "transaction"] as const) {
-      expect(engine?.safeguards.writePaths[writePath]).toEqual({ reach: "absent", proof: null });
+      expect(engine?.safeguards.writePaths[writePath]).toEqual({ reach: "absent" });
     }
   });
 

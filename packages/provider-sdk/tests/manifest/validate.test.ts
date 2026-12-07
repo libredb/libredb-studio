@@ -400,9 +400,12 @@ function writePaths(reach: (path: string) => Json): Json {
 /** Every write path open, the paths the write reach `open` is the summary of. */
 const openPaths = (): Json => writePaths(() => ({ reach: "open" }));
 
-/** Every write path absent, the editor naming its proof: the paths the write reach `none` is the summary of. */
+/**
+ * Every write path absent, the editor naming its proof and the others leaving it out: the paths the write reach `none`
+ * is the summary of.
+ */
 const absentPaths = (): Json =>
-  writePaths((path) => ({ reach: "absent", proof: path === "editor" ? { ...WRITE_PROOF } : null }));
+  writePaths((path) => (path === "editor" ? { reach: "absent", proof: { ...WRITE_PROOF } } : { reach: "absent" }));
 
 /** The editor path gated and the others absent: the paths the write reach `guarded` is the summary of. */
 const guardedPaths = (): Json => ({ ...absentPaths(), editor: { reach: "gated", gate: { ...WRITE_PROOF } } });
@@ -520,25 +523,19 @@ const DENIED_FILE_ACCESS_REFUSAL =
 /**
  * Every claim of the fixture's one engine at its restrictive value, the value under which every gate that reads the
  * claim refuses, withholds or keeps apart the most, on an engine that has an agent credential form, as Kafka's has, and
- * every write path open, the paths the write reach `open` is the summary of.
+ * every write path open, the paths the write reach `open` is the summary of. A claim whose absence reads its
+ * restrictive value is left out, its one spelling of that value (#3252).
  */
 function restrictiveClaims(m: Json): void {
-  Object.assign(policyOf(m), {
-    writeReach: "open",
-    readsFileAccessPosture: true,
-    deniedFileAccessRefusal: DENIED_FILE_ACCESS_REFUSAL,
-    singleWriterFile: false,
-    readRootsRequired: true,
-    agentCredentialForm: "none",
-    maskingExemptColumns: null,
-  });
+  policyOf(m).writeReach = "open";
+  policyOf(m).deniedFileAccessRefusal = DENIED_FILE_ACCESS_REFUSAL;
+  policyOf(m).agentCredentialForm = "none";
+  for (const claim of ["readsFileAccessPosture", "singleWriterFile", "readRootsRequired", "maskingExemptColumns"]) {
+    delete policyOf(m)[claim];
+  }
   safeguardsOf(m).writePaths = openPaths();
-  Object.assign(mcpOf(m), {
-    exposable: false,
-    statementRead: false,
-    metadataReadChangesState: true,
-    agentCredentialRequired: true,
-  });
+  for (const claim of ["exposable", "statementRead", "metadataReadChangesState"]) delete mcpOf(m)[claim];
+  mcpOf(m).agentCredentialRequired = true;
 }
 
 /** The agent segment of the fixture's one engine. */
@@ -1278,27 +1275,15 @@ describe("schema refusals", () => {
     ["policy", (m: Json) => delete m.engines[0].policy, "/engines/0", "policy"],
     ["mcp", (m: Json) => delete m.engines[0].mcp, "/engines/0", "mcp"],
     ["safeguards", (m: Json) => delete m.engines[0].safeguards, "/engines/0", "safeguards"],
-    ...missingRows("policy", policyOf, POLICY, [
-      "writeReach",
-      "readsFileAccessPosture",
-      "deniedFileAccessRefusal",
-      "singleWriterFile",
-      "readRootsRequired",
-      "agentCredentialForm",
-      "maskingExemptColumns",
-    ]),
-    ...missingRows("safeguards", safeguardsOf, SAFEGUARDS, ["writePaths", "metadataOnly", "inlineEditRefusedColumns"]),
+    // A policy or MCP claim an engine may leave out is read in the optional claims of the policy and MCP segments.
+    ...missingRows("policy", policyOf, POLICY, ["writeReach", "agentCredentialForm"]),
+    // An inline edit refusal an engine may leave out is read in the optional facts of the safeguards.
+    ...missingRows("safeguards", safeguardsOf, SAFEGUARDS, ["writePaths", "metadataOnly"]),
     ...missingRows("safeguards.writePaths", writePathsOf, WRITE_PATHS, [
       "editor",
       "objectEdit",
       "maintenance",
       "transaction",
-    ]),
-    ...missingRows("mcp", mcpOf, MCP, [
-      "exposable",
-      "statementRead",
-      "metadataReadChangesState",
-      "agentCredentialRequired",
     ]),
     ...missingRows("facets", facetsOf, "/engines/0/facets", ["monitoring"]),
     ...missingRows(
@@ -4239,19 +4224,15 @@ describe("schema refusals", () => {
     const restrictive = kafkaManifest();
     restrictiveClaims(restrictive);
 
+    // The minimal fixture states the three claims whose absence reads true as false, and leaves the others out.
     expect(policyOf(manifest())).toEqual({
       writeReach: "open",
       readsFileAccessPosture: false,
-      deniedFileAccessRefusal: null,
-      singleWriterFile: false,
       readRootsRequired: false,
       agentCredentialForm: "pair",
-      maskingExemptColumns: null,
     });
     expect(writePathsOf(manifest())).toEqual(openPaths());
     expect(mcpOf(manifest())).toEqual({
-      exposable: false,
-      statementRead: false,
       metadataReadChangesState: false,
       agentCredentialRequired: false,
     });
@@ -4265,7 +4246,11 @@ describe("schema refusals", () => {
       agentCredentialRequired: false,
     });
     expect(refusalsFor(kafkaManifest())).toEqual([]);
-    expect(policyOf(restrictive)).toMatchObject({ agentCredentialForm: "none", maskingExemptColumns: null });
+    expect(policyOf(restrictive)).toEqual({
+      writeReach: "open",
+      deniedFileAccessRefusal: DENIED_FILE_ACCESS_REFUSAL,
+      agentCredentialForm: "none",
+    });
     expect(refusalsFor(restrictive)).toEqual([]);
   });
 
@@ -4376,9 +4361,8 @@ describe("schema refusals", () => {
     const proof = (module: string, symbol = "EXAMPLEDB_READS") => ({ reach: "absent", proof: { module, symbol } });
     const refused = [
       { reach: "partial" },
-      { reach: "open", proof: null },
+      { reach: "open", proof: { ...WRITE_PROOF } },
       { reach: "gated" },
-      { reach: "absent" },
       { reach: "gated", gate: null },
       ...["lib/x.ts", "src/../x.ts", "src/./x.ts", "src/x.js", "src/x.d.ts", "/src/x.ts", "src/", "src/x"].map(
         (module) => proof(module),
@@ -4393,6 +4377,13 @@ describe("schema refusals", () => {
 
       expect(refusalsFor(changed)).toEqual([refusal("no-variant", `${WRITE_PATHS}/editor`)]);
     }
+    // A proof stated as null is its absent reading stated, whatever the reach beside it (#3252).
+    expect(refusalsFor(manifest((m) => (writePathsOf(m).editor = { reach: "open", proof: null })))).toEqual([
+      refusal("no-variant", `${WRITE_PATHS}/editor`),
+      refusal("default-stated", `${WRITE_PATHS}/editor/proof`),
+    ]);
+    // An absent path that names no proof is admitted by its shape; the editor's is refused by editor-write-path-unproven.
+    expect(refusalsFor(manifest((m) => (writePathsOf(m).objectEdit = { reach: "absent" })))).toEqual([]);
     const admitted = [
       { reach: "absent", proof: { module: "src/a/b-c_d.ts", symbol: "_X1" } },
       { reach: "gated", gate: { module: "src/readOnlyGate.ts", symbol: "refuseWrites" } },
@@ -4464,8 +4455,15 @@ describe("schema refusals", () => {
     const posture = manifest((m) => (policyOf(m).readsFileAccessPosture = 1));
     const refusalFlag = manifest((m) => (policyOf(m).deniedFileAccessRefusal = false));
 
-    expect(refusalsFor(exposable)).toEqual([refusal("wrong-type", `${MCP}/exposable`)]);
-    expect(refusalsFor(posture)).toEqual([refusal("wrong-type", `${POLICY}/readsFileAccessPosture`)]);
+    // A claim stated only as one value answers wrong-type for another type, beside value-not-allowed for its one value.
+    expect(refusalsFor(exposable)).toEqual([
+      refusal("value-not-allowed", `${MCP}/exposable`),
+      refusal("wrong-type", `${MCP}/exposable`),
+    ]);
+    expect(refusalsFor(posture)).toEqual([
+      refusal("value-not-allowed", `${POLICY}/readsFileAccessPosture`),
+      refusal("wrong-type", `${POLICY}/readsFileAccessPosture`),
+    ]);
     expect(refusalsFor(refusalFlag)).toEqual([refusal("wrong-type", `${POLICY}/deniedFileAccessRefusal`)]);
   });
 
@@ -4478,7 +4476,10 @@ describe("schema refusals", () => {
 
   test("a denied file access refusal that is empty or longer than 2000 characters is refused as out-of-range", () => {
     const refusing = (sentence: string) =>
-      manifest((m) => Object.assign(policyOf(m), { readsFileAccessPosture: true, deniedFileAccessRefusal: sentence }));
+      manifest((m) => {
+        delete policyOf(m).readsFileAccessPosture;
+        policyOf(m).deniedFileAccessRefusal = sentence;
+      });
 
     expect(refusalsFor(refusing(""))).toEqual([refusal("out-of-range", `${POLICY}/deniedFileAccessRefusal`)]);
     expect(refusalsFor(refusing("x".repeat(2001)))).toEqual([
@@ -7053,9 +7054,10 @@ describe("rules the schema cannot state", () => {
     );
   });
 
-  test("a statement read on an engine not exposed to MCP is refused as statement-read-unexposed", () => {
+  test("a statement read beside an exposure claim left out is refused as statement-read-unexposed", () => {
+    // An exposure claim left out reads false, its restrictive value, so the engine is not exposed to MCP.
     const changed = kafkaManifest();
-    mcpOf(changed).exposable = false;
+    delete mcpOf(changed).exposable;
 
     expect(mcpOf(changed).statementRead).toBe(true);
     expect(refusalsFor(changed)).toEqual([refusal("statement-read-unexposed", `${MCP}/statementRead`)]);
@@ -7121,9 +7123,10 @@ describe("rules the schema cannot state", () => {
   test("read roots may be required of any engine", () => {
     // The roots are a member of every seed's connection record, and Studio's grant is what holds an engine to them, so
     // the claim needs no seed-only row.
-    const unseeded = manifest((m) => (policyOf(m).readRootsRequired = true));
+    // Read roots are required where the claim is left out, its restrictive value.
+    const unseeded = manifest((m) => delete policyOf(m).readRootsRequired);
     const otherField = kafkaManifest();
-    policyOf(otherField).readRootsRequired = true;
+    delete policyOf(otherField).readRootsRequired;
     connectionOf(otherField).seedOnly = {
       fields: ["host"],
       scope: "each",
@@ -7135,11 +7138,18 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(otherField)).toEqual([]);
   });
 
-  test("a denied file access refusal on an engine that reads no file-access posture is refused as denied-file-access-unread", () => {
-    const unread = manifest((m) => (policyOf(m).deniedFileAccessRefusal = DENIED_FILE_ACCESS_REFUSAL));
-    const read = manifest((m) =>
-      Object.assign(policyOf(m), { readsFileAccessPosture: true, deniedFileAccessRefusal: DENIED_FILE_ACCESS_REFUSAL }),
+  test("a denied file access refusal beside a posture claim left out is admitted, and beside a stated false is refused as denied-file-access-unread", () => {
+    // A posture claim left out reads true, its restrictive value; a stated false asks that no posture be read.
+    const unread = manifest((m) =>
+      Object.assign(policyOf(m), {
+        readsFileAccessPosture: false,
+        deniedFileAccessRefusal: DENIED_FILE_ACCESS_REFUSAL,
+      }),
     );
+    const read = manifest((m) => {
+      delete policyOf(m).readsFileAccessPosture;
+      policyOf(m).deniedFileAccessRefusal = DENIED_FILE_ACCESS_REFUSAL;
+    });
 
     expect(refusalsFor(unread)).toEqual([refusal("denied-file-access-unread", `${POLICY}/deniedFileAccessRefusal`)]);
     expect(refusalsFor(read)).toEqual([]);
@@ -7175,12 +7185,13 @@ describe("rules the schema cannot state", () => {
   });
 
   test("an absent editor write path that names no proof is refused as editor-write-path-unproven", () => {
+    // A proof left out names none: the editor path that is absent must name one, the other paths need not.
     const unproven = kafkaManifest();
-    writePathsOf(unproven).editor.proof = null;
+    delete writePathsOf(unproven).editor.proof;
     const objectEditProven = kafkaManifest();
     writePathsOf(objectEditProven).objectEdit.proof = { ...WRITE_PROOF };
 
-    expect(writePathsOf(kafkaManifest()).objectEdit).toEqual({ reach: "absent", proof: null });
+    expect(writePathsOf(kafkaManifest()).objectEdit).toEqual({ reach: "absent" });
     expect(refusalsFor(unproven)).toEqual([refusal("editor-write-path-unproven", `${WRITE_PATHS}/editor/proof`)]);
     expect(refusalsFor(objectEditProven)).toEqual([]);
   });
@@ -10580,10 +10591,8 @@ describe("one engine declaration", () => {
 
   test("an engine declaration's claims are held to the rules the schema cannot state, at pointers into it", () => {
     const declaration = engine();
-    Object.assign(declaration.policy, {
-      deniedFileAccessRefusal: DENIED_FILE_ACCESS_REFUSAL,
-      readRootsRequired: true,
-    });
+    Object.assign(declaration.policy, { deniedFileAccessRefusal: DENIED_FILE_ACCESS_REFUSAL });
+    delete declaration.policy.readRootsRequired;
     Object.assign(declaration.mcp, { statementRead: true, agentCredentialRequired: true });
 
     expect(validator.validateEngine(declaration)).toEqual({
@@ -10607,7 +10616,7 @@ describe("one engine declaration", () => {
     const declaration = kafkaManifest().engines[0] as Json;
     declaration.policy.writeReach = "open";
     declaration.policy.maskingExemptColumns = maskingExemption("address");
-    declaration.safeguards.writePaths.editor.proof = null;
+    delete declaration.safeguards.writePaths.editor.proof;
     declaration.safeguards.inlineEditRefusedColumns = inlineEditRefusal("(");
     declaration.safeguards.metadataOnly.push(structuredClone(declaration.safeguards.metadataOnly[0]));
     declaration.safeguards.metadataOnly[1].columns.push({ column: "rack", kind: "name" });
@@ -13829,5 +13838,131 @@ describe("the optional facts of the SQL readers, the SQL writing forms and the S
     expect(refusalsFor(giving(migrationDdlOf(manifest())))).toEqual([refusal("no-variant", MIGRATION)]);
     expect(refusalsFor(giving(refused))).toEqual([refusal("no-variant", MIGRATION)]);
     expect(refusalsFor(manifest((m) => (m.engines[0].migrationDdl = refused)))).toEqual([]);
+  });
+});
+
+describe("the optional claims of the policy and MCP segments", () => {
+  const ENGINE = "/engines/0";
+  // Each converted claim by its pointer, a change that leaves it out and a change that states its default (#3252): a
+  // claim left out is requested at its absent reading, its restrictive value or a none that adds no request, and that
+  // value stated is refused as default-stated. A claim whose absence reads true states its default as true.
+  const converted: readonly (readonly [string, (engine: Json) => void, (engine: Json) => void])[] = [
+    [
+      "policy/readsFileAccessPosture",
+      (engine) => delete engine.policy.readsFileAccessPosture,
+      (engine) => (engine.policy.readsFileAccessPosture = true),
+    ],
+    [
+      "policy/deniedFileAccessRefusal",
+      (engine) => delete engine.policy.deniedFileAccessRefusal,
+      (engine) => (engine.policy.deniedFileAccessRefusal = null),
+    ],
+    [
+      "policy/singleWriterFile",
+      (engine) => delete engine.policy.singleWriterFile,
+      (engine) => (engine.policy.singleWriterFile = false),
+    ],
+    [
+      "policy/readRootsRequired",
+      (engine) => delete engine.policy.readRootsRequired,
+      (engine) => (engine.policy.readRootsRequired = true),
+    ],
+    [
+      "policy/maskingExemptColumns",
+      (engine) => delete engine.policy.maskingExemptColumns,
+      (engine) => (engine.policy.maskingExemptColumns = null),
+    ],
+    ["mcp/exposable", (engine) => delete engine.mcp.exposable, (engine) => (engine.mcp.exposable = false)],
+    ["mcp/statementRead", (engine) => delete engine.mcp.statementRead, (engine) => (engine.mcp.statementRead = false)],
+    [
+      "mcp/metadataReadChangesState",
+      (engine) => delete engine.mcp.metadataReadChangesState,
+      (engine) => (engine.mcp.metadataReadChangesState = true),
+    ],
+  ];
+
+  test.each(converted)(
+    "a manifest that leaves out %s is admitted, and one stating its default is refused as default-stated",
+    (pointer, leaveOut, stateNone) => {
+      expect(refusalsFor(manifest((draft) => leaveOut(draft.engines[0])))).toEqual([]);
+      expect(refusalsFor(manifest((draft) => stateNone(draft.engines[0])))).toEqual([
+        refusal("default-stated", `${ENGINE}/${pointer}`),
+      ]);
+    },
+  );
+
+  test("a manifest that leaves out mcp.agentCredentialRequired is refused as missing-key", () => {
+    // Its restrictive value is true, which the validator refuses beside no seed agent credential, so no absence can
+    // read it: the claim stays required.
+    expect(refusalsFor(manifest((draft) => delete mcpOf(draft).agentCredentialRequired))).toEqual([
+      refusal("missing-key", `${MCP}`, "agentCredentialRequired"),
+    ]);
+  });
+});
+
+describe("the optional facts of the safeguards", () => {
+  // Each converted safeguard by its pointer under the safeguards, a change that leaves it out, a change that states its
+  // default and what the validator answers the manifest that leaves it out (#3252). A write path's proof is read on a
+  // fixture whose four paths are absent, the editor's naming its proof; a proof left out names none, which the editor
+  // path refuses. A proof stated as null fits no reach of its path, so it answers no-variant there beside default-stated.
+  const converted: readonly (readonly [
+    string,
+    (engine: Json) => void,
+    (engine: Json) => void,
+    readonly SchemaRefusal[],
+  ])[] = [
+    [
+      "writePaths/editor/proof",
+      (engine) => delete engine.safeguards.writePaths.editor.proof,
+      (engine) => (engine.safeguards.writePaths.editor.proof = null),
+      [refusal("editor-write-path-unproven", `${WRITE_PATHS}/editor/proof`)],
+    ],
+    ...["objectEdit", "maintenance", "transaction"].map(
+      (path) =>
+        [
+          `writePaths/${path}/proof`,
+          (engine: Json) => delete engine.safeguards.writePaths[path].proof,
+          (engine: Json) => (engine.safeguards.writePaths[path].proof = null),
+          [],
+        ] as const,
+    ),
+    [
+      "inlineEditRefusedColumns",
+      (engine) => delete engine.safeguards.inlineEditRefusedColumns,
+      (engine) => (engine.safeguards.inlineEditRefusedColumns = null),
+      [],
+    ],
+  ];
+
+  test.each(converted)(
+    "a manifest that leaves out %s reads it as none, and one stating its default is refused as default-stated",
+    (pointer, leaveOut, stateNone, leftOut) => {
+      const absent = (change: (engine: Json) => void) =>
+        manifest((draft) => {
+          policyOf(draft).writeReach = "none";
+          safeguardsOf(draft).writePaths = absentPaths();
+          change(draft.engines[0]);
+        });
+      const stated = refusalsFor(absent(stateNone));
+
+      expect(refusalsFor(absent(leaveOut))).toEqual(leftOut);
+      expect(stated).toContainEqual(refusal("default-stated", `${SAFEGUARDS}/${pointer}`));
+      expect(stated).toEqual(
+        pointer.startsWith("writePaths/")
+          ? [
+              refusal("no-variant", `${SAFEGUARDS}/${pointer.slice(0, -"/proof".length)}`),
+              refusal("default-stated", `${SAFEGUARDS}/${pointer}`),
+            ]
+          : [refusal("default-stated", `${SAFEGUARDS}/${pointer}`)],
+      );
+    },
+  );
+
+  test("a manifest that leaves out safeguards.metadataOnly is refused as missing-key", () => {
+    // Under its none, null, the host holds no read-only answer to a declared operation's columns and kinds, so a
+    // provider that answers as it reads states null: the member stays required.
+    expect(refusalsFor(manifest((draft) => delete safeguardsOf(draft).metadataOnly))).toEqual([
+      refusal("missing-key", SAFEGUARDS, "metadataOnly"),
+    ]);
   });
 });

@@ -2323,6 +2323,44 @@ describe("a package engine's register row", () => {
     expect(grantsOf([loose], STUDIO_GRANT_REGISTER, "acmerow")).toEqual(noRow);
   });
 
+  test("a package that leaves out every claim it may is granted, under the loosest row, each at its restrictive value and its denied file access refusal as the row's", () => {
+    // The fixture leaves out the claims stated at none and states the three whose absence reads true as false: each is
+    // left out here, so every optional policy and MCP claim is read at its absent reading (#3252).
+    const leftOut = admittedFor(
+      "acme-left-out",
+      admittedManifest("acmeleftout", (engine) => {
+        for (const claim of ["readsFileAccessPosture", "readRootsRequired"]) delete engine.policy[claim];
+        delete engine.mcp.metadataReadChangesState;
+      }),
+    );
+    const claims = {
+      readsFileAccessPosture: true,
+      singleWriterFile: false,
+      readRootsRequired: true,
+      maskingExemptColumns: null,
+      exposable: false,
+      statementRead: false,
+      metadataReadChangesState: true,
+    };
+
+    // Only the members that stay required are stated.
+    const [engine] = leftOut.manifest.engines;
+    expect(Object.keys(engine?.policy ?? {}).sort()).toEqual(["agentCredentialForm", "writeReach"]);
+    expect(Object.keys(engine?.mcp ?? {})).toEqual(["agentCredentialRequired"]);
+    expect(
+      grantsOf([leftOut], registerOf(packageRow(leftOut, "acmeleftout", LOOSEST_ROW)), "acmeleftout"),
+    ).toMatchObject({
+      ...claims,
+      deniedFileAccessRefusal: null,
+      ungrantedRefusals: UNGRANTED_SINGLE_WRITER_FILE_SENTENCE,
+    });
+    expect(grantsOf([leftOut], STUDIO_GRANT_REGISTER, "acmeleftout")).toMatchObject({
+      ...claims,
+      deniedFileAccessRefusal: UNGRANTED_DENIED_FILE_ACCESS_SENTENCE,
+      ungrantedRefusals: null,
+    });
+  });
+
   test("a package engine's record carries the classes its manifest grants", () => {
     const declared = admittedFor(
       "acme-fields",

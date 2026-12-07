@@ -134,8 +134,8 @@ const SQL_PACKAGE: SessionPackage = {
   offered: ["monitoring.panel"],
   edit: (engine) => {
     withLoosestClaims(engine);
-    // One handle per file is a claim the row below does not grant.
-    engine.policy = { ...engine.policy, singleWriterFile: false };
+    // One handle per file is a claim the row below does not grant, so the policy leaves it out.
+    delete engine.policy.singleWriterFile;
     withHostPaging()(engine);
     withReadQueryForms(SQL_STATEMENTS)(engine);
   },
@@ -154,7 +154,7 @@ const SESSION_SQL_PACKAGE: SessionPackage = {
   offered: ["monitoring.panel"],
   edit: (engine) => {
     withLoosestClaims(engine);
-    engine.policy = { ...engine.policy, singleWriterFile: false };
+    delete engine.policy.singleWriterFile;
     engine.sqlText.readQueryForms = {
       statements: SQL_STATEMENTS,
       sessionPaging: { paging: SESSION_SQL_PAGING, pagesWithOffset: true },

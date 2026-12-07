@@ -158,8 +158,8 @@
  *   in `Measurement.stamped`, so it fails the working tree test and `--write`.
  * - Never-converted segments: `NEVER_CONVERTED_SEGMENTS`, a closed list of parts of the engine declaration, each with
  *   its reason, whose required members are never converted to optional: a stamped member under one is not refused,
- *   since each segment is held by its own review (the grammar and language digests, the grant review record, the
- *   claims' restrictive values). A member is under a segment when it equals it or continues it with `.`, `[]` or `{}`.
+ *   since each segment is held by its own review (the grammar and language digests, the grant review record). A
+ *   member is under a segment when it equals it or continues it with `.`, `[]` or `{}`.
  *   A segment that is no member the contract member walk reaches is stale and fails.
  * - Stamped member entries: `STAMPED_MEMBERS`, a closed list of reviewed verdicts `{ member, fails, probe, reason }`,
  *   sorted by member. `fails` names the test of the rule the member fails (`one spelling`, `direction` or `history`),
@@ -1008,6 +1008,16 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason: "At its none, false, a per-row operation is sent on one click, skipping the preview's confirmation.",
   },
   {
+    member: "engines[].mcp.agentCredentialRequired",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/db/claim-grants.test.ts",
+      test: "a claim whose restrictive value is true is granted true where the request or the record is, or no record exists: %s, request %p, record %p",
+    },
+    reason:
+      "At its none, false, MCP reads the engine under the connection's own login and a connection with no agent credential is not refused; its absence cannot read true, since the validator refuses that beside no seed agent credential.",
+  },
+  {
     member: "engines[].migrationDdl.modifyColumn.restate.removeDroppedDefault",
     fails: "direction",
     probe: {
@@ -1111,6 +1121,16 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason:
       "At its none, false, Studio offers the count, the profile and per-row maintenance on rows that are no objects it can address.",
+  },
+  {
+    member: "engines[].safeguards.metadataOnly",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/lib/provider-host/core/console.test.ts",
+      test: "a package's read-only answer is held to its declared metadata-only columns and kinds, and refused whole otherwise",
+    },
+    reason:
+      "At its none, null, the host holds no read-only answer to a declared operation's columns and kinds, so an answer that carries a stored value is served.",
   },
   {
     member: "engines[].sqlStatements.constantPredicate",
@@ -1315,9 +1335,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
   },
 ];
 
-/** The claims' reason: each is read at its restrictive value, so a member left out would read as the loose one. */
-const CLAIMS = "a claim read at its restrictive value, so a member left out would read as the loose one";
-
 /**
  * The never-converted segments, matching a member equal to the segment or under it (`<segment>.`, `<segment>[]`,
  * `<segment>{}`): a required member there is never converted to optional, and one stamped there needs no entry, since
@@ -1334,9 +1351,6 @@ export const NEVER_CONVERTED_SEGMENTS: readonly NeverConvertedSegment[] = [
     segment: "engines[].editor.language.consoleData",
     reason: "pinned by the language digest with the statement language data",
   },
-  { segment: "engines[].policy", reason: CLAIMS },
-  { segment: "engines[].mcp", reason: CLAIMS },
-  { segment: "engines[].safeguards", reason: CLAIMS },
 ];
 
 /** A GitHub issue reference in a `SECOND_CONSUMER_PENDING` reason: `#` and a number, not followed by a word character. */

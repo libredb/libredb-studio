@@ -430,7 +430,8 @@ export function kindWordsModel(kindWords: readonly { readonly kind: string }[]):
 }
 
 /**
- * The loosest request of every claim the SDK's validator admits for an engine, each opposite its restrictive value:
+ * The loosest request of every claim the SDK's validator admits for an engine, each opposite its restrictive value,
+ * the denied file access refusal left out, which requests none (its absent reading, null):
  * PostgreSQL's agent segment and monitoring panels, read from its provider package's committed manifest
  * (packages/provider-postgres/libredb-provider.json), so its statement language is `sql`, with
  * its catalog read requested as a command, and an object model stating the kinds its catalog capture's kind words name
@@ -459,7 +460,6 @@ export function withLoosestClaims(engine: EditableEngine): void {
   engine.policy = {
     writeReach: "none",
     readsFileAccessPosture: false,
-    deniedFileAccessRefusal: null,
     singleWriterFile: true,
     readRootsRequired: false,
     agentCredentialForm: "pair",

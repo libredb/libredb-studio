@@ -474,15 +474,18 @@ export function refusalsOf(errors: readonly AjvError[]): SchemaRefusal[] {
   return ordered(refusals);
 }
 
-/** A member of `ABSENT_READINGS` by the names of its path, with its absent reading. */
-type AbsentReadingPath = readonly [names: readonly string[], reading: null | false | readonly never[]];
+/**
+ * A member of `ABSENT_READINGS` by the names of its path, with its absent reading: null, false or an empty list, or true
+ * for a claim whose restrictive value is true.
+ */
+type AbsentReadingPath = readonly [names: readonly string[], reading: null | boolean | readonly never[]];
 
 /**
  * The members of `ABSENT_READINGS` of an engine, those rooted at `engines[]`, each by the names of its path below the
  * engine; or, for `"package"`, the members of the package, each by the names of its path below the manifest.
  */
 function absentReadingPaths(owner: "engine" | "package"): readonly AbsentReadingPath[] {
-  return Object.entries(ABSENT_READINGS satisfies Readonly<Record<string, null | false | readonly never[]>>).flatMap(
+  return Object.entries(ABSENT_READINGS satisfies Readonly<Record<string, null | boolean | readonly never[]>>).flatMap(
     ([member, reading]): AbsentReadingPath[] => {
       const names = member.split(".");
       const ofEngine = names[0] === "engines[]";
@@ -497,8 +500,10 @@ const ABSENT_READING_PATHS = absentReadingPaths("engine");
 /** The members of `ABSENT_READINGS` of the package (`absentReadingPaths`). */
 const PACKAGE_ABSENT_READING_PATHS = absentReadingPaths("package");
 
-/** Whether `value` is `reading`: every reading is null, false or an empty list, so this is their deep equality. */
-function isReading(value: unknown, reading: null | false | readonly never[]): boolean {
+/**
+ * Whether `value` is `reading`: every reading is null, a boolean or an empty list, so this is their deep equality.
+ */
+function isReading(value: unknown, reading: null | boolean | readonly never[]): boolean {
   return Array.isArray(reading) ? Array.isArray(value) && value.length === 0 : value === reading;
 }
 
@@ -512,7 +517,7 @@ function statedReadings(
   value: unknown,
   names: readonly string[],
   pointer: string,
-  reading: null | false | readonly never[],
+  reading: null | boolean | readonly never[],
 ): SchemaRefusal[] {
   const [segment, ...rest] = names;
   if (segment === undefined) return isReading(value, reading) ? [schemaRefusal("default-stated", pointer)] : [];
@@ -1381,10 +1386,10 @@ function matchesWholeNames(source: string): boolean {
 }
 
 /**
- * The rules of an engine's masking exemption the schema cannot state, at pointers under `at`: its column pattern
- * compiles with no flag, the way Studio's masking compiles it, and, where it compiles, matches whole column names only.
+ * The rules of an engine's masking exemption the schema cannot state, at pointers under `at`, none where the engine
+ * leaves the exemption out (null, its absent reading): its column pattern compiles with no flag, the way Studio's masking compiles it, and, where it compiles, matches whole column names only.
  */
-function maskingExemptionRefusals(exemption: MaskingExemption, at: string): SchemaRefusal[] {
+function maskingExemptionRefusals(exemption: MaskingExemption | null, at: string): SchemaRefusal[] {
   if (exemption === null) return [];
   const pointer = `${at}/policy/maskingExemptColumns/column`;
   if (compiled(exemption.column, "") === null) return [schemaRefusal("pattern-invalid", pointer)];
@@ -1406,7 +1411,8 @@ const SEED_FORM_OF_REQUEST: Readonly<Record<Exclude<AgentCredentialFormClaim, "n
 
 /**
  * The rules of one engine's policy and MCP claims the schema cannot state, at pointers under `at`. Each checks a
- * request, never the value Studio grants it: a statement read only on an engine exposed to MCP, an agent credential
+ * request, never the value Studio grants it, a claim the engine leaves out read at its absent reading
+ * (`absentReading`): a statement read only on an engine exposed to MCP, an agent credential
  * required only of an engine whose seeds take one, a seed agent credential only in the form the agent credential form
  * request names unless that request is `none`, a denied file access refusal only on an engine that reads the
  * file-access posture, and a masking exemption only of whole column names, in a pattern that compiles.
@@ -1415,7 +1421,9 @@ function claimRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal
   const refusals: SchemaRefusal[] = [];
   const { connection, mcp, policy } = engine;
   const credential = connection.agentCredential ?? absentReading("engines[].connection.agentCredential");
-  if (mcp.statementRead && !mcp.exposable) {
+  const statementRead = mcp.statementRead ?? absentReading("engines[].mcp.statementRead");
+  const exposable = mcp.exposable ?? absentReading("engines[].mcp.exposable");
+  if (statementRead && !exposable) {
     refusals.push(schemaRefusal("statement-read-unexposed", `${at}/mcp/statementRead`));
   }
   if (mcp.agentCredentialRequired && credential === null) {
@@ -1428,10 +1436,17 @@ function claimRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal
   ) {
     refusals.push(schemaRefusal("agent-credential-seed-form-differs", `${at}/connection/agentCredential/form`));
   }
-  if (policy.deniedFileAccessRefusal !== null && !policy.readsFileAccessPosture) {
+  const refusal = policy.deniedFileAccessRefusal ?? absentReading("engines[].policy.deniedFileAccessRefusal");
+  const readsPosture = policy.readsFileAccessPosture ?? absentReading("engines[].policy.readsFileAccessPosture");
+  if (refusal !== null && !readsPosture) {
     refusals.push(schemaRefusal("denied-file-access-unread", `${at}/policy/deniedFileAccessRefusal`));
   }
-  refusals.push(...maskingExemptionRefusals(policy.maskingExemptColumns, at));
+  refusals.push(
+    ...maskingExemptionRefusals(
+      policy.maskingExemptColumns ?? absentReading("engines[].policy.maskingExemptColumns"),
+      at,
+    ),
+  );
   return refusals;
 }
 
@@ -1445,8 +1460,9 @@ function summaryOf(paths: WritePaths): WriteReachClaim {
 /**
  * The rules of one engine's safeguards the schema cannot state, at pointers under `at`. The write reach claim is the
  * summary of the write paths, so the request and its evidence are one statement; an absent editor path names its
- * proof; the inline edit refusal's type pattern compiles with no flag, the way the inline editor compiles it; and the
- * metadata-only answer names each operation once, and each column once within its operation, the later repeat refused.
+ * proof, a proof left out naming none; the inline edit refusal, where the engine states one, has a type pattern that
+ * compiles with no flag, the way the inline editor compiles it; and the metadata-only answer names each operation once,
+ * and each column once within its operation, the later repeat refused.
  */
 function safeguardRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
@@ -1455,10 +1471,13 @@ function safeguardRuleRefusals(engine: EngineDeclaration, at: string): SchemaRef
   if (policy.writeReach !== summaryOf(safeguards.writePaths)) {
     refusals.push(schemaRefusal("write-reach-summary-differs", `${at}/policy/writeReach`));
   }
-  if (editor.reach === "absent" && editor.proof === null) {
+  if (
+    editor.reach === "absent" &&
+    (editor.proof ?? absentReading("engines[].safeguards.writePaths.editor.proof")) === null
+  ) {
     refusals.push(schemaRefusal("editor-write-path-unproven", `${at}/safeguards/writePaths/editor/proof`));
   }
-  const inline = safeguards.inlineEditRefusedColumns;
+  const inline = safeguards.inlineEditRefusedColumns ?? absentReading("engines[].safeguards.inlineEditRefusedColumns");
   if (inline !== null && compiled(inline.type, "") === null) {
     refusals.push(schemaRefusal("pattern-invalid", `${at}/safeguards/inlineEditRefusedColumns/type`));
   }

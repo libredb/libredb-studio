@@ -1109,8 +1109,8 @@ export interface ProviderCapabilities {
    * object column declared past a length, and a result declares those columns without their length
    * (K24 in `docs/providers/db2.md`).
    *
-   * The engine declaration states it at `safeguards.inlineEditRefusedColumns`, read back to this
-   * declaration by the census (docs/providers/CONTRACT.md, clause M-60).
+   * The engine declaration states it at `safeguards.inlineEditRefusedColumns`, and leaves the
+   * member out where it refuses no column, read back to this declaration by the census (docs/providers/CONTRACT.md, clause M-60).
    *
    * Optional for the same published-interface reason as `supportsInlineRowEdit`; absent refuses no
    * column.
@@ -1154,8 +1154,8 @@ export interface ProviderCapabilities {
    * travel to `DataProfiler.tsx` with it, or the same column reads one way in the grid and
    * another in the profiler.
    *
-   * An engine declaration requests it at `policy.maskingExemptColumns`, and what Studio answers is
-   * its grant of that request (docs/providers/CONTRACT.md, clauses M-54 and M-59).
+   * An engine declaration requests it at `policy.maskingExemptColumns`, and leaves the member out
+   * where it requests no exemption, and what Studio answers is its grant of that request (docs/providers/CONTRACT.md, clauses M-54 and M-59).
    *
    * Optional for the same published-interface reason as `supportsInlineRowEdit`; absent exempts
    * no column.
