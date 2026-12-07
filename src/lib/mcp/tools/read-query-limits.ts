@@ -19,7 +19,7 @@ import type { McpToolCall } from "../context";
  * or Studio's row, byte, cut-value or serialised budget refusal is answered as too large, in this server's words; a
  * time budget refusal is the timeout; a statement refused before it was sent is the provider's refusal; and any other
  * failure is the engine's, whatever its message says. A `TimeoutError` before the deadline is the engine's too: its
- * class says some timeout fired, not that it was the call's (Cassandra's coordinator, a connection's own query
+ * class says some timeout fired, not that it was the call's (a cluster coordinator's own, a connection's own query
  * timeout), so its own text, not a sentence claiming timeout_ms was reached, says which. `MCP_FAILURE_OF_KIND` holds one answer for every
  * kind, so a kind added to `ERROR_KINDS` fails typecheck until it is given one. A provider package raises a budget
  * refusal as its own class, which its package's tests hold. Any failure that settles
@@ -243,10 +243,9 @@ export function fenceRefusalText(code: string, type: string): string {
 }
 
 export function profileRefusalText(message: string, engines: string, tool: string): string {
-  // #1462: inspect_schema runs under the same role-checking profile on PostgreSQL, so
-  // it is not true that inspect_schema works on every engine; and an ExecutionProfileError
-  // message (packages/provider-postgres/src/session.ts's assertAgentRoleIsUnprivileged) already ends in a period, so
-  // appending unconditionally produced a double period. Strip any trailing ones first.
+  // #1462: inspect_schema runs under the same role-checking profile on an engine whose package checks the role, so
+  // it is not true that inspect_schema works on every engine; and a package's ExecutionProfileError message may
+  // already end in a period, so appending unconditionally produced a double period. Strip any trailing ones first.
   const sentence = message.replace(/\.+$/, "");
   return `${tool} cannot run on this connection: ${sentence}. It runs on ${engines}.`;
 }
