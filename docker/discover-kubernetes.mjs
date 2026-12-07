@@ -388,6 +388,541 @@ export const CONTRACT = Object.freeze([
   MONGO_ROW,
 ]);
 
+/*
+ * The rows built from the resource kinds the bundled provider packages declare (`resourceDiscovery.kinds` of a
+ * manifest), read by the rules every declared kind is read by. A row has the contract row's members, so every other
+ * function of this file reads either alike, plus the engine and the package that declare it and the kind's reserved
+ * suffixes and names.
+ */
+
+/** A declared kind's value classes (the SDK's `resourceField.as`), each a test of a stated value. */
+const WORD63 = /^[A-Za-z0-9_-]{1,63}$/;
+const VALUE_CLASSES = Object.freeze({
+  objectName: isObjectName,
+  serviceName: (value) => typeof value === "string" && SERVICE_LABEL.test(value),
+  text63: (value) => typeof value === "string" && value.length >= 1 && value.length <= 63,
+  word63: (value) => typeof value === "string" && WORD63.test(value),
+});
+const FIELD_CLASSES = Object.freeze(["reference", "objectName", "serviceName", "text63", "word63", "boolean"]);
+/** The classes a user's name is held to (the SDK's `resourceUsers.name`). */
+const USER_NAME_CLASSES = Object.freeze({
+  label: isLabel,
+  userName: (value) => typeof value === "string" && USER_NAME.test(value),
+});
+/** The items of a list field that are read; the rest are not. */
+const LIST_ITEMS_MAX = 64;
+/** What a field read answers besides a kept value: the value is not stated, or it leaves the row out. */
+const NOT_STATED = Symbol("not stated");
+const OUT = Symbol("out");
+
+/** The floor forms of a declared kind's members, Studio's own, whatever the SDK's validator admitted. */
+const KIND_SLUG = /^[a-z][a-z0-9]{1,15}$/;
+const API_GROUP = /^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?)+$/;
+const API_VERSION = /^v[1-9][0-9]*(?:(?:alpha|beta)[1-9][0-9]*)?$/;
+const KIND_NAME = /^[A-Z][A-Za-z0-9]{0,62}$/;
+const PLURAL = /^[a-z][a-z0-9]{0,62}$/;
+const SECRET_TYPE = /^[A-Za-z0-9./-]{1,253}$/;
+const SECRET_KEY = /^[A-Za-z0-9._-]{1,253}$/;
+const OWNER_LABEL = /^(?:[a-z0-9](?:[-a-z0-9]*[a-z0-9])?(?:\.[a-z0-9](?:[-a-z0-9]*[a-z0-9])?)*\/)?[A-Za-z0-9](?:[-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$/;
+const FIELD_ID = /^[a-z][A-Za-z0-9]{0,31}$/;
+const POINTER = /^(?:\/[A-Za-z][A-Za-z0-9]*){1,8}$/;
+const RESERVE_PATH = /^(?=(?:\/[^/]+){1,8}$)(?:\/[A-Za-z][A-Za-z0-9]*)+(?:\/\*(?:\/[A-Za-z][A-Za-z0-9]*)+)?$/;
+const NAME_TEMPLATE = /^(?:[a-z0-9.-]|\{[a-z][A-Za-z0-9]{0,31}\})+$/;
+const TEMPLATE_SLOT = /\{([a-z][A-Za-z0-9]{0,31})\}/g;
+const RESERVED_SUFFIX = /^-[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$/;
+
+/** The member `key` of `value` when it is an own property of an object, else undefined. */
+function ownMember(value, key) {
+  return value !== null && typeof value === "object" && Object.hasOwn(value, key) ? value[key] : undefined;
+}
+
+/** The value at the pointer `pointer` (`/a/b`) in `value`, walking own properties only. */
+function pointerAt(value, pointer) {
+  let current = value;
+  for (const segment of pointer.split("/").slice(1)) current = ownMember(current, segment);
+  return current;
+}
+
+/** `target` with `value` written at the pointer `pointer`, each object on the way made where it is missing. */
+function putAt(target, pointer, value) {
+  const segments = pointer.split("/").slice(1);
+  let current = target;
+  for (const segment of segments.slice(0, -1)) {
+    if (!Object.hasOwn(current, segment)) current[segment] = {};
+    current = current[segment];
+  }
+  current[segments[segments.length - 1]] = value;
+  return target;
+}
+
+/** A value read for a field of class `as`: the value kept, NOT_STATED, or OUT where it leaves the row out. */
+function classValue(as, value) {
+  if (as === "boolean") return typeof value === "boolean" ? value : NOT_STATED;
+  if (as === "reference") {
+    if (text(value) === undefined) return NOT_STATED;
+    return isObjectName(value) ? value : OUT;
+  }
+  if (value === undefined) return NOT_STATED;
+  return VALUE_CLASSES[as](value) ? value : OUT;
+}
+
+/**
+ * The field `field` read in `source`: a field of one value by its class; a list field (`each`) as the list of its
+ * first LIST_ITEMS_MAX items' members at `each`, each `{ <each>: value }`, empty where the list is absent or null,
+ * and OUT where it is no list or an item's member is not a value of the class.
+ */
+function readField(field, source) {
+  const value = pointerAt(source, field.at);
+  if (field.each === null) return classValue(field.as, value);
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) return OUT;
+  const kept = [];
+  for (const item of value.slice(0, LIST_ITEMS_MAX)) {
+    const member = classValue(field.as, pointerAt(item, field.each));
+    if (member === OUT || member === NOT_STATED) return OUT;
+    kept.push(putAt({}, field.each, member));
+  }
+  return kept;
+}
+
+/** `template` with each `{slot}` replaced by its value in `slots`, a Map every slot of the template is in. */
+function fillTemplate(template, slots) {
+  return template.replace(TEMPLATE_SLOT, (_slot, name) => slots.get(name));
+}
+
+/** The names a reserve path reads in `item`: one value, or with `/*` the member after it of each item of the list. */
+function reservedAt(item, path) {
+  const [before, after] = path.split("/*");
+  if (after === undefined) return [pointerAt(item, path)];
+  const list = pointerAt(item, before);
+  return Array.isArray(list) ? list.map((entry) => pointerAt(entry, after)) : [];
+}
+
+/** A declared kind's member that fails its floor check: the member's path in the kind, and what is wrong with it. */
+class KindProblem extends Error {
+  constructor(member, problem) {
+    super(`${member} ${problem}`);
+    this.member = member;
+    this.problem = problem;
+  }
+}
+
+/** Throws a KindProblem naming `member` unless `ok`. */
+function floor(ok, member, problem) {
+  if (!ok) throw new KindProblem(member, problem);
+}
+
+/** Whether `value` is a plain object: not null, not a list. */
+function isRecord(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/** Whether `value` is a string matching `pattern` of at most `max` characters. */
+function formed(value, pattern, max = Number.POSITIVE_INFINITY) {
+  return typeof value === "string" && value.length <= max && pattern.test(value);
+}
+
+/** The optional list member `key` of `owner`: its absent reading, the empty list, where it is left out. */
+function optionalList(owner, key, member) {
+  const value = ownMember(owner, key);
+  if (value === undefined) return [];
+  floor(Array.isArray(value), member, "is not a list");
+  return value;
+}
+
+/** The optional member `key` of `owner` of a `const: true` form: false where it is left out. */
+function optionalTrue(owner, key, member) {
+  const value = ownMember(owner, key);
+  floor(value === undefined || value === true, member, "is neither true nor left out");
+  return value === true;
+}
+
+/** A list of distinct Secret keys, at least `minimum` of them. */
+function secretKeys(value, member, minimum) {
+  floor(Array.isArray(value) && value.length >= minimum, member, `is not a list of at least ${minimum} Secret keys`);
+  floor(value.every((key) => formed(key, SECRET_KEY)), member, "holds a value that is no Secret key");
+  floor(new Set(value).size === value.length, member, "names a key twice");
+  return value;
+}
+
+/** The fields of `list` composed, each held to its floor forms, at the member path `member`. */
+function composeFields(list, member, ids) {
+  return list.map((field, index) => {
+    const at = `${member}[${index}]`;
+    floor(isRecord(field), at, "is not an object");
+    const id = ownMember(field, "id");
+    floor(formed(id, FIELD_ID), `${at}.id`, "is no field id");
+    floor(!ids.has(id), `${at}.id`, "repeats a field id of the kind");
+    ids.add(id);
+    const as = ownMember(field, "as");
+    floor(FIELD_CLASSES.includes(as), `${at}.as`, "is no field class");
+    const each = ownMember(field, "each") ?? null;
+    floor(each === null || formed(each, POINTER), `${at}.each`, "is no pointer");
+    const absent = ownMember(field, "absent") ?? null;
+    floor(absent === null || formed(absent, /^[^\u0000-\u001f]{1,63}$/), `${at}.absent`, "is no text of 1 to 63");
+    return Object.freeze({ id, at: ownMember(field, "at"), as, each, absent });
+  });
+}
+
+/** Holds each field's `at` to the pointer form, under `/spec/` for a resource-level field. */
+function checkFieldPointers(fields, member, underSpec) {
+  for (const [index, field] of fields.entries()) {
+    const ok = formed(field.at, POINTER) && (!underSpec || field.at.startsWith("/spec/"));
+    floor(ok, `${member}[${index}].at`, underSpec ? "is no pointer under /spec" : "is no pointer");
+  }
+}
+
+/** The field of `fields` named `id` by the member `member`, of the class `as` and holding one value. */
+function referencedField(fields, id, as, member) {
+  const field = fields.find((entry) => entry.id === id);
+  floor(field !== undefined && field.as === as && field.each === null, member, `names no ${as} field of its level`);
+  return field;
+}
+
+/** Holds the template `template` at `member` to the name template form with only the slots `slots` allows. */
+function checkTemplate(template, member, slots) {
+  floor(formed(template, NAME_TEMPLATE, MAX_SUBDOMAIN), member, "is no name template");
+  for (const [, slot] of template.matchAll(TEMPLATE_SLOT)) {
+    floor(slots.has(slot), member, `holds the slot {${slot}}, which is not one of its own`);
+  }
+}
+
+/**
+ * A declared kind composed: every member the manifest may leave out at its absent reading, each held to Studio's floor
+ * form. Throws a KindProblem naming the first member that fails.
+ */
+function composeKind(kind) {
+  floor(isRecord(kind), "", "is not an object");
+  const slug = ownMember(kind, "slug");
+  floor(formed(slug, KIND_SLUG), "slug", "is no kind slug");
+  const group = ownMember(kind, "group");
+  floor(formed(group, API_GROUP, MAX_SUBDOMAIN), "group", "is no API group");
+  const version = ownMember(kind, "version");
+  floor(formed(version, API_VERSION, 32), "version", "is no API version");
+  const kindName = ownMember(kind, "kind");
+  floor(formed(kindName, KIND_NAME), "kind", "is no kind name");
+  const plural = ownMember(kind, "plural");
+  floor(formed(plural, PLURAL), "plural", "is no plural resource name");
+
+  const ids = new Set();
+  const fields = composeFields(optionalList(kind, "fields", "fields"), "fields", ids);
+  checkFieldPointers(fields, "fields", true);
+
+  const declaredUsers = ownMember(kind, "users");
+  let users = null;
+  if (declaredUsers !== undefined) {
+    floor(isRecord(declaredUsers), "users", "is not an object");
+    const at = ownMember(declaredUsers, "at");
+    floor(formed(at, POINTER) && at.startsWith("/spec/"), "users.at", "is no pointer under /spec");
+    const name = ownMember(declaredUsers, "name");
+    floor(typeof name === "string" && Object.hasOwn(USER_NAME_CLASSES, name), "users.name", "is no user name class");
+    const defaultUser = optionalTrue(declaredUsers, "defaultUser", "users.defaultUser");
+    const userFields = composeFields(optionalList(declaredUsers, "fields", "users.fields"), "users.fields", ids);
+    checkFieldPointers(userFields, "users.fields", false);
+    const secretNameId = ownMember(declaredUsers, "secretNameField");
+    const secretNameField =
+      secretNameId === undefined
+        ? null
+        : referencedField(userFields, secretNameId, "objectName", "users.secretNameField");
+    const pointers = {};
+    for (const key of ["secretNamespaceAt", "databasesAt"]) {
+      const pointer = ownMember(declaredUsers, key) ?? null;
+      floor(pointer === null || formed(pointer, POINTER), `users.${key}`, "is no pointer");
+      pointers[key] = pointer;
+    }
+    users = Object.freeze({
+      at,
+      name,
+      defaultUser,
+      fields: userFields,
+      secretNameField,
+      secretNamespaceAt: pointers.secretNamespaceAt,
+      databasesAt: pointers.databasesAt,
+    });
+  }
+
+  const tlsField = ownMember(kind, "tlsField");
+  if (tlsField !== undefined) referencedField(fields, tlsField, "boolean", "tlsField");
+
+  const service = ownMember(kind, "service");
+  floor(isRecord(service), "service", "is not an object");
+  checkTemplate(ownMember(service, "name"), "service.name", new Set(["name"]));
+  const serviceFieldId = ownMember(service, "nameField");
+  const serviceField =
+    serviceFieldId === undefined ? null : referencedField(fields, serviceFieldId, "serviceName", "service.nameField");
+
+  const secret = ownMember(kind, "secret");
+  floor(isRecord(secret), "secret", "is not an object");
+  const type = ownMember(secret, "type");
+  floor(formed(type, SECRET_TYPE), "secret.type", "is no Secret type");
+  const slots = new Set(["name"]);
+  if (users !== null) {
+    slots.add("user");
+    for (const field of users.fields) if (field.absent !== null && field.each === null) slots.add(field.id);
+  }
+  checkTemplate(ownMember(secret, "name"), "secret.name", slots);
+  const kept = secretKeys(ownMember(secret, "kept"), "secret.kept", 1);
+  const declaredOthers = ownMember(secret, "others");
+  const others = declaredOthers === undefined ? [] : secretKeys(declaredOthers, "secret.others", 1);
+  floor(!others.some((key) => kept.includes(key)), "secret.others", "names a key secret.kept names");
+  const ownerLabel = ownMember(secret, "ownerLabel") ?? null;
+  floor(ownerLabel === null || formed(ownerLabel, OWNER_LABEL, 317), "secret.ownerLabel", "is no label key");
+  const nameNormalized = optionalTrue(secret, "nameNormalized", "secret.nameNormalized");
+  const declaredSupplied = ownMember(secret, "supplied");
+  let supplied = null;
+  if (declaredSupplied !== undefined) {
+    floor(isRecord(declaredSupplied), "secret.supplied", "is not an object");
+    floor(type !== "Opaque", "secret.supplied", "is stated beside the Secret type Opaque, so an untied generic Secret would be kept");
+    const field = referencedField(fields, ownMember(declaredSupplied, "field"), "reference", "secret.supplied.field");
+    const required = secretKeys(ownMember(declaredSupplied, "required"), "secret.supplied.required", 1);
+    floor(required.every((key) => kept.includes(key)), "secret.supplied.required", "names a key secret.kept does not");
+    supplied = Object.freeze({ field, required: Object.freeze([...required]) });
+  }
+
+  const reserves = optionalList(kind, "reserves", "reserves");
+  for (const [index, path] of reserves.entries()) {
+    const ok = formed(path, RESERVE_PATH, 256) && path.startsWith("/spec/");
+    floor(ok, `reserves[${index}]`, "is no reserve path under /spec");
+  }
+  const reservedSuffixes = optionalList(kind, "reservedSuffixes", "reservedSuffixes");
+  floor(reservedSuffixes.every((suffix) => formed(suffix, RESERVED_SUFFIX, 63)), "reservedSuffixes", "holds a value that is no name suffix");
+  const reservedNames = optionalList(kind, "reservedNames", "reservedNames");
+  floor(reservedNames.every(isObjectName), "reservedNames", "holds a value that is no object name");
+
+  return {
+    slug,
+    group,
+    version,
+    kind: kindName,
+    plural,
+    fields,
+    users,
+    service: Object.freeze({ name: ownMember(service, "name"), nameField: serviceField }),
+    secret: Object.freeze({
+      type,
+      name: ownMember(secret, "name"),
+      kept: Object.freeze([...kept]),
+      others: Object.freeze([...others]),
+      ownerLabel,
+      nameNormalized,
+      supplied,
+    }),
+    reserves: Object.freeze([...reserves]),
+    reservedSuffixes: Object.freeze([...reservedSuffixes]),
+    reservedNames: Object.freeze([...reservedNames]),
+  };
+}
+
+/**
+ * The row of the composed kind `kind` that the engine `engine` of the bundled package `pkg` declares. Its members
+ * are the rules every declared kind is read by:
+ *   - expand: an item without a text namespace or an object name is left out; a kind with users gives one row per item
+ *     of its user list (none for an absent, null or empty list, or one named after the resource where the kind states
+ *     `defaultUser`; a list that is no list is left out), a kind without users one row; a resource-level field outside
+ *     its class leaves every row out, a user whose name or field is outside its class leaves its row out; the pruned
+ *     resource holds the metadata's names, the row's user at the user list's pointer, then the kept fields at their own
+ *     pointers; the Secret name is the user's own Secret field, else the resource's supplied Secret, else the name
+ *     template filled, which for a kind whose operator normalizes names is marked unsupported_name unless it is a plain
+ *     lower-case name; a user that lists no database is marked no_database, and one whose Secret is in another
+ *     namespace other_namespace;
+ *   - serviceName: the Service name field where the resource keeps it, else the Service template;
+ *   - requiredKeys: the supplied Secret's required keys for a supplied Secret, else the kept keys;
+ *   - owns: an ownerReference to the resource's uid, or the owner label with the resource's name, or, for a supplied
+ *     Secret only, no ownerReference and no owner label;
+ *   - reserves: the non-empty texts at each reserve path.
+ */
+function kindRow(pkg, engine, kind) {
+  const { fields, users, service, secret } = kind;
+  const userField = (resource, field) => pointerAt(pointerAt(resource, users.at)?.[0], field.at);
+  /** The Secret name the resource's author supplied, where the user names no Secret of its own. */
+  const suppliedName = (resource) => {
+    if (secret.supplied === null) return undefined;
+    if (users !== null && users.secretNameField !== null && userField(resource, users.secretNameField) !== undefined) return undefined;
+    return pointerAt(resource, secret.supplied.field.at);
+  };
+  const row = {
+    slug: kind.slug,
+    group: kind.group,
+    version: kind.version,
+    kind: kind.kind,
+    plural: kind.plural,
+    engine: engine.id,
+    package: pkg.name,
+    secretType: secret.type,
+    allowedKeys: Object.freeze([...secret.kept, ...secret.others]),
+    secretKeys: secret.kept,
+    reservedSuffixes: kind.reservedSuffixes,
+    reservedNames: kind.reservedNames,
+    requiredKeys(candidate) {
+      return suppliedName(candidate.resource) === undefined ? [...secret.kept] : [...secret.supplied.required];
+    },
+    serviceName(resource) {
+      const named = service.nameField === null ? undefined : pointerAt(resource, service.nameField.at);
+      return named ?? fillTemplate(service.name, new Map([["name", resource.metadata.name]]));
+    },
+    owns(candidateSecret, resource, uid) {
+      const metadata = ownMember(candidateSecret, "metadata");
+      const references = ownMember(metadata, "ownerReferences");
+      const label = secret.ownerLabel === null ? undefined : ownMember(ownMember(metadata, "labels"), secret.ownerLabel);
+      const labelledHere = typeof label === "string" && label === resource.metadata.name;
+      if (ownedBy(candidateSecret, uid) || labelledHere) return true;
+      if (suppliedName(resource) === undefined) return false;
+      return (!Array.isArray(references) || references.length === 0) && label === undefined;
+    },
+    expand(item) {
+      const metadata = namedMetadata(item);
+      if (metadata === null) return { candidates: [], leftOut: 1 };
+      const uid = text(item.metadata.uid);
+      let list = null;
+      if (users !== null) {
+        const declared = pointerAt(item, users.at);
+        if (declared === undefined || declared === null || (Array.isArray(declared) && declared.length === 0)) {
+          if (!users.defaultUser) return { candidates: [], leftOut: 0 };
+        } else if (!Array.isArray(declared)) {
+          return { candidates: [], leftOut: 1 };
+        } else {
+          list = declared;
+        }
+      }
+      const kept = [];
+      for (const field of fields) {
+        const value = readField(field, item);
+        if (value === OUT) return { candidates: [], leftOut: list === null ? 1 : list.length };
+        if (value !== NOT_STATED) kept.push([field, value]);
+      }
+      const pruned = (user) => {
+        const resource = { metadata };
+        if (user !== null) putAt(resource, users.at, [user]);
+        for (const [field, value] of kept) putAt(resource, field.at, value);
+        return resource;
+      };
+      /** The candidate of one row, or null where its Secret name leaves it out. */
+      const candidate = (user, slots, ownSecret, prechecks) => {
+        const resource = pruned(user);
+        let secretName = ownSecret ?? suppliedName(resource);
+        if (secretName === undefined) {
+          const computed = fillTemplate(secret.name, slots);
+          if (secret.nameNormalized && !(computed.length <= MAX_SUBDOMAIN && PLAIN_SECRET_NAME.test(computed))) {
+            return { row, resource, uid, precheck: "unsupported_name" };
+          }
+          secretName = computed;
+        }
+        if (!isObjectName(secretName)) return null;
+        const precheck = prechecks.find((entry) => entry !== undefined);
+        return { row, resource, uid, secretName, ...(precheck === undefined ? {} : { precheck }) };
+      };
+      const candidates = [];
+      let leftOut = 0;
+      if (users === null || list === null) {
+        const slots = new Map([["name", metadata.name]]);
+        if (users !== null) {
+          slots.set("user", metadata.name);
+          for (const field of users.fields) if (field.absent !== null) slots.set(field.id, field.absent);
+        }
+        const found = candidate(null, slots, undefined, []);
+        if (found === null) leftOut += 1;
+        else candidates.push(found);
+        return { candidates, leftOut };
+      }
+      for (const raw of list) {
+        const name = ownMember(raw, "name");
+        if (!USER_NAME_CLASSES[users.name](name)) {
+          leftOut += 1;
+          continue;
+        }
+        const user = { name };
+        const slots = new Map([
+          ["name", metadata.name],
+          ["user", name],
+        ]);
+        let ownSecret;
+        let out = false;
+        for (const field of users.fields) {
+          const value = readField(field, raw);
+          if (value === OUT) {
+            out = true;
+            break;
+          }
+          if (field.absent !== null) slots.set(field.id, value === NOT_STATED ? field.absent : value);
+          if (value === NOT_STATED) continue;
+          putAt(user, field.at, value);
+          if (field === users.secretNameField) ownSecret = value;
+        }
+        if (out) {
+          leftOut += 1;
+          continue;
+        }
+        const databases = users.databasesAt === null ? undefined : pointerAt(raw, users.databasesAt);
+        const namespace = users.secretNamespaceAt === null ? undefined : pointerAt(raw, users.secretNamespaceAt);
+        const found = candidate(user, slots, ownSecret, [
+          users.databasesAt !== null && !(Array.isArray(databases) && databases.length > 0) ? "no_database" : undefined,
+          namespace !== undefined && namespace !== metadata.namespace ? "other_namespace" : undefined,
+        ]);
+        if (found === null) leftOut += 1;
+        else candidates.push(found);
+      }
+      return { candidates, leftOut };
+    },
+    reserves(item) {
+      return secretNames(kind.reserves.flatMap((path) => reservedAt(item, path)));
+    },
+  };
+  return Object.freeze(row);
+}
+
+/** How a declared kind is named in a floor check's message: its slug as stated, or its place in the list. */
+function kindName(kind, index) {
+  const slug = ownMember(kind, "slug");
+  if (formed(slug, KIND_SLUG)) return slug;
+  return typeof slug === "string" ? JSON.stringify(slug.slice(0, 64)) : `at kinds[${index}]`;
+}
+
+/**
+ * One row per resource kind the bundled packages `manifests` declare (readBundledManifests's answer), sorted by slug
+ * in code-unit order, so the order is the same whatever order the lock lists the packages in.
+ *
+ * Each kind is held first to Studio's floor checks, which are this exporter's own and do not trust the SDK's validator
+ * to have run: the slug's, group's, version's, kind's and plural's forms (they enter request paths and the Service
+ * controller comparison); every field, pointer, reserve path and name template in its form, with known slots and
+ * field references; the kept and other Secret keys distinct lists of key names, disjoint; no supplied Secret beside
+ * the type Opaque, so an untied generic Secret is never kept; and no slug, nor group and plural pair, declared twice
+ * across the bundled packages. A failure throws one line naming the package, the engine, the kind and the member.
+ */
+export function declaredKinds(manifests) {
+  const rows = [];
+  for (const pkg of manifests) {
+    for (const engine of pkg.engines) {
+      if (engine.resourceDiscovery === undefined) continue;
+      const where = `the bundled package ${pkg.name} declares for the engine ${engine.id}`;
+      const kinds = ownMember(engine.resourceDiscovery, "kinds");
+      if (!Array.isArray(kinds)) throw new Error(`${where} a resource discovery whose resourceDiscovery.kinds is not a list`);
+      for (const [index, kind] of kinds.entries()) {
+        const named = `${where} the resource kind ${kindName(kind, index)}`;
+        let composed;
+        try {
+          composed = composeKind(kind);
+        } catch (error) {
+          if (!(error instanceof KindProblem)) throw error;
+          const member = error.member === "" ? `resourceDiscovery.kinds[${index}]` : error.member;
+          throw new Error(`${named} whose ${member} ${error.problem}`, { cause: error });
+        }
+        for (const other of rows) {
+          if (other.slug === composed.slug) {
+            throw new Error(`${named} whose slug ${other.package} also declares for the engine ${other.engine}`);
+          }
+          if (other.group === composed.group && other.plural === composed.plural) {
+            throw new Error(
+              `${named} whose group and plural name the resource the kind ${other.slug} of ${other.package} names`,
+            );
+          }
+        }
+        rows.push(kindRow(pkg, engine, composed));
+      }
+    }
+  }
+  return Object.freeze(rows.sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0)));
+}
+
 /**
  * The ends of the Secret names the first-release operators give their key material and internal credentials: CA,
  * server, replication, superuser and Pooler certificate Secrets (CloudNativePG, EDB), cluster, replication and instance

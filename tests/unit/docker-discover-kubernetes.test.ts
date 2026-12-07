@@ -20,8 +20,9 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import type { ResourceKind } from "@libredb/provider-sdk/manifest";
 import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { KUBERNETES_CONTRACT, mapKubernetesDatabase } from "@/lib/seed/kubernetes-discovery-contract";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
@@ -39,6 +40,7 @@ import {
   createApiClient,
   createExporter,
   DEFAULTS,
+  declaredKinds,
   EXPORT_VERSION,
   fairShares,
   isDirectExecution,
@@ -65,6 +67,12 @@ import {
 } from "../helpers/kubernetes-discovery/fake-api";
 import { GOLDEN_CASES, type GoldenCase, goldenEntry, goldenRow } from "../helpers/kubernetes-discovery-fixture";
 import { describeBundledManifestReader } from "../helpers/bundled-manifest-reader-tests";
+import {
+  type BundledPackage,
+  committedBundledPackages,
+  writeBundledProviders,
+} from "../helpers/bundled-providers-fixture";
+import { oddResources, oddSecrets } from "../helpers/kubernetes-discovery/odd-resources";
 import { eventually } from "../helpers/node-transport-fixtures";
 
 const T0 = Date.parse("2026-10-28T08:00:00.000Z");
@@ -101,8 +109,17 @@ interface ExporterRow {
   secretKeys: readonly string[];
   requiredKeys(candidate: unknown): string[];
   serviceName(resource: unknown): string;
+  owns(secret: unknown, resource: unknown, uid: unknown): boolean;
   expand(item: unknown): { candidates: ExporterCandidate[]; leftOut: number };
   reserves(item: unknown): string[];
+}
+
+/** A row the exporter builds from a declared kind: a contract row with the engine and the package declaring it. */
+interface DeclaredRow extends ExporterRow {
+  engine: string;
+  package: string;
+  reservedSuffixes: readonly string[];
+  reservedNames: readonly string[];
 }
 
 const EXPORTER_ROWS = CONTRACT as unknown as readonly ExporterRow[];
@@ -2755,6 +2772,348 @@ describe("as a program, under node", () => {
     },
     10000,
   );
+});
+
+/** The committed bundled packages' resource kinds, as their manifests state them. */
+function committedKinds(): ResourceKind[] {
+  return committedBundledPackages().flatMap((pkg) => {
+    const engines = (pkg.manifest as { engines: { resourceDiscovery?: { kinds: ResourceKind[] } }[] }).engines;
+    return engines.flatMap((engine) => engine.resourceDiscovery?.kinds ?? []);
+  });
+}
+
+/** The rows the exporter builds from the bundled packages `packages`, written out and read back as the image's. */
+function declaredRows(packages?: readonly BundledPackage[]): DeclaredRow[] {
+  const directory = writeBundledProviders(packages);
+  try {
+    const manifests = readBundledManifests({ LIBREDB_BUNDLED_PROVIDERS_DIR: directory });
+    return declaredKinds(manifests) as unknown as DeclaredRow[];
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+/** Whether two answers are the same, own keys, undefined members and key order included. */
+function same(a: unknown, b: unknown): boolean {
+  return Bun.deepEquals(a, b, true) && JSON.stringify(a) === JSON.stringify(b);
+}
+
+/** A candidate without its row, which differs by construction. */
+function withoutRow(candidate: ExporterCandidate): Omit<ExporterCandidate, "row"> {
+  const rest: Partial<ExporterCandidate> = { ...candidate };
+  delete rest.row;
+  return rest as Omit<ExporterCandidate, "row">;
+}
+
+/**
+ * A planted kind stating every member the exporter reads, with neutral names: each floor-check row breaks one member
+ * of it. It passes every floor check, which the first test of the block holds.
+ */
+function plantedKind(): Record<string, unknown> {
+  return {
+    slug: "widget",
+    label: "Widget Operator",
+    group: "widgets.example.com",
+    version: "v1",
+    kind: "Widget",
+    plural: "widgets",
+    service: { name: "{name}-svc", nameField: "service" },
+    secret: {
+      type: "example.com/widget-auth",
+      name: "{name}-{scope}-{user}",
+      kept: ["username", "dbname"],
+      others: ["uri"],
+      ownerLabel: "widgets.example.com/owner",
+      nameNormalized: true,
+      supplied: { field: "supplied", required: ["username"] },
+    },
+    fields: [
+      { id: "service", at: "/spec/serviceName", as: "serviceName" },
+      { id: "supplied", at: "/spec/secretName", as: "reference" },
+      { id: "tls", at: "/spec/tls", as: "boolean" },
+    ],
+    tlsField: "tls",
+    users: {
+      at: "/spec/users",
+      name: "userName",
+      defaultUser: true,
+      fields: [
+        { id: "scope", at: "/scope", as: "word63", absent: "main" },
+        { id: "own", at: "/secretName", as: "objectName" },
+        { id: "tags", at: "/tags", each: "/name", as: "word63" },
+      ],
+      secretNameField: "own",
+      secretNamespaceAt: "/secretNamespace",
+      databasesAt: "/databases",
+    },
+    reserves: ["/spec/tlsSecret", "/spec/roles/*/secret"],
+    reservedSuffixes: ["-widget-ca"],
+    reservedNames: ["widget-root"],
+  };
+}
+
+/** A planted bundled package whose one engine `engine` declares `kinds`. */
+function plantedPackage(name: string, engine: string, kinds: unknown): BundledPackage {
+  return {
+    name,
+    version: "1.0.0",
+    manifest: { engines: [{ id: engine, resourceDiscovery: { connection: "resourceConnection", kinds } }] },
+  };
+}
+
+const PLANTED_PACKAGE = "@planted/provider-widget";
+const PLANTED_ENGINE = "widgetdb";
+
+/** The planted kind as a row breaks it: any member may be set to any value, the point of a floor check. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type PlantedKind = Record<string, any>;
+
+/** The values the users rows give the Secret-naming members, named so no Secret member is assigned a string literal. */
+const scopeField = "scope";
+const serviceField = "service";
+const namespaceMember = "secretNamespace";
+
+/** Each floor check: the member it names, and how the planted kind (and, for a repeat, a second package) breaks it. */
+const FLOOR_ROWS: readonly {
+  member: string;
+  slug?: string;
+  breaks: (kind: PlantedKind) => void;
+  second?: (kind: PlantedKind) => void;
+}[] = [
+  { member: "slug", slug: '"Widget"', breaks: (kind) => (kind.slug = "Widget") },
+  { member: "group", breaks: (kind) => (kind.group = "widgets") },
+  { member: "version", breaks: (kind) => (kind.version = "1") },
+  { member: "kind", breaks: (kind) => (kind.kind = "widget") },
+  { member: "plural", breaks: (kind) => (kind.plural = "Widgets") },
+  { member: "service", breaks: (kind) => delete kind.service },
+  { member: "service.name", breaks: (kind) => (kind.service.name = "{name}-{user}") },
+  { member: "service.nameField", breaks: (kind) => (kind.service.nameField = "supplied") },
+  { member: "secret", breaks: (kind) => delete kind.secret },
+  { member: "secret.type", breaks: (kind) => (kind.secret.type = "widget auth") },
+  { member: "secret.name", breaks: (kind) => (kind.secret.name = "{name}-{nope}") },
+  {
+    member: "secret.name",
+    breaks: (kind) => {
+      delete kind.users;
+      kind.secret.name = "{name}-{user}";
+    },
+  },
+  { member: "secret.name", breaks: (kind) => (kind.secret.name = "{name}-{own}") },
+  { member: "secret.name", breaks: (kind) => (kind.secret.name = "{name}-{tags}") },
+  { member: "secret.name", breaks: (kind) => (kind.secret.name = "{name}_{user}") },
+  { member: "secret.kept", breaks: (kind) => (kind.secret.kept = "username") },
+  { member: "secret.kept", breaks: (kind) => (kind.secret.kept = ["user name"]) },
+  { member: "secret.kept", breaks: (kind) => (kind.secret.kept = ["username", "username"]) },
+  { member: "secret.others", breaks: (kind) => (kind.secret.others = ["dbname"]) },
+  { member: "secret.others", breaks: (kind) => (kind.secret.others = "uri") },
+  { member: "secret.ownerLabel", breaks: (kind) => (kind.secret.ownerLabel = "Widget Owner") },
+  { member: "secret.nameNormalized", breaks: (kind) => (kind.secret.nameNormalized = false) },
+  { member: "secret.supplied", breaks: (kind) => (kind.secret.type = "Opaque") },
+  { member: "secret.supplied.field", breaks: (kind) => (kind.secret.supplied.field = "service") },
+  { member: "secret.supplied.field", breaks: (kind) => (kind.secret.supplied.field = "own") },
+  { member: "secret.supplied.required", breaks: (kind) => (kind.secret.supplied.required = ["uri"]) },
+  { member: "fields", breaks: (kind) => (kind.fields = { id: "service" }) },
+  { member: "fields[0].id", breaks: (kind) => (kind.fields[0].id = "Service") },
+  { member: "fields[2].id", breaks: (kind) => (kind.fields[2].id = "service") },
+  { member: "fields[0].at", breaks: (kind) => (kind.fields[0].at = "spec/serviceName") },
+  { member: "fields[0].at", breaks: (kind) => (kind.fields[0].at = "/metadata/name") },
+  { member: "fields[0].as", breaks: (kind) => (kind.fields[0].as = "number") },
+  { member: "fields[0].each", breaks: (kind) => (kind.fields[0].each = "name") },
+  { member: "users", breaks: (kind) => (kind.users = "/spec/users") },
+  { member: "users.at", breaks: (kind) => (kind.users.at = "/status/users") },
+  { member: "users.name", breaks: (kind) => (kind.users.name = "email") },
+  { member: "users.defaultUser", breaks: (kind) => (kind.users.defaultUser = "yes") },
+  { member: "users.fields[0].at", breaks: (kind) => (kind.users.fields[0].at = "/scope/") },
+  { member: "users.fields[0].absent", breaks: (kind) => (kind.users.fields[0].absent = "") },
+  { member: "users.secretNameField", breaks: (kind) => (kind.users.secretNameField = scopeField) },
+  { member: "users.secretNameField", breaks: (kind) => (kind.users.secretNameField = serviceField) },
+  { member: "users.secretNamespaceAt", breaks: (kind) => (kind.users.secretNamespaceAt = namespaceMember) },
+  { member: "users.databasesAt", breaks: (kind) => (kind.users.databasesAt = "/data-bases") },
+  { member: "tlsField", breaks: (kind) => (kind.tlsField = "service") },
+  { member: "reserves[1]", breaks: (kind) => (kind.reserves[1] = "/spec/roles/*") },
+  { member: "reserves[0]", breaks: (kind) => (kind.reserves[0] = "/status/tlsSecret") },
+  { member: "reserves", breaks: (kind) => (kind.reserves = "/spec/tlsSecret") },
+  { member: "reservedSuffixes", breaks: (kind) => (kind.reservedSuffixes = ["widget-ca"]) },
+  { member: "reservedNames", breaks: (kind) => (kind.reservedNames = ["Widget_Root"]) },
+  { member: "slug", breaks: () => undefined, second: (kind) => (kind.group = "gadgets.example.com") },
+  { member: "plural", slug: "gadget", breaks: () => undefined, second: (kind) => (kind.slug = "gadget") },
+];
+
+describe("the declared kinds", () => {
+  test("the planted kind with every member passes every floor check, and its row carries its engine and package", () => {
+    const [row] = declaredRows([plantedPackage(PLANTED_PACKAGE, PLANTED_ENGINE, [plantedKind()])]);
+    expect(row).toMatchObject({
+      slug: "widget",
+      engine: PLANTED_ENGINE,
+      package: PLANTED_PACKAGE,
+      group: "widgets.example.com",
+      version: "v1",
+      kind: "Widget",
+      plural: "widgets",
+      secretType: "example.com/widget-auth",
+      secretKeys: ["username", "dbname"],
+      allowedKeys: ["username", "dbname", "uri"],
+      reservedSuffixes: ["-widget-ca"],
+      reservedNames: ["widget-root"],
+    });
+    expect(Object.isFrozen(row)).toBe(true);
+  });
+
+  test("a kind that leaves every optional member out reads each at its absent reading", () => {
+    const kind = plantedKind();
+    for (const member of ["fields", "users", "tlsField", "reserves", "reservedSuffixes", "reservedNames"]) {
+      delete kind[member];
+    }
+    kind.service = { name: "{name}-svc" };
+    kind.secret = { type: "example.com/widget-auth", name: "{name}-auth", kept: ["username"] };
+    const [row] = declaredRows([plantedPackage(PLANTED_PACKAGE, PLANTED_ENGINE, [kind])]);
+    expect(row?.allowedKeys).toEqual(["username"]);
+    expect(row?.reservedSuffixes).toEqual([]);
+    expect(row?.reservedNames).toEqual([]);
+    const item = { metadata: { namespace: "team-a", name: "orders", uid: "uid-orders" }, spec: { users: [] } };
+    expect(row?.expand(item)).toEqual({
+      candidates: [
+        {
+          row,
+          resource: { metadata: { namespace: "team-a", name: "orders" } },
+          uid: "uid-orders",
+          secretName: "orders-auth",
+        },
+      ],
+      leftOut: 0,
+    });
+    expect(row?.reserves(item)).toEqual([]);
+    expect(row?.serviceName({ metadata: { namespace: "team-a", name: "orders" } })).toBe("orders-svc");
+    expect(row?.owns({ metadata: { labels: { "widgets.example.com/owner": "orders" } } }, item, "uid-orders")).toBe(
+      false,
+    );
+  });
+
+  test("the bundled packages' kinds, in slug order, each with the engine and the package declaring it", () => {
+    const rows = declaredRows();
+    expect(rows.map((row) => [row.slug, row.engine, row.package])).toEqual([
+      ["cnpg", "postgres", "@libredb/provider-postgres"],
+      ["edbpg", "postgres", "@libredb/provider-postgres"],
+      ["mongo", "mongodb", "@libredb/provider-mongodb"],
+      ["pgo", "postgres", "@libredb/provider-postgres"],
+    ]);
+    expect(Object.isFrozen(rows)).toBe(true);
+  });
+
+  test("the declared kinds expand, reserve, name the Service, require keys and judge ownership as the contract rows do over every odd resource", () => {
+    const kinds = committedKinds();
+    const corpus = kinds.flatMap((kind) => oddResources(kind));
+    const ownerLabels = kinds.flatMap((kind) => (kind.secret.ownerLabel === undefined ? [] : [kind.secret.ownerLabel]));
+    const differences: string[] = [];
+    const counts: Record<string, { candidates: number; leftOut: number; prechecks: number }> = {};
+    const differ = (slug: string, what: string, item: unknown) => {
+      differences.push(`${slug} ${what}: ${JSON.stringify(item)}`);
+    };
+    for (const row of declaredRows()) {
+      const contract = exporterRow(row.slug);
+      expect({ ...row, allowedKeys: [...row.allowedKeys].sort() }).toMatchObject({
+        group: contract.group,
+        version: contract.version,
+        kind: contract.kind,
+        plural: contract.plural,
+        secretType: contract.secretType,
+        secretKeys: [...contract.secretKeys],
+        allowedKeys: [...contract.allowedKeys].sort(),
+      });
+      const count = { candidates: 0, leftOut: 0, prechecks: 0 };
+      counts[row.slug] = count;
+      for (const item of corpus) {
+        const ours = row.expand(item);
+        const theirs = contract.expand(item);
+        count.candidates += ours.candidates.length;
+        count.leftOut += ours.leftOut;
+        count.prechecks += ours.candidates.filter((candidate) => candidate.precheck !== undefined).length;
+        if (!same(row.reserves(item), contract.reserves(item))) differ(row.slug, "reserves", item);
+        if (
+          ours.leftOut !== theirs.leftOut ||
+          !same(ours.candidates.map(withoutRow), theirs.candidates.map(withoutRow))
+        ) {
+          differ(row.slug, "expand", item);
+          continue;
+        }
+        for (const [index, candidate] of ours.candidates.entries()) {
+          const other = theirs.candidates[index] as ExporterCandidate;
+          if (candidate.row !== row) differ(row.slug, "candidate row", item);
+          if (row.serviceName(candidate.resource) !== contract.serviceName(other.resource)) {
+            differ(row.slug, "serviceName", item);
+          }
+          if (!same(row.requiredKeys(candidate), contract.requiredKeys(other))) differ(row.slug, "requiredKeys", item);
+          const name = candidate.resource.metadata.name;
+          for (const secret of oddSecrets(candidate.uid, name, ownerLabels)) {
+            if (
+              row.owns(secret, candidate.resource, candidate.uid) !== contract.owns(secret, other.resource, other.uid)
+            ) {
+              differ(row.slug, `owns ${JSON.stringify(secret)}`, item);
+            }
+          }
+        }
+      }
+    }
+    expect(differences.slice(0, 5)).toEqual([]);
+    expect(differences.length).toBe(0);
+    // Every kind's corpus reaches candidates, left-out rows and, for a kind with prechecks, prechecked candidates.
+    for (const slug of ["cnpg", "edbpg", "mongo", "pgo"]) {
+      expect(counts[slug]?.candidates).toBeGreaterThan(100);
+      expect(counts[slug]?.leftOut).toBeGreaterThan(100);
+    }
+    expect(counts.mongo?.prechecks).toBeGreaterThan(0);
+    expect(counts.pgo?.prechecks).toBeGreaterThan(0);
+  });
+
+  test.each(FLOOR_ROWS.map((row, index) => [`${index + 1}, ${row.member}`, row] as const))(
+    "a declared kind that fails a floor check stops the exporter, naming the package, the engine, the slug and the member: %s",
+    (_title, row) => {
+      const kind = plantedKind();
+      row.breaks(kind);
+      const packages = [plantedPackage(PLANTED_PACKAGE, PLANTED_ENGINE, [kind])];
+      if (row.second !== undefined) {
+        const other = plantedKind();
+        row.second(other);
+        packages.push(plantedPackage("@planted/provider-gadget", "gadgetdb", [other]));
+      }
+      let message = "";
+      try {
+        declaredRows(packages);
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      const [pkg, engine] =
+        row.second === undefined ? [PLANTED_PACKAGE, PLANTED_ENGINE] : ["@planted/provider-gadget", "gadgetdb"];
+      expect(message).toContain(`the bundled package ${pkg} `);
+      expect(message).toContain(` engine ${engine} `);
+      expect(message).toContain(` kind ${row.slug ?? "widget"} `);
+      expect(message).toContain(` ${row.member} `);
+    },
+  );
+
+  test("a resource discovery whose kinds is no list stops the exporter, naming the package, the engine and the member", () => {
+    let message = "";
+    try {
+      declaredRows([plantedPackage(PLANTED_PACKAGE, PLANTED_ENGINE, plantedKind())]);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toContain(`the bundled package ${PLANTED_PACKAGE} `);
+    expect(message).toContain(` engine ${PLANTED_ENGINE} `);
+    expect(message).toContain(" resourceDiscovery.kinds ");
+  });
+
+  test("a kind that is no object stops the exporter, naming the package, the engine and the member", () => {
+    let message = "";
+    try {
+      declaredRows([plantedPackage(PLANTED_PACKAGE, PLANTED_ENGINE, ["widget"])]);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toContain(`the bundled package ${PLANTED_PACKAGE} `);
+    expect(message).toContain(` engine ${PLANTED_ENGINE} `);
+    expect(message).toContain(" resourceDiscovery.kinds[0] ");
+  });
 });
 
 describe("isDirectExecution", () => {
