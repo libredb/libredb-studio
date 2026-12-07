@@ -265,16 +265,38 @@ describe("the build", () => {
   );
 
   test(
-    "THIRD_PARTY_NOTICES.txt names the package, the SDK and the copied driver with its version and licence",
+    "THIRD_PARTY_NOTICES.txt names the package, the SDK and the copied driver with its version and licence, and says its licence and its crates' notices follow",
     () => {
       expect(notices).toStartWith("Third-party notices for @libredb/provider-db2\n");
       expect(notices).toContain("@libredb/provider-sdk");
       expect(notices).toContain(
         "db2-node@1.0.25 (MIT), the Db2 driver, is copied beside the bundle into dist/db2-node/",
       );
+      expect(notices).toContain(
+        "Its npm package ships no licence file: its licence and the notices of the Rust crates its addons link\n" +
+          "follow at the end of this file, after the entries below.\n",
+      );
     },
     BUILD_BOUND_MS,
   );
+
+  test(
+    "THIRD_PARTY_NOTICES.txt ends with the notices of the crates the driver's addons link, as native/crate-notices.txt holds them",
+    () => {
+      const crates = readFileSync(path.join(PACKAGE, "native", "crate-notices.txt"), "utf8");
+      expect(crates).toStartWith(`${"=".repeat(80)}\n`);
+      expect(notices.endsWith(`\n\n${crates}`)).toBe(true);
+      expect(notices.indexOf(crates)).toBeGreaterThan(notices.indexOf("followed by the text of the package's licence"));
+    },
+    BUILD_BOUND_MS,
+  );
+
+  test("the crate notices name the driver version the manifest declares", () => {
+    const crates = readFileSync(path.join(PACKAGE, "native", "crate-notices.txt"), "utf8");
+    const [, title, license] = crates.split("\n");
+    expect(title).toStartWith(`${NATIVE.package} ${NATIVE.version} (`);
+    expect(license).toBe("License: MIT");
+  });
 
   test.each([
     ["no argument", []],

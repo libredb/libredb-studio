@@ -2,8 +2,8 @@
  * The package's build, which build.mjs runs and its test imports: src/index.ts and everything it reaches, the SDK
  * included, bundled by esbuild's JS API into one ES module at the manifest's `runtime.entry` under the output
  * directory; beside it, under `dist/db2-node/`, the driver db2-node 1.0.25 as its npm package ships it, whose code no
- * ES module bundle can carry; and at the directory's root THIRD_PARTY_NOTICES.txt (notices.mjs says how). Nothing
- * else is written there.
+ * ES module bundle can carry; and at the directory's root THIRD_PARTY_NOTICES.txt, which ends with the driver's
+ * licence and its crates' notices from native/crate-notices.txt (notices.mjs says how). Nothing else is written there.
  *
  * Why the driver is copied rather than bundled, measured when the build was first made (db2-node 1.0.25, esbuild
  * 0.28.2): db2-node is a JavaScript API (`index.cjs`) over napi-rs's loader (`index.js`), which `require()`s one

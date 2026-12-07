@@ -16,9 +16,9 @@
 #   - node_modules/better-sqlite3   -> native binding for server storage
 #                                      (self-contained since v13: N-API
 #                                      prebuilds live inside the package)
-#   - THIRD_PARTY_NOTICES.txt       -> notices for the code compiled into
-#                                      a native addon that a provider
-#                                      package under providers/ carries
+#   - THIRD_PARTY_NOTICES.txt       -> notices for third-party code the
+#                                      web client bundles without them
+#                                      (scripts/generate-elkjs-notice.mjs)
 #   - providers/                    -> Studio's bundled providers directory:
 #                                      the packages
 #                                      distribution/bundled-providers.json
@@ -201,9 +201,10 @@ fi
 rm -rf "${PAYLOAD_DIR:?}/node_modules/better-sqlite3"
 cp -R "node_modules/better-sqlite3" "$PAYLOAD_DIR/node_modules/better-sqlite3"
 
-# A native addon a provider package under providers/ carries can link code
-# whose notices its npm tarball does not ship, so the generated notices travel
-# at the payload root, next to LICENSE (prune-standalone-payload.sh keeps both).
+# The web client's chunks bundle third-party code whose files carry no license
+# header, so the generated notices travel at the payload root, next to LICENSE
+# (prune-standalone-payload.sh keeps both); a package under providers/ carries
+# its own notices at its root.
 cp THIRD_PARTY_NOTICES.txt "$PAYLOAD_DIR/THIRD_PARTY_NOTICES.txt"
 
 # Studio's bundled providers directory (providers/): the provider packages
