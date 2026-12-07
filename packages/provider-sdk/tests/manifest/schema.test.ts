@@ -632,6 +632,8 @@ describe("the manifest schema", () => {
     // the shared ones (#3253).
     expect(optional("updateTargetWords")).toEqual(["extraQueryOpeners", "extraSetOperators", "selectListHeads"]);
     expect(optional("typeFamilies")).toEqual(["boolean"]);
+    // An engine whose driver declares no type in a wrapper's spelling leaves the numeric wrapper out (#3253).
+    expect(optional("typeVocabulary")).toEqual(["numericWrapper"]);
     // An engine no tag but its id names and one that offers no explain leave the member out (#3252).
     expect(optional("editor")).toEqual([
       "explainFormat",

@@ -55,6 +55,7 @@ import {
   literalDoubleAndBackslash,
   literalStandard,
   literalUnicode,
+  NO_TYPE_WRAPPER,
   placeholderAtP,
   placeholderColon,
   placeholderDollar,
@@ -271,7 +272,8 @@ function inlineEditOf(edit: SqlWritingEntry["inlineEdit"], bind: Binder) {
 /**
  * The type vocabulary `vocabulary` declares: the bare type families as one record of each name to its kind, built kind
  * by kind in the declared kind order, the boolean family a declaration leaves out composed as no name (`absentReading`), and each pattern
- * compiled once, here, from its source and flags. The record is frozen and the patterns are not, since a RegExp's
+ * compiled once, here, from its source and flags, a numeric wrapper it leaves out (`absentReading`) from `NO_TYPE_WRAPPER`'s,
+ * which matches no type, so every declared type is read as it stands. The record is frozen and the patterns are not, since a RegExp's
  * `lastIndex` is the engine's to write.
  */
 function vocabularyOf(vocabulary: SqlWritingEntry["export"]["typeVocabulary"]): ExportTypeVocabulary {
@@ -285,7 +287,11 @@ function vocabularyOf(vocabulary: SqlWritingEntry["export"]["typeVocabulary"]): 
       names.map((name) => [name, kind]),
     ),
   );
-  const { floatType, exactNumericType, numericWrapper } = vocabulary;
+  const { floatType, exactNumericType } = vocabulary;
+  const numericWrapper =
+    vocabulary.numericWrapper ??
+    absentReading("engines[].sqlWriting.export.typeVocabulary.numericWrapper") ??
+    NO_TYPE_WRAPPER;
   return Object.freeze({
     bareTypeFamily: Object.freeze(bareTypeFamily),
     floatType: new RegExp(floatType.source, floatType.flags),

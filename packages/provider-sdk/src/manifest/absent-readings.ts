@@ -203,6 +203,7 @@ export const ABSENT_READINGS = Object.freeze({
   "engines[].sqlWriting.export.createTableKey": null,
   "engines[].sqlWriting.export.declareFromSample": null,
   "engines[].sqlWriting.export.typeVocabulary.bareTypeFamily.boolean": NONE,
+  "engines[].sqlWriting.export.typeVocabulary.numericWrapper": null,
   "engines[].sqlWriting.forms.createTable": null,
   "engines[].sqlWriting.forms.createTable.autoIncrement": null,
   "engines[].sqlWriting.forms.createTable.columnConstraints": false,

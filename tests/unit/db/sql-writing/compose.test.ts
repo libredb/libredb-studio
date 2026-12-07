@@ -241,6 +241,34 @@ describe("Studio's SQL writing, composed from the declarations", () => {
     expect(named.export.typeVocabulary.bareTypeFamily.bit).toBe("boolean");
   });
 
+  test("a type vocabulary that leaves its numeric wrapper out reads every declared type as it stands", () => {
+    // An engine whose driver declares no type in a wrapper's spelling leaves the wrapper out (#3253); the composition
+    // writes its none, the pattern that matches no type.
+    const exportFacts = structuredClone(LIBREDB_WRITING.export);
+    const { typeVocabulary } = exportFacts;
+    Reflect.deleteProperty(typeVocabulary, "numericWrapper");
+    const row = composeSqlWriting("libredb", { ...LIBREDB_WRITING, export: { ...exportFacts, typeVocabulary } }, {});
+    const wrapper = row.export.typeVocabulary.numericWrapper;
+    expect(wrapper.source).toBe(shared.NO_TYPE_WRAPPER.source);
+    expect(wrapper.flags).toBe(shared.NO_TYPE_WRAPPER.flags);
+    expect(exportShared.unwrappedNumericType("Nullable(Int64)", wrapper)).toBe("Nullable(Int64)");
+    // A stated wrapper is read: its one group is the wrapped type.
+    const wrapped = composeSqlWriting(
+      "libredb",
+      {
+        ...LIBREDB_WRITING,
+        export: {
+          ...exportFacts,
+          typeVocabulary: { ...typeVocabulary, numericWrapper: { source: "^Nullable\\((.*)\\)$", flags: "" } },
+        },
+      },
+      {},
+    );
+    expect(exportShared.unwrappedNumericType("Nullable(Int64)", wrapped.export.typeVocabulary.numericWrapper)).toBe(
+      "Int64",
+    );
+  });
+
   test("an export that states no sample declaration binds none and writes nothing on the server for it", () => {
     // An engine that reads no type from a value leaves the member out (#3252); the composition writes its none, so no
     // hook is bound, neither in the browser nor on the server, and the export is not written on the server for it.
@@ -293,10 +321,13 @@ describe("Studio's SQL writing, composed from the declarations", () => {
       const again = composeSqlWriting(id, entry, {}).export.typeVocabulary;
       for (const member of ["floatType", "exactNumericType", "numericWrapper"] as const) {
         expect(vocabulary[member]).toBeInstanceOf(RegExp);
+        // A wrapper the declaration leaves out composes the pattern that matches no type.
+        const stated = declared[member] ?? shared.NO_TYPE_WRAPPER;
         expect({ id, member, source: vocabulary[member].source, flags: vocabulary[member].flags }).toEqual({
           id,
           member,
-          ...declared[member],
+          source: stated.source,
+          flags: stated.flags,
         });
         expect(again[member]).not.toBe(vocabulary[member]);
         expect(again[member]).toEqual(vocabulary[member]);

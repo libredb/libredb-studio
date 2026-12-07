@@ -37,6 +37,18 @@ describe("the manifest", () => {
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
   });
 
+  test("the SQL writing states the numeric wrapper its driver's declared types are spelled in", () => {
+    // ClickHouse answers a nullable or dictionary-encoded column in a wrapper's spelling, as the declared types of
+    // tests/integration/http-execute.test.ts's captured answer show; the wrapper's one group is the wrapped type, read
+    // again until no wrapper is left.
+    const stated = engine?.sqlWriting?.export.typeVocabulary.numericWrapper;
+    if (stated === undefined) throw new Error("The manifest states no numeric wrapper.");
+    const wrapper = new RegExp(stated.source, stated.flags);
+    expect(wrapper.exec("Nullable(Float32)")?.[1]).toBe("Float32");
+    expect(wrapper.exec("LowCardinality(Nullable(Float64))")?.[1]).toBe("Nullable(Float64)");
+    expect(wrapper.exec("Float64")).toBeNull();
+  });
+
   test("a pasted URL is read by its scheme: clickhouse:// defers TLS, http:// turns it off and https:// requires it", () => {
     // The legacy paste reader (src/lib/db/providers/sql/clickhouse/connection-string.ts at 4ea90e7c0): 8123 for the
     // first two, the server's https_port 8443 for the third, the user and the database from the URL, and a catch-all,

@@ -128,6 +128,16 @@ describe("the manifest", () => {
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
   });
 
+  test("the SQL writing states the numeric wrapper its driver's declared types are spelled in", () => {
+    // Databend answers a nullable column's type in a wrapper's spelling, as every-type.json of each captured server
+    // under tests/fixtures/databend shows; the wrapper's one group is the wrapped type.
+    const stated = engine.sqlWriting?.export.typeVocabulary.numericWrapper;
+    if (stated === undefined) throw new Error("The manifest states no numeric wrapper.");
+    const wrapper = new RegExp(stated.source, stated.flags);
+    expect(wrapper.exec("Nullable(Int64)")?.[1]).toBe("Int64");
+    expect(wrapper.exec("Int64")).toBeNull();
+  });
+
   test("a pasted DSN is read by the package's reader under the legacy name, which names the three REST schemes", () => {
     // The legacy box named databend:// alone; the reader reads databend+http:// and databend+https:// too, so the box
     // names each (the answer change databend/pasteFormats). The claims are held by tests/unit/paste.test.ts.

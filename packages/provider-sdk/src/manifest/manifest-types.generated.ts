@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "409acd132f6dc571858271f4393d0775e46532493e3be6af8c58dee2d79d49b2";
+export const MANIFEST_SCHEMA_SHA256 = "d64f23dc609529415eb58cacb62ca1ded96328a463ed8ff6c98e78e333d0f698";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -2425,12 +2425,12 @@ export interface BareSpellingEntry {
   readonly spelling: SqlTypeSpelling;
 }
 
-/** The patterns the export reads a declared type with for the engine. bareTypeFamily: the bare names whose parameters the result does not carry, grouped by the inferred kind each is re-spelled from. floatType: a declared type that holds a binary float, tested against the trimmed type. exactNumericType: an exact numeric type that can hold an infinity, tested against the trimmed type. numericWrapper: a wrapper that changes nothing about whether a column holds numbers, whose one capturing group is the wrapped type. */
+/** The patterns the export reads a declared type with for the engine. bareTypeFamily: the bare names whose parameters the result does not carry, grouped by the inferred kind each is re-spelled from. floatType: a declared type that holds a binary float, tested against the trimmed type. exactNumericType: an exact numeric type that can hold an infinity, tested against the trimmed type. numericWrapper: a wrapper that changes nothing about whether a column holds numbers, whose one capturing group is the wrapped type; left out where no declared type of the engine is wrapped, and every type is then read as it stands. */
 export interface TypeVocabulary {
   readonly bareTypeFamily: TypeFamilies;
   readonly floatType: TypePattern;
   readonly exactNumericType: TypePattern;
-  readonly numericWrapper: TypePattern;
+  readonly numericWrapper?: TypePattern;
 }
 
 /** The bare declared type names of each inferred kind, each name under one kind only; an empty list where no name is of that kind, but boolean, which is left out where no name is a boolean. */

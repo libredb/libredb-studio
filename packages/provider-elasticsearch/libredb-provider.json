@@ -276,10 +276,6 @@
             "exactNumericType": {
               "source": "^(numeric|decimal|number|decfloat)(\\s*\\(\\s*\\d+\\s*(,\\s*-?\\d+\\s*)?\\))?$",
               "flags": "i"
-            },
-            "numericWrapper": {
-              "source": "^\\s*(?:Nullable|LowCardinality)\\((.*)\\)\\s*$",
-              "flags": ""
             }
           },
           "binaryLiteral": "binaryStandardHex",
@@ -730,10 +726,6 @@
             "exactNumericType": {
               "source": "^(numeric|decimal|number|decfloat)(\\s*\\(\\s*\\d+\\s*(,\\s*-?\\d+\\s*)?\\))?$",
               "flags": "i"
-            },
-            "numericWrapper": {
-              "source": "^\\s*(?:Nullable|LowCardinality)\\((.*)\\)\\s*$",
-              "flags": ""
             }
           },
           "binaryLiteral": "binaryStandardHex",

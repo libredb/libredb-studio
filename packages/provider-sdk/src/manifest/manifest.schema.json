@@ -6809,7 +6809,7 @@
       "additionalProperties": false
     },
     "typeVocabulary": {
-      "description": "The patterns the export reads a declared type with for the engine. bareTypeFamily: the bare names whose parameters the result does not carry, grouped by the inferred kind each is re-spelled from. floatType: a declared type that holds a binary float, tested against the trimmed type. exactNumericType: an exact numeric type that can hold an infinity, tested against the trimmed type. numericWrapper: a wrapper that changes nothing about whether a column holds numbers, whose one capturing group is the wrapped type.",
+      "description": "The patterns the export reads a declared type with for the engine. bareTypeFamily: the bare names whose parameters the result does not carry, grouped by the inferred kind each is re-spelled from. floatType: a declared type that holds a binary float, tested against the trimmed type. exactNumericType: an exact numeric type that can hold an infinity, tested against the trimmed type. numericWrapper: a wrapper that changes nothing about whether a column holds numbers, whose one capturing group is the wrapped type; left out where no declared type of the engine is wrapped, and every type is then read as it stands.",
       "type": "object",
       "properties": {
         "bareTypeFamily": {
@@ -6825,7 +6825,7 @@
           "$ref": "#/$defs/typePattern"
         }
       },
-      "required": ["bareTypeFamily", "floatType", "exactNumericType", "numericWrapper"],
+      "required": ["bareTypeFamily", "floatType", "exactNumericType"],
       "additionalProperties": false
     },
     "typeFamilies": {

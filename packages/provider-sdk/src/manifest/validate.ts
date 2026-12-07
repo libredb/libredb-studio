@@ -1005,7 +1005,7 @@ function capturingGroups(pattern: RegExp): number {
 
 /**
  * The rules of an engine's SQL writing facts the schema cannot state, at pointers under `at`: each type pattern compiles
- * with its flags, the wrapper pattern captures exactly one group, the type it wraps, and no type name is named twice in
+ * with its flags, a wrapper pattern it states captures exactly one group, the type it wraps, and no type name is named twice in
  * one table, either under two bare type families, the later kind in the schema's order refused, or by two bare
  * spellings, the later refused. The kinds are read in the schema's order, whatever order the declaration writes them in.
  * Its composite literal forms are held by `compositeLiteralRefusals`. A temporal literal stated as data states a
@@ -1029,8 +1029,18 @@ function sqlWritingRuleRefusals(
   }
   const base = `${at}/sqlWriting/export`;
   const { bareSpelling, typeVocabulary } = writing.export;
-  for (const member of ["floatType", "exactNumericType", "numericWrapper"] as const) {
-    const { source, flags } = typeVocabulary[member];
+  // A wrapper left out is no wrapper, so only a stated one is held to its pattern and its one group.
+  const patterns = [
+    ["floatType", typeVocabulary.floatType],
+    ["exactNumericType", typeVocabulary.exactNumericType],
+    [
+      "numericWrapper",
+      typeVocabulary.numericWrapper ?? absentReading("engines[].sqlWriting.export.typeVocabulary.numericWrapper"),
+    ],
+  ] as const;
+  for (const [member, stated] of patterns) {
+    if (stated === null) continue;
+    const { source, flags } = stated;
     const pattern = compiled(source, flags);
     const pointer = `${base}/typeVocabulary/${member}/source`;
     if (pattern === null) refusals.push(schemaRefusal("pattern-invalid", pointer));

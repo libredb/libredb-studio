@@ -1250,7 +1250,6 @@ describe("schema refusals", () => {
       "bareTypeFamily",
       "floatType",
       "exactNumericType",
-      "numericWrapper",
     ]),
     ...missingRows(
       "sqlWriting.export.typeVocabulary.bareTypeFamily",
@@ -2990,7 +2989,7 @@ describe("schema refusals", () => {
     const flagged = ["", "i", "u", "iu"].map((flags) =>
       manifest((m) => {
         vocabularyOf(m).floatType.flags = flags;
-        vocabularyOf(m).numericWrapper.flags = flags;
+        vocabularyOf(m).numericWrapper = typePattern("^Nullable\\((.*)\\)$", flags);
       }),
     );
     const longest = manifest((m) => {
@@ -3086,7 +3085,7 @@ describe("schema refusals", () => {
 
   test("a type pattern whose flags are not none, i, u or iu is refused as value-not-allowed", () => {
     for (const flags of ["g", "m", "y", "gi", "s", "d", "ui"]) {
-      const changed = manifest((m) => (vocabularyOf(m).numericWrapper.flags = flags));
+      const changed = manifest((m) => (vocabularyOf(m).numericWrapper = typePattern("^Nullable\\((.*)\\)$", flags)));
 
       expect(refusalsFor(changed)).toEqual([refusal("value-not-allowed", `${VOCABULARY}/numericWrapper/flags`)]);
     }
@@ -6522,6 +6521,27 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(wrapped("^Nullable\\((\\p{L}+)\\)$", "u"))).toEqual([]);
     expect(refusalsFor(wrapped("^(x$"))).toEqual([refusal("pattern-invalid", pointer)]);
     expect(refusalsFor(wrapped("^(x)$", "i"))).toEqual([]);
+  });
+
+  test("a type vocabulary that leaves its wrapper out is still held to its float and exact numeric patterns", () => {
+    const unwrapped = (change: (vocabulary: Json) => void) =>
+      manifest((m) => {
+        delete vocabularyOf(m).numericWrapper;
+        change(vocabularyOf(m));
+      });
+
+    expect(refusalsFor(unwrapped(() => {}))).toEqual([]);
+    expect(
+      refusalsFor(
+        unwrapped((vocabulary) => {
+          vocabulary.floatType = typePattern("^[$");
+          vocabulary.exactNumericType = typePattern("^)$");
+        }),
+      ),
+    ).toEqual([
+      refusal("pattern-invalid", `${VOCABULARY}/exactNumericType/source`),
+      refusal("pattern-invalid", `${VOCABULARY}/floatType/source`),
+    ]);
   });
 
   test("a wrapper pattern that backtracks without end on the empty string is still counted at once", async () => {
@@ -13446,6 +13466,12 @@ describe("the optional facts of the SQL text and the SQL writing", () => {
       "sqlWriting/export/createTableKey",
       (engine) => delete engine.sqlWriting.export.createTableKey,
       (engine) => (engine.sqlWriting.export.createTableKey = null),
+    ],
+    // An engine whose driver declares no type in a wrapper's spelling leaves the wrapper out (#3253).
+    [
+      "sqlWriting/export/typeVocabulary/numericWrapper",
+      (engine) => delete engine.sqlWriting.export.typeVocabulary.numericWrapper,
+      (engine) => (engine.sqlWriting.export.typeVocabulary.numericWrapper = null),
     ],
     // An engine that adds no query opener or set operator to the shared ones leaves the list out (#3253).
     [
