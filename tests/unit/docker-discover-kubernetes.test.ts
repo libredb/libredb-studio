@@ -20,9 +20,9 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
-import { readFileSync, rmSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import type { ResourceKind } from "@libredb/provider-sdk/manifest";
 import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { KUBERNETES_CONTRACT, mapKubernetesDatabase } from "@/lib/seed/kubernetes-discovery-contract";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
@@ -36,11 +36,9 @@ import {
   BUNDLED_FILE_BYTES,
   buildExport,
   classifyApiError,
-  CONTRACT,
   createApiClient,
   createExporter,
   DEFAULTS,
-  declaredKinds,
   EXPORT_VERSION,
   fairShares,
   isDirectExecution,
@@ -48,9 +46,8 @@ import {
   main,
   readBundledManifests,
   readConfig,
-  RESERVED_SECRET_NAMES,
-  RESERVED_SECRET_SUFFIXES,
   isReservedSecretName,
+  reservedSecretLists,
   listNamespace,
   scanOnce,
   serviceProblem,
@@ -72,7 +69,7 @@ import {
   committedBundledPackages,
   writeBundledProviders,
 } from "../helpers/bundled-providers-fixture";
-import { oddResources, oddSecrets } from "../helpers/kubernetes-discovery/odd-resources";
+import { declaredExporterRows } from "../helpers/kubernetes-discovery/declared-rows";
 import { eventually } from "../helpers/node-transport-fixtures";
 
 const T0 = Date.parse("2026-10-28T08:00:00.000Z");
@@ -122,11 +119,12 @@ interface DeclaredRow extends ExporterRow {
   reservedNames: readonly string[];
 }
 
-const EXPORTER_ROWS = CONTRACT as unknown as readonly ExporterRow[];
+/** The exporter's rows, built from the kinds the committed bundled packages declare, as the image's exporter builds them. */
+const DECLARED_ROWS: readonly DeclaredRow[] = declaredExporterRows<DeclaredRow>();
 
 /** The exporter's row of the kind `slug`. */
 function exporterRow(slug: string): ExporterRow {
-  const row = EXPORTER_ROWS.find((entry) => entry.slug === slug);
+  const row = DECLARED_ROWS.find((entry) => entry.slug === slug);
   if (row === undefined) throw new Error(`the exporter has no row ${slug}`);
   return row;
 }
@@ -204,7 +202,7 @@ function seedLab(): void {
 }
 
 function config(extra: Record<string, string> = {}) {
-  return readConfig(api.env(extra));
+  return readConfig(api.env(extra), DECLARED_ROWS);
 }
 
 function client(extra: Record<string, unknown> = {}) {
@@ -303,10 +301,9 @@ describe("the reviewed constants", () => {
     expect(LIMITS.pageSize * etcdMaxRequestBytes).toBeLessThan(LIMITS.responseBytes);
   });
 
+  // The declared rows are in slug order, Studio's table in its own, so the slugs compare as sets.
   test("the contract rows are Studio's, row for row", () => {
-    expect(CONTRACT.map((row: Record<string, unknown>) => row.slug)).toEqual(
-      KUBERNETES_CONTRACT.map((row) => row.slug),
-    );
+    expect(DECLARED_ROWS.map((row) => row.slug)).toEqual(KUBERNETES_CONTRACT.map((row) => row.slug).sort());
     for (const studio of KUBERNETES_CONTRACT) {
       const row = exporterRow(studio.slug);
       expect(row).toMatchObject({
@@ -321,12 +318,13 @@ describe("the reviewed constants", () => {
       // Every kept key is an allowed key: the exporter never keeps a key it would refuse.
       for (const key of row.secretKeys) expect(row.allowedKeys).toContain(key);
     }
-    expect(Object.isFrozen(CONTRACT)).toBe(true);
-    for (const row of CONTRACT) expect(Object.isFrozen(row)).toBe(true);
+    expect(Object.isFrozen(DECLARED_ROWS)).toBe(true);
+    for (const row of DECLARED_ROWS) expect(Object.isFrozen(row)).toBe(true);
   });
 
+  // A declared kind lists its kept keys before its others, so the key sets compare as sets.
   test("the measured key sets", () => {
-    const keys = exporterRow;
+    const keys = (slug: string) => [...exporterRow(slug).allowedKeys].sort();
     const cnpg = [
       "dbname",
       "fqdn-jdbc-uri",
@@ -340,28 +338,27 @@ describe("the reviewed constants", () => {
       "user",
       "username",
     ];
-    expect(keys("cnpg").allowedKeys).toEqual(cnpg);
-    expect(keys("edbpg").allowedKeys).toEqual(cnpg);
-    expect(keys("pgo").allowedKeys).toEqual([
-      "dbname",
-      "host",
-      "jdbc-uri",
-      "password",
-      "port",
-      "uri",
-      "user",
-      "verifier",
-      "pgbouncer-host",
-      "pgbouncer-port",
-      "pgbouncer-uri",
-      "pgbouncer-jdbc-uri",
-    ]);
-    expect(keys("mongo").allowedKeys).toEqual([
-      "connectionString.standard",
-      "connectionString.standardSrv",
-      "password",
-      "username",
-    ]);
+    expect(keys("cnpg")).toEqual([...cnpg].sort());
+    expect(keys("edbpg")).toEqual([...cnpg].sort());
+    expect(keys("pgo")).toEqual(
+      [
+        "dbname",
+        "host",
+        "jdbc-uri",
+        "password",
+        "port",
+        "uri",
+        "user",
+        "verifier",
+        "pgbouncer-host",
+        "pgbouncer-port",
+        "pgbouncer-uri",
+        "pgbouncer-jdbc-uri",
+      ].sort(),
+    );
+    expect(keys("mongo")).toEqual(
+      ["connectionString.standard", "connectionString.standardSrv", "password", "username"].sort(),
+    );
   });
 
   test.each(GOLDEN_CASES.map((c) => [`${c.resource.kind} ${c.secretName}`, c] as const))(
@@ -646,10 +643,11 @@ describe("expansion", () => {
       ],
     });
     const result = await scan({ client: client(), config: config({ KUBERNETES_DISCOVERY_KINDS: "pgo,mongo" }) });
+    // The kinds are listed in slug order, so the MongoDB Community rows come before the Crunchy PGO one.
     expect(result.databases.map((entry) => [entry.kind, entry.secret])).toEqual([
-      ["pgo", { name: "analytics-pguser-analyst", problem: "no_database" }],
       ["mongo", { problem: "unsupported_name" }],
       ["mongo", { name: "catalog-admin-appuser", problem: "other_namespace" }],
+      ["pgo", { name: "analytics-pguser-analyst", problem: "no_database" }],
     ]);
     expect(api.seen.some((seen) => seen.path.includes("/secrets/") || seen.path.includes("/services/"))).toBe(false);
     const parsed = parseKubernetesDiscoveryExport(
@@ -675,7 +673,7 @@ describe("readConfig", () => {
   };
 
   test("reads the minimal configuration, with every default", () => {
-    const read = readConfig(minimal);
+    const read = readConfig(minimal, DECLARED_ROWS);
     expect(read).toMatchObject({
       namespaces: ["team-a", "team-b"],
       exportSecret: { namespace: "libredb-studio", name: "libredb-studio-discovery-export" },
@@ -689,15 +687,18 @@ describe("readConfig", () => {
   });
 
   test("reads every setting", () => {
-    const read = readConfig({
-      ...minimal,
-      KUBERNETES_DISCOVERY_KINDS: "cnpg",
-      KUBERNETES_DISCOVERY_INTERVAL_MS: "5000",
-      KUBERNETES_DISCOVERY_API_URL: "https://10.43.0.1:443/prefix//",
-      KUBERNETES_DISCOVERY_TOKEN_PATH: "/t",
-      KUBERNETES_DISCOVERY_CA_PATH: "/c",
-      KUBERNETES_DISCOVERY_ONCE: "1",
-    });
+    const read = readConfig(
+      {
+        ...minimal,
+        KUBERNETES_DISCOVERY_KINDS: "cnpg",
+        KUBERNETES_DISCOVERY_INTERVAL_MS: "5000",
+        KUBERNETES_DISCOVERY_API_URL: "https://10.43.0.1:443/prefix//",
+        KUBERNETES_DISCOVERY_TOKEN_PATH: "/t",
+        KUBERNETES_DISCOVERY_CA_PATH: "/c",
+        KUBERNETES_DISCOVERY_ONCE: "1",
+      },
+      DECLARED_ROWS,
+    );
     expect(read).toMatchObject({
       intervalMs: 5000,
       apiUrl: "https://10.43.0.1/prefix",
@@ -720,42 +721,73 @@ describe("readConfig", () => {
     ],
   ])("refuses the namespaces %p", (env, message) => {
     expect(() =>
-      readConfig({
-        ...minimal,
-        ...env,
-        ...(Object.keys(env).length === 0 ? { KUBERNETES_DISCOVERY_NAMESPACES: "" } : {}),
-      }),
+      readConfig(
+        {
+          ...minimal,
+          ...env,
+          ...(Object.keys(env).length === 0 ? { KUBERNETES_DISCOVERY_NAMESPACES: "" } : {}),
+        },
+        DECLARED_ROWS,
+      ),
     ).toThrow(message);
   });
 
   test.each([[""], ["libredb-studio"], ["a/b/c"], ["Bad/x"], ["a/Bad_Name"], [`a/${"x".repeat(254)}`]])(
     "refuses the export Secret %p",
     (value) => {
-      expect(() => readConfig({ ...minimal, KUBERNETES_DISCOVERY_EXPORT_SECRET: value })).toThrow(
+      expect(() =>
+        readConfig({ ...minimal, KUBERNETES_DISCOVERY_EXPORT_SECRET: String(value) }, DECLARED_ROWS),
+      ).toThrow(
         "KUBERNETES_DISCOVERY_EXPORT_SECRET must name the export Secret as <namespace>/<name>, such as libredb-studio/libredb-studio-discovery-export",
       );
     },
   );
 
+  // The known kinds are the declared slugs, in slug order.
   test("refuses a kind it does not know, and a kinds list with none", () => {
-    expect(() => readConfig({ ...minimal, KUBERNETES_DISCOVERY_KINDS: "cnpg,mariadb" })).toThrow(
-      'KUBERNETES_DISCOVERY_KINDS names "mariadb", which is not a supported kind: cnpg, edbpg, pgo, mongo',
+    expect(() => readConfig({ ...minimal, KUBERNETES_DISCOVERY_KINDS: "cnpg,mariadb" }, DECLARED_ROWS)).toThrow(
+      'KUBERNETES_DISCOVERY_KINDS names "mariadb", which is not a supported kind: cnpg, edbpg, mongo, pgo',
     );
-    expect(() => readConfig({ ...minimal, KUBERNETES_DISCOVERY_KINDS: " , " })).toThrow(
-      "KUBERNETES_DISCOVERY_KINDS must name at least one kind: cnpg, edbpg, pgo, mongo",
+    expect(() => readConfig({ ...minimal, KUBERNETES_DISCOVERY_KINDS: " , " }, DECLARED_ROWS)).toThrow(
+      "KUBERNETES_DISCOVERY_KINDS must name at least one kind: cnpg, edbpg, mongo, pgo",
     );
+  });
+
+  test("refuses the default kind where no bundled package declares it, naming it", () => {
+    const others = DECLARED_ROWS.filter((row) => row.slug !== "cnpg");
+    expect(() => readConfig(minimal, others)).toThrow(
+      'KUBERNETES_DISCOVERY_KINDS is not set, and its default kind "cnpg" is declared by no bundled provider package: edbpg, mongo, pgo',
+    );
+    expect(
+      readConfig({ ...minimal, KUBERNETES_DISCOVERY_KINDS: "pgo" }, others).kinds.map(
+        (row: { slug: string }) => row.slug,
+      ),
+    ).toEqual(["pgo"]);
+  });
+
+  // An operator's key material is never requested, whichever kinds are opted in.
+  test("reserves the names and suffixes every declared kind reserves, whichever kinds are opted in", () => {
+    const lists = reservedSecretLists(DECLARED_ROWS);
+    for (const kinds of [undefined, "cnpg", "mongo", "cnpg,edbpg,mongo,pgo"]) {
+      const read = readConfig(
+        { ...minimal, ...(kinds === undefined ? {} : { KUBERNETES_DISCOVERY_KINDS: kinds }) },
+        DECLARED_ROWS,
+      );
+      expect(read.reservedSecrets).toEqual(lists);
+    }
   });
 
   // A kind whose CRD the cluster does not serve withdraws every namespace (crd_missing), so each is opted in.
   test("reads CloudNativePG alone by default, and each opted-in kind in the contract's order", () => {
     const slugs = (value?: string) =>
-      readConfig({ ...minimal, ...(value === undefined ? {} : { KUBERNETES_DISCOVERY_KINDS: value }) }).kinds.map(
-        (row: { slug: string }) => row.slug,
-      );
+      readConfig(
+        { ...minimal, ...(value === undefined ? {} : { KUBERNETES_DISCOVERY_KINDS: value }) },
+        DECLARED_ROWS,
+      ).kinds.map((row: { slug: string }) => row.slug);
     expect(slugs()).toEqual(["cnpg"]);
     expect(slugs("  ")).toEqual(["cnpg"]);
     for (const slug of ["cnpg", "edbpg", "pgo", "mongo"]) expect(slugs(slug)).toEqual([slug]);
-    expect(slugs("mongo, pgo,edbpg,cnpg")).toEqual(["cnpg", "edbpg", "pgo", "mongo"]);
+    expect(slugs("mongo, pgo,edbpg,cnpg")).toEqual(["cnpg", "edbpg", "mongo", "pgo"]);
   });
 
   test.each([
@@ -763,7 +795,7 @@ describe("readConfig", () => {
     ["1e4", 'KUBERNETES_DISCOVERY_INTERVAL_MS must be an integer of at least 5000, got "1e4"'],
     ["2147483648", 'KUBERNETES_DISCOVERY_INTERVAL_MS must be an integer of at most 2147483647, got "2147483648"'],
   ])("refuses the interval %p", (value, message) => {
-    expect(() => readConfig({ ...minimal, KUBERNETES_DISCOVERY_INTERVAL_MS: value })).toThrow(message);
+    expect(() => readConfig({ ...minimal, KUBERNETES_DISCOVERY_INTERVAL_MS: value }, DECLARED_ROWS)).toThrow(message);
   });
 
   test.each([
@@ -773,13 +805,15 @@ describe("readConfig", () => {
     ["https://k8s#f"],
     ["not a url"],
   ])("refuses the API URL %p", (value) => {
-    expect(() => readConfig({ ...minimal, KUBERNETES_DISCOVERY_API_URL: value })).toThrow(
+    expect(() => readConfig({ ...minimal, KUBERNETES_DISCOVERY_API_URL: value }, DECLARED_ROWS)).toThrow(
       "KUBERNETES_DISCOVERY_API_URL must be an https URL without a user name, password, query or fragment, such as https://kubernetes.default.svc",
     );
   });
 
   test("treats an absent environment as one that names no namespace", () => {
-    expect(() => readConfig(undefined)).toThrow("KUBERNETES_DISCOVERY_NAMESPACES must name at least one namespace");
+    expect(() => readConfig(undefined, DECLARED_ROWS)).toThrow(
+      "KUBERNETES_DISCOVERY_NAMESPACES must name at least one namespace",
+    );
   });
 });
 
@@ -1508,13 +1542,17 @@ describe("reserved names", () => {
     "-pem",
   ];
 
+  // The lists are the union of what every declared kind reserves, which has no order of its own: they compare as sets.
   test("the reserved suffixes and names, and the rule that applies them", () => {
-    expect([...RESERVED_SECRET_SUFFIXES]).toEqual(SUFFIXES);
-    expect([...RESERVED_SECRET_NAMES]).toEqual(["pgo-root-cacert"]);
-    expect(Object.isFrozen(RESERVED_SECRET_SUFFIXES) && Object.isFrozen(RESERVED_SECRET_NAMES)).toBe(true);
-    for (const suffix of SUFFIXES) expect(isReservedSecretName(`orders${suffix}`, new Set())).toBe(true);
-    expect(isReservedSecretName("pgo-root-cacert", new Set())).toBe(true);
-    expect(isReservedSecretName("my-root", new Set(["my-root"]))).toBe(true);
+    const lists = reservedSecretLists(DECLARED_ROWS);
+    expect(new Set(lists.suffixes)).toEqual(new Set(SUFFIXES));
+    expect(lists.suffixes).toHaveLength(SUFFIXES.length);
+    expect(new Set(lists.names)).toEqual(new Set(["pgo-root-cacert"]));
+    expect(lists.names).toHaveLength(1);
+    expect(Object.isFrozen(lists) && Object.isFrozen(lists.suffixes) && Object.isFrozen(lists.names)).toBe(true);
+    for (const suffix of SUFFIXES) expect(isReservedSecretName(`orders${suffix}`, new Set(), lists)).toBe(true);
+    expect(isReservedSecretName("pgo-root-cacert", new Set(), lists)).toBe(true);
+    expect(isReservedSecretName("my-root", new Set(["my-root"]), lists)).toBe(true);
     for (const name of [
       "orders-app",
       "billing-owner",
@@ -1523,7 +1561,7 @@ describe("reserved names", () => {
       "ca",
       "orders-cax",
     ]) {
-      expect(isReservedSecretName(name, new Set(["my-root"]))).toBe(false);
+      expect(isReservedSecretName(name, new Set(["my-root"]), lists)).toBe(false);
     }
   });
 
@@ -1589,11 +1627,12 @@ describe("reserved names", () => {
         { name: "keyfile", db: "x", roles: [] },
       ],
     });
+    // The kinds are listed in slug order, so the MongoDB Community rows come before the Crunchy PGO one.
     expect(await scanWithoutRequests("pgo,mongo")).toEqual([
-      { name: "a-pguser-b-cluster-cert", problem: "reserved_name" },
       { name: "catalog-agent-password", problem: "reserved_name" },
       { name: "pgo-root-cacert", problem: "reserved_name" },
       { name: "catalog-x-keyfile", problem: "reserved_name" },
+      { name: "a-pguser-b-cluster-cert", problem: "reserved_name" },
     ]);
   });
   // PGO names a cluster's default user after the cluster, so its Secret <name>-pguser-<name> ends in -<name>.
@@ -1611,15 +1650,16 @@ describe("reserved names", () => {
       client: client(),
       config: config({ KUBERNETES_DISCOVERY_NAMESPACES: "team-a", KUBERNETES_DISCOVERY_KINDS: "pgo,mongo" }),
     });
+    // The kinds are listed in slug order, so the MongoDB Community rows come before the Crunchy PGO ones.
     expect<unknown>(result.databases.map((entry) => entry.secret)).toEqual([
+      { name: "catalog-admin-config", problem: "reserved_name" },
+      { name: "inventory-config-login", problem: "service_not_found" },
       { name: "monitoring-pguser-monitoring", problem: "reserved_name" },
       { name: "orders-monitoring-pguser-orders-monitoring", problem: "reserved_name" },
       { name: "x-pguser-pguser-x-pguser", problem: "reserved_name" },
       { name: "app-pooler-pguser-app-pooler", problem: "reserved_name" },
       { name: "tls-pem-pguser-tls-pem", problem: "reserved_name" },
       { name: "metrics-monitoring-pguser-reader", problem: "service_not_found" },
-      { name: "catalog-admin-config", problem: "reserved_name" },
-      { name: "inventory-config-login", problem: "service_not_found" },
     ]);
     expect(api.seen.some((seen) => seen.path.includes("/secrets/"))).toBe(false);
   });
@@ -1742,8 +1782,9 @@ describe("reserved names", () => {
     expect<unknown>(await scanWithoutRequests("cnpg,pgo,mongo")).toEqual([
       ...asked.map((name) => ({ name, problem: "reserved_name", reservedBy: reservers[name] ?? keeper })),
       { name: "su-login", problem: "reserved_name", reservedBy: keeper },
-      { name: "pg-pguser-u", problem: "no_database" },
+      // The kinds are listed in slug order, so the MongoDB Community row comes before the Crunchy PGO one.
       { name: "role-b-login", problem: "reserved_name", reservedBy: keeper },
+      { name: "pg-pguser-u", problem: "no_database" },
     ]);
   });
 
@@ -2598,7 +2639,7 @@ describe("main", () => {
   test("refuses a configuration it cannot honour with exit code 2, before any request", async () => {
     const out = logs();
     const code = await main({
-      env: { KUBERNETES_DISCOVERY_NAMESPACES: "team-a" },
+      env: { KUBERNETES_DISCOVERY_NAMESPACES: "team-a", LIBREDB_BUNDLED_PROVIDERS_DIR: api.bundledDirectory },
       stdout: out.stdout,
       stderr: out.stderr,
     });
@@ -2607,6 +2648,100 @@ describe("main", () => {
       "libredb-kubernetes-discovery: invalid configuration: KUBERNETES_DISCOVERY_EXPORT_SECRET must name the export Secret as <namespace>/<name>, such as libredb-studio/libredb-studio-discovery-export\n",
     );
     expect(api.seen).toHaveLength(0);
+  });
+
+  /** main's exit code and its log, run against the fake API with the bundled providers directory `directory`. */
+  async function runWithBundled(directory: string | undefined) {
+    const out = logs();
+    const env: Record<string, string> = { ...api.env() };
+    if (directory === undefined) delete env.LIBREDB_BUNDLED_PROVIDERS_DIR;
+    else env.LIBREDB_BUNDLED_PROVIDERS_DIR = directory;
+    const code = await main({ env, now: () => T0, stdout: out.stdout, stderr: out.stderr });
+    return { code, out };
+  }
+
+  test("stops before any request, with exit code 2 and a reason naming the variable or the file and never its text, without the variable, a readable lock or a readable manifest under the size cap", async () => {
+    const marker = crypto.randomUUID();
+    const unset = await runWithBundled(undefined);
+    expect(unset.code).toBe(2);
+    expect(unset.out.err.join("")).toBe(
+      "libredb-kubernetes-discovery: invalid configuration: LIBREDB_BUNDLED_PROVIDERS_DIR is not set, and the bundled packages' manifests are read from it\n",
+    );
+    const [first, ...rest] = committedBundledPackages();
+    if (first === undefined) throw new Error("no package is bundled");
+    const committed = [first, ...rest];
+    const broken: { packages: BundledPackage[]; lock?: string; names: string }[] = [
+      { packages: [...committed], lock: `{"entries": "${marker}"`, names: "providers.lock.json is not JSON" },
+      {
+        packages: [{ ...first, manifest: `${marker} {` }, ...rest],
+        names: "libredb-provider.json is not JSON",
+      },
+      {
+        packages: [{ ...first, manifest: { marker, pad: "x".repeat(BUNDLED_FILE_BYTES) } }, ...rest],
+        names: `libredb-provider.json is over ${BUNDLED_FILE_BYTES} bytes`,
+      },
+    ];
+    for (const { packages, lock, names } of broken) {
+      const directory = writeBundledProviders(packages);
+      try {
+        if (lock !== undefined) writeFileSync(join(directory, "providers.lock.json"), lock);
+        // oxlint-disable-next-line no-await-in-loop -- the cases share one fake API server, whose requests are counted.
+        const { code, out } = await runWithBundled(directory);
+        expect(code).toBe(2);
+        const line = out.err.join("");
+        expect(line).toStartWith(`libredb-kubernetes-discovery: invalid configuration: ${directory}`);
+        expect(line).toContain(names);
+        expect(line).not.toContain(marker);
+        expect(out.out).toEqual([]);
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    }
+    expect(api.seen).toHaveLength(0);
+  });
+
+  test("stops before any request, with exit code 2, on a declared kind that fails a floor check, naming the package, the engine, the slug and the member", async () => {
+    const kind = plantedKind();
+    kind.plural = "Widgets";
+    const directory = writeBundledProviders([
+      ...committedBundledPackages(),
+      plantedPackage(PLANTED_PACKAGE, PLANTED_ENGINE, [kind]),
+    ]);
+    try {
+      const { code, out } = await runWithBundled(directory);
+      expect(code).toBe(2);
+      const line = out.err.join("");
+      expect(line).toStartWith("libredb-kubernetes-discovery: invalid configuration: ");
+      expect(line).toContain(`the bundled package ${PLANTED_PACKAGE} `);
+      expect(line).toContain(` engine ${PLANTED_ENGINE} `);
+      expect(line).toContain(" kind widget ");
+      expect(line).toContain(" plural ");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+    expect(api.seen).toHaveLength(0);
+  });
+
+  test("lists each opted-in kind the bundled packages declare, in slug order", async () => {
+    const out = logs();
+    const code = await main({
+      env: api.env({ KUBERNETES_DISCOVERY_KINDS: "pgo,mongo,cnpg" }),
+      now: () => T0,
+      stdout: out.stdout,
+      stderr: out.stderr,
+    });
+    expect(code).toBe(0);
+    expect(out.out[0]).toBe(
+      "libredb-kubernetes-discovery: watching 2 namespaces (team-a, team-b) for cnpg, mongo, pgo every 30000 ms, writing libredb-studio/libredb-studio-discovery-export\n",
+    );
+    const lists = api.seen
+      .filter((seen) => seen.path.startsWith("/apis/") && seen.path.includes("/namespaces/team-a/"))
+      .map((seen) => seen.path.split("?")[0]);
+    expect(lists).toEqual([
+      "/apis/postgresql.cnpg.io/v1/namespaces/team-a/clusters",
+      "/apis/mongodbcommunity.mongodb.com/v1/namespaces/team-a/mongodbcommunity",
+      "/apis/postgres-operator.crunchydata.com/v1beta1/namespaces/team-a/postgresclusters",
+    ]);
   });
 
   test("scans once and exits 0 with an export Studio's own parser accepts", async () => {
@@ -2774,35 +2909,9 @@ describe("as a program, under node", () => {
   );
 });
 
-/** The committed bundled packages' resource kinds, as their manifests state them. */
-function committedKinds(): ResourceKind[] {
-  return committedBundledPackages().flatMap((pkg) => {
-    const engines = (pkg.manifest as { engines: { resourceDiscovery?: { kinds: ResourceKind[] } }[] }).engines;
-    return engines.flatMap((engine) => engine.resourceDiscovery?.kinds ?? []);
-  });
-}
-
 /** The rows the exporter builds from the bundled packages `packages`, written out and read back as the image's. */
 function declaredRows(packages?: readonly BundledPackage[]): DeclaredRow[] {
-  const directory = writeBundledProviders(packages);
-  try {
-    const manifests = readBundledManifests({ LIBREDB_BUNDLED_PROVIDERS_DIR: directory });
-    return declaredKinds(manifests) as unknown as DeclaredRow[];
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-}
-
-/** Whether two answers are the same, own keys, undefined members and key order included. */
-function same(a: unknown, b: unknown): boolean {
-  return Bun.deepEquals(a, b, true) && JSON.stringify(a) === JSON.stringify(b);
-}
-
-/** A candidate without its row, which differs by construction. */
-function withoutRow(candidate: ExporterCandidate): Omit<ExporterCandidate, "row"> {
-  const rest: Partial<ExporterCandidate> = { ...candidate };
-  delete rest.row;
-  return rest as Omit<ExporterCandidate, "row">;
+  return declaredExporterRows<DeclaredRow>(packages);
 }
 
 /**
@@ -2998,71 +3107,6 @@ describe("the declared kinds", () => {
       ["pgo", "postgres", "@libredb/provider-postgres"],
     ]);
     expect(Object.isFrozen(rows)).toBe(true);
-  });
-
-  test("the declared kinds expand, reserve, name the Service, require keys and judge ownership as the contract rows do over every odd resource", () => {
-    const kinds = committedKinds();
-    const corpus = kinds.flatMap((kind) => oddResources(kind));
-    const ownerLabels = kinds.flatMap((kind) => (kind.secret.ownerLabel === undefined ? [] : [kind.secret.ownerLabel]));
-    const differences: string[] = [];
-    const counts: Record<string, { candidates: number; leftOut: number; prechecks: number }> = {};
-    const differ = (slug: string, what: string, item: unknown) => {
-      differences.push(`${slug} ${what}: ${JSON.stringify(item)}`);
-    };
-    for (const row of declaredRows()) {
-      const contract = exporterRow(row.slug);
-      expect({ ...row, allowedKeys: [...row.allowedKeys].sort() }).toMatchObject({
-        group: contract.group,
-        version: contract.version,
-        kind: contract.kind,
-        plural: contract.plural,
-        secretType: contract.secretType,
-        secretKeys: [...contract.secretKeys],
-        allowedKeys: [...contract.allowedKeys].sort(),
-      });
-      const count = { candidates: 0, leftOut: 0, prechecks: 0 };
-      counts[row.slug] = count;
-      for (const item of corpus) {
-        const ours = row.expand(item);
-        const theirs = contract.expand(item);
-        count.candidates += ours.candidates.length;
-        count.leftOut += ours.leftOut;
-        count.prechecks += ours.candidates.filter((candidate) => candidate.precheck !== undefined).length;
-        if (!same(row.reserves(item), contract.reserves(item))) differ(row.slug, "reserves", item);
-        if (
-          ours.leftOut !== theirs.leftOut ||
-          !same(ours.candidates.map(withoutRow), theirs.candidates.map(withoutRow))
-        ) {
-          differ(row.slug, "expand", item);
-          continue;
-        }
-        for (const [index, candidate] of ours.candidates.entries()) {
-          const other = theirs.candidates[index] as ExporterCandidate;
-          if (candidate.row !== row) differ(row.slug, "candidate row", item);
-          if (row.serviceName(candidate.resource) !== contract.serviceName(other.resource)) {
-            differ(row.slug, "serviceName", item);
-          }
-          if (!same(row.requiredKeys(candidate), contract.requiredKeys(other))) differ(row.slug, "requiredKeys", item);
-          const name = candidate.resource.metadata.name;
-          for (const secret of oddSecrets(candidate.uid, name, ownerLabels)) {
-            if (
-              row.owns(secret, candidate.resource, candidate.uid) !== contract.owns(secret, other.resource, other.uid)
-            ) {
-              differ(row.slug, `owns ${JSON.stringify(secret)}`, item);
-            }
-          }
-        }
-      }
-    }
-    expect(differences.slice(0, 5)).toEqual([]);
-    expect(differences.length).toBe(0);
-    // Every kind's corpus reaches candidates, left-out rows and, for a kind with prechecks, prechecked candidates.
-    for (const slug of ["cnpg", "edbpg", "mongo", "pgo"]) {
-      expect(counts[slug]?.candidates).toBeGreaterThan(100);
-      expect(counts[slug]?.leftOut).toBeGreaterThan(100);
-    }
-    expect(counts.mongo?.prechecks).toBeGreaterThan(0);
-    expect(counts.pgo?.prechecks).toBeGreaterThan(0);
   });
 
   test.each(FLOOR_ROWS.map((row, index) => [`${index + 1}, ${row.member}`, row] as const))(

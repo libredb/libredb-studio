@@ -17,8 +17,9 @@
  *     has no selector and is not controlled by the row's resource: RBAC cannot narrow `get secrets` by name, and
  *     resource editors choose part of every per-user name;
  *   - it keeps a Secret only when it is of its row's type, belongs to the resource that names it (an ownerReference, or
- *     for the CloudNativePG family its cluster label, or an initdb Secret tied to nothing), holds no key outside its
- *     row's measured set and every key its row requires, so a resource cannot point it at another workload's Secret;
+ *     the owner label its row names, or, for a Secret the resource's author supplies, one tied to nothing), holds no
+ *     key outside its row's measured set and every key its row requires, so a resource cannot point it at another
+ *     workload's Secret;
  *   - one namespace's answers never decide another's: a refusal, a list page over the size bound, a list that does not
  *     end or resources that reserve more than LIMITS.reservedNames Secret names withdraws that namespace alone, and the
  *     database and export bounds are shared fairly among the namespaces, so the editors of one namespace cannot push
@@ -33,10 +34,12 @@
  *   - it writes with the export Secret's resourceVersion as a precondition, keeps the Secret's metadata, which Helm
  *     owns, and retries a conflict once.
  *
- * The contract rows below are the same data as src/lib/seed/kubernetes-discovery-contract.ts; a unit test holds the
- * two together. Like docker/discover.mjs it is hand-written ESM on Node core modules only, every API it uses exists
- * in Node 24, it sits outside src/ and outside the standalone payload, and every I/O dependency is a seam so
- * tests/unit/docker-discover-kubernetes.test.ts can drive it against a fake API server.
+ * Its rows, one per resource kind, are built at start from the kinds the image's bundled provider packages declare in
+ * their manifests (readBundledManifests, declaredKinds), and the operator's providers directory is never read; a unit
+ * test holds them to Studio's table in src/lib/seed/kubernetes-discovery-contract.ts. Like docker/discover.mjs it is
+ * hand-written ESM on Node core modules only, every API it uses exists in Node 24, it sits outside src/ and outside
+ * the standalone payload, and every I/O dependency is a seam so tests/unit/docker-discover-kubernetes.test.ts can
+ * drive it against a fake API server.
  */
 import nodeFs, { realpathSync } from "node:fs";
 import https from "node:https";
@@ -65,28 +68,11 @@ function text(value) {
 const SERVICE_LABEL = /^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$/;
 /** A database user name of a per-user row, Studio's rule: no slash, so no two rows share an id key. */
 const USER_NAME = /^[A-Za-z0-9_.@+-]{1,63}$/;
-/** A MongoDB database name, of a user's own database or of one of its roles. */
-const MONGO_DB_NAME = /^[A-Za-z0-9_-]{1,63}$/;
-/** A Secret name MongoDB Community uses as it computes it, with nothing to normalize. */
+/**
+ * A Secret name a kind whose operator normalizes the names it computes (`secret.nameNormalized`) uses as it computes
+ * it, with nothing to normalize.
+ */
 const PLAIN_SECRET_NAME = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
-/** The roles of a MongoDB user the exporter keeps, the first ones of the resource. */
-const MONGO_ROLES_MAX = 64;
-/** The database MongoDB Community authenticates a user against when the user names none. */
-const MONGO_ADMIN_DATABASE = "admin";
-/** The keys CloudNativePG writes into a `<name>-app` Secret, as measured; EDB writes the same. */
-const CNPG_ALLOWED_KEYS = Object.freeze([
-  "dbname",
-  "fqdn-jdbc-uri",
-  "fqdn-uri",
-  "host",
-  "jdbc-uri",
-  "password",
-  "pgpass",
-  "port",
-  "uri",
-  "user",
-  "username",
-]);
 
 /** The non-empty strings of `values`: the Secret names a resource's spec gives, whatever its other fields hold. */
 function secretNames(values) {
@@ -107,292 +93,12 @@ function ownedBy(secret, uid) {
   return uid !== undefined && references.some((reference) => reference?.uid === uid);
 }
 
-/**
- * A row of the CloudNativePG family: CloudNativePG itself, and EDB Postgres for Kubernetes, its downstream, which writes
- * the same Secrets under its own API group and cluster label. One candidate per Cluster: the Secret named by
- * `.spec.bootstrap.initdb.secret.name` when set, otherwise the `<name>-app` Secret the operator writes.
- */
-function cnpgFamilyRow({ slug, group, clusterLabel }) {
-  /** The initdb Secret the user supplied, or undefined for the operator's `<name>-app`. */
-  const supplied = (resource) => text(resource?.spec?.bootstrap?.initdb?.secret?.name);
-  const row = {
-    slug,
-    group,
-    version: "v1",
-    kind: "Cluster",
-    plural: "clusters",
-    secretType: "kubernetes.io/basic-auth",
-    allowedKeys: CNPG_ALLOWED_KEYS,
-    secretKeys: Object.freeze(["username", "password", "dbname", "port"]),
-    /** The operator's `<name>-app` carries every kept key; a Secret the user supplied, the user and password only. */
-    requiredKeys(candidate) {
-      return supplied(candidate.resource) === undefined
-        ? ["username", "password", "dbname", "port"]
-        : ["username", "password"];
-    },
-    serviceName(resource) {
-      return `${resource.metadata.name}-rw`;
-    },
-    /**
-     * Whether `secret` belongs to the Cluster `resource` prunes, whose UID is `uid`, so a Cluster cannot point the
-     * exporter at another workload's Secret of its namespace. A Secret tied to this Cluster, by an ownerReference to
-     * its UID or the cluster label the operator writes, belongs to it. A Secret named by initdb that is tied to nothing
-     * at all, no ownerReference and no cluster label, belongs to it too; its type, kubernetes.io/basic-auth as the
-     * operator requires, is checked before. Any other Secret does not: another Cluster's `<name>-app` is owned by it.
-     */
-    owns(secret, resource, uid) {
-      const references = Array.isArray(secret?.metadata?.ownerReferences) ? secret.metadata.ownerReferences : [];
-      const label = secret?.metadata?.labels?.[clusterLabel];
-      const labelledHere = typeof label === "string" && label === resource.metadata.name;
-      if (ownedBy(secret, uid) || labelledHere) return true;
-      if (supplied(resource) === undefined) return false;
-      return references.length === 0 && label === undefined;
-    },
-    /**
-     * The Cluster as one candidate, its resource pruned to the fields the contract reads, or left out when it has no
-     * names, names an initdb database that is not 1 to 63 characters (PostgreSQL's identifier bound: Studio's schema
-     * would refuse the whole export, and dropping it would connect to another database), or an initdb Secret that is
-     * not an object name.
-     */
-    expand(item) {
-      const metadata = namedMetadata(item);
-      if (metadata === null) return { candidates: [], leftOut: 1 };
-      const initdb = item.spec?.bootstrap?.initdb;
-      const database = initdb?.database;
-      if (database !== undefined && !(typeof database === "string" && database.length >= 1 && database.length <= 63)) {
-        return { candidates: [], leftOut: 1 };
-      }
-      const kept = {
-        ...(text(initdb?.database) === undefined ? {} : { database: initdb.database }),
-        ...(text(initdb?.secret?.name) === undefined ? {} : { secret: { name: initdb.secret.name } }),
-      };
-      const resource = {
-        metadata,
-        ...(Object.keys(kept).length === 0 ? {} : { spec: { bootstrap: { initdb: kept } } }),
-      };
-      const secretName = supplied(resource) ?? `${metadata.name}-app`;
-      if (!isObjectName(secretName)) return { candidates: [], leftOut: 1 };
-      return { candidates: [{ row, resource, uid: text(item.metadata.uid), secretName }], leftOut: 0 };
-    },
-    /**
-     * The Secrets the Cluster's spec names for its certificates, its superuser and each managed role's password, which
-     * the operator reads and the exporter never exports: scanOnce reserves them for the whole namespace, so no other
-     * resource can name one as its own credential Secret. The operator's own names end in a reserved suffix.
-     */
-    reserves(item) {
-      const spec = item?.spec;
-      const roles = Array.isArray(spec?.managed?.roles) ? spec.managed.roles : [];
-      return secretNames([
-        spec?.certificates?.serverCASecret,
-        spec?.certificates?.serverTLSSecret,
-        spec?.certificates?.replicationTLSSecret,
-        spec?.certificates?.clientCASecret,
-        spec?.superuserSecret?.name,
-        ...roles.map((role) => role?.passwordSecret?.name),
-      ]);
-    },
-  };
-  return Object.freeze(row);
-}
-
-/** Whether `name` is a Crunchy PGO user name: Studio's user name rule, and an RFC 1123 label, PGO's own. */
-function isPgoUser(name) {
-  return typeof name === "string" && USER_NAME.test(name) && LABEL.test(name);
-}
-
-/**
- * Crunchy PGO `PostgresCluster` (`v1beta1`): one candidate per user of `spec.users`, or the default user PGO names after
- * the cluster when that list is absent or empty. Each user's Secret is `<name>-pguser-<user>`, of type Opaque and owned
- * by the cluster. A user that lists no database has a Secret without dbname, so it is marked no_database and its
- * Secret is never requested.
- */
-const PGO_ROW = {
-  slug: "pgo",
-  group: "postgres-operator.crunchydata.com",
-  version: "v1beta1",
-  kind: "PostgresCluster",
-  plural: "postgresclusters",
-  secretType: "Opaque",
-  allowedKeys: Object.freeze([
-    "dbname",
-    "host",
-    "jdbc-uri",
-    "password",
-    "port",
-    "uri",
-    "user",
-    "verifier",
-    "pgbouncer-host",
-    "pgbouncer-port",
-    "pgbouncer-uri",
-    "pgbouncer-jdbc-uri",
-  ]),
-  secretKeys: Object.freeze(["user", "password", "host", "port", "dbname"]),
-  requiredKeys() {
-    return ["user", "password", "host", "port", "dbname"];
-  },
-  serviceName(resource) {
-    return `${resource.metadata.name}-primary`;
-  },
-  owns(secret, _resource, uid) {
-    return ownedBy(secret, uid);
-  },
-  expand(item) {
-    const metadata = namedMetadata(item);
-    if (metadata === null) return { candidates: [], leftOut: 1 };
-    const uid = text(item.metadata.uid);
-    const users = item.spec?.users;
-    if (users === undefined || users === null || (Array.isArray(users) && users.length === 0)) {
-      const secretName = `${metadata.name}-pguser-${metadata.name}`;
-      if (!isObjectName(secretName)) return { candidates: [], leftOut: 1 };
-      return { candidates: [{ row: PGO_ROW, resource: { metadata }, uid, secretName }], leftOut: 0 };
-    }
-    if (!Array.isArray(users)) return { candidates: [], leftOut: 1 };
-    const candidates = [];
-    let leftOut = 0;
-    for (const user of users) {
-      const name = user?.name;
-      const secretName = `${metadata.name}-pguser-${name}`;
-      if (!isPgoUser(name) || !isObjectName(secretName)) {
-        leftOut += 1;
-        continue;
-      }
-      const databases = Array.isArray(user.databases) ? user.databases : [];
-      candidates.push({
-        row: PGO_ROW,
-        resource: { metadata, spec: { users: [{ name }] } },
-        uid,
-        secretName,
-        ...(databases.length === 0 ? { precheck: "no_database" } : {}),
-      });
-    }
-    return { candidates, leftOut };
-  },
-  /** The Secrets the cluster's spec names for its own certificates, reserved for its whole namespace (scanOnce). */
-  reserves(item) {
-    return secretNames([item?.spec?.customTLSSecret?.name, item?.spec?.customReplicationTLSSecret?.name]);
-  },
-};
-Object.freeze(PGO_ROW);
-
-/** A MongoDB Community user as Studio reads it, or null when a name, database or role database is not one Studio accepts. */
-function mongoUser(user) {
-  const name = user?.name;
-  const db = user?.db;
-  const roles = user?.roles ?? [];
-  const secretName = user?.connectionStringSecretName;
-  if (typeof name !== "string" || !USER_NAME.test(name)) return null;
-  if (db !== undefined && !(typeof db === "string" && MONGO_DB_NAME.test(db))) return null;
-  if (!Array.isArray(roles)) return null;
-  const kept = roles.slice(0, MONGO_ROLES_MAX);
-  if (!kept.every((role) => typeof role?.db === "string" && MONGO_DB_NAME.test(role.db))) return null;
-  if (secretName !== undefined && !isObjectName(secretName)) return null;
-  return {
-    name,
-    ...(db === undefined ? {} : { db }),
-    ...(secretName === undefined ? {} : { connectionStringSecretName: secretName }),
-    roles: kept.map((role) => ({ db: role.db })),
-  };
-}
-
-/**
- * MongoDB Community `MongoDBCommunity`: one candidate per user of `spec.users`, none without users. A user's Secret is
- * its connectionStringSecretName, else `<name>-<db>-<user>` when that needs no normalization by the operator, else the
- * user is marked unsupported_name; a Secret kept in another namespace is marked other_namespace. Neither is requested.
- */
-const MONGO_ROW = {
-  slug: "mongo",
-  group: "mongodbcommunity.mongodb.com",
-  version: "v1",
-  kind: "MongoDBCommunity",
-  plural: "mongodbcommunity",
-  secretType: "Opaque",
-  allowedKeys: Object.freeze(["connectionString.standard", "connectionString.standardSrv", "password", "username"]),
-  secretKeys: Object.freeze(["connectionString.standard", "username", "password"]),
-  requiredKeys() {
-    return ["connectionString.standard", "username", "password"];
-  },
-  serviceName(resource) {
-    return resource.spec?.statefulSet?.spec?.serviceName ?? `${resource.metadata.name}-svc`;
-  },
-  owns(secret, _resource, uid) {
-    return ownedBy(secret, uid);
-  },
-  expand(item) {
-    const metadata = namedMetadata(item);
-    if (metadata === null) return { candidates: [], leftOut: 1 };
-    const users = item.spec?.users;
-    if (users === undefined || users === null) return { candidates: [], leftOut: 0 };
-    if (!Array.isArray(users)) return { candidates: [], leftOut: 1 };
-    const serviceName = item.spec.statefulSet?.spec?.serviceName;
-    if (serviceName !== undefined && !(typeof serviceName === "string" && SERVICE_LABEL.test(serviceName))) {
-      return { candidates: [], leftOut: users.length };
-    }
-    const tls = item.spec.security?.tls?.enabled;
-    const shared = {
-      ...(typeof tls === "boolean" ? { security: { tls: { enabled: tls } } } : {}),
-      ...(serviceName === undefined ? {} : { statefulSet: { spec: { serviceName } } }),
-    };
-    const uid = text(item.metadata.uid);
-    const candidates = [];
-    let leftOut = 0;
-    for (const raw of users) {
-      const user = mongoUser(raw);
-      if (user === null) {
-        leftOut += 1;
-        continue;
-      }
-      const resource = { metadata, spec: { users: [user], ...shared } };
-      const computed = `${metadata.name}-${user.db ?? MONGO_ADMIN_DATABASE}-${user.name}`;
-      const secretName = user.connectionStringSecretName ?? computed;
-      if (user.connectionStringSecretName === undefined && !(computed.length <= MAX_SUBDOMAIN && PLAIN_SECRET_NAME.test(computed))) {
-        candidates.push({ row: MONGO_ROW, resource, uid, precheck: "unsupported_name" });
-        continue;
-      }
-      const otherNamespace =
-        raw.connectionStringSecretNamespace !== undefined && raw.connectionStringSecretNamespace !== metadata.namespace;
-      candidates.push({
-        row: MONGO_ROW,
-        resource,
-        uid,
-        secretName,
-        ...(otherNamespace ? { precheck: "other_namespace" } : {}),
-      });
-    }
-    return { candidates, leftOut };
-  },
-  /**
-   * The Secrets the resource's spec names for its TLS certificate and key, its CA certificate and its agent's
-   * certificate, reserved for its whole namespace (scanOnce); the agent's default, agent-certs, ends in a reserved suffix.
-   */
-  reserves(item) {
-    const security = item?.spec?.security;
-    return secretNames([
-      security?.tls?.certificateKeySecretRef?.name,
-      security?.tls?.caCertificateSecretRef?.name,
-      security?.authentication?.agentCertificateSecretRef?.name,
-    ]);
-  },
-};
-Object.freeze(MONGO_ROW);
-
-/**
- * The contract table, one row per supported kind, in Studio's order: the exporter's copy of KUBERNETES_CONTRACT in
- * src/lib/seed/kubernetes-discovery-contract.ts. Adding a row or a key widens what leaves the opted-in namespaces,
- * so it is a separate, reviewed change on both sides.
- */
-export const CONTRACT = Object.freeze([
-  cnpgFamilyRow({ slug: "cnpg", group: "postgresql.cnpg.io", clusterLabel: "cnpg.io/cluster" }),
-  cnpgFamilyRow({ slug: "edbpg", group: "postgresql.k8s.enterprisedb.io", clusterLabel: "k8s.enterprisedb.io/cluster" }),
-  PGO_ROW,
-  MONGO_ROW,
-]);
-
 /*
  * The rows built from the resource kinds the bundled provider packages declare (`resourceDiscovery.kinds` of a
- * manifest), read by the rules every declared kind is read by. A row has the contract row's members, so every other
- * function of this file reads either alike, plus the engine and the package that declare it and the kind's reserved
- * suffixes and names.
+ * manifest), read by the rules every declared kind is read by: the exporter's contract, one row per kind. A row
+ * carries the kind's resource, its Secret's type and keys, how it expands a listed item, names its Service and its
+ * Secret and judges ownership, plus the engine and the package that declare it and the kind's reserved suffixes and
+ * names.
  */
 
 /** A declared kind's value classes (the SDK's `resourceField.as`), each a test of a stated value. */
@@ -923,52 +629,36 @@ export function declaredKinds(manifests) {
   return Object.freeze(rows.sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0)));
 }
 
+/** Distinct texts in code-unit order: a union of lists has no order of its own, so it is given this one. */
+function sortedUnion(lists) {
+  return Object.freeze([...new Set(lists.flat())].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
+}
+
 /**
- * The ends of the Secret names the first-release operators give their key material and internal credentials: CA,
- * server, replication, superuser and Pooler certificate Secrets (CloudNativePG, EDB), cluster, replication and instance
- * certificates, pgBackRest and PgBouncer Secrets, and the monitoring and the deprecated default user's credentials
- * (Crunchy PGO), keyfiles, agent passwords, automation configs, SCRAM credentials, certificates, and the agent's
- * certificate with its private key in PEM form (MongoDB). A credential Secret whose name ends in one is never
- * requested, whatever the resource says: RBAC cannot narrow `get secrets` by name, and resource editors choose part of
- * every per-user name.
+ * The names of the Secrets the operators of every declared kind in `kinds` keep for their key material and internal
+ * credentials: the union of every kind's `reservedSuffixes` (a name that ends in one) and `reservedNames` (a whole
+ * name). A credential Secret whose name is one is never requested, whatever the resource says and whichever kinds are
+ * opted in: RBAC cannot narrow `get secrets` by name, and resource editors choose part of every per-user name.
  */
-export const RESERVED_SECRET_SUFFIXES = Object.freeze([
-  "-ca",
-  "-server",
-  "-replication",
-  "-superuser",
-  "-pooler",
-  "-cluster-cert",
-  "-replication-cert",
-  "-certs",
-  "-pgbackrest",
-  "-pgbouncer",
-  "-monitoring",
-  "-pguser",
-  "-keyfile",
-  "-agent-password",
-  "-config",
-  "-scram-credentials",
-  "-ca-certificate",
-  "-server-certificate-key",
-  "-prometheus-certificate-key",
-  "-pem",
-]);
+export function reservedSecretLists(kinds) {
+  return Object.freeze({
+    suffixes: sortedUnion(kinds.map((row) => row.reservedSuffixes)),
+    names: sortedUnion(kinds.map((row) => row.reservedNames)),
+  });
+}
 
-/** Whole names that are never requested: Crunchy PGO's root certificate authority. */
-export const RESERVED_SECRET_NAMES = Object.freeze(["pgo-root-cacert"]);
-
-/** Whether an operator keeps the Secret name `name` for itself: a reserved name, or one with a reserved suffix. */
-function isOperatorSecretName(name) {
-  return RESERVED_SECRET_NAMES.includes(name) || RESERVED_SECRET_SUFFIXES.some((suffix) => name.endsWith(suffix));
+/** Whether an operator keeps the Secret name `name` for itself: a name of `lists`, or one with a suffix of it. */
+function isOperatorSecretName(name, lists) {
+  return lists.names.includes(name) || lists.suffixes.some((suffix) => name.endsWith(suffix));
 }
 
 /**
  * Whether a credential Secret named `name` must not be requested: one its namespace's listed resources reserve
- * (`reserved`, a Set or a Map of the names), a reserved name or one with a reserved suffix.
+ * (`reserved`, a Set or a Map of the names), or one an operator keeps for itself (`lists`, reservedSecretLists's
+ * answer).
  */
-export function isReservedSecretName(name, reserved) {
-  return reserved.has(name) || isOperatorSecretName(name);
+export function isReservedSecretName(name, reserved, lists) {
+  return reserved.has(name) || isOperatorSecretName(name, lists);
 }
 
 /**
@@ -985,8 +675,8 @@ function reserver(row, item, namespace) {
  * first listed resource that does (`reservedBy`), so whoever reads the reason can see which resource withdrew the row;
  * a name an operator keeps for itself names none.
  */
-function reservedEntry(name, reserved) {
-  const by = isOperatorSecretName(name) ? null : (reserved.get(name) ?? null);
+function reservedEntry(name, reserved, lists) {
+  const by = isOperatorSecretName(name, lists) ? null : (reserved.get(name) ?? null);
   return { name, problem: "reserved_name", ...(by === null ? {} : { reservedBy: by }) };
 }
 
@@ -995,8 +685,9 @@ function reservedEntry(name, reserved) {
  * ExternalName Service is a DNS alias anyone who may create Services can point outside the namespace, so it never can.
  * A Service with a selector routes to the namespace's own pods. A selector-less Service routes to whatever endpoints
  * were written for it, which the edit and admin roles cannot write themselves on a cluster created at Kubernetes 1.22
- * or later (an upgraded cluster keeps that right in both), so it can only when the resource controls it, as Crunchy
- * PGO controls its primary Service: an ownerReference with controller true and the resource's UID, kind and group.
+ * or later (an upgraded cluster keeps that right in both), so it can only when the resource controls it, as an operator
+ * controls the Service it creates for its resource: an ownerReference with controller true and the resource's UID,
+ * kind and group.
  * Neither is a boundary (docs/SECURITY.md, the note to row 3.34): an editor may forge the reference, write endpoints
  * on an upgraded cluster, or write them with the ServiceAccount of a database pod they can exec into.
  */
@@ -1037,7 +728,7 @@ export const LIMITS = Object.freeze({
   // A Secret holds at most 1 MiB; this leaves room for the key.
   exportBytes: 983040,
   responseBytes: 16777216,
-  // etcd keeps no object over 1.5 MiB by default, so a full page stays under responseBytes.
+  // The API server's store keeps no object over 1.5 MiB by default, so a full page stays under responseBytes.
   pageSize: 10,
   pages: 100,
   // The distinct Secret names one namespace's listed resources may reserve; real clusters name a few dozen.
@@ -1203,10 +894,12 @@ function apiUrlSetting(raw) {
 }
 
 /**
- * The exporter's configuration. Throws on a value it cannot honour rather than guessing: a typo in a namespace must
- * stop the exporter with a reason in its log, not export another set.
+ * The exporter's configuration, over `kinds`, the rows of every kind the bundled packages declare (declaredKinds's
+ * answer): the opted-in kinds are those rows, in slug order, and the reserved Secret names are those of every row,
+ * opted in or not. Throws on a value it cannot honour rather than guessing: a typo in a namespace must stop the
+ * exporter with a reason in its log, not export another set.
  */
-export function readConfig(env) {
+export function readConfig(env, kinds) {
   const source = env ?? {};
   const namespaces = listSetting(source.KUBERNETES_DISCOVERY_NAMESPACES);
   if (namespaces.length === 0) throw new Error("KUBERNETES_DISCOVERY_NAMESPACES must name at least one namespace");
@@ -1223,22 +916,31 @@ export function readConfig(env) {
   const parts = trimmed(source.KUBERNETES_DISCOVERY_EXPORT_SECRET).split("/");
   if (parts.length !== 2 || !isLabel(parts[0]) || !isObjectName(parts[1])) throw new Error(EXPORT_SECRET_MESSAGE);
 
-  const known = CONTRACT.map((row) => row.slug).join(", ");
-  let kinds = CONTRACT.filter((row) => DEFAULTS.kinds.includes(row.slug));
-  if (trimmed(source.KUBERNETES_DISCOVERY_KINDS) !== "") {
+  const known = kinds.map((row) => row.slug).join(", ");
+  let opted;
+  if (trimmed(source.KUBERNETES_DISCOVERY_KINDS) === "") {
+    const undeclared = DEFAULTS.kinds.find((slug) => !kinds.some((row) => row.slug === slug));
+    if (undeclared !== undefined) {
+      throw new Error(
+        `KUBERNETES_DISCOVERY_KINDS is not set, and its default kind "${undeclared}" is declared by no bundled provider package: ${known}`,
+      );
+    }
+    opted = kinds.filter((row) => DEFAULTS.kinds.includes(row.slug));
+  } else {
     const slugs = listSetting(source.KUBERNETES_DISCOVERY_KINDS);
     if (slugs.length === 0) throw new Error(`KUBERNETES_DISCOVERY_KINDS must name at least one kind: ${known}`);
-    const unknown = slugs.find((slug) => !CONTRACT.some((row) => row.slug === slug));
+    const unknown = slugs.find((slug) => !kinds.some((row) => row.slug === slug));
     if (unknown !== undefined) {
       throw new Error(`KUBERNETES_DISCOVERY_KINDS names "${unknown}", which is not a supported kind: ${known}`);
     }
-    kinds = CONTRACT.filter((row) => slugs.includes(row.slug));
+    opted = kinds.filter((row) => slugs.includes(row.slug));
   }
 
   return {
     namespaces,
     exportSecret: { namespace: parts[0], name: parts[1] },
-    kinds,
+    kinds: opted,
+    reservedSecrets: reservedSecretLists(kinds),
     intervalMs: integerSetting(
       source,
       "KUBERNETES_DISCOVERY_INTERVAL_MS",
@@ -1487,13 +1189,13 @@ async function checkService(client, { row, resource, uid }, services) {
 
 /**
  * A candidate's Secret entry: the problem decided before any request, or a reserved name (`reserved` maps each name its
- * namespace's listed resources reserve to the first of them that does), or the Service check's refusal, each without
- * requesting the Secret; otherwise what reading the Secret gives.
+ * namespace's listed resources reserve to the first of them that does; `lists` holds the names the operators keep), or
+ * the Service check's refusal, each without requesting the Secret; otherwise what reading the Secret gives.
  */
-async function readCandidate(client, candidate, services, reserved) {
+async function readCandidate(client, candidate, services, reserved, lists) {
   const { secretName, precheck } = candidate;
   if (precheck !== undefined) return { ...(secretName === undefined ? {} : { name: secretName }), problem: precheck };
-  if (isReservedSecretName(secretName, reserved)) return reservedEntry(secretName, reserved);
+  if (isReservedSecretName(secretName, reserved, lists)) return reservedEntry(secretName, reserved, lists);
   const problem = await checkService(client, candidate, services);
   if (problem !== null) return { name: secretName, problem };
   return readCredentialSecret(client, candidate);
@@ -1649,7 +1351,7 @@ export async function scanOnce({ client, config, limits = LIMITS }) {
     for (const [index, listing] of listings.entries()) {
       for (const candidate of listing.found.slice(0, shares[index])) {
         // oxlint-disable-next-line no-await-in-loop -- one request at a time keeps the API server's load flat.
-        const secret = await readCandidate(client, candidate, services, listing.reserved);
+        const secret = await readCandidate(client, candidate, services, listing.reserved, config.reservedSecrets);
         databases.push({ kind: candidate.row.slug, resource: candidate.resource, secret });
       }
     }
@@ -1807,8 +1509,9 @@ export function createExporter({ config, client, now, info, warn, limits = LIMIT
  * Entry point. Reads the configuration, then scans and writes every KUBERNETES_DISCOVERY_INTERVAL_MS until SIGTERM or
  * SIGINT. It runs as PID 1 in its container, where the kernel ignores a signal that has no handler, so without these
  * handlers a rollout would wait for the kubelet's SIGKILL. A request in flight is aborted and its scan writes nothing.
- * With KUBERNETES_DISCOVERY_ONCE=1 it scans once and resolves 0 when the export was written, 1 when not. Exit code 2
- * is a configuration it cannot honour.
+ * With KUBERNETES_DISCOVERY_ONCE=1 it scans once and resolves 0 when the export was written, 1 when not. Exit code 2,
+ * before any request, is a configuration it cannot honour: the bundled packages' manifests unreadable, a declared kind
+ * that fails a floor check, or a setting it cannot read over the declared kinds.
  */
 export async function main({ env, request, readFile, now, stdout, stderr, signals } = {}) {
   const environment = env ?? process.env;
@@ -1821,7 +1524,7 @@ export async function main({ env, request, readFile, now, stdout, stderr, signal
 
   let config;
   try {
-    config = readConfig(environment);
+    config = readConfig(environment, declaredKinds(readBundledManifests(environment)));
   } catch (error) {
     warn(`invalid configuration: ${describeError(error)}`);
     return 2;

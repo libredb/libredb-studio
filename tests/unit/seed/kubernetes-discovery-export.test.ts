@@ -16,7 +16,8 @@ import {
   parseKubernetesDiscoveryExport,
   type KubernetesDiscoveryExport,
 } from "@/lib/seed/kubernetes-discovery-export";
-import { buildExport, CONTRACT, LIMITS } from "../../../docker/discover-kubernetes.mjs";
+import { buildExport, LIMITS } from "../../../docker/discover-kubernetes.mjs";
+import { declaredExporterRows } from "../../helpers/kubernetes-discovery/declared-rows";
 
 const NOW = "2026-10-28T08:00:00.000Z";
 const PASSWORD = "not-a-real-password-orders";
@@ -561,7 +562,7 @@ describe("parseKubernetesDiscoveryExport", () => {
         "connectionString.standard",
       ]);
       const kept = new Set<string>();
-      for (const row of CONTRACT as readonly { secretKeys: readonly string[] }[]) {
+      for (const row of declaredExporterRows<{ secretKeys: readonly string[] }>()) {
         for (const key of row.secretKeys) kept.add(key);
       }
       expect(kept).toEqual(new Set<string>(KUBERNETES_DISCOVERY_SECRET_KEYS));
