@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   assertNoViolations,
   CHILD_IMPORT_META,
   childViolations,
   hostViolations,
   inputPackage,
-  OPTIONAL_REQUIRES,
   repoPath,
   WEBVIEW_FORBIDDEN_PACKAGES,
   WEBVIEW_SINGLE_COPY,
@@ -183,7 +184,7 @@ describe("childViolations", () => {
       [],
       "node_modules/ssh2/",
     ],
-    ["an external on neither CHILD_EXTERNALS nor OPTIONAL_REQUIRES", [], ["better-sqlite3"], "better-sqlite3"],
+    ["an external not on CHILD_EXTERNALS", [], ["better-sqlite3"], "better-sqlite3"],
     ["the Oracle driver left external, which its provider package bundles", [], ["oracledb"], "oracledb"],
   ];
   for (const [label, inputs, externals, prefix] of cases) {
@@ -230,74 +231,21 @@ describe("childViolations", () => {
     ]);
   });
 
-  it("reports vscode, or an external on neither list, once however many inputs import it", () => {
+  it("reports vscode, or an external not on CHILD_EXTERNALS, once however many inputs import it", () => {
     const twice = metafile(["src/backend/main.ts", "src/backend/start.ts"], ["vscode", "left-pad"]);
     twice.inputs["src/backend/start.ts"].imports = twice.inputs["src/backend/main.ts"].imports;
     assert.deepEqual(childViolations(twice, wd), [
       "vscode: the child never imports vscode",
-      "left-pad: an external import that is not on CHILD_EXTERNALS or OPTIONAL_REQUIRES",
-    ]);
-  });
-});
-
-describe("childViolations and OPTIONAL_REQUIRES", () => {
-  it("names the nine optional packages the bundled drivers require inside their own try", () => {
-    assert.deepEqual(Object.keys(OPTIONAL_REQUIRES).sort(), [
-      "@aws-sdk/credential-providers",
-      "@mongodb-js/zstd",
-      "cardinal",
-      "gcp-metadata",
-      "kerberos",
-      "mongodb-client-encryption",
-      "pg-native",
-      "snappy",
-      "socks",
+      "left-pad: an external import that is not on CHILD_EXTERNALS",
     ]);
   });
 
-  it("accepts an optional require() from a package OPTIONAL_REQUIRES names for it", () => {
+  // A driver reaches no bundle since the engines moved into provider packages, which the child does not bundle, so an
+  // optional package a driver requires inside its own try has no requirer the child could accept.
+  it("an optional require left external is refused like any external the child does not list", () => {
     assert.deepEqual(
       childViolations(oneExternal("../node_modules/mongodb/lib/deps.js", "snappy", "require-call"), wd),
-      [],
-    );
-    assert.deepEqual(
-      childViolations(oneExternal("../node_modules/pg/lib/native/client.js", "pg-native", "require-call"), wd),
-      [],
-    );
-    assert.deepEqual(
-      childViolations(
-        oneExternal("../node_modules/cassandra-driver/lib/insights-client.js", "kerberos", "require-call"),
-        wd,
-      ),
-      [],
-    );
-  });
-
-  it("refuses an optional require from a package OPTIONAL_REQUIRES does not name for it", () => {
-    assert.deepEqual(childViolations(oneExternal("../node_modules/pg/lib/client.js", "snappy", "require-call"), wd), [
-      "snappy: required from node_modules/pg/lib/client.js, but OPTIONAL_REQUIRES lets only mongodb require it",
-    ]);
-  });
-
-  it("refuses an optional require from first-party code, which never makes one", () => {
-    assert.deepEqual(childViolations(oneExternal("../src/lib/db/x.ts", "kerberos", "require-call"), wd), [
-      "kerberos: required from src/lib/db/x.ts, but OPTIONAL_REQUIRES lets only mongodb, cassandra-driver require it",
-    ]);
-  });
-
-  it("refuses an optional package imported other than by a require() call", () => {
-    assert.deepEqual(
-      childViolations(oneExternal("../node_modules/mongodb/lib/deps.js", "snappy", "import-statement"), wd),
-      [
-        "snappy: imported by import-statement from node_modules/mongodb/lib/deps.js; an optional require must be a require() call",
-      ],
-    );
-  });
-
-  it("refuses a require() of a package on neither list, whoever makes it", () => {
-    assert.deepEqual(
-      childViolations(oneExternal("../node_modules/mongodb/lib/deps.js", "left-pad", "require-call"), wd),
-      ["left-pad: an external import that is not on CHILD_EXTERNALS or OPTIONAL_REQUIRES"],
+      ["snappy: an external import that is not on CHILD_EXTERNALS"],
     );
   });
 
@@ -316,35 +264,6 @@ describe("childViolations and OPTIONAL_REQUIRES", () => {
       outputs: { "dist/backend.js": { bytes: 1, inputs: {}, imports: [] } },
     };
     assert.deepEqual(childViolations(elided, wd), []);
-  });
-
-  it("refuses an optional package an output leaves external when no input imports it", () => {
-    const orphan = {
-      inputs: { "src/backend/main.ts": { bytes: 1, imports: [] } },
-      outputs: {
-        "dist/backend.js": {
-          bytes: 1,
-          inputs: {},
-          imports: [{ path: "snappy", kind: "require-call", external: true }],
-        },
-      },
-    };
-    assert.deepEqual(childViolations(orphan, wd), ["snappy: an output leaves it external, but no input imports it"]);
-  });
-
-  it("reports an optional require once per offending importer", () => {
-    const record = { path: "snappy", kind: "require-call", external: true };
-    const twice = {
-      inputs: {
-        "../node_modules/pg/lib/client.js": { bytes: 1, imports: [record, record] },
-        "../node_modules/pg/lib/index.js": { bytes: 1, imports: [record] },
-      },
-      outputs: { "dist/backend.js": { bytes: 1, inputs: {}, imports: [record] } },
-    };
-    assert.deepEqual(childViolations(twice, wd), [
-      "snappy: required from node_modules/pg/lib/client.js, but OPTIONAL_REQUIRES lets only mongodb require it",
-      "snappy: required from node_modules/pg/lib/index.js, but OPTIONAL_REQUIRES lets only mongodb require it",
-    ]);
   });
 });
 
@@ -399,12 +318,23 @@ describe("webviewViolations", () => {
       "@monaco-editor/loader",
       "sonner",
       "pg",
-      "mysql2",
-      "mssql",
-      "tedious",
-      "mongodb",
     ]);
     assert.deepEqual(WEBVIEW_SINGLE_COPY, ["react", "react-dom", "get-nonce"]);
+  });
+
+  // A provider package's code, and with it its driver, is refused by the workspace package rule, so the list names a
+  // driver only where Studio's own code imports it: pg, the storage layer's driver.
+  it("the webview's forbidden packages name no driver a provider package depends on, but one Studio depends on itself", () => {
+    const repository = join(__dirname, "..", "..", "..", "..");
+    const readJson = (path: string) => JSON.parse(readFileSync(join(repository, path), "utf8"));
+    const studio = new Set(Object.keys(readJson("package.json").dependencies ?? {}));
+    const bundled: string[] = readJson("distribution/bundled-providers.json").packages;
+    const drivers = new Set(bundled.flatMap((dir) => Object.keys(readJson(`${dir}/package.json`).dependencies ?? {})));
+    assert.ok(bundled.length > 0, "distribution/bundled-providers.json lists no package");
+    assert.deepEqual(
+      WEBVIEW_FORBIDDEN_PACKAGES.filter((name) => drivers.has(name) && !studio.has(name)),
+      [],
+    );
   });
 
   it("refuses an external import", () => {

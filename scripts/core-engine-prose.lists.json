@@ -169,16 +169,6 @@
       "reason": "the server half of the SQL language pack (SQL_SERVER_PACK, SqlServerDialect), not the product"
     },
     {
-      "paths": "^vscode-extension/scripts/bundle-checks\\.mjs$",
-      "words": [
-        "mongodb",
-        "mysql",
-        "mssql",
-        "cassandra"
-      ],
-      "reason": "npm package names of drivers in the extension's bundle rules, not prose about the engine"
-    },
-    {
       "paths": "^vscode-extension/scripts/coexistence-extensions\\.mjs$",
       "words": [
         "mssql",
