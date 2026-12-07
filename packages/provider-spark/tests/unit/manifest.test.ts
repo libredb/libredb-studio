@@ -13,10 +13,9 @@
  * copies or literals.
  */
 import { describe, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
-import { canonicalJsonText } from "@libredb/provider-sdk/sql";
+import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
@@ -84,15 +83,20 @@ describe("the manifest", () => {
 
   test("the grants equal the legacy register row", () => {
     // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
+    // The digests are of the manifest's own text, restated when #3253 left its none members out.
     expect(engine?.grants).toEqual({
-      grants: { ...legacyRow.grants, metadataEndpoint: false },
+      grants: {
+        ...legacyRow.grants,
+        ...engineDigests(engine as NonNullable<typeof engine>),
+        metadataEndpoint: false,
+      },
       reasons: legacyRow.reasons,
     } as never);
     // The row's grammar digest is the SHA-256 of the canonical text of the grammar the manifest states, so the
-    // reviewed claims stay granted.
-    const digest = createHash("sha256").update(canonicalJsonText(engine?.sqlText?.grammar, "grammar")).digest("hex");
-    expect(digest).toBe(legacyRow.grants.grammarSha256);
-    expect(digest).toBe("cd205f2352246d37e1b2873d1cdcf23ce6696cbc4a769f3bc69b3564d7fc3c71");
+    // reviewed claims stay granted; the legacy row's was taken over the text before #3253 left its none members out.
+    const { grammarSha256: digest } = engineDigests(engine as NonNullable<typeof engine>);
+    expect(digest).toBe(engine?.grants?.grants.grammarSha256 as string);
+    expect(digest).not.toBe(legacyRow.grants.grammarSha256);
     // Spark has no agent leg: no statement language and no agent execution.
     expect(legacyRow.grants.statementLanguage).toBeNull();
     expect(legacyRow.grants.agentExecution).toBe(false);

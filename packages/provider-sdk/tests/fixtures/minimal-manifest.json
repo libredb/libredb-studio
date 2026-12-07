@@ -92,15 +92,7 @@
           },
           "trailingLimitClauses": [],
           "nonNumericRowBounds": [],
-          "confirmForms": [],
-          "confirmCodeForms": [],
-          "confirmFormsWhen": [],
-          "confirmExemptForms": [],
           "formatterLanguage": "postgresql",
-          "completionWords": {
-            "keywords": [],
-            "functions": []
-          },
           "confirmConfigKeys": null,
           "explainExecutesWithAnalyze": false
         },

@@ -12,7 +12,11 @@
  */
 import { describe, expect, test } from "bun:test";
 import { parseConsole, RequestRefusal } from "@libredb/provider-sdk/console";
-import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
+import {
+  type ConsoleData,
+  composeStatementLanguageData,
+  type StatementLanguageData,
+} from "@libredb/provider-sdk/manifest";
 import { consoleRouteReader } from "@/lib/db/console-route-reader";
 import { declaredConsoleLanguage } from "@/lib/db/declared-console-table";
 import { engineStatementLanguageRow } from "@/lib/db/destructive-commands";
@@ -169,9 +173,32 @@ describe("the console-route reader", () => {
     expect(reader.read("POST /items/a%2Db")).toEqual(["read"]);
   });
 
+  test("a console that leaves shortForm, bodyComments and a route's query out refuses a route written without the prefix, a // after the request line and a query string", () => {
+    // One read route under the planted dialect, stating the three facts at their none as the manifests did before #3253,
+    // and leaving them out as they do since: the reader of each refuses the same three texts with the same sentences.
+    const { shortForm: _short, bodyComments: _comments, ...dialect } = CONSOLE_ROUTE_DATA.dialect;
+    const route = { method: "GET", template: "collections", op: "list", class: "read", body: "none" } as const;
+    const leftOut: ConsoleData = { dialect, routes: [route] };
+    const statingNone = {
+      dialect: { ...dialect, shortForm: false, bodyComments: false },
+      routes: [{ ...route, params: [], query: [] }],
+    } as unknown as ConsoleData;
+    const texts = ["GET collections", "GET /collections\n// a note", "GET /collections?wait=true"];
+    const refusals = (data: ConsoleData) => {
+      const reader = consoleRouteReader(CONSOLE_ROUTE_MONACO_ID, data);
+      return texts.map((text) => [text, reader.read(text), reader.refuse(text)]);
+    };
+
+    const expected = refusals(statingNone);
+    for (const [text, read, refusal] of expected)
+      expect([text, read, typeof refusal]).toEqual([text, undefined, "string"]);
+    expect(refusals(leftOut)).toEqual(expected);
+    expect(consoleRouteReader(CONSOLE_ROUTE_MONACO_ID, leftOut).read("GET /collections")).toEqual(["read"]);
+  });
+
   test("a statement language naming the console-route reader compiles to a row of the reader, its asking classes and the dialect's bound", () => {
     const console = statedConsole(CONSOLE_ROUTE_MONACO_ID, CONSOLE_ROUTE_DATA);
-    const row = statementLanguageRow(ENGINE, consoleRouteLanguageData(), console, null);
+    const row = statementLanguageRow(ENGINE, composeStatementLanguageData(consoleRouteLanguageData()), console, null);
     if (row === null) throw new Error("the console-route language compiled to no row");
     expect(Object.isFrozen(row)).toBe(true);
     expect([...row.operations]).toEqual(["write", "destructive", "admin"]);
@@ -192,11 +219,11 @@ describe("the console-route reader", () => {
 
     // No console is no stated class: a host defect, since admission refuses the reader without one.
     expect(statedConsole(CONSOLE_ROUTE_MONACO_ID, undefined)).toBeNull();
-    expect(() => statementLanguageRow(ENGINE, consoleRouteLanguageData(), null, null)).toThrow(
-      /The engine "acmeconsoleroute" declares the console-route reader and states no console as data/,
-    );
+    expect(() =>
+      statementLanguageRow(ENGINE, composeStatementLanguageData(consoleRouteLanguageData()), null, null),
+    ).toThrow(/The engine "acmeconsoleroute" declares the console-route reader and states no console as data/);
     // The reader that names no operation reads no console, whether or not one is stated.
-    const namesNone = consoleRouteLanguageData();
+    const namesNone = composeStatementLanguageData(consoleRouteLanguageData());
     const none = statementLanguageRow(
       ENGINE,
       { ...namesNone, confirmation: { ...namesNone.confirmation, reader: "names-no-operation", operations: [] } },

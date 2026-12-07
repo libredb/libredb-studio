@@ -11,15 +11,12 @@ import { describe, expect, test } from "bun:test";
 import { AGENT_DNS_LABEL_PATTERN, checkAgentReadingRequest } from "@libredb/provider-sdk/calls";
 import { composeDeclaredAdmission } from "@/lib/db/operations/declared-language-read";
 import { declaredReadingDescriptor, declaredReadingInput } from "@/lib/db/operations/declared-reading";
-import { acmereadData, acmereadReading } from "../../../helpers/declared-agent-language";
+import { acmereadData, acmereadReading, composedAgentOf } from "../../../helpers/declared-agent-language";
 
 const READING = acmereadReading("acmedescribed");
 
 /** The planted language's one admission: its declared form, which names no reader. */
-const ADMISSION = composeDeclaredAdmission(
-  (acmereadData("acmedescribed").agent as NonNullable<ReturnType<typeof acmereadData>["agent"]>).request,
-  null,
-);
+const ADMISSION = composeDeclaredAdmission(composedAgentOf(acmereadData("acmedescribed")).request, null);
 
 describe("a declared reading's descriptor", () => {
   test("a declared reading's descriptor is Studio's fixed facts with the reading's cost and composed input", () => {

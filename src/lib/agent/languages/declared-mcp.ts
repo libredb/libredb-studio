@@ -29,7 +29,7 @@ import type {
   AgentMcpReadPastCount,
   AgentMcpText,
   AgentText,
-  StatementLanguageAgent,
+  ComposedStatementLanguageAgent,
 } from "@libredb/provider-sdk/manifest";
 import { z } from "zod";
 import { type DeclaredAgentLanguage, filledText } from "./declared-client";
@@ -103,9 +103,7 @@ function readPastText<Count extends keyof ReadPastFills>(
  * The MCP facet of a declared language whose agent part is `agent`, frozen, or null where the part states no MCP
  * statement tool. The tool's name is branded as a declared tool here, and nowhere else.
  */
-export function composeDeclaredMcpFacet(
-  agent: NonNullable<StatementLanguageAgent>,
-): AgentLanguageMcpComposedFacet | null {
+export function composeDeclaredMcpFacet(agent: ComposedStatementLanguageAgent): AgentLanguageMcpComposedFacet | null {
   const { mcp } = agent;
   if (mcp === null) return null;
   const { text, leastTimeout } = mcp;

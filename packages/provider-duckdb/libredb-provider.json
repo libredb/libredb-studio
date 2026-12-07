@@ -302,14 +302,7 @@
               "REPLACE"
             ]
           ],
-          "confirmCodeForms": [],
-          "confirmFormsWhen": [],
-          "confirmExemptForms": [],
           "formatterLanguage": "postgresql",
-          "completionWords": {
-            "keywords": [],
-            "functions": []
-          },
           "confirmConfigKeys": null,
           "explainExecutesWithAnalyze": false
         },
@@ -680,7 +673,7 @@
           "readsSqlText": true,
           "confirmExemptForms": [],
           "decidesAlone": false,
-          "grammarSha256": "399ed678ad79dac9e87920db725c1e966518463bc5c63c19f8f80b12c4ffc396",
+          "grammarSha256": "f99d28e327715ee0bf7f3814e072795c39534b8e69901c49f7b11777019c9aa2",
           "languageSha256": null,
           "connectionFieldClasses": [],
           "metadataEndpoint": false

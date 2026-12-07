@@ -13,11 +13,10 @@
  * that holds a member to its legacy text reads it from those copies or literals.
  */
 import { describe, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
-import { canonicalJsonText } from "@libredb/provider-sdk/sql";
+import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
@@ -109,8 +108,13 @@ describe("the manifest", () => {
 
   test("the grants equal the legacy register row with its three reasons byte for byte", () => {
     // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
+    // The digests are of the manifest's own text, restated when #3253 left its none members out.
     expect(engine?.grants).toEqual({
-      grants: { ...legacyRow.grants, metadataEndpoint: false },
+      grants: {
+        ...legacyRow.grants,
+        ...engineDigests(engine as NonNullable<typeof engine>),
+        metadataEndpoint: false,
+      },
       reasons: legacyRow.reasons,
     } as never);
     expect(Object.keys(legacyRow.reasons).sort()).toEqual([
@@ -125,7 +129,7 @@ describe("the manifest", () => {
     // compute it, so the reviewed SQL text grants hold for the package's grammar unchanged.
     const grammar = engine?.sqlText?.grammar;
     expect(grammar).toEqual(legacyDeclaration.sqlText.grammar as never);
-    const digest = createHash("sha256").update(canonicalJsonText(grammar, "grammar")).digest("hex");
+    const { grammarSha256: digest } = engineDigests(engine as NonNullable<typeof engine>);
     expect(digest).toBe(legacyRow.grants.grammarSha256);
     expect(digest).toBe("ef4009ef7a241d0e9979323053f316a0fdfbfa9559acf03e5d6407ba06b5d5d1");
   });

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { composeStatementLanguageData } from "@libredb/provider-sdk/manifest";
 import type { EngineGrants } from "@/lib/db/claim-grants";
 import type { DatabaseConnection } from "@/lib/db/types";
 import type { QueryResult } from "@/lib/types";
@@ -75,7 +76,7 @@ const { craftedCatalog, withEngineRecord, withLoosestClaims, withStatementLangua
 );
 const CRAFTED = withEngineRecord(craftedCatalog({ libredb: STAND_IN_GRANTS }), "libredb", (engine) => ({
   ...engine,
-  statementLanguageData: ACMEREAD,
+  statementLanguageData: composeStatementLanguageData(ACMEREAD),
 }));
 installServerCatalog(CRAFTED);
 
@@ -213,14 +214,22 @@ describe("a data-declared language in the language registries", () => {
 
     // The load check, read on the module languages this build holds: every language but the declared ones.
     const modules = Object.keys(MODULE_CLIENT_PACKS);
-    expect(declaredAgentLanguages([ACMEREAD, ACMEPLAIN], modules).map(({ id }) => id as string)).toEqual(["acmeread"]);
+    expect(
+      declaredAgentLanguages(
+        [ACMEREAD, ACMEPLAIN].map((data) => composeStatementLanguageData(data)),
+        modules,
+      ).map(({ id }) => id as string),
+    ).toEqual(["acmeread"]);
     expect(modules.length).toBeGreaterThan(0);
-    expect(() => declaredAgentLanguages([acmereadData(modules[0])], modules)).toThrow(
+    expect(() => declaredAgentLanguages([composeStatementLanguageData(acmereadData(modules[0]))], modules)).toThrow(
       `The statement language "${modules[0]}" is declared as data and is also a module language of this build.`,
     );
-    expect(() => declaredAgentLanguages([ACMEREAD, acmereadData()], modules)).toThrow(
-      'The statement language "acmeread" is declared as data twice.',
-    );
+    expect(() =>
+      declaredAgentLanguages(
+        [ACMEREAD, acmereadData()].map((data) => composeStatementLanguageData(data)),
+        modules,
+      ),
+    ).toThrow('The statement language "acmeread" is declared as data twice.');
   });
 
   // The case "a crafted data-declared language on a legacy engine is admitted, refused with its declared sentence and
@@ -236,19 +245,24 @@ describe("a data-declared language in the language registries", () => {
   // cases below.
 });
 
-/** `acmeread`'s data under the name `acmepkgread`, with no MCP tool, which a provider package declares as its own. */
+/**
+ * `acmeread`'s data under the name `acmepkgread`, leaving its MCP tool out, which a provider package declares as its
+ * own.
+ */
 const PKG_LANGUAGE = (() => {
   const data = acmereadData("acmepkgread");
-  return { ...data, agent: { ...(data.agent as NonNullable<typeof data.agent>), mcp: null } };
+  const { mcp: _stated, ...agent } = data.agent as NonNullable<typeof data.agent>;
+  return { ...data, agent };
 })();
 const PKG_AGENT = PKG_LANGUAGE.agent;
 /** The package engine granted its own language, and the one granted `sql`; both take a read-only execute. */
 const PKG_READ = "acmepkgreadengine";
 const PKG_SQL = "acmepkgsqlengine";
-/** A language whose text states a data analysis group, with no MCP tool, and the package engine granted it. */
+/** A language whose text states a data analysis group, leaving its MCP tool out, and the package engine granted it. */
 const PKG_ANALYSIS_LANGUAGE = (() => {
   const data = acmeanalysisData("acmepkganalysis", "run_acme_read", `the read that answers ${randomUUID()}`);
-  return { ...data, agent: { ...(data.agent as NonNullable<typeof data.agent>), mcp: null } };
+  const { mcp: _stated, ...agent } = data.agent as NonNullable<typeof data.agent>;
+  return { ...data, agent };
 })();
 const PKG_ANALYSIS = "acmepkganalysisengine";
 const PKG_PROVIDERS = scratchDirectory("studio-declared-language-drive-");

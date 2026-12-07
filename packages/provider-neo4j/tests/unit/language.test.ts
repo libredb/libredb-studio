@@ -22,6 +22,7 @@ import {
   admitDeclaredRequest,
   type ProviderManifest,
   type StatementLanguageData,
+  composeStatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import { NEO4J_FUNCTIONS } from "../../src/functions";
@@ -82,7 +83,7 @@ describe("the confirmation gate's reading", () => {
       safetyAnalysis: true,
       maxTextBytes: null,
     });
-    expect(data.confirmation).toEqual({
+    expect(composeStatementLanguageData(data).confirmation).toEqual({
       operations: [],
       reader: "names-no-operation",
       decidesAlone: legacy.confirmation.decidesAlone,

@@ -8,11 +8,13 @@
 import { describe, expect, test } from "bun:test";
 import {
   type AgentRequestName,
-  type AgentRequestObjectForm,
   type AgentRequestRefusal,
   type AgentRequestRefusedNames,
   type AgentRequestTextForm,
   admitDeclaredRequest,
+  type ComposedAgentRequestInteger,
+  type ComposedAgentRequestObjectForm,
+  composeStatementLanguageData,
   declaredRequestIdentity,
 } from "@libredb/provider-sdk/manifest";
 
@@ -25,9 +27,10 @@ const refusal = (step: string): AgentRequestRefusal => ({
 /**
  * A form with a selector `read` naming `items` or `names`, a common `limit` integer of 1 to 50 that defaults to 10,
  * a `names` read that refuses `limit` and checks `name`, a name of 1 to 8 lowercase letters that refuses `sys` and
- * every name opening with `tmp`.
+ * every name opening with `tmp`. It states every member a form may leave out, so it is the form as a manifest states it
+ * and as Studio composes it alike.
  */
-const FORM: AgentRequestObjectForm = {
+const FORM: ComposedAgentRequestObjectForm = {
   kind: "json-object",
   maxCharacters: 64,
   refusals: {
@@ -102,6 +105,25 @@ describe("the SDK's admission of a declared request form", () => {
     expect(declaredRequestIdentity(FORM, '{"read":"rows"}')).toBeNull();
   });
 
+  test("an integer rule that leaves its default out gives a read written without the key the identity it has under no default", () => {
+    // The form as Studio's admission holds it: the engine's data composed once, the default it leaves out read as none
+    // (#3253).
+    const stated = FORM.common[0];
+    if (stated === undefined) throw new Error("the form reads no common key");
+    const { default: _stated, ...limitRule } = stated.rule as ComposedAgentRequestInteger;
+    const authored = { ...FORM, common: [{ key: "limit", absent: null, rule: limitRule }] };
+    const composed = composeStatementLanguageData({
+      name: "acmeread",
+      confirmation: { operations: [], reader: "names-no-operation", maxTextBytes: null },
+      agent: { request: authored as never, text: {} as never },
+    })?.agent?.request;
+    if (composed?.kind !== "json-object") throw new Error("the data composes its object form");
+
+    expect(composed.common[0]?.rule).toEqual({ ...limitRule, default: null });
+    expect(declaredRequestIdentity(composed, '{"read":"items"}')).toBe('{"read":"items"}');
+    expect(declaredRequestIdentity(composed, '{"read":"items","limit":10}')).toBe('{"read":"items","limit":10}');
+  });
+
   test("a text form answers its bound and a blank text and admits any other text to its reader", () => {
     const form: AgentRequestTextForm = {
       kind: "text",
@@ -123,7 +145,7 @@ describe("the SDK's admission of a declared request form", () => {
 
   test("a refused group refuses a name containing one of its texts anywhere, after its names and prefixes", () => {
     /** A form with no selector whose one common check reads `topic`, printable ASCII of 1 to 16 characters, under `refused`. */
-    const topicForm = (refused: AgentRequestRefusedNames[]): AgentRequestObjectForm => {
+    const topicForm = (refused: AgentRequestRefusedNames[]): ComposedAgentRequestObjectForm => {
       const rule: AgentRequestName = {
         kind: "name",
         characters: [{ from: "!", to: "~" }],

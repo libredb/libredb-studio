@@ -36,7 +36,7 @@
  * that answered rows, with its artifact and the parsed values; `refused` the event a declared refusal states, with the
  * values and no artifact, or null for a refusal that states none and for every other refusal.
  */
-import type { AgentCuratedReading } from "@libredb/provider-sdk/manifest";
+import type { ComposedAgentCuratedReading } from "@libredb/provider-sdk/manifest";
 import type { z } from "zod";
 import { runAgentReading } from "@/lib/api/agent-reading";
 import { packageFailureAnswer } from "@/lib/api/package-errors";
@@ -94,14 +94,17 @@ export interface DeclaredReadingTool {
 }
 
 /** The values `values` holds for `reading`'s texts: each field the reading states, the empty string where left out. */
-function textValues(reading: AgentCuratedReading, values: Readonly<Record<string, string>>): Record<string, string> {
+function textValues(
+  reading: ComposedAgentCuratedReading,
+  values: Readonly<Record<string, string>>,
+): Record<string, string> {
   return Object.fromEntries(
     reading.input.map(({ name }) => [name, Object.hasOwn(values, name) ? (values[name] as string) : ""]),
   );
 }
 
 /** The parsed values in the reading's field order, as JSON: a reading's repair identity after its operation. */
-function identityOf(reading: AgentCuratedReading, values: Readonly<Record<string, string>>): string {
+function identityOf(reading: ComposedAgentCuratedReading, values: Readonly<Record<string, string>>): string {
   return JSON.stringify(
     reading.input.flatMap(({ name }) => (Object.hasOwn(values, name) ? [[name, values[name]]] : [])),
   );

@@ -11,7 +11,11 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import { parseGrantRegister, type RegisterRow } from "@libredb/grant-register";
-import type { ProviderManifest, StatementLanguageData } from "@libredb/provider-sdk/manifest";
+import {
+  composeStatementLanguageData,
+  type ProviderManifest,
+  type StatementLanguageData,
+} from "@libredb/provider-sdk/manifest";
 import { NextRequest } from "next/server";
 import * as realAuth from "@/lib/auth";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
@@ -156,8 +160,8 @@ function languageManifest(data: NonNullable<StatementLanguageData>): ProviderMan
 /** The planted engine `id` whose SQL text states the completion keyword `keyword`. */
 function sqlManifest(keyword: string, id = "acmecatsql"): ProviderManifest {
   return admittedManifest(id, (engine) => {
-    const sqlText = engine.sqlText as { grammar: { completionWords: { keywords: string[] } } };
-    sqlText.grammar.completionWords.keywords = [keyword];
+    const sqlText = engine.sqlText as { grammar: { completionWords?: { keywords: string[] } } };
+    sqlText.grammar.completionWords = { keywords: [keyword] };
   });
 }
 
@@ -370,7 +374,7 @@ describe("GET /api/engines", () => {
     // reviewed engine's grammar is served, its keyword with it.
     expect(text.includes(keyword)).toBe(false);
     expect(entryOf(body, "acmecatsql").sqlText).toBeNull();
-    expect(entryOf(body, "acmecatsqlreviewed").sqlText?.declared.grammar.completionWords.keywords).toEqual([
+    expect(entryOf(body, "acmecatsqlreviewed").sqlText?.declared.grammar.completionWords?.keywords).toEqual([
       reviewedKeyword,
     ]);
     expect(text.includes(reviewedKeyword)).toBe(true);
@@ -432,8 +436,11 @@ describe("GET /api/engines", () => {
       installServerCatalog(catalog);
       const { catalog: body, text } = await catalogOf(await get());
       const lang = entryOf(body, "acmecatlang");
-      // The declared confirmation part as declared, whatever Studio grants.
-      expect(lang.client.languageConfirmation).toEqual({ name: data.name, confirmation: data.confirmation });
+      // The declared confirmation part as composed from the declaration, whatever Studio grants.
+      expect(lang.client.languageConfirmation).toEqual({
+        name: data.name,
+        confirmation: composeStatementLanguageData(data).confirmation,
+      });
       expect(lang.client.languageConfirmation?.confirmation.decidesAlone).toBe(true);
       expect(Object.keys(lang.client.languageConfirmation ?? {}).sort()).toEqual(["confirmation", "name"]);
       // Studio's grants beside it: restrictive with no row, the row's with one that reviews the data.

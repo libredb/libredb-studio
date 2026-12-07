@@ -13,6 +13,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
@@ -54,9 +55,12 @@ describe("the manifest", () => {
     const { languageSha256, ...grants } = stated.grants;
     const { languageSha256: legacyDigest, ...legacyGrants } = legacyRow.grants;
     // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
-    expect(grants).toEqual({ ...legacyGrants, metadataEndpoint: false } as never);
+    // The digests are of the manifest's own text, restated when #3253 left its none members out.
+    const digests = engineDigests(engine as NonNullable<typeof engine>);
+    expect(grants).toEqual({ ...legacyGrants, grammarSha256: digests.grammarSha256, metadataEndpoint: false } as never);
     expect(legacyDigest).toBeNull();
     expect(languageSha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(languageSha256).toBe(digests.languageSha256 as string);
     // The reasons are the legacy row's but those that named the legacy provider, Studio's agent read or a parked
     // document: each now names where the package holds the claim.
     const { languageSha256: reason, ...reasons } = (stated.reasons ?? {}) as Record<string, string>;

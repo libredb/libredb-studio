@@ -30,7 +30,6 @@ function languageData(change: (data: Editable) => void = () => {}): Data {
       operations: [],
       reader: "names-no-operation",
       decidesAlone: true,
-      safetyAnalysis: false,
       maxTextBytes: null,
     },
     agent: null,
@@ -142,7 +141,6 @@ describe("the language data digest", () => {
       agent: null,
       confirmation: {
         maxTextBytes: null,
-        safetyAnalysis: false,
         decidesAlone: true,
         reader: "names-no-operation",
         operations: [],
@@ -152,7 +150,7 @@ describe("the language data digest", () => {
     const digest = languageDataSha256(data);
 
     expect(canonicalLanguageDataText(data)).toBe(
-      '{"agent":null,"confirmation":{"decidesAlone":true,"maxTextBytes":null,"operations":[],"reader":"names-no-operation","safetyAnalysis":false},"name":"acmeql"}',
+      '{"agent":null,"confirmation":{"decidesAlone":true,"maxTextBytes":null,"operations":[],"reader":"names-no-operation"},"name":"acmeql"}',
     );
     expect(digest).toMatch(/^[0-9a-f]{64}$/);
     expect(digest).toBe(createHash("sha256").update(canonicalLanguageDataText(data)).digest("hex"));
@@ -162,7 +160,10 @@ describe("the language data digest", () => {
       languageData((d) => (d.name = "acmeqm")),
       languageData((d) => (d.confirmation = { ...d.confirmation, operations: ["drop"] })),
       languageData((d) => (d.confirmation = { ...d.confirmation, reader: "names-other" as never })),
-      languageData((d) => (d.confirmation = { ...d.confirmation, decidesAlone: false })),
+      languageData((d) => {
+        const { decidesAlone: _stated, ...confirmation } = d.confirmation;
+        d.confirmation = confirmation;
+      }),
       languageData((d) => (d.confirmation = { ...d.confirmation, safetyAnalysis: true })),
       languageData((d) => (d.confirmation = { ...d.confirmation, maxTextBytes: 1 })),
     ];
@@ -212,7 +213,7 @@ describe("the language data digest", () => {
       languageData((d) => (d.agent = requestForm((f) => (f.common[0].rule.characters[0].to = "y")))),
       languageData((d) => (d.agent = requestForm((f) => (f.common[0].rule.refused[0].prefixes = ["-"])))),
       languageData((d) => (d.agent = requestForm((f) => (f.common[1].rule.maximum = 499)))),
-      languageData((d) => (d.agent = requestForm((f) => (f.common[1].rule.default = null)))),
+      languageData((d) => (d.agent = requestForm((f) => delete f.common[1].rule.default))),
       languageData((d) => (d.agent = requestForm((f) => (f.keys = ["limit", "topic"])))),
     ];
     const digests = changed.map((item) => languageDataSha256(item));
@@ -259,7 +260,7 @@ describe("the language data digest", () => {
   test("the agent part's MCP statement tool is digested with the rest of the data: any changed name, flag, byte, fill or part boundary changes the digest, and member order does not", () => {
     const stated = languageDataSha256(languageData((d) => (d.agent = requestForm())));
     const { request, text, mcp } = requestForm();
-    if (mcp === null) throw new Error("The fixture states an MCP statement tool.");
+    if (mcp === undefined) throw new Error("The fixture states an MCP statement tool.");
     const reordered = languageData((d) => {
       d.agent = {
         mcp: {
@@ -297,7 +298,10 @@ describe("the language data digest", () => {
       languageData(
         (d) => (d.agent = requestForm(undefined, undefined, (m) => (m.text.readPast[1] = { fill: "shewn" }))),
       ),
-      languageData((d) => (d.agent = { ...requestForm(), mcp: null })),
+      languageData((d) => {
+        const { mcp: _stated, ...agent } = requestForm();
+        d.agent = agent;
+      }),
     ];
     const digests = changed.map((item) => languageDataSha256(item));
     expect(digests).not.toContain(stated);
@@ -330,7 +334,6 @@ function consoleData(change: (data: ConsoleData) => void = () => {}): ConsoleDat
       pathPrefix: "/",
       shortForm: true,
       commentMarkers: ["#"],
-      bodyComments: false,
       maxTextBytes: 4096,
       maxDepth: 32,
       maxNodes: 4096,
@@ -353,7 +356,6 @@ function consoleData(change: (data: ConsoleData) => void = () => {}): ConsoleDat
         op: "items/put",
         class: "write",
         params: [{ name: "item", kind: "name" }],
-        query: [],
         body: "required",
       },
     ],

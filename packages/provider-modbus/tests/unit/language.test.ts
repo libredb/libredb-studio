@@ -18,6 +18,7 @@ import {
   admitDeclaredRequest,
   type ProviderManifest,
   type StatementLanguageData,
+  composeStatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
 import { requestReaderCorpus } from "@libredb/provider-sdk/testing";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
@@ -311,8 +312,8 @@ describe("the language's words", () => {
     const { detail, noun } = legacy.grounding.ungrounded;
     expect(`${detail}\n${filled(text.grounding.ungrounded, { noun })}`).toBe(legacy.grounding.ungrounded.text);
     expect(filled(text.advice.shape)).toBe(legacy.advice.shape);
-    expect(agent.mcp).toBeNull();
-    expect(data.confirmation).toEqual({
+    expect(agent.mcp).toBeUndefined();
+    expect(composeStatementLanguageData(data).confirmation).toEqual({
       operations: [],
       reader: "names-no-operation",
       decidesAlone: true,

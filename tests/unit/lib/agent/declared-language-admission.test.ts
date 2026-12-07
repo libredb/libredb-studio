@@ -19,9 +19,12 @@ import type {
   AgentRequestObjectForm,
   AgentRequestRefusal,
   AgentRequestTextForm,
+  ComposedAgentRequestForm,
+  ComposedAgentRequestObjectForm,
+  ComposedStatementLanguageAgent,
   StatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
-import { admitDeclaredRequest } from "@libredb/provider-sdk/manifest";
+import { admitDeclaredRequest, composeStatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { repeatsAKey } from "@libredb/provider-sdk/values";
 import type { AgentDeclaredLanguageId } from "@/lib/agent/agent-manifest";
 import { composeDeclaredServerPack } from "@/lib/agent/languages/declared-server";
@@ -72,9 +75,10 @@ const R = {
  * `acmeread`: the selector `read` names `topics` and `offsets`; `limit` is a common integer 1 to 500 with a default;
  * `topics` refuses `topic` and takes an optional dotted cursor name and a `mode`; `offsets` refuses `mode`, requires a
  * `topic` name (lower-case letters, digits, `_`, `-` and a range of emoji, 2 to 12 code points, refusing `internal`
- * and then anything opening with `_`, `in` or `connect-`) and takes an optional integer cursor.
+ * and then anything opening with `_`, `in` or `connect-`) and takes an optional integer cursor. It is the form as
+ * Studio composes it, each integer rule's default stated, none where it has none.
  */
-const FORM: AgentRequestObjectForm = {
+const FORM: ComposedAgentRequestObjectForm = {
   kind: "json-object",
   maxCharacters: 4096,
   refusals: {
@@ -334,7 +338,7 @@ describe("a data-declared language's admission", () => {
   });
 
   test("a name is a well-formed string whatever its character ranges hold", () => {
-    const wide: AgentRequestObjectForm = {
+    const wide: ComposedAgentRequestObjectForm = {
       ...FORM,
       keys: ["topic"],
       selector: null,
@@ -365,7 +369,7 @@ describe("a data-declared language's admission", () => {
   });
 
   test("a request form with no selector is read by its common checks alone", () => {
-    const common: AgentRequestObjectForm = { ...FORM, keys: ["limit"], selector: null, reads: [] };
+    const common: ComposedAgentRequestObjectForm = { ...FORM, keys: ["limit"], selector: null, reads: [] };
 
     expect(admitDeclaredRequest(common, "{}")).toBeNull();
     expect(admitDeclaredRequest(common, '{"limit": 9}')).toBeNull();
@@ -494,9 +498,9 @@ describe("the census of a declared request form", () => {
   });
 });
 
-/** The object form of a planted reader language, and the reader refusals it declares. */
-function readerForm(data: NonNullable<StatementLanguageData>): AgentRequestObjectForm | AgentRequestTextForm {
-  const form = data.agent?.request;
+/** The form of a planted reader language as Studio composes it, and the reader refusals it declares. */
+function readerForm(data: NonNullable<StatementLanguageData>): ComposedAgentRequestForm {
+  const form = composeStatementLanguageData(data).agent?.request;
   if (form === undefined || form.readerRefusals === undefined) throw new Error("the planted data names no reader");
   return form;
 }
@@ -505,7 +509,7 @@ function readerForm(data: NonNullable<StatementLanguageData>): AgentRequestObjec
  * A host reader of `form` over the package reader `read`, as `readPackageRequest` answers one: an admitted reading as
  * it is, a refusal by a declared code as that refusal, and anything else as the generic refusal; counting each call.
  */
-function hostReader(form: AgentRequestObjectForm | AgentRequestTextForm, read: (text: string) => RequestReading) {
+function hostReader(form: ComposedAgentRequestForm, read: (text: string) => RequestReading) {
   const calls: string[] = [];
   const declared = form.readerRefusals as NonNullable<typeof form.readerRefusals>;
   const reader = (text: string): PackageRequestReading => {
@@ -531,8 +535,9 @@ function readings(
   admission: ReturnType<typeof composeDeclaredAdmission>,
   text: string,
 ) {
-  const agent = data.agent as NonNullable<NonNullable<StatementLanguageData>["agent"]>;
-  const descriptor = declaredLanguageReadDescriptor(data, admission);
+  const composed = composeStatementLanguageData(data);
+  const agent = composed.agent as ComposedStatementLanguageAgent;
+  const descriptor = declaredLanguageReadDescriptor(composed, admission);
   const parsed = descriptor.inputSchema.safeParse({ statement: text });
   const server = composeDeclaredServerPack(name, agent, "x", "x", admission).adapter;
   return {
@@ -621,7 +626,7 @@ describe("a package reader's admission", () => {
     const form = readerForm(data);
     if (form.kind !== "text") throw new Error("the planted form is not a text form");
     const admission = composeDeclaredAdmission(form, hostReader(form, readAcmeText).reader);
-    const { inputSchema } = declaredLanguageReadDescriptor(data, admission);
+    const { inputSchema } = declaredLanguageReadDescriptor(composeStatementLanguageData(data), admission);
     const notAGet = form.readerRefusals.answered[0] as AgentRequestRefusal;
 
     expect(readings("acmetextdescriptor", data, admission, "get sysname")).toEqual({

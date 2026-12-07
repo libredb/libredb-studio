@@ -59,6 +59,7 @@ import type { DatabaseConnection } from "@/lib/types";
 import {
   composeCalls,
   composeObjectModel,
+  composeStatementLanguageData,
   type EditorCompletion,
   type EditorTokenizer,
   type EngineDeclaration,
@@ -488,7 +489,7 @@ describe("one engine record for every engine", () => {
     expect(Object.isFrozen(packaged.maintenance)).toBe(true);
   });
 
-  test("every record carries the statement language data its declaration states, by reference: a package's admitted data, null where none is stated", () => {
+  test("every record carries the statement language data its declaration states, composed: a package's admitted data, null where none is stated", () => {
     const declaring = admittedManifest("acmedatarecord", (engine) => withStatementLanguageData(engine));
     const silent = admittedManifest("acmenodatarecord");
     installServerCatalog(
@@ -500,7 +501,7 @@ describe("one engine record for every engine", () => {
     );
     const stated = declaring.engines[0]?.statementLanguageData;
     if (stated === null || stated === undefined) throw new Error("the fixture declares no statement language data");
-    expect(servedRecord("acmedatarecord").statementLanguageData).toBe(stated);
+    expect(servedRecord("acmedatarecord").statementLanguageData).toEqual(composeStatementLanguageData(stated));
     expect(servedRecord("acmenodatarecord").statementLanguageData).toBeNull();
   });
 
@@ -1096,8 +1097,8 @@ describe("one engine record for every engine", () => {
     const sessionOf = (id: string) => servedPackage(servedRecord(id)).session;
 
     expect(servedRecord("acmereadingsgranted").grants.statementLanguage).toBe("acmereadingsa");
-    expect(sessionOf("acmereadingsgranted").readings).toBe(
-      granted.manifest.engines[0]?.statementLanguageData?.agent?.readings as never,
+    expect(sessionOf("acmereadingsgranted").readings).toEqual(
+      composeStatementLanguageData(granted.manifest.engines[0]?.statementLanguageData)?.agent?.readings as never,
     );
     expect(servedRecord("acmereadingsungranted").grants.statementLanguage).toBeNull();
     expect(Object.hasOwn(sessionOf("acmereadingsungranted"), "readings")).toBe(false);
@@ -1960,8 +1961,9 @@ describe("the set rules", () => {
     const ungranted = languagePackage("acme-module", "acmemodule", acmereadData(generatedLanguage(), moduleTool));
     expect(moduleNamed([ungranted.pkg], registerOf([]), MODULE_MCP_TOOLS)).toEqual([]);
     // A granted language with no MCP tool beside a granted one stating a tool.
-    const silentData = { ...acmereadData(generatedLanguage()), agent: { ...acmereadData().agent, mcp: null } };
-    const silent = languagePackage("acme-no-tool", "acmenotool", silentData as NonNullable<StatementLanguageData>);
+    const { mcp: _stated, ...silentAgent } = acmereadData().agent as NonNullable<StatementLanguageData["agent"]>;
+    const silentData = { ...acmereadData(generatedLanguage()), agent: silentAgent };
+    const silent = languagePackage("acme-no-tool", "acmenotool", silentData);
     expect(named([silent.pkg, one.pkg], registerOf([silent.row, one.row]))).toEqual([]);
     expect(moduleNamed([silent.pkg, one.pkg], registerOf([silent.row, one.row]), MODULE_MCP_TOOLS)).toEqual([]);
     // A granted language with no agent part at all.

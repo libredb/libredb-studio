@@ -27,10 +27,14 @@
  * (`checkExecuteRequest`, `checkRefinement`, `sessionCalls`) and Studio's offers read no authored execute.
  *
  * An engine's statement language data is composed here too (`composeStatementLanguageData`): none, null, where the
- * engine leaves it out, as an engine that speaks SQL or no statement language does, and the data as stated otherwise.
- * Studio's server catalog and its client catalog's projection, and the SDK's testing kit, read the composed data, so no
- * reader tests an authored member against null. A grant's language digest is taken over the authored declaration
- * instead (./digests.ts), never over a composed one.
+ * engine leaves it out, as an engine that speaks SQL or no statement language does, and otherwise the data with each
+ * member it may leave out at its none: whether its reader decides alone and whether the safety analysis may read its
+ * statements, false where it states neither; its agent part's MCP statement tool, null where it states none; each
+ * curated reading's refusals, none where it answers none; and each integer rule's default, under the common checks and
+ * each read's checks of an object request form, null where a read takes none. Studio's server catalog and its client
+ * catalog's projection, and the SDK's testing kit, read the composed data, so no reader tests an authored member against
+ * null. A grant's language digest is taken over the authored declaration instead (./digests.ts), never over a composed
+ * one.
  *
  * It imports the generated types and the leaf table of absent readings only, so it is published as its own leaf
  * subpath, `@libredb/provider-sdk/compose`: a provider package composes its own manifest's model through it, and reads
@@ -38,6 +42,18 @@
  */
 import { absentReading } from "./absent-readings";
 import type {
+  AgentCuratedReading,
+  AgentMcpTool,
+  AgentReadingRefusal,
+  AgentRequestEnumeration,
+  AgentRequestForm,
+  AgentRequestInteger,
+  AgentRequestKeyCheck,
+  AgentRequestName,
+  AgentRequestObjectForm,
+  AgentRequestRead,
+  AgentRequestRule,
+  AgentRequestTextForm,
   AgentWalkScope,
   AgentWalkWhenNoDefault,
   Calls,
@@ -53,6 +69,8 @@ import type {
   ObjectKind,
   ObjectKindId,
   ObjectModel,
+  StatementConfirmation,
+  StatementLanguageAgent,
   StatementLanguageData,
 } from "./manifest-types.generated";
 
@@ -214,15 +232,136 @@ export function composeCalls(calls: Calls): ComposedCalls {
   });
 }
 
-/** An engine's statement language data with each member it may leave out composed: the data as stated. */
-export type ComposedStatementLanguageData = StatementLanguageData;
+/** A statement confirmation with its two claims composed: false where the data leaves a claim out. */
+export interface ComposedStatementConfirmation extends Omit<StatementConfirmation, "decidesAlone" | "safetyAnalysis"> {
+  readonly decidesAlone: boolean;
+  readonly safetyAnalysis: boolean;
+}
+
+/** An integer rule with its default composed: null where a read takes none. */
+export interface ComposedAgentRequestInteger extends Omit<AgentRequestInteger, "default"> {
+  readonly default: number | null;
+}
+
+/** A key's value rule with an integer rule's default composed (`ComposedAgentRequestInteger`). */
+export type ComposedAgentRequestRule = AgentRequestEnumeration | ComposedAgentRequestInteger | AgentRequestName;
+
+/** A key check with its rule composed (`ComposedAgentRequestRule`). */
+export interface ComposedAgentRequestKeyCheck extends Omit<AgentRequestKeyCheck, "rule"> {
+  readonly rule: ComposedAgentRequestRule;
+}
+
+/** A read of an object request form with each of its key checks composed. */
+export interface ComposedAgentRequestRead extends Omit<AgentRequestRead, "checks"> {
+  readonly checks: readonly ComposedAgentRequestKeyCheck[];
+}
+
+/** An object request form with its common checks and its reads composed. */
+export interface ComposedAgentRequestObjectForm extends Omit<AgentRequestObjectForm, "common" | "reads"> {
+  readonly common: readonly ComposedAgentRequestKeyCheck[];
+  readonly reads: readonly ComposedAgentRequestRead[];
+}
+
+/** A request form composed: an object form's integer rules with their defaults, and a text form as stated. */
+export type ComposedAgentRequestForm = ComposedAgentRequestObjectForm | AgentRequestTextForm;
+
+/** A curated reading with its refusals composed: none where it answers none. */
+export interface ComposedAgentCuratedReading extends Omit<AgentCuratedReading, "refusals"> {
+  readonly refusals: readonly AgentReadingRefusal[];
+}
+
+/** An agent part with its request form, its MCP statement tool and its readings composed. */
+export interface ComposedStatementLanguageAgent
+  extends Omit<NonNullable<StatementLanguageAgent>, "request" | "mcp" | "readings"> {
+  readonly request: ComposedAgentRequestForm;
+  readonly mcp: AgentMcpTool | null;
+  readonly readings?: readonly ComposedAgentCuratedReading[];
+}
+
+/**
+ * An engine's statement language data with each member it may leave out composed: its confirmation's two claims, and
+ * its agent part, null where agent mode sends the language no statement.
+ */
+export interface ComposedStatementLanguageData extends Omit<StatementLanguageData, "confirmation" | "agent"> {
+  readonly confirmation: ComposedStatementConfirmation;
+  readonly agent: ComposedStatementLanguageAgent | null;
+}
+
+/**
+ * `checks`, key checks of a request form, each with its rule composed: an integer rule with its default, `none` where
+ * it states none, and a rule of another kind as stated, never given a default. Frozen.
+ */
+function composeChecks(
+  checks: readonly AgentRequestKeyCheck[],
+  none: ComposedAgentRequestInteger["default"],
+): readonly ComposedAgentRequestKeyCheck[] {
+  const composeRule = (rule: AgentRequestRule): ComposedAgentRequestRule =>
+    rule.kind === "integer" ? Object.freeze({ ...rule, default: rule.default ?? none }) : rule;
+  return Object.freeze(checks.map((check) => Object.freeze({ ...check, rule: composeRule(check.rule) })));
+}
+
+/**
+ * `form`, a declared request form, composed: an object form's common checks and each read's checks, each integer
+ * rule's default at the absent reading of its list (`composeChecks`); a text form as stated.
+ */
+function composeRequestForm(form: AgentRequestForm): ComposedAgentRequestForm {
+  if (form.kind !== "json-object") return form;
+  const readDefault = absentReading("engines[].statementLanguageData.agent.request.reads[].checks[].rule.default");
+  return Object.freeze({
+    ...form,
+    common: composeChecks(
+      form.common,
+      absentReading("engines[].statementLanguageData.agent.request.common[].rule.default"),
+    ),
+    reads: Object.freeze(
+      form.reads.map((read) => Object.freeze({ ...read, checks: composeChecks(read.checks, readDefault) })),
+    ),
+  });
+}
+
+/** `reading`, a curated reading, with its refusals composed: none where it leaves them out. */
+function composeReading(reading: AgentCuratedReading): ComposedAgentCuratedReading {
+  return Object.freeze({
+    ...reading,
+    refusals: reading.refusals ?? absentReading("engines[].statementLanguageData.agent.readings[].refusals"),
+  });
+}
+
+/** `agent`, a declared agent part, composed: its request form, its MCP tool, null where it states none, its readings. */
+function composeAgent(agent: NonNullable<StatementLanguageAgent>): ComposedStatementLanguageAgent {
+  const { request, mcp, readings, ...stated } = agent;
+  return Object.freeze({
+    ...stated,
+    request: composeRequestForm(request),
+    mcp: mcp ?? absentReading("engines[].statementLanguageData.agent.mcp"),
+    ...(readings === undefined ? {} : { readings: Object.freeze(readings.map((reading) => composeReading(reading))) }),
+  });
+}
 
 /**
  * `data`, the statement language data an engine declares, composed: null, its absent reading, where the engine leaves
- * it out, and the declared data, by reference, otherwise.
+ * it out; otherwise the data with its confirmation's two claims, false where it leaves one out, and its agent part
+ * composed (`composeAgent`), null where agent mode sends the language no statement. Frozen where it composes a member;
+ * every member it does not compose is the declared one, by reference.
  */
+export function composeStatementLanguageData(data: StatementLanguageData): ComposedStatementLanguageData;
+export function composeStatementLanguageData(
+  data: StatementLanguageData | undefined,
+): ComposedStatementLanguageData | null;
 export function composeStatementLanguageData(
   data: StatementLanguageData | undefined,
 ): ComposedStatementLanguageData | null {
-  return data ?? absentReading("engines[].statementLanguageData");
+  if (data === undefined) return absentReading("engines[].statementLanguageData");
+  const { confirmation, agent } = data;
+  return Object.freeze({
+    ...data,
+    confirmation: Object.freeze({
+      ...confirmation,
+      decidesAlone:
+        confirmation.decidesAlone ?? absentReading("engines[].statementLanguageData.confirmation.decidesAlone"),
+      safetyAnalysis:
+        confirmation.safetyAnalysis ?? absentReading("engines[].statementLanguageData.confirmation.safetyAnalysis"),
+    }),
+    agent: agent === null ? null : composeAgent(agent),
+  });
 }

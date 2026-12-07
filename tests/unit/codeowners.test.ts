@@ -32,12 +32,16 @@ const CODEOWNERS_FILE = ".github/CODEOWNERS";
 /** The repository's owner, whose review every claim-bearing path requests. */
 const OWNER = "@cevheri";
 
-/** The modules that read a grant and compute its claim digests. */
+/**
+ * The modules that read a grant and compute its claim digests, and the table of absent readings, which says what a
+ * member a digest-pinned segment leaves out reads as, so it is part of what a reviewed digest means.
+ */
 const CLAIM_MODULES = [
   "src/lib/db/claim-grants.ts",
   "src/lib/db/grammar-digest.ts",
   "src/lib/db/language-digest.ts",
   "packages/provider-sdk/src/manifest/digests.ts",
+  "packages/provider-sdk/src/manifest/absent-readings.ts",
 ];
 
 /**

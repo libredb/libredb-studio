@@ -5,12 +5,11 @@
  *
  * Moved from Studio's tests/unit/sql/druid-grammar.test.ts with the provider. The checks that read the grammar through
  * a reader only Studio's core holds (its unsafe-statement check and its row limiter) are not carried here: the row
- * bound titles keep the facts the limiter reads, and the reviewed digest is held equal to the legacy register row's.
+ * bound titles keep the facts the limiter reads, and the reviewed digest is held equal to the manifest's own grant's.
  */
-import { createHash } from "node:crypto";
 import { describe, expect, test } from "bun:test";
+import { engineDigests } from "@libredb/provider-sdk/digests";
 import {
-  canonicalJsonText,
   DEFAULT_SQL_GRAMMAR,
   hashRunIsAmbiguous,
   hasUnterminatedSpan,
@@ -34,10 +33,11 @@ const texts = (sql: string) => splitStatements(sql, grammar).map((statement) => 
 const defaultTexts = (sql: string) => splitStatements(sql).map((statement) => statement.sql.trim());
 
 describe("the grammar LibreDB reviewed", () => {
-  test("the manifest's grammar is the one the legacy register row's digest names", () => {
-    const digest = createHash("sha256").update(canonicalJsonText(engine.sqlText.grammar, "grammar")).digest("hex");
-    expect(digest).toBe(legacyRow.grants.grammarSha256);
-    expect(engine.grants.grants.grammarSha256).toBe(digest);
+  test("the manifest's grammar is the one its register row's digest names", () => {
+    // The legacy row's digest was taken over the text before #3253 left its none members out.
+    const { grammarSha256: digest } = engineDigests(engine as never);
+    expect(digest).not.toBe(legacyRow.grants.grammarSha256);
+    expect(engine.grants.grants.grammarSha256).toBe(digest as string);
   });
 });
 

@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
-import { canonicalJsonText } from "@libredb/provider-sdk/sql";
+import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifest from "../../libredb-provider.json" with { type: "json" };
 import { DATABEND_SQL_GRAMMAR } from "../../src/sql-text";
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
@@ -16,12 +15,13 @@ describe("the Databend grammar", () => {
     expect(grammar.confirmForms).toBeUndefined();
   });
 
-  test("the manifest's grammar is the one the legacy register row reviewed, by its digest", () => {
+  test("the manifest's grammar is the one its register row reviews, by its digest", () => {
     // The digest is the SHA-256 of the grammar's canonical text, as Studio's grant reader and its providers:key command
-    // hash an engine's declared grammar.
-    const digest = createHash("sha256")
-      .update(canonicalJsonText(manifest.engines[0].sqlText.grammar, "grammar"))
-      .digest("hex");
-    expect(digest).toBe(legacyRow.grants.grammarSha256);
+    // hash an engine's declared grammar. The legacy row's digest was taken over the text before #3253 left its none
+    // members out.
+    const [engine] = manifest.engines;
+    const { grammarSha256: digest } = engineDigests(engine as never);
+    expect(digest).toBe(engine?.grants.grants.grammarSha256 as string);
+    expect(digest).not.toBe(legacyRow.grants.grammarSha256);
   });
 });

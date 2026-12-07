@@ -14,7 +14,7 @@
  * declared facet reaches no module of any statement language (tests/unit/lib/agent/agent-admission-imports.test.ts),
  * while a registry holds every module language's.
  */
-import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
+import type { ComposedStatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { type AgentClientPacks, MODULE_CLIENT_PACKS } from "./client";
 import {
   composeDeclaredClientPack,
@@ -25,10 +25,7 @@ import {
 import type { AgentLanguageClientPack } from "./pack";
 
 /** Each composition of `composeDeclaredLanguages`, by the array of data it was composed from. */
-const DECLARED_LANGUAGES = new WeakMap<
-  readonly NonNullable<StatementLanguageData>[],
-  readonly DeclaredAgentLanguage[]
->();
+const DECLARED_LANGUAGES = new WeakMap<readonly ComposedStatementLanguageData[], readonly DeclaredAgentLanguage[]>();
 
 /**
  * The agent languages `data` states, in its order, each name branded (`declaredAgentLanguages`), composed once per
@@ -37,7 +34,7 @@ const DECLARED_LANGUAGES = new WeakMap<
  * @throws {Error} Naming the language, where a declared name is a module language's or two data state one name.
  */
 export function composeDeclaredLanguages(
-  data: readonly NonNullable<StatementLanguageData>[],
+  data: readonly ComposedStatementLanguageData[],
 ): readonly DeclaredAgentLanguage[] {
   let languages = DECLARED_LANGUAGES.get(data);
   if (languages === undefined) {

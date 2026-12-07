@@ -18,6 +18,7 @@ import {
   admitDeclaredRequest,
   type ProviderManifest,
   type StatementLanguageData,
+  composeStatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
 import { requestReaderCorpus } from "@libredb/provider-sdk/testing";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
@@ -31,7 +32,7 @@ import { READER_CORPUS } from "../helpers/reader-corpus";
 const manifest = manifestJson as unknown as ProviderManifest;
 const data = manifest.engines[0]?.statementLanguageData as NonNullable<StatementLanguageData>;
 const agent = data.agent;
-if (agent === null || agent.mcp === null) throw new Error("The language data states no agent leg or no MCP tool.");
+if (agent === null || agent.mcp === undefined) throw new Error("The language data states no agent leg or no MCP tool.");
 const form = agent.request as Extract<AgentRequestForm, { kind: "text" }>;
 const text = agent.text;
 const mcp = agent.mcp;
@@ -154,7 +155,7 @@ describe("the language's words", () => {
   test("the language's words are the legacy pack's words, filled as legacy filled them", () => {
     expect(data.name).toBe("opcuaread");
     // The legacy confirmation row: no destructive verb to find, since the seam names eight read services.
-    expect(data.confirmation).toEqual({
+    expect(composeStatementLanguageData(data).confirmation).toEqual({
       operations: [],
       reader: "names-no-operation",
       decidesAlone: true,

@@ -13,6 +13,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { version } from "@libredb/libredb";
 import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
@@ -55,8 +56,10 @@ describe("the manifest", () => {
       readsSqlText: legacyReadsSqlText,
       ...legacyKept
     } = legacy;
-    // Every other grant is the legacy row's: none differs, is added or is removed.
-    expect(kept).toEqual(legacyKept);
+    // Every other grant is the legacy row's: none differs, is added or is removed. The grammar digest is of the
+    // manifest's own text, restated when #3253 left its none members out.
+    const digests = engineDigests(engine as NonNullable<typeof engine>);
+    expect(kept).toEqual({ ...legacyKept, grammarSha256: digests.grammarSha256 });
     // The three the package changed each differ from the legacy value.
     expect(decidesAlone).not.toEqual(legacyDecidesAlone);
     expect(languageSha256).not.toEqual(legacyLanguageSha256);
@@ -68,8 +71,10 @@ describe("the manifest", () => {
     expect(grants?.readsSqlText).toBe(false);
     expect(grants?.decidesAlone).toBe(true);
     expect(grants?.languageSha256).toMatch(/^[0-9a-f]{64}$/);
-    // The grammar digest is kept: the grammar the gate reads is unchanged, and Redis kept the same digest.
-    expect(grants?.grammarSha256).toBe(legacyRow.grants.grammarSha256);
+    expect(grants?.languageSha256).toBe(digests.languageSha256);
+    // The grammar the gate reads is unchanged but for the none members its text leaves out: the legacy row's digest
+    // was taken over the text before #3253 left them out.
+    expect(grants?.grammarSha256).not.toBe(legacyRow.grants.grammarSha256);
   });
 
   test("the reasons keep the legacy register row's but those naming a Studio path, and add the three changed grants'", () => {

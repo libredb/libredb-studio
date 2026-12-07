@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "7adcd15afa098f51a164b5c99125d7930c05dbfb4a5d6beecc3c03231dd4586d";
+export const MANIFEST_SCHEMA_SHA256 = "41e20cc27724ce7fffa5fa44e9717ba0fd132036d38054113e6fe71284a8bc4c";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -165,7 +165,7 @@ export type ExecuteRequestField = "params" | "offset" | "readOnly" | "plan";
 /** An engine's type-id: a lower-case letter, then up to 31 lower-case letters or digits. */
 export type EngineId = string;
 
-/** One engine the package serves. A member is required unless it passes three tests, and a member that passes is optional, its absence the only spelling of none. One spelling: exactly one value, null, false or an empty list, says the engine states nothing there; an enum, a number, a name, a member with two such values, or one whose absent reading would be a positive value is required. Direction: under that value Studio only does less, offering, accepting or stepping past less; a member under whose none value Studio skips a refusal, a confirmation, a mask or a guard, reads a comment, string or statement boundary differently, or writes its own shared form where the engine would not loudly refuse it is required, and a probe shows the direction: one input Studio handles differently under the two values. History: the absent reading is what Studio did before the member existed. An optional member's schema refuses the explicit none by its shape (minItems 1, const true, or no null branch), and the one composer of its segment writes its default as its absent reading: null, false or an empty list, or true for a claim the next sentence names. A policy or MCP claim passes the three tests where its absence reads as its restrictive value, the value under which Studio grants least, or as a none that adds no request of its own: a claim whose restrictive value is true is stated only as false, its shape const false, and reads true where it is left out. A required member of the grants is never converted to optional. A member of the SQL grammar, the statement language data or the console data is part of the text a grant's digest reviews: converting one restates the digest of every engine that held it at its none value, in one reviewed commit, and a member added there later answers the same three tests. A required member is written as null, false or an empty list where the engine has none; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, the agent segment, agent, by an engine that speaks no statement language, the statement language data, statementLanguageData, by an engine that speaks SQL or no statement language, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, the presentation, presentation, the cautions, cautions, the sample, sample, the container discovery, discovery, the resource discovery, resourceDiscovery, and the SQL statement facts, sqlStatements, among them, is left out where the engine has none. */
+/** One engine the package serves. A member is required unless it passes three tests, and a member that passes is optional, its absence the only spelling of none. One spelling: exactly one value, null, false or an empty list, says the engine states nothing there; an enum, a number, a name, a member with two such values, or one whose absent reading would be a positive value is required. Direction: under that value Studio only does less, offering, accepting or stepping past less; a member under whose none value Studio skips a refusal, a confirmation, a mask or a guard, reads a comment, string or statement boundary differently, or writes its own shared form where the engine would not loudly refuse it is required, and a probe shows the direction: one input Studio handles differently under the two values. History: the absent reading is what Studio did before the member existed. An optional member's schema refuses the explicit none by its shape (minItems 1, const true, or no null branch), and the one composer of its segment writes its default as its absent reading: null, false or an empty list, or true for a claim the next sentence names. A policy or MCP claim passes the three tests where its absence reads as its restrictive value, the value under which Studio grants least, or as a none that adds no request of its own: a claim whose restrictive value is true is stated only as false, its shape const false, and reads true where it is left out. A member whose every stated value is a refusal, a caution or a confirmation only the engine's author can write, and whose none switches off no guard of Studio's own, passes too, and its absence reads as the empty list. A required member of the grants is never converted to optional. A member of the SQL grammar, the statement language data or the console data is part of the text a grant's digest reviews: converting one restates the digest of every engine that held it at its none value, in one reviewed commit, and a member added there later answers the same three tests. A required member is written as null, false or an empty list where the engine has none; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, the agent segment, agent, by an engine that speaks no statement language, the statement language data, statementLanguageData, by an engine that speaks SQL or no statement language, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, the presentation, presentation, the cautions, cautions, the sample, sample, the container discovery, discovery, the resource discovery, resourceDiscovery, and the SQL statement facts, sqlStatements, among them, is left out where the engine has none. */
 export interface EngineDeclaration {
   readonly id: EngineId;
   readonly displayName: string;
@@ -1118,26 +1118,26 @@ export interface StatementLanguageData {
   readonly agent: StatementLanguageAgent;
 }
 
-/** What the confirmation gate reads of a statement in the language. operations: the operations that ask a confirmation, under the console-route reader the route classes that ask. reader: the kind of reader that names the operations a statement runs, one of core's or the package's own. function: the package's confirmation reader at the function table, stated exactly where reader is package-function. decidesAlone: true where the reader's answer is the gate's whole answer. safetyAnalysis: true where Studio may send the language's statements to the AI safety analysis. maxTextBytes: the most UTF-8 bytes a statement may hold, or null where the language bounds none. */
+/** What the confirmation gate reads of a statement in the language. operations: the operations that ask a confirmation, under the console-route reader the route classes that ask. reader: the kind of reader that names the operations a statement runs, one of core's or the package's own. function: the package's confirmation reader at the function table, stated exactly where reader is package-function. decidesAlone: true where the reader's answer is the gate's whole answer, left out where it is not. safetyAnalysis: true where Studio may send the language's statements to the AI safety analysis, left out where it may not. maxTextBytes: the most UTF-8 bytes a statement may hold, or null where the language bounds none. */
 export interface StatementConfirmation {
   readonly operations: readonly OperationName[];
   readonly reader: OperationReaderKind;
   readonly function?: FunctionName;
-  readonly decidesAlone: boolean;
-  readonly safetyAnalysis: boolean;
+  readonly decidesAlone?: true;
+  readonly safetyAnalysis?: true;
   readonly maxTextBytes: number | null;
 }
 
-/** What agent mode reads of a statement in the language, as data only, or null where agent mode sends the language no statement. request: the form core admits a model-written request by before the provider reads it, and the package's reader of a request it admits where it names one. text: the words agent mode says the language in. mcp: the MCP statement tool the language is served as, or null where it has none. readings: the curated readings agent mode may take on the language's engines with input the model writes, one to four, absent read as none; added after M-8's amendment, and Studio validates them, offers each reading as its tool in its workflow and runs it through the engine's read-only statement session, reads back the events and refusal codes they state and judges a run by their goal rules. card: the one recommendation card recommend_change offers in the workflow of the reading it names, absent read as none; added after M-8's amendment, and Studio validates it, offers it in that workflow alone, checks a call's evidence against the run before the package's check is called with the card's values, records an accepted card flat under its change word and shows it in the timeline, and counts it in the reading's cited bar. The form is the agent's admission, never the boundary: the provider reads every request with its own reader before it sends anything, and the engine's structural boundary bounds what it sends. */
+/** What agent mode reads of a statement in the language, as data only, or null where agent mode sends the language no statement. request: the form core admits a model-written request by before the provider reads it, and the package's reader of a request it admits where it names one. text: the words agent mode says the language in. mcp: the MCP statement tool the language is served as, left out where it has none. readings: the curated readings agent mode may take on the language's engines with input the model writes, one to four, absent read as none; added after M-8's amendment, and Studio validates them, offers each reading as its tool in its workflow and runs it through the engine's read-only statement session, reads back the events and refusal codes they state and judges a run by their goal rules. card: the one recommendation card recommend_change offers in the workflow of the reading it names, absent read as none; added after M-8's amendment, and Studio validates it, offers it in that workflow alone, checks a call's evidence against the run before the package's check is called with the card's values, records an accepted card flat under its change word and shows it in the timeline, and counts it in the reading's cited bar. The form is the agent's admission, never the boundary: the provider reads every request with its own reader before it sends anything, and the engine's structural boundary bounds what it sends. */
 export type StatementLanguageAgent = {
   readonly request: AgentRequestForm;
   readonly text: AgentLanguageText;
-  readonly mcp: AgentMcpTool;
+  readonly mcp?: AgentMcpTool;
   readonly readings?: readonly AgentCuratedReading[];
   readonly card?: AgentRecommendationCard;
 } | null;
 
-/** One curated reading agent mode may take on the language's engines with input the model writes, answered by the package's agent.reading call on the engine's read-only statement session, as data only. Studio fixes the rest: risk class 1, the data-read access level, no approval and no dry run, the operation id <language>.<id>.read, the agent's read-only budget, machine redaction, and one audited call and one charge per reading. id: the reading's name in its language, a lower-case letter then up to 23 lower-case letters or digits, never query. cost: light or heavy, what one call is charged. rowCeiling: the most rows one reading may carry, from 1 to 1,000; a reading past it, or past the run's byte budget, is refused in the reading's own advice and none of it is kept. input: the fields the model writes, one to four. tool: the evidence tool the reading is offered as. text: the reading's own words. refusals: the refusals the reading may answer, up to four. evidence: what a reading that answered rows writes. workflow: the workflow whose evidence the reading is, with that workflow's words. goal: the rule a run of that workflow is judged by. A stored code, event kind, verifier or shortfall id is read back by its language for as long as a run's ledger holds it, so a package never renames or drops one, and a changed meaning takes a new one. */
+/** One curated reading agent mode may take on the language's engines with input the model writes, answered by the package's agent.reading call on the engine's read-only statement session, as data only. Studio fixes the rest: risk class 1, the data-read access level, no approval and no dry run, the operation id <language>.<id>.read, the agent's read-only budget, machine redaction, and one audited call and one charge per reading. id: the reading's name in its language, a lower-case letter then up to 23 lower-case letters or digits, never query. cost: light or heavy, what one call is charged. rowCeiling: the most rows one reading may carry, from 1 to 1,000; a reading past it, or past the run's byte budget, is refused in the reading's own advice and none of it is kept. input: the fields the model writes, one to four. tool: the evidence tool the reading is offered as. text: the reading's own words. refusals: the refusals the reading may answer, one to four, left out where it answers none. evidence: what a reading that answered rows writes. workflow: the workflow whose evidence the reading is, with that workflow's words. goal: the rule a run of that workflow is judged by. A stored code, event kind, verifier or shortfall id is read back by its language for as long as a run's ledger holds it, so a package never renames or drops one, and a changed meaning takes a new one. */
 export interface AgentCuratedReading {
   readonly id: string;
   readonly cost: "light" | "heavy";
@@ -1145,7 +1145,7 @@ export interface AgentCuratedReading {
   readonly input: readonly AgentReadingField[];
   readonly tool: AgentReadingTool;
   readonly text: AgentReadingTexts;
-  readonly refusals: readonly AgentReadingRefusal[];
+  readonly refusals?: readonly AgentReadingRefusal[];
   readonly evidence: AgentReadingEvidence;
   readonly workflow: AgentReadingWorkflow;
   readonly goal: AgentReadingGoal;
@@ -1342,15 +1342,15 @@ export interface AgentCardFill {
   readonly fill: string;
 }
 
-/** The MCP statement tool a language is served as, as data only, or null where the language has none. tool: the tool's name, run_, a lower-case word and _read, _query or _command. holdsNoTables: true where the language's engines hold no object inspect_schema lists, so inspect_schema refuses them by name and points to this tool. text: the tool's words. leastTimeout: the least timeout a call takes, with the reason a smaller one is refused, absent read as null, where the shared least holds. answersWarnings: true where the tool's answers carry the provider's warnings, absent read as false, where an answer carries none. withholdsDatabase: true where a connection's database setting is a stored value list_connections leaves out, absent read as false, where list_connections keeps it. Studio fixes the rest of the tool: it takes the request as a non-empty string under statement, takes no database key and no offset, refuses an input key it does not name, and fences the request with the language's request form. */
-export type AgentMcpTool = {
+/** The MCP statement tool a language is served as, as data only; the agent part leaves it out where the language has none. tool: the tool's name, run_, a lower-case word and _read, _query or _command. holdsNoTables: true where the language's engines hold no object inspect_schema lists, so inspect_schema refuses them by name and points to this tool. text: the tool's words. leastTimeout: the least timeout a call takes, with the reason a smaller one is refused, absent read as null, where the shared least holds. answersWarnings: true where the tool's answers carry the provider's warnings, absent read as false, where an answer carries none. withholdsDatabase: true where a connection's database setting is a stored value list_connections leaves out, absent read as false, where list_connections keeps it. Studio fixes the rest of the tool: it takes the request as a non-empty string under statement, takes no database key and no offset, refuses an input key it does not name, and fences the request with the language's request form. */
+export interface AgentMcpTool {
   readonly tool: string;
   readonly holdsNoTables: boolean;
   readonly text: AgentMcpText;
   readonly leastTimeout?: AgentMcpLeastTimeout;
   readonly answersWarnings?: boolean;
   readonly withholdsDatabase?: boolean;
-} | null;
+}
 
 /** The least timeout an MCP statement tool's call takes, or null where the shared least holds: ms, the least in milliseconds, above the shared least of 500 and at most the 10,000 a call that names no timeout runs under, so that call is never below it; why, the reason a smaller timeout is refused, filled with no value. */
 export type AgentMcpLeastTimeout = {
@@ -1569,12 +1569,12 @@ export interface AgentRequestEnumeration {
   readonly refusal: AgentRequestRefusal;
 }
 
-/** A value that is a JSON number holding an integer from minimum to maximum, else the refusal; a JSON null is refused, never read as the default. default: the value a read takes where the key is absent, or null where it takes none; it never changes the admission's answer. */
+/** A value that is a JSON number holding an integer from minimum to maximum, else the refusal; a JSON null is refused, never read as the default. default: the value a read takes where the key is absent, left out where it takes none; it never changes the admission's answer. */
 export interface AgentRequestInteger {
   readonly kind: "integer";
   readonly minimum: number;
   readonly maximum: number;
-  readonly default: number | null;
+  readonly default?: number;
   readonly refusal: AgentRequestRefusal;
 }
 
@@ -1916,13 +1916,13 @@ export interface ConsoleData {
   readonly routes: readonly ConsoleRoute[];
 }
 
-/** A console's grammar facts and bounds. methods: the methods a request line may name, each once. pathPrefix: the prefix a route is written after, a slash, then segments each closed by a slash, none of them a single or a double dot. shortForm: whether a route may be written without the prefix. commentMarkers: the markers a line before the request line may start with, each once. bodyComments: whether // opens a comment to the end of the line after the request line, outside strings. maxTextBytes: the bound on the whole text in UTF-8 bytes. maxDepth: the deepest nesting of objects and arrays the body may hold, the body object counting as one. maxNodes: the objects, the arrays that are neither all numbers nor all strings, and every value outside such arrays. maxNumericLeaves: the numbers inside arrays whose elements are all numbers. maxScalarLeaves: the strings inside arrays whose elements are all strings. */
+/** A console's grammar facts and bounds. methods: the methods a request line may name, each once. pathPrefix: the prefix a route is written after, a slash, then segments each closed by a slash, none of them a single or a double dot. shortForm: true where a route may be written without the prefix, left out where it may not. commentMarkers: the markers a line before the request line may start with, each once. bodyComments: true where // opens a comment to the end of the line after the request line, outside strings, left out where it does not. maxTextBytes: the bound on the whole text in UTF-8 bytes. maxDepth: the deepest nesting of objects and arrays the body may hold, the body object counting as one. maxNodes: the objects, the arrays that are neither all numbers nor all strings, and every value outside such arrays. maxNumericLeaves: the numbers inside arrays whose elements are all numbers. maxScalarLeaves: the strings inside arrays whose elements are all strings. */
 export interface ConsoleDialect {
   readonly methods: readonly ConsoleMethod[];
   readonly pathPrefix: string;
-  readonly shortForm: boolean;
+  readonly shortForm?: true;
   readonly commentMarkers: readonly ("#" | "//")[];
-  readonly bodyComments: boolean;
+  readonly bodyComments?: true;
   readonly maxTextBytes: number;
   readonly maxDepth: number;
   readonly maxNodes: number;
@@ -1933,14 +1933,14 @@ export interface ConsoleDialect {
 /** An HTTP method a console's request line names, one of the methods the shared console's parser reads. */
 export type ConsoleMethod = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS";
 
-/** One route of a console's table. method: one of the dialect's methods. template: the route after the dialect's prefix, empty for the prefix itself, or segments joined by single slashes, each a literal segment, never . or .., or a path parameter written as {name}, at most 128 characters; no method and template appear twice in one table. op: the engine's own word for what the route does, which Studio answers with a parsed request and reads for nothing else. class: what the route does, read, write, destructive or admin; Studio's editor reads it, and the confirmation gate reads it only where the engine's statement language names the console-route reader, its route classes counting only under the register row's languageSha256, which covers the console. params: the route's path parameters, exactly the names its template writes, each once. query: the query keys the route takes, each once. body: whether the route takes a JSON body, none, optional (an absent body is read as {}) or required. */
+/** One route of a console's table. method: one of the dialect's methods. template: the route after the dialect's prefix, empty for the prefix itself, or segments joined by single slashes, each a literal segment, never . or .., or a path parameter written as {name}, at most 128 characters; no method and template appear twice in one table. op: the engine's own word for what the route does, which Studio answers with a parsed request and reads for nothing else. class: what the route does, read, write, destructive or admin; Studio's editor reads it, and the confirmation gate reads it only where the engine's statement language names the console-route reader, its route classes counting only under the register row's languageSha256, which covers the console. params: the route's path parameters, exactly the names its template writes, each once, left out where it writes none. query: the query keys the route takes, each once, left out where it takes none. body: whether the route takes a JSON body, none, optional (an absent body is read as {}) or required. */
 export interface ConsoleRoute {
   readonly method: ConsoleMethod;
   readonly template: string;
   readonly op: string;
   readonly class: "read" | "write" | "destructive" | "admin";
-  readonly params: readonly ConsoleRouteParam[];
-  readonly query: readonly ConsoleQueryKey[];
+  readonly params?: readonly ConsoleRouteParam[];
+  readonly query?: readonly ConsoleQueryKey[];
   readonly body: "none" | "optional" | "required";
 }
 
@@ -1992,7 +1992,7 @@ export type SqlText = {
   readonly readQueryForms?: ReadQueryForms;
 } | null;
 
-/** The engine's SQL grammar facts, one member per fact of the SDK's SqlGrammar, whose doc comments give each fact's rationale. A fact the SqlGrammar type may leave out is written at the reading its absence has, so a form the engine does not have is false or an empty list. */
+/** The engine's SQL grammar facts, one member per fact of the SDK's SqlGrammar, whose doc comments give each fact's rationale. A fact the SqlGrammar type may leave out is written at the reading its absence has, so a form the engine does not have is false or an empty list, except the four confirmation form lists and the completion words, each left out where the engine adds none. */
 export interface GrammarFacts {
   readonly hash: HashRule;
   readonly bracket: BracketRule;
@@ -2026,16 +2026,16 @@ export interface GrammarFacts {
   readonly trailingLimitClauses: readonly ClausePattern[];
   /** The values other than a digit run the engine accepts as a LIMIT or FETCH count and as an OFFSET, each spelled as a statement writes it, with no whitespace; empty where the engine accepts only digits. */
   readonly nonNumericRowBounds: readonly string[];
-  /** Keyword sequences that ask for a confirmation when they operate a statement, beside the shared dangerous keywords; empty where the engine adds none. */
-  readonly confirmForms: readonly KeywordSequence[];
-  /** Forms that ask for a confirmation wherever they appear in a statement's code; empty where the engine adds none. */
-  readonly confirmCodeForms: readonly CodeForm[];
-  /** Keyword sequences that ask only when a code word also appears in the statement's code after them; empty where the engine adds none. */
-  readonly confirmFormsWhen: readonly ConditionalForm[];
-  /** Keyword sequences led by a shared dangerous keyword that do not ask on the engine, each a claim that loosens the confirmation gate, which the gate counts only where Studio grants it, from the engine's register row for the grammar the row reviewed; empty where every shared keyword asks. */
-  readonly confirmExemptForms: readonly KeywordSequence[];
+  /** Keyword sequences that ask for a confirmation when they operate a statement, beside the shared dangerous keywords; left out where the engine adds none. */
+  readonly confirmForms?: readonly KeywordSequence[];
+  /** Forms that ask for a confirmation wherever they appear in a statement's code; left out where the engine adds none. */
+  readonly confirmCodeForms?: readonly CodeForm[];
+  /** Keyword sequences that ask only when a code word also appears in the statement's code after them; left out where the engine adds none. */
+  readonly confirmFormsWhen?: readonly ConditionalForm[];
+  /** Keyword sequences led by a shared dangerous keyword that do not ask on the engine, each a claim that loosens the confirmation gate, which the gate counts only where Studio grants it, from the engine's register row for the grammar the row reviewed; left out where every shared keyword asks. */
+  readonly confirmExemptForms?: readonly KeywordSequence[];
   readonly formatterLanguage: FormatterLanguage;
-  readonly completionWords: CompletionWords;
+  readonly completionWords?: CompletionWords;
   /** Session configuration keys whose SET or RESET asks for a confirmation, compared without case, an entry ending in . matching every key under it; a list, even an empty one, also makes a RESET with no key ask. Null where no SET or RESET asks. */
   readonly confirmConfigKeys: readonly string[] | null;
   /** Whether EXPLAIN ANALYZE executes the explained statement; false where EXPLAIN only plans. */
@@ -2164,10 +2164,10 @@ export interface ConditionalForm {
 /** The sql-formatter language the editor's Format uses for the engine: a lower-case letter, then up to 31 lower-case letters or digits; Studio admits only a formatter language its SQL formatter formats. postgresql where the engine declares none, the language every engine formatted with before an engine declared one. */
 export type FormatterLanguage = string;
 
-/** The keywords and functions the editor's completion offers on the engine beside the shared lists, a function inserted as a call; both lists empty where the engine adds none. A keyword is upper-case words separated by one space. */
+/** The keywords and functions the editor's completion offers on the engine beside the shared lists, a function inserted as a call; each list left out where the engine adds none of its kind, and the record left out where it adds neither. A keyword is upper-case words separated by one space. */
 export interface CompletionWords {
-  readonly keywords: readonly string[];
-  readonly functions: readonly SqlKeyword[];
+  readonly keywords?: readonly string[];
+  readonly functions?: readonly SqlKeyword[];
 }
 
 /** How a statement is redacted before the query event log keeps it. */

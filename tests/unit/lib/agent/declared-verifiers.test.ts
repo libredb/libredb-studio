@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
+import { composeStatementLanguageData, type StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { type AgentGoalVerifierId, hasGoalRule, verifyRunGoal } from "@/lib/agent/goal-verifier";
 import { declaredAgentLanguages } from "@/lib/agent/languages/declared-client";
 import { composeDeclaredReadings } from "@/lib/agent/languages/declared-readings";
@@ -204,7 +204,10 @@ describe("the goal rule a provider package's curated reading states", () => {
       const agent = data.agent as NonNullable<typeof data.agent>;
       const [sample] = agent.readings as NonNullable<typeof agent.readings>;
       const crafted = { ...sample, goal: { ...sample.goal, verifier } } as typeof sample;
-      const languages = declaredAgentLanguages([{ ...data, agent: { ...agent, readings: [crafted] } }], []);
+      const languages = declaredAgentLanguages(
+        [composeStatementLanguageData({ ...data, agent: { ...agent, readings: [crafted] } })],
+        [],
+      );
       const readings = composeDeclaredReadings(languages);
       expect(() => composeDeclaredGoalRules(readings, hasGoalRule)).toThrow(
         `The curated reading "sample" of the statement language "${LANGUAGE}" names the goal rule "${verifier}", which is a rule of LibreDB Studio's own: a declared rule never takes the place of one.`,

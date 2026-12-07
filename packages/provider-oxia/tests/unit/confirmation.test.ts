@@ -11,7 +11,11 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { checkFunctionAnswer, type ConfirmationReading, readFunctionSlots } from "@libredb/provider-sdk/calls";
-import type { ProviderManifest, StatementLanguageData } from "@libredb/provider-sdk/manifest";
+import {
+  composeStatementLanguageData,
+  type ProviderManifest,
+  type StatementLanguageData,
+} from "@libredb/provider-sdk/manifest";
 import { requestReaderCorpus } from "@libredb/provider-sdk/testing";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import { parseOxiaCommand } from "../../src/cli/commands";
@@ -33,7 +37,7 @@ const digest = (text: string): string => createHash("sha256").update(text).diges
 
 describe("the confirmation reader", () => {
   test("is the package's own function at the confirmation slot, and no operation asks", () => {
-    expect(data.confirmation).toEqual({
+    expect(composeStatementLanguageData(data).confirmation).toEqual({
       operations: [],
       reader: "package-function",
       function: "oxiaConfirmation",

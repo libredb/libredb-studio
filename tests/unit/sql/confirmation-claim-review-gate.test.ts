@@ -47,13 +47,14 @@ function rowListedEngine(requested: string[][], listed: string[][]) {
 }
 
 /**
- * A planted SQL package engine whose grammar requests the exempt forms `requested` and whose register row states
- * `grants` beside the digest of that grammar, which `grants` may replace: its record and its browser entry.
+ * A planted SQL package engine whose grammar requests the exempt forms `requested`, leaving them out where it requests
+ * none, and whose register row states `grants` beside the digest of that grammar, which `grants` may replace: its
+ * record and its browser entry.
  */
 function plantedRowEngine(requested: string[][], grants: Parameters<typeof packageRow>[2]) {
   const id = plantedEngineId();
   const manifest = admittedManifest(id, (engine) => {
-    (engine.sqlText.grammar as Record<string, unknown>).confirmExemptForms = requested;
+    if (requested.length > 0) (engine.sqlText.grammar as Record<string, unknown>).confirmExemptForms = requested;
   });
   const pkg = admittedFor(`acme-sql-${randomUUID()}`, manifest, {
     version: `1.0.0-m${randomUUID().replaceAll("-", "")}`,

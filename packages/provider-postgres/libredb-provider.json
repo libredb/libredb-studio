@@ -284,7 +284,6 @@
           "nonNumericRowBounds": [
             "ALL"
           ],
-          "confirmForms": [],
           "confirmCodeForms": [
             {
               "wordThenBody": "DO"
@@ -294,13 +293,7 @@
               "LANGUAGE"
             ]
           ],
-          "confirmFormsWhen": [],
-          "confirmExemptForms": [],
           "formatterLanguage": "postgresql",
-          "completionWords": {
-            "keywords": [],
-            "functions": []
-          },
           "confirmConfigKeys": null,
           "explainExecutesWithAnalyze": true
         },
@@ -837,7 +830,7 @@
           "readsSqlText": true,
           "confirmExemptForms": [],
           "decidesAlone": false,
-          "grammarSha256": "0f541b8aa712365a939312edb0917ee7bb560b0975319092f6c789eac066dbdf",
+          "grammarSha256": "b270df34b703e7e18b39ddb68b5656ebd66ccea7426be6bb5d5cd3e75691da30",
           "languageSha256": null,
           "connectionFieldClasses": [],
           "metadataEndpoint": false

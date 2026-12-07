@@ -20,6 +20,13 @@
  */
 export { ABSENT_READINGS, type AbsentReadingMember, absentReading } from "./absent-readings";
 export {
+  type ComposedAgentCuratedReading,
+  type ComposedAgentRequestForm,
+  type ComposedAgentRequestInteger,
+  type ComposedAgentRequestKeyCheck,
+  type ComposedAgentRequestObjectForm,
+  type ComposedAgentRequestRead,
+  type ComposedAgentRequestRule,
   type ComposedCalls,
   type ComposedConsoleCalls,
   type ComposedExecuteCall,
@@ -27,6 +34,8 @@ export {
   type ComposedMaintenanceSpec,
   type ComposedObjectKind,
   type ComposedObjectModel,
+  type ComposedStatementConfirmation,
+  type ComposedStatementLanguageAgent,
   type ComposedStatementLanguageData,
   type ComposedWalkScope,
   composeCalls,

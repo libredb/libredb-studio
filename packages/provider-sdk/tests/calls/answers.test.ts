@@ -53,7 +53,7 @@ import {
   type SourceRequest,
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
-import type { KeyScanShape } from "@libredb/provider-sdk/manifest";
+import { composeStatementLanguageData, type KeyScanShape } from "@libredb/provider-sdk/manifest";
 import { plantedReading } from "../helpers/planted-reading";
 
 const marker = (): string => randomUUID();
@@ -2781,6 +2781,23 @@ describe("checkAgentReadingAnswer", () => {
     const check = checkAgentReadingAnswer(reading, request, answer);
     return check.kind === "read" ? [] : check.refusals;
   };
+
+  test("a reading that leaves its refusals out states none, so an answer that refuses is refused at its code", () => {
+    // The reading as a session holds it: the engine's data composed once, its refusals left out read as none (#3253).
+    const { refusals: _stated, ...silent } = plantedReading();
+    const composed = composeStatementLanguageData({
+      name: "acmeread",
+      confirmation: { operations: [], reader: "names-no-operation", maxTextBytes: null },
+      agent: { request: {} as never, text: {} as never, readings: [silent] },
+    });
+    const held = composed?.agent?.readings?.[0];
+    if (held === undefined) throw new Error("the data states one reading");
+
+    expect(held.refusals).toEqual([]);
+    const check = checkAgentReadingAnswer(held, request, { kind: "refused", code: "SAMPLER_OFFLINE" });
+    expect(check.kind === "read" ? [] : check.refusals).toEqual([unreadable("/code")]);
+    expect(checkAgentReadingAnswer(held, request, { kind: "over-ceiling" }).kind).toBe("read");
+  });
 
   test("an agent reading answer is read by its closed forms", () => {
     const value = randomUUID();

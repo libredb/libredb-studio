@@ -1023,8 +1023,8 @@ export interface ClientFactsSource {
 
 /** The confirmation part of an engine's statement language data: the language's name and its confirmation row's data. */
 export interface LanguageConfirmationEntry {
-  readonly name: NonNullable<StatementLanguageData>["name"];
-  readonly confirmation: NonNullable<StatementLanguageData>["confirmation"];
+  readonly name: ComposedStatementLanguageData["name"];
+  readonly confirmation: ComposedStatementLanguageData["confirmation"];
 }
 
 /**

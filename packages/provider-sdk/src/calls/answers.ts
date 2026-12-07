@@ -67,7 +67,8 @@
  * so does a member of another arm of a union in a tree or a source answer; a required member present so is missing.
  */
 import { isPlainRecord, type OwnRead, pointerTo, readOwn, valueOf } from "./records";
-import type { AgentCuratedReading, KeyScanShape } from "../manifest/manifest-types.generated";
+import type { ComposedAgentCuratedReading } from "../manifest/compose";
+import type { KeyScanShape } from "../manifest/manifest-types.generated";
 import type { CallRefusal } from "./refusals";
 import { PAGE_MAX_BYTES, utf8Length } from "./results";
 import { SOURCE_CHARACTER_LIMIT, SOURCE_PART_LIMIT } from "./source";
@@ -1670,7 +1671,7 @@ function readingRowForm(columns: number): Form {
  * where nothing is refused, and its refusals where any is. Never throws.
  */
 export function checkAgentReadingAnswer(
-  reading: AgentCuratedReading,
+  reading: ComposedAgentCuratedReading,
   request: AgentReadingRequest,
   answer: unknown,
 ): AnswerCheck<AgentReadingAnswer> {

@@ -14,7 +14,12 @@ import type { TypedConfirmationAsk } from "@/lib/db/types";
 import { type ConfirmationVerdict, confirmationVerdict } from "@/lib/editor/statement-analysis";
 import { type StatementReading } from "@/lib/sql/dangerous-query";
 import { grammarFromFacts } from "@/lib/db/sql-grammar";
-import type { GrammarFacts, StatementLanguageData } from "@libredb/provider-sdk/manifest";
+import {
+  type ComposedStatementLanguageData,
+  composeStatementLanguageData,
+  type GrammarFacts,
+  type StatementLanguageData,
+} from "@libredb/provider-sdk/manifest";
 import { ACME_LANGUAGE_DATA, admittedManifest } from "../../helpers/package-catalog";
 
 /** The engine whose reading the gate is handed, by its id: no engine Studio ships, so no type is ever read for it. */
@@ -24,6 +29,9 @@ const ENGINE = "acmerow";
 const grammar = grammarFromFacts(
   (admittedManifest(ENGINE).engines[0] as { sqlText: { grammar: GrammarFacts } }).sqlText.grammar,
 );
+
+/** The fixture package's statement language data (`ACME_LANGUAGE_DATA`) as the server catalog composes it. */
+const ACME = composeStatementLanguageData(ACME_LANGUAGE_DATA);
 
 /** A row whose reader answers `names` for every text, asking about `asked`, with `fields` beside them. */
 function row(
@@ -38,7 +46,7 @@ describe("a statement language row's readers", () => {
   test("an engine's statement language row is its declared data where it declares some, and none otherwise", () => {
     // Declared data compiles to a frozen row of core's reader kind: its operations, a reader that names none for any
     // text, its claim that it is the gate's whole answer, and the bound and the safety analysis it states.
-    const compiled = statementLanguageRow(ENGINE, ACME_LANGUAGE_DATA, null, null);
+    const compiled = statementLanguageRow(ENGINE, ACME, null, null);
     if (compiled === null) throw new Error("declared data compiled to no row");
     expect(Object.isFrozen(compiled)).toBe(true);
     expect(Object.isFrozen(compiled.operations)).toBe(true);
@@ -55,9 +63,9 @@ describe("a statement language row's readers", () => {
     expect(rowTextByteLimit(compiled)).toBe(4096);
 
     // The operations it lists are the row's, and the row's own reader still names none of them.
-    const listed: NonNullable<StatementLanguageData> = {
+    const listed: ComposedStatementLanguageData = {
       name: "acmeql",
-      confirmation: { ...ACME_LANGUAGE_DATA.confirmation, operations: ["drop", "put"] },
+      confirmation: { ...ACME.confirmation, operations: ["drop", "put"] },
       agent: null,
     };
     const named = statementLanguageRow(ENGINE, listed, null, null);
@@ -66,10 +74,10 @@ describe("a statement language row's readers", () => {
 
     // A row that sends to the safety analysis and bounds no text states neither key, as the row's shape reads
     // absence; a claim the data does not make is false.
-    const open: NonNullable<StatementLanguageData> = {
+    const open: ComposedStatementLanguageData = {
       name: "acmeql",
       confirmation: {
-        ...ACME_LANGUAGE_DATA.confirmation,
+        ...ACME.confirmation,
         decidesAlone: false,
         safetyAnalysis: true,
         maxTextBytes: null,
@@ -88,8 +96,8 @@ describe("a statement language row's readers", () => {
     // A reader kind core does not hold is refused by name, never read as some other kind.
     const unknownKind = {
       name: "acmeql",
-      confirmation: { ...ACME_LANGUAGE_DATA.confirmation, reader: "nonesuch" },
-    } as unknown as NonNullable<StatementLanguageData>;
+      confirmation: { ...ACME.confirmation, reader: "nonesuch" },
+    } as unknown as ComposedStatementLanguageData;
     expect(() => statementLanguageRow(ENGINE, unknownKind, null, null)).toThrow(
       /The engine "acmerow" declares the operation reader kind "nonesuch", which core does not hold/,
     );
@@ -203,7 +211,7 @@ describe("a statement language row's readers", () => {
     }
 
     // The row the resolver compiles from declared data is read the same way: its claim counts only as granted.
-    const compiled = statementLanguageRow(ENGINE, ACME_LANGUAGE_DATA, null, null);
+    const compiled = statementLanguageRow(ENGINE, ACME, null, null);
     const compiledVerdict = (sql: string, grants: GateGrants) => [
       sql,
       confirmationVerdict(sql, { ...reading(grants), row: compiled }, "Keys"),
@@ -225,8 +233,49 @@ describe("a statement language row's readers", () => {
   });
 });
 
-/** The confirmation part of a language whose reader is its package's, naming `drop`, deciding alone, bounding `max`. */
-function packageFunctionData(maxTextBytes: number | null = null): NonNullable<StatementLanguageData> {
+describe("a statement language row compiled from data that leaves its claims out", () => {
+  test("a confirmation that leaves decidesAlone and safetyAnalysis out never decides alone, even under a grant of the claim, and sends no statement to the safety analysis", () => {
+    // The data the engine states, composed as the server catalog and the client catalog's projection compose it: each
+    // claim it leaves out reads as its none, false (#3253).
+    const silent: NonNullable<StatementLanguageData> = {
+      name: "acmeql",
+      confirmation: { operations: [], reader: "names-no-operation", maxTextBytes: null },
+      agent: null,
+    };
+    const compiled = statementLanguageRow(ENGINE, composeStatementLanguageData(silent), null, null);
+    const granted: GateGrants = {
+      reviewedGrammar: true,
+      readsSqlText: true,
+      confirmExemptForms: [],
+      decidesAlone: true,
+    };
+    const reading: StatementReading = {
+      engine: ENGINE,
+      row: compiled,
+      grammar,
+      grants: granted,
+      explainReading: "either",
+    };
+
+    expect({ decidesAlone: compiled?.decidesAlone, safetyAnalysis: compiled?.safetyAnalysis }).toEqual({
+      decidesAlone: false,
+      safetyAnalysis: false,
+    });
+    expect(rowDecidesAlone(compiled, granted)).toBe(false);
+    // The SQL reading stays in front of the row: a write asks, as under a row that states both claims false.
+    expect(confirmationVerdict("DELETE FROM t", reading, "Keys")).toStrictEqual({
+      decision: "confirm",
+      unreadable: false,
+      typedConfirmation: null,
+    });
+  });
+});
+
+/**
+ * The confirmation part of a language whose reader is its package's, naming `drop`, deciding alone, bounding `max`, as
+ * the server catalog composes it.
+ */
+function packageFunctionData(maxTextBytes: number | null = null): ComposedStatementLanguageData {
   return {
     name: "acmeql",
     confirmation: {
@@ -321,7 +370,7 @@ describe("a statement language row whose reader is its package's", () => {
 
   test("a reader handed for another reader kind is a host defect", () => {
     const reader = (): ConfirmationReading => ({ kind: "unreadable" });
-    expect(() => statementLanguageRow(ENGINE, ACME_LANGUAGE_DATA, null, reader)).toThrow(
+    expect(() => statementLanguageRow(ENGINE, ACME, null, reader)).toThrow(
       /The engine "acmerow" is handed a package confirmation reader for the operation reader kind "names-no-operation"/,
     );
   });

@@ -20,7 +20,7 @@
  * It composes when it loads, so a test that substitutes a module the composers read imports it after the substitution,
  * as a dynamic import.
  */
-import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
+import type { ComposedStatementLanguageData } from "@libredb/provider-sdk/manifest";
 import {
   AGENT_REQUIREMENT_ENGINES,
   type AgentAvailabilityTables,
@@ -43,15 +43,13 @@ import type { ClientAgentRail } from "@/lib/catalog/client-catalog";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 
 /** Each record set's selection of language data, by the Map it was read from, so one set answers one array. */
-const SELECTIONS = new WeakMap<ReadonlyMap<string, EngineRecord>, readonly NonNullable<StatementLanguageData>[]>();
+const SELECTIONS = new WeakMap<ReadonlyMap<string, EngineRecord>, readonly ComposedStatementLanguageData[]>();
 
 /**
  * The statement language data of every record of `engines` whose data is stated and whose grant names it, in their
  * order, frozen and read once per Map: the selection the server's `servedLanguageData` makes over its served records.
  */
-function grantedLanguageData(
-  engines: ReadonlyMap<string, EngineRecord>,
-): readonly NonNullable<StatementLanguageData>[] {
+function grantedLanguageData(engines: ReadonlyMap<string, EngineRecord>): readonly ComposedStatementLanguageData[] {
   let data = SELECTIONS.get(engines);
   if (data === undefined) {
     data = Object.freeze(

@@ -650,7 +650,7 @@ const CONFIRMATION = `${LANGUAGE_DATA}/confirmation`;
 
 /**
  * Statement language data named `name` whose confirmation is a request language that names no operation, decides
- * alone, stays out of the safety analysis and bounds no statement.
+ * alone, stays out of the safety analysis, which it leaves out, and bounds no statement.
  */
 function languageData(name: string): Json {
   return {
@@ -659,7 +659,6 @@ function languageData(name: string): Json {
       operations: [],
       reader: "names-no-operation",
       decidesAlone: true,
-      safetyAnalysis: false,
       maxTextBytes: null,
     },
     agent: null,
@@ -757,7 +756,6 @@ function requestForm(): Json {
               kind: "integer",
               minimum: 0,
               maximum: 2147483647,
-              default: null,
               refusal: requestRefusal("cursor"),
             },
           },
@@ -1150,12 +1148,7 @@ describe("schema refusals", () => {
       "script",
       "trailingLimitClauses",
       "nonNumericRowBounds",
-      "confirmForms",
-      "confirmCodeForms",
-      "confirmFormsWhen",
-      "confirmExemptForms",
       "formatterLanguage",
-      "completionWords",
       "confirmConfigKeys",
       "explainExecutesWithAnalyze",
     ].map(
@@ -1168,15 +1161,6 @@ describe("schema refusals", () => {
           `sqlText.grammar.script.${member}`,
           (m: Json) => delete grammarOf(m).script[member],
           `${SQL_TEXT}/grammar/script`,
-          member,
-        ] as const,
-    ),
-    ...["keywords", "functions"].map(
-      (member) =>
-        [
-          `sqlText.grammar.completionWords.${member}`,
-          (m: Json) => delete grammarOf(m).completionWords[member],
-          `${SQL_TEXT}/grammar/completionWords`,
           member,
         ] as const,
     ),
@@ -4041,24 +4025,26 @@ describe("schema refusals", () => {
     const ROUTES = `${CONSOLE_DATA}/routes`;
     const text = (...names: string[]) => names.map((name) => ({ name, kind: "text" }));
     const named = (...names: string[]) => names.map((name) => ({ name, kind: "name" }));
-    const route = (method: string, template: string, op: string, rest: Json = {}): Json => ({
-      method,
-      template,
-      op,
-      class: "read",
-      params: named(...[...template.matchAll(/\{([^}]*)\}/g)].map((match) => match[1] ?? "")),
-      query: [],
-      body: "none",
-      ...rest,
-    });
-    // A read-only table: one GET method, every route a read with no body.
+    // A route whose params are the names its template writes, left out where it writes none, and which takes no query
+    // key unless `rest` states one.
+    const route = (method: string, template: string, op: string, rest: Json = {}): Json => {
+      const params = [...template.matchAll(/\{([^}]*)\}/g)].map((match) => match[1] ?? "");
+      return {
+        method,
+        template,
+        op,
+        class: "read",
+        ...(params.length === 0 ? {} : { params: named(...params) }),
+        body: "none",
+        ...rest,
+      };
+    };
+    // A read-only table: one GET method, every route a read with no body, and neither the short form nor body comments.
     const readTable = (): Json => ({
       dialect: {
         methods: ["GET"],
         pathPrefix: "/",
-        shortForm: false,
         commentMarkers: ["#"],
-        bodyComments: false,
         maxTextBytes: 4096,
         maxDepth: 32,
         maxNodes: 4096,
@@ -4159,7 +4145,7 @@ describe("schema refusals", () => {
     const codeCases: [(data: Json) => void, SchemaRefusal[]][] = [
       [(d) => (d.routes[0].method = "POST"), [refusal("console-route-method-undeclared", `${ROUTES}/0/method`)]],
       [(d) => d.routes.push(route("GET", "probe", "again")), [refusal("console-route-duplicate", `${ROUTES}/4`)]],
-      [(d) => (d.routes[1].params = []), [refusal("console-route-params-mismatch", `${ROUTES}/1/params`)]],
+      [(d) => delete d.routes[1].params, [refusal("console-route-params-mismatch", `${ROUTES}/1/params`)]],
       [(d) => (d.routes[0].params = named("device")), [refusal("console-route-params-mismatch", `${ROUTES}/0/params`)]],
       [
         (d) => Object.assign(d.routes[3], { template: "asset/{a}/{a}", params: named("a") }),
@@ -4759,7 +4745,10 @@ describe("schema refusals", () => {
 
     for (const admitted of [
       stated(() => {}),
-      stated((c) => Object.assign(c, { decidesAlone: false, safetyAnalysis: true, maxTextBytes: 1 })),
+      stated((c) => {
+        delete c.decidesAlone;
+        Object.assign(c, { safetyAnalysis: true, maxTextBytes: 1 });
+      }),
       stated((c) => (c.maxTextBytes = 16777216)),
     ]) {
       expect(refusalsFor(admitted)).toEqual([]);
@@ -4771,7 +4760,7 @@ describe("schema refusals", () => {
         refusal("unknown-key", CONFIRMATION, key),
       ]);
     }
-    for (const key of ["operations", "reader", "decidesAlone", "safetyAnalysis", "maxTextBytes"]) {
+    for (const key of ["operations", "reader", "maxTextBytes"]) {
       expect(refusalsFor(stated((c) => delete c[key]))).toEqual([refusal("missing-key", CONFIRMATION, key)]);
     }
     for (const key of ["name", "confirmation", "agent"]) {
@@ -4786,9 +4775,11 @@ describe("schema refusals", () => {
       refusal("value-not-allowed", `${CONFIRMATION}/reader`),
     ]);
     expect(refusalsFor(stated((c) => (c.decidesAlone = "yes")))).toEqual([
+      refusal("value-not-allowed", `${CONFIRMATION}/decidesAlone`),
       refusal("wrong-type", `${CONFIRMATION}/decidesAlone`),
     ]);
     expect(refusalsFor(stated((c) => (c.safetyAnalysis = null)))).toEqual([
+      refusal("value-not-allowed", `${CONFIRMATION}/safetyAnalysis`),
       refusal("wrong-type", `${CONFIRMATION}/safetyAnalysis`),
     ]);
     for (const bound of [0, 16777217]) {
@@ -7634,7 +7625,7 @@ describe("rules the schema cannot state", () => {
 
     // A value rule is one of three shapes, so a rule lacking a member, or holding a stray one, has none of them, and
     // its form fits neither kind.
-    for (const key of ["kind", "minimum", "maximum", "default", "refusal"]) {
+    for (const key of ["kind", "minimum", "maximum", "refusal"]) {
       expect(refusalsFor(requestManifest((r) => delete r.common[0].rule[key]))).toEqual([
         refusal("no-variant", REQUEST),
       ]);
@@ -7748,7 +7739,7 @@ describe("rules the schema cannot state", () => {
     const limitCheck = (key: string): Json => ({
       key,
       absent: null,
-      rule: { kind: "integer", minimum: 1, maximum: 9, default: null, refusal: requestRefusal("limit") },
+      rule: { kind: "integer", minimum: 1, maximum: 9, refusal: requestRefusal("limit") },
     });
 
     expect(refusalsFor(requestManifest((r) => r.common.push(limitCheck("nope"))))).toEqual([
@@ -8076,14 +8067,14 @@ describe("rules the schema cannot state", () => {
     }
   });
 
-  test("a statement language's agent part states its MCP statement tool as data or null: the tool's name, whether its engines hold a table and its words, each a text or its parts with the values Studio fills, and names no function", () => {
+  test("a statement language's agent part states its MCP statement tool as data or leaves it out: the tool's name, whether its engines hold a table and its words, each a text or its parts with the values Studio fills, and names no function", () => {
     const AGENT = `${LANGUAGE_DATA}/agent`;
     const MCP_TEXT = `${MCP_PART}/text`;
     const texts = ["title", "description", "fewerFields", "readPast", "rowOverCap"] as const;
 
     for (const admitted of [
       agentManifest(),
-      agentManifest((a) => (a.mcp = null)),
+      agentManifest((a) => delete a.mcp),
       mcpManifest((m) => (m.holdsNoTables = false)),
       mcpManifest((m) => (m.tool = "run_acme_query")),
       mcpManifest((m) => (m.tool = "run_acme2_command")),
@@ -8099,11 +8090,11 @@ describe("rules the schema cannot state", () => {
       expect(validator.validateEngine(admitted.engines[0]).admitted).toBe(true);
     }
 
-    const lackingMcp = agentManifest((a) => delete a.mcp);
-    expect(refusalsFor(lackingMcp)).toEqual([refusal("missing-key", AGENT, "mcp")]);
-    expect(validator.validateEngine(lackingMcp.engines[0])).toEqual({
+    const noneMcp = agentManifest((a) => (a.mcp = null));
+    expect(refusalsFor(noneMcp)).toEqual([refusal("default-stated", `${AGENT}/mcp`)]);
+    expect(validator.validateEngine(noneMcp.engines[0])).toEqual({
       admitted: false,
-      refusals: [refusal("missing-key", "/statementLanguageData/agent", "mcp")],
+      refusals: [refusal("default-stated", "/statementLanguageData/agent/mcp")],
     });
     for (const member of ["tool", "holdsNoTables", "text"]) {
       expect(refusalsFor(mcpManifest((m) => delete m[member]))).toEqual([refusal("missing-key", MCP_PART, member)]);
@@ -8289,7 +8280,7 @@ describe("rules the schema cannot state", () => {
       admitted: false,
       refusals: [refusal("agent-text-fill-unknown", "/statementLanguageData/agent/mcp/text/readPast/0/fill")],
     });
-    expect(refusalsFor(agentManifest((a) => (a.mcp = null)))).toEqual([]);
+    expect(refusalsFor(agentManifest((a) => delete a.mcp))).toEqual([]);
   });
 
   test("an MCP tool's way past a cut result may follow the cut, each cut's text for one row and for more", () => {
@@ -8440,7 +8431,7 @@ describe("rules the schema cannot state", () => {
       ],
     });
     // No MCP tool, no description rule.
-    expect(refusalsFor(agentManifest((a) => (a.mcp = null)))).toEqual([]);
+    expect(refusalsFor(agentManifest((a) => delete a.mcp))).toEqual([]);
 
     // The sentences name the pointer and the bound, never a value of the manifest.
     const marker = `m${randomUUID().replaceAll("-", "")}`;
@@ -12464,7 +12455,7 @@ function secondReading(): Json {
   reading.id = "gauge";
   reading.tool.name = "gauge_widgets";
   reading.tool.description = "Gauge the widgets of one space.";
-  reading.refusals = [];
+  delete reading.refusals;
   reading.evidence.event = "widgets-gauged";
   delete reading.evidence.heldNotice;
   reading.workflow.type = "query-optimization";
@@ -12499,7 +12490,7 @@ describe("curated readings", () => {
       delete reading.workflow.planStatement;
       delete reading.input[1].maxLength;
       reading.input = [reading.input[0]];
-      reading.refusals = [];
+      delete reading.refusals;
       delete reading.goal.shortfalls.unavailable;
     });
     expect(refusalsFor(plain)).toEqual([]);
@@ -13423,26 +13414,213 @@ describe("the optional facts of the SQL text and the SQL writing", () => {
 
 describe("the optional facts of the digest-pinned segments", () => {
   const ENGINE = "/engines/0";
-  // Each converted member of the grammar, the statement language data or the console data by its pointer, a change
-  // that removes it and a change that states its default (#3253): absence is the member's only spelling of none, and
-  // its default stated is refused as default-stated.
-  const converted: readonly (readonly [string, (engine: Json) => void, (engine: Json) => void])[] = [
+  /**
+   * The minimal fixture whose editor language is a console stating each fact the console data may leave out: the short
+   * form, body comments, and one route with its path parameter and a query key.
+   */
+  const consoleManifest = (): Json =>
+    manifest((m) =>
+      Object.assign(languageOf(m), {
+        queryLanguage: "json",
+        monacoId: "exampleconsole",
+        consoleData: {
+          dialect: {
+            methods: ["GET"],
+            pathPrefix: "/",
+            shortForm: true,
+            commentMarkers: ["#"],
+            bodyComments: true,
+            maxTextBytes: 4096,
+            maxDepth: 32,
+            maxNodes: 4096,
+            maxNumericLeaves: 262_144,
+            maxScalarLeaves: 32_768,
+          },
+          routes: [
+            {
+              method: "GET",
+              template: "{device}/probe",
+              op: "probe",
+              class: "read",
+              params: [{ name: "device", kind: "name" }],
+              query: [{ name: "deviceType", kind: "text" }],
+              body: "none",
+            },
+          ],
+        },
+      }),
+    );
+  /** The `acmeread` fixture whose request form's read `offsets` gives its `after` key a default. */
+  const defaultingReads = (): Json => requestManifest((form) => (form.reads[1].checks[1].rule.default = 7));
+  /** The `acmeread` fixture whose confirmation lets the safety analysis read its statements. */
+  const analysed = (): Json => {
+    const m = agentManifest();
+    m.engines[0].statementLanguageData.confirmation.safetyAnalysis = true;
+    return m;
+  };
+  /** The minimal fixture whose grammar states one form of each confirmation list and both completion word lists. */
+  const grammarStating = (): Json =>
+    manifest((m) =>
+      Object.assign(grammarOf(m), {
+        confirmForms: [["PURGE", "WIDGET"]],
+        confirmCodeForms: [["WIDGET_PURGE"]],
+        confirmFormsWhen: [{ form: ["ALTER", "WIDGET"], when: "PURGE" }],
+        confirmExemptForms: [["DROP", "SNAPSHOT"]],
+        completionWords: { keywords: ["WIDGET"], functions: ["NOW"] },
+      }),
+    );
+  const consoleOf = (engine: Json): Json => engine.editor.language.consoleData;
+  const requestOf = (engine: Json): Json => engine.statementLanguageData.agent.request;
+  // Each converted member of the grammar, the statement language data or the console data by its pointer, the manifest
+  // that states it, a change that removes it and a change that states its default (#3253): absence is the member's
+  // only spelling of none, and its default stated is refused as default-stated, beside a no-variant at the union its
+  // default fits no branch of (`UNIONS`). A reading that leaves its refusals out has no refusal to pair an unavailable
+  // shortfall with, so both changes leave that shortfall out too.
+  const unavailableLeftOut = (engine: Json) =>
+    delete engine.statementLanguageData.agent.readings[0].goal.shortfalls.unavailable;
+  const REQUEST = "statementLanguageData/agent/request";
+  const UNIONS: Readonly<Record<string, string>> = {
+    [`${REQUEST}/common/0/rule/default`]: REQUEST,
+    [`${REQUEST}/reads/1/checks/1/rule/default`]: REQUEST,
+  };
+  const converted: readonly (readonly [string, () => Json, (engine: Json) => void, (engine: Json) => void])[] = [
     [
       "statementLanguageData",
+      () => manifest((m) => (m.engines[0].statementLanguageData = languageData("acmeql"))),
       (engine) => delete engine.statementLanguageData,
       (engine) => (engine.statementLanguageData = null),
+    ],
+    [
+      "statementLanguageData/confirmation/decidesAlone",
+      agentManifest,
+      (engine) => delete engine.statementLanguageData.confirmation.decidesAlone,
+      (engine) => (engine.statementLanguageData.confirmation.decidesAlone = false),
+    ],
+    [
+      "statementLanguageData/confirmation/safetyAnalysis",
+      analysed,
+      (engine) => delete engine.statementLanguageData.confirmation.safetyAnalysis,
+      (engine) => (engine.statementLanguageData.confirmation.safetyAnalysis = false),
+    ],
+    [
+      "statementLanguageData/agent/mcp",
+      agentManifest,
+      (engine) => delete engine.statementLanguageData.agent.mcp,
+      (engine) => (engine.statementLanguageData.agent.mcp = null),
+    ],
+    [
+      "statementLanguageData/agent/readings/0/refusals",
+      readingManifest,
+      (engine) => {
+        unavailableLeftOut(engine);
+        delete engine.statementLanguageData.agent.readings[0].refusals;
+      },
+      (engine) => {
+        unavailableLeftOut(engine);
+        engine.statementLanguageData.agent.readings[0].refusals = [];
+      },
+    ],
+    [
+      "statementLanguageData/agent/request/common/0/rule/default",
+      requestManifest,
+      (engine) => delete requestOf(engine).common[0].rule.default,
+      (engine) => (requestOf(engine).common[0].rule.default = null),
+    ],
+    [
+      "statementLanguageData/agent/request/reads/1/checks/1/rule/default",
+      defaultingReads,
+      (engine) => delete requestOf(engine).reads[1].checks[1].rule.default,
+      (engine) => (requestOf(engine).reads[1].checks[1].rule.default = null),
+    ],
+    [
+      "editor/language/consoleData/dialect/shortForm",
+      consoleManifest,
+      (engine) => delete consoleOf(engine).dialect.shortForm,
+      (engine) => (consoleOf(engine).dialect.shortForm = false),
+    ],
+    [
+      "editor/language/consoleData/dialect/bodyComments",
+      consoleManifest,
+      (engine) => delete consoleOf(engine).dialect.bodyComments,
+      (engine) => (consoleOf(engine).dialect.bodyComments = false),
+    ],
+    [
+      "editor/language/consoleData/routes/0/params",
+      consoleManifest,
+      (engine) => {
+        consoleOf(engine).routes[0].template = "probe";
+        delete consoleOf(engine).routes[0].params;
+      },
+      (engine) => Object.assign(consoleOf(engine).routes[0], { template: "probe", params: [] }),
+    ],
+    [
+      "editor/language/consoleData/routes/0/query",
+      consoleManifest,
+      (engine) => delete consoleOf(engine).routes[0].query,
+      (engine) => (consoleOf(engine).routes[0].query = []),
+    ],
+    ...(["confirmForms", "confirmCodeForms", "confirmFormsWhen", "confirmExemptForms"] as const).map(
+      (member) =>
+        [
+          `sqlText/grammar/${member}`,
+          grammarStating,
+          (engine: Json) => delete engine.sqlText.grammar[member],
+          (engine: Json) => (engine.sqlText.grammar[member] = []),
+        ] as const,
+    ),
+    [
+      "sqlText/grammar/completionWords",
+      grammarStating,
+      (engine) => delete engine.sqlText.grammar.completionWords,
+      (engine) => (engine.sqlText.grammar.completionWords = null),
+    ],
+    [
+      "sqlText/grammar/completionWords/keywords",
+      grammarStating,
+      (engine) => (engine.sqlText.grammar.completionWords = { functions: ["NOW"] }),
+      (engine) => (engine.sqlText.grammar.completionWords = { keywords: [], functions: ["NOW"] }),
+    ],
+    [
+      "sqlText/grammar/completionWords/functions",
+      grammarStating,
+      (engine) => (engine.sqlText.grammar.completionWords = { keywords: ["WIDGET"] }),
+      (engine) => (engine.sqlText.grammar.completionWords = { keywords: ["WIDGET"], functions: [] }),
     ],
   ];
 
   test.each(converted)(
     "a manifest that leaves out %s is admitted, and one stating its default is refused as default-stated",
-    (pointer, leaveOut, stateNone) => {
-      expect(refusalsFor(manifest((draft) => leaveOut(draft.engines[0])))).toEqual([]);
-      expect(refusalsFor(manifest((draft) => stateNone(draft.engines[0])))).toEqual([
+    (pointer, base, leaveOut, stateNone) => {
+      const union = UNIONS[pointer];
+      const leftOut = base();
+      leaveOut(leftOut.engines[0]);
+      const statingNone = base();
+      stateNone(statingNone.engines[0]);
+      // Each base states the member, so the change that leaves it out is a change.
+      expect(refusalsFor(base())).toEqual([]);
+      expect(leftOut).not.toEqual(base());
+      expect(refusalsFor(leftOut)).toEqual([]);
+      expect(refusalsFor(statingNone)).toEqual([
+        ...(union === undefined ? [] : [refusal("no-variant", `${ENGINE}/${union}`)]),
         refusal("default-stated", `${ENGINE}/${pointer}`),
       ]);
     },
   );
+
+  test("completion words that state no list are refused as too-few", () => {
+    expect(refusalsFor(manifest((m) => (grammarOf(m).completionWords = {})))).toEqual([
+      refusal("too-few", `${ENGINE}/sqlText/grammar/completionWords`),
+    ]);
+  });
+
+  test("a route that writes a placeholder and leaves params out is refused as console-route-params-mismatch", () => {
+    const placeholderAlone = consoleManifest();
+    delete consoleOf(placeholderAlone.engines[0]).routes[0].params;
+
+    expect(refusalsFor(placeholderAlone)).toEqual([
+      refusal("console-route-params-mismatch", `${ENGINE}/editor/language/consoleData/routes/0/params`),
+    ]);
+  });
 });
 
 describe("the optional facts of the connection", () => {

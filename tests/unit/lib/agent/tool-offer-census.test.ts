@@ -45,7 +45,12 @@ import { createCanonicalOperationRegistry, isStatementReadOperation } from "@/li
 import { forgetServerCatalog, installServerCatalog, serverCatalogInstalled } from "@/lib/db/server-catalog";
 import { servedLanguageData } from "@/lib/db/operations/served-language-data";
 import { toolsNamedIn } from "../../../helpers/agent-tool-rules";
-import { acmeanalysisData, acmereadData, acmereadReadingData } from "../../../helpers/declared-agent-language";
+import {
+  acmeanalysisData,
+  acmereadData,
+  acmereadReadingData,
+  composedAgentOf,
+} from "../../../helpers/declared-agent-language";
 import { AGENT_LANGUAGE_COPY, AGENT_WORKFLOW_VARIANTS } from "../../../helpers/bundled-agent-registry";
 import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
 
@@ -177,7 +182,7 @@ describe("the SDK's vocabulary of each workflow's tools", () => {
           : shape === "reading"
             ? acmereadReadingData(name)
             : acmereadData(name);
-      const agent = data.agent as NonNullable<typeof data.agent>;
+      const agent = composedAgentOf(data);
       const readings = offeredDeclaredReadings(agent);
       expect(readings.length > 0, name).toBe(shape === "reading");
       holds(

@@ -24,7 +24,7 @@
  * the reading states, each by the value the run stored for it, and a field the model left out as the empty string.
  */
 import type {
-  AgentCuratedReading,
+  ComposedAgentCuratedReading,
   AgentReadingRefusalEvent,
   AgentRecommendationCard,
 } from "@libredb/provider-sdk/manifest";
@@ -43,7 +43,7 @@ type DeclaredEvidenceEvent = Extract<AgentRunEvent, { kind: "declared-evidence" 
 /** One curated reading a served language states, with its stored spellings branded. */
 export interface DeclaredReading {
   readonly language: AgentDeclaredLanguageId;
-  readonly reading: AgentCuratedReading;
+  readonly reading: ComposedAgentCuratedReading;
   /** The kind of the event a reading that answered rows writes (`evidence.event`). */
   readonly evidence: AgentDeclaredEvidenceKind;
   /** The events its refusals write, by kind (`refusals[].event`); a refusal that writes none is not here. */
@@ -71,7 +71,7 @@ export interface DeclaredReading {
 /** `reading` of `language`, its stored spellings branded, and `card`, the language's card, where it names the reading. */
 function declaredReading(
   language: AgentDeclaredLanguageId,
-  reading: AgentCuratedReading,
+  reading: ComposedAgentCuratedReading,
   card: AgentRecommendationCard | undefined,
 ): DeclaredReading {
   const { none, uncited, unavailable } = reading.goal.shortfalls;
@@ -132,7 +132,10 @@ export function servedDeclaredReadings(): readonly DeclaredReading[] {
  * The input values `stored` holds for `reading`'s texts: every field the reading states by its name, the value the run
  * stored for it, and the empty string for a field the model left out.
  */
-function inputValues(reading: AgentCuratedReading, stored: Readonly<Record<string, string>>): Record<string, string> {
+function inputValues(
+  reading: ComposedAgentCuratedReading,
+  stored: Readonly<Record<string, string>>,
+): Record<string, string> {
   return Object.fromEntries(
     reading.input.map(({ name }) => [name, Object.hasOwn(stored, name) ? (stored[name] as string) : ""]),
   );

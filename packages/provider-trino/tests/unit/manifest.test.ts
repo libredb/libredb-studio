@@ -13,6 +13,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import legacyDdl from "../fixtures/legacy-migration-ddl.json" with { type: "json" };
@@ -33,11 +34,15 @@ describe("the manifest", () => {
 
   test("the grants equal the legacy register row, with both reasons byte for byte", () => {
     // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
-    expect(engine?.grants?.grants).toEqual({ ...legacyRow.grants, metadataEndpoint: false } as never);
+    // The digests are of the manifest's own text, restated when #3253 left its none members out.
+    expect(engine?.grants?.grants).toEqual({
+      ...legacyRow.grants,
+      ...engineDigests(engine as NonNullable<typeof engine>),
+      metadataEndpoint: false,
+    } as never);
     expect(engine?.grants?.reasons).toEqual(legacyRow.reasons);
-    expect(engine?.grants?.grants.grammarSha256).toBe(
-      "785de0c50e7f795f39d4bddd06e5d75345de2408f7656547459cf92b95c75133",
-    );
+    // The legacy row's grammar digest was taken over the text before #3253 left its none members out.
+    expect(engine?.grants?.grants.grammarSha256).not.toBe(legacyRow.grants.grammarSha256);
   });
 
   test("the capability answers the legacy provider gave are stated as data: the object model, the labels, the refresh pattern, the quoting, the terminator, the paging, the Create Table form and the port", () => {

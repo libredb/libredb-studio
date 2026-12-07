@@ -14,6 +14,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
@@ -78,10 +79,9 @@ describe("the manifest", () => {
     // row's was null; no legacy reason named a file of Studio's or a document, so every reason is the row's, and the
     // digest's own reason names the package's readers.
     // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
-    expect({ ...stated.grants, languageSha256: null }).toEqual({
-      ...legacyRow.grants,
-      metadataEndpoint: false,
-    } as never);
+    // The digests are of the manifest's own text, restated when #3253 left its none members out.
+    const digests = engineDigests(engine as NonNullable<typeof engine>);
+    expect(stated.grants).toEqual({ ...legacyRow.grants, ...digests, metadataEndpoint: false } as never);
     expect(legacyRow.grants.languageSha256).toBeNull();
     expect(stated.grants.languageSha256).toMatch(/^[0-9a-f]{64}$/);
     const { languageSha256: languageReason, ...rowReasons } = stated.reasons as Record<string, string>;

@@ -10,18 +10,23 @@
  * language whose text states it. `acmereadReading` is a curated reading of it, which `acmereadReadingData` states, for
  * the tests of the host's agent reading call. `acmereadCardData` states a curated reading under the cited bar,
  * `acmereadGauge`, and the recommendation card its workflow offers, `acmereadCard` unless another is handed.
- * `acmecheckData` states a text form that names the package's inventory check.
+ * `acmecheckData` states a text form that names the package's inventory check. `composedAgentOf` is a language's agent
+ * part as Studio composes it from the data, the part Studio's composers read.
  */
 import { randomUUID } from "node:crypto";
-import type {
-  AgentCuratedReading,
-  AgentLanguageText,
-  AgentMcpTool,
-  AgentRequestObjectForm,
-  AgentRequestRefusal,
-  AgentRequestTextForm,
-  AgentRecommendationCard,
-  StatementLanguageData,
+import {
+  type AgentCuratedReading,
+  type AgentLanguageText,
+  type AgentMcpTool,
+  type AgentRequestRefusal,
+  type AgentRequestTextForm,
+  type AgentRecommendationCard,
+  type AgentRequestObjectForm,
+  type ComposedAgentCuratedReading,
+  type ComposedAgentRequestObjectForm,
+  type ComposedStatementLanguageAgent,
+  composeStatementLanguageData,
+  type StatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
 
 /** `label` and a marker generated at run time. */
@@ -100,6 +105,7 @@ export function acmeanalysisData(
 /**
  * The request form of `acmeread`: a JSON object naming one of two reads by `read`, with an optional `limit` of 1 to 500
  * whose default is 50; `topics` refuses a `topic`, and `offsets` requires one, a name of lower-case letters.
+ * `composedAcmereadForm` is the form as Studio composes it.
  */
 export function acmereadForm(): AgentRequestObjectForm {
   return {
@@ -176,7 +182,6 @@ export function acmereadData(name = "acmeread", tool = "run_acme_read"): NonNull
       operations: [],
       reader: "names-no-operation",
       decidesAlone: true,
-      safetyAnalysis: false,
       maxTextBytes: null,
     },
     agent: { request: acmereadForm(), text: acmereadText(), mcp: acmereadMcp(tool) },
@@ -245,9 +250,10 @@ export function acmecheckData(name: string, tool: string): NonNullable<Statement
  * states one (`statementLanguageData.agent.readings`): `sample`, with a required label field, `space`, and an optional
  * text field of at most 256 code units, `filter`; a ceiling of 50 rows; one refusal, `SAMPLER_OFFLINE`, which writes an
  * event; the database assessment workflow under the held bar, its verifier named by its workflow and `language`.
- * `acmereadReadingData` states it in `acmeread`'s data.
+ * `acmereadReadingData` states it in `acmeread`'s data. It states every member a reading may leave out, so it is the
+ * reading as a manifest states it and as Studio composes it alike.
  */
-export function acmereadReading(language = "acmeread"): AgentCuratedReading {
+export function acmereadReading(language = "acmeread"): ComposedAgentCuratedReading {
   return {
     id: "sample",
     cost: "heavy",
@@ -320,7 +326,6 @@ export function acmereadGauge(language: string): AgentCuratedReading {
       overCeiling: ["That gauge holds more than ", { fill: "ceiling" }, " rows, so none of it was kept."],
       overBudget: ["That gauge holds more than the ", { fill: "allowed" }, " bytes this run may carry."],
     },
-    refusals: [],
     evidence: {
       event: "widgets-gauged",
       timeline: { headline: ["Gauged the widgets of ", { fill: "space" }], detail: [{ fill: "rows" }, " widget(s)."] },
@@ -392,4 +397,23 @@ export function acmereadCardData(
   const data = acmereadData(name, tool);
   const agent = data.agent as NonNullable<NonNullable<StatementLanguageData>["agent"]>;
   return { ...data, agent: { ...agent, readings: [acmereadGauge(name)], card } };
+}
+
+/**
+ * The agent part of `data` as Studio composes it from the data (`composeStatementLanguageData`): each member the data
+ * leaves out at its absent reading.
+ *
+ * @throws {Error} When `data` states no agent part, a defect of the case that hands it.
+ */
+export function composedAgentOf(data: NonNullable<StatementLanguageData>): ComposedStatementLanguageAgent {
+  const { agent } = composeStatementLanguageData(data);
+  if (agent === null) throw new Error(`The statement language data ${data.name} states no agent part.`);
+  return agent;
+}
+
+/** The request form of `acmeread` (`acmereadForm`) as Studio composes it from the language's data. */
+export function composedAcmereadForm(): ComposedAgentRequestObjectForm {
+  const { request } = composedAgentOf(acmereadData());
+  if (request.kind !== "json-object") throw new Error("The request form of acmeread is an object form.");
+  return request;
 }

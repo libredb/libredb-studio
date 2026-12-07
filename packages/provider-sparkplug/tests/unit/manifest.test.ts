@@ -154,7 +154,7 @@ describe("sparkplugread's declared data", () => {
     const agent = data.agent;
     if (agent === null) throw new Error("The manifest's sparkplugread states no agent part.");
     const mcp = agent.mcp;
-    if (mcp === null || mcp.leastTimeout === undefined || mcp.leastTimeout === null) {
+    if (mcp === undefined || mcp.leastTimeout === undefined || mcp.leastTimeout === null) {
       throw new Error("The manifest's sparkplugread states no MCP tool with a least timeout.");
     }
     const windowMs = DEFAULT_WINDOW_SECONDS * 1000;

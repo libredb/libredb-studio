@@ -12,6 +12,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { engineDigests } from "@libredb/provider-sdk/digests";
 import { grammarFromFacts } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import { POSTGRES_OBJECT_MODEL } from "../../src/session";
@@ -173,7 +174,12 @@ describe("the manifest", () => {
 
   test("the grants equal the legacy register row, its reasons but serverLevelWithoutDatabase's byte for byte", () => {
     // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
-    expect(engine?.grants?.grants).toEqual({ ...legacyRow.grants, metadataEndpoint: false } as never);
+    // The digests are of the manifest's own text, restated when #3253 left its none members out.
+    expect(engine?.grants?.grants).toEqual({
+      ...legacyRow.grants,
+      ...engineDigests(engine as NonNullable<typeof engine>),
+      metadataEndpoint: false,
+    } as never);
     // The legacy row's reason for the server-level grant named the legacy provider's code; the package states none, and
     // the session's docblock and tests hold what the grant reads (src/session.ts, `NO_DATABASE_CHOSEN`). The other two
     // are its own.

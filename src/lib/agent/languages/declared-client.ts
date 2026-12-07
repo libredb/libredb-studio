@@ -42,15 +42,15 @@
  */
 import type {
   AGENT_TEXT_FILLS,
-  AgentCuratedReading,
+  ComposedAgentCuratedReading,
   AgentLanguageText,
   AgentReadingTimeline,
   AgentRecommendationCard,
   AgentText,
   AgentTextDataAnalysis,
   AgentTextPosture,
-  StatementLanguageAgent,
-  StatementLanguageData,
+  ComposedStatementLanguageAgent,
+  ComposedStatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
 import type {
   ClientAgentCardWords,
@@ -75,7 +75,7 @@ type AgentTextFillValues<Group extends keyof AgentTextFills, Name extends keyof 
 /** A statement language an engine's declaration states agent data for: its branded name and its agent part. */
 export interface DeclaredAgentLanguage {
   readonly id: AgentDeclaredLanguageId;
-  readonly agent: NonNullable<StatementLanguageAgent>;
+  readonly agent: ComposedStatementLanguageAgent;
 }
 
 /**
@@ -89,7 +89,7 @@ export interface DeclaredAgentLanguage {
  * a host defect, never a precedence.
  */
 export function declaredAgentLanguages(
-  declared: readonly NonNullable<StatementLanguageData>[],
+  declared: readonly ComposedStatementLanguageData[],
   modules: readonly string[],
 ): readonly DeclaredAgentLanguage[] {
   const languages: DeclaredAgentLanguage[] = [];
@@ -173,7 +173,7 @@ function declaredAnalysisVariant(group: AgentTextDataAnalysis): AgentWorkflowVar
  * facet's tool definitions and rules (`declared-server.ts`) and the run loop's reading tools (`declared-execution.ts`)
  * alike.
  */
-export function offeredDeclaredReadings(agent: NonNullable<StatementLanguageAgent>): readonly AgentCuratedReading[] {
+export function offeredDeclaredReadings(agent: ComposedStatementLanguageAgent): readonly ComposedAgentCuratedReading[] {
   return Object.freeze([...(agent.readings ?? [])]);
 }
 
@@ -181,7 +181,7 @@ export function offeredDeclaredReadings(agent: NonNullable<StatementLanguageAgen
  * The variant of the workflow of `reading`, a curated reading a declared language offers, frozen; offered
  * `recommend_change` too where `carded`, the reading the language's recommendation card names.
  */
-function declaredReadingVariant(reading: AgentCuratedReading, carded: boolean): AgentWorkflowVariant {
+function declaredReadingVariant(reading: ComposedAgentCuratedReading, carded: boolean): AgentWorkflowVariant {
   const tool = reading.tool.name as AgentDeclaredToolName;
   const { workflow } = reading;
   const card: AgentToolName[] = carded ? ["recommend_change"] : [];
@@ -201,7 +201,7 @@ function declaredReadingVariant(reading: AgentCuratedReading, carded: boolean): 
 }
 
 /** The words of one event a curated reading writes, by its timeline texts and the reading's input fields. */
-function eventWords(reading: AgentCuratedReading, timeline: AgentReadingTimeline): ClientAgentEventWords {
+function eventWords(reading: ComposedAgentCuratedReading, timeline: AgentReadingTimeline): ClientAgentEventWords {
   return Object.freeze({
     fields: Object.freeze(reading.input.map(({ name }) => name)),
     headline: timeline.headline,
@@ -226,7 +226,7 @@ function declaredCardWords(card: AgentRecommendationCard): ClientAgentCardWords 
  * shortfalls' sentences, each as declared; and the words of `card`, its recommendation card, where it states one.
  */
 function declaredReadingWords(
-  stated: readonly AgentCuratedReading[],
+  stated: readonly ComposedAgentCuratedReading[],
   card: AgentRecommendationCard | undefined,
 ): ClientAgentReadingWords {
   const evidence: [string, ClientAgentEventWords][] = [];
@@ -260,8 +260,8 @@ function declaredReadingWords(
  */
 export function composeDeclaredClientPack(
   text: AgentLanguageText,
-  readings: readonly AgentCuratedReading[] = [],
-  stated: readonly AgentCuratedReading[] = readings,
+  readings: readonly ComposedAgentCuratedReading[] = [],
+  stated: readonly ComposedAgentCuratedReading[] = readings,
   card?: AgentRecommendationCard,
 ): AgentLanguageClientPack {
   const plan = declaredPlanPosture(text.posture.plan);

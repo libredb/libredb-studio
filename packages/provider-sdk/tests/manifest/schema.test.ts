@@ -679,6 +679,10 @@ describe("the manifest schema", () => {
     expect(optional("editorTokenizerState")).toEqual(["lineEnd"]);
     expect(optional("editorTokenizerRule")).toEqual(["pop", "push", "switchTo", "words"]);
     expect(optional("consoleQueryKey")).toEqual(["words"]);
+    // A console with no short form or no body comments, and a route that takes no path parameter or no query key, leave
+    // the member out (#3253).
+    expect(optional("consoleDialect")).toEqual(["bodyComments", "shortForm"]);
+    expect(optional("consoleRoute")).toEqual(["params", "query"]);
     // A model with no row action, no container a bare table name needs, no kind group and no extra walked container, and a
     // dialect row that offers no column profile, leave the member out (#3247); so does a model with no masked kind, a
     // kind with no source, columns, source edits, children, attachment, row writes or count listing, and a walk scope
@@ -845,8 +849,6 @@ describe("the manifest schema", () => {
       "columnRestatementFacts",
       "droppedDefaultRemoval",
       "consoleData",
-      "consoleDialect",
-      "consoleRoute",
       "consoleRouteParam",
       "editorTokenizerWordList",
       "editorTokenizerWordCase",
@@ -898,6 +900,7 @@ describe("the manifest schema", () => {
 
     expect(optional.sort()).toEqual([
       "agentCardLeaf.maxLength",
+      "agentCuratedReading.refusals",
       "agentLanguageText.dataAnalysis",
       "agentLanguageText.writtenIn",
       // Exactly one of the two, a rule the schema cannot state (mcp-read-past-not-one).
@@ -912,6 +915,7 @@ describe("the manifest schema", () => {
       "agentReadingShortfalls.unavailable",
       "agentReadingShortfalls.uncited",
       "agentReadingWorkflow.planStatement",
+      "agentRequestInteger.default",
       "agentRequestObjectForm.reader",
       "agentRequestObjectForm.readerRefusals",
       "agentRequestRefusedNames.contains",
@@ -920,10 +924,33 @@ describe("the manifest schema", () => {
       "agentTextGrounding.ungroundedPlanning",
       "agentTextInvestigation.planDeliverable",
       "agentTextPosture.plan",
+      "statementConfirmation.decidesAlone",
       "statementConfirmation.function",
+      "statementConfirmation.safetyAnalysis",
       "statementLanguageAgent.card",
+      "statementLanguageAgent.mcp",
       "statementLanguageAgent.readings",
     ]);
+  });
+
+  test("an absent reading under the grammar, the statement language data or the console data is null, false or an empty list", () => {
+    // A grant's digest reviews the text of these three segments as an engine states it, so a member's absent reading is
+    // part of what the digest means: a reading other than the member's none would move what a reviewed text grants
+    // without moving its digest (#3253).
+    const pinned = [
+      "engines[].sqlText.grammar.",
+      "engines[].statementLanguageData",
+      "engines[].editor.language.consoleData.",
+    ];
+    const readings = Object.entries(ABSENT_READINGS).filter(([member]) =>
+      pinned.some((prefix) => member.startsWith(prefix)),
+    );
+    const isNone = (reading: unknown) =>
+      reading === null || reading === false || (Array.isArray(reading) && reading.length === 0);
+
+    expect(readings.filter(([, reading]) => !isNone(reading))).toEqual([]);
+    // Each of the three segments holds a reading, so the filter reads the table.
+    for (const prefix of pinned) expect(readings.some(([member]) => member.startsWith(prefix))).toBe(true);
   });
 
   test("the manifest schema names no engine id: every editor name is a form, and no enum value is an engine id", () => {

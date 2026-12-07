@@ -132,7 +132,6 @@
           "operations": [],
           "reader": "console-route",
           "decidesAlone": true,
-          "safetyAnalysis": false,
           "maxTextBytes": 1048576
         },
         "agent": {
@@ -499,8 +498,6 @@
                 "template": "",
                 "op": "root",
                 "class": "read",
-                "params": [],
-                "query": [],
                 "body": "none"
               },
               {
@@ -508,8 +505,6 @@
                 "template": "collections",
                 "op": "get_collections",
                 "class": "read",
-                "params": [],
-                "query": [],
                 "body": "none"
               },
               {
@@ -523,7 +518,6 @@
                     "kind": "name"
                   }
                 ],
-                "query": [],
                 "body": "none"
               },
               {
@@ -537,7 +531,6 @@
                     "kind": "name"
                   }
                 ],
-                "query": [],
                 "body": "none"
               },
               {
@@ -545,8 +538,6 @@
                 "template": "aliases",
                 "op": "get_collections_aliases",
                 "class": "read",
-                "params": [],
-                "query": [],
                 "body": "none"
               },
               {
@@ -560,7 +551,6 @@
                     "kind": "name"
                   }
                 ],
-                "query": [],
                 "body": "none"
               },
               {
@@ -830,7 +820,6 @@
                     "kind": "name"
                   }
                 ],
-                "query": [],
                 "body": "none"
               },
               {
@@ -844,7 +833,6 @@
                     "kind": "name"
                   }
                 ],
-                "query": [],
                 "body": "none"
               }
             ]
@@ -877,15 +865,7 @@
           },
           "trailingLimitClauses": [],
           "nonNumericRowBounds": [],
-          "confirmForms": [],
-          "confirmCodeForms": [],
-          "confirmFormsWhen": [],
-          "confirmExemptForms": [],
           "formatterLanguage": "postgresql",
-          "completionWords": {
-            "keywords": [],
-            "functions": []
-          },
           "confirmConfigKeys": null,
           "explainExecutesWithAnalyze": false
         },
@@ -1253,8 +1233,8 @@
           "readsSqlText": false,
           "confirmExemptForms": [],
           "decidesAlone": true,
-          "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-          "languageSha256": "dbf454833ac3c3ce38db52935017b802c596022186c2a3d49b91f497c5eb39a8",
+          "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+          "languageSha256": "85873a1b0073878d47084b5263c45c3cfa05ed6896d37c2f1a072303933f5cf5",
           "connectionFieldClasses": [],
           "metadataEndpoint": false
         },

@@ -16,6 +16,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
@@ -41,7 +42,12 @@ describe("the manifest", () => {
   test("the grants equal the legacy register row, with its one reason byte for byte, and grant the metadata endpoint the manifest declares", () => {
     // The register gained metadataEndpoint after the move. The package declares the metadata server the legacy
     // provider's metadata lane dialled with the link-local refusal off, behind the same opt-in, and its row grants it.
-    expect(engine?.grants?.grants).toEqual({ ...legacyRow.grants, metadataEndpoint: true } as never);
+    // The digests are of the manifest's own text, restated when #3253 left its none members out.
+    expect(engine?.grants?.grants).toEqual({
+      ...legacyRow.grants,
+      ...engineDigests(engine as NonNullable<typeof engine>),
+      metadataEndpoint: true,
+    } as never);
     const { metadataEndpoint: why, ...reasons } = (engine?.grants?.reasons ?? {}) as Record<string, string>;
     expect(reasons).toEqual(legacyRow.reasons);
     expect(why).toContain("BIGQUERY_SERVER_CREDENTIALS=true");

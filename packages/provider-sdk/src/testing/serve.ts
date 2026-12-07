@@ -68,15 +68,10 @@
  * delivered whole, its token and served sources included, for the host's late handler to close. Each served instance
  * keeps its sessions in its own tables, so a token of one is foreign to another.
  */
-import type {
-  AgentCuratedReading,
-  Caution,
-  KeyScanShape,
-  MonitoringPanels,
-  ProviderManifest,
-} from "../manifest/manifest-types.generated";
+import type { Caution, KeyScanShape, MonitoringPanels, ProviderManifest } from "../manifest/manifest-types.generated";
 import { absentReading } from "../manifest/absent-readings";
 import {
+  type ComposedAgentCuratedReading,
   type ComposedCalls,
   type ComposedObjectModel,
   composeCalls,
@@ -213,7 +208,7 @@ interface HostSession {
   readonly readOnlyStatements: boolean;
   readonly maintenance: EngineMaintenance;
   readonly monitoring: MonitoringPanels;
-  readonly readings: readonly AgentCuratedReading[];
+  readonly readings: readonly ComposedAgentCuratedReading[];
   readonly objectModel?: ComposedObjectModel;
 }
 
@@ -237,7 +232,7 @@ function enginePanels(manifest: ProviderManifest): ReadonlyMap<string, Monitorin
  * these are the manifest's readings, the package author's view, where Studio's host core holds a session to the
  * readings the engine's register row grants it.
  */
-function engineReadings(manifest: ProviderManifest): ReadonlyMap<string, readonly AgentCuratedReading[]> {
+function engineReadings(manifest: ProviderManifest): ReadonlyMap<string, readonly ComposedAgentCuratedReading[]> {
   return new Map(
     manifest.engines.map((engine) => [
       engine.id,
@@ -772,7 +767,7 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
         readOnlyStatements,
         maintenance,
         monitoring,
-        readings: readings.get(ctx.engine) as readonly AgentCuratedReading[],
+        readings: readings.get(ctx.engine) as readonly ComposedAgentCuratedReading[],
         ...(objectModel === undefined ? {} : { objectModel }),
       });
       return { ...decoded, handle: token };
@@ -1069,7 +1064,7 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
       ? {}
       : {
           reading: async (handle: ServedHandle, request: AgentReadingRequest, ctx: CallContext) => {
-            let stated: AgentCuratedReading | undefined;
+            let stated: ComposedAgentCuratedReading | undefined;
             const answer = await facetCall<unknown>(
               "agent.reading",
               (session) => {
@@ -1084,7 +1079,7 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
               ctx,
             );
             // The checks ran, and admitted the request, before the call was made, so it names a stated reading.
-            const read = checkedAnswer(checkAgentReadingAnswer(stated as AgentCuratedReading, request, answer));
+            const read = checkedAnswer(checkAgentReadingAnswer(stated as ComposedAgentCuratedReading, request, answer));
             return freezeData(read) as AgentReadingAnswer;
           },
         }),

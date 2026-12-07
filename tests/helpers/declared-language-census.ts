@@ -12,7 +12,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import type { AgentRequestForm, StatementLanguageData } from "@libredb/provider-sdk/manifest";
+import type { AgentRequestForm, ComposedAgentRequestForm, StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { admitDeclaredRequest, type DeclaredRequestRefusal } from "@libredb/provider-sdk/manifest";
 import { providerPackageDirectories } from "../../scripts/workspace-packages.mjs";
 
@@ -77,13 +77,14 @@ function described(answer: DeclaredRequestRefusal | null): string {
 }
 
 /**
- * One line for each request of `corpus` that the declared form of `language` and `reader` answer differently, naming
+ * One line for each request of `corpus` that the declared form of `language`, as stated or as composed, and `reader`
+ * answer differently, naming
  * the language, the request as a JSON string and both answers; empty where they agree on every request. A request
  * longer than the form's bound is passed over: that refusal is the agent's own, which the reader never meets.
  */
 export function censusDisagreements(
   language: string,
-  form: AgentRequestForm,
+  form: AgentRequestForm | ComposedAgentRequestForm,
   reader: ProviderReader,
   corpus: Iterable<string>,
 ): string[] {

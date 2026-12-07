@@ -205,21 +205,98 @@ describe("the composed calls", () => {
 });
 
 describe("the composed statement language data", () => {
-  /** Statement language data naming `acmeql`, whose reader names no operation, read by no agent. */
+  /** Statement language data naming `acmeql`, whose reader names no operation and decides alone, read by no agent. */
   const DATA: StatementLanguageData = {
     name: "acmeql",
     confirmation: {
       operations: [],
       reader: "names-no-operation",
       decidesAlone: true,
-      safetyAnalysis: false,
       maxTextBytes: null,
     },
     agent: null,
   };
+  const refusal = (code: string) => ({ code, sentence: `Refused as ${code}.` });
+  const integer = (rest: object = {}) => ({
+    kind: "integer" as const,
+    minimum: 1,
+    maximum: 9,
+    refusal: refusal("limit"),
+    ...rest,
+  });
+  const name = {
+    kind: "name" as const,
+    characters: [{ from: "a", to: "z" }],
+    minLength: 1,
+    maxLength: 8,
+    refused: [],
+    refusal: refusal("name"),
+  };
+  /**
+   * Statement language data whose agent part leaves out its MCP tool, whose one reading leaves out its refusals, and
+   * whose request form gives its common integer rule no default, and one read's integer rule the default 3.
+   */
+  const agentData = (): StatementLanguageData => ({
+    name: "acmeread",
+    confirmation: { operations: [], reader: "names-no-operation", maxTextBytes: null },
+    agent: {
+      request: {
+        kind: "json-object",
+        maxCharacters: 256,
+        refusals: {
+          tooLong: refusal("too-long"),
+          empty: refusal("empty"),
+          notAnObject: refusal("not-an-object"),
+          repeatedKey: refusal("repeated-key"),
+          unknownKey: refusal("unknown-key"),
+        },
+        keys: ["read", "limit", "after", "topic"],
+        selector: { key: "read", refusal: refusal("not-a-read") },
+        common: [{ key: "limit", absent: null, rule: integer() }],
+        reads: [
+          {
+            value: "topics",
+            refuses: [],
+            checks: [
+              { key: "after", absent: null, rule: integer({ default: 3 }) },
+              { key: "topic", absent: null, rule: name },
+            ],
+          },
+        ],
+      },
+      text: {} as never,
+      readings: [{ id: "sample" } as never],
+    },
+  });
 
   test("statement language data left out composes none, and data stated composes to itself", () => {
     expect(composeStatementLanguageData(undefined)).toBeNull();
-    expect(composeStatementLanguageData(DATA)).toEqual(DATA);
+    const stated = {
+      ...DATA,
+      confirmation: { ...DATA.confirmation, decidesAlone: true, safetyAnalysis: true },
+      agent: null,
+    } as const;
+    expect(composeStatementLanguageData(stated)).toEqual(stated);
+  });
+
+  test("statement language data that leaves out decidesAlone, safetyAnalysis, the MCP tool, a reading's refusals and an integer rule's default composes them as false, false, none, no refusal and no default, and writes no default into a rule of another kind", () => {
+    const composed = composeStatementLanguageData(agentData());
+    if (composed?.agent === null || composed?.agent === undefined) throw new Error("the data composes an agent part");
+    const { request } = composed.agent;
+    if (request.kind !== "json-object") throw new Error("the data composes an object form");
+
+    expect(composed.confirmation).toEqual({
+      operations: [],
+      reader: "names-no-operation",
+      decidesAlone: false,
+      safetyAnalysis: false,
+      maxTextBytes: null,
+    });
+    expect(composeStatementLanguageData(DATA)?.confirmation.decidesAlone).toBe(true);
+    expect(composed.agent.mcp).toBeNull();
+    expect(composed.agent.readings?.map((reading) => reading.refusals)).toEqual([[]]);
+    expect(request.common[0]?.rule).toEqual({ ...integer(), default: null });
+    expect(request.reads[0]?.checks.map((check) => check.rule)).toEqual([{ ...integer(), default: 3 }, name]);
+    expect(Object.hasOwn(request.reads[0]?.checks[1]?.rule ?? {}, "default")).toBe(false);
   });
 });

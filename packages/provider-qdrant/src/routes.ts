@@ -159,15 +159,17 @@ export const QDRANT_ROUTES: readonly QdrantRoute[] = Object.freeze([
 
 /**
  * The console data the manifest states: `QDRANT_CONSOLE` less its id, which is the engine's Monaco id, and each route of
- * `QDRANT_ROUTES` less its body schema, its parameters and query keys as ordered lists.
+ * `QDRANT_ROUTES` less its body schema, its parameters and query keys as ordered lists, each left out where the route
+ * takes none, as the dialect's short form and body comments are where it has neither.
  */
 export const QDRANT_CONSOLE_DATA: ConsoleData = Object.freeze({
   dialect: Object.freeze({
     methods: QDRANT_CONSOLE.methods as ConsoleData["dialect"]["methods"],
     pathPrefix: QDRANT_CONSOLE.pathPrefix,
-    shortForm: QDRANT_CONSOLE.shortForm,
+    // A dialect states the short form and body comments only where it has them (#3253).
+    ...(QDRANT_CONSOLE.shortForm ? { shortForm: true as const } : {}),
     commentMarkers: QDRANT_CONSOLE.commentMarkers as ConsoleData["dialect"]["commentMarkers"],
-    bodyComments: QDRANT_CONSOLE.bodyComments,
+    ...(QDRANT_CONSOLE.bodyComments ? { bodyComments: true as const } : {}),
     maxTextBytes: QDRANT_CONSOLE.maxTextBytes,
     maxDepth: QDRANT_CONSOLE.maxDepth,
     maxNodes: QDRANT_CONSOLE.maxNodes,
@@ -181,12 +183,21 @@ export const QDRANT_CONSOLE_DATA: ConsoleData = Object.freeze({
         template: entry.template,
         op: entry.op,
         class: entry.class,
-        params: Object.freeze(Object.entries(entry.params).map(([name, kind]) => Object.freeze({ name, kind }))),
-        query: Object.freeze(
-          Object.entries(entry.query).map(([name, spec]) =>
-            Object.freeze({ name, kind: spec.kind, ...(spec.words === undefined ? {} : { words: spec.words }) }),
-          ),
-        ),
+        // A route states its parameters and query keys only where it takes some (#3253).
+        ...(Object.keys(entry.params).length === 0
+          ? {}
+          : {
+              params: Object.freeze(Object.entries(entry.params).map(([name, kind]) => Object.freeze({ name, kind }))),
+            }),
+        ...(Object.keys(entry.query).length === 0
+          ? {}
+          : {
+              query: Object.freeze(
+                Object.entries(entry.query).map(([name, spec]) =>
+                  Object.freeze({ name, kind: spec.kind, ...(spec.words === undefined ? {} : { words: spec.words }) }),
+                ),
+              ),
+            }),
         body: entry.body,
       }),
     ),

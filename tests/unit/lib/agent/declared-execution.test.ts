@@ -22,7 +22,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { AgentReadingRequest, OpenContext } from "@libredb/provider-sdk/calls";
-import type { AgentCuratedReading, StatementLanguageData } from "@libredb/provider-sdk/manifest";
+import {
+  type AgentCuratedReading,
+  type ComposedAgentCuratedReading,
+  composeStatementLanguageData,
+  type StatementLanguageData,
+} from "@libredb/provider-sdk/manifest";
 import { createLocalWorld } from "@workflow/world-local";
 import { persistedRunFacts, workflowAvailability } from "@/lib/agent/agent-manifest";
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
@@ -119,9 +124,9 @@ const REQUEST_DATA = (() => {
   } as NonNullable<StatementLanguageData>;
 })();
 
-/** The one curated reading `data` states. */
-function statedReading(data: NonNullable<StatementLanguageData>): AgentCuratedReading {
-  const [reading] = data.agent?.readings ?? [];
+/** The one curated reading `data` states, as the server catalog composes it. */
+function statedReading(data: NonNullable<StatementLanguageData>): ComposedAgentCuratedReading {
+  const [reading] = composeStatementLanguageData(data).agent?.readings ?? [];
   if (reading === undefined) throw new Error(`${data.name} states no curated reading`);
   return reading;
 }
@@ -622,7 +627,10 @@ describe("a package engine's declared curated reading", () => {
 
   test("the cited bar counts a card citing the reading, and a card citing none falls short", () => {
     // The gauge reading is judged on the cited bar, and the language's card names it.
-    const languages = declaredAgentLanguages([acmereadCardData("acmeexeccited", "run_acmeexeccited_read")], []);
+    const languages = declaredAgentLanguages(
+      [composeStatementLanguageData(acmereadCardData("acmeexeccited", "run_acmeexeccited_read"))],
+      [],
+    );
     const [declared] = composeDeclaredReadings(languages);
     if (declared === undefined) throw new Error("the carded language states no reading");
     const rule = composeDeclaredGoalRules([declared], () => false).get(declared.verifier);

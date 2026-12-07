@@ -156,7 +156,6 @@
           "operations": [],
           "reader": "console-route",
           "decidesAlone": true,
-          "safetyAnalysis": false,
           "maxTextBytes": 1048576
         },
         "agent": {
@@ -500,7 +499,6 @@
               "commentMarkers": [
                 "#"
               ],
-              "bodyComments": false,
               "maxTextBytes": 1048576,
               "maxDepth": 32,
               "maxNodes": 4096,
@@ -513,8 +511,6 @@
                 "template": "databases/list",
                 "op": "databases/list",
                 "class": "read",
-                "params": [],
-                "query": [],
                 "body": "optional"
               },
               {
@@ -522,8 +518,6 @@
                 "template": "databases/describe",
                 "op": "databases/describe",
                 "class": "read",
-                "params": [],
-                "query": [],
                 "body": "required"
               },
               {
@@ -531,8 +525,6 @@
                 "template": "collections/list",
                 "op": "collections/list",
                 "class": "read",
-                "params": [],
-                "query": [],
                 "body": "optional"
               },
               {
@@ -540,8 +532,6 @@
                 "template": "collections/describe",
                 "op": "collections/describe",
                 "class": "read",
-                "params": [],
-                "query": [],
                 "body": "required"
               },
               {
@@ -549,8 +539,6 @@
                 "template": "collections/get_stats",
                 "op": "collections/get_stats",
                 "class": "read",
-                "params": [],
-                "query": [],
                 "body": "required"
               },
               {
@@ -558,8 +546,6 @@
                 "template": "collections/get_load_state",
                 "op": "collections/get_load_state",
                 "class": "read",
-                "params": [],
-                "query": [],
                 "body": "required"
               },
               {
@@ -567,8 +553,6 @@
                 "template": "partitions/list",
                 "op": "partitions/list",
                 "class": "read",
-                "params": [],
-                "query": [],
                 "body": "required"
               },
               {
@@ -576,8 +560,6 @@
                 "template": "indexes/list",
                 "op": "indexes/list",
                 "class": "read",
-                "params": [],
-                "query": [],
                 "body": "required"
               },
               {
@@ -585,8 +567,6 @@
                 "template": "indexes/describe",
                 "op": "indexes/describe",
                 "class": "read",
-                "params": [],
-                "query": [],
                 "body": "required"
               },
               {
@@ -594,8 +574,6 @@
                 "template": "aliases/list",
                 "op": "aliases/list",
                 "class": "read",
-                "params": [],
-                "query": [],
                 "body": "optional"
               },
               {
@@ -603,8 +581,6 @@
                 "template": "aliases/describe",
                 "op": "aliases/describe",
                 "class": "read",
-                "params": [],
-                "query": [],
                 "body": "required"
               },
               {
@@ -612,8 +588,6 @@
                 "template": "entities/query",
                 "op": "entities/query",
                 "class": "read",
-                "params": [],
-                "query": [],
                 "body": "required"
               },
               {
@@ -621,8 +595,6 @@
                 "template": "entities/get",
                 "op": "entities/get",
                 "class": "read",
-                "params": [],
-                "query": [],
                 "body": "required"
               },
               {
@@ -630,8 +602,6 @@
                 "template": "entities/search",
                 "op": "entities/search",
                 "class": "read",
-                "params": [],
-                "query": [],
                 "body": "required"
               },
               {
@@ -639,8 +609,6 @@
                 "template": "entities/hybrid_search",
                 "op": "entities/hybrid_search",
                 "class": "read",
-                "params": [],
-                "query": [],
                 "body": "required"
               }
             ]
@@ -673,15 +641,7 @@
           },
           "trailingLimitClauses": [],
           "nonNumericRowBounds": [],
-          "confirmForms": [],
-          "confirmCodeForms": [],
-          "confirmFormsWhen": [],
-          "confirmExemptForms": [],
           "formatterLanguage": "postgresql",
-          "completionWords": {
-            "keywords": [],
-            "functions": []
-          },
           "confirmConfigKeys": null,
           "explainExecutesWithAnalyze": false
         },
@@ -1146,8 +1106,8 @@
           "readsSqlText": false,
           "confirmExemptForms": [],
           "decidesAlone": true,
-          "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-          "languageSha256": "90698271008bf91a367712dcc149ebe9e402416781e2a124836e0ddf61278c10",
+          "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+          "languageSha256": "64b7ee3ef9fba0e8b077aef48976b3bcb00c0417c90173f33518f9d13b384162",
           "connectionFieldClasses": [],
           "metadataEndpoint": false
         },

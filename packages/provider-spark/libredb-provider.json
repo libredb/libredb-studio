@@ -324,13 +324,7 @@
               "dollarQuoted": true
             }
           ],
-          "confirmFormsWhen": [],
-          "confirmExemptForms": [],
           "formatterLanguage": "postgresql",
-          "completionWords": {
-            "keywords": [],
-            "functions": []
-          },
           "confirmConfigKeys": [
             "spark.sql.variable.substitute",
             "spark.sql.defaultCatalog",
@@ -635,7 +629,7 @@
           "readsSqlText": true,
           "confirmExemptForms": [],
           "decidesAlone": false,
-          "grammarSha256": "cd205f2352246d37e1b2873d1cdcf23ce6696cbc4a769f3bc69b3564d7fc3c71",
+          "grammarSha256": "125c0f67c9cfdf1f1625d8bbce8f6dc89209fa19cc503c563312197aa68f49af",
           "languageSha256": null,
           "connectionFieldClasses": [],
           "metadataEndpoint": false

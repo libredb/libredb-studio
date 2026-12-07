@@ -8,7 +8,11 @@
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type { ProviderManifest, StatementLanguageData } from "@libredb/provider-sdk/manifest";
+import {
+  composeStatementLanguageData,
+  type ProviderManifest,
+  type StatementLanguageData,
+} from "@libredb/provider-sdk/manifest";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import {
   type AuthoredDeclaration,
@@ -248,7 +252,10 @@ describe("client engine facts", () => {
     expect(rich.editor.tabEditor).toEqual({ monacoId: "json" });
     expect(rich.editor.language).toEqual(HELD_EDITOR_LANGUAGES.json);
     expect(rich.editor.explainFormat).toBe(STUDIO_HELD_NAMES.explainFormats[0]);
-    expect(rich.languageConfirmation).toEqual({ name: data.name, confirmation: data.confirmation });
+    expect(rich.languageConfirmation).toEqual({
+      name: data.name,
+      confirmation: composeStatementLanguageData(data).confirmation,
+    });
     expect(Object.keys(rich.languageConfirmation ?? {}).sort()).toEqual(["confirmation", "name"]);
     expect(rich.objectModel).toEqual(PLANTED_MODEL as never);
     expect(rich.monitoring).toEqual(manifests.rich.engines[0].facets.monitoring);

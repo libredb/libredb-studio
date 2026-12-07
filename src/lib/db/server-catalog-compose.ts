@@ -94,8 +94,9 @@
 import type { GrantRegister, RegisterRow } from "@libredb/grant-register";
 import { declaredExplainFormats } from "@libredb/provider-sdk/calls";
 import {
-  type AgentCuratedReading,
+  absentReading,
   type Calls,
+  type ComposedAgentCuratedReading,
   type ComposedCalls,
   composeCalls,
   composeMaintenance,
@@ -389,7 +390,7 @@ function packageDatabaseOffer(
 function grantedReadings(
   data: ComposedStatementLanguageData | null,
   grants: EngineGrants,
-): { readonly readings?: readonly AgentCuratedReading[] } {
+): { readonly readings?: readonly ComposedAgentCuratedReading[] } {
   const readings = data?.agent?.readings;
   if (data === null || readings === undefined || grants.statementLanguage !== data.name) return {};
   return { readings };
@@ -799,7 +800,8 @@ const NO_SQL_TEXT_REQUEST: SqlTextRequest = Object.freeze({
 
 /**
  * The SQL text request of admitted declaration `engine` as the grant reader reads it: its `readsSqlText`, exempt forms
- * and redaction as declared, and the digest of the grammar it declares, computed here on the server
+ * and redaction as declared, none of the exempt forms where its grammar leaves them out, and the digest of the grammar
+ * it declares, computed here on the server
  * (./grammar-digest, which re-exports the provider SDK's digest), so no module the browser loads hashes a grammar; or
  * `NO_SQL_TEXT_REQUEST` where its `sqlText` is null.
  */
@@ -807,7 +809,8 @@ export function declaredSqlTextRequest(engine: EngineDeclaration): SqlTextReques
   if (engine.sqlText === null) return NO_SQL_TEXT_REQUEST;
   return {
     readsSqlText: engine.sqlText.readsSqlText,
-    confirmExemptForms: engine.sqlText.grammar.confirmExemptForms,
+    confirmExemptForms:
+      engine.sqlText.grammar.confirmExemptForms ?? absentReading("engines[].sqlText.grammar.confirmExemptForms"),
     redaction: engine.sqlText.redaction,
     grammarSha256: grammarSha256(engine.sqlText.grammar),
   };

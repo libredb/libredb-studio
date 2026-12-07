@@ -37,16 +37,21 @@ import { servedClientPacks } from "@/lib/agent/languages/server";
 import { canonicalText, DATA_ANALYSIS_REPORT_RULE, OPERATIONS_TOOL_RULE } from "@/lib/agent/languages/shared";
 import { AGENT_ANSWER_CONTRACT } from "@/lib/agent/tool-contracts";
 import { OPERATIONS_VARIANT } from "@/lib/agent/workflow-tool-sets";
-import { admitDeclaredRequest, declaredRequestIdentity } from "@libredb/provider-sdk/manifest";
+import {
+  admitDeclaredRequest,
+  composeStatementLanguageData,
+  declaredRequestIdentity,
+} from "@libredb/provider-sdk/manifest";
 import {
   acmecheckData,
   acmereadCardData,
   acmereadData,
   acmereadDataAnalysis,
-  acmereadForm,
   acmereadMcp,
   acmereadReadingData,
   acmereadText,
+  composedAcmereadForm,
+  composedAgentOf,
 } from "../../../helpers/declared-agent-language";
 import { AGENT_LANGUAGE_COPY } from "../../../helpers/bundled-agent-registry";
 import { mcpPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
@@ -90,7 +95,7 @@ const CORPUS = [
 describe("the composer of a data-declared language", () => {
   test("a data-declared language's client, server and MCP facets are composed from its data, with no module of its own", () => {
     const data = acmereadData();
-    const agent = data.agent as NonNullable<typeof data.agent>;
+    const agent = composedAgentOf(data);
     const { text } = agent;
     const answerNotADataRead = `Not a data read ${randomUUID()}.`;
     const client = composeDeclaredClientPack(text);
@@ -260,6 +265,19 @@ describe("the composer of a data-declared language", () => {
     }
   });
 
+  test("an agent part that leaves its MCP tool out is served as no MCP statement tool", () => {
+    // The agent part as the server catalog serves it: the engine's data composed once, its MCP tool left out read as
+    // none (#3253).
+    const data = acmereadData();
+    const { mcp: _stated, ...withoutTool } = data.agent as NonNullable<typeof data.agent>;
+    const composed = composeStatementLanguageData({ ...data, agent: withoutTool });
+    const agent = composed?.agent;
+    if (agent === null || agent === undefined) throw new Error("acmeread states an agent part");
+
+    expect(agent.mcp).toBeNull();
+    expect(composeDeclaredMcpFacet(agent)).toBeNull();
+  });
+
   test("a declared language that states a data-analysis group offers the data-analysis variant", () => {
     const planStatement = `the read that answers ${randomUUID()}`;
     for (const stated of [undefined, planStatement]) {
@@ -291,7 +309,7 @@ describe("the composer of a data-declared language", () => {
 
   test("a declared language that states readings has a variant per reading's workflow with its tools, rule and verifier", () => {
     const data = acmereadReadingData("acmeread");
-    const agent = data.agent as NonNullable<typeof data.agent>;
+    const agent = composedAgentOf(data);
     const [reading] = agent.readings as NonNullable<typeof agent.readings>;
     if (reading === undefined) throw new Error("the planted language states no reading");
     const planStatement = `the sample that answers ${randomUUID()}`;
@@ -336,7 +354,7 @@ describe("the composer of a data-declared language", () => {
     // A reading the language's recommendation card names is offered with the card: its workflow is offered
     // recommend_change, overridden by the card's definition, and the card reads a call of it.
     const carded = acmereadCardData("acmecarded", "run_acmecarded_read");
-    const cardedAgent = carded.agent as NonNullable<typeof carded.agent>;
+    const cardedAgent = composedAgentOf(carded);
     const cardedClient = composeDeclaredClientPack(
       cardedAgent.text,
       offeredDeclaredReadings(cardedAgent),
@@ -389,7 +407,7 @@ describe("the composer of a data-declared language", () => {
 
   test("a language whose request form states an inventory check composes both adapter functions, and one composed without its check fails by name", () => {
     const checked = acmecheckData("acmechecked", "run_acmechecked_read");
-    const checkedAgent = checked.agent as NonNullable<typeof checked.agent>;
+    const checkedAgent = composedAgentOf(checked);
     const admission = composeDeclaredAdmission(checkedAgent.request, () => ({ admitted: true, identity: "get:x" }));
     const check = composeDeclaredInventoryCheck(() => ({ kind: "answered", answer: { kind: "unread" } }));
     const server = composeDeclaredServerPack(
@@ -407,7 +425,7 @@ describe("the composer of a data-declared language", () => {
     expect(() => composeDeclaredServerPack("acmechecked", checkedAgent, "x", AGENT_ANSWER_CONTRACT, admission)).toThrow(
       'The statement language "acmechecked" states an inventory check and was handed none: a host defect.',
     );
-    const plain = acmereadData().agent as NonNullable<ReturnType<typeof acmereadData>["agent"]>;
+    const plain = composedAgentOf(acmereadData());
     expect(() =>
       composeDeclaredServerPack(
         "acmeread",
@@ -450,7 +468,7 @@ describe("the composer of a data-declared language", () => {
 
   test("a data-analysis group changes nothing but the data-analysis variant, its tool override and its rule", () => {
     const data = acmereadData();
-    const agent = data.agent as NonNullable<typeof data.agent>;
+    const agent = composedAgentOf(data);
     const stated: AgentLanguageText = { ...agent.text, dataAnalysis: acmereadDataAnalysis("the read") };
     const facets = (text: AgentLanguageText) => ({
       client: composeDeclaredClientPack(text),
@@ -582,7 +600,7 @@ describe("the composer of a data-declared language", () => {
   });
 
   test("a declared read-past text follows why the result was cut and reads one row in the singular", () => {
-    const agent = acmereadData().agent as NonNullable<ReturnType<typeof acmereadData>["agent"]>;
+    const agent = composedAgentOf(acmereadData());
     const mcp = agent.mcp as NonNullable<typeof agent.mcp>;
     // Words generated at run time, so no other text of the fixture can answer them.
     const rowsWay = `raise max_rows ${randomUUID()}`;
@@ -625,7 +643,7 @@ describe("the composer of a data-declared language", () => {
   });
 
   test("a declared MCP tool states its least timeout, whether its answers carry warnings and whether it withholds the database setting, and each member absent or at its fixed value composes today's facet", () => {
-    const agent = acmereadData().agent as NonNullable<ReturnType<typeof acmereadData>["agent"]>;
+    const agent = composedAgentOf(acmereadData());
     const mcp = agent.mcp as NonNullable<typeof agent.mcp>;
     const why = `Each read waits for its window ${randomUUID()}`;
     const stated = composeDeclaredMcpFacet({
@@ -786,7 +804,7 @@ describe("the composer of a data-declared language", () => {
     // (#3182).
     expect(moduleTools).toContain("run_read_query");
     const declaring = (id: string, tool: string | null): DeclaredAgentLanguage => {
-      const agent = acmereadData().agent as NonNullable<ReturnType<typeof acmereadData>["agent"]>;
+      const agent = composedAgentOf(acmereadData());
       return {
         id: id as AgentDeclaredLanguageId,
         agent: { ...agent, mcp: tool === null ? null : { ...acmereadMcp(), tool } },
@@ -827,7 +845,7 @@ describe("the composer of a data-declared language", () => {
   });
 
   test("a declared read's repair identity is one for one read however it is written, and a refused request is identified by its text", () => {
-    const form = acmereadForm();
+    const form = composedAcmereadForm();
     const { fingerprint } = composeDeclaredServerPack(
       "acmeread",
       { request: form, text: acmereadText(), mcp: null },
@@ -859,7 +877,7 @@ describe("the composer of a data-declared language", () => {
     expect(fingerprint('{"read":"topics","limit":49}')).not.toBe(fingerprint('{"read":"topics"}'));
 
     // Negative zero and zero are one read where the range admits them.
-    const signed = acmereadForm();
+    const signed = composedAcmereadForm();
     const limit = signed.common[0] as (typeof signed.common)[number];
     const widened = { ...signed, common: [{ ...limit, rule: { ...limit.rule, minimum: -5 } }] } as typeof signed;
     expect(declaredRequestIdentity(widened, '{"read":"topics","limit":-0}')).toBe(
@@ -884,8 +902,7 @@ describe("the composer of a data-declared language", () => {
   test("the MCP facet the served registry serves for a granted declared language is the one composed from its declaration", async () => {
     // A planted package engine granted its own declared language, which MCP serves on its own tool.
     const data = acmereadData();
-    if (data.agent === null) throw new Error("the planted language data states no agent part");
-    const composed = composeDeclaredMcpFacet(data.agent);
+    const composed = composeDeclaredMcpFacet(composedAgentOf(data));
     if (composed === null) throw new Error("the planted language data states no MCP part");
     await withCatalog(mcpPackageLanguageCatalog({ id: "acmemcpfacet", data }), () => {
       const facet = agentLanguageMcpFacets()[data.name as AgentDeclaredLanguageId];
@@ -896,7 +913,7 @@ describe("the composer of a data-declared language", () => {
 
 /** The server facet composed from `text` and the crafted form, a data analysis rule closed with `answerContract`. */
 function serverOf(text: AgentLanguageText, answerContract: string = AGENT_ANSWER_CONTRACT) {
-  const form = acmereadForm();
+  const form = composedAcmereadForm();
   return composeDeclaredServerPack(
     "acmeread",
     { request: form, text, mcp: null },
@@ -935,7 +952,7 @@ function servedShape(facet: AgentLanguageMcpFacet) {
 
 /** The MCP facet composed from the crafted agent part with its MCP texts `text`. */
 function mcpFacetOf(text: AgentMcpText) {
-  const agent = acmereadData().agent as NonNullable<ReturnType<typeof acmereadData>["agent"]>;
+  const agent = composedAgentOf(acmereadData());
   const facet = composeDeclaredMcpFacet({ ...agent, mcp: { ...acmereadMcp(), text } });
   if (facet === null) throw new Error("the crafted agent part states an MCP statement tool");
   return facet;
