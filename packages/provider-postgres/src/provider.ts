@@ -36,7 +36,9 @@
  * THE AGENT'S READS. A read-only execute runs the legacy `queryReadOnly` on a session opened under the read-only
  * policy: one statement on the extended protocol inside `BEGIN READ ONLY`, a transaction-local timeout, the
  * transaction rolled back and the session discarded, and the row and byte budgets read on the answer. Its time budget
- * is what is left of the call's deadline. The `estimate-plan` mode sends the statement as it was composed, the plan
+ * is what is left of the call's deadline. The transaction alone does not stop server-side file access or program
+ * execution (`COPY ... TO PROGRAM`), so the session's role is verified least-privilege at open and only the role stops
+ * those (`assertAgentRoleIsUnprivileged`). The `estimate-plan` mode sends the statement as it was composed, the plan
  * estimate's prefix included, as the legacy provider did: an `EXPLAIN` without `ANALYZE` plans and does not run.
  *
  * TRANSACTIONS, SCOPES AND CANCEL. `console.transaction` drives the session's one transaction (`BEGIN` on one held

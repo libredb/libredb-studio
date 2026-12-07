@@ -37,14 +37,16 @@ const PLAN_EXECUTION_ID: ExplainOperationId = "sql.explain.analyze";
 /**
  * Verification markers cite the boundary pinned by issue #328 / epic #325 and
  * implemented by this milestone's execution profiles: the database engine, not
- * a parser, rejects anything but a bounded read through the agent path.
+ * a parser, rejects anything but a bounded read through the agent path. The
+ * sentence names no engine: each engine's package states its own controls, and
+ * what was measured on them, in its execution profile's docblock.
  */
 const BOUNDED_READ_BOUNDARY =
-  "PostgreSQL: single statement inside BEGIN READ ONLY with transaction-local timeout, rolled back and released, " +
-  "as a least-privilege role verified at open — the transaction alone does not stop server-side file access or " +
-  "program execution (COPY TO PROGRAM), only the role does; " +
-  "SQLite: separate read-only open governing the target file (no file creation), plus PRAGMA query_only " +
-  "re-asserted and verified before every statement to refuse writes to other files (VACUUM INTO)";
+  "The database engine, not a parser, enforces the bounded read through its execution profile: one statement " +
+  "under the engine's own read-only control, a read-only transaction with a transaction-local timeout, rolled back " +
+  "and released, or a read-only open of the target that creates no file; where that control does not stop " +
+  "server-side file access or program execution, a least-privilege credential verified at open does; where it " +
+  "governs only the target, a control re-asserted and verified before every statement refuses writes to other files";
 
 export const sqlQueryReadDescriptor: RegistrableOperationDescriptor = {
   id: "sql.query.read",

@@ -163,7 +163,7 @@ export function readEnabledProviders(): EnabledProviders {
     return {
       kind: "refused",
       error: new DatabaseConfigError(
-        `LIBREDB_ENABLED_PROVIDERS names ${JSON.stringify(unknown)}, which names no engine this LibreDB Studio knows, from an admitted provider package or from a refused one. List engine ids such as postgres, separated by commas.`,
+        `LIBREDB_ENABLED_PROVIDERS names ${JSON.stringify(unknown)}, which names no engine this LibreDB Studio knows, from an admitted provider package or from a refused one. List the ids of served engines, separated by commas.`,
       ),
     };
   }

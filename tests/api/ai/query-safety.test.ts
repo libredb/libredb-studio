@@ -224,6 +224,42 @@ describe("POST /api/ai/query-safety", () => {
     expect(data.error).toContain("required");
   });
 
+  // The prompt states the engine the caller names; with none named the route refuses, rather than tell the model an
+  // engine the caller never stated.
+  test.each([
+    ["absent", {}],
+    ["empty", { databaseType: "" }],
+  ])("returns 400 when databaseType is %s, and asks no model", async (_label, type) => {
+    const req = createMockRequest("/api/ai/query-safety", {
+      method: "POST",
+      body: { query: "DROP TABLE users", schemaContext: "users(id, name)", ...type },
+    });
+
+    const res = await POST(req as never);
+    expect(res.status).toBe(400);
+
+    const data = await parseResponseJSON<{ error: string }>(res);
+    expect(data.error).toBe("Database type is required");
+    expect(mockCreateLLMProvider).not.toHaveBeenCalled();
+    expect(mockStream).not.toHaveBeenCalled();
+  });
+
+  test("the system prompt states the database type the caller sent", async () => {
+    const req = createMockRequest("/api/ai/query-safety", {
+      method: "POST",
+      body: { query: "DROP TABLE users", databaseType: "acmesafety" },
+    });
+
+    const res = await POST(req as never);
+    expect(res.status).toBe(200);
+
+    const callArgs = (mockStream.mock.calls as unknown[][])[0][0] as {
+      messages: Array<{ role: string; content: string }>;
+    };
+    const system = callArgs.messages.find((m) => m.role === "system")?.content ?? "";
+    expect(system).toContain("DATABASE TYPE: acmesafety\n");
+  });
+
   test("returns 503 on LLMConfigError", async () => {
     mockCreateLLMProvider.mockImplementation(async () => {
       throw new MockLLMConfigError("LLM not configured");
@@ -231,7 +267,7 @@ describe("POST /api/ai/query-safety", () => {
 
     const req = createMockRequest("/api/ai/query-safety", {
       method: "POST",
-      body: { query: "DELETE FROM users" },
+      body: { query: "DELETE FROM users", databaseType: "acmesafety" },
     });
 
     const res = await POST(req as never);
@@ -245,7 +281,7 @@ describe("POST /api/ai/query-safety", () => {
     });
     const req = createMockRequest("/api/ai/query-safety", {
       method: "POST",
-      body: { query: "DELETE FROM users" },
+      body: { query: "DELETE FROM users", databaseType: "acmesafety" },
     });
     const res = await POST(req as never);
     expect(res.status).toBe(503);
@@ -259,7 +295,7 @@ describe("POST /api/ai/query-safety", () => {
 
     const req = createMockRequest("/api/ai/query-safety", {
       method: "POST",
-      body: { query: "DELETE FROM users" },
+      body: { query: "DELETE FROM users", databaseType: "acmesafety" },
     });
 
     const res = await POST(req as never);
@@ -273,7 +309,7 @@ describe("POST /api/ai/query-safety", () => {
 
     const req = createMockRequest("/api/ai/query-safety", {
       method: "POST",
-      body: { query: "DELETE FROM users" },
+      body: { query: "DELETE FROM users", databaseType: "acmesafety" },
     });
 
     const res = await POST(req as never);
@@ -287,7 +323,7 @@ describe("POST /api/ai/query-safety", () => {
 
     const req = createMockRequest("/api/ai/query-safety", {
       method: "POST",
-      body: { query: "DELETE FROM users" },
+      body: { query: "DELETE FROM users", databaseType: "acmesafety" },
     });
 
     const res = await POST(req as never);
@@ -301,7 +337,7 @@ describe("POST /api/ai/query-safety", () => {
 
     const req = createMockRequest("/api/ai/query-safety", {
       method: "POST",
-      body: { query: "DELETE FROM users" },
+      body: { query: "DELETE FROM users", databaseType: "acmesafety" },
     });
 
     const res = await POST(req as never);
@@ -315,7 +351,7 @@ describe("POST /api/ai/query-safety", () => {
 
     const req = createMockRequest("/api/ai/query-safety", {
       method: "POST",
-      body: { query: "DELETE FROM users" },
+      body: { query: "DELETE FROM users", databaseType: "acmesafety" },
     });
 
     const res = await POST(req as never);
@@ -331,7 +367,7 @@ describe("POST /api/ai/query-safety", () => {
     mockStream.mockImplementation(hangUntilAborted);
     const req = createMockRequest("/api/ai/query-safety", {
       method: "POST",
-      body: { query: "UPDATE users SET role = 'admin'" },
+      body: { query: "UPDATE users SET role = 'admin'", databaseType: "acmesafety" },
     });
 
     const res = await POST(req as never);
@@ -349,7 +385,7 @@ describe("POST /api/ai/query-safety", () => {
     });
     const req = createMockRequest("/api/ai/query-safety", {
       method: "POST",
-      body: { query: "DELETE FROM users" },
+      body: { query: "DELETE FROM users", databaseType: "acmesafety" },
     });
 
     const res = await POST(req as never);
@@ -365,7 +401,7 @@ describe("POST /api/ai/query-safety", () => {
     const req = new Request("http://localhost:3000/api/ai/query-safety", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ query: "DELETE FROM users" }),
+      body: JSON.stringify({ query: "DELETE FROM users", databaseType: "acmesafety" }),
       signal: caller.signal,
     });
 
