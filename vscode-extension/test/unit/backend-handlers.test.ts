@@ -586,7 +586,6 @@ describe("connection/parse", () => {
           engine.connection.connectionString = {
             accepted: true,
             paste: { reader: "pasteReader", formats: ["acmeform://"], claims: ["acmeform://"] },
-            seedCheck: null,
           };
         },
         null,

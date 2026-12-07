@@ -2341,8 +2341,8 @@ function loopbackAddress(declared: ProviderManifest["engines"][number]): Record<
   const endpoint = declared.connection.hostEndpoint;
   const scheme = endpoint?.schemes[0]?.scheme;
   const required = Object.fromEntries(
-    declared.connection.fieldRules
-      .filter(({ field, required }) => required !== null && field !== "host" && field !== "port")
+    (declared.connection.fieldRules ?? [])
+      .filter(({ field, required }) => required !== undefined && field !== "host" && field !== "port")
       .map(({ field }) => [field, randomUUID()]),
   );
   return scheme === undefined

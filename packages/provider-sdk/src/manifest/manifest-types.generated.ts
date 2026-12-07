@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "4700e78e8162ff9a510c075747a61dda685596e00d0cb4406e72502ae3758dc9";
+export const MANIFEST_SCHEMA_SHA256 = "6a173c4f8158723d7be8488cf92e3629aa17856b4dab72ce5c01f8ff6caf0250";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -388,8 +388,8 @@ export interface Connection {
   readonly declaredFields?: readonly DeclaredConnectionField[];
   readonly defaults: ConnectionDefaults;
   readonly seedOnly?: SeedOnly;
-  /** The fields the engine refuses by name, each with the sentence core refuses a connection that sets it with, in the order core checks them: core refuses such a connection before any provider is built, so no provider receives one. None of them is one of the engine's fields, and each is listed once. */
-  readonly refused: readonly RefusedField[];
+  /** The fields the engine refuses by name, each with the sentence core refuses a connection that sets it with, in the order core checks them: core refuses such a connection before any provider is built, so no provider receives one. None of them is one of the engine's fields, and each is listed once; left out where the engine refuses no field by name. */
+  readonly refused?: readonly RefusedField[];
   readonly connectionString: ConnectionStringOffer;
   readonly tls: TlsOffer;
   /** Whether the engine's provider is handed the CA certificates of the file NODE_EXTRA_CA_CERTS names, as data: true where its TLS library does not read Node.js's trust store, so the variable never reaches it on its own; left out where the provider is handed none. Not a claim: no gate reads it, the certificates are the operator's public ones, and a provider that needs them and does not ask fails to verify, never verifies less. */
@@ -406,12 +406,12 @@ export interface Connection {
   /** The URI schemes the dialog's Host box accepts a pasted address in, in the order its refusal names them; left out where it accepts none. */
   readonly hostUriSchemes?: readonly HostUriScheme[];
   readonly hostEndpoint?: HostEndpointForm;
-  /** The credentials the engine warns about, read by the connection dialog and at seed load, in the order they are read. */
-  readonly credentialWarnings: readonly CredentialWarning[];
-  /** The checks the connection dialog runs on a field before Test Connection and Save send anything, at most one rule per field the engine takes; the dialog checks the fields in the order of fields, so the order of this list carries no meaning. */
-  readonly fieldRules: readonly FieldRule[];
+  /** The credentials the engine warns about, read by the connection dialog and at seed load, in the order they are read; left out where the engine warns about none. */
+  readonly credentialWarnings?: readonly CredentialWarning[];
+  /** The checks the connection dialog runs on a field before Test Connection and Save send anything, at most one rule per field the engine takes; the dialog checks the fields in the order of fields, so the order of this list carries no meaning. Left out where the dialog checks no field. */
+  readonly fieldRules?: readonly FieldRule[];
   readonly import?: ConnectionImport;
-  readonly connectBudgetMs: ConnectBudget;
+  readonly connectBudgetMs?: ConnectBudget;
   /** Where present, a request on a connection of the engine can resume compute the engine's service bills for while it runs, so Studio sends such a connection no background check and reads nothing past its declaration until the person uses it; absent where no request resumes billed compute. */
   readonly billedCompute?: BilledComputeAlways | BilledComputeNamed;
 }
@@ -430,17 +430,17 @@ export type FunctionName = string;
 /** The checks on one field: a blank field is refused with required; a field that is not blank must match format, then hold a length within charRange. A rule states at least one of them. */
 export interface FieldRule {
   readonly field: DialogFieldName;
-  /** The sentence a blank field is refused with; null where a blank field passes. */
-  readonly required: string | null;
-  readonly format: FieldFormat;
+  /** The sentence a blank field is refused with; left out where a blank field passes. */
+  readonly required?: string;
+  readonly format?: FieldFormat;
   readonly charRange: FieldCharRange;
 }
 
-/** The pattern a field that is not blank must match, and the sentence it is refused with where it does not; null where the field has none. */
-export type FieldFormat = {
+/** The pattern a field that is not blank must match, and the sentence it is refused with where it does not; left out where the field has none. */
+export interface FieldFormat {
   readonly pattern: BoundedPattern;
   readonly sentence: string;
-} | null;
+}
 
 /** A regular expression, its source and flags as JavaScript's RegExp reads them, which must compile. A value is tested with RegExp.prototype.test, so a pattern that must match the whole value writes ^ and $ itself. */
 export interface BoundedPattern {
@@ -456,8 +456,8 @@ export type FieldCharRange = {
   readonly sentence: string;
 } | null;
 
-/** How long the host waits for an open of the engine and for its Test connection, in milliseconds from the open's start: at least 30,000, an SSH tunnel's 20 s handshake bound plus 10 s for the connect, and at most 300,000; null where the engine takes the host's default, DEFAULT_CONNECT_BUDGET_MS, 70,000. */
-export type ConnectBudget = number | null;
+/** How long the host waits for an open of the engine and for its Test connection, in milliseconds from the open's start: at least 30,000, an SSH tunnel's 20 s handshake bound plus 10 s for the connect, and at most 300,000; left out where the engine takes the host's default, DEFAULT_CONNECT_BUDGET_MS, 70,000. */
+export type ConnectBudget = number;
 
 /** An import the connection dialog offers for a new connection: the action's label, and the function that reads a pasted text into entries, one of which fills the form, without throwing; left out where the dialog offers none. */
 export interface ConnectionImport {
@@ -607,8 +607,8 @@ export interface ConnectionStringOffer {
   /** The one URI scheme shown for the engine, lower-case as the parser reads a pasted scheme, of a form the engine's paste reads, and one its URL form lists where the paste states one; left out where the engine has none. It names no alias the paste also accepts. */
   readonly scheme?: string;
   readonly paste?: ConnectionStringPaste;
-  /** The function Studio runs when it loads a seed file, on the fields the file writes for a connection of the engine, before any socket: it leaves a field written as a reference unjudged and answers each refusal as a field and a sentence that never quotes the value. Null where the engine is not checked at load. */
-  readonly seedCheck: FunctionName | null;
+  /** The function Studio runs when it loads a seed file, on the fields the file writes for a connection of the engine, before any socket: it leaves a field written as a reference unjudged and answers each refusal as a field and a sentence that never quotes the value. Left out where the engine is not checked at load. */
+  readonly seedCheck?: FunctionName;
 }
 
 /** How an engine reads a pasted connection string; left out where the Paste URL box never names the engine. It states exactly one reading: a named reader, or, with no reader, a URL form. reader: the function of the package's function table Studio calls on its server, never in a browser, with a pasted text one of the claims claims, of at most 16,384 UTF-8 bytes, which answers the fields it read with its notices and cautions, a refusal, or that it does not read the text; left out where the paste states a URL form. catchAll: true where it claims generic transport schemes other readers may claim on their own hosts, so Studio offers it a paste after every other reader; left out where it claims none. formats: the forms the Paste URL box names for the engine, each one that the paste connects with; for a URL form, exactly its schemes, each written <scheme>://, in the form's order. urlForm: the URL form Studio's own URL reader reads; absent where the paste names a reader. claims: for a paste that names a reader, the texts it claims, each a prefix of 1 to 64 printable ASCII characters with no upper-case letter, matched against the paste trimmed, with its scheme lower-cased and its first characters compared without letter case; the connection dialog and the VS Code extension offer a text to the reader on Studio's server only where it starts with one, and the reader may still answer that it does not read it; absent where the paste states a URL form. */

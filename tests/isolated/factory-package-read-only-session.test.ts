@@ -106,7 +106,8 @@ const pairWithFields =
   (engine: EditableEngine) => {
     PAIR_FORM.edit(engine);
     engine.connection.fields = [...fields];
-    engine.connection.refused = [...refused];
+    // A declaration that refuses no field leaves the member out (#3252).
+    if (refused.length > 0) engine.connection.refused = [...refused];
   };
 
 /**

@@ -44,7 +44,6 @@
         "defaults": {
           "port": 2379
         },
-        "refused": [],
         "connectionString": {
           "accepted": false,
           "seedCheck": "seedCheck"
@@ -82,10 +81,7 @@
               "text": "etcd receives the password, then a token on every call, so a password needs an SSL mode other than disable, with or without an SSH tunnel."
             }
           ]
-        },
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+        }
       },
       "facets": {
         "monitoring": {

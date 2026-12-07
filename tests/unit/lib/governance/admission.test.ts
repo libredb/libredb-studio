@@ -87,7 +87,6 @@ function hostRule(engine: EditableEngine): void {
   engine.connection.fieldRules = [
     {
       field: "host",
-      required: null,
       format: { pattern: { source: "^[a-z0-9.-]+$", flags: "" }, sentence: HOST_RULE },
       charRange: null,
     },

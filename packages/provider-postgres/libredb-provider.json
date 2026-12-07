@@ -50,7 +50,6 @@
         "defaults": {
           "port": 5432
         },
-        "refused": [],
         "connectionString": {
           "accepted": true,
           "scheme": "postgres",
@@ -64,8 +63,7 @@
               "postgres://",
               "postgresql://"
             ]
-          },
-          "seedCheck": null
+          }
         },
         "tls": {
           "modes": [
@@ -89,10 +87,7 @@
         "agentCredential": {
           "form": "pair",
           "supersededBy": []
-        },
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+        }
       },
       "facets": {
         "monitoring": {

@@ -75,10 +75,8 @@
           "password"
         ],
         "defaults": {},
-        "refused": [],
         "connectionString": {
-          "accepted": false,
-          "seedCheck": null
+          "accepted": false
         },
         "tls": {
           "modes": []
@@ -124,10 +122,7 @@
               "text": "my-project"
             }
           ]
-        },
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+        }
       },
       "facets": {
         "monitoring": {

@@ -45,7 +45,6 @@
         "defaults": {
           "port": 8091
         },
-        "refused": [],
         "connectionString": {
           "accepted": true,
           "dialogOffersUri": true,
@@ -71,8 +70,7 @@
               "user": true,
               "database": true
             }
-          },
-          "seedCheck": null
+          }
         },
         "tls": {
           "modes": [
@@ -106,10 +104,7 @@
               "text": "couchbase://localhost:8091/travel-sample  or  couchbases://cb.<id>.cloud.couchbase.com/..."
             }
           ]
-        },
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+        }
       },
       "facets": {
         "monitoring": {

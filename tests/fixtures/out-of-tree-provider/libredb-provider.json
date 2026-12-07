@@ -35,10 +35,8 @@
       "connection": {
         "fields": [],
         "defaults": {},
-        "refused": [],
         "connectionString": {
-          "accepted": false,
-          "seedCheck": null
+          "accepted": false
         },
         "tls": {
           "modes": [
@@ -54,10 +52,7 @@
           "refusal": "This in-memory engine has no network address, so a connection never runs through an SSH tunnel."
         },
         "hostPathFields": [],
-        "opensLocalFile": true,
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+        "opensLocalFile": true
       },
       "facets": {
         "monitoring": {

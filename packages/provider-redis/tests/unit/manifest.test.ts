@@ -47,7 +47,7 @@ describe("the manifest", () => {
     // The legacy provider answers no caution at open and Redis declares no credential warning, so the manifest states
     // neither.
     expect(engine?.cautions).toBeUndefined();
-    expect(engine?.connection.credentialWarnings).toEqual([]);
+    expect(engine?.connection.credentialWarnings).toBeUndefined();
     // The schema refresh is the legacy capabilities' pattern, read without regard to case as Studio read it.
     expect(engine?.editor.schemaRefresh).toEqual({
       source: legacyCapabilities.capabilities.schemaRefreshPattern,

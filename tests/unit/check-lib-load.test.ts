@@ -595,13 +595,14 @@ describe("the packed library's admission and opens", () => {
   /**
    * A consumer-shaped install of a planted library whose lock names `entries` and whose providers entries are `files`;
    * the listed package's manifest grants its engine a local file exactly when `opensLocalFile` is true, states
-   * `fieldRules` as its engine's connection field rules, and states `hostEndpoint` as its host endpoint where given.
+   * `fieldRules` as its engine's connection field rules and `hostEndpoint` as its host endpoint, each where given and
+   * left out where not, as a manifest leaves out an engine's field rules where it checks no field (#3252).
    */
   function plantedLibrary(
     entries: readonly (typeof LISTED)[],
     files: { esm: string; cjs: string },
     opensLocalFile = false,
-    fieldRules: readonly { field: string; required: string | null }[] = [],
+    fieldRules?: readonly { field: string; required?: string }[],
     hostEndpoint?: { schemes: readonly { scheme: string; defaultPort?: number }[] },
   ): { root: string; packageDir: string; env: Record<string, string | undefined> } {
     const root = scratch("lib-load-admission-");
@@ -615,7 +616,10 @@ describe("the packed library's admission and opens", () => {
         engines: [
           {
             id: "acmelisted",
-            connection: { fieldRules, ...(hostEndpoint === undefined ? {} : { hostEndpoint }) },
+            connection: {
+              ...(fieldRules === undefined ? {} : { fieldRules }),
+              ...(hostEndpoint === undefined ? {} : { hostEndpoint }),
+            },
             grants: { grants: { opensLocalFile } },
           },
         ],
@@ -816,10 +820,8 @@ describe("the packed library's admission and opens", () => {
       esm: providersEntry("esm", MATCHING, withAUser),
       cjs: providersEntry("cjs", MATCHING, withAUser),
     };
-    const rules = [
-      { field: "user", required: "Username is required. Nothing was sent." },
-      { field: "password", required: null },
-    ];
+    // The password's rule leaves its required sentence out, so a blank password passes it (#3252).
+    const rules = [{ field: "user", required: "Username is required. Nothing was sent." }, { field: "password" }];
     const required = plantedLibrary([LISTED], files, false, rules);
     expect(admissionFailures(required.packageDir, { env: required.env, timeoutMs: 60_000 })).toEqual({
       packages: 1,
@@ -830,14 +832,19 @@ describe("the packed library's admission and opens", () => {
       failures: [],
     });
 
-    // Without the requirement the engine is opened with no user, and the open check's refusal is not the package's.
-    const unrequired = plantedLibrary([LISTED], files, false, [{ field: "user", required: null }]);
-    expect(admissionFailures(unrequired.packageDir, { env: unrequired.env, timeoutMs: 60_000 })).toEqual({
-      packages: 0,
-      failures: ["esm", "cjs"].map((format) =>
-        answeredAsStudios(admissionLabel(format), "DatabaseConfigError", "CONFIG_ERROR"),
-      ),
-    });
+    // Without the requirement the engine is opened with no user, and the open check's refusal is not the package's:
+    // a rule that leaves its required sentence out, and an engine that leaves its field rules out, require nothing.
+    for (const unrequired of [
+      plantedLibrary([LISTED], files, false, [{ field: "user" }]),
+      plantedLibrary([LISTED], files, false),
+    ]) {
+      expect(admissionFailures(unrequired.packageDir, { env: unrequired.env, timeoutMs: 60_000 })).toEqual({
+        packages: 0,
+        failures: ["esm", "cjs"].map((format) =>
+          answeredAsStudios(admissionLabel(format), "DatabaseConfigError", "CONFIG_ERROR"),
+        ),
+      });
+    }
   });
 
   test("an engine whose packed manifest states a host endpoint is opened on an endpoint URL of its first scheme, so its connect reaches the package's own refusal", () => {
@@ -855,7 +862,7 @@ describe("the packed library's admission and opens", () => {
       cjs: providersEntry("cjs", MATCHING, onAnEndpoint),
     };
     const schemes = [{ scheme: "acme.tcp", defaultPort: 4840 }, { scheme: "acme.ssl" }];
-    const stated = plantedLibrary([LISTED], files, false, [], { schemes });
+    const stated = plantedLibrary([LISTED], files, false, undefined, { schemes });
     expect(admissionFailures(stated.packageDir, { env: stated.env, timeoutMs: 60_000 })).toEqual({
       packages: 1,
       failures: [],

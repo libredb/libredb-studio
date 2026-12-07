@@ -43,10 +43,8 @@
         "defaults": {
           "port": 9090
         },
-        "refused": [],
         "connectionString": {
-          "accepted": false,
-          "seedCheck": null
+          "accepted": false
         },
         "tls": {
           "modes": [
@@ -83,10 +81,7 @@
               "text": "Leave User empty to send this as a bearer token."
             }
           ]
-        },
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+        }
       },
       "facets": {
         "monitoring": {

@@ -356,6 +356,18 @@ describe("the open context of a provider package's engine", () => {
     }
   });
 
+  test("a declaration that leaves its connect budget out is waited for the host's default budget", () => {
+    // The member left out, the declaration's only spelling of an engine that takes the host's default (#3252).
+    const leftOut = engineOf("acmeocnobudget", (engine) => {
+      delete (engine.connection as { connectBudgetMs?: number }).connectBudgetMs;
+    });
+
+    expect(leftOut.catalog.connectBudgetMs).toBeNull();
+    expect(packageConnectBudget(leftOut)).toBe(DEFAULT_CONNECT_BUDGET_MS);
+    // The control: a budget the declaration states is the one the host waits for.
+    expect(packageConnectBudget(narrow)).toBe(90_000);
+  });
+
   test("a declaration that leaves the trust material claim out is handed no certificate", () => {
     // The member left out, the declaration's only spelling of a provider that reads no trust material (#3252).
     const leftOut = engineOf("acmeocnotrust", (engine) => {

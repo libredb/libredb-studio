@@ -40,7 +40,7 @@ function formEntryOf(engine: EngineDeclaration): ConnectionFormEntry {
     tls: connection.tls,
     ...(connection.dialog === undefined ? {} : { dialog: connection.dialog }),
     hostUriSchemes: connection.hostUriSchemes,
-    fieldRules: connection.fieldRules,
+    ...(connection.fieldRules === undefined ? {} : { fieldRules: connection.fieldRules }),
     ...(connection.import === undefined ? {} : { import: connection.import }),
   };
 }
@@ -69,6 +69,12 @@ function formEntryWithoutDialogList(list: string): ConnectionFormEntry {
   return { ...entry, dialog: dialog as unknown as ConnectionFormEntry["dialog"] };
 }
 
+/** The smallest engine's connection form entry with one rule, on the host, that states only a length range. */
+function formEntryWithRangedRule(): ConnectionFormEntry {
+  const charRange = { min: 1, max: 253, sentence: "The host is at most 253 characters." };
+  return { ...formEntryOf(smallestEngine()), fieldRules: [{ field: "host", charRange }] };
+}
+
 /** `URL_FORM_PASTE` with `member` of its URL form left out. */
 function pasteWithoutFormMember(member: "user" | "database"): NonNullable<ConnectionStringPaste> {
   const urlForm = { ...(URL_FORM_PASTE.urlForm as NonNullable<typeof URL_FORM_PASTE.urlForm>) };
@@ -92,6 +98,22 @@ const LEFT_OUT: readonly (readonly [AbsentReadingMember, () => unknown])[] = [
     () => composeConnection(connectionWithout("readsTrustMaterial")).readsTrustMaterial,
   ],
   [`${CONNECTION}.serverLevel`, () => composeConnection(connectionWithout("serverLevel")).serverLevel],
+  [`${CONNECTION}.refused`, () => composeConnection(connectionWithout("refused")).refused],
+  [
+    `${CONNECTION}.credentialWarnings`,
+    () => composeConnection(connectionWithout("credentialWarnings")).credentialWarnings,
+  ],
+  [`${CONNECTION}.connectBudgetMs`, () => composeConnection(connectionWithout("connectBudgetMs")).connectBudgetMs],
+  [
+    `${CONNECTION}.fieldRules`,
+    () => {
+      const entry: Partial<Record<string, unknown>> = { ...formEntryOf(smallestEngine()) };
+      delete entry.fieldRules;
+      return composeFormEntry(entry as unknown as ConnectionFormEntry).fieldRules;
+    },
+  ],
+  [`${CONNECTION}.fieldRules[].required`, () => composeFormEntry(formEntryWithRangedRule()).fieldRules[0]?.required],
+  [`${CONNECTION}.fieldRules[].format`, () => composeFormEntry(formEntryWithRangedRule()).fieldRules[0]?.format],
   ...(["labels", "hints", "placeholders", "placement", "options", "order", "absentValues"] as const).map(
     (list) =>
       [
@@ -109,6 +131,7 @@ const LEFT_OUT: readonly (readonly [AbsentReadingMember, () => unknown])[] = [
   ],
   [`${CONNECTION}.connectionString.scheme`, () => composeStringEntry({}).scheme],
   [`${CONNECTION}.connectionString.paste`, () => composeStringEntry({}).paste],
+  [`${CONNECTION}.connectionString.seedCheck`, () => composeStringEntry({}).seedCheck],
   [`${CONNECTION}.connectionString.paste.reader`, () => composeStringEntry({ paste: URL_FORM_PASTE }).paste?.reader],
   [
     `${CONNECTION}.connectionString.paste.urlForm.user`,
@@ -137,6 +160,9 @@ describe("composing an engine's connection", () => {
       agentCredential: absentReading("engines[].connection.agentCredential"),
       readsTrustMaterial: absentReading("engines[].connection.readsTrustMaterial"),
       serverLevel: absentReading("engines[].connection.serverLevel"),
+      refused: absentReading("engines[].connection.refused"),
+      credentialWarnings: absentReading("engines[].connection.credentialWarnings"),
+      connectBudgetMs: absentReading("engines[].connection.connectBudgetMs"),
     });
     expect(Object.isFrozen(composed)).toBe(true);
     expect(Object.isFrozen(composed.connectionString)).toBe(true);
@@ -146,6 +172,7 @@ describe("composing an engine's connection", () => {
     expect(form.import).toBe(absentReading("engines[].connection.import"));
     expect(form.dialog.labels).toEqual(absentReading("engines[].connection.dialog.labels"));
     expect(form.hostUriSchemes).toEqual(absentReading("engines[].connection.hostUriSchemes"));
+    expect(form.fieldRules).toEqual(absentReading("engines[].connection.fieldRules"));
     expect(Object.isFrozen(form)).toBe(true);
     expect(Object.isFrozen(form.dialog)).toBe(true);
 
@@ -153,6 +180,7 @@ describe("composing an engine's connection", () => {
     expect(none).toEqual({
       scheme: absentReading("engines[].connection.connectionString.scheme"),
       paste: absentReading("engines[].connection.connectionString.paste"),
+      seedCheck: absentReading("engines[].connection.connectionString.seedCheck"),
     });
     expect(Object.isFrozen(none)).toBe(true);
 
@@ -225,5 +253,22 @@ describe("composing an engine's connection", () => {
     });
     expect(form.dialog.shownWhen).toEqual(shownWhen);
     expect(form.import).toEqual(declaredImport);
+
+    // The engine-authored guards and the connect budget a declaration states are composed as it states them.
+    const refused = [{ field: "apiKeyId" as const, refusal: "ExampleDB takes no API key." }];
+    const credentialWarnings = [{ kind: "no-secret" as const, message: "ExampleDB is reached with no secret." }];
+    const guarded = composeConnection({ ...engine.connection, refused, credentialWarnings, connectBudgetMs: 90_000 });
+    expect([guarded.refused, guarded.credentialWarnings, guarded.connectBudgetMs]).toEqual([
+      refused,
+      credentialWarnings,
+      90_000,
+    ]);
+    const format = { pattern: { source: "^[a-z]+$", flags: "" as const }, sentence: "Lower-case letters only." };
+    const ruled = composeFormEntry({
+      ...formEntryOf(engine),
+      fieldRules: [{ field: "host", required: "Enter a host.", format, charRange: null }],
+    });
+    expect(ruled.fieldRules).toEqual([{ field: "host", required: "Enter a host.", format, charRange: null }]);
+    expect(composeStringEntry({ seedCheck: "checkSeed" }).seedCheck).toBe("checkSeed");
   });
 });

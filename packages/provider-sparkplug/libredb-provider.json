@@ -42,10 +42,8 @@
         "defaults": {
           "port": 1883
         },
-        "refused": [],
         "connectionString": {
-          "accepted": false,
-          "seedCheck": null
+          "accepted": false
         },
         "tls": {
           "modes": [
@@ -84,10 +82,7 @@
               "text": ""
             }
           ]
-        },
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+        }
       },
       "facets": {
         "monitoring": {

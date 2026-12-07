@@ -100,8 +100,8 @@ export function withPlantedDeclaredFields(engine: EditableEngine): void {
     absentValues: [...(dialog?.absentValues ?? []), { field: "tenantRegion", value: "eu" }],
   };
   engine.connection.fieldRules = [
-    ...(engine.connection.fieldRules as unknown[]),
-    { field: "tenantPhrase", required: PHRASE_REQUIRED, format: null, charRange: null },
+    ...((engine.connection.fieldRules ?? []) as unknown[]),
+    { field: "tenantPhrase", required: PHRASE_REQUIRED, charRange: null },
   ];
 }
 

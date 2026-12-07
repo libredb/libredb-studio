@@ -126,7 +126,6 @@
           "scope": "each",
           "refusal": "{field} is OPC UA only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove {field} from this connection."
         },
-        "refused": [],
         "connectionString": {
           "accepted": false,
           "seedCheck": "seedCheck"
@@ -228,10 +227,7 @@
               "defaultPort": 4840
             }
           ]
-        },
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+        }
       },
       "facets": {
         "monitoring": {

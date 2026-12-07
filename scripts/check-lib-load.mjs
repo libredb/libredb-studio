@@ -417,7 +417,8 @@ function comparablePackages(entries) {
  * The packed lock's entries, each with its entry file's composed specifier, `./providers/<name>/<version>/<entry>`,
  * `<entry>` its packed manifest's `runtime.entry`, the ids of its manifest's engines whose grants open a local file
  * (`grants.grants.opensLocalFile`), each engine's fields its field rules refuse blank, as `<engine>:<field>`
- * (`connection.fieldRules[]` whose `required` is a sentence, not null), and each engine whose host is an endpoint URL
+ * (`connection.fieldRules[]` that states its `required` sentence; an engine that leaves its field rules out, and a rule
+ * that leaves the sentence out, refuse no field blank), and each engine whose host is an endpoint URL
  * with the first scheme it lists, as `<engine>:<scheme>` (`connection.hostEndpoint.schemes[0].scheme`).
  * @param {string} distDir
  */
@@ -432,11 +433,13 @@ function lockedPackages(distDir) {
       localFileEngines: manifest.engines
         .filter((engine) => engine.grants.grants.opensLocalFile === true)
         .map((engine) => engine.id),
-      requiredFields: manifest.engines.flatMap((engine) =>
-        engine.connection.fieldRules
-          .filter((rule) => rule.required !== null)
-          .map(({ field }) => `${engine.id}:${field}`),
-      ),
+      requiredFields: manifest.engines
+        .filter((engine) => engine.connection.fieldRules !== undefined)
+        .flatMap((engine) =>
+          engine.connection.fieldRules
+            .filter((rule) => rule.required !== undefined)
+            .map(({ field }) => `${engine.id}:${field}`),
+        ),
       hostEndpoints: manifest.engines
         .filter((engine) => engine.connection.hostEndpoint !== undefined)
         .map((engine) => `${engine.id}:${engine.connection.hostEndpoint.schemes[0].scheme}`),

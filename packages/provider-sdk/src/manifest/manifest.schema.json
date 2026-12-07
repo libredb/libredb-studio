@@ -1003,11 +1003,12 @@
           "$ref": "#/$defs/seedOnly"
         },
         "refused": {
-          "description": "The fields the engine refuses by name, each with the sentence core refuses a connection that sets it with, in the order core checks them: core refuses such a connection before any provider is built, so no provider receives one. None of them is one of the engine's fields, and each is listed once.",
+          "description": "The fields the engine refuses by name, each with the sentence core refuses a connection that sets it with, in the order core checks them: core refuses such a connection before any provider is built, so no provider receives one. None of them is one of the engine's fields, and each is listed once; left out where the engine refuses no field by name.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/refusedField"
-          }
+          },
+          "minItems": 1
         },
         "connectionString": {
           "$ref": "#/$defs/connectionStringOffer"
@@ -1064,18 +1065,20 @@
           "$ref": "#/$defs/hostEndpointForm"
         },
         "credentialWarnings": {
-          "description": "The credentials the engine warns about, read by the connection dialog and at seed load, in the order they are read.",
+          "description": "The credentials the engine warns about, read by the connection dialog and at seed load, in the order they are read; left out where the engine warns about none.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/credentialWarning"
-          }
+          },
+          "minItems": 1
         },
         "fieldRules": {
-          "description": "The checks the connection dialog runs on a field before Test Connection and Save send anything, at most one rule per field the engine takes; the dialog checks the fields in the order of fields, so the order of this list carries no meaning.",
+          "description": "The checks the connection dialog runs on a field before Test Connection and Save send anything, at most one rule per field the engine takes; the dialog checks the fields in the order of fields, so the order of this list carries no meaning. Left out where the dialog checks no field.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/fieldRule"
-          }
+          },
+          "minItems": 1
         },
         "import": {
           "$ref": "#/$defs/connectionImport"
@@ -1095,19 +1098,7 @@
           ]
         }
       },
-      "required": [
-        "fields",
-        "defaults",
-        "refused",
-        "connectionString",
-        "tls",
-        "sshTunnel",
-        "hostPathFields",
-        "opensLocalFile",
-        "credentialWarnings",
-        "fieldRules",
-        "connectBudgetMs"
-      ],
+      "required": ["fields", "defaults", "connectionString", "tls", "sshTunnel", "hostPathFields", "opensLocalFile"],
       "additionalProperties": false
     },
     "serverLevel": {
@@ -1152,8 +1143,8 @@
           "$ref": "#/$defs/dialogFieldName"
         },
         "required": {
-          "description": "The sentence a blank field is refused with; null where a blank field passes.",
-          "type": ["string", "null"],
+          "description": "The sentence a blank field is refused with; left out where a blank field passes.",
+          "type": "string",
           "minLength": 1,
           "maxLength": 2000
         },
@@ -1164,12 +1155,12 @@
           "$ref": "#/$defs/fieldCharRange"
         }
       },
-      "required": ["field", "required", "format", "charRange"],
+      "required": ["field", "charRange"],
       "additionalProperties": false
     },
     "fieldFormat": {
-      "description": "The pattern a field that is not blank must match, and the sentence it is refused with where it does not; null where the field has none.",
-      "type": ["object", "null"],
+      "description": "The pattern a field that is not blank must match, and the sentence it is refused with where it does not; left out where the field has none.",
+      "type": "object",
       "properties": {
         "pattern": {
           "$ref": "#/$defs/boundedPattern"
@@ -1225,8 +1216,8 @@
       "additionalProperties": false
     },
     "connectBudget": {
-      "description": "How long the host waits for an open of the engine and for its Test connection, in milliseconds from the open's start: at least 30,000, an SSH tunnel's 20 s handshake bound plus 10 s for the connect, and at most 300,000; null where the engine takes the host's default, DEFAULT_CONNECT_BUDGET_MS, 70,000.",
-      "type": ["integer", "null"],
+      "description": "How long the host waits for an open of the engine and for its Test connection, in milliseconds from the open's start: at least 30,000, an SSH tunnel's 20 s handshake bound plus 10 s for the connect, and at most 300,000; left out where the engine takes the host's default, DEFAULT_CONNECT_BUDGET_MS, 70,000.",
+      "type": "integer",
       "minimum": 30000,
       "maximum": 300000
     },
@@ -1647,18 +1638,11 @@
           "$ref": "#/$defs/connectionStringPaste"
         },
         "seedCheck": {
-          "description": "The function Studio runs when it loads a seed file, on the fields the file writes for a connection of the engine, before any socket: it leaves a field written as a reference unjudged and answers each refusal as a field and a sentence that never quotes the value. Null where the engine is not checked at load.",
-          "oneOf": [
-            {
-              "$ref": "#/$defs/functionName"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "description": "The function Studio runs when it loads a seed file, on the fields the file writes for a connection of the engine, before any socket: it leaves a field written as a reference unjudged and answers each refusal as a field and a sentence that never quotes the value. Left out where the engine is not checked at load.",
+          "$ref": "#/$defs/functionName"
         }
       },
-      "required": ["accepted", "seedCheck"],
+      "required": ["accepted"],
       "additionalProperties": false
     },
     "connectionStringPaste": {

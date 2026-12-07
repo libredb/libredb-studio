@@ -673,17 +673,19 @@ function hostAndWarningRuleRefusals(connection: EngineDeclaration["connection"],
     refusals.push(schemaRefusal("host-uri-schemes-without-host", `${at}/connection/hostUriSchemes`));
   }
   let noSecretSeen = false;
-  connection.credentialWarnings.forEach((warning, index) => {
-    const pointer = `${at}/connection/credentialWarnings/${index}`;
-    const reads = warning.kind === "pair" ? ["user", "password"] : ["password"];
-    if (!reads.every((field) => fields.has(field))) {
-      refusals.push(schemaRefusal("credential-warning-field-undeclared", pointer));
-    }
-    if (warning.kind === "no-secret") {
-      if (noSecretSeen) refusals.push(schemaRefusal("no-secret-warning-duplicate", pointer));
-      noSecretSeen = true;
-    }
-  });
+  (connection.credentialWarnings ?? absentReading("engines[].connection.credentialWarnings")).forEach(
+    (warning, index) => {
+      const pointer = `${at}/connection/credentialWarnings/${index}`;
+      const reads = warning.kind === "pair" ? ["user", "password"] : ["password"];
+      if (!reads.every((field) => fields.has(field))) {
+        refusals.push(schemaRefusal("credential-warning-field-undeclared", pointer));
+      }
+      if (warning.kind === "no-secret") {
+        if (noSecretSeen) refusals.push(schemaRefusal("no-secret-warning-duplicate", pointer));
+        noSecretSeen = true;
+      }
+    },
+  );
   return refusals;
 }
 
@@ -768,15 +770,17 @@ function fieldRuleRefusals(connection: EngineDeclaration["connection"], at: stri
   const refusals: SchemaRefusal[] = [];
   const fields = new Set<string>(connection.fields);
   const seen = new Set<string>();
-  connection.fieldRules.forEach((rule, index) => {
+  (connection.fieldRules ?? absentReading("engines[].connection.fieldRules")).forEach((rule, index) => {
     const pointer = `${at}/connection/fieldRules/${index}`;
     if (!fields.has(rule.field)) refusals.push(schemaRefusal("field-undeclared", `${pointer}/field`));
     if (seen.has(rule.field)) refusals.push(schemaRefusal("field-rule-duplicate", `${pointer}/field`));
     seen.add(rule.field);
-    if (rule.required === null && rule.format === null && rule.charRange === null) {
+    const required = rule.required ?? absentReading("engines[].connection.fieldRules[].required");
+    const format = rule.format ?? absentReading("engines[].connection.fieldRules[].format");
+    if (required === null && format === null && rule.charRange === null) {
       refusals.push(schemaRefusal("field-rule-empty", pointer));
     }
-    if (rule.format !== null && compiled(rule.format.pattern.source, rule.format.pattern.flags) === null) {
+    if (format !== null && compiled(format.pattern.source, format.pattern.flags) === null) {
       refusals.push(schemaRefusal("pattern-invalid", `${pointer}/format/pattern/source`));
     }
     if (rule.charRange !== null && rule.charRange.min > rule.charRange.max) {
@@ -3251,7 +3255,7 @@ function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
   const { connection } = engine;
   const fields = new Set<string>(connection.fields);
   const refusedSeen = new Set<string>();
-  connection.refused.forEach(({ field }, index) => {
+  (connection.refused ?? absentReading("engines[].connection.refused")).forEach(({ field }, index) => {
     const pointer = `${at}/connection/refused/${index}`;
     if (fields.has(field)) refusals.push(schemaRefusal("refused-field-declared", pointer));
     if (refusedSeen.has(field)) refusals.push(schemaRefusal("refused-field-duplicate", pointer));

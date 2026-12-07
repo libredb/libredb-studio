@@ -85,7 +85,6 @@ describe("connection/parse", () => {
               database: true,
             },
           },
-          seedCheck: null,
         };
       }),
     );

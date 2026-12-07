@@ -45,7 +45,6 @@
         "defaults": {
           "port": 6379
         },
-        "refused": [],
         "connectionString": {
           "accepted": false,
           "scheme": "redis",
@@ -70,8 +69,7 @@
               "user": true,
               "database": true
             }
-          },
-          "seedCheck": null
+          }
         },
         "tls": {
           "modes": [
@@ -90,10 +88,7 @@
         "agentCredential": {
           "form": "pair",
           "supersededBy": []
-        },
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+        }
       },
       "facets": {
         "monitoring": {

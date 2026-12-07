@@ -165,10 +165,8 @@
           "database"
         ],
         "defaults": {},
-        "refused": [],
         "connectionString": {
-          "accepted": false,
-          "seedCheck": null
+          "accepted": false
         },
         "tls": {
           "modes": [
@@ -184,10 +182,7 @@
           "refusal": "DuckDB opens a file on the Studio server, so there is no address for an SSH tunnel to forward to. Turn the tunnel off: edit the connection and save it again."
         },
         "hostPathFields": [],
-        "opensLocalFile": true,
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+        "opensLocalFile": true
       },
       "facets": {
         "monitoring": {

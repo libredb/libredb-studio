@@ -44,10 +44,8 @@
         "defaults": {
           "port": 19530
         },
-        "refused": [],
         "connectionString": {
-          "accepted": false,
-          "seedCheck": null
+          "accepted": false
         },
         "tls": {
           "modes": [
@@ -108,9 +106,7 @@
             "kind": "no-secret",
             "message": "A Milvus server with authorization off, its default, accepts any credential or none, so a read-only seed without a password promises a boundary the server does not keep."
           }
-        ],
-        "fieldRules": [],
-        "connectBudgetMs": null
+        ]
       },
       "facets": {
         "monitoring": {

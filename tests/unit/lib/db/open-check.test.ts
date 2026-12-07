@@ -571,6 +571,25 @@ describe("a connection that sets a field its engine refuses is refused, to conne
     expect(Object.keys(LIBREDB.connection.refused)).toEqual([]);
     expect(refusedWith(LIBREDB, { user: "u", database: "d", apiKeyId: "k" })).toBeUndefined();
   });
+
+  test("a package engine whose declaration leaves its refused fields out refuses no field by name", () => {
+    // The member left out, the declaration's only spelling of an engine that refuses no field (#3252).
+    const leftOut = composeServerCatalog(
+      [
+        admittedFor(
+          "acme-norefused",
+          admittedManifest("acmenorefused", (engine) => {
+            delete (engine.connection as { refused?: unknown }).refused;
+          }),
+        ),
+      ],
+      [],
+      STUDIO_GRANT_REGISTER,
+    ).engines.get("acmenorefused") as EngineRecord;
+
+    expect(leftOut.connection.refused).toEqual({});
+    expect(refusedWith(leftOut, { database: "d", apiKeyId: "k", namespaces: "n" })).toBeUndefined();
+  });
 });
 
 describe("a package's host and port (clause C-109)", () => {
@@ -722,8 +741,8 @@ describe("the published packages' records", () => {
         const port = engine.connection.fields.includes("port") ? { port: declared.connection.defaults.port } : {};
         // Every other field the engine's rules declare required holds a value, so the required secret check passes.
         const required = Object.fromEntries(
-          declared.connection.fieldRules
-            .filter(({ field, required }) => required !== null && field !== "host" && field !== "port")
+          (declared.connection.fieldRules ?? [])
+            .filter(({ field, required }) => required !== undefined && field !== "host" && field !== "port")
             .map(({ field }) => [field, randomUUID()]),
         );
         const fields = { ...required, host: example, ...port };

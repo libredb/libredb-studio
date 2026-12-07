@@ -44,7 +44,7 @@ describe("the manifest", () => {
     expect(engine?.cautions).toBeUndefined();
     // The one credential warning is the legacy declaration's: a token that declares no expiry.
     expect(engine?.connection.credentialWarnings).toEqual(legacyDeclaration.connection.credentialWarnings as never);
-    expect(engine?.connection.credentialWarnings.map((warning) => warning.kind)).toEqual(["jwt"]);
+    expect(engine?.connection.credentialWarnings?.map((warning) => warning.kind)).toEqual(["jwt"]);
   });
 
   test("the grants equal the legacy register row, and the reasons but the decidesAlone reader, but the digest of the package's own language data and its reason", () => {

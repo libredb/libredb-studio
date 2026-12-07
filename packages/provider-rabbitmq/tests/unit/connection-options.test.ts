@@ -257,19 +257,10 @@ describe("declared field rules (Databend design 6.3)", () => {
     // The requirement is data, so the dialog refuses a blank Username or Password before Test Connection and Save, and
     // core refuses a blank password before the provider is built; the provider's own refusal stays the last guard and
     // answers the same sentence.
-    const rules = new Map(manifest.engines[0]?.connection.fieldRules.map((rule) => [rule.field, rule]));
-    expect(rules.get("user")).toEqual({
-      field: "user",
-      required: E.USER_REQUIRED,
-      format: null,
-      charRange: null,
-    });
-    expect(rules.get("password")).toEqual({
-      field: "password",
-      required: E.PASSWORD_REQUIRED,
-      format: null,
-      charRange: null,
-    });
+    const rules = new Map(manifest.engines[0]?.connection.fieldRules?.map((rule) => [rule.field, rule]));
+    // Each rule states no format, so it leaves the member out (#3252).
+    expect(rules.get("user")).toEqual({ field: "user", required: E.USER_REQUIRED, charRange: null });
+    expect(rules.get("password")).toEqual({ field: "password", required: E.PASSWORD_REQUIRED, charRange: null });
     expect(rules.get("user")?.required).toBe(refuse({ user: "" }));
     expect(rules.get("password")?.required).toBe(refuse({ password: "" }));
   });
@@ -277,7 +268,7 @@ describe("declared field rules (Databend design 6.3)", () => {
   test("RabbitMQ's form rules accept exactly what the provider's rules accept, which the dialog cannot import", () => {
     // The dialog runs the manifest's `fieldRules` before anything is sent, compiled as Studio compiles them, and never
     // imports the package's readers; so each rule admits exactly what the reader of its field admits.
-    const rules = new Map(manifest.engines[0]?.connection.fieldRules.map((rule) => [rule.field, rule]));
+    const rules = new Map(manifest.engines[0]?.connection.fieldRules?.map((rule) => [rule.field, rule]));
     const pattern = (field: string): RegExp => {
       const format = rules.get(field)?.format;
       if (format == null) throw new Error(`The manifest states no format rule for ${field}.`);

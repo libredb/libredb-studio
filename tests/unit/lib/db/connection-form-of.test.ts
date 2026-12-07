@@ -16,6 +16,7 @@ import {
 } from "@/lib/db/connection-form";
 import { composeFormEntry } from "@/lib/db/connection-compose";
 import { connectionFormLayout } from "@/lib/db/connection-field-layout";
+import { connectionFieldRefusal } from "@/lib/db/connection-field-rules";
 import { initialFieldValues } from "@/lib/db/connection-fields";
 import { withDialogFacts } from "../../../helpers/package-catalog";
 import { plantedClientCatalog, publishedClientCatalog } from "../../../helpers/planted-client-catalog";
@@ -122,8 +123,8 @@ describe("connectionFormOf", () => {
         delete planted.connection.declaredFields;
         delete planted.connection.hostUriSchemes;
         delete planted.connection.dialog;
-        planted.connection.fieldRules = [];
-        planted.connection.credentialWarnings = [];
+        delete planted.connection.fieldRules;
+        delete planted.connection.credentialWarnings;
       },
     }).client.engines.find(({ id }) => id === "acmebare");
     if (engine === undefined) throw new Error("the planted catalog serves no acmebare");
@@ -208,6 +209,52 @@ describe("connectionFormOf", () => {
     // The control: an order that names a field draws it first, so the order left out did not draw the same by chance.
     expect(drawnUnder(["saslMechanism"]).body).not.toEqual(ownOrder.body);
     expect(drawnUnder(["saslMechanism"]).body[0]).toEqual({ kind: "field", field: "saslMechanism" });
+  });
+
+  test("a form that leaves its field rules and credential warnings out checks no field and warns about none, and a rule that leaves its required sentence or format out passes a blank field and any text", () => {
+    // Each member left out, the declaration's only spelling of a dialog that checks nothing, warns about nothing, takes a
+    // blank field or takes any text (#3252).
+    const formUnder = (edit: (connection: Record<string, unknown>) => void) => {
+      const engine = plantedClientCatalog(["acmeform"], [], {
+        acmeform: (planted) => {
+          withDialogFacts(planted);
+          edit(planted.connection as unknown as Record<string, unknown>);
+        },
+      }).client.engines.find(({ id }) => id === "acmeform");
+      if (engine === undefined) throw new Error("the planted catalog serves no acmeform");
+      return composeServedForm(engine);
+    };
+
+    const unguarded = formUnder((connection) => {
+      delete connection.fieldRules;
+      delete connection.credentialWarnings;
+    });
+    expect([Object.hasOwn(unguarded, "fieldRules"), Object.hasOwn(unguarded, "credentialWarnings")]).toEqual([
+      false,
+      false,
+    ]);
+    expect(connectionFieldRefusal(unguarded, { host: "", user: "u" })).toBeUndefined();
+
+    // A rule that states only a length range: no required sentence and no format, so a blank field and any text pass.
+    const ranged = formUnder((connection) => {
+      connection.fieldRules = [
+        { field: "host", charRange: { min: 1, max: 253, sentence: "The host is at most 253 characters." } },
+      ];
+    });
+    const rule = ranged.fieldRules?.host;
+    expect([Object.hasOwn(rule ?? {}, "required"), Object.hasOwn(rule ?? {}, "format")]).toEqual([false, false]);
+    expect(rule?.charRange).toEqual({ min: 1, max: 253, sentence: "The host is at most 253 characters." });
+    expect(connectionFieldRefusal(ranged, { host: "" })).toBeUndefined();
+    expect(connectionFieldRefusal(ranged, { host: "Not A Host Name!" })).toBeUndefined();
+
+    // The control: the engine's own rules and warnings, stated, check its host and warn about its default login.
+    const stated = formUnder(() => undefined);
+    expect(stated.fieldRules?.host?.required).toBe("Enter the Acme host. Nothing was sent.");
+    expect(stated.credentialWarnings).toHaveLength(1);
+    expect(connectionFieldRefusal(stated, { host: "" })).toBe("Enter the Acme host. Nothing was sent.");
+    expect(connectionFieldRefusal(stated, { host: "Not A Host Name!" })).toBe(
+      "Host is letters, digits, dots and hyphens.",
+    );
   });
 });
 

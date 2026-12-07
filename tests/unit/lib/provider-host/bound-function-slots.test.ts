@@ -172,7 +172,6 @@ describe("the bound function slots", () => {
       connection: {
         connectionString: {
           accepted: true,
-          seedCheck: null,
           paste: { reader: "readPaste", formats: ["acme://"], claims: ["acme://"] },
         },
       },

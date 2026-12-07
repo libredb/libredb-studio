@@ -50,7 +50,7 @@ describe("the manifest", () => {
     expect(engineRecord().sqlText.paging).toBeUndefined();
     expect(engineRecord().sqlText.readQueryForms).toBeUndefined();
     expect(engine?.cautions).toBeUndefined();
-    expect(engine?.connection.credentialWarnings).toEqual([]);
+    expect(engine?.connection.credentialWarnings).toBeUndefined();
   });
 
   test("the paste is read by the package's reader under the legacy name, and the Host hint names Paste URL again", () => {

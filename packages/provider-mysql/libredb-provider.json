@@ -46,7 +46,6 @@
         "defaults": {
           "port": 3306
         },
-        "refused": [],
         "connectionString": {
           "accepted": true,
           "scheme": "mysql",
@@ -58,8 +57,7 @@
             "claims": [
               "mysql://"
             ]
-          },
-          "seedCheck": null
+          }
         },
         "tls": {
           "modes": [
@@ -78,10 +76,7 @@
         "agentCredential": {
           "form": "pair",
           "supersededBy": []
-        },
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+        }
       },
       "facets": {
         "monitoring": {

@@ -3,15 +3,15 @@
  * at its none for each form the connection travels in, so a reader takes the composed form and never reads an authored
  * member a declaration may leave out:
  *
- * - `composeConnection`: the admitted declaration's connection, for the server's projections (the connection tables and
- *   the claim requests of ./engine-catalog/projection, and the server catalog's composition in
+ * - `composeConnection`: the admitted declaration's connection, for the server's projections (the catalog, the
+ *   connection tables and the claim requests of ./engine-catalog/projection, and the server catalog's composition in
  *   ./server-catalog-compose, whose declared field roles take the composed fields).
  * - `composeFormEntry`: the projected connection form (`ConnectionFormEntry`), for the dialog's form, the server's
  *   field rules, the import route, the seed's check of declared choices and the VS Code extension's engine catalog.
- * - `composeStringEntry`: the connection string offer's scheme and paste, from the projected entry or the admitted
- *   declaration alike, for the paste rows the browser and the VS Code extension's backend walk (./connection-string),
- *   Studio's reader over a URL form (./connection-string/url-form), the server's paste route, the server catalog's
- *   check of overlapping claims and the login showcase.
+ * - `composeStringEntry`: the connection string offer's scheme, paste and seed check, from the projected entry or the
+ *   admitted declaration alike, for the paste rows the browser and the VS Code extension's backend walk
+ *   (./connection-string), Studio's reader over a URL form (./connection-string/url-form), the server's paste route,
+ *   the server catalog's check of overlapping claims, the login showcase and the seed load's check.
  *
  * Each default is read from the SDK's table of absent readings (`absentReading`), never written here. Leaf module: it
  * imports the SDK's generated types, its leaf table of absent readings and the projection's entry type, a type only, so
@@ -23,8 +23,12 @@ import type {
   ConnectionDialog,
   ConnectionStringUrlForm,
   ConnectionStringUrlScheme,
+  CredentialWarning,
   DeclaredConnectionField,
   EngineDeclaration,
+  FieldFormat,
+  FieldRule,
+  RefusedField,
   SeedOnly,
   ServerLevel,
 } from "@libredb/provider-sdk/manifest";
@@ -42,6 +46,9 @@ export interface ConnectionSource {
   readonly agentCredential?: Connection["agentCredential"];
   readonly readsTrustMaterial?: Connection["readsTrustMaterial"];
   readonly serverLevel?: Connection["serverLevel"];
+  readonly refused?: Connection["refused"];
+  readonly credentialWarnings?: Connection["credentialWarnings"];
+  readonly connectBudgetMs?: Connection["connectBudgetMs"];
 }
 
 /** A field an engine declares for itself, with whether a reference written in it is resolved composed: false where unstated. */
@@ -52,8 +59,10 @@ export interface ComposedDeclaredField extends Omit<DeclaredConnectionField, "re
 /**
  * An admitted declaration's connection as the server's readers take it, each member required: the fields the engine
  * declares for itself, none where it declares none; its seed-only row, its agent credential and its server level, null
- * where it states none; whether its dialog offers a connection string box, false where it offers none; and whether its
- * provider is handed the operator's trust material, false where it is handed none.
+ * where it states none; whether its dialog offers a connection string box, false where it offers none; whether its
+ * provider is handed the operator's trust material, false where it is handed none; the fields it refuses by name and
+ * the credentials it warns about, none where it states none; and its connect budget, null where it takes the host's
+ * default.
  */
 export interface ComposedConnection {
   readonly declaredFields: readonly ComposedDeclaredField[];
@@ -62,6 +71,9 @@ export interface ComposedConnection {
   readonly agentCredential: AgentCredential | null;
   readonly readsTrustMaterial: boolean;
   readonly serverLevel: ServerLevel | null;
+  readonly refused: readonly RefusedField[];
+  readonly credentialWarnings: readonly CredentialWarning[];
+  readonly connectBudgetMs: number | null;
 }
 
 /** `connection`, an admitted declaration's, composed (`ComposedConnection`). Frozen at its top two levels and each field. */
@@ -85,6 +97,9 @@ export function composeConnection(connection: ConnectionSource): ComposedConnect
     agentCredential: connection.agentCredential ?? absentReading("engines[].connection.agentCredential"),
     readsTrustMaterial: connection.readsTrustMaterial ?? absentReading("engines[].connection.readsTrustMaterial"),
     serverLevel: connection.serverLevel ?? absentReading("engines[].connection.serverLevel"),
+    refused: connection.refused ?? absentReading("engines[].connection.refused"),
+    credentialWarnings: connection.credentialWarnings ?? absentReading("engines[].connection.credentialWarnings"),
+    connectBudgetMs: connection.connectBudgetMs ?? absentReading("engines[].connection.connectBudgetMs"),
   });
 }
 
@@ -93,13 +108,22 @@ export function composeConnection(connection: ConnectionSource): ComposedConnect
  * dialog's labels, hints, placeholders, placements and choices, none where the dialog keeps its own word or the engine
  * takes no field that needs one; the dialog's field conditions (`shownWhen`) and absent values, none where the dialog
  * draws every field; the dialog's order, none where it keeps the engine's own; the Host URI schemes, none where the
- * Host box accepts no URI; and the import, null where the dialog offers none. A dialog the declaration leaves out
- * whole is composed as one that states none of its members.
+ * Host box accepts no URI; the import, null where the dialog offers none; and the field rules, none where the dialog
+ * checks no field, each with its required sentence and its format, null where a blank field passes or the field has
+ * none. A dialog the declaration leaves out whole is composed as one that states none of its members.
  */
-export interface ComposedFormEntry extends Omit<ConnectionFormEntry, "dialog" | "hostUriSchemes" | "import"> {
+export interface ComposedFormEntry
+  extends Omit<ConnectionFormEntry, "dialog" | "hostUriSchemes" | "import" | "fieldRules"> {
   readonly dialog: Required<ConnectionDialog>;
   readonly hostUriSchemes: NonNullable<ConnectionFormEntry["hostUriSchemes"]>;
   readonly import: NonNullable<ConnectionFormEntry["import"]> | null;
+  readonly fieldRules: readonly ComposedFieldRule[];
+}
+
+/** A field rule with its required sentence and its format composed: null where a blank field passes or it has none. */
+export interface ComposedFieldRule extends Omit<FieldRule, "required" | "format"> {
+  readonly required: string | null;
+  readonly format: FieldFormat | null;
 }
 
 /** `entry` with each fact it may leave out composed at its none (`ComposedFormEntry`). Frozen. */
@@ -119,6 +143,15 @@ export function composeFormEntry(entry: ConnectionFormEntry): ComposedFormEntry 
     }),
     hostUriSchemes: entry.hostUriSchemes ?? absentReading("engines[].connection.hostUriSchemes"),
     import: entry.import ?? absentReading("engines[].connection.import"),
+    fieldRules: Object.freeze(
+      (entry.fieldRules ?? absentReading("engines[].connection.fieldRules")).map(({ required, format, ...rule }) =>
+        Object.freeze({
+          ...rule,
+          required: required ?? absentReading("engines[].connection.fieldRules[].required"),
+          format: format ?? absentReading("engines[].connection.fieldRules[].format"),
+        }),
+      ),
+    ),
   });
 }
 
@@ -176,23 +209,29 @@ function composePaste(paste: DeclaredPaste): ComposedPaste {
   });
 }
 
-/** An engine's connection string scheme and paste as their readers take them, each required and nullable. */
+/**
+ * An engine's connection string scheme, paste and seed check as their readers take them, each required and nullable.
+ */
 export interface ComposedStringEntry {
   readonly scheme: string | null;
   readonly paste: ComposedPaste | null;
+  readonly seedCheck: string | null;
 }
 
 /**
- * `entry`, the scheme and paste of an engine's connection string offer as its projected entry or its admitted
- * declaration states them, composed (`ComposedStringEntry`): the scheme null where the engine shows none, and the paste
- * null where the engine reads none. Frozen.
+ * `entry`, the scheme, paste and seed check of an engine's connection string offer as its projected entry or its
+ * admitted declaration states them, composed (`ComposedStringEntry`): the scheme null where the engine shows none, the
+ * paste null where the engine reads none, and the seed check null where the engine is not checked at load. Frozen.
  */
-export function composeStringEntry(entry: Pick<ConnectionStringOffer, "scheme" | "paste">): ComposedStringEntry {
+export function composeStringEntry(
+  entry: Pick<ConnectionStringOffer, "scheme" | "paste" | "seedCheck">,
+): ComposedStringEntry {
   return Object.freeze({
     scheme: entry.scheme ?? absentReading("engines[].connection.connectionString.scheme"),
     paste:
       entry.paste === undefined
         ? absentReading("engines[].connection.connectionString.paste")
         : composePaste(entry.paste),
+    seedCheck: entry.seedCheck ?? absentReading("engines[].connection.connectionString.seedCheck"),
   });
 }

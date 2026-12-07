@@ -29,7 +29,6 @@ function readerSource(id: string, claims: readonly string[], catchAll = false) {
         formats: [`${id}://`, "Server=... (ADO.NET)"],
         claims: [...claims],
       },
-      seedCheck: null,
     };
   }).engines;
   if (engine === undefined) throw new Error(`the planted manifest of ${id} has no engine`);
@@ -88,7 +87,6 @@ describe("a served paste read on the server", () => {
       declared.connection.connectionString = {
         accepted: true,
         paste: { reader: "pasteReader", formats: ["acmepastebare://"], claims: ["acmepastebare://"] },
-        seedCheck: null,
       };
     }).engines;
     const [form] = admittedManifest("acmepasteplain", (declared) => {
@@ -99,7 +97,6 @@ describe("a served paste read on the server", () => {
           formats: ["acmepasteplain://"],
           urlForm: { schemes: [{ scheme: "acmepasteplain", defaultPort: 7000 }] },
         },
-        seedCheck: null,
       };
     }).engines;
     if (named === undefined || form === undefined) throw new Error("a planted manifest has no engine");
@@ -194,7 +191,7 @@ describe("a served paste read on the server", () => {
   test("an engine that states no paste has no paste row and its server route refuses, and a URL form that leaves user, database or a scheme's TLS out fills none of them", () => {
     // Each engine leaves the member out, an engine's only spelling of none (#3252).
     const manifest = admittedManifest("acmepasteabsent", (declared) => {
-      declared.connection.connectionString = { accepted: false, seedCheck: null };
+      declared.connection.connectionString = { accepted: false };
     });
     const [absent] = manifest.engines;
     if (absent === undefined) throw new Error("the planted manifest of acmepasteabsent has no engine");
@@ -217,7 +214,6 @@ describe("a served paste read on the server", () => {
           formats: ["acmepastelean://"],
           urlForm: { schemes: [{ scheme: "acmepastelean", defaultPort: 7000 }] },
         },
-        seedCheck: null,
       };
     }).engines;
     if (bare === undefined) throw new Error("the planted manifest of acmepastelean has no engine");

@@ -730,14 +730,11 @@ export function withFieldRules(engine: EditableEngine): void {
     },
     {
       field: "user",
-      required: null,
-      format: null,
       charRange: { min: 3, max: 16, sentence: "User is 3 to 16 characters." },
     },
     {
       field: "database",
       required: "Enter the database. Nothing was sent.",
-      format: null,
       charRange: null,
     },
   ];
@@ -969,8 +966,6 @@ export function withDialogFacts(engine: EditableEngine): void {
     },
     {
       field: "user",
-      required: null,
-      format: null,
       charRange: { min: 3, max: 16, sentence: "User is 3 to 16 characters." },
     },
   ];
@@ -979,7 +974,6 @@ export function withDialogFacts(engine: EditableEngine): void {
     accepted: true,
     scheme: "acmeform",
     paste: { reader: "pasteReader", formats: ["acmeform://"], claims: ["acmeform://"] },
-    seedCheck: null,
   };
 }
 
@@ -1021,7 +1015,6 @@ export function withUrlForm(
           ...(form.queryParameter === undefined ? {} : { queryParameter: form.queryParameter }),
         },
       },
-      seedCheck: null,
     };
   };
 }

@@ -1972,7 +1972,6 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
       (engine.connection.dialog as Record<string, unknown>).placement = [{ field: "serviceName", where: "advanced" }];
       (engine.connection.fieldRules as unknown[]).push({
         field: "serviceName",
-        required: null,
         format: { pattern: { source: "^[a-z]+$", flags: "" }, sentence: "Service name is lowercase letters." },
         charRange: null,
       });
@@ -2017,7 +2016,6 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
         engine.connection.fieldRules = ["user", "password"].map((field) => ({
           field,
           required: `Enter the ${field}. Nothing was sent.`,
-          format: null,
           charRange: null,
         }));
         form?.edit(engine);
@@ -2244,6 +2242,24 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
     expect((counted.calls[0]?.args[0] as { readonly fields: unknown } | undefined)?.fields).toEqual({
       host: "acme.internal",
     });
+  });
+
+  it("an engine whose declaration leaves its seed check out is checked by none at load", () => {
+    // The member left out, the declaration's only spelling of an engine no seed check reads (#3252); the planted
+    // engine beside it is checked, so a check that ran for every entry would be counted twice.
+    const counted = counting(admitting as ProviderFunction);
+    const unchecked = admittedFor(
+      "acme-seedunchecked",
+      admittedManifest("acmeseedunchecked", (engine) => {
+        delete (engine.connection.connectionString as { seedCheck?: unknown }).seedCheck;
+      }),
+    );
+    installSeedCheck(counted.reader as ProviderFunction, { ownWords: "scrubbed" }, [unchecked]);
+    const result = parsed([{ ...seedEntry, id: "unchecked", type: "acmeseedunchecked" }, seedEntry]);
+
+    expect(result.success).toBe(true);
+    expect(counted.calls).toHaveLength(1);
+    expect(servedEngineRecord("acmeseedunchecked").client.connectionString).not.toHaveProperty("seedCheck");
   });
 
   it("a seed check that throws or answers outside its form refuses the entry, naming the engine and never the value", async () => {

@@ -52,11 +52,9 @@
         "defaults": {
           "port": 9092
         },
-        "refused": [],
         "connectionString": {
           "accepted": true,
-          "dialogOffersUri": true,
-          "seedCheck": null
+          "dialogOffersUri": true
         },
         "tls": {
           "modes": ["disable", "require", "verify-system", "verify-ca", "verify-full"]
@@ -87,10 +85,7 @@
               ]
             }
           ]
-        },
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+        }
       },
       "facets": {
         "monitoring": {

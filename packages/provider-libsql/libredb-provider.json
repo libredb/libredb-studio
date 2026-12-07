@@ -45,7 +45,6 @@
         "defaults": {
           "port": 8080
         },
-        "refused": [],
         "connectionString": {
           "accepted": true,
           "dialogOffersUri": true,
@@ -64,8 +63,7 @@
               ],
               "queryParameter": "authToken"
             }
-          },
-          "seedCheck": null
+          }
         },
         "tls": {
           "modes": [
@@ -108,10 +106,7 @@
               "text": "libsql://<database>-<org>.turso.io?authToken=<jwt>"
             }
           ]
-        },
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+        }
       },
       "facets": {
         "monitoring": {

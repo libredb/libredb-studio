@@ -563,16 +563,21 @@ describe("the manifest schema", () => {
     expect(optional("iconPolyline")).toEqual(["fill", "stroke"]);
     // An engine that declares no field of its own, no seed-only field, no agent credential and no Host URI scheme
     // leaves the member out, and so does one that reads no trust material, has no server level or draws its dialog
-    // as Studio does (#3252).
+    // as Studio does, and one that refuses no field by name, warns about no credential, checks no field in the dialog
+    // or takes the host's connect budget (#3252).
     expect(optional("connection")).toEqual([
       "agentCredential",
       "billedCompute",
+      "connectBudgetMs",
+      "credentialWarnings",
       "declaredFields",
       "dialog",
+      "fieldRules",
       "hostEndpoint",
       "hostUriSchemes",
       "import",
       "readsTrustMaterial",
+      "refused",
       "seedOnly",
       "serverLevel",
     ]);
@@ -580,8 +585,10 @@ describe("the manifest schema", () => {
     // keyboard and a dialog with no field condition leave the member out (#3247); so do a connection string with no
     // dialog box, scheme or paste, a paste that names no reader, a URL form that fills no user or database, a scheme
     // that sets no TLS mode, a field whose references are not resolved and a dialog with no label, hint, placeholder,
-    // placement, choices, order or absent value (#3252).
-    expect(optional("connectionStringOffer")).toEqual(["dialogOffersUri", "paste", "scheme"]);
+    // placement, choices, order or absent value, a connection string no seed check reads and a field rule that refuses
+    // no blank field or states no format (#3252).
+    expect(optional("connectionStringOffer")).toEqual(["dialogOffersUri", "paste", "scheme", "seedCheck"]);
+    expect(optional("fieldRule")).toEqual(["format", "required"]);
     expect(optional("connectionStringPaste")).toEqual(["catchAll", "claims", "reader", "urlForm"]);
     expect(optional("connectionStringUrlForm")).toEqual(["database", "queryParameter", "user"]);
     expect(optional("connectionStringUrlScheme")).toEqual(["tls"]);

@@ -20,7 +20,6 @@ import type {
   DeclaredFieldName,
   DialogFieldName,
   EngineDeclaration,
-  FieldRule,
 } from "@libredb/provider-sdk/manifest";
 import type { HostUriScheme } from "@/lib/connection-host-uri";
 import type { ConnectionImportDeclaration } from "@/lib/connection-import";
@@ -38,7 +37,7 @@ import {
   type FieldPlacement,
   type PlaceableField,
 } from "@/lib/db/connection-fields";
-import { type ComposedFormEntry, composeFormEntry } from "@/lib/db/connection-compose";
+import { type ComposedFieldRule, type ComposedFormEntry, composeFormEntry } from "@/lib/db/connection-compose";
 import type { CredentialWarning } from "@/lib/db/credential-warnings";
 import type { ClientDeclaredField, ClientFactsEntry } from "@/lib/db/engine-catalog/projection";
 import type { SSLMode } from "@/lib/types";
@@ -323,8 +322,8 @@ function declaredDescriptor(
   });
 }
 
-/** One declared field rule as the dialog checks it: its pattern compiled once. */
-function ruleOf(rule: FieldRule): ConnectionFieldRule {
+/** One declared field rule, composed (`composeFormEntry`), as the dialog checks it: its pattern compiled once. */
+function ruleOf(rule: ComposedFieldRule): ConnectionFieldRule {
   const { required, format, charRange } = rule;
   return Object.freeze({
     ...(required === null ? {} : { required }),

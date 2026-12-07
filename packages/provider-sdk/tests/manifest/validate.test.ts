@@ -991,9 +991,12 @@ function urlHosted(m: Json): void {
   connectionOf(m).defaults = {};
 }
 
-/** A field rule for `field` that states only what `members` gives, every other member null. */
+/**
+ * A field rule for `field` that states only what `members` gives: its required sentence and its format left out, and its
+ * character range null.
+ */
 function fieldRule(field: string, members: Json = {}): Json {
-  return { field, required: null, format: null, charRange: null, ...members };
+  return { field, charRange: null, ...members };
 }
 
 /** A format whose pattern is `source` with `flags`, refused with a generated sentence. */
@@ -1069,24 +1072,12 @@ describe("schema refusals", () => {
   test.each([
     ["contract", (m: Json) => delete m.contract, "", "contract"],
     ["engines", (m: Json) => delete m.engines, "", "engines"],
-    ["connection.refused", (m: Json) => delete m.engines[0].connection.refused, "/engines/0/connection", "refused"],
-    [
-      "connection.fieldRules",
-      (m: Json) => delete m.engines[0].connection.fieldRules,
-      "/engines/0/connection",
-      "fieldRules",
-    ],
+    ["connection.fields", (m: Json) => delete m.engines[0].connection.fields, "/engines/0/connection", "fields"],
     [
       "connection.connectionString.accepted",
       (m: Json) => delete m.engines[0].connection.connectionString.accepted,
       "/engines/0/connection/connectionString",
       "accepted",
-    ],
-    [
-      "connection.connectionString.seedCheck",
-      (m: Json) => delete m.engines[0].connection.connectionString.seedCheck,
-      "/engines/0/connection/connectionString",
-      "seedCheck",
     ],
     [
       "facets.monitoring.storage",
@@ -1805,10 +1796,13 @@ describe("schema refusals", () => {
     expect(refusalsFor(longest)).toEqual([]);
   });
 
-  test("a seed check named in another form is one no-variant refusal", () => {
+  test("a seed check named in another form is refused as pattern-mismatch", () => {
+    // The check is a bare function name, with no null branch since an engine not checked leaves it out (#3252).
     const seedCheck = manifest((m) => (connectionStringOf(m).seedCheck = "Seed"));
 
-    expect(refusalsFor(seedCheck)).toEqual([refusal("no-variant", "/engines/0/connection/connectionString/seedCheck")]);
+    expect(refusalsFor(seedCheck)).toEqual([
+      refusal("pattern-mismatch", "/engines/0/connection/connectionString/seedCheck"),
+    ]);
   });
 
   test("a paste reader named in another form is refused as pattern-mismatch", () => {
@@ -4274,12 +4268,12 @@ describe("schema refusals", () => {
     }
   });
 
-  test("a connect budget of null or within 30,000 to 300,000 ms is admitted", () => {
+  test("a connect budget left out or within 30,000 to 300,000 ms is admitted", () => {
     const budgeting = (budget: unknown) => manifest((m) => (connectionOf(m).connectBudgetMs = budget));
 
-    expect(connectionOf(manifest()).connectBudgetMs).toBeNull();
+    expect(Object.hasOwn(connectionOf(manifest()), "connectBudgetMs")).toBe(false);
     expect(refusalsFor(manifest())).toEqual([]);
-    expect(connectionOf(kafkaManifest()).connectBudgetMs).toBeNull();
+    expect(Object.hasOwn(connectionOf(kafkaManifest()), "connectBudgetMs")).toBe(false);
     expect(refusalsFor(kafkaManifest())).toEqual([]);
     for (const budget of [30_000, 140_000, 300_000]) expect(refusalsFor(budgeting(budget))).toEqual([]);
   });
@@ -4296,12 +4290,6 @@ describe("schema refusals", () => {
       const changed = manifest((m) => (connectionOf(m).connectBudgetMs = budget));
       expect(refusalsFor(changed)).toEqual([refusal("wrong-type", "/engines/0/connection/connectBudgetMs")]);
     }
-  });
-
-  test("a connection without connectBudgetMs is refused as missing-key", () => {
-    const changed = manifest((m) => delete connectionOf(m).connectBudgetMs);
-
-    expect(refusalsFor(changed)).toEqual([refusal("missing-key", "/engines/0/connection", "connectBudgetMs")]);
   });
 
   test("a policy and an MCP segment at every claim's restrictive value are admitted", () => {
@@ -5901,7 +5889,7 @@ describe("rules the schema cannot state", () => {
       dialogIn(connection).placeholders = [{ field: "tenantNote", text: "note" }];
       dialogIn(connection).shownWhen = [{ field: "tenantNote", when: { field: "brokerMode", equals: "a" } }];
       dialogIn(connection).absentValues = [{ field: "brokerMode", value: "a" }];
-      connection.fieldRules = [{ field: "tenantNote", required: "Note is required.", format: null, charRange: null }];
+      connection.fieldRules = [{ field: "tenantNote", required: "Note is required.", charRange: null }];
     });
     expect(refusalsFor(admitted)).toEqual([]);
 
@@ -5928,7 +5916,7 @@ describe("rules the schema cannot state", () => {
       ],
       [
         "a field rule",
-        (c) => (c.fieldRules = [{ field: "otherNote", required: "r", format: null, charRange: null }]),
+        (c) => (c.fieldRules = [{ field: "otherNote", required: "r", charRange: null }]),
         "/engines/0/connection/fieldRules/0/field",
       ],
     ];
@@ -13126,7 +13114,7 @@ describe("the optional facts of the connection", () => {
       stated(
         (m) =>
           (connectionOf(m).fieldRules = [
-            { field: "host", required: "Enter a host.", format: null, charRange: null, check: "hostCheck" },
+            { field: "host", required: "Enter a host.", charRange: null, check: "hostCheck" },
           ]),
       ),
     ).toEqual([refusal("unknown-key", `${CONNECTION}/fieldRules/0`, "check")]);
@@ -13237,6 +13225,43 @@ describe("the optional facts of the connection", () => {
   ];
 
   test.each(leftOutUnderAmendedRule)(
+    "a manifest that leaves out %s is admitted, and one stating its default is refused as default-stated",
+    (member, leaveOut, stateNone) => {
+      expect(refusalsFor(manifest(leaveOut))).toEqual([]);
+      expect(refusalsFor(manifest(stateNone))).toEqual([refusal("default-stated", `${CONNECTION}/${member}`)]);
+    },
+  );
+
+  // Each engine-authored guard the stage after 4.4 of #3252 converts (the lead's third amendment, L2 Q1), and the connect
+  // budget (L2 Q2), by its path, a change that leaves it out and a change that states its default, refused as
+  // default-stated alone: every stated value is a refusal, caution, check or budget only the engine's author writes.
+  const leftOutEngineAuthored: readonly (readonly [string, (m: Json) => void, (m: Json) => void])[] = [
+    ["refused", (m) => delete connectionOf(m).refused, (m) => (connectionOf(m).refused = [])],
+    [
+      "connectionString/seedCheck",
+      (m) => delete connectionStringOf(m).seedCheck,
+      (m) => (connectionStringOf(m).seedCheck = null),
+    ],
+    [
+      "credentialWarnings",
+      (m) => delete connectionOf(m).credentialWarnings,
+      (m) => (connectionOf(m).credentialWarnings = []),
+    ],
+    ["fieldRules", (m) => delete connectionOf(m).fieldRules, (m) => (connectionOf(m).fieldRules = [])],
+    [
+      "fieldRules/0/required",
+      (m) => (connectionOf(m).fieldRules = [fieldRule("host", { format: format("^[a-z]+$") })]),
+      (m) => (connectionOf(m).fieldRules = [fieldRule("host", { format: format("^[a-z]+$"), required: null })]),
+    ],
+    [
+      "fieldRules/0/format",
+      (m) => (connectionOf(m).fieldRules = [fieldRule("host", { required: "Enter a host." })]),
+      (m) => (connectionOf(m).fieldRules = [fieldRule("host", { required: "Enter a host.", format: null })]),
+    ],
+    ["connectBudgetMs", (m) => delete connectionOf(m).connectBudgetMs, (m) => (connectionOf(m).connectBudgetMs = null)],
+  ];
+
+  test.each(leftOutEngineAuthored)(
     "a manifest that leaves out %s is admitted, and one stating its default is refused as default-stated",
     (member, leaveOut, stateNone) => {
       expect(refusalsFor(manifest(leaveOut))).toEqual([]);

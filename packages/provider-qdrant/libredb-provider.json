@@ -49,8 +49,7 @@
           }
         ],
         "connectionString": {
-          "accepted": false,
-          "seedCheck": null
+          "accepted": false
         },
         "tls": {
           "modes": [
@@ -106,9 +105,7 @@
             "kind": "no-secret",
             "message": "A Qdrant server without an API key, its default, accepts any key or none, so a read-only seed without a key promises a boundary the server does not keep."
           }
-        ],
-        "fieldRules": [],
-        "connectBudgetMs": null
+        ]
       },
       "facets": {
         "monitoring": {

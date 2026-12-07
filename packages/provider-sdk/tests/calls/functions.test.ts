@@ -271,9 +271,14 @@ describe("readFunctionSlots", () => {
     for (const editor of [{ dialect: null }, { dialect: { name: "acme", generators: null } }]) {
       expect(readFunctionSlots({ agent: { overlay: null }, editor })).toEqual({ names: [], unread: [] });
     }
-    // A connection string offer of null, or one whose seed check is null, states no seed check; a connection that
-    // leaves its import out states no importer.
-    for (const connection of [{ connectionString: null }, { connectionString: { seedCheck: null } }, {}]) {
+    // A connection string offer of null, one whose seed check is null and one that leaves the seed check out (#3252)
+    // state no seed check; a connection that leaves its import out states no importer.
+    for (const connection of [
+      { connectionString: null },
+      { connectionString: { seedCheck: null } },
+      { connectionString: { accepted: false } },
+      {},
+    ]) {
       expect(readFunctionSlots({ agent: { overlay: null }, connection })).toEqual({ names: [], unread: [] });
     }
     // SQL text of null, or a `sql` or `none` redaction, which has no reader, states no command redaction reader.

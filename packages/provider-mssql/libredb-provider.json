@@ -47,7 +47,6 @@
         "defaults": {
           "port": 1433
         },
-        "refused": [],
         "connectionString": {
           "accepted": false,
           "scheme": "mssql",
@@ -64,8 +63,7 @@
               "server=",
               "server ="
             ]
-          },
-          "seedCheck": null
+          }
         },
         "tls": {
           "modes": [
@@ -98,10 +96,7 @@
               "where": "advanced"
             }
           ]
-        },
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+        }
       },
       "facets": {
         "monitoring": {

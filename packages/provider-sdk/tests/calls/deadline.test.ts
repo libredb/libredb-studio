@@ -328,7 +328,8 @@ describe("DEFAULT_CONNECT_BUDGET_MS", () => {
     const declared = schema.$defs.connectBudget;
 
     expect(DEFAULT_CONNECT_BUDGET_MS).toBe(70_000);
-    expect(declared.type).toEqual(["integer", "null"]);
+    // A declaration that takes the default leaves the budget out (#3252), so the schema admits only a whole number.
+    expect(declared.type).toBe("integer");
     expect(DEFAULT_CONNECT_BUDGET_MS).toBeGreaterThanOrEqual(declared.minimum);
     expect(DEFAULT_CONNECT_BUDGET_MS).toBeLessThanOrEqual(declared.maximum);
   });

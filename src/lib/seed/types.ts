@@ -13,7 +13,7 @@ import type { DatabaseConnection, WithLiteralSeedFile } from "@/lib/types";
 import { agentCredentialStandIn, connectionFieldRuleRefusal } from "@/lib/db/connection-field-rules";
 import { publishedDefaultPairWarningIn, readOnlySeedRefusalIn } from "@/lib/db/credential-warnings";
 import { seedOnlyRefusal } from "@/lib/db/connection-fields";
-import { type ComposedFormEntry, composeFormEntry } from "@/lib/db/connection-compose";
+import { type ComposedFormEntry, composeFormEntry, composeStringEntry } from "@/lib/db/connection-compose";
 import { isCredentialReference, isResolvableSeedField } from "./credential-resolver";
 import { connectionTextScrub, scrubProviderText } from "@/lib/db/operations/provider-text";
 import { checkPackageSeed } from "@/lib/provider-host/package-functions";
@@ -823,7 +823,7 @@ function seedCheckEntry(
  * (`connection.connectionString.seedCheck`), for a file read in literal mode or not (`literalValues`): the check runs
  * on Studio's server through the package's function table (`checkPackageSeed` in
  * src/lib/provider-host/package-functions.ts), once per entry of the engine at each parse, handed `seedCheckEntry`'s
- * record. An engine that names no check is not called.
+ * record. An engine that names no check, its entry composed (`composeStringEntry`), is not called.
  *
  * Each refusal is one issue at the field it names, in the check's order: in the check's own sentence, the "Nothing was
  * sent." ending cut (`atLoad`), where the record's grant of its package's own words is `"scrubbed"`, through core's
@@ -833,7 +833,7 @@ function seedCheckEntry(
  */
 function refuseBySeedCheck(engine: EngineRecord, literalValues: boolean) {
   return (conn: PackageSeedConnection, ctx: z.RefinementCtx): void => {
-    if (engine.client.connectionString.seedCheck === null) return;
+    if (composeStringEntry(engine.client.connectionString).seedCheck === null) return;
     const members = seedCheckMembers(engine, conn);
     const checked = checkPackageSeed(engine, seedCheckEntry(engine, conn, literalValues, members), members);
     if (checked.kind === "failed") {

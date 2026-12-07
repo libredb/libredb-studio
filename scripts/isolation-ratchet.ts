@@ -811,7 +811,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason:
       "At its none, an empty list, the seed refusal of an agent credential beside a superseding field is skipped.",
   },
-  { member: "engines[].connection.connectBudgetMs", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].connection.connectionString.accepted",
     fails: "direction",
@@ -822,8 +821,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason:
       "At its none, false, the connection string is not read, so the reserved-path refusal is not applied to the file it names.",
   },
-  { member: "engines[].connection.connectionString.seedCheck", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].connection.credentialWarnings", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].connection.credentialWarnings[].access",
     fails: "direction",
@@ -871,7 +868,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, false, the field is not framed, so an edit plan sealed for one server verifies on another.",
   },
-  { member: "engines[].connection.fieldRules", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].connection.fieldRules[].charRange",
     fails: "direction",
@@ -881,8 +877,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, null, a length refusal is skipped.",
   },
-  { member: "engines[].connection.fieldRules[].format", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].connection.fieldRules[].required", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].connection.hostPathFields",
     fails: "direction",
@@ -902,7 +896,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason:
       "At its none, false, under a row that grants no local file, the reserved-path refusal is skipped and the name is handed on as a field.",
   },
-  { member: "engines[].connection.refused", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].connection.tls.modes",
     fails: "one spelling",

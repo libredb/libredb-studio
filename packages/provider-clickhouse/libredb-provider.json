@@ -45,7 +45,6 @@
         "defaults": {
           "port": 8123
         },
-        "refused": [],
         "connectionString": {
           "accepted": true,
           "dialogOffersUri": true,
@@ -77,8 +76,7 @@
               "user": true,
               "database": true
             }
-          },
-          "seedCheck": null
+          }
         },
         "tls": {
           "modes": [
@@ -105,10 +103,7 @@
               "text": "mongodb://localhost:27017/mydb  or  mongodb+srv://..."
             }
           ]
-        },
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+        }
       },
       "facets": {
         "monitoring": {

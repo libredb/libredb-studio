@@ -2137,7 +2137,6 @@ describe("useConnectionForm", () => {
               formats: ["acmepasteweb://"],
               claims: ["acmepasteweb://"],
             },
-            seedCheck: null,
           };
         },
         [WEB]: withUrlForm({ schemes: [[WEB, 8443, null]], user: true }, { catchAll: true }),

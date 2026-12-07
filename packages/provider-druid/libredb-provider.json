@@ -44,10 +44,8 @@
         "defaults": {
           "port": 8888
         },
-        "refused": [],
         "connectionString": {
-          "accepted": false,
-          "seedCheck": null
+          "accepted": false
         },
         "tls": {
           "modes": [
@@ -66,10 +64,7 @@
         "agentCredential": {
           "form": "pair",
           "supersededBy": []
-        },
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+        }
       },
       "facets": {
         "monitoring": {

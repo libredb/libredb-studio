@@ -85,7 +85,6 @@
         "defaults": {
           "port": 1521
         },
-        "refused": [],
         "connectionString": {
           "accepted": true,
           "scheme": "oracle",
@@ -103,8 +102,7 @@
               "user": true,
               "database": true
             }
-          },
-          "seedCheck": null
+          }
         },
         "tls": {
           "modes": [
@@ -137,10 +135,7 @@
               "where": "advanced"
             }
           ]
-        },
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+        }
       },
       "facets": {
         "monitoring": {

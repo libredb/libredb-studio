@@ -2018,7 +2018,6 @@ describe("the set rules", () => {
             formats: [`${id}://`],
             claims: [...claims],
           },
-          seedCheck: null,
         };
       }),
     );
@@ -2068,7 +2067,6 @@ describe("the set rules", () => {
             formats: ["acmeurlreader://", "acmeurlkept://"],
             claims: ["acmeurlreader://", "acmeurlkept://"],
           },
-          seedCheck: null,
         };
       }),
     );

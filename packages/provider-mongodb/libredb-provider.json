@@ -49,7 +49,6 @@
         "defaults": {
           "port": 27017
         },
-        "refused": [],
         "connectionString": {
           "accepted": true,
           "dialogOffersUri": true,
@@ -63,8 +62,7 @@
               "mongodb://",
               "mongodb+srv://"
             ]
-          },
-          "seedCheck": null
+          }
         },
         "tls": {
           "modes": [
@@ -103,10 +101,7 @@
               "where": "open"
             }
           ]
-        },
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+        }
       },
       "facets": {
         "monitoring": {

@@ -75,7 +75,7 @@ export function serverLevelPackage(
         };
       }
       // A connection string names its own database, so a case reads that one too.
-      declared.connection.connectionString = { accepted: true, seedCheck: null };
+      declared.connection.connectionString = { accepted: true };
     },
   };
 }

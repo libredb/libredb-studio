@@ -8,7 +8,8 @@
  *
  * The catalog answers which engines Studio ships, whether each is an engine the user already runs (`external`) or the
  * store Studio carries with it (`embedded`), and how long the host waits for an open of each: one entry per declaration,
- * holding its `location` and its `connection.connectBudgetMs`, keyed by its `id`.
+ * holding its `location` and its `connection.connectBudgetMs` composed (`composeConnection` in ../connection-compose),
+ * null where it takes the host's default, keyed by its `id`.
  *
  * The connection tables answer, per engine, the fields its connection takes (`connection.fields`), the fields only its
  * provider reads and how a seed of another type that carries one is refused (`connection.seedOnly`), the fields it
@@ -18,14 +19,15 @@
  *
  * The connection forms answer, per engine, what its connection dialog draws: its `displayName`, and of its
  * `connection` the `defaults`, the `tls` offer, the `dialog`, the `hostUriSchemes`, the `fieldRules` and the `import`,
- * each as the declaration states it, the `dialog`, the `hostUriSchemes` and the `import` only where it states them
- * (`composeFormEntry` in ../connection-compose composes each one left out): a pattern as its source and flags, and a
+ * each as the declaration states it, the `dialog`, the `hostUriSchemes`, the `fieldRules` and the `import` only where it
+ * states them (`composeFormEntry` in ../connection-compose composes each one left out): a pattern as its source and flags, and a
  * function as the name the declaration gives it, which src/lib/db/connection-form.ts binds to no function, since no
  * package function runs in a browser: an import is read on Studio's server by the importer the engine's package exports.
  *
  * The connection strings answer, per engine, the scheme shown for it and the functions that read its connection string,
- * the `scheme`, `paste` and `seedCheck` of its `connection.connectionString`, each as the declaration states it: a
- * function as its name, which nothing in the browser binds. A paste that states a URL form is read by Studio's reader
+ * the `scheme`, `paste` and `seedCheck` of its `connection.connectionString`, each as the declaration states it and only
+ * where it states it (`composeStringEntry` in ../connection-compose composes each one left out): a function as its
+ * name, which nothing in the browser binds. A paste that states a URL form is read by Studio's reader
  * (src/lib/db/connection-string/index.ts), and a named paste reader and seed check are the package's own functions,
  * called on Studio's server.
  *
@@ -108,7 +110,6 @@
  */
 import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type {
-  ConnectBudget,
   ConsoleData,
   EditorCompletion,
   EditorTokenizer,
@@ -148,13 +149,13 @@ export interface AuthoredDeclaration {
     readonly declaredFields?: Connection["declaredFields"];
     readonly defaults: Connection["defaults"];
     readonly seedOnly?: Connection["seedOnly"];
-    readonly refused: Connection["refused"];
+    readonly refused?: Connection["refused"];
     readonly connectionString: {
       readonly accepted: ConnectionStringOffer["accepted"];
       readonly dialogOffersUri?: ConnectionStringOffer["dialogOffersUri"];
       readonly scheme?: ConnectionStringOffer["scheme"];
       readonly paste?: ConnectionStringOffer["paste"];
-      readonly seedCheck: ConnectionStringOffer["seedCheck"];
+      readonly seedCheck?: ConnectionStringOffer["seedCheck"];
     };
     readonly tls: Connection["tls"];
     readonly readsTrustMaterial?: Connection["readsTrustMaterial"];
@@ -165,10 +166,10 @@ export interface AuthoredDeclaration {
     readonly agentCredential?: Connection["agentCredential"];
     readonly dialog?: Connection["dialog"];
     readonly hostUriSchemes?: Connection["hostUriSchemes"];
-    readonly credentialWarnings: Connection["credentialWarnings"];
-    readonly fieldRules: Connection["fieldRules"];
+    readonly credentialWarnings?: Connection["credentialWarnings"];
+    readonly fieldRules?: Connection["fieldRules"];
     readonly import?: Connection["import"];
-    readonly connectBudgetMs: Connection["connectBudgetMs"];
+    readonly connectBudgetMs?: Connection["connectBudgetMs"];
   };
   readonly facets: FacetClaims;
   readonly agent: AuthoredAgent;
@@ -271,7 +272,7 @@ export type StatementLanguageDatas = Readonly<Record<string, StatementLanguageEn
 /** One engine's catalog entry: where the engine lives and its connect budget, null for the host's default. */
 export interface CatalogEntry {
   readonly location: EngineLocation;
-  readonly connectBudgetMs: ConnectBudget;
+  readonly connectBudgetMs: ComposedConnection["connectBudgetMs"];
 }
 
 /** A catalog: one frozen entry per engine id, keyed in ascending code-unit order of the ids. */
@@ -326,7 +327,8 @@ export interface ConnectionFormEntry {
   readonly dialog?: Connection["dialog"];
   /** The Host URI schemes, left out where the declaration states none. */
   readonly hostUriSchemes?: Connection["hostUriSchemes"];
-  readonly fieldRules: Connection["fieldRules"];
+  /** The field rules, left out where the declaration states none. */
+  readonly fieldRules?: Connection["fieldRules"];
   /** The import the dialog offers, left out where the declaration states none. */
   readonly import?: Connection["import"];
 }
@@ -335,14 +337,14 @@ export interface ConnectionFormEntry {
 export type ConnectionForms = Readonly<Record<string, ConnectionFormEntry>>;
 
 /**
- * One engine's connection string: the scheme shown for it, and its paste (a named reader or a URL form) with its
- * catch-all flag and formats, each left out where the declaration states none, and the name of its seed check, each as
- * the declaration states it, a function as its name. Its readers take it composed (`composeStringEntry`).
+ * One engine's connection string: the scheme shown for it, its paste (a named reader or a URL form) with its catch-all
+ * flag and formats, and the name of its seed check, each as the declaration states it, a function as its name, and
+ * each left out where the declaration states none. Its readers take it composed (`composeStringEntry`).
  */
 export interface ConnectionStringEntry {
   readonly scheme?: ConnectionStringOffer["scheme"];
   readonly paste?: ConnectionStringOffer["paste"];
-  readonly seedCheck: ConnectionStringOffer["seedCheck"];
+  readonly seedCheck?: ConnectionStringOffer["seedCheck"];
 }
 
 /** The connection strings: one frozen entry per engine id, keyed in ascending code-unit order of the ids. */
@@ -494,7 +496,10 @@ function recordOf<Value, Declaration extends { readonly id: string }>(
  */
 export function projectCatalog(declarations: readonly AuthoredDeclaration[]): EngineCatalog {
   return recordOf(inIdOrder(declarations), (declaration) =>
-    Object.freeze({ location: declaration.location, connectBudgetMs: declaration.connection.connectBudgetMs }),
+    Object.freeze({
+      location: declaration.location,
+      connectBudgetMs: composeConnection(declaration.connection).connectBudgetMs,
+    }),
   );
 }
 
@@ -544,10 +549,10 @@ export function projectConnectionTables(declarations: readonly AuthoredDeclarati
             refusal: seedOnly.refusal,
           }),
     ),
-    refused: recordOf(ordered, ({ connection }) =>
-      Object.freeze(Object.fromEntries(connection.refused.map(({ field, refusal }) => [field, refusal]))),
+    refused: recordOf(ordered, ({ composed }) =>
+      Object.freeze(Object.fromEntries(composed.refused.map(({ field, refusal }) => [field, refusal]))),
     ),
-    credentialWarnings: recordOf(ordered, ({ connection: { credentialWarnings } }) =>
+    credentialWarnings: recordOf(ordered, ({ composed: { credentialWarnings } }) =>
       credentialWarnings.length === 0
         ? undefined
         : Object.freeze(credentialWarnings.map((warning) => warningOf(warning))),
@@ -583,8 +588,8 @@ export function projectConnectionForms(declarations: readonly AuthoredDeclaratio
       displayName,
       defaults: connection.defaults,
       tls: connection.tls,
-      fieldRules: connection.fieldRules,
       // Copied by omission: canonicalJsonText refuses a member whose value is undefined.
+      ...(connection.fieldRules === undefined ? {} : { fieldRules: connection.fieldRules }),
       ...(connection.dialog === undefined ? {} : { dialog: connection.dialog }),
       ...(connection.hostUriSchemes === undefined ? {} : { hostUriSchemes: connection.hostUriSchemes }),
       ...(connection.import === undefined ? {} : { import: connection.import }),
@@ -603,7 +608,7 @@ export function projectConnectionStrings(declarations: readonly AuthoredDeclarat
       // Copied by omission: canonicalJsonText refuses a member whose value is undefined.
       ...(connectionString.scheme === undefined ? {} : { scheme: connectionString.scheme }),
       ...(connectionString.paste === undefined ? {} : { paste: connectionString.paste }),
-      seedCheck: connectionString.seedCheck,
+      ...(connectionString.seedCheck === undefined ? {} : { seedCheck: connectionString.seedCheck }),
     }),
   );
 }

@@ -44,7 +44,6 @@
         "defaults": {
           "port": 8000
         },
-        "refused": [],
         "connectionString": {
           "accepted": false,
           "scheme": "databend",
@@ -65,8 +64,7 @@
               "bendsql_dsn=",
               "export bendsql_dsn="
             ]
-          },
-          "seedCheck": null
+          }
         },
         "tls": {
           "modes": [
@@ -138,12 +136,10 @@
           {
             "field": "user",
             "required": "User is required: Databend signs in every request as a SQL user, root on a fresh self-hosted node. Nothing was sent.",
-            "format": null,
             "charRange": null
           },
           {
             "field": "warehouse",
-            "required": null,
             "format": {
               "pattern": {
                 "source": "^[A-Za-z0-9_-]{1,63}$",
@@ -154,7 +150,6 @@
             "charRange": null
           }
         ],
-        "connectBudgetMs": null,
         "billedCompute": {
           "resumedWhen": "named",
           "fields": [

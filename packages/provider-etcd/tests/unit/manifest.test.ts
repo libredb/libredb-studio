@@ -55,7 +55,7 @@ describe("the manifest", () => {
     expect(engine?.editor.dialect?.generators).toBeUndefined();
     // The legacy provider answers no caution at open and states no credential warning, so the manifest states none.
     expect(engine?.cautions).toBeUndefined();
-    expect(engine?.connection.credentialWarnings).toEqual([]);
+    expect(engine?.connection.credentialWarnings).toBeUndefined();
   });
 
   test("the grants equal the legacy register row, and the reasons but the three that named Studio's files or a document, but the digest of the package's own language data and its reason", () => {

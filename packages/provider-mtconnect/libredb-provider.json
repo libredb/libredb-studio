@@ -42,10 +42,8 @@
         "defaults": {
           "port": 5000
         },
-        "refused": [],
         "connectionString": {
-          "accepted": false,
-          "seedCheck": null
+          "accepted": false
         },
         "tls": {
           "modes": [
@@ -76,10 +74,7 @@
         "hostUriSchemes": [
           "http",
           "https"
-        ],
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+        ]
       },
       "facets": {
         "monitoring": {

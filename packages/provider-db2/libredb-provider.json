@@ -101,7 +101,6 @@
         "defaults": {
           "port": 50000
         },
-        "refused": [],
         "connectionString": {
           "accepted": true,
           "scheme": "db2",
@@ -113,8 +112,7 @@
             "claims": [
               "db2://"
             ]
-          },
-          "seedCheck": null
+          }
         },
         "tls": {
           "modes": [
@@ -142,10 +140,7 @@
               "text": "With no SSL mode this driver sends the password in cleartext, so the connection is refused unless this is ticked. Choose an SSL mode under SSL / TLS instead wherever the server offers one."
             }
           ]
-        },
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "connectBudgetMs": null
+        }
       },
       "facets": {
         "monitoring": {
