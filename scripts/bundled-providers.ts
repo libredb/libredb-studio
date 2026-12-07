@@ -33,7 +33,16 @@
  *    native code (the alpine-slim image, whose musl runtime lacks what that package's addons link) still ships another
  *    package's addons; a name no packed package bears, or one whose package declares no `runtime.native`, is one
  *    sentence naming it, so a stale name in a channel's command line fails its build, and no lock is written;
- * 5. writes the lock with the lock command's own `main(["--dir", out])` (scripts/providers-lock.ts), so the shipped lock
+ * 5. requires, where `options.nativeFiles` states targets, every declared target whose name is stated, of a package
+ *    `options.withoutNative` does not name, to hold its `file` and each of its `libraries` as a regular file
+ *    (`requireNativeFiles`); each missing one is one sentence naming the package, the file and the target, since the
+ *    install then holds no native package for that target, and no lock is written. Under `"all"` and `"none"` nothing
+ *    is required, since a checkout's install holds its own platform's native packages alone. Each kept file of a stated
+ *    target is printed on standard output as `native <name> <version> <target> <file>`, the lines in code unit order,
+ *    so a build log shows what a channel ships. With the pack step's refusal of a native file no target declares
+ *    (scripts/providers-pack.ts, step 7) and the removal of step 4, a channel that states its targets ships exactly
+ *    their declared files, and a caller needs no native file check of its own;
+ * 6. writes the lock with the lock command's own `main(["--dir", out])` (scripts/providers-lock.ts), so the shipped lock
  *    is written exactly as an operator's is, its digests over the addons kept; the lock command prints its own refusal,
  *    and a non-zero exit is one more sentence naming it.
  * The bundled lock carries no grant: a bundled package's grants are each engine's `grants` member in its own manifest,
@@ -51,6 +60,8 @@
  * scripts/next-with-seed-assets.mjs, into a directory of its own per checkout run, the bundled-providers stage of
  * each image's Dockerfile, which the runner stage copies to `/app/providers`, and the published library's stage step
  * (`stageLibraryProviders` in scripts/library-providers.ts), which copies it into the library's staging directory.
+ * The payload, AppImage and image callers state their targets, so step 5 requires their files; the checkout run and
+ * the library's stage step keep every addon, and nothing is required of them.
  *
  * Run: bun scripts/bundled-providers.ts --out <absolute directory> [--native-target <os>-<cpu>[-<libc>] ... | --no-native-files] [--without-native <package name> ...]
  */
@@ -202,17 +213,22 @@ function declaredNative(directory: string): unknown {
   return isObject(runtime) ? runtime.native : undefined;
 }
 
+/** A declared native target of a packed package: its name, `<os>-<cpu>[-<libc>]`, and its addon and libraries. */
+interface DeclaredTarget {
+  readonly name: string;
+  readonly files: readonly string[];
+}
+
 /**
- * Removes from the packed package at `directory` each declared native file `nativeFiles` does not keep, a target's
- * addon and its libraries together; see the module's docblock, step 4. Answers the refusal of a declared target it
- * cannot read, or undefined.
+ * The native targets the manifest of the packed package at `directory` declares, in its order, or the refusal of a
+ * declaration the step cannot read; see the module's docblock, step 4.
  */
-function keepNativeFiles(directory: string, label: string, nativeFiles: NativeFiles): string | undefined {
-  if (nativeFiles === "all") return undefined;
+function declaredTargets(directory: string, label: string): readonly DeclaredTarget[] | string {
   const native = declaredNative(directory);
-  if (native === undefined) return undefined;
+  if (native === undefined) return [];
   const refusal = `${PREFIX}: ${label}: its manifest's runtime.native is not a list of packages whose targets each state a string os and cpu, a package-relative file and, where they state libraries, a list of package-relative libraries`;
   if (!Array.isArray(native)) return refusal;
+  const declared: DeclaredTarget[] = [];
   for (const nativePackage of native) {
     const targets = isObject(nativePackage) ? nativePackage.targets : undefined;
     if (!Array.isArray(targets)) return refusal;
@@ -225,13 +241,63 @@ function keepNativeFiles(directory: string, label: string, nativeFiles: NativeFi
       if (!Array.isArray(libraries)) return refusal;
       if (!libraries.every((library) => typeof library === "string" && NATIVE_LIBRARY.test(library))) return refusal;
       const name = libc === undefined ? `${targetOs}-${cpu}` : `${targetOs}-${cpu}-${libc}`;
-      if (nativeFiles !== "none" && nativeFiles.targets.includes(name)) continue;
-      for (const removed of [file, ...(libraries as string[])]) {
-        fs.rmSync(path.join(directory, ...removed.split("/")), { force: true });
+      declared.push({ name, files: [file, ...(libraries as string[])] });
+    }
+  }
+  return declared;
+}
+
+/**
+ * Removes from the packed package at `directory` each declared native file `nativeFiles` does not keep, a target's
+ * addon and its libraries together; see the module's docblock, step 4. Answers the refusal of a declared target it
+ * cannot read, or undefined.
+ */
+export function keepNativeFiles(directory: string, label: string, nativeFiles: NativeFiles): string | undefined {
+  if (nativeFiles === "all") return undefined;
+  const declared = declaredTargets(directory, label);
+  if (typeof declared === "string") return declared;
+  for (const target of declared) {
+    if (nativeFiles !== "none" && nativeFiles.targets.includes(target.name)) continue;
+    for (const removed of target.files) fs.rmSync(path.join(directory, ...removed.split("/")), { force: true });
+  }
+  return undefined;
+}
+
+/** A native file a bundled package keeps: the target its manifest declares it for and its package-relative path. */
+export interface KeptNativeFile {
+  readonly target: string;
+  readonly file: string;
+}
+
+/**
+ * The native files the packed package at `directory` keeps for the targets `nativeFiles` states, each of which must be
+ * a regular file there, or the refusal of each that is not; see the module's docblock, step 5. Under `"all"` and
+ * `"none"` nothing is required and nothing is answered.
+ */
+export function requireNativeFiles(
+  directory: string,
+  label: string,
+  nativeFiles: NativeFiles,
+): { readonly kept: readonly KeptNativeFile[]; readonly refusals: readonly string[] } {
+  if (nativeFiles === "all" || nativeFiles === "none") return { kept: [], refusals: [] };
+  const declared = declaredTargets(directory, label);
+  if (typeof declared === "string") return { kept: [], refusals: [declared] };
+  const kept: KeptNativeFile[] = [];
+  const refusals: string[] = [];
+  for (const target of declared) {
+    if (!nativeFiles.targets.includes(target.name)) continue;
+    for (const file of target.files) {
+      const stat = fs.lstatSync(path.join(directory, ...file.split("/")), { throwIfNoEntry: false });
+      if (stat?.isFile() === true) {
+        kept.push({ target: target.name, file });
+      } else {
+        refusals.push(
+          `${PREFIX}: ${label}: its build wrote no ${file}, which its manifest declares for the target ${target.name}; the install holds no native package for that target, so reinstall with bun install --frozen-lockfile`,
+        );
       }
     }
   }
-  return undefined;
+  return { kept, refusals };
 }
 
 /**
@@ -294,15 +360,22 @@ export function buildBundledProviders(options: BundledOptions): { readonly refus
   }
   const unnamed = withoutNativeRefusals(packed, options.withoutNative);
   if (unnamed.length > 0) return { refusals: unnamed };
-  const kept = packed.flatMap(
-    (pkg) =>
-      keepNativeFiles(
-        pkg.directory,
-        `${pkg.name} ${pkg.version}`,
-        options.withoutNative.includes(pkg.name) ? "none" : options.nativeFiles,
-      ) ?? [],
+  const nativeFilesOf = (pkg: PackedPackage): NativeFiles =>
+    options.withoutNative.includes(pkg.name) ? "none" : options.nativeFiles;
+  const unread = packed.flatMap(
+    (pkg) => keepNativeFiles(pkg.directory, `${pkg.name} ${pkg.version}`, nativeFilesOf(pkg)) ?? [],
   );
-  if (kept.length > 0) return { refusals: kept };
+  if (unread.length > 0) return { refusals: unread };
+  const lines: string[] = [];
+  const missing: string[] = [];
+  for (const pkg of packed) {
+    const label = `${pkg.name} ${pkg.version}`;
+    const required = requireNativeFiles(pkg.directory, label, nativeFilesOf(pkg));
+    missing.push(...required.refusals);
+    lines.push(...required.kept.map(({ target, file }) => `native ${label} ${target} ${file}`));
+  }
+  if (missing.length > 0) return { refusals: missing };
+  for (const line of lines.sort()) console.log(line);
   const locked = lockMain(["--dir", out.real]);
   if (locked !== 0) return { refusals: [`${PREFIX}: ${out.real}: the lock command exited with ${locked}`] };
   return { refusals: [] };
