@@ -323,6 +323,25 @@ describe("published image variants", () => {
     ]);
   });
 
+  test.each(VARIANTS)("%s sets the bundled providers directory the exporters read", (variant) => {
+    // Both exporters read the engine facts they forward and request from the bundled packages' manifests under
+    // LIBREDB_BUNDLED_PROVIDERS_DIR, and stop with exit code 2 without it. They run from this image with its
+    // runner stage's environment, so that stage must copy the directory and name it.
+    const runner = instructions(readRepoFile(variant).split(/^FROM .* AS runner$/m)[1] ?? "");
+    const workdirs = runner.filter((line) => /^WORKDIR\s/.test(line));
+    expect(workdirs.at(-1)).toBe("WORKDIR /app");
+    // The Alpine variants copy it owned by the web user; the exporters run in containers of their own, each with its
+    // own copy of the image's files, so no process of Studio's container reaches the files an exporter reads.
+    const copies = runner.filter((line) => line.includes("/usr/src/bundled-providers"));
+    expect(copies).toHaveLength(1);
+    expect(copies[0]).toMatch(
+      /^COPY (?:--chown=\S+ )?--from=bundled-providers \/usr\/src\/bundled-providers \.\/providers$/,
+    );
+    expect(runner.filter((line) => line.includes("LIBREDB_BUNDLED_PROVIDERS_DIR"))).toEqual([
+      "ENV LIBREDB_BUNDLED_PROVIDERS_DIR=/app/providers",
+    ]);
+  });
+
   test.each(VARIANTS)("%s carries the lock module and a wrapper that runs only providers lock", (variant) => {
     const [builderText, runnerText] = readRepoFile(variant).split(/^FROM .* AS runner$/m);
     const builder = instructions(builderText ?? "");

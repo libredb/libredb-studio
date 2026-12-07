@@ -2,7 +2,6 @@ import { describe, it, expect } from "bun:test";
 import {
   buildExport,
   classifyDockerError,
-  ENV_ALLOW_LIST,
   LIMITS,
   scanOnce,
   selectServices,
@@ -15,6 +14,10 @@ import {
   type ExporterStatus,
   parseDiscoveryExport,
 } from "@/lib/seed/discovery-export";
+import { declaredExporterForwarding } from "../../helpers/declared-forwarding";
+
+/** What the exporter forwards of the committed bundled packages. */
+const FORWARDING = declaredExporterForwarding();
 
 const PG_SECRET = "pg-secret-value-7d1f";
 
@@ -437,10 +440,10 @@ describe("parseDiscoveryExport: bounds shared with the exporter", () => {
     expect(DISCOVERY_FILE_MAX_BYTES).toBe(LIMITS.fileBytes);
   });
 
-  // The exporter projects at most its allow-listed keys into a service's env, and the schema accepts at most 64 of
-  // them (ENV_KEYS_MAX): an allow-list that outgrew the bound would make Studio refuse a file the exporter wrote.
-  it("keeps the exporter's env allow-list within the schema's bound of 64 keys", () => {
-    expect(ENV_ALLOW_LIST.length).toBeLessThanOrEqual(64);
+  // The exporter projects at most the keys it forwards into a service's env, and the schema accepts at most 64 of
+  // them (ENV_KEYS_MAX): forwarded keys that outgrew the bound would make Studio refuse a file the exporter wrote.
+  it("keeps the env keys the exporter forwards of the committed bundled packages within the schema's bound of 64 keys", () => {
+    expect(FORWARDING.envKeys.length).toBeLessThanOrEqual(64);
   });
 
   const bounds: Array<[string, number, (size: number) => Record<string, unknown>, string]> = [
@@ -518,6 +521,7 @@ describe("parseDiscoveryExport: what the exporter writes", () => {
     ],
     network,
     new Set(["cache"]),
+    FORWARDING,
   );
 
   // One row per branch of classifyDockerError.
@@ -594,7 +598,7 @@ describe("parseDiscoveryExport: what the exporter writes", () => {
       appName: `app-${String(index).padStart(3, "0")}`,
       host: `srv-captain--app-${index}`,
       image: "postgres:16",
-      env: Object.fromEntries(ENV_ALLOW_LIST.map((key: string) => [key, "v".repeat(LIMITS.envValueBytes)])),
+      env: Object.fromEntries(FORWARDING.envKeys.map((key) => [key, "v".repeat(LIMITS.envValueBytes)])),
       requirepassEnv: null,
       tasks: { running: 1, desired: 1 },
     }));

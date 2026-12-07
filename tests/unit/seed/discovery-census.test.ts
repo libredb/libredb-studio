@@ -4,16 +4,16 @@
  * before through the published server catalog with every package's function table
  * (`publishedServerCatalogWithFunctions`). Two answers changed on purpose and are held as changed: a built image whose
  * environment holds the env match keys of two engines is skipped, naming both, where the first row of Studio's table
- * used to win; and the keys Studio reads are now the packages' declared `envKeys`, held equal to the exporter's
- * `ENV_ALLOW_LIST` in both directions, so neither forwards a key the other does not take.
+ * used to win; and the keys Studio reads are now the packages' declared `envKeys`, held equal to the keys the exporter
+ * forwards in both directions, so neither forwards a key the other does not take.
  */
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { ENV_ALLOW_LIST } from "../../../docker/discover.mjs";
 import { forgetServerCatalog, installServerCatalog, servedEngines } from "@/lib/db/server-catalog";
 import type { DiscoveredService } from "@/lib/seed/discovery-export";
 import { detectEngine, type EngineMatch, mapToSeedConnection } from "@/lib/seed/discovery-fingerprint";
 import type { SeedConnection } from "@/lib/seed/types";
+import { declaredExporterForwarding } from "../../helpers/declared-forwarding";
 import { publishedServerCatalogWithFunctions } from "../../helpers/planted-client-catalog";
 
 function service(
@@ -331,11 +331,12 @@ describe("the env keys discovery reads", () => {
     );
   }
 
-  it("are each forwarded by the exporter's ENV_ALLOW_LIST, and the exporter forwards no key a package does not declare", () => {
+  it("are each forwarded by the exporter, and the exporter forwards no key a package does not declare", () => {
     const declared = declaredKeys();
+    const forwarded = declaredExporterForwarding().envKeys;
     expect(declared.length).toBeGreaterThan(0);
-    expect(declared.filter((key) => !ENV_ALLOW_LIST.includes(key))).toEqual([]);
-    expect(ENV_ALLOW_LIST.filter((key: string) => !declared.includes(key))).toEqual([]);
+    expect(declared.filter((key) => !forwarded.includes(key))).toEqual([]);
+    expect(forwarded.filter((key) => !declared.includes(key))).toEqual([]);
   });
 
   it("keep Dragonfly's mixed-case key exactly", () => {

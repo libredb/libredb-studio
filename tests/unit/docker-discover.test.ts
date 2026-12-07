@@ -7,16 +7,17 @@
  * tests/unit/docker-bind-address.test.ts covers bind-address.mjs.
  *
  * WHY each group is worth locking:
- *  - The allow-list is the only thing between every app's secrets and the shared volume. Its exact ten
- *    keys, the mixed-case DFLY_requirepass, and the split on the FIRST "=" (a password may contain "=" or
- *    spaces) are each a way to leak or to lose a credential.
+ *  - The forwarded keys are the only thing between every app's secrets and the shared volume. They are the
+ *    keys the bundled provider packages declare, which the committed packages hold to the ten reviewed ones;
+ *    the mixed-case DFLY_requirepass and the split on the FIRST "=" (a password may contain "=" or spaces)
+ *    are each a way to leak or to lose a credential.
  *  - Network and service selection: Docker's name filter matches substrings, CapRover's own services share
  *    the network, and Studio's image runs both the web app and this exporter.
  *  - Host resolution: legacy apps have no alias and their service name IS the host; deriving the host by
  *    adding or stripping the prefix breaks one of the two shapes.
  *  - Every bound, because the file is untrusted input for Studio and a Docker answer is untrusted input here.
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
 import * as nodeFs from "node:fs";
 import {
@@ -45,7 +46,6 @@ import {
   classifyDockerError,
   createDockerClient,
   DEFAULTS,
-  ENV_ALLOW_LIST,
   hostOf,
   isDirectExecution,
   isStudioImage,
@@ -63,11 +63,35 @@ import {
   writeExportAtomic,
 } from "../../docker/discover.mjs";
 import { describeBundledManifestReader } from "../helpers/bundled-manifest-reader-tests";
+import {
+  type BundledPackage,
+  committedBundledPackages,
+  writeBundledProviders,
+} from "../helpers/bundled-providers-fixture";
+import { declaredExporterForwarding } from "../helpers/declared-forwarding";
 import { eventually } from "../helpers/node-transport-fixtures";
 import { describeIf, MISSING_POSIX_FILE_MODES, MISSING_UNIX_SOCKETS } from "../helpers/posix-tools";
 
 const NETWORK_ID = "jolhlap6b0rctoqh21rk8sidt";
 const NETWORK = { id: NETWORK_ID, name: "captain-overlay-network" };
+
+/** A bundled providers directory of the committed bundled packages, as the image holds it, for this whole file. */
+const BUNDLED_DIRECTORY = writeBundledProviders();
+afterAll(() => {
+  rmSync(BUNDLED_DIRECTORY, { recursive: true, force: true });
+});
+
+/** What the exporter forwards of the committed bundled packages. */
+const FORWARDING = declaredExporterForwarding();
+
+/** A planted package of one engine whose container discovery is `discovery`, which a test writes out beside others. */
+function plantedPackage(name: string, engine: string, discovery: Record<string, unknown> | undefined): BundledPackage {
+  return {
+    name,
+    version: "1.0.0",
+    manifest: { engines: [discovery === undefined ? { id: engine } : { id: engine, discovery }] },
+  };
+}
 
 interface ServiceShape {
   id: string;
@@ -96,20 +120,23 @@ function dockerService(shape: ServiceShape) {
 }
 
 describe("the reviewed constants", () => {
-  test("the allow-list is exactly the ten keys, in order, and cannot be changed at run time", () => {
-    expect([...ENV_ALLOW_LIST]).toEqual([
-      "POSTGRES_USER",
-      "POSTGRES_PASSWORD",
-      "POSTGRES_DB",
-      "MYSQL_ROOT_PASSWORD",
-      "MONGO_INITDB_ROOT_USERNAME",
-      "MONGO_INITDB_ROOT_PASSWORD",
-      "REDIS_PASSWORD",
-      "VALKEY_EXTRA_FLAGS",
-      "KEYDB_PASSWORD",
-      "DFLY_requirepass",
-    ]);
-    expect(Object.isFrozen(ENV_ALLOW_LIST)).toBe(true);
+  test("the committed bundled packages forward exactly the ten reviewed keys, sorted, which cannot be changed at run time", () => {
+    expect([...FORWARDING.envKeys]).toEqual(
+      [
+        "POSTGRES_USER",
+        "POSTGRES_PASSWORD",
+        "POSTGRES_DB",
+        "MYSQL_ROOT_PASSWORD",
+        "MONGO_INITDB_ROOT_USERNAME",
+        "MONGO_INITDB_ROOT_PASSWORD",
+        "REDIS_PASSWORD",
+        "VALKEY_EXTRA_FLAGS",
+        "KEYDB_PASSWORD",
+        "DFLY_requirepass",
+      ].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+    );
+    expect(Object.isFrozen(FORWARDING)).toBe(true);
+    expect(Object.isFrozen(FORWARDING.envKeys)).toBe(true);
   });
 
   test("the defaults and the bounds are the ones the spec names", () => {
@@ -149,23 +176,27 @@ describe("readConfig and parseExcludeList", () => {
       fileUid: 1001,
       fileGid: 1001,
       once: false,
+      forwarding: FORWARDING,
     };
-    expect(readConfig({})).toEqual(expected);
-    expect(readConfig(undefined)).toEqual(expected);
+    expect(readConfig({}, FORWARDING)).toEqual(expected);
+    expect(readConfig(undefined, FORWARDING)).toEqual(expected);
   });
 
   test("reads every variable, trimmed", () => {
     expect(
-      readConfig({
-        DISCOVERY_OUTPUT: " /data/out.json ",
-        DISCOVERY_NETWORK: " my-net ",
-        DISCOVERY_INTERVAL_MS: " 2000 ",
-        DISCOVERY_EXCLUDE: "wordpress-db, umami-postgres",
-        DOCKER_SOCKET: " /run/docker.sock ",
-        DISCOVERY_FILE_UID: "0",
-        DISCOVERY_FILE_GID: " 42 ",
-        DISCOVERY_ONCE: " 1 ",
-      }),
+      readConfig(
+        {
+          DISCOVERY_OUTPUT: " /data/out.json ",
+          DISCOVERY_NETWORK: " my-net ",
+          DISCOVERY_INTERVAL_MS: " 2000 ",
+          DISCOVERY_EXCLUDE: "wordpress-db, umami-postgres",
+          DOCKER_SOCKET: " /run/docker.sock ",
+          DISCOVERY_FILE_UID: "0",
+          DISCOVERY_FILE_GID: " 42 ",
+          DISCOVERY_ONCE: " 1 ",
+        },
+        FORWARDING,
+      ),
     ).toEqual({
       output: "/data/out.json",
       network: "my-net",
@@ -175,6 +206,7 @@ describe("readConfig and parseExcludeList", () => {
       fileUid: 0,
       fileGid: 42,
       once: true,
+      forwarding: FORWARDING,
     });
   });
 
@@ -351,48 +383,48 @@ describe("isStudioImage, appNameOf and hostOf", () => {
   });
 });
 
-describe("projectEnv - the allow-list", () => {
-  test("keeps only allow-listed keys, in allow-list order", () => {
+describe("projectEnv - the forwarded keys", () => {
+  test("keeps only forwarded keys, in the forwarded keys' sorted order", () => {
     const result = projectEnv(
       ["SECRET_KEY_BASE=leak", "POSTGRES_PASSWORD=pw", "PGDATA=/data", "POSTGRES_USER=postgres", "postgres_db=x"],
-      ENV_ALLOW_LIST,
+      FORWARDING.envKeys,
     );
     expect(result).toEqual({ env: { POSTGRES_USER: "postgres", POSTGRES_PASSWORD: "pw" }, dropped: 0 });
-    expect(Object.keys(result.env)).toEqual(["POSTGRES_USER", "POSTGRES_PASSWORD"]);
+    expect(Object.keys(result.env)).toEqual(["POSTGRES_PASSWORD", "POSTGRES_USER"]);
   });
 
   test("DFLY_requirepass is matched in its own mixed case, and only in it", () => {
-    expect(projectEnv(["DFLY_requirepass=dfly", "DFLY_REQUIREPASS=upper"], ENV_ALLOW_LIST)).toEqual({
+    expect(projectEnv(["DFLY_requirepass=dfly", "DFLY_REQUIREPASS=upper"], FORWARDING.envKeys)).toEqual({
       env: { DFLY_requirepass: "dfly" },
       dropped: 0,
     });
   });
 
   test("a value with '=' and surrounding spaces is split on the first '=' and kept byte for byte", () => {
-    expect(projectEnv(["POSTGRES_PASSWORD= a=b "], ENV_ALLOW_LIST)).toEqual({
+    expect(projectEnv(["POSTGRES_PASSWORD= a=b "], FORWARDING.envKeys)).toEqual({
       env: { POSTGRES_PASSWORD: " a=b " },
       dropped: 0,
     });
-    expect(projectEnv(["VALKEY_EXTRA_FLAGS=--requirepass 'x=y' --maxmemory 1gb"], ENV_ALLOW_LIST).env).toEqual({
+    expect(projectEnv(["VALKEY_EXTRA_FLAGS=--requirepass 'x=y' --maxmemory 1gb"], FORWARDING.envKeys).env).toEqual({
       VALKEY_EXTRA_FLAGS: "--requirepass 'x=y' --maxmemory 1gb",
     });
   });
 
   test("an empty value is a value", () => {
-    expect(projectEnv(["REDIS_PASSWORD="], ENV_ALLOW_LIST).env).toEqual({ REDIS_PASSWORD: "" });
+    expect(projectEnv(["VALKEY_EXTRA_FLAGS="], FORWARDING.envKeys).env).toEqual({ VALKEY_EXTRA_FLAGS: "" });
   });
 
   test("entries without '=' or with an empty key, and non-strings, are skipped", () => {
-    // "POSTGRES_USERx" has no "=": it must not be read as the allow-listed key POSTGRES_USER with a cut-off letter.
+    // "POSTGRES_USERx" has no "=": it must not be read as the forwarded key POSTGRES_USER with a cut-off letter.
     const entries = ["POSTGRES_PASSWORD", "POSTGRES_USERx", "=POSTGRES_PASSWORD", 42, null];
-    expect(projectEnv(entries, ENV_ALLOW_LIST)).toEqual({
+    expect(projectEnv(entries, FORWARDING.envKeys)).toEqual({
       env: {},
       dropped: 0,
     });
   });
 
   test("the last duplicate wins, as it does for the container", () => {
-    expect(projectEnv(["POSTGRES_PASSWORD=first", "POSTGRES_PASSWORD=second"], ENV_ALLOW_LIST).env).toEqual({
+    expect(projectEnv(["POSTGRES_PASSWORD=first", "POSTGRES_PASSWORD=second"], FORWARDING.envKeys).env).toEqual({
       POSTGRES_PASSWORD: "second",
     });
   });
@@ -405,29 +437,29 @@ describe("projectEnv - the allow-list", () => {
         `KEYDB_PASSWORD=${String.fromCharCode(0xe9).repeat(512)}`,
         `REDIS_PASSWORD=${String.fromCharCode(0xe9).repeat(513)}`,
       ],
-      ENV_ALLOW_LIST,
+      FORWARDING.envKeys,
     );
     expect(result.dropped).toBe(2);
-    expect(Object.keys(result.env)).toEqual(["POSTGRES_PASSWORD", "KEYDB_PASSWORD"]);
+    expect(Object.keys(result.env)).toEqual(["KEYDB_PASSWORD", "POSTGRES_PASSWORD"]);
   });
 
   test("the bound applies to the value that wins, not to one it replaced", () => {
-    expect(projectEnv([`POSTGRES_PASSWORD=${"a".repeat(2000)}`, "POSTGRES_PASSWORD=ok"], ENV_ALLOW_LIST)).toEqual({
+    expect(projectEnv([`POSTGRES_PASSWORD=${"a".repeat(2000)}`, "POSTGRES_PASSWORD=ok"], FORWARDING.envKeys)).toEqual({
       env: { POSTGRES_PASSWORD: "ok" },
       dropped: 0,
     });
   });
 
   test("no env list at all is an empty projection", () => {
-    expect(projectEnv(undefined, ENV_ALLOW_LIST)).toEqual({ env: {}, dropped: 0 });
+    expect(projectEnv(undefined, FORWARDING.envKeys)).toEqual({ env: {}, dropped: 0 });
   });
 });
 
 describe("requirepassEnvOf - the one parsing rule", () => {
   test("the redis one-click template's exact command yields REDIS_PASSWORD", () => {
-    expect(
-      requirepassEnvOf({ Command: ["sh", "-c", "redis-server --requirepass $REDIS_PASSWORD"] }, ENV_ALLOW_LIST),
-    ).toBe("REDIS_PASSWORD");
+    expect(requirepassEnvOf({ Command: ["sh", "-c", "redis-server --requirepass $REDIS_PASSWORD"] }, FORWARDING)).toBe(
+      "REDIS_PASSWORD",
+    );
   });
 
   test.each([
@@ -437,24 +469,218 @@ describe("requirepassEnvOf - the one parsing rule", () => {
     [{ Command: ["redis-server"], Args: ["--requirepass", "$REDIS_PASSWORD"] }],
     [{ Args: ["--requirepass", "$REDIS_PASSWORD", 7] }],
   ])("reads the variable name from %p", (containerSpec) => {
-    expect(requirepassEnvOf(containerSpec, ENV_ALLOW_LIST)).toBe("REDIS_PASSWORD");
+    expect(requirepassEnvOf(containerSpec, FORWARDING)).toBe("REDIS_PASSWORD");
   });
 
   test.each([
     ["a literal password", { Command: ["redis-server", "--requirepass", "hunter2"] }],
-    ["a variable outside the allow-list", { Command: ["sh", "-c", "redis-server --requirepass $APP_SECRET"] }],
+    ["a variable the packages do not forward", { Command: ["sh", "-c", "redis-server --requirepass $APP_SECRET"] }],
     [
-      "a longer name that starts like an allow-listed one",
+      "a longer name that starts like a forwarded one",
       { Command: ["redis-server", "--requirepass", "$REDIS_PASSWORD_X"] },
     ],
     ["no command", {}],
     ["a command that is not a list", { Command: "redis-server --requirepass $REDIS_PASSWORD" }],
   ])("answers null for %s", (_label, containerSpec) => {
-    expect(requirepassEnvOf(containerSpec, ENV_ALLOW_LIST)).toBeNull();
+    expect(requirepassEnvOf(containerSpec, FORWARDING)).toBeNull();
   });
 
   test("answers null when there is no container spec", () => {
-    expect(requirepassEnvOf(undefined, ENV_ALLOW_LIST)).toBeNull();
+    expect(requirepassEnvOf(undefined, FORWARDING)).toBeNull();
+  });
+});
+
+describe("declaredForwarding - what the bundled packages declare", () => {
+  /** A service whose command reads its password from `variable` after `flag`, with `env` in its environment. */
+  function commandService(flag: string, variable: string, env: string[]) {
+    return dockerService({
+      id: "s-cmd",
+      name: "cmd",
+      image: "widget:1",
+      env,
+      command: ["sh", "-c", `widget-server ${flag} $${variable}`],
+    });
+  }
+
+  test("forwards exactly the env keys the bundled packages declare, sorted, and the variable a declared command flag names", () => {
+    const forwarding = declaredExporterForwarding([
+      plantedPackage("@planted/widget", "widget", {
+        envKeys: ["WIDGET_USER", "WIDGET_PASSWORD"],
+        commandPasswordFlag: "--secret-from",
+      }),
+      plantedPackage("@planted/gadget", "gadget", {
+        envKeys: ["GADGET_PASSWORD", "WIDGET_PASSWORD", "Gadget_lower"],
+        commandPasswordFlag: "--gadget-pass",
+      }),
+      plantedPackage("@planted/none", "nodiscovery", undefined),
+    ]);
+    expect(forwarding.envKeys).toEqual(["GADGET_PASSWORD", "Gadget_lower", "WIDGET_PASSWORD", "WIDGET_USER"]);
+    const widgetSecret = { WIDGET_PASSWORD: crypto.randomUUID() };
+    const env = [
+      `WIDGET_USER=u`,
+      `WIDGET_PASSWORD=${widgetSecret.WIDGET_PASSWORD}`,
+      "Gadget_lower=x",
+      "OTHER_SECRET=y",
+    ];
+    for (const flag of ["--secret-from", "--gadget-pass"]) {
+      const [service] = selectServices(
+        [commandService(flag, "WIDGET_PASSWORD", env)],
+        NETWORK,
+        new Set(),
+        forwarding,
+      ).services;
+      expect(service?.requirepassEnv).toBe("WIDGET_PASSWORD");
+      expect(service?.env).toEqual({ Gadget_lower: "x", ...widgetSecret, WIDGET_USER: "u" });
+      expect(Object.keys(service?.env ?? {})).toEqual(["Gadget_lower", "WIDGET_PASSWORD", "WIDGET_USER"]);
+    }
+    // A flag no package declares, and a variable the packages do not forward, name nothing.
+    const undeclared = selectServices(
+      [commandService("--requirepass", "WIDGET_PASSWORD", env)],
+      NETWORK,
+      new Set(),
+      forwarding,
+    );
+    expect(undeclared.services[0]?.requirepassEnv).toBeNull();
+    const unforwarded = selectServices(
+      [commandService("--secret-from", "OTHER_SECRET", env)],
+      NETWORK,
+      new Set(),
+      forwarding,
+    );
+    expect(unforwarded.services[0]?.requirepassEnv).toBeNull();
+    // The committed packages declare the flag the redis one-click template's command uses.
+    expect(requirepassEnvOf({ Command: ["sh", "-c", "redis-server --requirepass $REDIS_PASSWORD"] }, FORWARDING)).toBe(
+      "REDIS_PASSWORD",
+    );
+  });
+
+  test("forwards no command variable while no package declares a flag", () => {
+    const forwarding = declaredExporterForwarding([
+      plantedPackage("@planted/widget", "widget", { envKeys: ["REDIS_PASSWORD"] }),
+    ]);
+    expect(forwarding).toEqual({ envKeys: ["REDIS_PASSWORD"], commandPassword: null });
+    const env = [`REDIS_PASSWORD=${crypto.randomUUID()}`];
+    const [service] = selectServices(
+      [commandService("--requirepass", "REDIS_PASSWORD", env)],
+      NETWORK,
+      new Set(),
+      forwarding,
+    ).services;
+    expect(Object.keys(service?.env ?? {})).toEqual(["REDIS_PASSWORD"]);
+    expect(service?.requirepassEnv).toBeNull();
+    expect(declaredExporterForwarding([])).toEqual({ envKeys: [], commandPassword: null });
+  });
+
+  test.each([
+    ["envKeys", { envKeys: "WIDGET_PASSWORD" }, "discovery.envKeys is not a list"],
+    ["envKeys", { envKeys: ["WIDGET PASSWORD"] }, "discovery.envKeys[0] is no env key"],
+    ["envKeys", { envKeys: ["OK", 7] }, "discovery.envKeys[1] is no env key"],
+    [
+      "commandPasswordFlag",
+      { envKeys: ["OK"], commandPasswordFlag: "--pass|word" },
+      "discovery.commandPasswordFlag is no command flag",
+    ],
+    [
+      "commandPasswordFlag",
+      { envKeys: ["OK"], commandPasswordFlag: "-p" },
+      "discovery.commandPasswordFlag is no command flag",
+    ],
+    [
+      "commandPasswordFlag",
+      { envKeys: ["OK"], commandPasswordFlag: "--Pass" },
+      "discovery.commandPasswordFlag is no command flag",
+    ],
+    [
+      "commandPasswordFlag",
+      { envKeys: ["OK"], commandPasswordFlag: "--pa.ss" },
+      "discovery.commandPasswordFlag is no command flag",
+    ],
+    [
+      "commandPasswordFlag",
+      { envKeys: ["OK"], commandPasswordFlag: 7 },
+      "discovery.commandPasswordFlag is no command flag",
+    ],
+  ])(
+    "a declared container discovery that fails a floor check stops the exporter, naming the package, the engine and the member: %s %p",
+    (_member, discovery, problem) => {
+      expect(() =>
+        declaredExporterForwarding([
+          ...committedBundledPackages(),
+          plantedPackage("@planted/widget", "widget", discovery),
+        ]),
+      ).toThrow(
+        `the bundled package @planted/widget declares for the engine widget a container discovery whose ${problem}`,
+      );
+    },
+  );
+});
+
+describe("main - the bundled providers directory", () => {
+  /** main's exit code and its log, with the bundled providers directory `directory` and a socket nobody serves. */
+  async function runWithBundled(directory: string | undefined) {
+    const dir = tempDir();
+    const env: Record<string, string> = exporterEnv(join(dir, "none.sock"), join(dir, "services.json"), {
+      DISCOVERY_ONCE: "1",
+    });
+    if (directory === undefined) delete env.LIBREDB_BUNDLED_PROVIDERS_DIR;
+    else env.LIBREDB_BUNDLED_PROVIDERS_DIR = directory;
+    const logs = capture();
+    const code = await main({ env, stdout: logs.stdout, stderr: logs.stderr });
+    return { code, logs, written: readdirSync(dir) };
+  }
+
+  test("stops before any request, with exit code 2 and a reason naming the variable or the file and never its text, without the variable, a readable lock or a readable manifest under the size cap", async () => {
+    const marker = crypto.randomUUID();
+    const unset = await runWithBundled(undefined);
+    expect(unset.code).toBe(2);
+    expect(unset.logs.err).toEqual([
+      "libredb-discovery: invalid configuration: LIBREDB_BUNDLED_PROVIDERS_DIR is not set, and the bundled packages' manifests are read from it\n",
+    ]);
+    expect(unset.written).toEqual([]);
+    const [first, ...rest] = committedBundledPackages();
+    if (first === undefined) throw new Error("no package is bundled");
+    const broken: { packages: BundledPackage[]; lock?: string; names: string }[] = [
+      { packages: [first, ...rest], lock: `{"entries": "${marker}"`, names: "providers.lock.json is not JSON" },
+      { packages: [{ ...first, manifest: `${marker} {` }, ...rest], names: "libredb-provider.json is not JSON" },
+      {
+        packages: [{ ...first, manifest: { marker, pad: "x".repeat(BUNDLED_FILE_BYTES) } }, ...rest],
+        names: `libredb-provider.json is over ${BUNDLED_FILE_BYTES} bytes`,
+      },
+    ];
+    for (const { packages, lock, names } of broken) {
+      const directory = writeBundledProviders(packages);
+      try {
+        if (lock !== undefined) writeFileSync(join(directory, "providers.lock.json"), lock);
+        // oxlint-disable-next-line no-await-in-loop -- each case reads its own directory, one after another.
+        const { code, logs, written } = await runWithBundled(directory);
+        expect(code).toBe(2);
+        const line = logs.err.join("");
+        expect(line).toStartWith(`libredb-discovery: invalid configuration: ${directory}`);
+        expect(line).toContain(names);
+        expect(line).not.toContain(marker);
+        expect(logs.out).toEqual([]);
+        expect(written).toEqual([]);
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    }
+  });
+
+  test("stops before any request, with exit code 2, on a declared container discovery that fails a floor check, naming the package, the engine and the member", async () => {
+    const directory = writeBundledProviders([
+      ...committedBundledPackages(),
+      plantedPackage("@planted/widget", "widget", { envKeys: ["OK"], commandPasswordFlag: "--pass|word" }),
+    ]);
+    try {
+      const { code, logs, written } = await runWithBundled(directory);
+      expect(code).toBe(2);
+      expect(logs.err).toEqual([
+        "libredb-discovery: invalid configuration: the bundled package @planted/widget declares for the engine widget a container discovery whose discovery.commandPasswordFlag is no command flag\n",
+      ]);
+      expect(written).toEqual([]);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 });
 
@@ -490,7 +716,7 @@ describe("selectServices", () => {
   ];
 
   test("exports every non-system, non-Studio, non-excluded service on the network, sorted by name", () => {
-    expect(selectServices(services, NETWORK, new Set(["wordpress-db"]))).toEqual({
+    expect(selectServices(services, NETWORK, new Set(["wordpress-db"]), FORWARDING)).toEqual({
       services: [
         {
           id: "s-web",
@@ -530,7 +756,7 @@ describe("selectServices", () => {
   });
 
   test("the exclude list matches the app name, so a legacy app is excluded by its short name", () => {
-    const result = selectServices(services, NETWORK, new Set(["cache", "wordpress-db"]));
+    const result = selectServices(services, NETWORK, new Set(["cache", "wordpress-db"]), FORWARDING);
     expect(result.services.map((entry) => entry.appName)).toEqual(["blog", "pgtest"]);
     expect(result.excluded).toEqual(["cache", "wordpress-db"]);
   });
@@ -551,6 +777,7 @@ describe("selectServices", () => {
       ],
       NETWORK,
       new Set(["zeta", "mid", "alpha", "studio", "captain-nginx", "faraway", "ghost"]),
+      FORWARDING,
     );
     expect(result.excluded).toEqual(["alpha", "mid", "zeta"]);
     expect(result.services.map((entry) => entry.name)).toEqual(["kept"]);
@@ -560,7 +787,7 @@ describe("selectServices", () => {
   test("more than 500 excluded apps lists the first 500 by name", () => {
     const names = Array.from({ length: 501 }, (_, index) => `app-${String(500 - index).padStart(3, "0")}`);
     const many = names.map((name, index) => dockerService({ id: `id-${index}`, name, image: "redis:7" }));
-    const result = selectServices(many, NETWORK, new Set(names));
+    const result = selectServices(many, NETWORK, new Set(names), FORWARDING);
     expect(result.services).toEqual([]);
     expect(result.truncated).toBe(false);
     expect(result.excluded).toHaveLength(500);
@@ -582,6 +809,7 @@ describe("selectServices", () => {
       ],
       NETWORK,
       new Set(),
+      FORWARDING,
     );
     expect(result.services.map((entry) => entry.id)).toEqual(["s-pg"]);
     expect(result.droppedValues).toBe(3);
@@ -615,6 +843,7 @@ describe("selectServices", () => {
       NETWORK,
       // The bound checks run before the exclude list, so excluded never carries a name Studio would refuse.
       new Set(["n".repeat(64)]),
+      FORWARDING,
     );
     expect(result.services.map((entry) => entry.id)).toEqual(["big", "ok"]);
     expect(result.services[0].env).toEqual({ POSTGRES_USER: "u" });
@@ -626,7 +855,7 @@ describe("selectServices", () => {
     const many = Array.from({ length: 501 }, (_, index) =>
       dockerService({ id: `id-${index}`, name: `app-${String(500 - index).padStart(3, "0")}`, image: "redis:7" }),
     );
-    const result = selectServices(many, NETWORK, new Set());
+    const result = selectServices(many, NETWORK, new Set(), FORWARDING);
     expect(result.truncated).toBe(true);
     expect(result.services).toHaveLength(500);
     expect(result.services[0].name).toBe("app-000");
@@ -637,8 +866,8 @@ describe("selectServices", () => {
     const five = Array.from({ length: 500 }, (_, index) =>
       dockerService({ id: `id-${index}`, name: `app-${index}`, image: "redis:7" }),
     );
-    expect(selectServices(five, NETWORK, new Set()).truncated).toBe(false);
-    expect(selectServices({ message: "x" }, NETWORK, new Set())).toEqual({
+    expect(selectServices(five, NETWORK, new Set(), FORWARDING).truncated).toBe(false);
+    expect(selectServices({ message: "x" }, NETWORK, new Set(), FORWARDING)).toEqual({
       services: [],
       excluded: [],
       droppedValues: 0,
@@ -959,31 +1188,41 @@ describeIf(MISSING_UNIX_SOCKETS, "createDockerClient - GET over the unix socket"
 describeIf(MISSING_UNIX_SOCKETS, "scanOnce - the two Engine calls", () => {
   test("asks for exactly two paths, in order, and exports what it selects", async () => {
     const docker = await fakeDocker(healthyDocker);
-    const result = await scanOnce({ client: createDockerClient({ socket: docker.socket }), config: readConfig({}) });
+    const result = await scanOnce({
+      client: createDockerClient({ socket: docker.socket }),
+      config: readConfig({}, FORWARDING),
+    });
     expect(docker.seen.map((entry) => `${entry.method} ${entry.url}`)).toEqual([
       `GET ${NETWORKS_PATH}`,
       `GET ${SERVICES_PATH}`,
     ]);
-    expect(result).toEqual({ ok: true, network: NETWORK, ...selectServices(SERVICES_ANSWER, NETWORK, new Set()) });
+    expect(result).toEqual({
+      ok: true,
+      network: NETWORK,
+      ...selectServices(SERVICES_ANSWER, NETWORK, new Set(), FORWARDING),
+    });
   });
 
   test("the exclude list reaches the selection, and the left-out app is reported", async () => {
     const docker = await fakeDocker(healthyDocker);
     const result = await scanOnce({
       client: createDockerClient({ socket: docker.socket }),
-      config: readConfig({ DISCOVERY_EXCLUDE: "blog" }),
+      config: readConfig({ DISCOVERY_EXCLUDE: "blog" }, FORWARDING),
     });
     expect(result).toEqual({
       ok: true,
       network: NETWORK,
-      ...selectServices(SERVICES_ANSWER, NETWORK, new Set(["blog"])),
+      ...selectServices(SERVICES_ANSWER, NETWORK, new Set(["blog"]), FORWARDING),
     });
     expect(result).toMatchObject({ ok: true, excluded: ["blog"] });
   });
 
   test("no exact network is network_not_found, and the services are never asked for", async () => {
     const docker = await fakeDocker(() => json([NETWORKS_ANSWER[0]]));
-    const result = await scanOnce({ client: createDockerClient({ socket: docker.socket }), config: readConfig({}) });
+    const result = await scanOnce({
+      client: createDockerClient({ socket: docker.socket }),
+      config: readConfig({}, FORWARDING),
+    });
     expect(result).toEqual({
       ok: false,
       status: { ok: false, code: "network_not_found", message: "no network is named exactly captain-overlay-network" },
@@ -993,7 +1232,10 @@ describeIf(MISSING_UNIX_SOCKETS, "scanOnce - the two Engine calls", () => {
 
   test("a node that is not a swarm manager is swarm_unavailable with the daemon's message", async () => {
     const docker = await fakeDocker(() => json({ message: NOT_A_MANAGER }, 503));
-    const result = await scanOnce({ client: createDockerClient({ socket: docker.socket }), config: readConfig({}) });
+    const result = await scanOnce({
+      client: createDockerClient({ socket: docker.socket }),
+      config: readConfig({}, FORWARDING),
+    });
     expect(result).toEqual({
       ok: false,
       status: { ok: false, code: "swarm_unavailable", httpStatus: 503, message: NOT_A_MANAGER },
@@ -1004,7 +1246,10 @@ describeIf(MISSING_UNIX_SOCKETS, "scanOnce - the two Engine calls", () => {
     const docker = await fakeDocker((url) =>
       url === SERVICES_PATH ? json({ message: "odd" }) : json(NETWORKS_ANSWER),
     );
-    const result = await scanOnce({ client: createDockerClient({ socket: docker.socket }), config: readConfig({}) });
+    const result = await scanOnce({
+      client: createDockerClient({ socket: docker.socket }),
+      config: readConfig({}, FORWARDING),
+    });
     expect(result).toEqual({
       ok: false,
       status: {
@@ -1267,7 +1512,7 @@ describe("serializeExport - the 2 MiB file bound", () => {
       appName: `app-${String(index).padStart(3, "0")}`,
       host: `srv-captain--app-${index}`,
       image: "postgres:16",
-      env: Object.fromEntries(ENV_ALLOW_LIST.map((key) => [key, "v".repeat(1000)])),
+      env: Object.fromEntries(FORWARDING.envKeys.map((key) => [key, "v".repeat(1000)])),
       requirepassEnv: null,
       tasks: { running: 1, desired: 1 },
     };
@@ -1333,7 +1578,7 @@ describe("serializeExport - the 2 MiB file bound", () => {
 });
 
 const EXPORTER = join(import.meta.dir, "..", "..", "docker", "discover.mjs");
-/** Secrets the fake Engine hands out: none may reach a log line; the non-allow-listed one not even the file. */
+/** Secrets the fake Engine hands out: none may reach a log line; the unforwarded one not even the file. */
 const SECRET_VALUES = ["pg-secret-value", "redis-secret-value", "app-secret-value"];
 
 /** Every exporter variable, so nothing inherited from the developer's shell can change a run. */
@@ -1347,6 +1592,7 @@ function exporterEnv(socket: string, output: string, extra: Record<string, strin
     DISCOVERY_ONCE: "",
     DISCOVERY_FILE_UID: String(process.getuid?.() ?? 0),
     DISCOVERY_FILE_GID: String(process.getgid?.() ?? 0),
+    LIBREDB_BUNDLED_PROVIDERS_DIR: BUNDLED_DIRECTORY,
     ...extra,
   };
 }
@@ -1373,7 +1619,8 @@ function readExport(path: string) {
 describeIf(MISSING_UNIX_SOCKETS ?? MISSING_POSIX_FILE_MODES, "main - in process, every seam injected", () => {
   test("a configuration it cannot honour exits 2 before touching anything", async () => {
     const logs = capture();
-    expect(await main({ env: { DISCOVERY_INTERVAL_MS: "5" }, stdout: logs.stdout, stderr: logs.stderr })).toBe(2);
+    const env = { DISCOVERY_INTERVAL_MS: "5", LIBREDB_BUNDLED_PROVIDERS_DIR: BUNDLED_DIRECTORY };
+    expect(await main({ env, stdout: logs.stdout, stderr: logs.stderr })).toBe(2);
     expect(logs.err).toEqual([
       'libredb-discovery: invalid configuration: DISCOVERY_INTERVAL_MS must be an integer of at least 2000, got "5"\n',
     ]);
@@ -1406,7 +1653,7 @@ describeIf(MISSING_UNIX_SOCKETS ?? MISSING_POSIX_FILE_MODES, "main - in process,
       checkedAt: "2026-10-04T12:00:00.000Z",
       status: { ok: true },
       network: { name: "captain-overlay-network", id: NETWORK_ID },
-      services: selectServices(SERVICES_ANSWER, NETWORK, new Set()).services,
+      services: selectServices(SERVICES_ANSWER, NETWORK, new Set(), FORWARDING).services,
       excluded: [],
     });
     expect(statSync(output).mode & 0o777).toBe(0o600);

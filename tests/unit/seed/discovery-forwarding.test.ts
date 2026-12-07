@@ -16,6 +16,7 @@ import { readConfig, scanOnce } from "../../../docker/discover.mjs";
 import { forgetServerCatalog, installServerCatalog, servedEngines } from "@/lib/db/server-catalog";
 import type { DiscoveredService } from "@/lib/seed/discovery-export";
 import { detectEngine, parseImageRepository } from "@/lib/seed/discovery-fingerprint";
+import { declaredExporterForwarding } from "../../helpers/declared-forwarding";
 import { publishedServerCatalogWithFunctions } from "../../helpers/planted-client-catalog";
 
 const NETWORK_ID = "jolhlap6b0rctoqh21rk8sidt";
@@ -328,7 +329,7 @@ function fakeClient(planted: readonly Planted[]) {
 
 /** The services the exporter's scan exports for `planted`. */
 async function exported(planted: readonly Planted[]): Promise<DiscoveredService[]> {
-  const result = await scanOnce({ client: fakeClient(planted), config: readConfig({}) });
+  const result = await scanOnce({ client: fakeClient(planted), config: readConfig({}, declaredExporterForwarding()) });
   if (!result.ok || !("services" in result)) throw new Error(`the scan failed: ${JSON.stringify(result.status)}`);
   return result.services as DiscoveredService[];
 }
