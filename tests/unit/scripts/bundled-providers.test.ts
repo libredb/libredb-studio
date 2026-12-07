@@ -1,8 +1,9 @@
 /**
  * The bundled step (scripts/bundled-providers.ts, `bun scripts/bundled-providers.ts --out <directory>`): it reads the
  * distribution list `distribution/bundled-providers.json`, which names provider packages of the repository, each once,
- * packs the listed packages with the pack step into an empty directory outside the repository and locks that directory
- * with the lock command, so the lock a payload ships is written as an operator's is. It carries no grant: a bundled
+ * packs the listed packages with the pack step into an empty directory outside the repository, keeps and requires the
+ * native files of the targets its command line states, and locks that directory with the lock command, so the lock a
+ * payload ships is written as an operator's is. It carries no grant: a bundled
  * package's grants are its own manifest's (docs/providers/CONTRACT.md, clause M-84).
  *
  * Every planted package lives in a planted root under the system's temporary directory, never under the repository's
@@ -155,14 +156,18 @@ interface PlantedTarget {
 
 /**
  * A provider package `packages/<directory>/` named `name` whose manifest declares `targets` under `runtime.native` and
- * whose build writes each of their files and libraries, empty, beside an entry that loads none of them.
+ * whose build writes, empty, each of their files and libraries but those `unwritten` names, beside an entry that loads
+ * none of them.
  */
 function nativePackage(
   directory = "provider-native",
   name = "@acme/provider-native",
   targets: readonly PlantedTarget[] = NATIVE_TARGETS,
+  unwritten: readonly string[] = [],
 ): Record<string, string> {
-  const written = targets.flatMap((target) => [target.file, ...(target.libraries ?? [])]);
+  const written = targets
+    .flatMap((target) => [target.file, ...(target.libraries ?? [])])
+    .filter((file) => !unwritten.includes(file));
   return {
     [`packages/${directory}/package.json`]: `${JSON.stringify(
       {
@@ -513,6 +518,124 @@ describe("the bundled step", () => {
       refusals: [`${PREFIX}: --without-native @acme/provider-native: the bundled list packs no package of that name`],
     });
     expect(fs.existsSync(path.join(emptyOut, LOCK_FILE_NAME))).toBe(false);
+  });
+
+  test("a stated target a package declares must hold its addon and each library after the build, or the step is refused by name and writes no lock", () => {
+    const [glibc, musl] = LIBRARY_TARGETS as readonly PlantedTarget[] as [PlantedTarget, PlantedTarget];
+    const [, muslExtra] = musl.libraries as [string, string];
+    const planted = root({
+      ...nativePackage("provider-linked", "@acme/provider-linked", LIBRARY_TARGETS, [glibc.file, muslExtra]),
+      ...nativePackage("provider-native", "@acme/provider-native", NATIVE_TARGETS, [
+        (NATIVE_TARGETS[2] as PlantedTarget).file,
+      ]),
+      [BUNDLED_LIST]: list(["packages/provider-linked", "packages/provider-native"]),
+    });
+    const refusal = (label: string, file: string, target: string): string =>
+      `${PREFIX}: ${label}: its build wrote no ${file}, which its manifest declares for the target ${target}; the install holds no native package for that target, so reinstall with bun install --frozen-lockfile`;
+
+    // Every missing addon and library of a stated target is named, the package's other files notwithstanding.
+    const out = fresh("out");
+    const { answer, output } = captured(() =>
+      buildBundledProviders(options(planted, out, { targets: ["linux-x64-glibc", "linux-x64-musl", "darwin-arm64"] })),
+    );
+    expect(answer).toEqual({
+      refusals: [
+        refusal("@acme/provider-linked 1.0.0", glibc.file, "linux-x64-glibc"),
+        refusal("@acme/provider-linked 1.0.0", muslExtra, "linux-x64-musl"),
+        refusal("@acme/provider-native 1.0.0", (NATIVE_TARGETS[2] as PlantedTarget).file, "darwin-arm64"),
+      ],
+    });
+    expect(output.filter((line) => line.startsWith("native "))).toEqual([]);
+    expect(fs.existsSync(path.join(out, LOCK_FILE_NAME))).toBe(false);
+
+    // A missing file of a target that is not stated is removed with its target and required by no one.
+    const musls = fresh("out");
+    expect(
+      captured(() => buildBundledProviders(options(planted, musls, { targets: ["linux-x64-musl"] }))).answer,
+    ).toEqual({ refusals: [refusal("@acme/provider-linked 1.0.0", muslExtra, "linux-x64-musl")] });
+    const linux = fresh("out");
+    expect(
+      captured(() =>
+        buildBundledProviders(options(planted, linux, { targets: ["linux-x64-glibc"] }, ["@acme/provider-linked"])),
+      ).answer,
+    ).toEqual({ refusals: [] });
+  });
+
+  test("under no stated target and under --no-native-files nothing is required", () => {
+    const declared = NATIVE_TARGETS.map((target) => target.file);
+    const planted = root({
+      ...nativePackage("provider-native", "@acme/provider-native", NATIVE_TARGETS, declared),
+      [BUNDLED_LIST]: list(["packages/provider-native"]),
+    });
+    for (const nativeFiles of ["all", "none", { targets: ["win32-x64"] }] as NativeFiles[]) {
+      const out = fresh("out");
+      const { answer, errors, output } = captured(() => buildBundledProviders(options(planted, out, nativeFiles)));
+      expect([nativeFiles, answer, errors]).toEqual([nativeFiles, { refusals: [] }, []]);
+      expect([nativeFiles, output.filter((line) => line.startsWith("native "))]).toEqual([nativeFiles, []]);
+      expect(fs.existsSync(path.join(out, LOCK_FILE_NAME))).toBe(true);
+    }
+  });
+
+  test("a package named by --without-native is required to hold nothing", () => {
+    const planted = root({
+      ...nativePackage(
+        "provider-linked",
+        "@acme/provider-linked",
+        LIBRARY_TARGETS,
+        LIBRARY_TARGETS.flatMap((target) => [target.file, ...target.libraries]),
+      ),
+      ...nativePackage(),
+      [BUNDLED_LIST]: list(["packages/provider-linked", "packages/provider-native"]),
+    });
+    const out = fresh("out");
+    const { answer, errors, output } = captured(() =>
+      buildBundledProviders(
+        options(planted, out, { targets: ["linux-x64-glibc", "linux-x64-musl"] }, ["@acme/provider-linked"]),
+      ),
+    );
+    expect([answer, errors]).toEqual([{ refusals: [] }, []]);
+    expect(output.filter((line) => line.startsWith("native "))).toEqual([
+      `native @acme/provider-native 1.0.0 linux-x64-glibc ${(NATIVE_TARGETS[0] as PlantedTarget).file}`,
+      `native @acme/provider-native 1.0.0 linux-x64-musl ${(NATIVE_TARGETS[1] as PlantedTarget).file}`,
+    ]);
+  });
+
+  test("the step prints one native line per kept file, in order", () => {
+    const planted = root({
+      ...nativePackage(),
+      ...nativePackage("provider-linked", "@acme/provider-linked", LIBRARY_TARGETS),
+      ...plantedPackage("provider-planted", "@acme/provider-planted", WRITING_BUILD),
+      [BUNDLED_LIST]: list(["packages/provider-native", "packages/provider-planted", "packages/provider-linked"]),
+    });
+    const out = fresh("out");
+    const { answer, errors, output } = captured(() =>
+      buildBundledProviders(options(planted, out, { targets: ["linux-x64-musl", "linux-x64-glibc"] })),
+    );
+    expect([answer, errors]).toEqual([{ refusals: [] }, []]);
+    // Code unit order over the whole line, whatever the list's, the manifests' or the command line's order.
+    expect(output.filter((line) => line.startsWith("native "))).toEqual([
+      "native @acme/provider-linked 1.0.0 linux-x64-glibc dist/linked/linux-x64/acme.node",
+      "native @acme/provider-linked 1.0.0 linux-x64-glibc dist/linked/linux-x64/libacme.so",
+      "native @acme/provider-linked 1.0.0 linux-x64-musl dist/linked/linux-x64-musl/acme.node",
+      "native @acme/provider-linked 1.0.0 linux-x64-musl dist/linked/linux-x64-musl/libacme-extra.so",
+      "native @acme/provider-linked 1.0.0 linux-x64-musl dist/linked/linux-x64-musl/libacme.so",
+      "native @acme/provider-native 1.0.0 linux-x64-glibc dist/native/acme.linux-x64-gnu.node",
+      "native @acme/provider-native 1.0.0 linux-x64-musl dist/native/acme.linux-x64-musl.node",
+    ]);
+    // The lines are the files the lock records, each a kept file.
+    const read = readBundledProvidersLock(out);
+    if (!read.read) throw new Error(read.refusal.sentence);
+    const locked = read.packages.flatMap((pkg) => {
+      if (!pkg.verified) throw new Error(`${pkg.name} is not verified`);
+      return pkg.files.map((file) => `${pkg.name} ${file.path}`).filter((file) => /\.(?:node|so)$/.test(file));
+    });
+    expect(locked.sort()).toEqual(
+      output
+        .filter((line) => line.startsWith("native "))
+        .map((line) => line.split(" "))
+        .map(([, name, , , file]) => `${name} ${file}`)
+        .sort(),
+    );
   });
 
   test("a declared native target the step cannot read is refused by name and no lock is written", () => {

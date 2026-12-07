@@ -325,20 +325,17 @@ jobs:
           "${SYSTEMROOT:-${SystemRoot:-C:\\Windows}}/System32/tar.exe" -xf "dist/libredb-studio-standalone-${VERSION}-win32-x64.zip" -C "$SMOKE_DIR"
           test -f "$SMOKE_DIR/libredb-studio.exe"
           test -f "$SMOKE_DIR/node/node.exe"
-          # Issue #114 constraint: the drivers must load on Windows with the
-          # BUNDLED runtime. The native bindings are the real Windows-prebuild
-          # risk, and these three probes require them from the payload:
-          # better-sqlite3 from its root, db2-node (#786) from the Db2
-          # provider package under providers/, whose win32-x64-msvc addon
-          # imports VCRUNTIME140.dll, and the DuckDB driver from the DuckDB
-          # provider package under providers/, whose win32-x64 addon links
-          # the duckdb.dll beside it. The pure-JS drivers carry no prebuild
-          # risk: a provider package bundles its own driver into its dist
-          # (node-oracledb in Thin mode among them), so it loads with the
-          # package itself.
+          # Issue #114 constraint: the native files must load on Windows with
+          # the BUNDLED runtime, since a Windows prebuild is the real risk.
+          # Studio's own storage driver loads from the payload root. The load
+          # probe reads each provider package's manifest under providers/,
+          # holds the win32-x64 target to the addon and the libraries the
+          # package declares for it, and loads each addon with the bundled
+          # node.exe, so a missing file or a missing system library fails
+          # here by name. A provider package with no native files bundles
+          # its driver into its dist and loads with the package itself.
           (cd "$SMOKE_DIR" && ./node/node.exe -e "require('better-sqlite3')(':memory:').close(); console.log('db driver probe ok')")
-          (cd "$SMOKE_DIR" && ./node/node.exe -e "const m = require('./providers/@libredb/provider-db2/0.1.0/dist/db2-node/index.cjs'); if (typeof m.Client !== 'function') { throw new Error('db2-node loaded without Client'); } console.log('db2-node probe ok')")
-          (cd "$SMOKE_DIR" && ./node/node.exe -e "require('./providers/@libredb/provider-duckdb/0.1.0/dist/duckdb/api.cjs'); console.log('duckdb probe ok')")
+          (cd "$SMOKE_DIR" && ./node/node.exe "$(cygpath -w "$GITHUB_WORKSPACE/scripts/lib/probe-native-addons.mjs")" providers --native-target win32-x64)
           # Zero-config boot through the launcher: storage defaults under
           # %LOCALAPPDATA%\LibreDB\Studio, bind defaults to loopback, and
           # the first run must print generated admin credentials.

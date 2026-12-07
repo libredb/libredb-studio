@@ -5,8 +5,9 @@
  * VS Code extension (`--no-native-files`). Thin mode loads no addon, so a channel without one still serves Oracle and
  * refuses only ORACLE_CLIENT_LIB_DIR, as the missing addon (packages/provider-oracle/tests/integration/thick-mode.test.ts).
  *
- * Asserted as text where a real image or payload is out of reach in a unit test; the image build's test lines and the
- * payload's checks fail the build on a missing addon.
+ * Asserted as text where a real image is out of reach in a unit test; the image build's test lines fail the build on
+ * a missing addon. The payload is held for every package that declares native files: the bundled step requires each
+ * stated target's declared files (tests/unit/packaging-native-addons.test.ts pins the payload's targets).
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -39,14 +40,6 @@ describe("the Oracle Thick mode addon in each channel", () => {
     expect(readRepoFile("Dockerfile")).toContain(
       `test -f "/usr/src/bundled-providers/${ADDON_DIR}/oracledb-26.0.0-linux-\${ARCH}.node"`,
     );
-  });
-
-  test("the standalone payload requires the target's addon where the manifest declares one, and counts it", () => {
-    const script = readRepoFile("scripts/build-standalone-payload.sh");
-    expect(script).toContain(`ORACLE_DRIVER_DIR="$BUNDLED_PROVIDERS_DIR/${ADDON_DIR}"`);
-    expect(script).toContain('linux-*|darwin-arm64|win32-x64) ORACLE_ADDONS=("oracledb-26.0.0-${OS}-${ARCH}.node") ;;');
-    expect(script).toContain('if [ ! -f "$ORACLE_DRIVER_DIR/$addon" ]; then');
-    expect(script).toContain('"$(( ${#DB2_ADDONS[@]} + ${#ORACLE_ADDONS[@]} + ${#DUCKDB_TARGETS[@]} ))"');
   });
 
   test("the VS Code extension keeps no native addon, and serves Oracle in Thin mode", () => {

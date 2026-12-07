@@ -16,10 +16,9 @@
 #   - node_modules/better-sqlite3   -> native binding for server storage
 #                                      (self-contained since v13: N-API
 #                                      prebuilds live inside the package)
-#   - THIRD_PARTY_NOTICES.txt       -> notices for the crates compiled into
-#                                      db2-node's addons, which the Db2
-#                                      provider package under providers/
-#                                      carries
+#   - THIRD_PARTY_NOTICES.txt       -> notices for the code compiled into
+#                                      a native addon that a provider
+#                                      package under providers/ carries
 #   - providers/                    -> Studio's bundled providers directory:
 #                                      the packages
 #                                      distribution/bundled-providers.json
@@ -27,10 +26,9 @@
 #                                      scripts/bundled-providers.ts (read at
 #                                      runtime from
 #                                      LIBREDB_BUNDLED_PROVIDERS_DIR), with
-#                                      the native files this target loads
-#                                      (the Db2 driver's addon, and the
-#                                      DuckDB driver's addon and the shared
-#                                      library it links)
+#                                      the native files this target loads,
+#                                      as each package's manifest declares
+#                                      them under runtime.native
 #   - data/                         -> default SQLite storage directory
 #
 # Usage: scripts/build-standalone-payload.sh <output-dir> [--smoke]
@@ -203,10 +201,9 @@ fi
 rm -rf "${PAYLOAD_DIR:?}/node_modules/better-sqlite3"
 cp -R "node_modules/better-sqlite3" "$PAYLOAD_DIR/node_modules/better-sqlite3"
 
-# The npm tarball of db2-node, whose files the Db2 provider package carries under
-# providers/, ships no LICENSE and no notices for the Rust crates linked into
-# its addons, so the generated notices travel at the payload root, next to
-# LICENSE (prune-standalone-payload.sh keeps both).
+# A native addon a provider package under providers/ carries can link code
+# whose notices its npm tarball does not ship, so the generated notices travel
+# at the payload root, next to LICENSE (prune-standalone-payload.sh keeps both).
 cp THIRD_PARTY_NOTICES.txt "$PAYLOAD_DIR/THIRD_PARTY_NOTICES.txt"
 
 # Studio's bundled providers directory (providers/): the provider packages
@@ -223,63 +220,18 @@ BUN_BUNDLED_PROVIDERS_DIR="$BUNDLED_PROVIDERS_DIR"
 if [ "$OS" = "win32" ]; then
   BUN_BUNDLED_PROVIDERS_DIR="$(cygpath -w "$BUNDLED_PROVIDERS_DIR")"
 fi
-# A package's native files are kept for this target alone (the Db2 driver's
-# addon, the Oracle driver's Thick mode addon, glibc alone on Linux and none
-# for darwin-x64, and the DuckDB driver's addon and the shared library it links from
-# beside it): both libcs on Linux, because npx serves Alpine from the same
-# tarball. A declared target the install does not hold is absent from the
-# package's build, so the checks below fail on an incomplete install, naming the
-# file.
+# A package's native files are kept for this target alone, as its manifest
+# declares them under runtime.native: both libcs on Linux, because npx serves
+# Alpine from the same tarball. The bundled step requires every declared file
+# of each stated target, so an incomplete install, which leaves a target's
+# native package out of the package's build, fails it naming the file; it
+# prints one native line per kept file.
 case "$OS" in
   linux) NATIVE_TARGETS=(--native-target "linux-${ARCH}-glibc" --native-target "linux-${ARCH}-musl") ;;
   *) NATIVE_TARGETS=(--native-target "${OS}-${ARCH}") ;;
 esac
 echo "==> Packing and locking the bundled providers directory"
 bun scripts/bundled-providers.ts --out "$BUN_BUNDLED_PROVIDERS_DIR" "${NATIVE_TARGETS[@]}"
-DB2_DRIVER_DIR="$BUNDLED_PROVIDERS_DIR/@libredb/provider-db2/0.1.0/dist/db2-node"
-DUCKDB_DRIVER_DIR="$BUNDLED_PROVIDERS_DIR/@libredb/provider-duckdb/0.1.0/dist/duckdb"
-case "$OS" in
-  linux) DB2_ADDONS=("db2-node.linux-${ARCH}-gnu.node" "db2-node.linux-${ARCH}-musl.node") ;;
-  darwin) DB2_ADDONS=("db2-node.darwin-${ARCH}.node") ;;
-  win32) DB2_ADDONS=("db2-node.win32-${ARCH}-msvc.node") ;;
-esac
-ORACLE_DRIVER_DIR="$BUNDLED_PROVIDERS_DIR/@libredb/provider-oracle/0.1.0/dist/oracledb"
-case "$OS-$ARCH" in
-  linux-*|darwin-arm64|win32-x64) ORACLE_ADDONS=("oracledb-26.0.0-${OS}-${ARCH}.node") ;;
-  *) ORACLE_ADDONS=() ;;
-esac
-case "$OS" in
-  linux) DUCKDB_TARGETS=("linux-${ARCH}-glibc" "linux-${ARCH}-musl"); DUCKDB_LIBRARY=libduckdb.so ;;
-  darwin) DUCKDB_TARGETS=("darwin-${ARCH}"); DUCKDB_LIBRARY=libduckdb.dylib ;;
-  win32) DUCKDB_TARGETS=("win32-${ARCH}"); DUCKDB_LIBRARY=duckdb.dll ;;
-esac
-for addon in "${DB2_ADDONS[@]}"; do
-  if [ ! -f "$DB2_DRIVER_DIR/$addon" ]; then
-    echo "The Db2 provider package holds no $addon for ${OS}-${ARCH} in $DB2_DRIVER_DIR." >&2
-    exit 1
-  fi
-done
-# Expanded so an empty list stays empty under set -u on every bash, macOS's 3.2 among them.
-for addon in ${ORACLE_ADDONS[@]+"${ORACLE_ADDONS[@]}"}; do
-  if [ ! -f "$ORACLE_DRIVER_DIR/$addon" ]; then
-    echo "The Oracle provider package holds no $addon for ${OS}-${ARCH} in $ORACLE_DRIVER_DIR." >&2
-    exit 1
-  fi
-done
-for target in "${DUCKDB_TARGETS[@]}"; do
-  for file in duckdb.node "$DUCKDB_LIBRARY"; do
-    if [ ! -f "$DUCKDB_DRIVER_DIR/$target/$file" ]; then
-      echo "The DuckDB provider package holds no $target/$file for ${OS}-${ARCH} in $DUCKDB_DRIVER_DIR." >&2
-      echo "Its build copies the files of the bindings packages the install holds, so this normally means" >&2
-      echo "an incomplete node_modules - reinstall with 'bun install --frozen-lockfile'." >&2
-      exit 1
-    fi
-  done
-done
-if [ "$(find "$BUNDLED_PROVIDERS_DIR" -name '*.node' | wc -l | tr -d ' ')" -ne "$(( ${#DB2_ADDONS[@]} + ${#ORACLE_ADDONS[@]} + ${#DUCKDB_TARGETS[@]} ))" ]; then
-  echo "The bundled providers directory holds another set of native addons than the Db2 addons ${DB2_ADDONS[*]}, the Oracle addons ${ORACLE_ADDONS[*]+"${ORACLE_ADDONS[*]}"} and the DuckDB targets ${DUCKDB_TARGETS[*]}." >&2
-  exit 1
-fi
 
 # The commit this payload was built from, one line beside .next/BUILD_ID: the
 # out-of-tree acceptance (scripts/out-of-tree-acceptance.ts --standalone)
@@ -308,15 +260,17 @@ if [ "$RUN_SMOKE" = "true" ]; then
   mkdir -p "$SMOKE_DIR" "$STORAGE_DIR"
   # The native node.exe on Windows cannot resolve Git Bash's POSIX-style
   # mktemp paths (/tmp/... would land on the current drive root), so every
-  # path handed to node goes through cygpath there; NODE_STORAGE_DIR and
-  # NODE_BUNDLED_PROVIDERS_DIR stay the plain POSIX
+  # path handed to node goes through cygpath there; NODE_STORAGE_DIR,
+  # NODE_BUNDLED_PROVIDERS_DIR and NODE_PROBE stay the plain POSIX
   # paths everywhere else. The server boots through the payload's own bundled
   # providers lock, so a payload whose lock is refused fails the health wait.
   NODE_STORAGE_DIR="$STORAGE_DIR"
   NODE_BUNDLED_PROVIDERS_DIR="$SMOKE_DIR/providers"
+  NODE_PROBE="$ROOT_DIR/scripts/lib/probe-native-addons.mjs"
   if [ "$OS" = "win32" ]; then
     NODE_STORAGE_DIR="$(cygpath -w "$STORAGE_DIR")"
     NODE_BUNDLED_PROVIDERS_DIR="$(cygpath -w "$SMOKE_DIR/providers")"
+    NODE_PROBE="$(cygpath -w "$ROOT_DIR/scripts/lib/probe-native-addons.mjs")"
     # Flat zip: nothing to strip. Use the System32 bsdtar explicitly - it
     # reads zip natively, while Git Bash's own `tar` is GNU tar (no zip).
     # Env-var casing differs between shells (SystemRoot vs SYSTEMROOT).
@@ -328,18 +282,14 @@ if [ "$RUN_SMOKE" = "true" ]; then
   echo "==> Smoke: better-sqlite3 native binding loads"
   (cd "$SMOKE_DIR" && NODE_PROBE_DB="$NODE_STORAGE_DIR/probe.db" node -e "const db = require('better-sqlite3')(process.env.NODE_PROBE_DB); db.exec('CREATE TABLE t (id INTEGER)'); db.close();")
 
-  # Same probe for the second native module, inside the DuckDB provider
-  # package, run against the EXTRACTED tarball rather than the staging dir: an
-  # archive step that dropped libduckdb.so or the addon beside it fails here and
-  # nowhere else until a user opens a DuckDB connection.
-  echo "==> Smoke: the DuckDB provider package's native binding loads"
-  (cd "$SMOKE_DIR/providers/@libredb/provider-duckdb/0.1.0/dist/duckdb" && node -e "const { DuckDBInstance } = require('./api.cjs'); DuckDBInstance.create(':memory:').then((i) => i.connect()).then((c) => c.runAndReadAll('SELECT 42 AS a')).then((r) => { if (r.getRowObjectsJson()[0].a !== 42) { throw new Error('unexpected DuckDB result'); } });")
-
-  # The third native module, inside the Db2 provider package. A require of its
-  # driver is a complete probe: the loader throws when the addon for this
-  # platform is not on disk.
-  echo "==> Smoke: the Db2 provider package's native binding loads"
-  (cd "$SMOKE_DIR/providers/@libredb/provider-db2/0.1.0/dist/db2-node" && node -e "const m = require('./index.cjs'); if (typeof m.Client !== 'function') { throw new Error('db2-node loaded without Client'); }")
+  # The load probe, run against the EXTRACTED tarball rather than the staging
+  # dir: it reads each extracted package's manifest, holds every target this
+  # payload states to the addon and the libraries declared for it, and loads
+  # each addon of the running platform, so an archive step that dropped a
+  # native file fails here and nowhere else until a user opens a connection
+  # that needs it.
+  echo "==> Smoke: the bundled providers' native files are present and load"
+  node "$NODE_PROBE" "$NODE_BUNDLED_PROVIDERS_DIR" "${NATIVE_TARGETS[@]}"
   test -f "$SMOKE_DIR/THIRD_PARTY_NOTICES.txt"
 
   PORT=$(( (RANDOM % 20000) + 20001 ))
