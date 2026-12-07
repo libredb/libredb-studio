@@ -1247,7 +1247,7 @@ function sourceRefusal(path: readonly string[], kind: string, unavailable: strin
  * One object's definition text (#789 Phase 2).
  *
  * TWO KINDS CAN ANSWER HERE AND THE DECLARATION SAYS WHICH: `pipeline` and `template`
- * state `hasSource`, and `index`, `alias` and `stream` state nothing for three
+ * state a `sourceLanguage`, and `index`, `alias` and `stream` state nothing for three
  * different measured reasons written out beside {@link SEARCH_SOURCE_READERS}. The
  * refusal is read off the declaration and never off the kind id, so a kind this engine
  * does not declare at all takes the same path.

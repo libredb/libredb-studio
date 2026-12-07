@@ -935,7 +935,7 @@ const SOURCE_READERS: Readonly<Record<string, SourceReader>> = Object.freeze({
 
 /**
  * Whether a member of the model is stated: neither absent nor `null`. The presence test Studio's
- * shared object checks use, so a kind that leaves `attachedTo` out reads as one that states it null.
+ * shared object checks use, so a kind the composer gave a null `attachedTo` reads as one attached to nothing.
  */
 function stated<T>(value: T | null | undefined): value is T {
   return value !== undefined && value !== null;
