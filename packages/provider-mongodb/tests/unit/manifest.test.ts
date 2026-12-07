@@ -13,6 +13,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { composeEngineGrant } from "@libredb/provider-sdk/compose";
 import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
@@ -73,7 +74,7 @@ describe("the manifest", () => {
   });
 
   test("the grants equal the legacy register row but the language digest and the reasons that named Studio's files", () => {
-    const stated = engine?.grants;
+    const stated = engine?.grants === undefined ? undefined : composeEngineGrant(engine.grants);
     if (stated === undefined) throw new Error("The manifest states no grants.");
     // The language is stated as data, so its digest is the repository's key command's over the data, where the legacy
     // row's was null; no legacy reason named a file of Studio's or a document, so every reason is the row's, and the

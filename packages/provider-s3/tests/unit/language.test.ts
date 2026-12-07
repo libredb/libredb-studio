@@ -20,10 +20,12 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { type RequestReading, readFunctionSlots } from "@libredb/provider-sdk/calls";
+import { composeEngineGrant } from "@libredb/provider-sdk/compose";
 import {
   AGENT_MCP_DESCRIPTION_BOUND,
   type AgentRequestForm,
   admitDeclaredRequest,
+  type EngineGrant,
   type ProviderManifest,
   type StatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
@@ -406,8 +408,8 @@ const DESCRIPTION_CLAUSES: readonly (readonly [string, string])[] = [
 
 describe("the MCP tool", () => {
   test("run_s3_read is the legacy MCP facet's tool, title and words, and answers the provider's warnings", () => {
-    expect(engine?.grants?.grants.exposable).toBe(true);
-    expect(engine?.grants?.grants.statementRead).toBe(true);
+    expect(composeEngineGrant(engine?.grants as EngineGrant).grants.exposable).toBe(true);
+    expect(composeEngineGrant(engine?.grants as EngineGrant).grants.statementRead).toBe(true);
     expect(mcp.tool).toBe(legacy.mcp.tool);
     expect(mcp.tool).toBe("run_s3_read");
     expect(filled(mcp.text.title)).toBe(legacy.mcp.title);

@@ -33,8 +33,9 @@ const CODEOWNERS_FILE = ".github/CODEOWNERS";
 const OWNER = "@cevheri";
 
 /**
- * The modules that read a grant and compute its claim digests, and the table of absent readings, which says what a
- * member a digest-pinned segment leaves out reads as, so it is part of what a reviewed digest means.
+ * The modules that read a grant and compute its claim digests, the table of absent readings, which says what a
+ * member a digest-pinned segment leaves out reads as, so it is part of what a reviewed digest means, and the SDK's
+ * composer, which writes a manifest's grant before the grant register reads it.
  */
 const CLAIM_MODULES = [
   "src/lib/db/claim-grants.ts",
@@ -42,6 +43,7 @@ const CLAIM_MODULES = [
   "src/lib/db/language-digest.ts",
   "packages/provider-sdk/src/manifest/digests.ts",
   "packages/provider-sdk/src/manifest/absent-readings.ts",
+  "packages/provider-sdk/src/manifest/compose.ts",
 ];
 
 /**

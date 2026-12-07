@@ -6,18 +6,24 @@
  * composed there too (`composeMaintenance`): its two lists, and each spec's placements, title and description, at their
  * none where the facets leave them out (#3252). A package's calls are composed there too (`composeCalls`): the request
  * fields its console execute honours, none where execute leaves them out (#3252). An engine's statement language data
- * is composed there too (`composeStatementLanguageData`): none where the engine leaves it out (#3253).
+ * is composed there too (`composeStatementLanguageData`): none where the engine leaves it out (#3253). An engine's
+ * grant is composed there too (`composeEngineGrant`): every member in the grant register's order, before the register
+ * reads the row (#3253).
  */
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { checkExecuteRequest, sessionCalls } from "@libredb/provider-sdk/calls";
 import {
   type AgentRequestRefusedNames,
   type Calls,
   composeCalls,
+  composeEngineGrant,
   composeMaintenance,
   composeObjectModel,
   composeStatementLanguageData,
   type Facets,
+  type GrantClaims,
   type ObjectModel,
   type StatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
@@ -370,5 +376,58 @@ describe("the composed statement language data", () => {
       ...name,
       refused: [{ ...group, contains: ["zz"] }],
     });
+  });
+});
+
+describe("the composed grant", () => {
+  /** The members of the manifest schema's `grantClaims`, in its order, which is the grant register's row order. */
+  const REGISTER_ORDER = Object.keys(
+    JSON.parse(readFileSync(path.join(import.meta.dir, "../../src/manifest/manifest.schema.json"), "utf8")).$defs
+      .grantClaims.properties,
+  );
+  /** A grant that states every member at a value that grants something, written in reverse of the register's order. */
+  const GRANTS: GrantClaims = {
+    metadataEndpoint: true,
+    connectionFieldClasses: [{ field: "region", class: "public" }],
+    languageSha256: "b".repeat(64),
+    grammarSha256: "a".repeat(64),
+    decidesAlone: true,
+    confirmExemptForms: [["DELETE", "FROM"]],
+    readsSqlText: false,
+    redaction: { kind: "sql", nameQuote: '"' },
+    ownWords: "scrubbed",
+    agentExecution: true,
+    servesOneSession: "The tree reads the editor's session.",
+    catalogReadCommandShaped: true,
+    agentReadings: ["sessions", "health"],
+    statementLanguage: "acmeql",
+    agentCredential: { form: "pair", supersededBy: ["token"] },
+    sshTunnel: null,
+    serverLevelWithoutDatabase: true,
+    hostPathFields: ["file"],
+    opensLocalFile: true,
+    agentCredentialRequired: true,
+    metadataReadChangesState: true,
+    statementRead: true,
+    exposable: true,
+    maskingExemptColumns: { column: "id", reason: "An id names no person." },
+    agentCredentialForm: "token",
+    readRootsRequired: true,
+    singleWriterFile: true,
+    deniedFileAccessRefusal: "File access is denied.",
+    readsFileAccessPosture: true,
+    writeReach: "guarded",
+  };
+
+  test("a grant that states every member composes to itself, each member in the register's order, and keeps its review notes or states none", () => {
+    expect(REGISTER_ORDER).toHaveLength(30);
+    const reasons = { exposable: "Reviewed for MCP." };
+    const composed = composeEngineGrant({ grants: GRANTS, reasons });
+    expect(composed).toEqual({ grants: GRANTS, reasons });
+    expect(Object.keys(composed.grants)).toEqual(REGISTER_ORDER);
+    expect(Object.keys(composed)).toEqual(["grants", "reasons"]);
+    const noNotes = composeEngineGrant({ grants: GRANTS });
+    expect(noNotes).toEqual({ grants: GRANTS });
+    expect(Object.keys(noNotes)).toEqual(["grants"]);
   });
 });

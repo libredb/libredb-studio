@@ -6,6 +6,8 @@
  */
 import { describe, expect, test } from "bun:test";
 import type { OpenPolicy } from "@libredb/provider-sdk/calls";
+import { composeEngineGrant } from "@libredb/provider-sdk/compose";
+import type { EngineGrant } from "@libredb/provider-sdk/manifest";
 import manifest from "../../libredb-provider.json" with { type: "json" };
 import { OXIA_AGENT_COUNT_SENTENCES, OXIA_AGENT_FAILURE_SENTENCES } from "../../src/agent-metadata-read";
 import { OXIA_AGENT_SENTENCES } from "../../src/cli/agent-statement";
@@ -355,7 +357,7 @@ describe("an editor handle", () => {
 
 describe("the machine access records", () => {
   test("Oxia is run by the agent and is not exposed over MCP", () => {
-    const grants = manifest.engines[0]?.grants.grants;
+    const grants = composeEngineGrant(manifest.engines[0]?.grants as EngineGrant).grants;
     expect(grants?.exposable).toBe(false);
     expect(grants?.statementRead).toBe(false);
     expect(grants?.agentExecution).toBe(true);

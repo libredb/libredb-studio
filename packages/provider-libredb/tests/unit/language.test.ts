@@ -14,10 +14,12 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { ConfirmationReading, RequestReading } from "@libredb/provider-sdk/calls";
+import { composeEngineGrant } from "@libredb/provider-sdk/compose";
 import {
   type AgentRequestForm,
   admitDeclaredRequest,
   type EditorTokenizer,
+  type EngineGrant,
   type ProviderManifest,
   type StatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
@@ -63,7 +65,7 @@ describe("libredbkv stated as data", () => {
     expect(data.name).toBe("libredbkv");
     expect(engine?.agent?.statementLanguage).toBe("libredbkv");
     expect(engine?.editor.fenceAliases).toEqual(["libredbkv"]);
-    expect(engine?.grants?.grants.statementLanguage).toBe("libredbkv");
+    expect(composeEngineGrant(engine?.grants as EngineGrant).grants.statementLanguage).toBe("libredbkv");
   });
 
   test("the confirmation names delete, read by the package's reader alone, and may reach the safety analysis as legacy LibreDB did", () => {

@@ -13,9 +13,11 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { type RequestReading, readFunctionSlots } from "@libredb/provider-sdk/calls";
+import { composeEngineGrant } from "@libredb/provider-sdk/compose";
 import {
   type AgentRequestForm,
   admitDeclaredRequest,
+  type EngineGrant,
   type ProviderManifest,
   type StatementLanguageData,
   composeStatementLanguageData,
@@ -237,7 +239,9 @@ describe("the confirmation part", () => {
       name: "mongoConfirmation",
     });
     expect(record.functions?.mongodb?.mongoConfirmation).toBe(mongoConfirmation);
-    expect(engine?.grants?.grants.decidesAlone).toBe(composeStatementLanguageData(data).confirmation.decidesAlone);
+    expect(composeEngineGrant(engine?.grants as EngineGrant).grants.decidesAlone).toBe(
+      composeStatementLanguageData(data).confirmation.decidesAlone,
+    );
   });
 });
 
@@ -314,8 +318,8 @@ describe("the language's words", () => {
 
 describe("the MCP tool", () => {
   test("run_mongo_command is the legacy MCP facet's tool, title and words, its request now the envelope's JSON text", () => {
-    expect(engine?.grants?.grants.exposable).toBe(true);
-    expect(engine?.grants?.grants.statementRead).toBe(true);
+    expect(composeEngineGrant(engine?.grants as EngineGrant).grants.exposable).toBe(true);
+    expect(composeEngineGrant(engine?.grants as EngineGrant).grants.statementRead).toBe(true);
     expect(mcp.tool).toBe(legacy.mcp.tool);
     expect(mcp.tool).toBe("run_mongo_command");
     expect(filled(mcp.text.title)).toBe(legacy.mcp.title);

@@ -11,6 +11,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { composeEngineGrant } from "@libredb/provider-sdk/compose";
 import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
@@ -44,7 +45,7 @@ describe("the manifest", () => {
   });
 
   test("the grants equal the legacy register row but the reasons that named Studio's modules or a document, restated over the package's, and the digest of the package's own language data", () => {
-    const stated = engine?.grants;
+    const stated = engine?.grants === undefined ? undefined : composeEngineGrant(engine.grants);
     if (stated === undefined) throw new Error("The manifest states no grants.");
     // The digest of the language data, as Studio's language digest hashes an engine that states no console as data;
     // providers:key printed the same over a built artifact.

@@ -16,6 +16,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createServer, Socket, type Server } from "node:net";
 import type { OpenPolicy } from "@libredb/provider-sdk/calls";
 import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
+import { composeEngineGrant } from "@libredb/provider-sdk/compose";
+import type { EngineGrant } from "@libredb/provider-sdk/manifest";
 import {
   AGENT_METADATA,
   AGENT_STATEMENTS,
@@ -279,7 +281,7 @@ describe("the four tables, read through the whole provider", () => {
    * read shape that answers registers is held to answer a column the pattern names.
    */
   test("every read shape answers an address column, which the grant's masking exemption names", async () => {
-    const exempt = manifest.engines[0]?.grants.grants.maskingExemptColumns;
+    const exempt = composeEngineGrant(manifest.engines[0]?.grants as EngineGrant).grants.maskingExemptColumns;
     if (exempt === undefined || exempt === null) throw new Error("the manifest's grants name no masking exemption");
     const pattern = new RegExp(exempt.column);
     const dev = await device();

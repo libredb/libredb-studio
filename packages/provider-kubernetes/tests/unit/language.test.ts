@@ -17,9 +17,11 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { type RequestReading, readFunctionSlots } from "@libredb/provider-sdk/calls";
+import { composeEngineGrant } from "@libredb/provider-sdk/compose";
 import {
   type AgentRequestForm,
   admitDeclaredRequest,
+  type EngineGrant,
   type ProviderManifest,
   type StatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
@@ -535,7 +537,7 @@ describe("the language's words", () => {
   });
 
   test("the grant reviews this language data, by the digest of its canonical text", () => {
-    const grants = engine?.grants?.grants;
+    const grants = composeEngineGrant(engine?.grants as EngineGrant).grants;
     expect(grants?.statementLanguage).toBe(data.name);
     expect(grants?.languageSha256).toBe(sha256(canonicalJsonText(data, "statement language")));
   });

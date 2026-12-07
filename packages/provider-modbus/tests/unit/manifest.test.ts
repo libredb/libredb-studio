@@ -12,7 +12,13 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { checkProviderModule, readFunctionSlots } from "@libredb/provider-sdk/calls";
-import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { composeEngineGrant } from "@libredb/provider-sdk/compose";
+import {
+  compileManifestValidator,
+  composeObjectModel,
+  type EngineGrant,
+  type ProviderManifest,
+} from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import record from "../../src/index";
@@ -56,7 +62,7 @@ describe("the manifest", () => {
   });
 
   test("the grants equal the legacy register row, and the reasons but the writeReach module, but the digest of the package's own language data and its reason", () => {
-    const stated = engine?.grants;
+    const stated = engine?.grants === undefined ? undefined : composeEngineGrant(engine.grants);
     const data = engine?.statementLanguageData;
     if (stated === undefined || data == null) throw new Error("The manifest states no grants or no language data.");
     // Modbus states no console data, so the digest is the SHA-256 of the language data's canonical text alone, as
@@ -87,7 +93,7 @@ describe("the manifest", () => {
     expect(engine?.editor.fenceAliases).toEqual(["modbusread"]);
     expect(engine?.agent?.statementLanguage).toBe("modbusread");
     expect(engine?.statementLanguageData?.name).toBe("modbusread");
-    expect(engine?.grants?.grants.statementLanguage).toBe("modbusread");
+    expect(composeEngineGrant(engine?.grants as EngineGrant).grants.statementLanguage).toBe("modbusread");
   });
 
   test("the entry's record carries the function table its manifest names", () => {

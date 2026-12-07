@@ -39,6 +39,11 @@
  * null. A grant's language digest is taken over the authored declaration instead (./digests.ts), never over a composed
  * one.
  *
+ * An engine's grant is composed here too (`composeEngineGrant`): every member of its grants written in the grant
+ * register's row order, and its review notes as stated, none where it states none. Studio builds a first-party
+ * package's register row from the composed grant (src/lib/provider-host/manifest-grants.ts), so the register reads the
+ * row a reviewer wrote, member for member, and reads no authored grant.
+ *
  * It imports the generated types and the leaf table of absent readings only, so it is published as its own leaf
  * subpath, `@libredb/provider-sdk/compose`: a provider package composes its own manifest's model through it, and reads
  * the same composed kinds a session holds, without the validator in its bundle.
@@ -67,8 +72,16 @@ import type {
   Calls,
   ConsoleCalls,
   ExecuteCall,
+  EngineGrant,
   ExecuteRequestField,
   Facets,
+  GrantAgentCredential,
+  GrantAgentReading,
+  GrantClaims,
+  GrantConnectionFieldClass,
+  GrantKeywordSequence,
+  GrantMaskingExemptColumns,
+  GrantReasons,
   KindGroup,
   KindRowAction,
   MaintenanceOperation,
@@ -448,4 +461,92 @@ export function composeStatementLanguageData(
     }),
     agent: agent === null ? null : composeAgent(agent),
   });
+}
+
+/** The members of a grant this module writes in their register type, the value the grant register reads. */
+type ComposedGrantMember =
+  | "singleWriterFile"
+  | "maskingExemptColumns"
+  | "exposable"
+  | "statementRead"
+  | "hostPathFields"
+  | "agentCredential"
+  | "statementLanguage"
+  | "agentReadings"
+  | "catalogReadCommandShaped"
+  | "servesOneSession"
+  | "agentExecution"
+  | "confirmExemptForms"
+  | "decidesAlone"
+  | "languageSha256"
+  | "connectionFieldClasses"
+  | "metadataEndpoint";
+
+/** A grant's claims composed: every member stated, each in the grant register's row type. */
+export interface ComposedGrantClaims extends Omit<GrantClaims, ComposedGrantMember> {
+  readonly singleWriterFile: boolean;
+  readonly maskingExemptColumns: NonNullable<GrantMaskingExemptColumns> | null;
+  readonly exposable: boolean;
+  readonly statementRead: boolean;
+  readonly hostPathFields: readonly string[];
+  readonly agentCredential: NonNullable<GrantAgentCredential> | null;
+  readonly statementLanguage: string | null;
+  readonly agentReadings: readonly GrantAgentReading[];
+  readonly catalogReadCommandShaped: boolean;
+  readonly servesOneSession: string | null;
+  readonly agentExecution: boolean;
+  readonly confirmExemptForms: readonly GrantKeywordSequence[];
+  readonly decidesAlone: boolean;
+  readonly languageSha256: string | null;
+  readonly connectionFieldClasses: readonly GrantConnectionFieldClass[];
+  readonly metadataEndpoint: boolean;
+}
+
+/** An engine's grant composed: its claims (`ComposedGrantClaims`) and its review notes as stated. */
+export interface ComposedEngineGrant {
+  readonly grants: ComposedGrantClaims;
+  readonly reasons?: GrantReasons;
+}
+
+/**
+ * `grant`, the grant an engine's manifest states, composed: one object of every grant member in the order of the
+ * schema's `grantClaims`, which is the grant register's row order, so a member the schema gains and this function
+ * does not write fails the typecheck here; and its review notes as stated, left out where it states none. Frozen; each
+ * member's value is the stated one, by reference.
+ */
+export function composeEngineGrant(grant: EngineGrant): ComposedEngineGrant {
+  const { grants, reasons } = grant;
+  const composed: ComposedGrantClaims = Object.freeze({
+    writeReach: grants.writeReach,
+    readsFileAccessPosture: grants.readsFileAccessPosture,
+    deniedFileAccessRefusal: grants.deniedFileAccessRefusal,
+    singleWriterFile: grants.singleWriterFile,
+    readRootsRequired: grants.readRootsRequired,
+    agentCredentialForm: grants.agentCredentialForm,
+    maskingExemptColumns: grants.maskingExemptColumns,
+    exposable: grants.exposable,
+    statementRead: grants.statementRead,
+    metadataReadChangesState: grants.metadataReadChangesState,
+    agentCredentialRequired: grants.agentCredentialRequired,
+    opensLocalFile: grants.opensLocalFile,
+    hostPathFields: grants.hostPathFields,
+    serverLevelWithoutDatabase: grants.serverLevelWithoutDatabase,
+    sshTunnel: grants.sshTunnel,
+    agentCredential: grants.agentCredential,
+    statementLanguage: grants.statementLanguage,
+    agentReadings: grants.agentReadings,
+    catalogReadCommandShaped: grants.catalogReadCommandShaped,
+    servesOneSession: grants.servesOneSession,
+    agentExecution: grants.agentExecution,
+    ownWords: grants.ownWords,
+    redaction: grants.redaction,
+    readsSqlText: grants.readsSqlText,
+    confirmExemptForms: grants.confirmExemptForms,
+    decidesAlone: grants.decidesAlone,
+    grammarSha256: grants.grammarSha256,
+    languageSha256: grants.languageSha256,
+    connectionFieldClasses: grants.connectionFieldClasses,
+    metadataEndpoint: grants.metadataEndpoint,
+  });
+  return Object.freeze(reasons === undefined ? { grants: composed } : { grants: composed, reasons });
 }

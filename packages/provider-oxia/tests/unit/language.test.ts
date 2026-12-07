@@ -13,9 +13,11 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { type RequestReading, readFunctionSlots } from "@libredb/provider-sdk/calls";
+import { composeEngineGrant } from "@libredb/provider-sdk/compose";
 import {
   type AgentRequestForm,
   admitDeclaredRequest,
+  type EngineGrant,
   type ProviderManifest,
   type StatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
@@ -246,7 +248,7 @@ describe("the language's words", () => {
     expect(filled(text.advice.shape)).toBe(legacy.advice.shape);
     // The grant keeps Oxia off MCP, and the legacy language had no MCP facet.
     expect(agent.mcp).toBeUndefined();
-    expect(engine?.grants?.grants.exposable).toBe(false);
+    expect(composeEngineGrant(engine?.grants as EngineGrant).grants.exposable).toBe(false);
   });
 
   test("an ungrounded run is sent to a read it holds", () => {

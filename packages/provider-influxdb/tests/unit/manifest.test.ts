@@ -17,7 +17,13 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { readFunctionSlots } from "@libredb/provider-sdk/calls";
 import { spelledName } from "@libredb/provider-sdk/completion";
-import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { composeEngineGrant } from "@libredb/provider-sdk/compose";
+import {
+  compileManifestValidator,
+  composeObjectModel,
+  type EngineGrant,
+  type ProviderManifest,
+} from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import { influxqlSelectQuery, influxqlTableQuery } from "../../src/influxql-generators";
@@ -92,7 +98,7 @@ describe("the manifest", () => {
 
   test("each engine's grants equal its legacy register row but the reasons that named Studio's modules, restated over the package's, and the digest of InfluxQL's language data", () => {
     const influxdb = engineOf("influxdb");
-    const stated = influxdb.grants;
+    const stated = influxdb.grants === undefined ? undefined : composeEngineGrant(influxdb.grants);
     if (influxdb.statementLanguageData == null || stated === undefined) {
       throw new Error("The influxdb engine states no language data or no grants.");
     }
@@ -141,13 +147,13 @@ describe("the manifest", () => {
     const { row } = LEGACY.influxdb3;
     expect(row.engine).toBe("influxdb3");
     // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
-    expect(engineOf("influxdb3").grants?.grants).toEqual({
+    expect(composeEngineGrant(engineOf("influxdb3").grants as EngineGrant).grants).toEqual({
       ...row.grants,
       ...engineDigests(engineOf("influxdb3")),
       metadataEndpoint: false,
     } as never);
     expect(row.grants.languageSha256).toBeNull();
-    expect(engineOf("influxdb").grants?.grants).toMatchObject({
+    expect(composeEngineGrant(engineOf("influxdb").grants as EngineGrant).grants).toMatchObject({
       writeReach: "none",
       statementRead: false,
       agentCredential: { form: "pair", supersededBy: [] },
@@ -157,7 +163,7 @@ describe("the manifest", () => {
       readsSqlText: false,
       decidesAlone: true,
     });
-    expect(engineOf("influxdb3").grants?.grants).toMatchObject({
+    expect(composeEngineGrant(engineOf("influxdb3").grants as EngineGrant).grants).toMatchObject({
       writeReach: "none",
       agentCredentialForm: "token",
       statementRead: true,
@@ -362,7 +368,7 @@ describe("the manifest", () => {
     expect(facts?.previewTimeWindow?.since).toBe("now() - INTERVAL '1 hour'");
     expect(facts?.writtenIn).toStartWith("Apache DataFusion SQL as InfluxDB 3 runs it, not InfluxQL and not Flux:");
     // The words are said only under the engine's grant of its statement language, which its row gives.
-    expect(engineOf("influxdb3").grants?.grants.statementLanguage).toBe("sql");
+    expect(composeEngineGrant(engineOf("influxdb3").grants as EngineGrant).grants.statementLanguage).toBe("sql");
     // InfluxQL states none: its query language is not SQL, so no reader reads such facts for it, and its words are its
     // statement language data's writtenIn. Its legacy terminator, none, was read by Studio's SQL forms and the SQL
     // run target only, and InfluxQL's tree click and Generate Query are its own request functions, which write none.

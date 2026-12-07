@@ -9,7 +9,13 @@
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { composeEngineGrant } from "@libredb/provider-sdk/compose";
+import {
+  compileManifestValidator,
+  composeObjectModel,
+  type EngineGrant,
+  type ProviderManifest,
+} from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
@@ -38,7 +44,7 @@ describe("the manifest", () => {
       },
       reasons: legacyRow.reasons,
     } as never);
-    expect(engine?.grants?.grants.singleWriterFile).toBe(true);
+    expect(composeEngineGrant(engine?.grants as EngineGrant).grants.singleWriterFile).toBe(true);
     expect(engine?.grants?.grants.readsFileAccessPosture).toBe(true);
     // The legacy row's grammar digest was taken over the text before #3253 left its none members out.
     expect(engine?.grants?.grants.grammarSha256).not.toBe(legacyRow.grants.grammarSha256);
