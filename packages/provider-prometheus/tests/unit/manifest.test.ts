@@ -118,7 +118,8 @@ describe("the manifest", () => {
     expect(objects.declaresForeignKeys).toBe(false);
     expect(objects.declaresForeignKeys).toBe(legacy.declaresForeignKeys);
     expect(objects.agentWalkScope).toBeNull();
-    // The members the legacy capabilities left out, each the default an absent member read as.
+    // The members the legacy capabilities left out: the manifest leaves out the ones it may, and states each other at the
+    // default an absent member read as.
     const legacyModel = legacy as Record<string, unknown>;
     expect({
       containerNameSpelling: objects.containerNameSpelling,
@@ -130,9 +131,9 @@ describe("the manifest", () => {
       schemaDiffScope: objects.schemaDiffScope,
     }).toEqual({
       containerNameSpelling: legacyModel.containerNameSpelling ?? null,
-      rowActions: legacyModel.rowActions ?? [],
+      rowActions: legacyModel.rowActions,
       containersNameKinds: legacyModel.containersNameKinds ?? false,
-      tablesNeedContainer: legacyModel.tablesNeedContainer ?? false,
+      tablesNeedContainer: legacyModel.tablesNeedContainer,
       tablesAreDerivedGroupings: legacyModel.tablesAreDerivedGroupings ?? false,
       maskedNameKinds: legacyModel.maskedNameKinds ?? [],
       schemaDiffScope: legacyModel.schemaDiffScope ?? null,
@@ -151,7 +152,8 @@ describe("the manifest", () => {
       countIsListing: kind.countIsListing ?? false,
       enumeratedBy: kind.enumeratedBy ?? null,
       machineNames: kind.machineNames ?? null,
-      group: kind.group ?? null,
+      // A kind the legacy capabilities drew in its container leaves its group out, as the manifest does.
+      group: kind.group,
     }));
     expect(
       objects.objectKinds.map(

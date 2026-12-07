@@ -98,9 +98,9 @@ describe("a provider package's engine in the object tree", () => {
     await userEvent.click(folder);
     await waitFor(() => expect(screen.getByText("crate")).toBeTruthy());
     fireEvent.contextMenu(screen.getByRole("treeitem", { name: /crate/ }));
-    // The query language's own generators stay; the profiler, which the answer withholds, and test data, which it does
-    // not offer, are not drawn.
-    expect(menuItems()).toEqual(["Generate Query", "Generate Count Query", "Generate Code"]);
+    // The query language's own generators and the profiler its record offers stay; test data, which the answer does not
+    // offer, is not drawn.
+    expect(menuItems()).toEqual(["Generate Query", "Generate Count Query", "Profile Acme item", "Generate Code"]);
   });
 
   test("a package engine's row menu offers what its own dialect row states", async () => {

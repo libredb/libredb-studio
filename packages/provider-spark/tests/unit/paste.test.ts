@@ -142,7 +142,6 @@ describe("Apache Spark's paste reader", () => {
   test("the paste claims sc:// and jdbc:sc://, and the formats name sc://", () => {
     expect(manifestJson.engines[0]?.connection.connectionString.paste).toEqual({
       reader: "pasteReader",
-      catchAll: false,
       formats: ["sc://"],
       claims: ["sc://", "jdbc:sc://"],
     });

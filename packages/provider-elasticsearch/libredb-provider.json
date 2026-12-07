@@ -52,15 +52,13 @@
             "apiKeySecret"
           ],
           "scope": "set",
-          "refusal": "apiKeyId and apiKeySecret are Elasticsearch-only. OpenSearch (and every other engine) refuses the pair: nothing here has measured whether OpenSearch's security plugin accepts Authorization: ApiKey, so a seed that carries it is rejected rather than listed as a connection that silently falls back to user/password.",
-          "projectionRefusal": "Seed connection \"{id}\" of type \"{type}\" carries an Elasticsearch API key pair. The pair is Elasticsearch-only; OpenSearch's security plugin has not been measured to accept Authorization: ApiKey, so the seed is refused rather than projected as a connection that silently falls back to user/password."
+          "refusal": "apiKeyId and apiKeySecret are Elasticsearch-only. OpenSearch (and every other engine) refuses the pair: nothing here has measured whether OpenSearch's security plugin accepts Authorization: ApiKey, so a seed that carries it is rejected rather than listed as a connection that silently falls back to user/password."
         },
         "refused": [],
         "connectionString": {
           "accepted": false,
           "dialogOffersUri": false,
           "scheme": null,
-          "urlTls": null,
           "paste": null,
           "seedCheck": null
         },
@@ -94,15 +92,11 @@
           "placeholders": [],
           "placement": [],
           "options": [],
-          "shownWhen": [],
           "absentValues": []
         },
         "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
-        "hostHint": null,
-        "hostIdentity": null,
-        "import": null,
         "connectBudgetMs": null
       },
       "facets": {
@@ -135,7 +129,6 @@
                 "statistics": "catalogStatistics"
               },
               "declaredSchema": null,
-              "retry": null,
               "commandShaped": true,
               "mapRows": "mapRows"
             },
@@ -143,8 +136,7 @@
             "profileComposition": null,
             "statistics": null,
             "catalogCapture": null
-          },
-          "grounding": null
+          }
         }
       },
       "statementLanguageData": null,
@@ -210,8 +202,7 @@
         "updateTarget": {
           "dashCommentNeedsSeparator": false,
           "extraQueryOpeners": [],
-          "extraSetOperators": [],
-          "selectListHeads": []
+          "extraSetOperators": []
         },
         "completion": {
           "formatSegment": null,
@@ -304,7 +295,6 @@
                 "binary_float",
                 "money"
               ],
-              "boolean": [],
               "timestamp": [
                 "timestamp",
                 "timestamp without time zone",
@@ -346,23 +336,17 @@
             "-Infinity": "NULL"
           },
           "insertForm": "values",
-          "rewriteDeclared": null,
           "declareFromSample": null,
-          "typedLiteral": null,
-          "columnWriters": null,
-          "createTableKey": null
-        },
-        "insertDocuments": null
+          "typedLiteral": null
+        }
       },
       "migrationDdl": {
         "tableDdl": "refused",
         "refusal": "-- Elasticsearch: Cannot generate table DDL. Elasticsearch SQL reads only; change a field by reindexing into an index whose mapping declares it.",
-        "transactionWrapper": null,
         "reasons": [
           "Elasticsearch SQL reads only; change a field by reindexing into an index whose mapping declares it."
         ]
       },
-      "sqlGenerators": null,
       "sqlStatements": {
         "identifierQuoting": "double",
         "terminator": "none",
@@ -426,8 +410,7 @@
             "acceptsRowWrites": true,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "alias",
@@ -443,8 +426,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "stream",
@@ -460,8 +442,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "pipeline",
@@ -477,8 +458,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "template",
@@ -494,13 +474,10 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
-        "rowActions": [],
         "containersNameKinds": false,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,
@@ -638,7 +615,6 @@
           "accepted": false,
           "dialogOffersUri": false,
           "scheme": null,
-          "urlTls": null,
           "paste": null,
           "seedCheck": null
         },
@@ -669,15 +645,11 @@
           "placeholders": [],
           "placement": [],
           "options": [],
-          "shownWhen": [],
           "absentValues": []
         },
         "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
-        "hostHint": null,
-        "hostIdentity": null,
-        "import": null,
         "connectBudgetMs": null
       },
       "facets": {
@@ -710,7 +682,6 @@
                 "statistics": "catalogStatistics"
               },
               "declaredSchema": null,
-              "retry": null,
               "commandShaped": true,
               "mapRows": "mapRows"
             },
@@ -718,8 +689,7 @@
             "profileComposition": null,
             "statistics": null,
             "catalogCapture": null
-          },
-          "grounding": null
+          }
         }
       },
       "statementLanguageData": null,
@@ -785,8 +755,7 @@
         "updateTarget": {
           "dashCommentNeedsSeparator": false,
           "extraQueryOpeners": [],
-          "extraSetOperators": [],
-          "selectListHeads": []
+          "extraSetOperators": []
         },
         "completion": {
           "formatSegment": null,
@@ -879,7 +848,6 @@
                 "binary_float",
                 "money"
               ],
-              "boolean": [],
               "timestamp": [
                 "timestamp",
                 "timestamp without time zone",
@@ -921,23 +889,17 @@
             "-Infinity": "NULL"
           },
           "insertForm": "values",
-          "rewriteDeclared": null,
           "declareFromSample": null,
-          "typedLiteral": null,
-          "columnWriters": null,
-          "createTableKey": null
-        },
-        "insertDocuments": null
+          "typedLiteral": null
+        }
       },
       "migrationDdl": {
         "tableDdl": "refused",
         "refusal": "-- OpenSearch: Cannot generate table DDL. OpenSearch SQL reads only; change a field by reindexing into an index whose mapping declares it.",
-        "transactionWrapper": null,
         "reasons": [
           "OpenSearch SQL reads only; change a field by reindexing into an index whose mapping declares it."
         ]
       },
-      "sqlGenerators": null,
       "sqlStatements": {
         "identifierQuoting": "backtick",
         "terminator": "none",
@@ -1001,8 +963,7 @@
             "acceptsRowWrites": true,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "alias",
@@ -1018,8 +979,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "stream",
@@ -1035,8 +995,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "pipeline",
@@ -1052,8 +1011,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "template",
@@ -1069,13 +1027,10 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
-        "rowActions": [],
         "containersNameKinds": false,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,

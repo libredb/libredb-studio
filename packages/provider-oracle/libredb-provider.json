@@ -92,10 +92,8 @@
           "accepted": true,
           "dialogOffersUri": false,
           "scheme": "oracle",
-          "urlTls": null,
           "paste": {
             "reader": null,
-            "catchAll": false,
             "formats": [
               "oracle://"
             ],
@@ -108,8 +106,7 @@
                 }
               ],
               "user": true,
-              "database": true,
-              "queryParameter": null
+              "database": true
             }
           },
           "seedCheck": null
@@ -151,15 +148,11 @@
             }
           ],
           "options": [],
-          "shownWhen": [],
           "absentValues": []
         },
         "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
-        "hostHint": null,
-        "hostIdentity": null,
-        "import": null,
         "connectBudgetMs": null
       },
       "facets": {
@@ -233,7 +226,6 @@
                 "statistics": "catalogStatistics"
               },
               "declaredSchema": null,
-              "retry": null,
               "commandShaped": false,
               "mapRows": null
             },
@@ -241,8 +233,7 @@
             "profileComposition": null,
             "statistics": null,
             "catalogCapture": null
-          },
-          "grounding": null
+          }
         }
       },
       "statementLanguageData": null,
@@ -338,8 +329,7 @@
           "extraQueryOpeners": [],
           "extraSetOperators": [
             "MINUS"
-          ],
-          "selectListHeads": []
+          ]
         },
         "completion": {
           "formatSegment": {
@@ -565,7 +555,6 @@
                 "binary_float",
                 "money"
               ],
-              "boolean": [],
               "timestamp": [
                 "timestamp",
                 "timestamp without time zone",
@@ -607,13 +596,9 @@
             "-Infinity": "-BINARY_DOUBLE_INFINITY"
           },
           "insertForm": "values",
-          "rewriteDeclared": null,
           "declareFromSample": null,
-          "typedLiteral": "oracleLiteral",
-          "columnWriters": null,
-          "createTableKey": null
+          "typedLiteral": "oracleLiteral"
         },
-        "insertDocuments": null,
         "forms": {
           "createTable": {
             "autoIncrement": {
@@ -657,7 +642,6 @@
         "dropTable": "dropTableBare",
         "reasons": []
       },
-      "sqlGenerators": null,
       "sqlStatements": {
         "identifierQuoting": "double-always",
         "terminator": "none",
@@ -727,8 +711,7 @@
             "acceptsRowWrites": true,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "view",
@@ -744,8 +727,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "materialized_view",
@@ -761,8 +743,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "synonym",
@@ -778,8 +759,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "sequence",
@@ -795,8 +775,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "package",
@@ -815,8 +794,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "procedure",
@@ -832,8 +810,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "function",
@@ -849,8 +826,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "trigger",
@@ -866,13 +842,10 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
-        "rowActions": [],
         "containersNameKinds": false,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,

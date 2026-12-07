@@ -88,7 +88,6 @@
           "accepted": true,
           "dialogOffersUri": false,
           "scheme": null,
-          "urlTls": null,
           "paste": null,
           "seedCheck": null
         },
@@ -117,15 +116,11 @@
           "placeholders": [],
           "placement": [],
           "options": [],
-          "shownWhen": [],
           "absentValues": []
         },
         "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
-        "hostHint": null,
-        "hostIdentity": null,
-        "import": null,
         "connectBudgetMs": null
       },
       "facets": {
@@ -209,7 +204,6 @@
                 "statistics": "catalogStatistics"
               },
               "declaredSchema": "declaredSchema",
-              "retry": null,
               "commandShaped": false,
               "mapRows": null
             },
@@ -225,8 +219,7 @@
               "incomparableType": {
                 "source": "\\b(jsonb?|xml|point|line|lseg|box|path|polygon|circle)\\b",
                 "flags": "i"
-              },
-              "uncountableType": null
+              }
             },
             "statistics": {
               "probe": "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_stat1'",
@@ -258,8 +251,7 @@
                 }
               ]
             }
-          },
-          "grounding": null
+          }
         }
       },
       "statementLanguageData": null,
@@ -340,8 +332,7 @@
         "updateTarget": {
           "dashCommentNeedsSeparator": false,
           "extraQueryOpeners": [],
-          "extraSetOperators": [],
-          "selectListHeads": []
+          "extraSetOperators": []
         },
         "completion": {
           "formatSegment": null,
@@ -451,7 +442,6 @@
                 "binary_float",
                 "money"
               ],
-              "boolean": [],
               "timestamp": [
                 "timestamp",
                 "timestamp without time zone",
@@ -493,13 +483,9 @@
             "-Infinity": "-9e999"
           },
           "insertForm": "values",
-          "rewriteDeclared": null,
           "declareFromSample": null,
-          "typedLiteral": null,
-          "columnWriters": null,
-          "createTableKey": null
+          "typedLiteral": null
         },
-        "insertDocuments": null,
         "forms": {
           "createTable": {
             "autoIncrement": {
@@ -548,7 +534,6 @@
           "Requires table recreation."
         ]
       },
-      "sqlGenerators": null,
       "policy": {
         "writeReach": "open",
         "readsFileAccessPosture": true,
@@ -601,8 +586,7 @@
             "acceptsRowWrites": true,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "view",
@@ -618,8 +602,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "index",
@@ -635,8 +618,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "trigger",
@@ -652,13 +634,10 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
-        "rowActions": [],
         "containersNameKinds": false,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,

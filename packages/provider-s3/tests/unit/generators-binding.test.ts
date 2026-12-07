@@ -54,10 +54,13 @@ function answer(write: Request, segments: readonly string[], scope = { namesKey:
 describe("the dialect row and its request functions", () => {
   test("the dialect row is the legacy one with its two request functions, which the function table binds", () => {
     const { requestFunctions, ...offers } = engine.editor.dialect as NonNullable<typeof engine.editor.dialect>;
-    expect(offers).toEqual(legacyDeclaration.editor.dialect as never);
+    // The legacy row states its column profile offer as false, which the manifest leaves out, its only spelling of none
+    // (#3247), so the comparison is with the legacy row less that member.
+    const { offersColumnProfiling, ...legacyOffers } = legacyDeclaration.editor.dialect;
+    expect(offersColumnProfiling).toBe(false);
+    expect(offers).toEqual(legacyOffers as never);
     expect(offers).toEqual({
       name: "s3",
-      offersColumnProfiling: false,
       offersCodeGeneration: false,
       offersCountQuery: false,
       offersSqlExport: false,

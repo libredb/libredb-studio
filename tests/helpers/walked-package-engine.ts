@@ -35,7 +35,6 @@ function plantedKind(spec: ObjectKindSpec): Record<string, unknown> {
     enumeratedBy: null,
     countIsListing: false,
     machineNames: null,
-    group: null,
     ...spec,
   };
 }
@@ -56,16 +55,14 @@ export function walkedModel(capabilities: ProviderCapabilities): Record<string, 
     containerPathShapes: capabilities.containerPathShapes ?? "exact",
     containerNameSpelling: null,
     objectKinds: (capabilities.objectKinds ?? []).map(plantedKind),
-    rowActions: [],
     containersNameKinds: capabilities.containersNameKinds === true,
-    tablesNeedContainer: false,
     tablesAreDerivedGroupings: capabilities.tablesAreDerivedGroupings === true,
     agentWalkScope:
       scope === undefined
         ? null
         : {
             mode: scope.mode,
-            alsoWalk: scope.alsoWalk ?? [],
+            ...(scope.alsoWalk === undefined || scope.alsoWalk.length === 0 ? {} : { alsoWalk: scope.alsoWalk }),
             whenNoDefault:
               scope.whenNoDefault === undefined
                 ? null

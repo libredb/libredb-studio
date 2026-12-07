@@ -52,7 +52,6 @@
           "accepted": false,
           "dialogOffersUri": false,
           "scheme": null,
-          "urlTls": null,
           "paste": null,
           "seedCheck": null
         },
@@ -105,7 +104,6 @@
           "placeholders": [],
           "placement": [],
           "options": [],
-          "shownWhen": [],
           "absentValues": []
         },
         "hostUriSchemes": [
@@ -119,9 +117,6 @@
           }
         ],
         "fieldRules": [],
-        "hostHint": null,
-        "hostIdentity": null,
-        "import": null,
         "connectBudgetMs": null
       },
       "facets": {
@@ -143,8 +138,7 @@
       "agent": {
         "statementLanguage": "influxql",
         "overlay": {
-          "dialect": null,
-          "grounding": null
+          "dialect": null
         }
       },
       "statementLanguageData": {
@@ -313,7 +307,6 @@
         "explainFormat": null,
         "dialect": {
           "name": "influxql",
-          "offersColumnProfiling": false,
           "offersCodeGeneration": false,
           "offersCountQuery": false,
           "offersSqlExport": true,
@@ -1375,8 +1368,7 @@
         "updateTarget": {
           "dashCommentNeedsSeparator": false,
           "extraQueryOpeners": [],
-          "extraSetOperators": [],
-          "selectListHeads": []
+          "extraSetOperators": []
         },
         "completion": {
           "formatSegment": null,
@@ -1462,7 +1454,6 @@
                 "binary_float",
                 "money"
               ],
-              "boolean": [],
               "timestamp": [
                 "timestamp",
                 "timestamp without time zone",
@@ -1504,23 +1495,17 @@
             "-Infinity": "NULL"
           },
           "insertForm": "values",
-          "rewriteDeclared": null,
           "declareFromSample": null,
-          "typedLiteral": null,
-          "columnWriters": null,
-          "createTableKey": null
-        },
-        "insertDocuments": null
+          "typedLiteral": null
+        }
       },
       "migrationDdl": {
         "tableDdl": "refused",
         "refusal": "-- InfluxDB (InfluxQL): Cannot generate table DDL. A measurement's tags and fields are created by the points written to it, not declared with columns, so there is no column definition to change.",
-        "transactionWrapper": null,
         "reasons": [
           "A measurement's tags and fields are created by the points written to it, not declared with columns, so there is no column definition to change."
         ]
       },
-      "sqlGenerators": null,
       "policy": {
         "writeReach": "none",
         "readsFileAccessPosture": false,
@@ -1586,13 +1571,10 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
-        "rowActions": [],
         "containersNameKinds": false,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,
@@ -1717,7 +1699,6 @@
           "accepted": false,
           "dialogOffersUri": false,
           "scheme": null,
-          "urlTls": null,
           "paste": null,
           "seedCheck": null
         },
@@ -1770,7 +1751,6 @@
           "placeholders": [],
           "placement": [],
           "options": [],
-          "shownWhen": [],
           "absentValues": []
         },
         "hostUriSchemes": [
@@ -1784,9 +1764,6 @@
           }
         ],
         "fieldRules": [],
-        "hostHint": null,
-        "hostIdentity": null,
-        "import": null,
         "connectBudgetMs": null
       },
       "facets": {
@@ -1817,7 +1794,6 @@
                 "statistics": "catalogStatistics"
               },
               "declaredSchema": null,
-              "retry": null,
               "commandShaped": false,
               "mapRows": null
             },
@@ -1828,8 +1804,7 @@
             "profileComposition": null,
             "statistics": null,
             "catalogCapture": null
-          },
-          "grounding": null
+          }
         }
       },
       "statementLanguageData": null,
@@ -1891,8 +1866,7 @@
         "updateTarget": {
           "dashCommentNeedsSeparator": false,
           "extraQueryOpeners": [],
-          "extraSetOperators": [],
-          "selectListHeads": []
+          "extraSetOperators": []
         },
         "completion": {
           "formatSegment": null,
@@ -1985,7 +1959,6 @@
                 "binary_float",
                 "money"
               ],
-              "boolean": [],
               "timestamp": [
                 "timestamp",
                 "timestamp without time zone",
@@ -2027,23 +2000,17 @@
             "-Infinity": "NULL"
           },
           "insertForm": "values",
-          "rewriteDeclared": null,
           "declareFromSample": null,
-          "typedLiteral": null,
-          "columnWriters": null,
-          "createTableKey": null
-        },
-        "insertDocuments": null
+          "typedLiteral": null
+        }
       },
       "migrationDdl": {
         "tableDdl": "refused",
         "refusal": "-- InfluxDB 3 (SQL): Cannot generate table DDL. A table's tags and fields are created by the line protocol written to it, and InfluxDB 3's SQL takes no DDL, so there is no column definition to change.",
-        "transactionWrapper": null,
         "reasons": [
           "A table's tags and fields are created by the line protocol written to it, and InfluxDB 3's SQL takes no DDL, so there is no column definition to change."
         ]
       },
-      "sqlGenerators": null,
       "sqlStatements": {
         "identifierQuoting": "double-always",
         "terminator": "none",
@@ -2123,13 +2090,10 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
-        "rowActions": [],
         "containersNameKinds": false,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,

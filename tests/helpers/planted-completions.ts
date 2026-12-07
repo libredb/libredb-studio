@@ -44,7 +44,6 @@ function kindOf(id: string, members: Record<string, unknown> = {}): Record<strin
     enumeratedBy: null,
     countIsListing: false,
     machineNames: null,
-    group: null,
     ...members,
   };
 }
@@ -58,9 +57,7 @@ export const PLANTED_COMPLETION_MODEL: ObjectModel = {
   containerPathShapes: "exact",
   containerNameSpelling: null,
   objectKinds: [kindOf("shelf", { hasColumns: true }), kindOf("box"), kindOf("other")],
-  rowActions: [],
   containersNameKinds: false,
-  tablesNeedContainer: false,
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,

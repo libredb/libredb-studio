@@ -14,6 +14,7 @@ import {
   declaredFieldStarts,
   sslPanelOffered,
 } from "@/lib/db/connection-form";
+import { connectionFormLayout } from "@/lib/db/connection-field-layout";
 import { initialFieldValues } from "@/lib/db/connection-fields";
 import { withDialogFacts } from "../../../helpers/package-catalog";
 import { plantedClientCatalog, publishedClientCatalog } from "../../../helpers/planted-client-catalog";
@@ -69,24 +70,45 @@ describe("connectionFormOf", () => {
     expect(form.showConnectionStringToggle).toBe(false);
   });
 
-  test("a package engine's named form functions bind nothing in the browser: no Host hint or identity, its field check refuses by name, its import is read on the server", () => {
+  test("a package engine's named import binds nothing in the browser: its form offers the import, read on the server", () => {
     const engine = plantedEngine();
-    // The planted entry names a Host hint, a Host identity, a password check and an importer.
-    const { form: entry } = engine.client.connection;
-    expect([entry.hostHint, entry.hostIdentity, entry.import?.importer]).toEqual([
-      "hostHint",
-      "hostIdentity",
-      "importer",
-    ]);
-    expect(entry.fieldRules.find(({ field }) => field === "password")?.check).toBe("hostCheck");
+    expect(engine.client.connection.form.import?.importer).toBe("importer");
 
     const unbound = composeServedForm(engine);
-    expect(Object.hasOwn(unbound, "hostHint")).toBe(false);
-    expect(Object.hasOwn(unbound, "hostIdentity")).toBe(false);
     expect(unbound.connectionImport).toEqual({ label: "Import Acme profile", runs: "server" });
-    expect(unbound.fieldRules?.password?.check?.(randomUUID())).toBe(
-      "This LibreDB Studio cannot run the check the provider package declares for the field password, so it does not send this connection.",
-    );
+  });
+
+  test("an engine whose form states no field condition and no import draws every field and offers no import", () => {
+    const drawn = (leaveOut: boolean) => {
+      const engine = plantedClientCatalog(["acmeform"], [], {
+        acmeform: (planted) => {
+          withDialogFacts(planted);
+          if (!leaveOut) return;
+          // An engine whose dialog draws every field and offers no import leaves both members out (#3247); with no
+          // condition nothing reads the select's absent value, so it goes too.
+          delete (planted.connection.dialog as Record<string, unknown>).shownWhen;
+          (planted.connection.dialog as Record<string, unknown>).absentValues = [];
+          delete planted.connection.import;
+        },
+      }).client.engines.find(({ id }) => id === "acmeform");
+      if (engine === undefined) throw new Error("the planted catalog serves no acmeform");
+      const form = composeServedForm(engine);
+      const fields = connectionFormLayout(form, {}).body.flatMap((slot): readonly string[] => {
+        if (slot.kind === "field") return [slot.field];
+        return slot.kind === "group" ? slot.fields : [];
+      });
+      return { form, fields };
+    };
+
+    const { form, fields } = drawn(true);
+    expect([Object.hasOwn(form, "fieldShownWhen"), Object.hasOwn(form, "connectionImport")]).toEqual([false, false]);
+    expect(fields).toContain("password");
+    expect(fields).toContain("privateKey");
+    // The control: the same engine stating its conditions hides the key file under the absent value's choice.
+    const stated = drawn(false);
+    expect(stated.form.connectionImport).toEqual({ label: "Import Acme profile", runs: "server" });
+    expect(stated.fields).toContain("password");
+    expect(stated.fields).not.toContain("privateKey");
   });
 
   test("the Host row's port label is an engine's own only where its form declares one, and the shared Port everywhere else", () => {
@@ -135,6 +157,26 @@ describe("connectionFormOf", () => {
     expect(() => composeServedForm(drawn)).toThrow(
       "acmeform declares a connection form entry for agentReadRoots, which Studio's connection dialog does not draw.",
     );
+  });
+
+  // The probe of `engines[].connection.dialog.order` in the isolation ratchet's STAMPED_MEMBERS: null and an empty
+  // list are two spellings of one reading, so the member fails the rule's one-spelling test and stays required.
+  test("a dialog order stated as null and one stated as an empty list both draw the fields in the engine's own order", () => {
+    const drawnUnder = (order: readonly string[] | null) => {
+      const engine = plantedClientCatalog(["acmeform"], [], {
+        acmeform: (planted) => {
+          withDialogFacts(planted);
+          (planted.connection.dialog as { order: readonly string[] | null }).order = order;
+        },
+      }).client.engines.find(({ id }) => id === "acmeform");
+      if (engine === undefined) throw new Error("the planted catalog serves no acmeform");
+      return connectionFormLayout(composeServedForm(engine), {}).body;
+    };
+    const ownOrder = drawnUnder(null);
+    expect(drawnUnder([])).toEqual(ownOrder);
+    // The control: an order that names a field draws it first, so the two spellings above did not draw it by chance.
+    expect(drawnUnder(["saslMechanism"])).not.toEqual(ownOrder);
+    expect(drawnUnder(["saslMechanism"])[0]).toEqual({ kind: "field", field: "saslMechanism" });
   });
 });
 
@@ -219,6 +261,28 @@ describe("a field an engine declares for itself", () => {
       viewNote: "",
       planNote: "",
     });
+  });
+
+  // The probe of `engines[].connection.declaredFields[].dialog.control.offerNone` in the isolation ratchet's
+  // STAMPED_MEMBERS: at its none, false, the dialog holds a choice before the user picks one.
+  test("a select that offers no None choice starts at a value the user did not pick, and one that offers it starts empty", () => {
+    const select = (offerNone: boolean) => ({
+      slot: "body" as const,
+      save: "always" as const,
+      label: "Region",
+      placeholder: "",
+      control: { kind: "select" as const, offerNone },
+    });
+    const regions = [
+      { value: "eu", label: "Europe" },
+      { value: "us", label: "United States" },
+    ];
+    expect(
+      declaredFieldStarts({
+        declaredFields: { noNone: select(false), offersNone: select(true) },
+        fieldOptions: { noNone: regions, offersNone: regions },
+      }),
+    ).toEqual({ noNone: "eu", offersNone: "" });
   });
 });
 

@@ -82,7 +82,6 @@
           "accepted": false,
           "dialogOffersUri": false,
           "scheme": null,
-          "urlTls": null,
           "paste": null,
           "seedCheck": null
         },
@@ -136,15 +135,11 @@
           ],
           "placement": [],
           "options": [],
-          "shownWhen": [],
           "absentValues": []
         },
         "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
-        "hostHint": null,
-        "hostIdentity": null,
-        "import": null,
         "connectBudgetMs": null
       },
       "facets": {
@@ -166,8 +161,7 @@
       "agent": {
         "statementLanguage": "fsquery",
         "overlay": {
-          "dialect": null,
-          "grounding": null
+          "dialect": null
         }
       },
       "statementLanguageData": {
@@ -324,7 +318,6 @@
         "explainFormat": "plan-rows",
         "dialect": {
           "name": "firestore",
-          "offersColumnProfiling": false,
           "offersCodeGeneration": false,
           "offersCountQuery": true,
           "offersSqlExport": false,
@@ -1457,8 +1450,7 @@
         "updateTarget": {
           "dashCommentNeedsSeparator": false,
           "extraQueryOpeners": [],
-          "extraSetOperators": [],
-          "selectListHeads": []
+          "extraSetOperators": []
         },
         "completion": {
           "formatSegment": null,
@@ -1544,7 +1536,6 @@
                 "binary_float",
                 "money"
               ],
-              "boolean": [],
               "timestamp": [
                 "timestamp",
                 "timestamp without time zone",
@@ -1586,23 +1577,17 @@
             "-Infinity": "NULL"
           },
           "insertForm": "values",
-          "rewriteDeclared": null,
           "declareFromSample": null,
-          "typedLiteral": null,
-          "columnWriters": null,
-          "createTableKey": null
-        },
-        "insertDocuments": null
+          "typedLiteral": null
+        }
       },
       "migrationDdl": {
         "tableDdl": "refused",
         "refusal": "-- Firestore: Cannot generate table DDL. A document store keeps no schema, so there is no column definition to change.",
-        "transactionWrapper": null,
         "reasons": [
           "A document store keeps no schema, so there is no column definition to change."
         ]
       },
-      "sqlGenerators": null,
       "policy": {
         "writeReach": "none",
         "readsFileAccessPosture": false,
@@ -1706,8 +1691,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": true,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "document",
@@ -1723,13 +1707,10 @@
             "acceptsRowWrites": false,
             "enumeratedBy": "key-browser",
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
-        "rowActions": [],
         "containersNameKinds": false,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,

@@ -486,7 +486,7 @@ describe("testConnection", () => {
 
   test("a connection its engine's field rules refuse is refused with the rule's sentence before the tunnel opens or anything is built, and its statement was not sent", async () => {
     built = recording();
-    // The engine's record is planted with a Host check that refuses an address literal, and the tunnel is on, so a
+    // The engine's record is planted with a Host format that refuses an address literal, and the tunnel is on, so a
     // tunnel dialled before the refusal would show in the steps.
     const sentence = `An address is not a host here (${crypto.randomUUID()}).`;
     const engine = servedEngineRecord(connection.type);
@@ -494,7 +494,7 @@ describe("testConnection", () => {
       ...engine,
       fieldRules: {
         connectionFields: ["host"],
-        fieldRules: { host: { check: (value: string) => (/^\d+(\.\d+){3}$/.test(value) ? sentence : undefined) } },
+        fieldRules: { host: { format: { pattern: /^(?!\d+(?:\.\d+){3}$).+$/, sentence } } },
       },
     } as typeof engine;
     const refused = {

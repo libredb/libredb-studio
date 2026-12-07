@@ -58,10 +58,8 @@
           "accepted": false,
           "dialogOffersUri": false,
           "scheme": null,
-          "urlTls": null,
           "paste": {
             "reader": "pasteReader",
-            "catchAll": false,
             "formats": [
               "sc://"
             ],
@@ -143,7 +141,6 @@
           ],
           "placement": [],
           "options": [],
-          "shownWhen": [],
           "absentValues": []
         },
         "hostUriSchemes": [],
@@ -153,8 +150,7 @@
             "field": "host",
             "required": "Host is required: the name or address of the Spark Connect server, or of the TLS proxy in front of it. Nothing was sent.",
             "format": null,
-            "charRange": null,
-            "check": null
+            "charRange": null
           },
           {
             "field": "password",
@@ -166,8 +162,7 @@
               },
               "sentence": "Token takes printable ASCII with no space at either end: a gRPC header cannot carry other characters, and Spark compares the token exactly. Nothing was sent."
             },
-            "charRange": null,
-            "check": null
+            "charRange": null
           },
           {
             "field": "database",
@@ -179,8 +174,7 @@
               },
               "sentence": "Catalog takes one catalog name without dots, as spark.sql.catalog.<name> names it. Nothing was sent."
             },
-            "charRange": null,
-            "check": null
+            "charRange": null
           },
           {
             "field": "schema",
@@ -192,13 +186,9 @@
               },
               "sentence": "Namespace takes a Spark SQL namespace: parts joined by dots, each a letter or _ followed by letters, digits or _, or written in backticks with a backtick doubled; at most 8 parts. Nothing was sent."
             },
-            "charRange": null,
-            "check": null
+            "charRange": null
           }
         ],
-        "hostHint": null,
-        "hostIdentity": null,
-        "import": null,
         "connectBudgetMs": null
       },
       "facets": {
@@ -385,8 +375,7 @@
         "updateTarget": {
           "dashCommentNeedsSeparator": false,
           "extraQueryOpeners": [],
-          "extraSetOperators": [],
-          "selectListHeads": []
+          "extraSetOperators": []
         },
         "completion": {
           "formatSegment": null,
@@ -472,7 +461,6 @@
                 "binary_float",
                 "money"
               ],
-              "boolean": [],
               "timestamp": [
                 "timestamp",
                 "timestamp without time zone",
@@ -514,13 +502,9 @@
             "-Infinity": "CAST('-Infinity' AS DOUBLE)"
           },
           "insertForm": "values",
-          "rewriteDeclared": null,
           "declareFromSample": null,
-          "typedLiteral": "sparkLiteral",
-          "columnWriters": null,
-          "createTableKey": null
+          "typedLiteral": "sparkLiteral"
         },
-        "insertDocuments": null,
         "forms": {
           "createTable": null,
           "inlineRowEdit": "not-offered",
@@ -565,7 +549,6 @@
           "Spark accepts a primary key only as an informational NOT ENFORCED constraint, in a catalog that implements constraints."
         ]
       },
-      "sqlGenerators": null,
       "sqlStatements": {
         "identifierQuoting": "backtick-always",
         "terminator": "semicolon",
@@ -640,8 +623,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "view",
@@ -657,8 +639,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "function",
@@ -674,17 +655,13 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
-        "rowActions": [],
         "containersNameKinds": false,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": {
           "mode": "session-default",
-          "alsoWalk": [],
           "whenNoDefault": {
             "walk": "parent-default-children",
             "skip": []

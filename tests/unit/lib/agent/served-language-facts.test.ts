@@ -77,7 +77,7 @@ afterEach(() => forgetServerCatalog());
 /** The planted package, whose declaration states `data` and requests its name as its agent language. */
 function languagePackage(data: NonNullable<StatementLanguageData>) {
   const manifest = admittedManifest(ENGINE, (declared) => {
-    declared.agent = { statementLanguage: data.name, overlay: { dialect: null, grounding: null } };
+    declared.agent = { statementLanguage: data.name, overlay: { dialect: null } };
     declared.facets = { ...declared.facets, agentReadings: ["health"] };
     withStatementLanguageData(declared, data);
   });

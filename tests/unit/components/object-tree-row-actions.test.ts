@@ -300,7 +300,7 @@ describe("rowActions on an object row", () => {
   });
 
   test("the results grid's row-edit flag no longer decides Generate Test Data, in either direction", () => {
-    // A document engine's shape: a collection takes the generator's document insert, and the grid has no
+    // A document engine's shape: it declares the generator, and the grid has no
     // `UPDATE ... SET` to emit (#1468).
     const documentCaps = capabilitiesOf({
       queryLanguage: "json",
@@ -822,7 +822,6 @@ describe("Browse Keys is gated on the walk and on the rows being key patterns", 
       enumeratedBy: null,
       countIsListing: false,
       machineNames: null,
-      group: null,
       ...members,
     });
     /**
@@ -837,9 +836,7 @@ describe("Browse Keys is gated on the walk and on the rows being key patterns", 
         containerPathShapes: "exact",
         containerNameSpelling: null,
         objectKinds: [kindOf("shelf"), kindOf("crate", { enumeratedBy: "key-browser" })],
-        rowActions: [],
         containersNameKinds: false,
-        tablesNeedContainer: false,
         tablesAreDerivedGroupings: false,
         agentWalkScope: null,
         schemaDiffScope: null,

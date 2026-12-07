@@ -108,10 +108,8 @@
           "accepted": true,
           "dialogOffersUri": false,
           "scheme": "db2",
-          "urlTls": null,
           "paste": {
             "reader": "pasteReader",
-            "catchAll": false,
             "formats": [
               "db2://"
             ],
@@ -153,15 +151,11 @@
           "placeholders": [],
           "placement": [],
           "options": [],
-          "shownWhen": [],
           "absentValues": []
         },
         "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
-        "hostHint": null,
-        "hostIdentity": null,
-        "import": null,
         "connectBudgetMs": null
       },
       "facets": {
@@ -225,7 +219,6 @@
                 "statistics": "catalogStatistics"
               },
               "declaredSchema": null,
-              "retry": null,
               "commandShaped": false,
               "mapRows": null
             },
@@ -233,8 +226,7 @@
             "profileComposition": null,
             "statistics": null,
             "catalogCapture": null
-          },
-          "grounding": null
+          }
         }
       },
       "statementLanguageData": null,
@@ -307,8 +299,7 @@
         "updateTarget": {
           "dashCommentNeedsSeparator": false,
           "extraQueryOpeners": [],
-          "extraSetOperators": [],
-          "selectListHeads": []
+          "extraSetOperators": []
         },
         "completion": {
           "formatSegment": null,
@@ -405,7 +396,6 @@
                 "binary_float",
                 "money"
               ],
-              "boolean": [],
               "timestamp": [
                 "timestamp",
                 "timestamp without time zone",
@@ -447,13 +437,9 @@
             "-Infinity": "NULL"
           },
           "insertForm": "values",
-          "rewriteDeclared": null,
           "declareFromSample": null,
-          "typedLiteral": null,
-          "columnWriters": null,
-          "createTableKey": null
+          "typedLiteral": null
         },
-        "insertDocuments": null,
         "forms": {
           "createTable": null,
           "inlineRowEdit": "offered",
@@ -483,7 +469,6 @@
           "Db2 changes a column with ALTER COLUMN ... SET DATA TYPE and may leave the table REORG-pending; write the change by hand."
         ]
       },
-      "sqlGenerators": null,
       "sqlStatements": {
         "identifierQuoting": "double",
         "terminator": "semicolon",
@@ -559,8 +544,7 @@
             "acceptsRowWrites": true,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "view",
@@ -576,8 +560,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "materialized_query_table",
@@ -593,8 +576,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "alias",
@@ -610,8 +592,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "sequence",
@@ -627,8 +608,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "module",
@@ -647,8 +627,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "procedure",
@@ -664,8 +643,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "function",
@@ -681,8 +659,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "trigger",
@@ -698,13 +675,10 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
-        "rowActions": [],
         "containersNameKinds": false,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,

@@ -65,13 +65,13 @@ beforeAll(() => {
       }),
       plant(SILENT, {}, (engine) => {
         withDialogFacts(engine);
-        engine.connection.import = null;
+        // An engine that offers no import leaves the member out (#3247).
+        delete engine.connection.import;
         // A paste of its own would claim the importing engine's prefix, which the paste-scheme set rule refuses.
         engine.connection.connectionString = {
           accepted: true,
           dialogOffersUri: false,
           scheme: null,
-          urlTls: null,
           paste: null,
           seedCheck: null,
         };
@@ -272,6 +272,18 @@ describe("POST /api/connections/import", () => {
     const refused = await answer(postImport(SILENT, "x"));
     expect({ status: refused.status, body: JSON.parse(refused.text) }).toEqual({
       status: 400,
+      body: { error: "This engine has no import that is read on the server." },
+    });
+    expect(handed).toEqual([]);
+  });
+
+  test("an engine whose manifest leaves its import out is refused with the no-import sentence, and its importer is never looked up", async () => {
+    const refused = await answer(postImport(SILENT, `profile ${randomUUID()}`));
+    // A lookup of the importer of an engine that names none is a host defect the route's catch answers as a 500, so the
+    // 400 with the route's own sentence shows the route asked the composed form and stopped there.
+    expect({ status: refused.status, cache: refused.cache, body: JSON.parse(refused.text) }).toEqual({
+      status: 400,
+      cache: "no-store",
       body: { error: "This engine has no import that is read on the server." },
     });
     expect(handed).toEqual([]);

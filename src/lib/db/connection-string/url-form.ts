@@ -5,14 +5,14 @@
  * provider package's engine can read a pasted URL in the browser and in the VS Code extension's backend.
  *
  * It decodes only the parts the form reads: a form that reads no user must not refuse a paste whose user holds a broken
- * percent escape. Leaf module: it imports `./types`, `./shared` and the SDK's generated type only.
+ * percent escape. Leaf module: it imports `./types`, `./shared` and the composed form's type (`./composed-paste`) only.
  */
-import type { ConnectionStringUrlForm } from "@libredb/provider-sdk/manifest";
+import type { ComposedUrlForm } from "./composed-paste";
 import { safeDecodeURIComponent } from "./shared";
 import type { ConnectionStringPasteReader, ParsedConnection } from "./types";
 
 /**
- * The reader of `form` for engine `type`, built from the declared data alone, frozen:
+ * The reader of `form`, a declared URL form composed (`composePaste`), for engine `type`, built from the data alone, frozen:
  *
  * - `claims` and `names`: whether the text starts with `<scheme>://` for a scheme the form lists. The parser hands
  *   `claims` the paste with its scheme lower-cased and `names` the whole paste lower-cased, and a listed scheme is
@@ -28,10 +28,7 @@ import type { ConnectionStringPasteReader, ParsedConnection } from "./types";
  *   readers answer a text they cannot read. A text `claims` refused is no input of `parse`: handed one, it raises by
  *   name.
  */
-export function urlFormReader(
-  type: ParsedConnection["type"],
-  form: ConnectionStringUrlForm,
-): ConnectionStringPasteReader {
+export function urlFormReader(type: ParsedConnection["type"], form: ComposedUrlForm): ConnectionStringPasteReader {
   const prefixes = form.schemes.map(({ scheme }) => `${scheme}://`);
   const claims = (text: string): boolean => prefixes.some((prefix) => text.startsWith(prefix));
   const parse = (text: string): ParsedConnection | null => {

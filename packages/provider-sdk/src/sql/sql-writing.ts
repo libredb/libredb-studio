@@ -61,7 +61,6 @@ export const SHARED_SQL_WRITING_FUNCTIONS = Object.freeze({
     "placeholderQuestion",
   ] as const),
   temporalLiteral: Object.freeze([] as const),
-  insertDocuments: Object.freeze([] as const),
   boundEdit: Object.freeze([] as const),
   binaryLiteral: Object.freeze([
     "binaryBinaryHex",
@@ -72,10 +71,8 @@ export const SHARED_SQL_WRITING_FUNCTIONS = Object.freeze({
     "binaryUnhex",
     "binaryZeroX",
   ] as const),
-  rewriteDeclared: Object.freeze([] as const),
   declareFromSample: Object.freeze([] as const),
   typedLiteral: Object.freeze([] as const),
-  columnWriters: Object.freeze([] as const),
   createTableKeyClause: Object.freeze([] as const),
 });
 

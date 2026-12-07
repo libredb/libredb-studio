@@ -76,7 +76,6 @@ describe("the manifest", () => {
       countExpression: "COUNT(*)",
       requestFunctions: null,
     });
-    expect(engine?.sqlGenerators).toBeNull();
   });
 
   test("the export names the package's own typed literal, frozen declaration and CREATE TABLE key clause, and Create Table, inline row edit and test data are not offered", () => {
@@ -88,8 +87,9 @@ describe("the manifest", () => {
       typedLiteral: "typedLiteral",
       createTableKey: { clause: "createTableKeyClause" },
     });
+    // The rewrite member is gone from the SQL writing since #3247: no package could name a function there.
+    expect(Object.hasOwn(engine?.sqlWriting?.export ?? {}, "rewriteDeclared")).toBe(false);
     expect(engine?.sqlWriting?.export).toMatchObject({
-      rewriteDeclared: null,
       declareFromSample: "cassandraFrozenDeclaration",
       typedLiteral: "cassandraLiteral",
       createTableKey: {
@@ -158,7 +158,6 @@ describe("the manifest", () => {
             statistics: "catalogStatistics",
           },
           declaredSchema: null,
-          retry: null,
           commandShaped: false,
           mapRows: null,
         },
@@ -167,7 +166,6 @@ describe("the manifest", () => {
         statistics: null,
         catalogCapture: null,
       },
-      grounding: null,
       planning: { relations: false, rules: PLANNING_RULES },
     });
   });
@@ -175,7 +173,7 @@ describe("the manifest", () => {
   test("Cassandra states its three planning rules and asks for no relations block", () => {
     // The legacy overlay's grounding derivation (groundingOverride) added these rules and set relations false
     // (src/lib/agent/languages/sql/engines/cassandra.ts at a3e79b594, CQL_PLANNING_RULES); the package states the same as data, byte for byte, and no derivation.
-    expect(engine?.agent?.overlay?.grounding).toBeNull();
+    expect(Object.hasOwn(engine?.agent?.overlay ?? {}, "grounding")).toBe(false);
     expect(engine?.agent?.overlay?.planning).toEqual({ relations: false, rules: PLANNING_RULES });
     expect(PLANNING_RULES).toHaveLength(3);
   });

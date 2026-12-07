@@ -123,8 +123,8 @@ function verdict(slot: AnsweredFunctionSlot, answer: unknown, handed: readonly u
 }
 
 describe("readFunctionSlots", () => {
-  test("reads the names an engine states at the table's thirty-eight slots in their order, once at each slot", () => {
-    expect(FUNCTION_TABLE_SLOTS).toHaveLength(38);
+  test("reads the names an engine states at the table's thirty-seven slots in their order, once at each slot", () => {
+    expect(FUNCTION_TABLE_SLOTS).toHaveLength(37);
     expect(FUNCTION_TABLE_SLOTS.slice(-25)).toEqual([
       READER,
       TREE_CLICK,
@@ -159,14 +159,12 @@ describe("readFunctionSlots", () => {
             catalogRead: {
               compose: { columns: "catalog", relations: "catalog", indexes: "indexes", statistics: "stats" },
               declaredSchema: null,
-              retry: null,
               mapRows: "mapRows",
             },
             profileComposition: null,
             statistics: { build: "build" },
             catalogCapture: null,
           },
-          grounding: "grounding",
         },
       },
       statementLanguageData: {
@@ -190,9 +188,8 @@ describe("readFunctionSlots", () => {
       connection: {
         connectionString: {
           accepted: false,
-          urlTls: "readUrlTls",
           seedCheck: "checkSeed",
-          paste: { reader: "readPaste", catchAll: false, formats: ["acme://"], claims: ["acme://"] },
+          paste: { reader: "readPaste", formats: ["acme://"], claims: ["acme://"] },
         },
         import: { label: "Import a profile", importer: "importProfile" },
       },
@@ -229,7 +226,6 @@ describe("readFunctionSlots", () => {
         { slot: "/agent/overlay/dialect/catalogRead/compose/statistics", name: "stats" },
         { slot: "/agent/overlay/dialect/catalogRead/mapRows", name: "mapRows" },
         { slot: BUILD, name: "build" },
-        { slot: "/agent/overlay/grounding", name: "grounding" },
         { slot: READER, name: "readRequest" },
         { slot: TREE_CLICK, name: "treeClick" },
         { slot: GENERATE_QUERY, name: "generateQuery" },
@@ -275,13 +271,9 @@ describe("readFunctionSlots", () => {
     for (const editor of [{ dialect: null }, { dialect: { name: "acme", generators: null } }]) {
       expect(readFunctionSlots({ agent: { overlay: null }, editor })).toEqual({ names: [], unread: [] });
     }
-    // A connection string offer of null, or one whose seed check is null, states no seed check; an import of null
-    // states no importer.
-    for (const connection of [
-      { connectionString: null },
-      { connectionString: { seedCheck: null } },
-      { import: null },
-    ]) {
+    // A connection string offer of null, or one whose seed check is null, states no seed check; a connection that
+    // leaves its import out states no importer.
+    for (const connection of [{ connectionString: null }, { connectionString: { seedCheck: null } }, {}]) {
       expect(readFunctionSlots({ agent: { overlay: null }, connection })).toEqual({ names: [], unread: [] });
     }
     // SQL text of null, or a `sql` or `none` redaction, which has no reader, states no command redaction reader.
@@ -301,7 +293,7 @@ describe("readFunctionSlots", () => {
       },
     });
 
-    expect(readFunctionSlots({ agent: { overlay: { dialect, grounding: null } } })).toEqual({
+    expect(readFunctionSlots({ agent: { overlay: { dialect } } })).toEqual({
       names: [],
       unread: [
         { kind: "unreadable", pointer: "/agent/overlay/dialect/catalogRead" },
@@ -318,7 +310,7 @@ describe("readFunctionSlots", () => {
     const shared = {
       sqlWriting: {
         inlineEdit: { boundEdit: null },
-        export: { declareFromSample: null, typedLiteral: null, createTableKey: null },
+        export: { declareFromSample: null, typedLiteral: null },
       },
       migrationDdl: {
         tableDdl: "written",

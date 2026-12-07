@@ -230,12 +230,9 @@ const MODEL: ObjectModel = {
       enumeratedBy: null,
       countIsListing: false,
       machineNames: null,
-      group: null,
     },
   ],
-  rowActions: [],
   containersNameKinds: false,
-  tablesNeedContainer: false,
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,
@@ -524,11 +521,8 @@ describe("a session opened on a provider package", () => {
   test("a session opened under a read-only policy on an engine whose object model states an agent walk scope of none withholds its inventory, and no other session does", async () => {
     const handle = { session: randomUUID() };
     const log: Recorded[] = [];
-    const withheld: ObjectModel = { ...MODEL, agentWalkScope: { mode: "none", alsoWalk: [], whenNoDefault: null } };
-    const sessionDefault: ObjectModel = {
-      ...MODEL,
-      agentWalkScope: { mode: "session-default", alsoWalk: [], whenNoDefault: null },
-    };
+    const withheld: ObjectModel = { ...MODEL, agentWalkScope: { mode: "none", whenNoDefault: null } };
+    const sessionDefault: ObjectModel = { ...MODEL, agentWalkScope: { mode: "session-default", whenNoDefault: null } };
     const metadata = { ...contextOf().policy, readOnly: true, sendsStatements: false };
     const statements = { ...contextOf().policy, readOnly: true, sendsStatements: true };
     const open = async (policy: OpenContext["policy"], objectModel: ObjectModel, offered = ["objects.tree"]) => {
@@ -745,7 +739,7 @@ describe("a session opened on a provider package", () => {
       ),
     );
     const engine = manifest.engines[0];
-    engine.agent = { statementLanguage: "acmeread", overlay: { dialect: null, grounding: null } };
+    engine.agent = { statementLanguage: "acmeread", overlay: { dialect: null } };
     engine.statementLanguageData = acmereadReadingData();
     manifest.calls.agent = { reading: OFFERED };
     let called = 0;

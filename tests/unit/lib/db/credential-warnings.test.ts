@@ -129,6 +129,24 @@ describe("credentialWarningFor: a declared jwt entry", () => {
     },
   );
 
+  // The probe of `engines[].connection.credentialWarnings[].access` in the isolation ratchet's STAMPED_MEMBERS: its
+  // none, an empty list, withholds the caution, so a member left out would read as the looser value.
+  test("a jwt entry warns of an access it names that the token holds, and an entry naming no access warns of none", () => {
+    const naming: CredentialWarning = {
+      kind: "jwt",
+      noExp: true,
+      access: ["m", "absent"],
+      message: SYNTHETIC_JWT.message,
+    };
+    const namingNone: CredentialWarning = { kind: "jwt", noExp: true, access: [], message: SYNTHETIC_JWT.message };
+    const manage = jwt({ access: "m", exp: EXP });
+    const noClaim = jwt({ exp: EXP });
+    expect(credentialWarningFor([naming], { password: manage })).toBe(JWT_SENTENCE);
+    expect(credentialWarningFor([naming], { password: noClaim })).toBe(JWT_SENTENCE);
+    expect(credentialWarningFor([namingNone], { password: manage })).toBeUndefined();
+    expect(credentialWarningFor([namingNone], { password: noClaim })).toBeUndefined();
+  });
+
   test("warnings with no pair entry do not read user:password", () => {
     expect(credentialWarningFor([SYNTHETIC_JWT], { user: "", password: `root:${SYNTHETIC_PASSWORD}` })).toBeUndefined();
   });

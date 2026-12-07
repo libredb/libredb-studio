@@ -54,10 +54,8 @@
           "accepted": false,
           "dialogOffersUri": false,
           "scheme": "mssql",
-          "urlTls": null,
           "paste": {
             "reader": "pasteReader",
-            "catchAll": false,
             "formats": [
               "mssql://",
               "sqlserver://",
@@ -109,15 +107,11 @@
             }
           ],
           "options": [],
-          "shownWhen": [],
           "absentValues": []
         },
         "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
-        "hostHint": null,
-        "hostIdentity": null,
-        "import": null,
         "connectBudgetMs": null
       },
       "facets": {
@@ -203,7 +197,6 @@
                 "statistics": "catalogStatistics"
               },
               "declaredSchema": null,
-              "retry": null,
               "commandShaped": false,
               "mapRows": null
             },
@@ -231,8 +224,7 @@
               "limitNote": null
             },
             "catalogCapture": null
-          },
-          "grounding": null
+          }
         }
       },
       "statementLanguageData": null,
@@ -410,7 +402,6 @@
                 "binary_float",
                 "money"
               ],
-              "boolean": [],
               "timestamp": [
                 "timestamp",
                 "timestamp without time zone",
@@ -452,13 +443,9 @@
             "-Infinity": "NULL"
           },
           "insertForm": "values",
-          "rewriteDeclared": null,
           "declareFromSample": null,
-          "typedLiteral": "mssqlLiteral",
-          "columnWriters": null,
-          "createTableKey": null
+          "typedLiteral": "mssqlLiteral"
         },
-        "insertDocuments": null,
         "forms": {
           "createTable": {
             "autoIncrement": {
@@ -505,7 +492,6 @@
         "dropTable": "dropTableStandard",
         "reasons": []
       },
-      "sqlGenerators": null,
       "sqlStatements": {
         "identifierQuoting": null,
         "terminator": "semicolon",
@@ -580,8 +566,7 @@
             "acceptsRowWrites": true,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "view",
@@ -597,8 +582,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "procedure",
@@ -614,8 +598,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "function",
@@ -631,8 +614,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "trigger",
@@ -648,8 +630,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "synonym",
@@ -665,8 +646,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "sequence",
@@ -682,13 +662,10 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
-        "rowActions": [],
         "containersNameKinds": false,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,

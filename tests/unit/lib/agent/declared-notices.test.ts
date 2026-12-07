@@ -77,7 +77,7 @@ const CITED_DATA = withReading(CITED, (reading) => ({
 /** The engine edit that states `data` and requests its language. */
 const statesLanguage =
   (data: NonNullable<StatementLanguageData>) => (engine: Record<string, Record<string, unknown>>) => {
-    engine.agent = { statementLanguage: data.name, overlay: { dialect: null, grounding: null } };
+    engine.agent = { statementLanguage: data.name, overlay: { dialect: null } };
     withStatementLanguageData(engine as never, data);
   };
 const packageOf = (name: string, engine: string, data: NonNullable<StatementLanguageData>): SessionPackage => ({

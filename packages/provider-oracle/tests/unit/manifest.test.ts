@@ -59,16 +59,13 @@ describe("the manifest", () => {
   });
 
   test("a pasted oracle:// URL fills the host, the port, the user and the database, and no TLS mode", () => {
-    expect(engine?.connection.connectionString.urlTls).toBeNull();
     expect(engine?.connection.connectionString.paste).toEqual({
       reader: null,
-      catchAll: false,
       formats: ["oracle://"],
       urlForm: {
         schemes: [{ scheme: "oracle", defaultPort: 1521, tls: null }],
         user: true,
         database: true,
-        queryParameter: null,
       },
     });
     expect(engine?.connection.connectionString.accepted).toBe(true);
@@ -109,7 +106,6 @@ describe("the manifest", () => {
       countExpression: "COUNT(*)",
       requestFunctions: null,
     });
-    expect(engine?.sqlGenerators).toBeNull();
   });
 
   test("the writing states its temporal literal as data, names no column writers, and its bound edit and typed literal are the package's own", () => {
@@ -120,7 +116,7 @@ describe("the manifest", () => {
       timestamp: "TO_TIMESTAMP('{text}', 'YYYY-MM-DD HH24:MI:SS')",
     });
     expect(engine?.sqlWriting?.inlineEdit.boundEdit).toBe("oracleBoundEdit");
-    expect(engine?.sqlWriting?.export.columnWriters).toBeNull();
+    expect(Object.hasOwn(engine?.sqlWriting?.export ?? {}, "columnWriters")).toBe(false);
     expect(engine?.sqlWriting?.export.typedLiteral).toBe("oracleLiteral");
     // The rest of the writing facts are the declaration's own, every one a shared function.
     expect(engine?.sqlWriting?.escapeLiteral).toBe("literalStandard");

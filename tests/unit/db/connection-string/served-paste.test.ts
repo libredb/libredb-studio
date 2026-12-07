@@ -22,8 +22,13 @@ function readerSource(id: string, claims: readonly string[], catchAll = false) {
       accepted: true,
       dialogOffersUri: false,
       scheme: null,
-      urlTls: null,
-      paste: { reader: "pasteReader", catchAll, formats: [`${id}://`, "Server=... (ADO.NET)"], claims: [...claims] },
+      paste: {
+        reader: "pasteReader",
+        // A paste that claims no generic transport scheme leaves the flag out.
+        ...(catchAll ? { catchAll: true as const } : {}),
+        formats: [`${id}://`, "Server=... (ADO.NET)"],
+        claims: [...claims],
+      },
       seedCheck: null,
     };
   }).engines;
@@ -75,6 +80,58 @@ describe("a served paste read on the server", () => {
       "acmepastenamed",
       "acmepasteall",
     ]);
+  });
+
+  test("a paste that states no catch-all keeps its place and a URL form with no query parameter fills no password", () => {
+    // Each engine leaves the member out, an engine's only spelling of none (#3247).
+    const [named] = admittedManifest("acmepastebare", (declared) => {
+      declared.connection.connectionString = {
+        accepted: true,
+        dialogOffersUri: false,
+        scheme: null,
+        paste: { reader: "pasteReader", formats: ["acmepastebare://"], claims: ["acmepastebare://"] },
+        seedCheck: null,
+      };
+    }).engines;
+    const [form] = admittedManifest("acmepasteplain", (declared) => {
+      declared.connection.connectionString = {
+        accepted: true,
+        dialogOffersUri: false,
+        scheme: "acmepasteplain",
+        paste: {
+          reader: null,
+          formats: ["acmepasteplain://"],
+          urlForm: {
+            schemes: [{ scheme: "acmepasteplain", defaultPort: 7000, tls: null }],
+            user: false,
+            database: false,
+          },
+        },
+        seedCheck: null,
+      };
+    }).engines;
+    if (named === undefined || form === undefined) throw new Error("a planted manifest has no engine");
+    const source = (engine: typeof named): PasteSource => ({
+      id: engine.id,
+      client: { connectionString: engine.connection.connectionString },
+    });
+    const catchAll = readerSource("acmepastewide", ["https://"], true);
+
+    const rows = servedPasteRows([catchAll, source(named), source(form)]);
+    expect(rows.map(({ type, paste }) => [type, paste.catchAll])).toEqual([
+      ["acmepastebare", false],
+      ["acmepasteplain", false],
+      ["acmepastewide", true],
+    ]);
+    const plain = rows.find(({ type }) => type === "acmepasteplain");
+    if (plain === undefined || plain.reads !== "browser")
+      throw new Error("the URL form's row is not read in the browser");
+    const ticket = randomUUID();
+    expect(plain.paste.parse(`acmepasteplain://db.example.test/?password=${ticket}`)).toEqual({
+      type: "acmepasteplain",
+      host: "db.example.test",
+      port: "7000",
+    });
   });
 
   test("a claimed text is read by the server reader once, its fields and sentences filling the parsed connection", () => {

@@ -150,7 +150,6 @@ describe("the manifest", () => {
       requestFunctions: null,
     });
     for (const id of ["elasticsearch", "opensearch"]) {
-      expect(engine(id).sqlGenerators).toBeNull();
       expect(engine(id).editor.schemaRefresh).toEqual({ source: "\\b(DELETE)\\b", flags: "i" });
     }
   });
@@ -165,7 +164,6 @@ describe("the manifest", () => {
           statistics: "catalogStatistics",
         },
         declaredSchema: null,
-        retry: null,
         commandShaped: true,
         mapRows: "mapRows",
       });

@@ -75,7 +75,6 @@
           "accepted": false,
           "dialogOffersUri": false,
           "scheme": null,
-          "urlTls": null,
           "paste": null,
           "seedCheck": null
         },
@@ -165,7 +164,6 @@
           ],
           "placement": [],
           "options": [],
-          "shownWhen": [],
           "absentValues": []
         },
         "hostUriSchemes": [
@@ -184,8 +182,7 @@
               },
               "sentence": "Default namespace must be a DNS-1123 label: at most 63 lower-case letters, digits or hyphens, starting and ending with a letter or digit. Nothing was sent."
             },
-            "charRange": null,
-            "check": null
+            "charRange": null
           },
           {
             "field": "namespaces",
@@ -197,12 +194,9 @@
               },
               "sentence": "Namespaces must list DNS-1123 labels separated by commas or spaces: at most 63 lower-case letters, digits or hyphens each, starting and ending with a letter or digit. Nothing was sent."
             },
-            "charRange": null,
-            "check": null
+            "charRange": null
           }
         ],
-        "hostHint": null,
-        "hostIdentity": null,
         "import": {
           "label": "Import kubeconfig",
           "importer": "importKubeconfig"
@@ -228,8 +222,7 @@
       "agent": {
         "statementLanguage": "kubectl",
         "overlay": {
-          "dialect": null,
-          "grounding": null
+          "dialect": null
         }
       },
       "statementLanguageData": {
@@ -1006,7 +999,6 @@
         "explainFormat": null,
         "dialect": {
           "name": "kubectl",
-          "offersColumnProfiling": false,
           "offersCodeGeneration": false,
           "offersCountQuery": false,
           "offersSqlExport": false,
@@ -1705,8 +1697,7 @@
         "updateTarget": {
           "dashCommentNeedsSeparator": false,
           "extraQueryOpeners": [],
-          "extraSetOperators": [],
-          "selectListHeads": []
+          "extraSetOperators": []
         },
         "completion": {
           "formatSegment": null,
@@ -1792,7 +1783,6 @@
                 "binary_float",
                 "money"
               ],
-              "boolean": [],
               "timestamp": [
                 "timestamp",
                 "timestamp without time zone",
@@ -1834,23 +1824,17 @@
             "-Infinity": "NULL"
           },
           "insertForm": "values",
-          "rewriteDeclared": null,
           "declareFromSample": null,
-          "typedLiteral": null,
-          "columnWriters": null,
-          "createTableKey": null
-        },
-        "insertDocuments": null
+          "typedLiteral": null
+        }
       },
       "migrationDdl": {
         "tableDdl": "refused",
         "refusal": "-- Kubernetes: Cannot generate table DDL. Kubernetes objects follow the schema their API version serves, and Studio writes none, so there is no column definition to change.",
-        "transactionWrapper": null,
         "reasons": [
           "Kubernetes objects follow the schema their API version serves, and Studio writes none, so there is no column definition to change."
         ]
       },
-      "sqlGenerators": null,
       "policy": {
         "writeReach": "none",
         "readsFileAccessPosture": false,
@@ -2396,8 +2380,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": true,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "priorityclasses",
@@ -2593,8 +2576,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": true,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "namespaces",
@@ -2610,8 +2592,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": true,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "customresourcedefinitions",
@@ -2627,8 +2608,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": true,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "customresources",
@@ -2644,8 +2624,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": true,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
         "rowActions": [
@@ -2711,7 +2690,6 @@
           }
         ],
         "containersNameKinds": true,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": {
           "mode": "session-default",
@@ -2726,7 +2704,6 @@
         "maskedNameKinds": [
           "secrets"
         ],
-        "keyScan": null,
         "declaresForeignKeys": false
       },
       "grants": {

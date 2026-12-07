@@ -43,6 +43,7 @@ export function windowedPreview(table: string): string {
 /** Generate Query's text for `table`, its examples filled with `table` and the value column `column`. */
 export function windowedGenerateQuery(table: string, column: string): string {
   const { examples } = influxdb3StatementFacts().previewTimeWindow;
+  if (examples === undefined) throw new Error("influxdb3's preview window states no examples");
   const filled = examples.map(
     (example) => `-- ${example.replaceAll("{table}", quotedName(table)).replaceAll("{column}", quotedName(column))}`,
   );

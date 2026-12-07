@@ -164,12 +164,9 @@ const TREE_MODEL: ObjectModel = {
       enumeratedBy: null,
       countIsListing: false,
       machineNames: null,
-      group: null,
     },
   ],
-  rowActions: [],
   containersNameKinds: false,
-  tablesNeedContainer: false,
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,
@@ -223,7 +220,6 @@ const withWithheldModelAndLanguage = (engine: EditableEngine) => {
   withModelAndLanguageOf(WITHHELD_DATA)(engine);
   ((engine as Record<string, unknown>).objects as Record<string, unknown>).agentWalkScope = {
     mode: "none",
-    alsoWalk: [],
     whenNoDefault: null,
   };
 };
@@ -246,7 +242,6 @@ const withPlannedModelAndLanguage = (engine: EditableEngine) => {
   withModelAndLanguageOf(PLANNED_DATA)(engine);
   ((engine as Record<string, unknown>).objects as Record<string, unknown>).agentWalkScope = {
     mode: "none",
-    alsoWalk: [],
     whenNoDefault: null,
   };
 };
@@ -304,7 +299,6 @@ const SQL_PLANNING_PACKAGE: SessionPackage = {
     withModel(engine);
     engine.agent = plantedSqlAgent(null, SQL_ARM_LIMIT_NOTE);
     Object.assign((engine.agent as { overlay: Record<string, unknown> }).overlay, {
-      grounding: null,
       planning: { relations: false, rules: [...SQL_PLANNING_RULES] },
     });
   },
@@ -319,7 +313,7 @@ const withModel = (engine: EditableEngine) => {
 /** The tree model and the crafted language `data`, requested as the engine's agent statement language. */
 const withModelAndLanguageOf = (data: typeof LANGUAGE_DATA) => (engine: EditableEngine) => {
   withModel(engine);
-  engine.agent = { statementLanguage: data.name, overlay: { dialect: null, grounding: null } };
+  engine.agent = { statementLanguage: data.name, overlay: { dialect: null } };
   withStatementLanguageData(engine, data);
 };
 /** The tree model and the crafted language, requested as the engine's agent statement language. */

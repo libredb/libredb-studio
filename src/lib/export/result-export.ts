@@ -8,13 +8,7 @@ import { resolveUpdateTarget, type UpdateTarget } from "@/lib/sql/update-target"
 import { type SqlTextEngine, sqlTextOf } from "@/lib/db/sql-grammar";
 import { type SqlWritingEngine, sqlWritingOf } from "@/lib/db/sql-writing";
 import { unwrappedNumericType } from "@/lib/db/sql-writing/export-shared";
-import type {
-  ColumnWriter,
-  ExportSpec,
-  ExportTypeVocabulary,
-  InferredKind,
-  SqlWritingSpec,
-} from "@/lib/db/sql-writing/types";
+import type { ExportSpec, ExportTypeVocabulary, InferredKind, SqlWritingSpec } from "@/lib/db/sql-writing/types";
 import { typedLiteral, UnwritableValue } from "./typed-literals";
 import { isNonFiniteWord, nonFiniteWord, type NonFiniteWord } from "@/lib/non-finite";
 
@@ -232,10 +226,6 @@ function inferKind(sample: unknown): InferredKind {
  * which is what it did before and is a translation problem rather than this one.
  */
 function completeDeclaredType(declared: string, exportSpec: ExportSpec): string {
-  // Only a type the rewrite changed skips the completion below; a bare name it leaves alone
-  // is still completed like any other.
-  const rewritten = exportSpec.rewriteDeclared?.(declared);
-  if (rewritten !== undefined && rewritten !== declared.trim()) return rewritten;
   if (declared.includes("(")) return declared;
   const respelled = exportSpec.bareSpelling;
   // The element type of an array is re-spelled the same way: a Postgres `bit[]` holds the
@@ -330,11 +320,9 @@ function isNumericColumn(declared: unknown, vocabulary: ExportTypeVocabulary): b
  * from closing its literal and having the rest of the file read as statements
  * (#290). The two conversions before that quoting matter as much: a `Date` used to
  * be stringified to a locale-dependent form no engine parses back, and an object to
- * the literal text `[object Object]`. A column writer from the `export` field's
- * `columnWriters` answers for its column's cells before the binary and quoting
- * branches.
+ * the literal text `[object Object]`.
  */
-function sqlValue(value: unknown, writing: SqlWritingSpec, writer?: ColumnWriter, floatColumn = false): string {
+function sqlValue(value: unknown, writing: SqlWritingSpec, floatColumn = false): string {
   const exportSpec = writing.export;
   if (value === null || value === undefined) return "NULL";
   if (typeof value === "bigint") return String(value);
@@ -346,8 +334,6 @@ function sqlValue(value: unknown, writing: SqlWritingSpec, writer?: ColumnWriter
   // column was declared one: a text column may hold the word itself.
   if (floatColumn && isNonFiniteWord(value)) return nonFiniteLiteral(value, exportSpec);
   if (typeof value === "boolean") return String(value);
-  const written = writer?.(value);
-  if (written !== undefined) return written;
   if (value instanceof Date) return writing.escapeLiteral(value.toISOString());
   // Before the object branch, which used to write a `bytea`/`BLOB` cell as the quoted
   // text `{"type":"Buffer","data":[…]}`. Replayed into Postgres 18.4 that INSERT
@@ -482,7 +468,6 @@ export function buildSqlExport(
     // Resolved once per column rather than per cell: the shape comes from the declared
     // type, which does not change row to row.
     const declaredTypes = columns.map((column) => declaredTypeOf(source, column));
-    const writers = exportSpec.columnWriters?.(declaredTypes);
     const floatColumns = declaredTypes.map((declared) => isFloatColumn(declared, vocabulary));
     const scalar = (value: unknown) => sqlValue(value, writing);
     const statements = rows.map((row, rowIndex) => {
@@ -494,7 +479,7 @@ export function buildSqlExport(
           // an interval, a map, a BIT. Everything else is written as it always was.
           values.push(
             typedLiteral(cell, declaredTypes[index], exportSpec, scalar) ??
-              sqlValue(cell, writing, writers?.[index], floatColumns[index]),
+              sqlValue(cell, writing, floatColumns[index]),
           );
         } catch (error) {
           if (!(error instanceof UnwritableValue)) throw error;

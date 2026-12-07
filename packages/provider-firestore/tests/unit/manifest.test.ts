@@ -112,7 +112,6 @@ describe("the manifest", () => {
         enumeratedBy: null,
         countIsListing: true,
         machineNames: null,
-        group: null,
       },
       {
         id: "document",
@@ -129,7 +128,6 @@ describe("the manifest", () => {
         enumeratedBy: "key-browser",
         countIsListing: false,
         machineNames: null,
-        group: null,
       },
     ]);
     // The legacy capabilities: no container level, no foreign key, and FIRESTORE_KEY_SCAN, whose page sizes are
@@ -149,18 +147,14 @@ describe("the manifest", () => {
     // The members the legacy capabilities left out, each the default an absent member read as.
     expect({
       containerNameSpelling: objects.containerNameSpelling,
-      rowActions: objects.rowActions,
       containersNameKinds: objects.containersNameKinds,
-      tablesNeedContainer: objects.tablesNeedContainer,
       tablesAreDerivedGroupings: objects.tablesAreDerivedGroupings,
       agentWalkScope: objects.agentWalkScope,
       schemaDiffScope: objects.schemaDiffScope,
       maskedNameKinds: objects.maskedNameKinds,
     }).toEqual({
       containerNameSpelling: null,
-      rowActions: [],
       containersNameKinds: false,
-      tablesNeedContainer: false,
       tablesAreDerivedGroupings: false,
       agentWalkScope: null,
       schemaDiffScope: null,

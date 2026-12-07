@@ -52,7 +52,6 @@
           "accepted": true,
           "dialogOffersUri": true,
           "scheme": "clickhouse",
-          "urlTls": null,
           "paste": {
             "reader": null,
             "catchAll": true,
@@ -80,8 +79,7 @@
                 }
               ],
               "user": true,
-              "database": true,
-              "queryParameter": null
+              "database": true
             }
           },
           "seedCheck": null
@@ -118,15 +116,11 @@
           ],
           "placement": [],
           "options": [],
-          "shownWhen": [],
           "absentValues": []
         },
         "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
-        "hostHint": null,
-        "hostIdentity": null,
-        "import": null,
         "connectBudgetMs": null
       },
       "facets": {
@@ -200,7 +194,6 @@
                 "statistics": "catalogStatistics"
               },
               "declaredSchema": null,
-              "retry": null,
               "commandShaped": false,
               "mapRows": null
             },
@@ -211,8 +204,7 @@
             "profileComposition": null,
             "statistics": null,
             "catalogCapture": null
-          },
-          "grounding": null
+          }
         }
       },
       "statementLanguageData": null,
@@ -278,8 +270,7 @@
         "updateTarget": {
           "dashCommentNeedsSeparator": false,
           "extraQueryOpeners": [],
-          "extraSetOperators": [],
-          "selectListHeads": []
+          "extraSetOperators": []
         },
         "completion": {
           "formatSegment": null,
@@ -403,7 +394,6 @@
                 "binary_float",
                 "money"
               ],
-              "boolean": [],
               "timestamp": [
                 "timestamp",
                 "timestamp without time zone",
@@ -445,7 +435,6 @@
             "-Infinity": "-inf"
           },
           "insertForm": "values",
-          "rewriteDeclared": null,
           "declareFromSample": null,
           "typedLiteral": null,
           "compositeLiterals": {
@@ -472,11 +461,8 @@
               "source": "^(U?Int\\d+|Float\\d+|BFloat16|Decimal\\d*(\\(.*\\))?)$",
               "flags": ""
             }
-          },
-          "columnWriters": null,
-          "createTableKey": null
+          }
         },
-        "insertDocuments": null,
         "forms": {
           "createTable": null,
           "inlineRowEdit": "not-offered",
@@ -538,7 +524,6 @@
           "REMOVE accepts DEFAULT, MATERIALIZED or ALIAS only; recreate the column."
         ]
       },
-      "sqlGenerators": null,
       "policy": {
         "writeReach": "open",
         "readsFileAccessPosture": false,
@@ -597,8 +582,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "view",
@@ -614,8 +598,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "materialized_view",
@@ -631,8 +614,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "dictionary",
@@ -648,8 +630,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "function",
@@ -665,13 +646,10 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
-        "rowActions": [],
         "containersNameKinds": false,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,

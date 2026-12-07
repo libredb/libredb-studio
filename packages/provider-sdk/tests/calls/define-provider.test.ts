@@ -1336,7 +1336,6 @@ function sqlManifest(change: (draft: Json) => void = () => {}): Json {
               statistics: "catalogStatistics",
             },
             declaredSchema: "declaredSchema",
-            retry: null,
             commandShaped: false,
             mapRows: null,
           },
@@ -1344,12 +1343,10 @@ function sqlManifest(change: (draft: Json) => void = () => {}): Json {
           profileComposition: {
             shapeTests: { email: "emailShapeTest", digitRun: "digitRunShapeTest" },
             incomparableType: { source: "\\bjson\\b", flags: "i" },
-            uncountableType: null,
           },
           statistics: { probe: null, build: "statisticsBuild", limitNote: null },
           catalogCapture: null,
         },
-        grounding: null,
       },
     };
     change(m);
@@ -1426,14 +1423,13 @@ describe("the function table", () => {
     ]);
   });
 
-  test("every one of the thirteen overlay slots and the request reader slot is held to the table, and no other name is", () => {
+  test("every one of the twelve overlay slots and the request reader slot is held to the table, and no other name is", () => {
     const READER_AT = "/manifest/engines/0/statementLanguageData/agent/request/reader";
     const everySlot = sqlRecord((r) => {
       const dialect = r.manifest.engines[0].agent.overlay.dialect;
       dialect.catalogRead.retry = { matches: "retryMatches", rewrite: "retryRewrite" };
       dialect.catalogRead.mapRows = "mapRows";
       dialect.catalogCapture = { kinds: ["columns"], build: "captureBuild", kindWords: [] };
-      r.manifest.engines[0].agent.overlay.grounding = "groundingOverride";
       r.manifest.engines[0].statementLanguageData = { agent: { request: { reader: "readRequest" } } };
     });
 
@@ -1442,7 +1438,6 @@ describe("the function table", () => {
       refusal("function-missing", `${DIALECT_AT}/catalogRead/retry/rewrite`),
       refusal("function-missing", `${DIALECT_AT}/catalogRead/mapRows`),
       refusal("function-missing", `${DIALECT_AT}/catalogCapture/build`),
-      refusal("function-missing", "/manifest/engines/0/agent/overlay/grounding"),
       refusal("function-missing", READER_AT),
     ]);
     const reading = sqlRecord((r) => {
@@ -1463,7 +1458,6 @@ describe("the function table", () => {
         r.manifest = manifest((m) => {
           m.engines[0].editor.dialect = {
             name: "exampleql",
-            offersColumnProfiling: false,
             offersCodeGeneration: false,
             offersCountQuery: false,
             offersSqlExport: false,
@@ -1553,7 +1547,7 @@ describe("the function table", () => {
     expect(checkProviderModule(withImporter((r) => (r.functions.exampledb.importProfile = "importProfile")))).toEqual([
       refusal("function-not-a-function", "/functions/exampledb/importProfile"),
     ]);
-    expect(checkProviderModule(withImporter((r) => (r.manifest.engines[0].connection.import = null)))).toEqual([
+    expect(checkProviderModule(withImporter((r) => delete r.manifest.engines[0].connection.import))).toEqual([
       refusal("function-undeclared", "/functions/exampledb/importProfile", { key: "importProfile" }),
     ]);
   });

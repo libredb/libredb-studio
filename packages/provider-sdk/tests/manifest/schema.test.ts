@@ -63,8 +63,8 @@ function objectSchemas(node: unknown, pointer: string, found: Map<string, unknow
 /**
  * The optional members that were written with an explicit none when the optional-fact rule of
  * `$defs/engineDeclaration`'s description was adopted (#3247), by JSON Pointer: each admits null, false or an empty
- * list besides its absence, so one fact has two spellings of none. The list only shrinks: the rule's second pull
- * request makes each one refuse its explicit none or makes it required, and no member joins it.
+ * list besides its absence, so one fact has two spellings of none. The list only shrinks: each one is made to refuse
+ * its explicit none, or made required, when its definition is converted, and no member joins it.
  */
 const EXPLICIT_NONE_OPTIONALS = [
   "/$defs/agentMcpTool/properties/answersWarnings",
@@ -77,7 +77,6 @@ const EXPLICIT_NONE_OPTIONALS = [
   "/$defs/editorCompletionColumns/properties/typeDetails",
   "/$defs/editorCompletionTyped/properties/open",
   "/$defs/editorCompletionTyped/properties/texts",
-  "/$defs/objectModel/properties/keyScan",
 ];
 
 /**
@@ -341,7 +340,11 @@ describe("the manifest schema", () => {
         .sort();
 
     expect(optional("sqlWriting")).toEqual(["forms"]);
-    expect(optional("exportFacts")).toEqual(["compositeLiterals"]);
+    expect(optional("exportFacts")).toEqual(["compositeLiterals", "createTableKey"]);
+    // An engine whose grammar takes no clause at the head of a select list leaves selectListHeads out, and one with no
+    // bare boolean type name leaves its family out (#3247).
+    expect(optional("updateTargetWords")).toEqual(["selectListHeads"]);
+    expect(optional("typeFamilies")).toEqual(["boolean"]);
     expect(optional("editor")).toEqual([
       "explainFormatAlternatives",
       "implicitCommit",
@@ -361,14 +364,36 @@ describe("the manifest schema", () => {
     expect(optional("editorTokenizerState")).toEqual(["lineEnd"]);
     expect(optional("editorTokenizerRule")).toEqual(["pop", "push", "switchTo", "words"]);
     expect(optional("consoleQueryKey")).toEqual(["words"]);
-    expect(optional("objectModel")).toEqual(["addressNameList", "declaresForeignKeys", "keyScan"]);
+    // A model with no row action, no container a bare table name needs, no kind group and no extra walked container, and a
+    // dialect row that offers no column profile, leave the member out (#3247).
+    expect(optional("objectModel")).toEqual([
+      "addressNameList",
+      "declaresForeignKeys",
+      "keyScan",
+      "rowActions",
+      "tablesNeedContainer",
+    ]);
+    expect(optional("objectKind")).toEqual(["group"]);
+    expect(optional("agentWalkScope")).toEqual(["alsoWalk"]);
+    expect(optional("queryDialectRow")).toEqual(["offersColumnProfiling", "requestFunctions"]);
     expect(optional("keyScanShape")).toEqual(["count", "database", "levels"]);
+    // A catalog read with no retry, a profile that counts every type and a preview window with no example line leave
+    // the member out (#3247).
+    expect(optional("catalogRead")).toEqual(["retry"]);
+    expect(optional("profileComposition")).toEqual(["uncountableType"]);
+    expect(optional("previewTimeWindow")).toEqual(["examples"]);
     expect(optional("iconCircle")).toEqual(["fill", "stroke"]);
     expect(optional("iconEllipse")).toEqual(["fill", "stroke"]);
     expect(optional("iconRect")).toEqual(["fill", "rx", "stroke"]);
     expect(optional("iconPath")).toEqual(["fill", "stroke"]);
     expect(optional("iconPolyline")).toEqual(["fill", "stroke"]);
-    expect(optional("connection")).toEqual(["billedCompute", "hostEndpoint"]);
+    expect(optional("connection")).toEqual(["billedCompute", "hostEndpoint", "import"]);
+    // A paste that is no catch-all, a URL form whose password travels only in the URL, a text box with no digit
+    // keyboard and a dialog with no field condition leave the member out (#3247).
+    expect(optional("connectionStringPaste")).toEqual(["catchAll", "claims", "urlForm"]);
+    expect(optional("connectionStringUrlForm")).toEqual(["queryParameter"]);
+    expect(optional("declaredTextControl")).toEqual(["numeric"]);
+    expect(optional("connectionDialog")).toEqual(["shownWhen"]);
     // An engine that shortens a long name without an error states its identifier byte bound; every other leaves it out.
     expect(optional("createTableForm")).toEqual(["maxIdentifierBytes"]);
     // Inside each new member every fact is required.

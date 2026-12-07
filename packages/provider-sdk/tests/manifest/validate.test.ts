@@ -71,7 +71,6 @@ const SEED_ONLY = {
   fields: ["database"],
   scope: "each",
   refusal: "{field} is ExampleDB only.",
-  projectionRefusal: null,
 };
 const NATIVE = {
   package: "exampledb-native-linux-x64",
@@ -255,7 +254,6 @@ function everySqlWritingHook(m: Json): void {
   Object.assign(writing, {
     placeholder: "placeholder",
     temporalLiteral: "temporalLiteral",
-    insertDocuments: "insertDocuments",
   });
   Object.assign(writing.inlineEdit, { float64TypeNames: "all", boundEdit: "boundEdit" });
   Object.assign(writing.export, {
@@ -266,10 +264,8 @@ function everySqlWritingHook(m: Json): void {
     ],
     nonFinite: { NaN: "'NaN'::FLOAT", Infinity: "CAST('Infinity' AS DOUBLE)", "-Infinity": "-9e999" },
     insertForm: "select",
-    rewriteDeclared: "rewriteDeclared",
     declareFromSample: "declareFromSample",
     typedLiteral: "typedLiteral",
-    columnWriters: "columnWriters",
     createTableKey: { note: "-- One key.\n-- Confirm it.\n", clause: "createTableKeyClause" },
   });
 }
@@ -350,7 +346,6 @@ function refusedMigrationDdl(): Json {
   return {
     tableDdl: "refused",
     refusal: "-- ExampleDB: Cannot generate table DDL. A bucket holds documents, not rows with declared columns.",
-    transactionWrapper: null,
     reasons: ["A bucket holds documents, not rows with declared columns."],
   };
 }
@@ -360,23 +355,6 @@ const languageOf = (m: Json): Json => m.engines[0].editor.language;
 
 /** The pointer of the fixture's one engine's editor language. */
 const LANGUAGE = "/engines/0/editor/language";
-
-/** The SQL generator forms of the fixture's one engine. */
-const sqlGeneratorsOf = (m: Json): Json => m.engines[0].sqlGenerators;
-
-/** The pointer of the fixture's one engine's SQL generator forms. */
-const SQL_GENERATORS = "/engines/0/sqlGenerators";
-
-/** An SQL generator segment naming every form by its slot, counting with `count`. */
-function namedSqlGenerators(count = "COUNT_BIG(*)"): Json {
-  return {
-    quote: "generatorQuote",
-    table: "generatorTable",
-    select: "generatorSelect",
-    selectList: "generatorSelectList",
-    countExpression: count,
-  };
-}
 
 /** The policy claims of the fixture's one engine. */
 const policyOf = (m: Json): Json => m.engines[0].policy;
@@ -584,7 +562,6 @@ function objectKind(id: string, rest: Json = {}): Json {
     enumeratedBy: null,
     countIsListing: false,
     machineNames: null,
-    group: null,
     ...rest,
   };
 }
@@ -599,9 +576,7 @@ function objectModel(): Json {
     containerPathShapes: "exact",
     containerNameSpelling: null,
     objectKinds: [objectKind("item"), objectKind("part", { role: "attached", attachedTo: "item", hasColumns: false })],
-    rowActions: [],
     containersNameKinds: false,
-    tablesNeedContainer: false,
     tablesAreDerivedGroupings: false,
     agentWalkScope: null,
     schemaDiffScope: null,
@@ -937,13 +912,13 @@ function sqlDialect(): Json {
 }
 
 /**
- * The fixture's one engine as an SQL engine whose overlay gives `sqlDialect()` and a grounding override, its object model
- * stating the capture's kind words (`statingKinds`).
+ * The fixture's one engine as an SQL engine whose overlay gives `sqlDialect()`, its object model stating the capture's
+ * kind words (`statingKinds`).
  */
 function withSqlDialect(m: Json): void {
   statingKinds(m, ["table", "view", "sequence"]);
   agentOf(m).statementLanguage = "sql";
-  agentOf(m).overlay = { dialect: sqlDialect(), grounding: "groundingOverride" };
+  agentOf(m).overlay = { dialect: sqlDialect() };
 }
 
 /** The fixture's one engine as `withSqlDialect` makes it, then changed by `change`. */
@@ -972,7 +947,6 @@ function kafkaManifest(): Json {
 function dialect(flags: unknown[] | null = ["--token"]): Json {
   return {
     name: "kubectl",
-    offersColumnProfiling: false,
     offersCodeGeneration: false,
     offersCountQuery: false,
     offersSqlExport: true,
@@ -983,23 +957,23 @@ function dialect(flags: unknown[] | null = ["--token"]): Json {
 
 /** A paste reader named `pasteReader`, not a catch-all, naming `formats`. */
 function paste(formats: unknown[] = ["exampledb://"]): Json {
-  return { reader: "pasteReader", catchAll: false, formats, claims: ["exampledb://"] };
+  return { reader: "pasteReader", formats, claims: ["exampledb://"] };
 }
 
 /**
  * A paste that reads a URL form of `schemes`, each `[scheme, defaultPort, tls]`, naming no reader and listing each
- * scheme as `<scheme>://` among its formats; the form reads no user and no database unless `members` says so.
+ * scheme as `<scheme>://` among its formats, a catch-all only where `catchAll` says so; the form reads no user and no
+ * database and names no query parameter unless `members` says so.
  */
 function urlFormPaste(schemes: [string, number, string | null][], members: Json = {}, catchAll = false): Json {
   return {
     reader: null,
-    catchAll,
+    ...(catchAll ? { catchAll: true } : {}),
     formats: schemes.map(([scheme]) => `${scheme}://`),
     urlForm: {
       schemes: schemes.map(([scheme, defaultPort, tls]) => ({ scheme, defaultPort, tls })),
       user: false,
       database: false,
-      queryParameter: null,
       ...members,
     },
   };
@@ -1013,7 +987,7 @@ function urlHosted(m: Json): void {
 
 /** A field rule for `field` that states only what `members` gives, every other member null. */
 function fieldRule(field: string, members: Json = {}): Json {
-  return { field, required: null, format: null, charRange: null, check: null, ...members };
+  return { field, required: null, format: null, charRange: null, ...members };
 }
 
 /** A format whose pattern is `source` with `flags`, refused with a generated sentence. */
@@ -1046,7 +1020,7 @@ function signInShaped(m: Json): void {
 
 /** How the dialog draws a declared field the cases below do not look at: a free text box, saved as typed, no icon. */
 const TEXT_DIALOG = {
-  control: { kind: "text", typing: "free", monospace: false, numeric: false },
+  control: { kind: "text", typing: "free", monospace: false },
   save: "typed",
   icon: null,
 };
@@ -1081,7 +1055,6 @@ describe("schema refusals", () => {
       (m: Json) => (editorOf(m).dialect = { ...dialect(), historyMask: { credentialFlags: ["--token"], bogus: 1 } }),
       "/engines/0/editor/dialect/historyMask",
     ],
-    ["in an SQL generator segment", (m: Json) => (sqlGeneratorsOf(m).bogus = "generatorBogus"), SQL_GENERATORS],
     ["in an editor language", (m: Json) => (languageOf(m).bogus = "sql"), LANGUAGE],
   ])("an unknown key %s is refused as unknown-key at its pointer", (_where, change, pointer) => {
     expect(refusalsFor(manifest(change))).toEqual([refusal("unknown-key", pointer, "bogus")]);
@@ -1098,25 +1071,11 @@ describe("schema refusals", () => {
       "/engines/0/connection",
       "fieldRules",
     ],
-    ["connection.hostHint", (m: Json) => delete m.engines[0].connection.hostHint, "/engines/0/connection", "hostHint"],
-    [
-      "connection.hostIdentity",
-      (m: Json) => delete m.engines[0].connection.hostIdentity,
-      "/engines/0/connection",
-      "hostIdentity",
-    ],
-    ["connection.import", (m: Json) => delete m.engines[0].connection.import, "/engines/0/connection", "import"],
     [
       "connection.connectionString.scheme",
       (m: Json) => delete m.engines[0].connection.connectionString.scheme,
       "/engines/0/connection/connectionString",
       "scheme",
-    ],
-    [
-      "connection.connectionString.urlTls",
-      (m: Json) => delete m.engines[0].connection.connectionString.urlTls,
-      "/engines/0/connection/connectionString",
-      "urlTls",
     ],
     [
       "connection.connectionString.paste",
@@ -1158,15 +1117,7 @@ describe("schema refusals", () => {
           member,
         ] as const,
     ),
-    ...[
-      "name",
-      "offersColumnProfiling",
-      "offersCodeGeneration",
-      "offersCountQuery",
-      "offersSqlExport",
-      "historyMask",
-      "generators",
-    ].map(
+    ...["name", "offersCodeGeneration", "offersCountQuery", "offersSqlExport", "historyMask", "generators"].map(
       (member) =>
         [
           `editor.dialect.${member}`,
@@ -1237,7 +1188,7 @@ describe("schema refusals", () => {
           member,
         ] as const,
     ),
-    ...["dashCommentNeedsSeparator", "extraQueryOpeners", "extraSetOperators", "selectListHeads"].map(
+    ...["dashCommentNeedsSeparator", "extraQueryOpeners", "extraSetOperators"].map(
       (member) =>
         [
           `sqlText.updateTarget.${member}`,
@@ -1264,7 +1215,6 @@ describe("schema refusals", () => {
       "temporalLiteral",
       "inlineEdit",
       "export",
-      "insertDocuments",
     ]),
     ...missingRows("sqlWriting.inlineEdit", (m) => sqlWritingOf(m).inlineEdit, `${SQL_WRITING}/inlineEdit`, [
       "instantTypeNames",
@@ -1280,11 +1230,8 @@ describe("schema refusals", () => {
       "binaryLiteral",
       "nonFinite",
       "insertForm",
-      "rewriteDeclared",
       "declareFromSample",
       "typedLiteral",
-      "columnWriters",
-      "createTableKey",
     ]),
     ...missingRows(
       "sqlWriting.export.ddlTypes",
@@ -1308,7 +1255,7 @@ describe("schema refusals", () => {
       "sqlWriting.export.typeVocabulary.bareTypeFamily",
       (m) => vocabularyOf(m).bareTypeFamily,
       `${VOCABULARY}/bareTypeFamily`,
-      ["text", "integer", "numeric", "boolean", "timestamp", "binary"],
+      ["text", "integer", "numeric", "timestamp", "binary"],
     ),
     ...missingRows(
       "sqlWriting.export.typeVocabulary.floatType",
@@ -1335,16 +1282,8 @@ describe("schema refusals", () => {
       ["note", "clause"],
     ),
     ["migrationDdl", (m: Json) => delete m.engines[0].migrationDdl, "/engines/0", "migrationDdl"],
-    ["sqlGenerators", (m: Json) => delete m.engines[0].sqlGenerators, "/engines/0", "sqlGenerators"],
     ["editor.language", (m: Json) => delete editorOf(m).language, "/engines/0/editor", "language"],
     ...missingRows("editor.language", languageOf, LANGUAGE, ["queryLanguage", "monacoId", "accent", "console"]),
-    ...missingRows("sqlGenerators", sqlGeneratorsOf, SQL_GENERATORS, [
-      "quote",
-      "table",
-      "select",
-      "selectList",
-      "countExpression",
-    ]),
     ["policy", (m: Json) => delete m.engines[0].policy, "/engines/0", "policy"],
     ["mcp", (m: Json) => delete m.engines[0].mcp, "/engines/0", "mcp"],
     ["safeguards", (m: Json) => delete m.engines[0].safeguards, "/engines/0", "safeguards"],
@@ -1389,7 +1328,7 @@ describe("schema refusals", () => {
         return agentOf(m).overlay;
       },
       OVERLAY,
-      ["dialect", "grounding"],
+      ["dialect"],
     ),
     ...missingRows(
       "agent.overlay.dialect",
@@ -1407,7 +1346,7 @@ describe("schema refusals", () => {
         return sqlDialectOf(m).catalogRead;
       },
       `${DIALECT}/catalogRead`,
-      ["compose", "declaredSchema", "retry", "commandShaped", "mapRows"],
+      ["compose", "declaredSchema", "commandShaped", "mapRows"],
     ),
     ...missingRows(
       "agent.overlay.dialect.catalogRead.compose",
@@ -1434,7 +1373,7 @@ describe("schema refusals", () => {
         return sqlDialectOf(m).profileComposition;
       },
       `${DIALECT}/profileComposition`,
-      ["shapeTests", "incomparableType", "uncountableType"],
+      ["shapeTests", "incomparableType"],
     ),
     ...missingRows(
       "agent.overlay.dialect.profileComposition.shapeTests",
@@ -1750,20 +1689,17 @@ describe("schema refusals", () => {
     expect(refusalsFor(changed)).toEqual([refusal("unknown-key", "/engines/0/connection/refused/0", "value")]);
   });
 
-  test("a field rule with a pattern, a range and a named check, both host readers and an import are admitted", () => {
+  test("a field rule with a pattern and a range, and an import, are admitted", () => {
     const changed = manifest((m) => {
       connectionOf(m).fieldRules = [
         fieldRule("host", {
           required: randomUUID(),
           format: format("^[a-z]+$"),
           charRange: { min: 3, max: 512, sentence: randomUUID() },
-          check: "hostCheck",
         }),
         fieldRule("database", { format: format("^\\p{L}+$", "u") }),
         fieldRule("user", { required: randomUUID() }),
       ];
-      connectionOf(m).hostHint = "hostHint";
-      connectionOf(m).hostIdentity = "hostIdentity";
       connectionOf(m).import = { label: "Import kubeconfig", importer: "importer" };
     });
 
@@ -1825,34 +1761,12 @@ describe("schema refusals", () => {
     expect(refusalsFor(changed)).toEqual([refusal("wrong-type", "/engines/0/connection/fieldRules/0/charRange/min")]);
   });
 
-  test("a field rule with a fifth key, or without its check, is refused by key", () => {
+  test("a field rule with a key of no check is refused as unknown-key", () => {
     const fifth = manifest(
       (m) => (connectionOf(m).fieldRules = [fieldRule("host", { required: "r", message: randomUUID() })]),
     );
-    const noCheck = manifest((m) => {
-      const rule = fieldRule("host", { required: "r" });
-      delete rule.check;
-      connectionOf(m).fieldRules = [rule];
-    });
 
     expect(refusalsFor(fifth)).toEqual([refusal("unknown-key", "/engines/0/connection/fieldRules/0", "message")]);
-    expect(refusalsFor(noCheck)).toEqual([refusal("missing-key", "/engines/0/connection/fieldRules/0", "check")]);
-  });
-
-  test("a field rule check named in another form is one no-variant refusal", () => {
-    for (const check of ["Host-check", "", "1check", "x".repeat(65), 7]) {
-      const changed = manifest((m) => (connectionOf(m).fieldRules = [fieldRule("host", { check })]));
-
-      expect(refusalsFor(changed)).toEqual([refusal("no-variant", "/engines/0/connection/fieldRules/0/check")]);
-    }
-  });
-
-  test("a host hint named in another form is one no-variant refusal", () => {
-    const hint = manifest((m) => (connectionOf(m).hostHint = "host hint"));
-    const identity = manifest((m) => (connectionOf(m).hostIdentity = "HostIdentity"));
-
-    expect(refusalsFor(hint)).toEqual([refusal("no-variant", "/engines/0/connection/hostHint")]);
-    expect(refusalsFor(identity)).toEqual([refusal("no-variant", "/engines/0/connection/hostIdentity")]);
   });
 
   test("an importer named in another form is refused as pattern-mismatch", () => {
@@ -1869,11 +1783,10 @@ describe("schema refusals", () => {
     expect(refusalsFor(longLabel)).toEqual([refusal("out-of-range", "/engines/0/connection/import/label")]);
   });
 
-  test("a connection string with a scheme, a URL TLS reader, a paste reader and a seed check is admitted", () => {
+  test("a connection string with a scheme, a paste reader and a seed check is admitted", () => {
     const full = manifest((m) => {
       Object.assign(connectionStringOf(m), {
         scheme: "exampledb",
-        urlTls: "urlTls",
         paste: paste(["exampledb://", "Server=\u2026 (ADO.NET)", "x".repeat(128)]),
         seedCheck: "seedCheck",
       });
@@ -1900,11 +1813,9 @@ describe("schema refusals", () => {
     expect(refusalsFor(longest)).toEqual([]);
   });
 
-  test("a URL TLS reader or a seed check named in another form is one no-variant refusal", () => {
-    const urlTls = manifest((m) => Object.assign(connectionStringOf(m), { urlTls: "url-tls", paste: paste() }));
+  test("a seed check named in another form is one no-variant refusal", () => {
     const seedCheck = manifest((m) => (connectionStringOf(m).seedCheck = "Seed"));
 
-    expect(refusalsFor(urlTls)).toEqual([refusal("no-variant", "/engines/0/connection/connectionString/urlTls")]);
     expect(refusalsFor(seedCheck)).toEqual([refusal("no-variant", "/engines/0/connection/connectionString/seedCheck")]);
   });
 
@@ -1986,17 +1897,9 @@ describe("schema refusals", () => {
     }
   });
 
-  test("a paste without its catch-all flag is refused as missing-key", () => {
-    const noFlag = manifest((m) => {
-      const reader = paste();
-      delete reader.catchAll;
-      connectionStringOf(m).paste = reader;
-    });
+  test("a paste with a key it does not name is refused as unknown-key", () => {
     const fourth = manifest((m) => (connectionStringOf(m).paste = { ...paste(), order: 1 }));
 
-    expect(refusalsFor(noFlag)).toEqual([
-      refusal("missing-key", "/engines/0/connection/connectionString/paste", "catchAll"),
-    ]);
     expect(refusalsFor(fourth)).toEqual([
       refusal("unknown-key", "/engines/0/connection/connectionString/paste", "order"),
     ]);
@@ -2474,8 +2377,8 @@ describe("schema refusals", () => {
       expect(refusalsFor(stating({ ...none(), terminator: "none" }))).toEqual([]);
       expect(refusalsFor(stating({ ...none(), previewTimeWindow: every().previewTimeWindow }))).toEqual([]);
       expect(refusalsFor(stating({ ...none(), writtenIn: every().writtenIn }))).toEqual([]);
-      // A window with no example lines, and at each bound's longest.
-      const longest = { column: "c".repeat(128), since: "s".repeat(256), note: "n".repeat(512), examples: [] };
+      // A window with no example lines, which leaves them out, and at each bound's longest.
+      const longest = { column: "c".repeat(128), since: "s".repeat(256), note: "n".repeat(512) };
       expect(refusalsFor(stating({ ...none(), previewTimeWindow: longest }))).toEqual([]);
       const eight = Array.from({ length: 8 }, () => "e".repeat(512));
       expect(refusalsFor(stating({ ...none(), previewTimeWindow: { ...longest, examples: eight } }))).toEqual([]);
@@ -2568,7 +2471,7 @@ describe("schema refusals", () => {
 
     test("a TOP row bound is stated beside the TOP clause the engine's update target reader steps past", () => {
       const BOUND = `${STATEMENTS}/selectRowBound`;
-      const unread = (facts: Json) => stating(facts, (m) => (sqlTextOf(m).updateTarget.selectListHeads = []));
+      const unread = (facts: Json) => stating(facts, (m) => delete sqlTextOf(m).updateTarget.selectListHeads);
       // Generate Query writes SELECT TOP 100, and a reader that does not step past TOP refuses every edit of its rows.
       expect(refusalsFor(unread({ ...none(), selectRowBound: "top" }))).toEqual([
         refusal("select-row-bound-unread", BOUND),
@@ -2642,7 +2545,7 @@ describe("schema refusals", () => {
         delete facts[member];
         expect(refusalsFor(stating(facts))).toEqual([refusal("missing-key", STATEMENTS, member)]);
       }
-      for (const member of ["column", "since", "note", "examples"]) {
+      for (const member of ["column", "since", "note"]) {
         const facts = every();
         delete facts.previewTimeWindow[member];
         expect(refusalsFor(stating(facts))).toEqual([refusal("missing-key", WINDOW, member)]);
@@ -3145,7 +3048,7 @@ describe("schema refusals", () => {
     for (const name of ["Text", "a  b", "decimal(10)", " text", "text ", "a\tb", ""]) {
       const alone = manifest((m) => (sqlWritingOf(m).export.standsAlone = [name]));
       const spelled = manifest((m) => (sqlWritingOf(m).export.bareSpelling = [{ name, spelling: "bit(64)" }]));
-      const family = manifest((m) => vocabularyOf(m).bareTypeFamily.boolean.push(name));
+      const family = manifest((m) => (vocabularyOf(m).bareTypeFamily.boolean = [name]));
 
       expect(refusalsFor(alone)).toEqual([refusal("pattern-mismatch", `${SQL_WRITING}/export/standsAlone/0`)]);
       expect(refusalsFor(spelled)).toEqual([refusal("pattern-mismatch", `${SQL_WRITING}/export/bareSpelling/0/name`)]);
@@ -3369,7 +3272,7 @@ describe("schema refusals", () => {
       { ...written, tableDdl: "partial" },
       { ...written, bogus: "bogus" },
       ...WRITTEN_MIGRATION_DDL_MEMBERS.map((member) => without(written, member)),
-      ...["tableDdl", "refusal", "transactionWrapper", "reasons"].map((member) => without(refused, member)),
+      ...["tableDdl", "refusal", "reasons"].map((member) => without(refused, member)),
     ];
 
     for (const value of changed) {
@@ -3703,22 +3606,6 @@ describe("schema refusals", () => {
     expect(refusalsFor(ddl(`T${"A".repeat(64)}`))).toEqual([
       refusal("out-of-range", `${SQL_WRITING}/export/ddlTypes/text`),
     ]);
-  });
-
-  test("an SQL generator segment naming every form, one naming only its quoting, and a null one are admitted", () => {
-    const named = manifest((m) => (m.engines[0].sqlGenerators = namedSqlGenerators()));
-    const quoteOnly = manifest((m) =>
-      Object.assign(sqlGeneratorsOf(m), { selectList: null, countExpression: "COUNT(*)" }),
-    );
-    const none = manifest((m) => (m.engines[0].sqlGenerators = null));
-
-    expect(sqlGeneratorsOf(manifest())).toEqual({ ...namedSqlGenerators("COUNT(*)"), table: null, select: null });
-    expect(refusalsFor(manifest())).toEqual([]);
-    expect(sqlGeneratorsOf(kafkaManifest())).toBeNull();
-    expect(refusalsFor(kafkaManifest())).toEqual([]);
-    expect(refusalsFor(named)).toEqual([]);
-    expect(refusalsFor(quoteOnly)).toEqual([]);
-    expect(refusalsFor(none)).toEqual([]);
   });
 
   test("an engine declaration may state sqlText, sqlWriting and migrationDdl as null", () => {
@@ -4146,49 +4033,6 @@ describe("schema refusals", () => {
     );
   });
 
-  test("an SQL generator segment that is not an object or null is refused as wrong-type", () => {
-    const text = manifest((m) => (m.engines[0].sqlGenerators = "generatorQuote"));
-
-    expect(refusalsFor(text)).toEqual([refusal("wrong-type", SQL_GENERATORS)]);
-  });
-
-  test("an SQL generator form named in another form is refused at the form", () => {
-    const quote = manifest((m) => (sqlGeneratorsOf(m).quote = "Generator_quote"));
-    const table = manifest((m) => (sqlGeneratorsOf(m).table = "Generator_quote"));
-    const flag = manifest((m) => (sqlGeneratorsOf(m).table = false));
-    const quoteNull = manifest((m) => (sqlGeneratorsOf(m).quote = null));
-
-    expect(refusalsFor(quote)).toEqual([refusal("pattern-mismatch", `${SQL_GENERATORS}/quote`)]);
-    expect(refusalsFor(table)).toEqual([refusal("no-variant", `${SQL_GENERATORS}/table`)]);
-    expect(refusalsFor(flag)).toEqual([refusal("no-variant", `${SQL_GENERATORS}/table`)]);
-    expect(refusalsFor(quoteNull)).toEqual([refusal("wrong-type", `${SQL_GENERATORS}/quote`)]);
-  });
-
-  test("a count expression that is not one aggregate call over every row is refused as pattern-mismatch, and one longer than 64 characters as out-of-range", () => {
-    const counting = (count: unknown) => manifest((m) => (sqlGeneratorsOf(m).countExpression = count));
-    for (const count of [
-      "COUNT(*); DROP TABLE t",
-      "COUNT(*) AS n",
-      "COUNT(*)\n",
-      "COUNT(1)",
-      "COUNT (*)",
-      "COUNT(DISTINCT x)",
-      "(*)",
-      "1COUNT(*)",
-      "COUNT(*)(*)",
-      "",
-    ]) {
-      expect(refusalsFor(counting(count))).toEqual([refusal("pattern-mismatch", `${SQL_GENERATORS}/countExpression`)]);
-    }
-    for (const count of ["COUNT(*)", "COUNT_BIG(*)", "count(*)", `${"C".repeat(61)}(*)`]) {
-      expect(refusalsFor(counting(count))).toEqual([]);
-    }
-    expect(refusalsFor(counting(`${"C".repeat(62)}(*)`))).toEqual([
-      refusal("out-of-range", `${SQL_GENERATORS}/countExpression`),
-    ]);
-    expect(refusalsFor(counting(null))).toEqual([refusal("wrong-type", `${SQL_GENERATORS}/countExpression`)]);
-  });
-
   test("an editor language with Studio's query language, Monaco language and accent is admitted, and a console language too", () => {
     const consoleLanguage = manifest((m) =>
       Object.assign(languageOf(m), {
@@ -4501,7 +4345,6 @@ describe("schema refusals", () => {
         fields: ["acmeCertificatePath"],
         scope: "each",
         refusal: "{field} is Kafka only.",
-        projectionRefusal: null,
       },
       // Kafka's own declared fields, and one more it declares with no dialog: its host path field.
       declaredFields: [
@@ -4818,14 +4661,13 @@ describe("schema refusals", () => {
     const bare = dialected((m) => {
       Object.assign(sqlDialectOf(m).catalogRead, {
         declaredSchema: null,
-        retry: null,
         commandShaped: false,
         mapRows: null,
       });
-      sqlDialectOf(m).profileComposition.uncountableType = null;
+      delete sqlDialectOf(m).catalogRead.retry;
+      delete sqlDialectOf(m).profileComposition.uncountableType;
       Object.assign(sqlDialectOf(m).statistics, { probe: null, limitNote: null });
       sqlDialectOf(m).catalogCapture.kindWords = [];
-      agentOf(m).overlay.grounding = null;
     });
     const sessionMode = dialected(
       (m) => (sqlDialectOf(m).planEstimate = { kind: "session-mode", mode: "estimate-plan" }),
@@ -4839,10 +4681,7 @@ describe("schema refusals", () => {
         catalogCapture: null,
       }),
     );
-    const kafka = kafkaManifest();
-    agentOf(kafka).overlay.grounding = "groundingOverride";
-
-    for (const admitted of [shaped, bare, sessionMode, composesNothing, kafka, manifest(), kafkaManifest()]) {
+    for (const admitted of [shaped, bare, sessionMode, composesNothing, manifest(), kafkaManifest()]) {
       expect(refusalsFor(admitted)).toEqual([]);
       expect(validator.validateEngine(admitted.engines[0]).admitted).toBe(true);
     }
@@ -5418,7 +5257,7 @@ describe("rules the schema cannot state", () => {
           fingerprint: false,
           agentIdentity: false,
           dialog: {
-            control: { kind: "text", typing: "verbatim", monospace: true, numeric: false },
+            control: { kind: "text", typing: "verbatim", monospace: true },
             save: "nonEmpty",
             icon: "key",
           },
@@ -6083,9 +5922,7 @@ describe("rules the schema cannot state", () => {
       connection.dialog.placeholders = [{ field: "tenantNote", text: "note" }];
       connection.dialog.shownWhen = [{ field: "tenantNote", when: { field: "brokerMode", equals: "a" } }];
       connection.dialog.absentValues = [{ field: "brokerMode", value: "a" }];
-      connection.fieldRules = [
-        { field: "tenantNote", required: "Note is required.", format: null, charRange: null, check: null },
-      ];
+      connection.fieldRules = [{ field: "tenantNote", required: "Note is required.", format: null, charRange: null }];
     });
     expect(refusalsFor(admitted)).toEqual([]);
 
@@ -6112,7 +5949,7 @@ describe("rules the schema cannot state", () => {
       ],
       [
         "a field rule",
-        (c) => (c.fieldRules = [{ field: "otherNote", required: "r", format: null, charRange: null, check: null }]),
+        (c) => (c.fieldRules = [{ field: "otherNote", required: "r", format: null, charRange: null }]),
         "/engines/0/connection/fieldRules/0/field",
       ],
     ];
@@ -6734,7 +6571,7 @@ describe("rules the schema cannot state", () => {
     const families = manifest((m) => {
       const family = vocabularyOf(m).bareTypeFamily;
       family.binary.push("varchar");
-      family.boolean.push("decimal");
+      family.boolean = ["decimal"];
       family.timestamp.push("decimal");
     });
     const spellings = manifest(
@@ -6750,8 +6587,8 @@ describe("rules the schema cannot state", () => {
       sqlWritingOf(m).export.standsAlone = ["decimal"];
     });
     const reordered = manifest((m) => {
-      const { text, integer, numeric, boolean, timestamp, binary } = vocabularyOf(m).bareTypeFamily;
-      vocabularyOf(m).bareTypeFamily = { binary: [...binary, "varchar"], timestamp, boolean, numeric, integer, text };
+      const { text, integer, numeric, timestamp, binary } = vocabularyOf(m).bareTypeFamily;
+      vocabularyOf(m).bareTypeFamily = { binary: [...binary, "varchar"], timestamp, numeric, integer, text };
     });
     const timestamp = vocabularyOf(manifest()).bareTypeFamily.timestamp.length;
     const binary = vocabularyOf(manifest()).bareTypeFamily.binary.length;
@@ -6785,40 +6622,12 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(single)).toEqual([]);
   });
 
-  test("a host reader on an engine without a host field is refused as host-reader-without-host", () => {
-    const changed = manifest((m) => {
-      connectionOf(m).fields = ["user", "password", "database"];
-      connectionOf(m).hostHint = "hostHint";
-      connectionOf(m).hostIdentity = "hostIdentity";
-    });
-    const withHost = manifest((m) => {
-      connectionOf(m).hostHint = "hostHint";
-      connectionOf(m).hostIdentity = "hostIdentity";
-    });
-
-    expect(refusalsFor(changed)).toEqual([
-      refusal("host-reader-without-host", "/engines/0/connection/hostHint"),
-      refusal("host-reader-without-host", "/engines/0/connection/hostIdentity"),
-    ]);
-    expect(refusalsFor(withHost)).toEqual([]);
-  });
-
   test("a scheme on an engine whose connection string reads no paste is refused as scheme-without-paste", () => {
     const changed = manifest((m) => (connectionStringOf(m).scheme = "kafka"));
     const withPaste = manifest((m) => Object.assign(connectionStringOf(m), { scheme: "kafka", paste: paste() }));
 
     expect(refusalsFor(changed)).toEqual([
       refusal("scheme-without-paste", "/engines/0/connection/connectionString/scheme"),
-    ]);
-    expect(refusalsFor(withPaste)).toEqual([]);
-  });
-
-  test("a URL TLS reader on an engine whose connection string reads no paste is refused as url-tls-without-paste", () => {
-    const changed = manifest((m) => (connectionStringOf(m).urlTls = "urlTls"));
-    const withPaste = manifest((m) => Object.assign(connectionStringOf(m), { urlTls: "urlTls", paste: paste() }));
-
-    expect(refusalsFor(changed)).toEqual([
-      refusal("url-tls-without-paste", "/engines/0/connection/connectionString/urlTls"),
     ]);
     expect(refusalsFor(withPaste)).toEqual([]);
   });
@@ -6988,17 +6797,6 @@ describe("rules the schema cannot state", () => {
       refusal("url-form-tls-mode-unlisted", "/engines/0/connection/connectionString/paste/urlForm/schemes/1/tls"),
       refusal("url-form-tls-mode-unlisted", "/engines/0/connection/connectionString/paste/urlForm/schemes/2/tls"),
     ]);
-  });
-
-  test("a URL TLS reader beside a URL form is refused as url-tls-with-url-form", () => {
-    const form = urlFormPaste([["exampledb", 7443, null]]);
-    const beside = manifest((m) => Object.assign(connectionStringOf(m), { urlTls: "urlTls", paste: form }));
-    const withReader = manifest((m) => Object.assign(connectionStringOf(m), { urlTls: "urlTls", paste: paste() }));
-
-    expect(refusalsFor(beside)).toEqual([
-      refusal("url-tls-with-url-form", "/engines/0/connection/connectionString/urlTls"),
-    ]);
-    expect(refusalsFor(withReader)).toEqual([]);
   });
 
   test("a TLS mode listed after one the provider contract orders after it is refused as tls-mode-order, at each such mode", () => {
@@ -7303,7 +7101,7 @@ describe("rules the schema cannot state", () => {
       expect(refusalsFor(value)).toEqual([refusal("row-actions-unwritten", ROW_ACTIONS)]);
     }
     // A row action function named for an engine that declares no row action, or no object model, is never called.
-    const empty = declaring((m) => (objectsOf(m).rowActions = []));
+    const empty = declaring((m) => delete objectsOf(m).rowActions);
     expect(refusalsFor(empty)).toEqual([refusal("row-action-function-unused", ROW_ACTION_FUNCTION)]);
     const modelless = manifest(
       (m) =>
@@ -7404,7 +7202,6 @@ describe("rules the schema cannot state", () => {
       fields: ["host"],
       scope: "each",
       refusal: "{field} is Kafka only.",
-      projectionRefusal: null,
     };
 
     expect(connectionOf(unseeded).seedOnly).toBeNull();
@@ -7643,7 +7440,7 @@ describe("rules the schema cannot state", () => {
   });
 
   test("an agent overlay on an engine that speaks no statement language is refused as agent-overlay-unspoken", () => {
-    const changed = manifest((m) => (agentOf(m).overlay = { dialect: null, grounding: null }));
+    const changed = manifest((m) => (agentOf(m).overlay = { dialect: null }));
 
     expect(refusalsFor(changed)).toEqual([refusal("agent-overlay-unspoken", OVERLAY)]);
   });
@@ -7662,26 +7459,15 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(changed)).toEqual([refusal("agent-dialect-unspoken", DIALECT)]);
   });
 
-  test("an overlay's planning rules and its relations block are data under the agentText character rule, and are refused beside a grounding derivation as agent-planning-with-grounding", () => {
+  test("an overlay's planning rules and its relations block are data under the agentText character rule", () => {
     const PLANNING = `${OVERLAY}/planning`;
     const planning = { relations: false, rules: ["Name each table as space.table.", "Read one table per statement."] };
-    // The plant's dialect states a grounding derivation, so each admitted case keeps its family's grounding instead.
-    const stated = dialected((m) => Object.assign(agentOf(m).overlay, { planning, grounding: null }));
+    const stated = dialected((m) => (agentOf(m).overlay.planning = planning));
     expect(refusalsFor(stated)).toEqual([]);
     expect(stated.engines[0]?.agent.overlay?.planning).toEqual(planning);
 
-    const beside = dialected((m) => (agentOf(m).overlay.planning = planning));
-    expect(refusalsFor(beside)).toEqual([refusal("agent-planning-with-grounding", PLANNING)]);
-    expect(refusalSentence(refusal("agent-planning-with-grounding", PLANNING))).toBe(
-      `The planning rules at ${PLANNING} are stated beside a grounding derivation, which derives the whole grounding they would add to: state one of the two.`,
-    );
-
     const rules = (list: unknown) =>
-      refusalsFor(
-        dialected((m) =>
-          Object.assign(agentOf(m).overlay, { planning: { relations: true, rules: list }, grounding: null }),
-        ),
-      );
+      refusalsFor(dialected((m) => (agentOf(m).overlay.planning = { relations: true, rules: list })));
     expect(rules([])).toEqual([refusal("too-few", `${PLANNING}/rules`)]);
     expect(rules(Array.from({ length: 9 }, (_, index) => `Rule ${index}.`))).toEqual([
       refusal("too-many", `${PLANNING}/rules`),
@@ -9709,20 +9495,17 @@ describe("the object model", () => {
     expect(refusalsFor(manifest((m) => (m.calls.objects.keyScan = "offered")))).toEqual([
       refusal("object-model-missing", "/engines/0"),
     ]);
-    expect(refusalsFor(walked((m) => (objectsOf(m).keyScan = null)))).toEqual([
-      refusal("object-key-scan-missing", SHAPE),
-    ]);
     expect(refusalsFor(walked((m) => delete objectsOf(m).keyScan))).toEqual([
       refusal("object-key-scan-missing", SHAPE),
     ]);
-    // A shape where the package does not offer the facet is refused; a null shape is no shape.
+    // A shape where the package does not offer the facet is refused, and a model that leaves the shape out is admitted.
     expect(refusalsFor(walked((m) => (m.calls.objects.keyScan = "not-offered")))).toEqual([
       refusal("object-key-scan-not-offered", SHAPE),
     ]);
     expect(refusalsFor(walked((m) => delete m.calls.objects.keyScan))).toEqual([
       refusal("object-key-scan-not-offered", SHAPE),
     ]);
-    expect(refusalsFor(modelled((m) => (objectsOf(m).keyScan = null)))).toEqual([]);
+    expect(refusalsFor(modelled((m) => delete objectsOf(m).keyScan))).toEqual([]);
     // The default page fits the largest one.
     expect(refusalsFor(walked((m) => Object.assign(objectsOf(m).keyScan, { defaultCount: 11, maxCount: 10 })))).toEqual(
       [refusal("key-scan-count-inverted", `${SHAPE}/defaultCount`)],
@@ -9730,20 +9513,21 @@ describe("the object model", () => {
     expect(refusalsFor(walked((m) => Object.assign(objectsOf(m).keyScan, { defaultCount: 10, maxCount: 10 })))).toEqual(
       [],
     );
-    // Each spelling is one of the values an engine needs so far, and the shape is closed.
+    // Each spelling is one of the values an engine needs so far, and the shape is closed; each refusal is the member's,
+    // since the model states a shape or leaves it out (#3247).
     const refusedShape = (member: string, value: unknown) =>
       refusalsFor(walked((m) => (objectsOf(m).keyScan[member] = value)));
-    expect(refusedShape("cursor", "base64")).toEqual([refusal("no-variant", SHAPE)]);
+    expect(refusedShape("cursor", "base64")).toEqual([refusal("value-not-allowed", `${SHAPE}/cursor`)]);
     expect(refusalsFor(walked((m) => (objectsOf(m).keyScan.cursor = "opaque")))).toEqual([]);
-    expect(refusedShape("pattern", "regex")).toEqual([refusal("no-variant", SHAPE)]);
-    expect(refusedShape("totalScope", "server")).toEqual([refusal("no-variant", SHAPE)]);
-    expect(refusedShape("levels", { delimiter: "/" })).toEqual([refusal("no-variant", SHAPE)]);
+    expect(refusedShape("pattern", "regex")).toEqual([refusal("value-not-allowed", `${SHAPE}/pattern`)]);
+    expect(refusedShape("totalScope", "server")).toEqual([refusal("value-not-allowed", `${SHAPE}/totalScope`)]);
+    expect(refusedShape("levels", { delimiter: "/" })).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
     // A walk that also answers one level at a time states levels as the literal true, or as an object naming its
     // root kind ("a level walk may name its root kind"), and nothing else.
     expect(refusalsFor(walked((m) => (objectsOf(m).keyScan.levels = true)))).toEqual([]);
-    expect(refusedShape("levels", false)).toEqual([refusal("no-variant", SHAPE)]);
-    expect(refusedShape("levels", {})).toEqual([refusal("no-variant", SHAPE)]);
-    expect(refusedShape("levels", null)).toEqual([refusal("no-variant", SHAPE)]);
+    expect(refusedShape("levels", false)).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
+    expect(refusedShape("levels", {})).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
+    expect(refusedShape("levels", null)).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
     // A level walk nests by one code unit, so no folder is cut inside its separator; a key walk keeps up to four.
     const levelled = (separator: string) =>
       walked((m) => Object.assign(objectsOf(m).keyScan, { levels: true, separator }));
@@ -9753,11 +9537,14 @@ describe("the object model", () => {
       refusals: [refusal("key-scan-levels-separator", "/objects/keyScan/separator")],
     });
     expect(refusalsFor(walked((m) => (objectsOf(m).keyScan.separator = "::")))).toEqual([]);
-    expect(refusedShape("database", true)).toEqual([refusal("no-variant", SHAPE)]);
-    expect(refusedShape("maxCount", 10_001)).toEqual([refusal("no-variant", SHAPE)]);
-    expect(refusedShape("defaultCount", 0)).toEqual([refusal("no-variant", SHAPE)]);
-    expect(refusedShape("separator", "")).toEqual([refusal("no-variant", SHAPE)]);
-    expect(refusedShape("separator", "/////")).toEqual([refusal("no-variant", SHAPE)]);
+    expect(refusedShape("database", true)).toEqual([
+      refusal("value-not-allowed", `${SHAPE}/database`),
+      refusal("wrong-type", `${SHAPE}/database`),
+    ]);
+    expect(refusedShape("maxCount", 10_001)).toEqual([refusal("out-of-range", `${SHAPE}/maxCount`)]);
+    expect(refusedShape("defaultCount", 0)).toEqual([refusal("out-of-range", `${SHAPE}/defaultCount`)]);
+    expect(refusedShape("separator", "")).toEqual([refusal("out-of-range", `${SHAPE}/separator`)]);
+    expect(refusedShape("separator", "/////")).toEqual([refusal("out-of-range", `${SHAPE}/separator`)]);
     expect(refusalsFor(walked((m) => (m.calls.objects.keyScan = "maybe")))).toEqual([
       refusal("value-not-allowed", "/calls/objects/keyScan"),
     ]);
@@ -9813,12 +9600,12 @@ describe("the object model", () => {
     expect(validator.validateEngine(rooted().engines[0]).admitted).toBe(true);
     expect(rootedAs(true)).toEqual([]);
     // The object states exactly one member, a kind id.
-    expect(rootedAs({})).toEqual([refusal("no-variant", SHAPE)]);
-    expect(rootedAs({ rootKind: 1 })).toEqual([refusal("no-variant", SHAPE)]);
-    expect(rootedAs({ rootKind: "" })).toEqual([refusal("no-variant", SHAPE)]);
-    expect(rootedAs({ rootKind: "item", extra: 1 })).toEqual([refusal("no-variant", SHAPE)]);
-    expect(rootedAs(false)).toEqual([refusal("no-variant", SHAPE)]);
-    expect(rootedAs(null)).toEqual([refusal("no-variant", SHAPE)]);
+    expect(rootedAs({})).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
+    expect(rootedAs({ rootKind: 1 })).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
+    expect(rootedAs({ rootKind: "" })).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
+    expect(rootedAs({ rootKind: "item", extra: 1 })).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
+    expect(rootedAs(false)).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
+    expect(rootedAs(null)).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
     // The root kind is a kind the model states.
     expect(rootedAs({ rootKind: "shelf" })).toEqual([refusal("object-kind-unstated", ROOT_KIND)]);
     expect(
@@ -9966,10 +9753,10 @@ describe("the object model", () => {
       expect(refusalsFor(walked((m) => delete objectsOf(m).keyScan.database))).toEqual([]);
       expect(refusalsFor(walked((m) => delete objectsOf(m).keyScan.count))).toEqual([]);
       expect(refusalsFor(walked((m) => (objectsOf(m).keyScan.database = "named")))).toEqual([
-        refusal("no-variant", SHAPE),
+        refusal("value-not-allowed", `${SHAPE}/database`),
       ]);
       expect(refusalsFor(walked((m) => (objectsOf(m).keyScan.count = "exact")))).toEqual([
-        refusal("no-variant", SHAPE),
+        refusal("value-not-allowed", `${SHAPE}/count`),
       ]);
     });
 
@@ -10249,7 +10036,7 @@ describe("the object model", () => {
     const SCOPE = `${OBJECTS}/agentWalkScope`;
     const withheld = (change: (m: Json) => void = () => {}) =>
       modelled((m) => {
-        objectsOf(m).agentWalkScope = { mode: "none", alsoWalk: [], whenNoDefault: null };
+        objectsOf(m).agentWalkScope = { mode: "none", whenNoDefault: null };
         change(m);
       });
 
@@ -10277,7 +10064,7 @@ describe("the object model", () => {
     expect(refusalsFor(keyBrowsed)).toEqual([refusal("agent-walk-none-unlisted", `${SCOPE}/mode`)]);
     const kindless = withheld((m) => {
       objectsOf(m).objectKinds = [];
-      objectsOf(m).rowActions = [];
+      delete objectsOf(m).rowActions;
     });
     expect(refusalsFor(kindless)).toEqual([refusal("agent-walk-none-unlisted", `${SCOPE}/mode`)]);
     // An engine read alone is held to the same rules, at its own pointers.
@@ -10302,7 +10089,7 @@ describe("the object model", () => {
     expect(named).toEqual([refusal("agent-walk-none-reads-containers", `${SCOPE}/alsoWalk`)]);
     expect(JSON.stringify(named)).not.toContain(planted);
     expect(refusalSentence(refusal("agent-walk-none-reads-containers", `${SCOPE}/alsoWalk`))).toBe(
-      `The agent walk scope member at ${SCOPE}/alsoWalk names a container to read, and a scope of none reads no container: state an empty alsoWalk and a null whenNoDefault.`,
+      `The agent walk scope member at ${SCOPE}/alsoWalk names a container to read, and a scope of none reads no container: leave alsoWalk out and state a null whenNoDefault.`,
     );
     expect(refusalSentence(refusal("agent-walk-none-schema-diff", `${OBJECTS}/schemaDiffScope`))).toBe(
       `The schema diff scope at ${OBJECTS}/schemaDiffScope reads the agent walk, and an agent walk scope of none walks no container: state session-container or null.`,
@@ -10337,7 +10124,7 @@ describe("an engine that reaches the whole server when its server-level field is
         fingerprint: false,
         agentIdentity: true,
         dialog: {
-          control: { kind: "text", typing: "unchecked", monospace: false, numeric: false },
+          control: { kind: "text", typing: "unchecked", monospace: false },
           save: "typed",
           icon: null,
         },
@@ -10728,7 +10515,7 @@ describe("one engine declaration", () => {
       refusals: [refusal("refused-field-declared", "/connection/refused/0")],
     });
   });
-  test("an engine declaration's field rules and host readers are held to the rules the schema cannot state, at pointers into it", () => {
+  test("an engine declaration's field rules are held to the rules the schema cannot state, at pointers into it", () => {
     const declaration = engine();
     declaration.connection.fields = ["user", "password", "database"];
     declaration.connection.fieldRules = [
@@ -10736,7 +10523,6 @@ describe("one engine declaration", () => {
       fieldRule("user", { required: "r" }),
       fieldRule("warehouse"),
     ];
-    declaration.connection.hostIdentity = "hostIdentity";
 
     expect(validator.validateEngine(declaration)).toEqual({
       admitted: false,
@@ -10746,21 +10532,17 @@ describe("one engine declaration", () => {
         refusal("field-rule-duplicate", "/connection/fieldRules/1/field"),
         refusal("field-rule-empty", "/connection/fieldRules/2"),
         refusal("field-undeclared", "/connection/fieldRules/2/field"),
-        refusal("host-reader-without-host", "/connection/hostIdentity"),
       ],
     });
   });
 
   test("an engine declaration's connection string is held to the rules the schema cannot state, at pointers into it", () => {
     const declaration = engine();
-    Object.assign(declaration.connection.connectionString, { scheme: "exampledb", urlTls: "urlTls" });
+    Object.assign(declaration.connection.connectionString, { scheme: "exampledb" });
 
     expect(validator.validateEngine(declaration)).toEqual({
       admitted: false,
-      refusals: [
-        refusal("scheme-without-paste", "/connection/connectionString/scheme"),
-        refusal("url-tls-without-paste", "/connection/connectionString/urlTls"),
-      ],
+      refusals: [refusal("scheme-without-paste", "/connection/connectionString/scheme")],
     });
   });
 
@@ -10835,18 +10617,6 @@ describe("one engine declaration", () => {
       admitted: false,
       refusals: [refusal("pattern-mismatch", "/editor/language/accent")],
     });
-  });
-
-  test("an engine declaration's SQL generators are refused at their own pointer under validateEngine", () => {
-    const declaration = kafkaManifest().engines[0] as Json;
-    declaration.sqlGenerators = { ...namedSqlGenerators("COUNT(1)"), table: null };
-
-    expect(validator.validateEngine(declaration)).toEqual({
-      admitted: false,
-      refusals: [refusal("pattern-mismatch", "/sqlGenerators/countExpression")],
-    });
-    declaration.sqlGenerators.countExpression = "COUNT(*)";
-    expect<unknown>(validator.validateEngine(declaration)).toEqual({ admitted: true, engine: declaration });
   });
 
   test("an engine declaration's claims are held to the rules the schema cannot state, at pointers into it", () => {
@@ -11045,16 +10815,12 @@ describe("refusals carry no value", () => {
             required: "Host is required.",
             format: { pattern: { source: "^[a-z]+$", flags: "u" }, sentence: "Host must be letters." },
             charRange: { min: 1, max: 9, sentence: "Host is too long." },
-            check: "hostCheck",
           }),
         ];
-        connectionOf(m).hostHint = "hostHint";
-        connectionOf(m).hostIdentity = "hostIdentity";
         connectionOf(m).import = { label: "Import kubeconfig", importer: "importer" };
         connectionOf(m).refused = [{ field: "region", refusal: "Region is refused." }];
         Object.assign(connectionStringOf(m), {
           scheme: "exampledb",
-          urlTls: "urlTls",
           paste: { reader: "pasteReader", catchAll: true, formats: ["exampledb://"] },
           seedCheck: "seedCheck",
         });
@@ -13076,5 +12842,306 @@ describe("recommendation cards", () => {
     const rules = SCHEMA_REFUSAL_RULES.filter((name) => name.startsWith("agent-card-"));
     expect(rules).toHaveLength(10);
     for (const rule of rules) expect(refusalSentence(refusal(rule, CARD)), rule).toContain(CARD);
+  });
+});
+
+describe("the optional facts of the SQL text and the SQL writing", () => {
+  const ENGINE = "/engines/0";
+  // Each converted member by its pointer, the rule its explicit none is refused as, a change that removes it and a
+  // change that states its explicit none (#3247): absence is the member's only spelling of none.
+  const converted: readonly (readonly [string, SchemaRefusalRule, (engine: Json) => void, (engine: Json) => void])[] = [
+    [
+      "sqlText/updateTarget/selectListHeads",
+      "too-few",
+      (engine) => delete engine.sqlText.updateTarget.selectListHeads,
+      (engine) => (engine.sqlText.updateTarget.selectListHeads = []),
+    ],
+    [
+      "sqlWriting/export/typeVocabulary/bareTypeFamily/boolean",
+      "too-few",
+      (engine) => delete engine.sqlWriting.export.typeVocabulary.bareTypeFamily.boolean,
+      (engine) => (engine.sqlWriting.export.typeVocabulary.bareTypeFamily.boolean = []),
+    ],
+    [
+      "sqlWriting/export/createTableKey",
+      "wrong-type",
+      (engine) => delete engine.sqlWriting.export.createTableKey,
+      (engine) => (engine.sqlWriting.export.createTableKey = null),
+    ],
+  ];
+
+  test.each(converted)(
+    "a manifest that leaves out %s is admitted, and one stating its explicit none is refused as %s",
+    (pointer, rule, leaveOut, stateNone) => {
+      expect(refusalsFor(manifest((draft) => leaveOut(draft.engines[0])))).toEqual([]);
+      expect(refusalsFor(manifest((draft) => stateNone(draft.engines[0])))).toEqual([
+        refusal(rule, `${ENGINE}/${pointer}`),
+      ]);
+    },
+  );
+
+  // Each deleted member by the object that held it and its key: no engine stated it and no package could, so it is
+  // gone from the schema and refused as any unknown key is (#3247).
+  test.each([
+    ["sqlWriting/export", "rewriteDeclared"],
+    ["sqlWriting/export", "columnWriters"],
+    ["sqlWriting", "insertDocuments"],
+  ])("a manifest stating %s/%s is refused as an unknown key", (owner, key) => {
+    const stated = manifest((draft) => {
+      const holder = owner.split("/").reduce((node: Json, member) => node[member], draft.engines[0]);
+      holder[key] = null;
+    });
+    expect(refusalsFor(stated)).toEqual([refusal("unknown-key", `${ENGINE}/${owner}`, key)]);
+  });
+
+  test("a refused migration states no transaction wrapper, and one that states it matches no form of the migration", () => {
+    const refused = (wrapper: boolean) =>
+      manifest((draft) => {
+        draft.engines[0].migrationDdl = {
+          tableDdl: "refused",
+          refusal: "-- ExampleDB: Cannot generate table DDL. A topic holds no columns.",
+          ...(wrapper ? { transactionWrapper: null } : {}),
+          reasons: ["A topic holds no columns."],
+        };
+      });
+    expect(refusalsFor(refused(false))).toEqual([]);
+    // The refused form is a branch of the migration's oneOf, so a key it does not name fails every branch.
+    expect(refusalsFor(refused(true))).toEqual([refusal("no-variant", `${ENGINE}/migrationDdl`)]);
+  });
+});
+
+describe("the optional facts of the connection", () => {
+  const CONNECTION = "/engines/0/connection";
+  /** The fixture's engine with one public text field of its own, `routeNote`, drawn by a text box `control` describes. */
+  const declaringRouteNote = (m: Json, control: Json): void => {
+    connectionOf(m).fields.push("routeNote");
+    connectionOf(m).declaredFields = [
+      {
+        name: "routeNote",
+        class: "public",
+        cacheKey: false,
+        resolvable: false,
+        fingerprint: false,
+        agentIdentity: false,
+        dialog: { control, save: "typed", icon: null },
+      },
+    ];
+    connectionOf(m).dialog.labels = [{ field: "routeNote", text: "Route note" }];
+  };
+  const readerPaste = (members: Json = {}) => ({
+    reader: "pasteReader",
+    formats: ["exampledb://"],
+    claims: ["exampledb://"],
+    ...members,
+  });
+  const formPaste = (members: Json = {}) => ({
+    reader: null,
+    formats: ["exampledb://"],
+    urlForm: {
+      schemes: [{ scheme: "exampledb", defaultPort: 7443, tls: null }],
+      user: false,
+      database: false,
+      ...members,
+    },
+  });
+  // Each converted member by its path, the rule its explicit none is refused as, the pointer of that refusal, a change
+  // that leaves it out and a change that states its explicit none (#3247): absence is the member's only spelling of none.
+  const converted: readonly (readonly [string, SchemaRefusalRule, string, (m: Json) => void, (m: Json) => void])[] = [
+    [
+      "connectionString/paste/catchAll",
+      "value-not-allowed",
+      "connectionString/paste/catchAll",
+      (m) => (connectionStringOf(m).paste = readerPaste()),
+      (m) => (connectionStringOf(m).paste = readerPaste({ catchAll: false })),
+    ],
+    [
+      "connectionString/paste/urlForm/queryParameter",
+      "wrong-type",
+      "connectionString/paste/urlForm/queryParameter",
+      (m) => (connectionStringOf(m).paste = formPaste()),
+      (m) => (connectionStringOf(m).paste = formPaste({ queryParameter: null })),
+    ],
+    [
+      "declaredFields/0/dialog/control/numeric",
+      // The control is a branch of the dialog's oneOf, so a value no branch admits fails every branch.
+      "no-variant",
+      "declaredFields/0/dialog",
+      (m) => declaringRouteNote(m, { kind: "text", typing: "free", monospace: false }),
+      (m) => declaringRouteNote(m, { kind: "text", typing: "free", monospace: false, numeric: false }),
+    ],
+    [
+      "dialog/shownWhen",
+      "too-few",
+      "dialog/shownWhen",
+      (m) => delete connectionOf(m).dialog.shownWhen,
+      (m) => (connectionOf(m).dialog.shownWhen = []),
+    ],
+    ["import", "wrong-type", "import", (m) => delete connectionOf(m).import, (m) => (connectionOf(m).import = null)],
+  ];
+
+  test.each(converted)(
+    "a manifest that leaves out %s is admitted, and one stating its explicit none is refused as %s",
+    (_member, rule, pointer, leaveOut, stateNone) => {
+      expect(refusalsFor(manifest(leaveOut))).toEqual([]);
+      expect(refusalsFor(manifest(stateNone))).toEqual([refusal(rule, `${CONNECTION}/${pointer}`)]);
+    },
+  );
+
+  // Each deleted member is named by a function the package would export: no engine stated one and Studio bound none,
+  // so each is gone from the schema and refused as any unknown key is (#3247).
+  test("a manifest stating a host hint, a host identity, a URL TLS reader or a field rule check is refused as an unknown key", () => {
+    const stated = (change: (m: Json) => void) => refusalsFor(manifest(change));
+
+    expect(stated((m) => (connectionOf(m).hostHint = "hostHint"))).toEqual([
+      refusal("unknown-key", CONNECTION, "hostHint"),
+    ]);
+    expect(stated((m) => (connectionOf(m).hostIdentity = "hostIdentity"))).toEqual([
+      refusal("unknown-key", CONNECTION, "hostIdentity"),
+    ]);
+    expect(stated((m) => Object.assign(connectionStringOf(m), { urlTls: "urlTls", paste: readerPaste() }))).toEqual([
+      refusal("unknown-key", `${CONNECTION}/connectionString`, "urlTls"),
+    ]);
+    expect(
+      stated(
+        (m) =>
+          (connectionOf(m).fieldRules = [
+            { field: "host", required: "Enter a host.", format: null, charRange: null, check: "hostCheck" },
+          ]),
+      ),
+    ).toEqual([refusal("unknown-key", `${CONNECTION}/fieldRules/0`, "check")]);
+  });
+
+  test("a seed-only block stating a projection refusal is refused as an unknown key", () => {
+    // Nothing read the sentence since the served records replaced the generated catalog: another engine's seed carrying
+    // a seed-only field is refused at load, and its projection copies only the fields its own engine declares.
+    const stated = manifest(
+      (m) =>
+        (connectionOf(m).seedOnly = {
+          fields: ["database"],
+          scope: "each",
+          refusal: "{field} is ExampleDB only.",
+          projectionRefusal: 'Seed connection "{id}" of type "{type}" carries an ExampleDB field.',
+        }),
+    );
+
+    expect(refusalsFor(stated)).toEqual([refusal("unknown-key", `${CONNECTION}/seedOnly`, "projectionRefusal")]);
+  });
+});
+
+describe("the optional facts of the object model and the editor's dialect", () => {
+  const ENGINE = "/engines/0";
+  /** The model's agent walk scope reading the session's default container, then `members`. */
+  const sessionDefaultScope = (members: Json = {}) => ({ mode: "session-default", whenNoDefault: null, ...members });
+  // Each converted member by its path, the rule its explicit none is refused as, the pointer of that refusal, a change
+  // that leaves it out and a change that states its explicit none (#3247): absence is the member's only spelling of none.
+  // Each change is made to the fixture whose package offers objects.tree and whose engine states `objectModel()`.
+  const converted: readonly (readonly [string, SchemaRefusalRule, string, (m: Json) => void, (m: Json) => void])[] = [
+    [
+      "objects/rowActions",
+      "too-few",
+      "objects/rowActions",
+      (m) => delete objectsOf(m).rowActions,
+      (m) => (objectsOf(m).rowActions = []),
+    ],
+    [
+      "objects/tablesNeedContainer",
+      "value-not-allowed",
+      "objects/tablesNeedContainer",
+      (m) => delete objectsOf(m).tablesNeedContainer,
+      (m) => (objectsOf(m).tablesNeedContainer = false),
+    ],
+    [
+      "objects/objectKinds/0/group",
+      "wrong-type",
+      "objects/objectKinds/0/group",
+      (m) => delete objectsOf(m).objectKinds[0].group,
+      (m) => (objectsOf(m).objectKinds[0].group = null),
+    ],
+    [
+      "objects/agentWalkScope/alsoWalk",
+      // The scope is a branch of the member's oneOf with null, so a value no branch admits fails every branch.
+      "no-variant",
+      "objects/agentWalkScope",
+      (m) => (objectsOf(m).agentWalkScope = sessionDefaultScope()),
+      (m) => (objectsOf(m).agentWalkScope = sessionDefaultScope({ alsoWalk: [] })),
+    ],
+    [
+      "objects/keyScan",
+      "wrong-type",
+      "objects/keyScan",
+      (m) => delete objectsOf(m).keyScan,
+      (m) => (objectsOf(m).keyScan = null),
+    ],
+    [
+      "editor/dialect/offersColumnProfiling",
+      "value-not-allowed",
+      "editor/dialect/offersColumnProfiling",
+      (m) => (editorOf(m).dialect = dialect()),
+      (m) => (editorOf(m).dialect = { ...dialect(), offersColumnProfiling: false }),
+    ],
+  ];
+
+  test.each(converted)(
+    "a manifest that leaves out %s is admitted, and one stating its explicit none is refused as %s",
+    (_member, rule, pointer, leaveOut, stateNone) => {
+      expect(refusalsFor(modelled(leaveOut))).toEqual([]);
+      expect(refusalsFor(modelled(stateNone))).toEqual([refusal(rule, `${ENGINE}/${pointer}`)]);
+    },
+  );
+});
+
+describe("the optional facts of the agent overlay and the SQL statements", () => {
+  const DIALECT = "/engines/0/agent/overlay/dialect";
+  const WINDOW = "/engines/0/sqlStatements/previewTimeWindow";
+  /** The fixture's engine stating SQL statement facts at their none values but a preview window, then `members`. */
+  const windowed = (members: Json = {}) =>
+    manifest((m) => {
+      m.engines[0].sqlStatements = {
+        identifierQuoting: null,
+        terminator: "semicolon",
+        previewTimeWindow: { column: "acme_at", since: "acme_now() - 7", note: "Reads the newest window.", ...members },
+        writtenIn: null,
+        selectRowBound: "limit",
+        constantPredicate: true,
+        multiRowInsert: true,
+        countExpression: "COUNT(*)",
+        requestFunctions: null,
+      };
+    });
+  // Each converted member by its pointer, the rule its explicit none is refused as, the manifest that leaves it out and
+  // the manifest that states its explicit none (#3247): absence is the member's only spelling of none.
+  const converted: readonly (readonly [string, SchemaRefusalRule, () => Json, () => Json])[] = [
+    [
+      `${DIALECT}/catalogRead/retry`,
+      "wrong-type",
+      () => dialected((m) => delete sqlDialectOf(m).catalogRead.retry),
+      () => dialected((m) => (sqlDialectOf(m).catalogRead.retry = null)),
+    ],
+    [
+      `${DIALECT}/profileComposition/uncountableType`,
+      "wrong-type",
+      () => dialected((m) => delete sqlDialectOf(m).profileComposition.uncountableType),
+      () => dialected((m) => (sqlDialectOf(m).profileComposition.uncountableType = null)),
+    ],
+    [`${WINDOW}/examples`, "too-few", () => windowed(), () => windowed({ examples: [] })],
+  ];
+
+  test.each(converted)(
+    "a manifest that leaves out %s is admitted, and one stating its explicit none is refused as %s",
+    (pointer, rule, leftOut, statedNone) => {
+      expect(refusalsFor(leftOut())).toEqual([]);
+      expect(refusalsFor(statedNone())).toEqual([refusal(rule, pointer)]);
+    },
+  );
+
+  // Studio bound no grounding derivation and ran no package's SQL generator function, so no engine stated either and
+  // a package that did was refused; both are gone from the schema and refused as any unknown key is (#3247).
+  test("a manifest stating a grounding derivation or SQL generator forms is refused as an unknown key", () => {
+    expect(refusalsFor(dialected((m) => (agentOf(m).overlay.grounding = null)))).toEqual([
+      refusal("unknown-key", "/engines/0/agent/overlay", "grounding"),
+    ]);
+    expect(refusalsFor(manifest((m) => (m.engines[0].sqlGenerators = null)))).toEqual([
+      refusal("unknown-key", "/engines/0", "sqlGenerators"),
+    ]);
   });
 });

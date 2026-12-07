@@ -117,7 +117,6 @@ function withSqlOverlay(engine: EditableEngine, capture = false): void {
             statistics: "catalogStatistics",
           },
           declaredSchema: "declaredSchema",
-          retry: null,
           commandShaped: false,
           mapRows: null,
         },
@@ -125,12 +124,10 @@ function withSqlOverlay(engine: EditableEngine, capture = false): void {
         profileComposition: {
           shapeTests: { email: "emailShapeTest", digitRun: "digitRunShapeTest" },
           incomparableType: { source: "\\bjson\\b", flags: "i" },
-          uncountableType: null,
         },
         statistics: { probe: null, build: "statisticsBuild", limitNote: null },
         catalogCapture: capture ? { kinds: ["columns", "indexes"], build: "captureBuild", kindWords: [] } : null,
       },
-      grounding: null,
     },
   };
 }
@@ -1197,9 +1194,9 @@ describe("readPackageConnectionImport", () => {
 
   test("a host defect is thrown before the importer is called", () => {
     const counted = counting(importing([]) as ProviderFunction);
-    // A package engine stating no import.
+    // A package engine that leaves its import out.
     const silent = importEngine(counted.reader as ProviderFunction, (declaration) => {
-      declaration.connection.import = null;
+      delete declaration.connection.import;
     });
     expect(() => readPackageConnectionImport(silent, "text")).toThrow(TypeError);
     expect(counted.calls).toEqual([]);

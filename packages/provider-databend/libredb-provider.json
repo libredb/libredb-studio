@@ -51,10 +51,8 @@
           "accepted": false,
           "dialogOffersUri": false,
           "scheme": "databend",
-          "urlTls": null,
           "paste": {
             "reader": "pasteReader",
-            "catchAll": false,
             "formats": [
               "databend://",
               "databend+http://",
@@ -131,7 +129,6 @@
           ],
           "placement": [],
           "options": [],
-          "shownWhen": [],
           "absentValues": []
         },
         "hostUriSchemes": [
@@ -151,8 +148,7 @@
             "field": "user",
             "required": "User is required: Databend signs in every request as a SQL user, root on a fresh self-hosted node. Nothing was sent.",
             "format": null,
-            "charRange": null,
-            "check": null
+            "charRange": null
           },
           {
             "field": "warehouse",
@@ -164,13 +160,9 @@
               },
               "sentence": "Warehouse must be 1 to 63 letters, digits, hyphens or underscores, as the warehouse is named in Databend Cloud. Nothing was sent."
             },
-            "charRange": null,
-            "check": null
+            "charRange": null
           }
         ],
-        "hostHint": null,
-        "hostIdentity": null,
-        "import": null,
         "connectBudgetMs": null,
         "billedCompute": {
           "resumedWhen": "named",
@@ -298,8 +290,7 @@
         "updateTarget": {
           "dashCommentNeedsSeparator": false,
           "extraQueryOpeners": [],
-          "extraSetOperators": [],
-          "selectListHeads": []
+          "extraSetOperators": []
         },
         "completion": {
           "formatSegment": null,
@@ -393,7 +384,6 @@
                 "binary_float",
                 "money"
               ],
-              "boolean": [],
               "timestamp": [
                 "timestamp",
                 "timestamp without time zone",
@@ -435,13 +425,9 @@
             "-Infinity": "'-inf'::FLOAT"
           },
           "insertForm": "values",
-          "rewriteDeclared": null,
           "declareFromSample": null,
-          "typedLiteral": "databendLiteral",
-          "columnWriters": null,
-          "createTableKey": null
-        },
-        "insertDocuments": null
+          "typedLiteral": "databendLiteral"
+        }
       },
       "migrationDdl": {
         "tableDdl": "written",
@@ -481,7 +467,6 @@
           "Databend's CREATE TABLE has no primary-key constraint."
         ]
       },
-      "sqlGenerators": null,
       "sqlStatements": {
         "identifierQuoting": "backtick-always",
         "terminator": "semicolon",
@@ -556,8 +541,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "view",
@@ -573,8 +557,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "materialized_view",
@@ -590,8 +573,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "dynamic_table",
@@ -607,13 +589,10 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
-        "rowActions": [],
         "containersNameKinds": false,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,

@@ -195,7 +195,8 @@ describe("the manifest", () => {
       expect(objects.containerPathShapes).toBe((legacy.containerPathShapes ?? "exact") as never);
       expect(objects.declaresForeignKeys).toBe(legacy.declaresForeignKeys as boolean);
       expect(objects.agentWalkScope).toBeNull();
-      // The members the legacy capabilities left out, each the default an absent member read as.
+      // The members the legacy capabilities left out: the manifest leaves out the ones it may, and states each other at the
+      // default an absent member read as.
       expect({
         containerNameSpelling: objects.containerNameSpelling,
         rowActions: objects.rowActions,
@@ -206,9 +207,9 @@ describe("the manifest", () => {
         schemaDiffScope: objects.schemaDiffScope,
       }).toEqual({
         containerNameSpelling: legacy.containerNameSpelling ?? null,
-        rowActions: legacy.rowActions ?? [],
+        rowActions: legacy.rowActions,
         containersNameKinds: legacy.containersNameKinds ?? false,
-        tablesNeedContainer: legacy.tablesNeedContainer ?? false,
+        tablesNeedContainer: legacy.tablesNeedContainer,
         tablesAreDerivedGroupings: legacy.tablesAreDerivedGroupings ?? false,
         maskedNameKinds: legacy.maskedNameKinds ?? [],
         schemaDiffScope: legacy.schemaDiffScope ?? null,
@@ -227,7 +228,8 @@ describe("the manifest", () => {
         countIsListing: kind.countIsListing ?? false,
         enumeratedBy: kind.enumeratedBy ?? null,
         machineNames: kind.machineNames ?? null,
-        group: kind.group ?? null,
+        // A kind the legacy capabilities drew in its container leaves its group out, as the manifest does.
+        group: kind.group,
         acceptsRowWrites: kind.acceptsRowWrites ?? false,
         acceptsSourceEdits: kind.acceptsSourceEdits ?? false,
       }));

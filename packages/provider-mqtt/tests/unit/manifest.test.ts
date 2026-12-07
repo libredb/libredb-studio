@@ -38,7 +38,7 @@ describe("the manifest", () => {
     expect(objects).toBeDefined();
     if (objects === undefined) return;
     expect(objects.containerLevels).toEqual([]);
-    expect(objects.rowActions).toEqual([]);
+    expect(objects.rowActions).toBeUndefined();
     expect(objects.objectKinds.map((kind) => kind.id)).toEqual(MQTT_OBJECT_KINDS.map((kind) => kind.id));
     for (const served of MQTT_OBJECT_KINDS) {
       expect(objects.objectKinds.find((kind) => kind.id === served.id)).toMatchObject({

@@ -223,7 +223,7 @@ describe("classifying an objective into a workflow", () => {
   /** A catalog of one package engine whose row grants it `data`, its own declared language. */
   const grantingCatalog = (data: NonNullable<StatementLanguageData>) => {
     const manifest = admittedManifest("acmeclassified", (declared) => {
-      declared.agent = { statementLanguage: data.name, overlay: { dialect: null, grounding: null } };
+      declared.agent = { statementLanguage: data.name, overlay: { dialect: null } };
       withStatementLanguageData(declared, data);
     });
     const pkg = admittedFor("acme-classified", manifest);
@@ -338,7 +338,7 @@ describe("classifying an objective into a workflow", () => {
     const data = acmeanalysisData("acmeanalysed", "run_acme_read");
     const agent = data.agent as NonNullable<typeof data.agent>;
     const manifest = admittedManifest("acmeanalysedengine", (declared) => {
-      declared.agent = { statementLanguage: data.name, overlay: { dialect: null, grounding: null } };
+      declared.agent = { statementLanguage: data.name, overlay: { dialect: null } };
       withStatementLanguageData(declared, data);
     });
     const pkg = admittedFor("acme-analysed", manifest);

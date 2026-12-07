@@ -59,7 +59,6 @@
           "accepted": true,
           "dialogOffersUri": true,
           "scheme": null,
-          "urlTls": null,
           "paste": null,
           "seedCheck": null
         },
@@ -97,15 +96,11 @@
               ]
             }
           ],
-          "shownWhen": [],
           "absentValues": []
         },
         "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
-        "hostHint": null,
-        "hostIdentity": null,
-        "import": null,
         "connectBudgetMs": null
       },
       "facets": {
@@ -125,8 +120,7 @@
       "agent": {
         "statementLanguage": "kafkaread",
         "overlay": {
-          "dialect": null,
-          "grounding": null
+          "dialect": null
         }
       },
       "statementLanguageData": null,
@@ -137,7 +131,6 @@
         "explainFormat": null,
         "dialect": {
           "name": "kafka",
-          "offersColumnProfiling": false,
           "offersCodeGeneration": false,
           "offersCountQuery": false,
           "offersSqlExport": true,
@@ -217,8 +210,7 @@
         "updateTarget": {
           "dashCommentNeedsSeparator": false,
           "extraQueryOpeners": [],
-          "extraSetOperators": [],
-          "selectListHeads": []
+          "extraSetOperators": []
         },
         "completion": {
           "formatSegment": null,
@@ -278,7 +270,6 @@
               ],
               "integer": ["year"],
               "numeric": ["numeric", "decimal", "number", "binary_double", "binary_float", "money"],
-              "boolean": [],
               "timestamp": [
                 "timestamp",
                 "timestamp without time zone",
@@ -310,21 +301,15 @@
             "-Infinity": "'-Infinity'"
           },
           "insertForm": "select",
-          "rewriteDeclared": null,
           "declareFromSample": null,
-          "typedLiteral": null,
-          "columnWriters": null,
-          "createTableKey": null
-        },
-        "insertDocuments": null
+          "typedLiteral": null
+        }
       },
       "migrationDdl": {
         "tableDdl": "refused",
         "refusal": "-- Apache Kafka: Cannot generate table DDL. A topic holds messages, not rows with declared columns, so there is no column definition to change.",
-        "transactionWrapper": null,
         "reasons": ["A topic holds messages, not rows with declared columns, so there is no column definition to change."]
       },
-      "sqlGenerators": null,
       "policy": {
         "writeReach": "none",
         "readsFileAccessPosture": false,

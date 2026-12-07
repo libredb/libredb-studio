@@ -330,10 +330,6 @@ describe("POST /api/db/test-connection for a provider package's engine", () => {
       [{ host: "Bad Host", database: "d" }, "Host is letters, digits, dots and hyphens."],
       [{ host: "db.local", user: "ab" }, "User is 3 to 16 characters."],
       [{ host: "db.local" }, "Enter the database. Nothing was sent."],
-      [
-        { host: "db.local", user: "writer", password: randomUUID() },
-        "This LibreDB Studio cannot run the check the provider package declares for the field password, so it does not send this connection.",
-      ],
     ];
     for (const [fields, sentence] of refusals) {
       const { status, body } = await routeAnswer({ type, ...fields });
@@ -341,9 +337,10 @@ describe("POST /api/db/test-connection for a provider package's engine", () => {
     }
     expect(seen).toEqual([]);
 
-    // A hidden database is not checked, and an empty password passes the named check.
+    // A hidden database is not checked, and a password, empty or not, is held to no rule.
     for (const fields of [
       { host: "db.local", user: "writer" },
+      { host: "db.local", user: "writer", password: randomUUID() },
       { host: "db.local", user: "reader", database: "d", password: "" },
     ]) {
       seen.length = 0;
@@ -355,7 +352,7 @@ describe("POST /api/db/test-connection for a provider package's engine", () => {
     expect(factoryCalls).toEqual([]);
   });
 
-  test("Test Connection's route refuses exactly the connections the dialog refuses for a provider package's engine, its named check included", async () => {
+  test("Test Connection's route refuses exactly the connections the dialog refuses for a provider package's engine", async () => {
     const type = "acmetested";
     // The dialog's form of the same declaration, composed from the browser's copy of its catalog entry.
     const form = engineConnectionForm(plantedClientCatalog([type], [], { [type]: withFieldRules }).client, type);
@@ -390,15 +387,8 @@ describe("POST /api/db/test-connection for a provider package's engine", () => {
         });
       }
     }
-    // The control that the corpus holds both answers, the named check's refusal among them.
-    expect(refused).toBe(9);
-    expect(
-      corpus.some(
-        (fields) =>
-          connectionFieldRefusal(form, fields) ===
-          "This LibreDB Studio cannot run the check the provider package declares for the field password, so it does not send this connection.",
-      ),
-    ).toBe(true);
+    // The control that the corpus holds both answers.
+    expect(refused).toBe(7);
   });
 
   test("a health failure answers the degraded success with Studio's sentence naming its code, and the session is still closed", async () => {

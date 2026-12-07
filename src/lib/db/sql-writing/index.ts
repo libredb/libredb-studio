@@ -74,13 +74,10 @@ interface SlotFunctions {
   readonly quoteIdentifier: SqlWritingSpec["quoteIdentifier"];
   readonly placeholder: NonNullable<SqlWritingSpec["placeholder"]>;
   readonly temporalLiteral: NonNullable<SqlWritingSpec["temporalLiteral"]>;
-  readonly insertDocuments: NonNullable<SqlWritingSpec["insertDocuments"]>;
   readonly boundEdit: NonNullable<InlineEditSpec["boundEdit"]>;
   readonly binaryLiteral: ExportSpec["binaryLiteral"];
-  readonly rewriteDeclared: NonNullable<ExportSpec["rewriteDeclared"]>;
   readonly declareFromSample: NonNullable<ExportSpec["declareFromSample"]>;
   readonly typedLiteral: NonNullable<ExportSpec["typedLiteral"]>;
-  readonly columnWriters: NonNullable<ExportSpec["columnWriters"]>;
   readonly createTableKeyClause: CreateTableKeyClause;
 }
 
@@ -130,7 +127,6 @@ export const SQL_WRITING_FUNCTIONS: SharedSqlWritingFunctions = frozenSlots({
   },
   placeholder: { placeholderAtP, placeholderColon, placeholderDollar, placeholderQuestion },
   temporalLiteral: {},
-  insertDocuments: {},
   boundEdit: {},
   binaryLiteral: {
     binaryBinaryHex,
@@ -141,10 +137,8 @@ export const SQL_WRITING_FUNCTIONS: SharedSqlWritingFunctions = frozenSlots({
     binaryUnhex,
     binaryZeroX,
   },
-  rewriteDeclared: {},
   declareFromSample: {},
   typedLiteral: {},
-  columnWriters: {},
   createTableKeyClause: {},
 } satisfies SharedSqlWritingFunctions);
 
@@ -194,13 +188,10 @@ const SLOT_PATHS: Readonly<Record<SqlWritingSlot, string>> = {
   quoteIdentifier: "sqlWriting.quoteIdentifier",
   placeholder: "sqlWriting.placeholder",
   temporalLiteral: "sqlWriting.temporalLiteral",
-  insertDocuments: "sqlWriting.insertDocuments",
   boundEdit: "sqlWriting.inlineEdit.boundEdit",
   binaryLiteral: "sqlWriting.export.binaryLiteral",
-  rewriteDeclared: "sqlWriting.export.rewriteDeclared",
   declareFromSample: "sqlWriting.export.declareFromSample",
   typedLiteral: "sqlWriting.export.typedLiteral",
-  columnWriters: "sqlWriting.export.columnWriters",
   createTableKeyClause: "sqlWriting.export.createTableKey.clause",
 };
 
@@ -285,12 +276,15 @@ function inlineEditOf(edit: SqlWritingEntry["inlineEdit"], bind: Binder) {
 
 /**
  * The type vocabulary `vocabulary` declares: the bare type families as one record of each name to its kind, built kind
- * by kind in the declared kind order, and each pattern compiled once, here, from its source and flags. The record is
- * frozen and the patterns are not, since a RegExp's `lastIndex` is the engine's to write.
+ * by kind in the declared kind order, the boolean family a declaration leaves out composed as no name, and each pattern
+ * compiled once, here, from its source and flags. The record is frozen and the patterns are not, since a RegExp's
+ * `lastIndex` is the engine's to write.
  */
 function vocabularyOf(vocabulary: SqlWritingEntry["export"]["typeVocabulary"]): ExportTypeVocabulary {
+  const declared = vocabulary.bareTypeFamily;
+  const families: Readonly<Record<InferredKind, readonly string[]>> = { ...declared, boolean: declared.boolean ?? [] };
   const bareTypeFamily: Record<string, InferredKind> = Object.fromEntries(
-    (Object.entries(vocabulary.bareTypeFamily) as [InferredKind, readonly string[]][]).flatMap(([kind, names]) =>
+    (Object.entries(families) as [InferredKind, readonly string[]][]).flatMap(([kind, names]) =>
       names.map((name) => [name, kind]),
     ),
   );
@@ -316,14 +310,16 @@ function typedLiteralOf(facts: SqlWritingEntry["export"], vocabulary: ExportType
   return { typedLiteral: compositeLiteralWriter(compositeLiterals, vocabulary, nonFinite, named) };
 }
 
-/** The export hooks `facts` declares, each bound through `bind`, a hook stated as null left out. */
+/**
+ * The export hooks `facts` declares, each bound through `bind`, a hook stated as null left out, and the CREATE TABLE key
+ * a declaration leaves out composed as none.
+ */
 function optionalHooksOf(facts: SqlWritingEntry["export"], vocabulary: ExportTypeVocabulary, bind: Binder) {
-  const { rewriteDeclared, declareFromSample, columnWriters, createTableKey } = facts;
+  const { declareFromSample } = facts;
+  const createTableKey = facts.createTableKey ?? null;
   return {
-    ...(rewriteDeclared === null ? {} : { rewriteDeclared: bind("rewriteDeclared", rewriteDeclared) }),
     ...(declareFromSample === null ? {} : { declareFromSample: bind("declareFromSample", declareFromSample) }),
     ...typedLiteralOf(facts, vocabulary, bind),
-    ...(columnWriters === null ? {} : { columnWriters: bind("columnWriters", columnWriters) }),
     ...(createTableKey === null
       ? {}
       : {
@@ -355,7 +351,6 @@ function exportOf(facts: SqlWritingEntry["export"], bind: Binder): ExportSpec {
 
 /** The SQL writing row `entry` declares, each function bound through `bind`. */
 function composeWith(entry: SqlWritingEntry, bind: Binder): SqlWritingSpec {
-  const { insertDocuments } = entry;
   return Object.freeze({
     escapeLiteral: bind("escapeLiteral", entry.escapeLiteral),
     unescapeLiteral: bind("unescapeLiteral", entry.unescapeLiteral),
@@ -364,7 +359,6 @@ function composeWith(entry: SqlWritingEntry, bind: Binder): SqlWritingSpec {
     temporalLiteral: temporalLiteralOf(entry.temporalLiteral, bind),
     inlineEdit: inlineEditOf(entry.inlineEdit, bind),
     export: exportOf(entry.export, bind),
-    ...(insertDocuments === null ? {} : { insertDocuments: bind("insertDocuments", insertDocuments) }),
   });
 }
 
@@ -372,8 +366,7 @@ function composeWith(entry: SqlWritingEntry, bind: Binder): SqlWritingSpec {
  * Engine `id`'s SQL writing row, composed from `entry`, its projected SQL writing, and `own`, its package's own
  * functions, as Studio's server composes it: each function bound by `binder`, a shared function by its vocabulary name
  * for any engine and a package's own function at its slot from `own`, `placeholder` bound or null, `temporalLiteral`
- * bound, written from its templates (`temporalLiteralOf`) or null, `insertDocuments` bound or left out, the inline edit
- * by `inlineEditOf` and the export by `exportOf`. The row and every record in it are frozen, a type pattern apart; a
+ * bound, written from its templates (`temporalLiteralOf`) or null, the inline edit by `inlineEditOf` and the export by `exportOf`. The row and every record in it are frozen, a type pattern apart; a
  * type name set is read-only by its `ReadonlySet` type, since freezing a Set does not stop its `add`.
  *
  * @throws {Error} Naming the engine, the name and the slot's path, for a name that is none of Studio's shared SQL

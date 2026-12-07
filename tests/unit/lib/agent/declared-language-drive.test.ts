@@ -275,7 +275,7 @@ async function withPackageCatalog<T>(body: () => Promise<T>): Promise<T> {
             engine: PKG_READ,
             honours: ["readOnly"],
             edit: (engine) => {
-              engine.agent = { statementLanguage: PKG_LANGUAGE.name, overlay: { dialect: null, grounding: null } };
+              engine.agent = { statementLanguage: PKG_LANGUAGE.name, overlay: { dialect: null } };
               withStatementLanguageData(engine, PKG_LANGUAGE);
             },
           },
@@ -293,7 +293,7 @@ async function withPackageCatalog<T>(body: () => Promise<T>): Promise<T> {
             edit: (engine) => {
               engine.agent = {
                 statementLanguage: PKG_ANALYSIS_LANGUAGE.name,
-                overlay: { dialect: null, grounding: null },
+                overlay: { dialect: null },
               };
               withStatementLanguageData(engine, PKG_ANALYSIS_LANGUAGE);
             },

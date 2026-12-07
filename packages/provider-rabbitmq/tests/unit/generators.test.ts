@@ -89,7 +89,6 @@ describe("the rabbitmq dialect's records", () => {
   test("offers no profile, model, count statement or SQL export", () => {
     expect({ ...dialect, generators: null }).toEqual({
       name: "rabbitmq",
-      offersColumnProfiling: false,
       offersCodeGeneration: false,
       offersCountQuery: false,
       offersSqlExport: false,

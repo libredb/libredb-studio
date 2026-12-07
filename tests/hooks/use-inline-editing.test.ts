@@ -681,12 +681,15 @@ describe("useInlineEditing", () => {
     test("a package SQL engine whose grammar states a TOP clause applies an edit of its Generate Query rows, and one stating none refuses it", async () => {
       // #2265: SQL Server's Generate Query writes SELECT TOP 100, and the key check read TOP 100 as the first item.
       const generated = "SELECT TOP 100\n  id,\n  name\nFROM users\nWHERE 1=1;";
+      // An engine stating no select list head leaves the member out (#3247).
       const applying = async (heads: readonly string[]) => {
         const { catalog, engine } = plantedSqlEngine({
           edit: (planted) => {
             declaring("placeholderQuestion")(planted as Record<string, Record<string, unknown>>);
-            (planted.sqlText as { updateTarget: { selectListHeads: readonly string[] } }).updateTarget.selectListHeads =
-              heads;
+            const updateTarget = (planted.sqlText as { updateTarget: { selectListHeads?: readonly string[] } })
+              .updateTarget;
+            if (heads.length > 0) updateTarget.selectListHeads = heads;
+            else delete updateTarget.selectListHeads;
           },
         });
         const { result } = renderHook(

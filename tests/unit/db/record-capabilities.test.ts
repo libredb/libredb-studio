@@ -237,9 +237,6 @@ const NOT_OFFERED = {
   defaultPort: null,
 };
 
-/** The column profile member of a record that does not offer the profile: the profiler withheld. */
-const NO_PROFILE = { supportsColumnProfiling: false };
-
 /** The schema refresh pattern of a record that declares none: one matching no text. */
 const NO_REFRESH = { schemaRefreshPattern: "(?!)" };
 
@@ -288,6 +285,14 @@ const PLANTED_MAINTENANCE_SPECS = {
   kill: { label: "End Acme session", perEntity: false, global: false },
 };
 
+/** The preview window a planted engine states, with one example line. */
+const PLANTED_WINDOW = {
+  column: "acme_at",
+  since: "acme_now() - 7",
+  note: "Reads the newest window.",
+  examples: ["Narrow the window to read less of {table}."],
+};
+
 /**
  * The SQL statement facts a planted engine states, each fact away from its none value, in neutral words, but its request
  * functions, which compose no capability and need a function table.
@@ -295,7 +300,7 @@ const PLANTED_MAINTENANCE_SPECS = {
 const PLANTED_SQL_STATEMENTS: SqlStatements = {
   identifierQuoting: "backtick-always",
   terminator: "none",
-  previewTimeWindow: { column: "acme_at", since: "acme_now() - 7", note: "Reads the newest window.", examples: [] },
+  previewTimeWindow: PLANTED_WINDOW,
   writtenIn: "Acme SQL",
   selectRowBound: "top",
   constantPredicate: false,
@@ -330,11 +335,6 @@ function offeringMaintenance(manifest: EditableManifest): void {
   calls.maintenance = { ...calls.maintenance, run: "offered" };
 }
 
-/** An engine edit stating no SQL generator forms of its own, so Studio writes its names with its own. */
-function statingNoGeneratorForms(engine: EditableEngine): void {
-  (engine as Record<string, unknown>).sqlGenerators = null;
-}
-
 /** The words of `text`, for the test that no reason names an engine. */
 const wordsOf = (text: string) => new Set(text.split(/[^A-Za-z0-9_-]+/));
 
@@ -345,7 +345,6 @@ describe("record capabilities", () => {
 
   test("a package engine's capabilities leave the column profile to the language rule exactly where its record offers it, and withhold it otherwise, so no menu offers what the route refuses", () => {
     const json = (row: boolean) => (engine: EditableEngine) => {
-      statingNoGeneratorForms(engine);
       const held = HELD_EDITOR_LANGUAGES.json;
       (engine.editor as Record<string, unknown>).language = {
         queryLanguage: "json",
@@ -365,12 +364,11 @@ describe("record capabilities", () => {
         };
       }
     };
-    // An engine stating no forms of its own whose execute honours readOnly and serves only the read-only statement
+    // An engine whose execute honours readOnly and serves only the read-only statement
     // session, composed as the server composes it.
     const readOnlyOnly = () => {
       const id = plantedEngineId();
       const raw = rawManifest(id);
-      statingNoGeneratorForms(raw.engines[0] as EditableEngine);
       ((raw.calls as Record<string, Record<string, unknown>>).console as Record<string, unknown>).execute = {
         honours: ["readOnly"],
         sessions: ["readOnly"],
@@ -384,13 +382,12 @@ describe("record capabilities", () => {
         capabilities: recordCapabilities(served, declaredSessionModel(served), servedPackage(served).session),
       };
     };
-    const offered = plantedSqlEngine({ edit: statingNoGeneratorForms });
+    const offered = plantedSqlEngine();
     expect(offered.record.offers.columnProfile).toBe(true);
     expect(Object.hasOwn(offered.capabilities, "supportsColumnProfiling")).toBe(false);
     expect(offersColumnProfiling(offered.capabilities, offered.record.client.editor.dialect)).toBe(true);
 
     const withheld = [
-      ["own forms", plantedSqlEngine()],
       ["read-only execute", readOnlyOnly()],
       ["json", plantedSqlEngine({ reviewed: false, edit: json(false) })],
       ["json with a row", plantedSqlEngine({ reviewed: false, edit: json(true) })],
@@ -413,7 +410,7 @@ describe("record capabilities", () => {
         planted.capabilities.queryLanguage === "sql",
       ]);
     }
-    expect(withheld.map(([, planted]) => planted.capabilities.queryLanguage)).toEqual(["sql", "sql", "json", "json"]);
+    expect(withheld.map(([, planted]) => planted.capabilities.queryLanguage)).toEqual(["sql", "json", "json"]);
   });
 
   test("a member a provider refines per connection is named, never an engine", () => {
@@ -443,7 +440,7 @@ describe("record capabilities", () => {
     // Every planted answer holds each member as its classification says.
     const paged = plantedSqlEngine({ edit: withHostPaging() }).record;
     const stating = plantedSqlEngine({ edit: withSqlStatements(PLANTED_SQL_STATEMENTS) });
-    const profiled = plantedSqlEngine({ edit: statingNoGeneratorForms });
+    const profiled = plantedSqlEngine();
     const answers: [string, ProviderCapabilities, EngineRecord][] = [
       ...plantedEngines().map(([id, engine, declared, session]): [string, ProviderCapabilities, EngineRecord] => [
         id,
@@ -514,7 +511,6 @@ describe("record capabilities", () => {
       queryLanguage: "sql",
       supportsExplain: false,
       ...NOT_OFFERED,
-      ...NO_PROFILE,
       ...NO_REFRESH,
       ...NO_FORMAT,
       ...NO_MAINTENANCE,
@@ -534,8 +530,10 @@ describe("record capabilities", () => {
     expect(dialect.client.editor.explainFormat).toBe(STUDIO_HELD_NAMES.explainFormats[0]);
     expect(dialect.offers.explain).toBe(false);
     const { supportsSqlFormat: _sqlOnly, ...json } = noTree;
+    // Its record offers no column profile, so the profiler is withheld.
     expect(answerOf(ids.dialect)).toStrictEqual({
       ...json,
+      supportsColumnProfiling: false,
       queryLanguage: "json",
       queryDialect: plantedDialect().name as string,
     } as ProviderCapabilities);
@@ -639,7 +637,6 @@ describe("record capabilities", () => {
       queryLanguage: "sql",
       supportsExplain: false,
       ...NOT_OFFERED,
-      ...NO_PROFILE,
       ...NO_REFRESH,
       ...NO_CALLS,
     };
@@ -781,8 +778,8 @@ describe("record capabilities", () => {
     expect(capabilities.supportsConstantPredicate).toBe(false);
     expect(capabilities.supportsMultiRowInsert).toBe(false);
     expect(capabilities.countExpression).toBe("ACME_COUNT(*)");
-    // The window by reference, frozen with the admitted manifest.
-    expect(capabilities.previewTimeWindow).toBe(facts.previewTimeWindow);
+    // The window as stated, frozen.
+    expect(capabilities.previewTimeWindow).toEqual(PLANTED_WINDOW);
     expect(Object.isFrozen(capabilities.previewTimeWindow)).toBe(true);
     // The answer holds no undefined member: it equals its own JSON round trip.
     expect(JSON.parse(JSON.stringify(capabilities))).toEqual(capabilities);
@@ -812,7 +809,7 @@ describe("record capabilities", () => {
     expect(fetchFirst.selectRowBound).toBe("fetch-first");
     expect(Object.values(terminated)).not.toContain(PLANTED_SQL_STATEMENTS.writtenIn);
     // Every other member is the answer of the same engine stating none.
-    const none = plantedSqlEngine({ edit: statingNoGeneratorForms }).capabilities;
+    const none = plantedSqlEngine().capabilities;
     const composed = new Set([
       "identifierQuoting",
       "statementTerminator",
@@ -825,6 +822,15 @@ describe("record capabilities", () => {
     const rest = (answer: ProviderCapabilities) =>
       Object.fromEntries(Object.entries(answer).filter(([member]) => !composed.has(member)));
     expect(rest(capabilities)).toEqual(rest(none));
+  });
+
+  test("a preview window stating no examples composes an empty list", () => {
+    const { column, since, note } = PLANTED_WINDOW;
+    const capabilities = plantedSqlEngine({
+      edit: withSqlStatements({ ...PLANTED_SQL_STATEMENTS, previewTimeWindow: { column, since, note } }),
+    }).capabilities;
+    expect(capabilities.previewTimeWindow).toEqual({ column, since, note, examples: [] });
+    expect(Object.isFrozen(capabilities.previewTimeWindow)).toBe(true);
   });
 
   test("statement facts stating no multi-row INSERT answer supportsMultiRowInsert false", () => {
@@ -841,7 +847,7 @@ describe("record capabilities", () => {
   });
 
   test("a record stating no SQL statement facts composes none of their members", () => {
-    const none = plantedSqlEngine({ edit: statingNoGeneratorForms });
+    const none = plantedSqlEngine();
     expect(none.record.sqlStatements).toBeNull();
     for (const member of [
       "identifierQuoting",
@@ -868,6 +874,20 @@ describe("record capabilities", () => {
     expect(Object.hasOwn(plantedSqlEngine().capabilities, "declaresForeignKeys")).toBe(false);
     // The legacy projection reads the model back without the claim, which stays a legacy provider's.
     expect(declaredObjectModel(claiming({ declaresForeignKeys: false }))).toStrictEqual(PLANTED_BARE_MODEL);
+  });
+
+  // The probe of `engines[].objects.maskedNameKinds` in the isolation ratchet's STAMPED_MEMBERS: at its none, an empty
+  // list, no kind's names are masked, the permissive claim.
+  test("a model that masks a kind's names declares machine redaction for it, and one that masks none declares none", () => {
+    const catalog = plantedCapabilitiesCatalog();
+    const answerOf = (id: string) => {
+      const planted = plantedRecord(catalog, id);
+      return recordCapabilities(planted, declaredSessionModel(planted), servedPackage(planted).session);
+    };
+    expect(PLANTED_RICH_MODEL.maskedNameKinds).toEqual(["recipe"]);
+    expect(answerOf(PLANTED_CAPABILITY_ENGINES.modelled).machineRedaction).toEqual({ maskedNameKinds: ["recipe"] });
+    expect(PLANTED_BARE_MODEL.maskedNameKinds).toEqual([]);
+    expect(Object.hasOwn(answerOf(PLANTED_CAPABILITY_ENGINES.bare), "machineRedaction")).toBe(false);
   });
 
   test("a package engine's maintenance controls are its session's declared maintenance, offered only where its package offers the run", () => {
@@ -1005,7 +1025,6 @@ describe("record capabilities", () => {
       queryLanguage: "sql",
       supportsExplain: false,
       ...NOT_OFFERED,
-      ...NO_PROFILE,
       ...NO_REFRESH,
       ...NO_FORMAT,
       ...NO_MAINTENANCE,
@@ -1086,7 +1105,6 @@ describe("record capabilities", () => {
       queryLanguage: "sql",
       supportsExplain: false,
       ...NOT_OFFERED,
-      ...NO_PROFILE,
       ...NO_REFRESH,
       ...NO_FORMAT,
       ...NO_MAINTENANCE,
@@ -1227,13 +1245,10 @@ describe("record capabilities", () => {
     const composed = recordCapabilities(planted, { ...PLANTED_TREE_MODEL, keyScan: shape }, walking);
     expect(composed.keyScan).toStrictEqual({ ...shape });
     expect(Object.isFrozen(composed.keyScan)).toBe(true);
-    // The member is the only one the shape changes, and a model that states none, null or absent, composes none.
+    // The member is the only one the shape changes, and a model that leaves the shape out composes none.
     const { keyScan: _shape, ...rest } = composed;
     expect(rest).toStrictEqual(recordCapabilities(planted, PLANTED_TREE_MODEL, walking));
     expect(Object.hasOwn(recordCapabilities(planted, PLANTED_TREE_MODEL, walking), "keyScan")).toBe(false);
-    expect(
-      Object.hasOwn(recordCapabilities(planted, { ...PLANTED_TREE_MODEL, keyScan: null }, walking), "keyScan"),
-    ).toBe(false);
     // The legacy projection reads the model back without the walk, which stays its provider's.
     expect(declaredObjectModel(composed)).toStrictEqual(PLANTED_TREE_MODEL);
   });

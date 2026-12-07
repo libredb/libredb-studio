@@ -77,7 +77,7 @@ mock.module("@/components/schema-explorer/ColumnList", () => ({
 
 import { TableItem as RenderedTableItem } from "@/components/schema-explorer/TableItem";
 import type { DialectOffers } from "@/lib/db/types";
-import { SQL_GENERATORS_REFUSED_SENTENCE } from "@/lib/db/query-generators";
+import { DIALECT_GENERATORS_REFUSED_SENTENCE } from "@/lib/db/query-generators";
 import type { DetailedObject } from "@/lib/db/detailed-object";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
 import { SYNTHETIC_ENTITY_CAPABILITIES } from "../../fixtures/maintenance-entity-operations";
@@ -434,13 +434,13 @@ describe("TableItem", () => {
           capabilities={caps({ queryLanguage: "sql" })}
           onGenerateSelect={onGenerateSelect}
           onGenerateCount={onGenerateCount}
-          statementsRefused={SQL_GENERATORS_REFUSED_SENTENCE}
+          statementsRefused={DIALECT_GENERATORS_REFUSED_SENTENCE}
         />,
       );
       const menu = within(getByTestId(surface));
       for (const label of ["Generate Query", "Generate Count Query"]) {
         const item = menu.getByText(label).closest('[role="menuitem"]') as HTMLElement;
-        expect(item.textContent).toBe(`${label}${SQL_GENERATORS_REFUSED_SENTENCE}`);
+        expect(item.textContent).toBe(`${label}${DIALECT_GENERATORS_REFUSED_SENTENCE}`);
         fireEvent.click(item);
       }
       expect(onGenerateSelect).not.toHaveBeenCalled();

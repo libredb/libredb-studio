@@ -290,7 +290,7 @@ describe("generateSelectQuery", () => {
 // The "double-always" declaration: the "double" arm leaves a plain lowercase
 // name bare and lets a `$` through bare, and a read policy that refuses a bare `$`
 // refused Studio's own Count of a table named `a$b`; this arm quotes every name.
-// The engine is a planted SQL package engine that states no SQL generator forms, so
+// The engine is a planted SQL package engine with no dialect, so
 // Studio's shared forms write its statements and the quoting reads the capabilities.
 // ============================================================================
 
@@ -321,7 +321,7 @@ describe('identifierQuoting "double-always"', () => {
 // The "backtick-always" declaration: an engine that folds a bare name to lower case
 // reads a bare `MyTable` as `mytable`, and the "backtick" arm above leaves a mixed-case
 // name bare. This arm backticks every name. The engine is a planted SQL package engine
-// that states no SQL generator forms, so Studio's shared forms write its statements and
+// with no dialect, so Studio's shared forms write its statements and
 // the quoting reads the capabilities.
 // ============================================================================
 
@@ -371,6 +371,14 @@ describe('containerNameSpelling "engine"', () => {
   test("a multi-part spelling is quoted part by part, and a one-part spelling as itself", () => {
     expect(quoteObjectPath(["lake", "a.b", "t"], BACKTICK, spelled)).toBe("`lake`.`a`.`b`.`t`");
     expect(quoteObjectPath(["lake", "c1", "t"], BACKTICK, spelled)).toBe("`lake`.`c1`.`t`");
+  });
+
+  // The probe of `engines[].objects.containerNameSpelling` in the isolation ratchet's STAMPED_MEMBERS: its none, null,
+  // is itself a reading (every segment a raw name), so Studio writes another address under it.
+  test("a container the engine spells itself is written as its parts, and one with no spelling is quoted whole", () => {
+    const unspelled = makeCaps({ identifierQuoting: "backtick-always", containerLevels: LEVELS });
+    expect(quoteObjectPath(["lake", "a.b", "t"], BACKTICK, spelled)).toBe("`lake`.`a`.`b`.`t`");
+    expect(quoteObjectPath(["lake", "a.b", "t"], BACKTICK, unspelled)).toBe("`lake`.`a.b`.`t`");
   });
 
   test("a quoted part keeps its dots, and a doubled backtick stays one character of the name", () => {
@@ -489,7 +497,7 @@ describe('containerNameSpelling "engine"', () => {
 // the capability and never by the type-id. The window here is written out so the
 // generator's rule is pinned on its own; the engine that declares one pins its
 // declaration against the same text in its own tests. The engine is a planted SQL
-// package engine that states no SQL generator forms, so Studio's shared forms write it.
+// package engine with no dialect, so Studio's shared forms write it.
 // ============================================================================
 
 describe("previewTimeWindow", () => {
@@ -801,7 +809,7 @@ describe("shouldRefreshSchema", () => {
 // ============================================================================
 
 describe("the generated statement addresses an object by its path", () => {
-  // A planted SQL package engine that states no SQL generator forms, so Studio's shared forms write its statements, as
+  // A planted SQL package engine with no dialect, so Studio's shared forms write its statements, as
   // they wrote the ones the live cases below were measured with; and the fixture capabilities those cases were written
   // against.
   const shared = plantedSqlEngines().shared.engine;

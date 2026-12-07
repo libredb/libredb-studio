@@ -141,9 +141,7 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "temporal-literal-empty",
   "completion-quoting-unread",
   "char-range-inverted",
-  "host-reader-without-host",
   "scheme-without-paste",
-  "url-tls-without-paste",
   "paste-reading-not-one",
   "paste-claims-missing",
   "paste-claims-with-url-form",
@@ -152,7 +150,6 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "scheme-outside-url-form",
   "url-form-field-undeclared",
   "url-form-tls-mode-unlisted",
-  "url-tls-with-url-form",
   "tls-mode-order",
   "fence-alias-engine-id",
   "fence-alias-duplicate",
@@ -187,7 +184,6 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "agent-dialect-missing",
   "agent-dialect-unspoken",
   "agent-dialect-without-sql-writing",
-  "agent-planning-with-grounding",
   "statement-language-name-differs",
   "statement-language-data-sql",
   "confirmation-operations-unread",
@@ -504,6 +500,8 @@ function dialogRuleRefusals(
 ): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
   const { dialog } = connection;
+  // A dialog that draws every field leaves its conditions out.
+  const shownWhen = dialog.shownWhen ?? [];
   const base = `${at}/connection/dialog`;
   const fields = new Set<string>(connection.fields);
   const declaredSelects = new Set<string>(
@@ -516,7 +514,7 @@ function dialogRuleRefusals(
     ["placeholders", dialog.placeholders],
     ["placement", dialog.placement],
     ["options", dialog.options],
-    ["shownWhen", dialog.shownWhen],
+    ["shownWhen", shownWhen],
     ["absentValues", dialog.absentValues],
   ] as const;
   for (const [list, entries] of entryLists) {
@@ -556,10 +554,10 @@ function dialogRuleRefusals(
     }
   });
 
-  const conditioned = new Set<string>(dialog.shownWhen.map((entry) => entry.field));
-  const read = new Set<string>(dialog.shownWhen.map((entry) => entry.when.field));
+  const conditioned = new Set<string>(shownWhen.map((entry) => entry.field));
+  const read = new Set<string>(shownWhen.map((entry) => entry.when.field));
   const absent = new Set<string>(dialog.absentValues.map((entry) => entry.field));
-  dialog.shownWhen.forEach(({ when }, index) => {
+  shownWhen.forEach(({ when }, index) => {
     const pointer = `${base}/shownWhen/${index}/when`;
     if (!fields.has(when.field)) refusals.push(schemaRefusal("field-undeclared", `${pointer}/field`));
     if (conditioned.has(when.field)) refusals.push(schemaRefusal("shown-when-chained", `${pointer}/field`));
@@ -679,11 +677,10 @@ function compiled(source: string, flags: string): RegExp | null {
 }
 
 /**
- * The rules of an engine's field rules and Host text readers the schema cannot state, at pointers under `at`. A rule
- * names a field the engine takes, at most one rule per field, and states at least one check; its pattern compiles with
- * its flags, and its character range does not end before it starts. A Host text reader is named only on an engine that
- * takes a host field. A repeated rule is refused, at the second and every later rule for the field, so no reader
- * meets two rules for one field.
+ * The rules of an engine's field rules the schema cannot state, at pointers under `at`. A rule names a field the engine
+ * takes, at most one rule per field, and states at least one check; its pattern compiles with its flags, and its
+ * character range does not end before it starts. A repeated rule is refused, at the second and every later rule for the
+ * field, so no reader meets two rules for one field.
  */
 function fieldRuleRefusals(connection: EngineDeclaration["connection"], at: string): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
@@ -694,7 +691,7 @@ function fieldRuleRefusals(connection: EngineDeclaration["connection"], at: stri
     if (!fields.has(rule.field)) refusals.push(schemaRefusal("field-undeclared", `${pointer}/field`));
     if (seen.has(rule.field)) refusals.push(schemaRefusal("field-rule-duplicate", `${pointer}/field`));
     seen.add(rule.field);
-    if (rule.required === null && rule.format === null && rule.charRange === null && rule.check === null) {
+    if (rule.required === null && rule.format === null && rule.charRange === null) {
       refusals.push(schemaRefusal("field-rule-empty", pointer));
     }
     if (rule.format !== null && compiled(rule.format.pattern.source, rule.format.pattern.flags) === null) {
@@ -704,11 +701,6 @@ function fieldRuleRefusals(connection: EngineDeclaration["connection"], at: stri
       refusals.push(schemaRefusal("char-range-inverted", `${pointer}/charRange`));
     }
   });
-  for (const reader of ["hostHint", "hostIdentity"] as const) {
-    if (connection[reader] !== null && !fields.has("host")) {
-      refusals.push(schemaRefusal("host-reader-without-host", `${at}/connection/${reader}`));
-    }
-  }
   return refusals;
 }
 
@@ -849,7 +841,7 @@ function sqlStatementsRefusals(engine: EngineDeclaration, at: string): SchemaRef
   if (facts.requestFunctions !== null && engine.editor.dialect?.requestFunctions !== undefined) {
     return [schemaRefusal("sql-requests-beside-dialect", `${pointer}/requestFunctions`)];
   }
-  if (facts.selectRowBound === "top" && engine.sqlText?.updateTarget.selectListHeads.includes("top") !== true) {
+  if (facts.selectRowBound === "top" && engine.sqlText?.updateTarget.selectListHeads?.includes("top") !== true) {
     return [schemaRefusal("select-row-bound-unread", `${pointer}/selectRowBound`)];
   }
   const statesNone =
@@ -912,7 +904,7 @@ function sqlWritingRuleRefusals(
   }
   const families = new Set<string>();
   for (const kind of vocabularies.typeFamilyKinds) {
-    typeVocabulary.bareTypeFamily[kind].forEach((name, index) => {
+    (typeVocabulary.bareTypeFamily[kind] ?? []).forEach((name, index) => {
       if (families.has(name)) {
         refusals.push(schemaRefusal("type-name-duplicate", `${base}/typeVocabulary/bareTypeFamily/${kind}/${index}`));
       }
@@ -964,10 +956,9 @@ function compositeLiteralRefusals(forms: CompositeLiterals, at: string): SchemaR
 }
 
 /**
- * The rules of an engine's connection string the schema cannot state, at pointers under `at`: a scheme and a URL TLS
- * reader only on an engine whose connection string reads a paste, since Studio shows a scheme as one a paste of it
- * reads, and only a named paste reader reads a URL's query. A paste states exactly one reading, a named reader or a URL
- * form; a named reader states the prefixes it claims, since the connection dialog offers it only a text it claims, and
+ * The rules of an engine's connection string the schema cannot state, at pointers under `at`: a scheme only on an
+ * engine whose connection string reads a paste, since Studio shows a scheme as one a paste of it reads. A paste states
+ * exactly one reading, a named reader or a URL form; a named reader states the prefixes it claims, since the connection dialog offers it only a text it claims, and
  * a URL form states none, since its schemes are its claims; a URL form is held by `urlFormRuleRefusals`.
  */
 function connectionStringRuleRefusals(connection: EngineDeclaration["connection"], at: string): SchemaRefusal[] {
@@ -977,7 +968,6 @@ function connectionStringRuleRefusals(connection: EngineDeclaration["connection"
   const { paste } = connectionString;
   if (paste === null) {
     if (connectionString.scheme !== null) refusals.push(schemaRefusal("scheme-without-paste", `${pointer}/scheme`));
-    if (connectionString.urlTls !== null) refusals.push(schemaRefusal("url-tls-without-paste", `${pointer}/urlTls`));
     return refusals;
   }
   if (paste.urlForm === undefined) {
@@ -997,8 +987,7 @@ function connectionStringRuleRefusals(connection: EngineDeclaration["connection"
  * the paste's formats are exactly the form's schemes, each written `<scheme>://`, in the form's order, so the Paste URL
  * box names only forms Studio's reader reads; no scheme is listed twice; the scheme shown for the engine is one the form
  * lists; the engine declares the host, port and password fields the form always fills, and the user and database
- * fields where the form fills them; each scheme's TLS mode is one the engine lists; and no URL TLS reader stands beside
- * the form, since Studio's reader reads no TLS from a URL's query and so would call none.
+ * fields where the form fills them; and each scheme's TLS mode is one the engine lists.
  */
 function urlFormRuleRefusals(
   connection: EngineDeclaration["connection"],
@@ -1034,9 +1023,6 @@ function urlFormRuleRefusals(
       refusals.push(schemaRefusal("url-form-tls-mode-unlisted", `${at}/schemes/${index}/tls`));
     }
   });
-  if (connection.connectionString.urlTls !== null) {
-    refusals.push(schemaRefusal("url-tls-with-url-form", `${pointer}/urlTls`));
-  }
   return refusals;
 }
 
@@ -1457,7 +1443,7 @@ const PLAN_EXECUTING_WORD = /\bANALY[SZ]E\b/i;
 function profilePatternRefusals(profile: NonNullable<ProfileComposition>, at: string): SchemaRefusal[] {
   return (["incomparableType", "uncountableType"] as const).flatMap((member) => {
     const pattern = profile[member];
-    return pattern !== null && compiled(pattern.source, pattern.flags) === null
+    return pattern !== undefined && compiled(pattern.source, pattern.flags) === null
       ? [schemaRefusal("pattern-invalid", `${at}/${member}/source`)]
       : [];
   });
@@ -1502,21 +1488,15 @@ function sqlDialectRefusals(dialect: NonNullable<SqlDialect>, at: string): Schem
 
 /**
  * The rules of an engine's agent overlay the schema cannot state, at pointers under `at`: an overlay is stated exactly
- * where the engine speaks a statement language, its planning rules never beside a grounding derivation, which derives
- * the whole grounding they would add to, a dialect exactly where that language is the SQL family's and only beside an
- * `sqlWriting`, whose literal writer each composer is handed, and an SQL dialect is held to its own rules.
+ * where the engine speaks a statement language, a dialect exactly where that language is the SQL family's and only
+ * beside an `sqlWriting`, whose literal writer each composer is handed, and an SQL dialect is held to its own rules.
  */
 function agentOverlayRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
   const { statementLanguage, overlay } = engine.agent;
   const pointer = `${at}/agent/overlay`;
   if (statementLanguage === null) return overlay === null ? [] : [schemaRefusal("agent-overlay-unspoken", pointer)];
   if (overlay === null) return [schemaRefusal("agent-overlay-missing", pointer)];
-  return [
-    ...(overlay.planning !== undefined && overlay.grounding !== null
-      ? [schemaRefusal("agent-planning-with-grounding", `${pointer}/planning`)]
-      : []),
-    ...agentDialectRefusals(engine, overlay.dialect, pointer),
-  ];
+  return agentDialectRefusals(engine, overlay.dialect, pointer);
 }
 
 /** The dialect rules of `agentOverlayRuleRefusals`, for the overlay at `pointer` of an engine speaking a language. */
@@ -1561,7 +1541,7 @@ const CONTAINER_LEVEL_LISTS: readonly string[] = Object.freeze(["", "schema", "c
  * states it under exactly one container level,
  * refused at its database as `key-scan-database-level`, on an engine whose connection takes the database field, which
  * names the numbered database a session is in, refused at its database as `key-scan-database-field`.
- * An agent walk scope of `none` reads no container, so it states an empty `alsoWalk` and a
+ * An agent walk scope of `none` reads no container, so it leaves `alsoWalk` out and states a
  * null `whenNoDefault`, each refused at its member as `agent-walk-none-reads-containers`; the schema diff scope beside it
  * is not `agent-walk`, refused at the diff scope as `agent-walk-none-schema-diff`; and the model states at least one kind
  * the object tree lists (an `enumeratedBy` of null), refused at the scope's mode as `agent-walk-none-unlisted`, since a
@@ -1595,7 +1575,7 @@ function objectModelRuleRefusals(engine: EngineDeclaration, at: string): SchemaR
   };
   model.maskedNameKinds.forEach((kind, index) => named(kind, `${base}/maskedNameKinds/${index}`));
   const activated = new Set<string>();
-  model.rowActions.forEach((action, index) => {
+  (model.rowActions ?? []).forEach((action, index) => {
     action.kinds.forEach((kind, position) => named(kind, `${base}/rowActions/${index}/kinds/${position}`));
     if (!action.activates) return;
     if (action.kinds.some((kind) => activated.has(kind))) {
@@ -1650,7 +1630,7 @@ function objectModelRuleRefusals(engine: EngineDeclaration, at: string): SchemaR
   }
   const scope = model.agentWalkScope;
   if (scope !== null && scope.mode === "none") {
-    if (scope.alsoWalk.length > 0) {
+    if ((scope.alsoWalk ?? []).length > 0) {
       refusals.push(schemaRefusal("agent-walk-none-reads-containers", `${base}/agentWalkScope/alsoWalk`));
     }
     if (scope.whenNoDefault !== null) {
@@ -3413,8 +3393,8 @@ const PROXY_VARIABLES: readonly string[] = Object.freeze(["HTTP_PROXY", "HTTPS_P
  * a model and an offer of objects.tree for every engine that states a `connection.serverLevel`
  * (`server-level-model-unstated`), since the server's databases are listed only through it,
  * no kind with source where the package does not offer objects.source, since an engine's source is read only through
- * it, a key scan shape in the model exactly where the package offers objects.keyScan, an absent shape read as null
- * and an absent offer as not-offered (M-8's amendment), an object edit offered only beside objects.source, whose
+ * it, a key scan shape in the model exactly where the package offers objects.keyScan, an absent offer read as
+ * not-offered (M-8's amendment), an object edit offered only beside objects.source, whose
  * source document alone carries an object's Edit offer, and only where every engine's model states a kind that accepts
  * source edits and its object edit write path is not absent, since the package has code that sends a write there (an
  * absent offer is not-offered, and a kind that accepts edits beside no offer stays admitted, since Studio withholds the
@@ -3530,7 +3510,7 @@ function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVoc
         refusals.push(schemaRefusal("function-name-shared", `/engines/${index}/sqlWriting/${path}`));
       }
     }
-    const declaresRowActions = (engine.objects?.rowActions.length ?? 0) > 0;
+    const declaresRowActions = (engine.objects?.rowActions ?? []).length > 0;
     const namesRowActionFunction = engine.editor.dialect?.requestFunctions?.rowAction !== undefined;
     if (declaresRowActions && !namesRowActionFunction) {
       refusals.push(schemaRefusal("row-actions-unwritten", `/engines/${index}/objects/rowActions`));
@@ -3749,7 +3729,7 @@ export function refusalSentence(refusal: ManifestRefusal): string {
     case "field-rule-duplicate":
       return `The field named at ${at} already has a rule earlier in the engine's field rules.`;
     case "field-rule-empty":
-      return `The field rule at ${at} states no check: its required, format, character range and check are all null.`;
+      return `The field rule at ${at} states no check: its required, format and character range are all null.`;
     case "pattern-invalid":
       return `The pattern at ${at} does not compile as a regular expression with its flags.`;
     case "pattern-not-portable":
@@ -3784,12 +3764,8 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The temporal literal at ${at} states no template for either kind: an engine that writes every date and timestamp as quoted text states null.`;
     case "char-range-inverted":
       return `The character range at ${at} has a minimum greater than its maximum.`;
-    case "host-reader-without-host":
-      return `The Host text reader at ${at} is named for an engine that takes no host field.`;
     case "scheme-without-paste":
       return `The scheme at ${at} is declared for an engine whose connection string reads no paste.`;
-    case "url-tls-without-paste":
-      return `The URL TLS reader at ${at} is named for an engine whose connection string reads no paste.`;
     case "paste-reading-not-one":
       return `The paste at ${at} does not state exactly one reading, a named reader or a URL form.`;
     case "paste-claims-missing":
@@ -3806,8 +3782,6 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The URL form at ${at} fills a field that is not one of the engine's connection fields.`;
     case "url-form-tls-mode-unlisted":
       return `The URL form TLS mode at ${at} is not one of the engine's TLS modes.`;
-    case "url-tls-with-url-form":
-      return `The URL TLS reader at ${at} is named beside a URL form, which reads no TLS from a URL's query.`;
     case "tls-mode-order":
       return `The TLS mode at ${at} is listed after a mode the provider contract orders after it.`;
     case "fence-alias-engine-id":
@@ -3870,8 +3844,6 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The dialect at ${at} is stated for an engine whose family has no member bound to its dialect.`;
     case "agent-dialect-without-sql-writing":
       return `The dialect at ${at} stands beside no SQL writing, whose literal writer each of its composers is handed.`;
-    case "agent-planning-with-grounding":
-      return `The planning rules at ${at} are stated beside a grounding derivation, which derives the whole grounding they would add to: state one of the two.`;
     case "statement-language-name-differs":
       return `The statement language data's name at ${at} is not the statement language the engine's agent segment names.`;
     case "statement-language-data-sql":
@@ -4035,7 +4007,7 @@ export function refusalSentence(refusal: ManifestRefusal): string {
     case "key-scan-database-field":
       return `The key scan's numbered database at ${at} is stated for an engine whose connection takes no database field, the field that names the numbered database a session is in.`;
     case "agent-walk-none-reads-containers":
-      return `The agent walk scope member at ${at} names a container to read, and a scope of none reads no container: state an empty alsoWalk and a null whenNoDefault.`;
+      return `The agent walk scope member at ${at} names a container to read, and a scope of none reads no container: leave alsoWalk out and state a null whenNoDefault.`;
     case "agent-walk-none-schema-diff":
       return `The schema diff scope at ${at} reads the agent walk, and an agent walk scope of none walks no container: state session-container or null.`;
     case "agent-walk-none-unlisted":

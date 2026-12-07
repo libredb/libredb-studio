@@ -385,7 +385,6 @@ function planted(kind: Partial<ObjectKind> & Pick<ObjectKind, "id" | "role" | "l
     enumeratedBy: null,
     countIsListing: false,
     machineNames: null,
-    group: null,
     ...kind,
   };
 }

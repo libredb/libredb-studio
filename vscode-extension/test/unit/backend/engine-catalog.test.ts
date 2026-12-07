@@ -84,7 +84,6 @@ describe("engines/list's projection", () => {
         fields: [operatorOnly],
         scope: "each",
         refusal: "{field} is set only by the operator's seed file.",
-        projectionRefusal: null,
       };
     };
     const record = plantedPackageCatalog(withOperatorOnly, [

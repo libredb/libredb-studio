@@ -108,13 +108,13 @@ describe("an engine's SQL writing from its catalog entry", () => {
     // An engine's own function name at a slot no package may name its own function at, the slot's own name, is none
     // of Studio's shared functions. At a slot a package may name its own function at it composes, the function
     // Studio's refusal, since Studio's server writes that SQL.
-    const ownName = "columnWriters";
+    const ownName = "binaryLiteral";
     const ownNamed = withSqlWriting(engine, {
       ...structuredClone(writing),
-      export: { ...structuredClone(writing.export), columnWriters: ownName },
+      export: { ...structuredClone(writing.export), binaryLiteral: ownName },
     });
     expect(() => sqlWritingOf(ownNamed)).toThrow(
-      `${id} names the SQL writing function ${JSON.stringify(ownName)} at sqlWriting.export.columnWriters, which is none of Studio's shared SQL writing functions.`,
+      `${id} names the SQL writing function ${JSON.stringify(ownName)} at sqlWriting.export.binaryLiteral, which is none of Studio's shared SQL writing functions.`,
     );
     const packageNamed = withSqlWriting(engine, {
       ...structuredClone(writing),

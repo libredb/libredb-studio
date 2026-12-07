@@ -726,7 +726,7 @@ describe("the composer of a data-declared language", () => {
         "utf8",
       ),
     ).engines[0];
-    engine.agent = { statementLanguage: "acmeread", overlay: { dialect: null, grounding: null } };
+    engine.agent = { statementLanguage: "acmeread", overlay: { dialect: null } };
     engine.statementLanguageData = acmereadData();
     expect(validator.validateEngine(engine).admitted).toBe(true);
     engine.statementLanguageData.agent.text.posture.title = ["Bounded to ", { fill: "allowed" }];

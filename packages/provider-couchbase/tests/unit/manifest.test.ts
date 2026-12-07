@@ -42,7 +42,7 @@ describe("the manifest", () => {
     // quoting as data, and its tree click and Generate Query are its own request functions (requests.test holds them
     // to the legacy forms).
     expect(legacyDeclaration.sqlGenerators.quote).toBe("generatorQuote");
-    expect(engine?.sqlGenerators).toBeNull();
+    expect(Object.hasOwn(engine ?? {}, "sqlGenerators")).toBe(false);
     expect(engine?.sqlStatements).toEqual({
       identifierQuoting: "backtick-always",
       terminator: "semicolon",
@@ -71,7 +71,6 @@ describe("the manifest", () => {
             statistics: "catalogStatistics",
           },
           declaredSchema: null,
-          retry: null,
           commandShaped: false,
           mapRows: null,
         },
@@ -80,7 +79,6 @@ describe("the manifest", () => {
         statistics: null,
         catalogCapture: null,
       },
-      grounding: null,
       planning: { relations: false, rules: PLANNING_RULES },
     });
   });
@@ -88,7 +86,7 @@ describe("the manifest", () => {
   test("Couchbase states its two planning rules and asks for no relations block", () => {
     // The legacy overlay's grounding derivation (groundingOverride) added these rules and set relations false
     // (src/lib/agent/languages/sql/engines/couchbase.ts at 99045ca7a, SQLPP_PLANNING_RULES); the package states the same as data, byte for byte, and no derivation.
-    expect(engine?.agent?.overlay?.grounding).toBeNull();
+    expect(Object.hasOwn(engine?.agent?.overlay ?? {}, "grounding")).toBe(false);
     expect(engine?.agent?.overlay?.planning).toEqual({ relations: false, rules: PLANNING_RULES });
     expect(PLANNING_RULES).toHaveLength(2);
   });
@@ -96,7 +94,6 @@ describe("the manifest", () => {
   test("a pasted URL is read by its scheme: couchbase:// on 8091 without TLS and couchbases:// on 18091 with it", () => {
     expect(engine?.connection.connectionString.paste).toEqual({
       reader: null,
-      catchAll: false,
       formats: ["couchbase://", "couchbases://"],
       urlForm: {
         schemes: [
@@ -105,7 +102,6 @@ describe("the manifest", () => {
         ],
         user: true,
         database: true,
-        queryParameter: null,
       },
     });
     expect(engine?.connection.defaults).toEqual({ port: 8091 });

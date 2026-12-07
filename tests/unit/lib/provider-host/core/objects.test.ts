@@ -69,7 +69,6 @@ function kindOf(id: string): ObjectModel["objectKinds"][number] {
     enumeratedBy: null,
     countIsListing: false,
     machineNames: null,
-    group: null,
   };
 }
 
@@ -80,9 +79,7 @@ function modelOf(): ObjectModel {
     containerPathShapes: "exact",
     containerNameSpelling: null,
     objectKinds: [kindOf("table"), kindOf("view")],
-    rowActions: [],
     containersNameKinds: false,
-    tablesNeedContainer: false,
     tablesAreDerivedGroupings: false,
     agentWalkScope: null,
     schemaDiffScope: null,
@@ -471,7 +468,7 @@ describe("treeCall", () => {
       const fx = sessionOf(async () => answer);
       const session: ObjectsSession = {
         ...fx.session,
-        objectModel: { ...modelOf(), agentWalkScope: { mode: "none", alsoWalk: [], whenNoDefault: null } },
+        objectModel: { ...modelOf(), agentWalkScope: { mode: "none", whenNoDefault: null } },
         withholdsInventory: true,
       };
       return { ...fx, session };
@@ -813,7 +810,7 @@ describe("keyScanCall", () => {
   /** A session that offers the key scan unless told otherwise, whose model states `shape`, recording each call. */
   function walkSessionOf(
     answer: (request: KeyScanRequest, ctx: CallContext) => Promise<KeyScanAnswer>,
-    options: { readonly offered?: boolean; readonly shape?: KeyScanShape | null; readonly model?: boolean } = {},
+    options: { readonly offered?: boolean; readonly shape?: KeyScanShape | "none"; readonly model?: boolean } = {},
   ) {
     const reads: { readonly request: KeyScanRequest; readonly ctx: CallContext }[] = [];
     const called = Promise.withResolvers<void>();
@@ -825,7 +822,12 @@ describe("keyScanCall", () => {
       },
       ...(options.model === false
         ? {}
-        : { objectModel: { ...modelOf(), keyScan: options.shape === undefined ? SHAPE : options.shape } }),
+        : {
+            objectModel: {
+              ...modelOf(),
+              ...(options.shape === "none" ? {} : { keyScan: options.shape === undefined ? SHAPE : options.shape }),
+            },
+          }),
       keyScan: (request, ctx) => {
         reads.push({ request, ctx });
         called.resolve();
@@ -1069,7 +1071,7 @@ describe("keyScanCall", () => {
     expect(((await failure(() => keyScanCall(noModel.session, request(), contextOf(), ports))) as Error).message).toBe(
       "The session offers objects.keyScan and states no object model, a defect of the host's session.",
     );
-    const noShape = walkSessionOf(async () => pageOf(pattern), { shape: null });
+    const noShape = walkSessionOf(async () => pageOf(pattern), { shape: "none" });
     expect(((await failure(() => keyScanCall(noShape.session, request(), contextOf(), ports))) as Error).message).toBe(
       "The session offers objects.keyScan and its object model states no key scan shape, a defect of the host's session.",
     );

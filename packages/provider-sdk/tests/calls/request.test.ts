@@ -478,7 +478,6 @@ function kindOf(id: string): ObjectKind {
     enumeratedBy: null,
     countIsListing: false,
     machineNames: null,
-    group: null,
   };
 }
 
@@ -491,9 +490,7 @@ function modelOf(levels: 0 | 1 | 2, shapes: ObjectModel["containerPathShapes"], 
     containerPathShapes: shapes,
     containerNameSpelling: null,
     objectKinds: kinds.map((id) => kindOf(id)),
-    rowActions: [],
     containersNameKinds: false,
-    tablesNeedContainer: false,
     tablesAreDerivedGroupings: false,
     agentWalkScope: null,
     schemaDiffScope: null,

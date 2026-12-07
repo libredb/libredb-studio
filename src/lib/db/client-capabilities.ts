@@ -14,11 +14,9 @@
  * dialect is the engine's own name (docs/providers/CONTRACT.md, clause M-50), answered as the text it states.
  */
 import type {
-  AgentWalkScope,
   ContainerLevel,
   KeyScanShape as DeclaredKeyScanShape,
   KindRowAction as DeclaredRowAction,
-  ObjectKind,
   ObjectModel,
   SqlStatements,
   WritingForms,
@@ -28,6 +26,12 @@ import { studioMaintenance } from "@/lib/db/engine-facets/maintenance";
 import { QUERY_LANGUAGE_TAB_TYPES } from "@/lib/db/engine-catalog/projection";
 import { quoteTypeId } from "@/lib/db/type-id";
 import { EXPLAIN_FORMATS } from "@/lib/explain";
+import {
+  type ComposedObjectKind,
+  type ComposedObjectModel,
+  type ComposedWalkScope,
+  composeObjectModel,
+} from "./object-model-compose";
 import type { EngineConnection, EngineRecord } from "./server-catalog";
 import type {
   ContainerLevels,
@@ -74,11 +78,12 @@ const NOT_OFFERED = Object.freeze({
  *   explain (`offers.explain`) and states a format.
  * - `maskingExemptColumns`: Studio's grant on the record (`grants.maskingExemptColumns`), absent where it grants none
  *   (M-54).
- * - The model members (`containerLevels` through `machineRedaction`, from `maskedNameKinds`): `model` in the capability
- *   form, each member written where the model states a value other than the one its absence reads as (an empty list,
- *   false, null, `exact`), and left out otherwise; within a level, a kind, a row action and the walk scope the same,
- *   member by member, so the projection back into the declaration's form reads it as `model`.
- * - `keyScan`: the model's key scan shape (`capabilityKeyScan`), absent where the model states none, null or absent.
+ * - The model members (`containerLevels` through `machineRedaction`, from `maskedNameKinds`): `model` composed once
+ *   (`composeObjectModel` in ./object-model-compose), in the capability form, each member written where the model
+ *   states a value other than the one its absence reads as (an empty list, false, null, `exact`), and left out
+ *   otherwise; within a level, a kind, a row action and the walk scope the same, member by member, so the projection
+ *   back into the declaration's form reads it as `model`.
+ * - `keyScan`: the model's key scan shape (`capabilityKeyScan`), absent where the model leaves it out.
  * - `declaresForeignKeys`: the model's claim (clause M-89), absent where it states none, which keeps the weaker claim
  *   that no foreign key could be read.
  * - The session's declared calls: `supportsQueryCancel` and `supportsTransactions` as booleans, true exactly where
@@ -167,7 +172,7 @@ export function recordCapabilities(
     supportsQueryCancel: calls.console.cancel === "offered",
     supportsTransactions: calls.console.transaction === "offered",
     ...(calls.objects.tree === "offered" ? {} : { supportsObjectTree: false as const }),
-    ...(model === null ? {} : capabilityModel(engine, model)),
+    ...(model === null ? {} : capabilityModel(engine, composeObjectModel(model))),
   });
 }
 
@@ -283,7 +288,8 @@ function maintenanceMembers(
 
 /**
  * The members `facts`, the SQL statement facts a record states, answers, each under the capability member of
- * `ProviderCapabilities` that carries it; none where the record states none. See `recordCapabilities`.
+ * `ProviderCapabilities` that carries it; none where the record states none. A preview window is composed frozen, its
+ * example lines an empty list where it leaves them out. See `recordCapabilities`.
  */
 function sqlStatementMembers(
   facts: SqlStatements | null,
@@ -310,7 +316,9 @@ function sqlStatementMembers(
   return {
     ...(identifierQuoting === null ? {} : { identifierQuoting }),
     ...(terminator === "none" ? { statementTerminator: "none" as const } : {}),
-    ...(previewTimeWindow === null ? {} : { previewTimeWindow }),
+    ...(previewTimeWindow === null
+      ? {}
+      : { previewTimeWindow: Object.freeze({ ...previewTimeWindow, examples: previewTimeWindow.examples ?? [] }) }),
     ...(selectRowBound === "limit" ? {} : { selectRowBound }),
     ...(constantPredicate ? {} : { supportsConstantPredicate: false }),
     ...(multiRowInsert ? {} : { supportsMultiRowInsert: false }),
@@ -415,9 +423,8 @@ export function sessionExplainSupport(
 }
 
 /** The model members of `model` in the capability form; see `recordCapabilities`. */
-function capabilityModel(engine: EngineRecord, model: ObjectModel): Partial<ProviderCapabilities> {
-  const { containerPathShapes } = model;
-  const keyScan = model.keyScan ?? null;
+function capabilityModel(engine: EngineRecord, model: ComposedObjectModel): Partial<ProviderCapabilities> {
+  const { containerPathShapes, keyScan } = model;
   return {
     ...(model.containerLevels.length === 0 ? {} : { containerLevels: capabilityLevels(engine, model.containerLevels) }),
     ...(containerPathShapes === "exact" ? {} : { containerPathShapes }),
@@ -436,7 +443,7 @@ function capabilityModel(engine: EngineRecord, model: ObjectModel): Partial<Prov
     ...(model.maskedNameKinds.length === 0
       ? {}
       : { machineRedaction: Object.freeze({ maskedNameKinds: Object.freeze([...model.maskedNameKinds]) }) }),
-    ...(keyScan === null ? {} : { keyScan: capabilityKeyScan(keyScan) }),
+    ...(keyScan === undefined ? {} : { keyScan: capabilityKeyScan(keyScan) }),
     ...(model.declaresForeignKeys === undefined ? {} : { declaresForeignKeys: model.declaresForeignKeys }),
   };
 }
@@ -491,7 +498,7 @@ function capabilityLevels(engine: EngineRecord, levels: readonly ContainerLevel[
 }
 
 /** `kind` as Studio's object kind, each member written where it states other than its absence reads as. */
-function capabilityKind(kind: ObjectKind): ObjectKindSpec {
+function capabilityKind(kind: ComposedObjectKind): ObjectKindSpec {
   return Object.freeze({
     id: kind.id,
     role: kind.role,
@@ -522,7 +529,7 @@ function capabilityRowAction(action: DeclaredRowAction): KindRowAction {
 }
 
 /** `scope` as Studio's walk scope, `alsoWalk`, `whenNoDefault` and its `skip` written only where they state any. */
-function capabilityWalkScope(scope: AgentWalkScope): NonNullable<ProviderCapabilities["agentWalkScope"]> {
+function capabilityWalkScope(scope: ComposedWalkScope): NonNullable<ProviderCapabilities["agentWalkScope"]> {
   const { whenNoDefault } = scope;
   return Object.freeze({
     mode: scope.mode,

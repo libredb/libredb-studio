@@ -206,7 +206,7 @@ describe("TestDataGenerator", () => {
       columns: [{ name: "order date", type: "VARCHAR(50)", nullable: false, isPrimary: false }],
     };
     // MySQL's port names no engine, a declared quoting does not stand in for the type, and a JSON language's
-    // document insert is the type's writing row: each needs the connection's type.
+    // refusal names the type's writing row: each needs the connection's type.
     for (const capabilities of [
       capsOf({ defaultPort: 3306 }),
       capsOf({ defaultPort: 3306, identifierQuoting: "backtick" }),
@@ -481,8 +481,8 @@ describe("TestDataGenerator", () => {
 
   // ── A JSON language's document insert ─────────────────────────────────────
 
-  // The JSON request is the engine's own grammar, written by its sql-writing row; a JSON engine whose row declares
-  // none is refused in words rather than handed another engine's request.
+  // The JSON request is the engine's own grammar, which no SQL writing row writes, so a JSON engine is refused in
+  // words rather than handed another engine's request.
   test("refuses a JSON language whose engine's writing row declares no document insert", () => {
     // A planted package engine whose declared SQL writing states no document insert, its provider speaking JSON.
     const { engine, catalog } = plantedSqlEngine({ edit: withPlantedSqlWriting });
@@ -1397,7 +1397,7 @@ describe("TestDataGenerator and a databaseType outside the union (FND-1)", () =>
     },
   );
 
-  test("a JSON language is refused the same way, before its document insert is read", () => {
+  test("a JSON language is refused the same way, before its writing row is read", () => {
     const { getByTestId, container } = renderWithType("acmefoo", { capabilities: capsOf({ queryLanguage: "json" }) });
     expect(getByTestId("test-data-refusal").textContent).toBe(`This connection: ${refusalOf("acmefoo").message}`);
     expect(container.textContent).not.toContain("insertMany");

@@ -49,7 +49,6 @@ const CLIENT_KEYS = [
   "migrationDdl",
   "monitoring",
   "objectModel",
-  "sqlGenerators",
   "sqlRequestFunctions",
   "sqlWriting",
 ];
@@ -100,12 +99,9 @@ const PLANTED_MODEL = {
       enumeratedBy: null,
       countIsListing: false,
       machineNames: null,
-      group: null,
     },
   ],
-  rowActions: [],
   containersNameKinds: false,
-  tablesNeedContainer: false,
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,
@@ -144,7 +140,7 @@ function richManifest(texts: ReturnType<typeof plantedTexts>, data: NonNullable<
     engine.connection.credentialWarnings = [{ kind: "no-secret", message: texts.warning }];
     withFieldRules(engine);
     // An agent part is admitted only for the language the engine's agent segment speaks.
-    engine.agent = { statementLanguage: data.name, overlay: { dialect: null, grounding: null } };
+    engine.agent = { statementLanguage: data.name, overlay: { dialect: null } };
     withStatementLanguageData(engine, data);
   });
 }
@@ -259,12 +255,7 @@ describe("client engine facts", () => {
     expect(rich.objectModel).toEqual(PLANTED_MODEL as never);
     expect(rich.monitoring).toEqual(manifests.rich.engines[0].facets.monitoring);
     expect(rich.connection.credentialWarnings).toEqual([{ kind: "no-secret", message: texts.warning }]);
-    expect(rich.connection.form.fieldRules.map(({ field, check }) => [field, check])).toEqual([
-      ["host", null],
-      ["user", null],
-      ["password", "acmepasswordcheck"],
-      ["database", null],
-    ]);
+    expect(rich.connection.form.fieldRules.map(({ field }) => field)).toEqual(["host", "user", "database"]);
     const plain = recordOf(catalog, "acmeclientplain").client;
     expect([plain.objectModel, plain.languageConfirmation, plain.editor.explainFormat]).toEqual([null, null, null]);
     expect(plain.editor.tabType).toBe(QUERY_LANGUAGE_TAB_TYPES.sql);
@@ -385,7 +376,6 @@ describe("client engine facts", () => {
       binding: { queryLanguage: "sql", queryDialect: null, explainFormat: null },
       queryEditor,
       besideCompletion: null,
-      sqlGenerators: null,
       sqlRequestFunctions: null,
       sqlWriting: null,
       migrationDdl: null,

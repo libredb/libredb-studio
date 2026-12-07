@@ -2982,6 +2982,26 @@ describe("OperationsTab", () => {
     },
   );
 
+  // The probe of `engines[].facets.maintenanceSpecs[].title` in the isolation ratchet's STAMPED_MEMBERS: at its none,
+  // null, Studio draws its own card and the engine's own warning text is dropped.
+  test("a whole-database operation with no title is drawn on Studio's own card, and its stated description is not drawn", async () => {
+    const description = `Runs analyze over the whole database (${crypto.randomUUID()}).`;
+    mockMetadata = {
+      capabilities: {
+        supportsMaintenance: true,
+        maintenanceOperations: ["analyze"],
+        maintenanceOperationSpecs: {
+          analyze: { label: "Declared analyze", description, global: true, perEntity: false },
+        },
+      },
+    };
+    const view = await render_();
+
+    expect(view.queryByText("Run Analyze")).not.toBeNull();
+    expect(view.queryByText("Update Statistics")).not.toBeNull();
+    expect(view.queryByText(description)).toBeNull();
+  });
+
   test("a title on the operation a redirected vacuum slot names withholds that slot", async () => {
     // MySQL's shape: the vacuum wording names `optimize`, so the vacuum card sends optimize, and a declared
     // optimize card takes its place rather than standing beside it.

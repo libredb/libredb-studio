@@ -46,7 +46,7 @@ describe("the manifest", () => {
     // The legacy engine states no SQL generator functions, no paging and no run_read_query forms, and neither does the
     // package; it states no caution at open, and no credential warning.
     expect(legacyDeclaration.sqlGenerators).toBeNull();
-    expect(engine?.sqlGenerators).toBeNull();
+    expect(Object.hasOwn(engine ?? {}, "sqlGenerators")).toBe(false);
     expect(engineRecord().sqlText.paging).toBeUndefined();
     expect(engineRecord().sqlText.readQueryForms).toBeUndefined();
     expect(engine?.cautions).toBeUndefined();
@@ -62,9 +62,9 @@ describe("the manifest", () => {
       catchAll: false,
       formats: ["sc://"],
     });
-    expect(engine?.connection.connectionString.paste).toMatchObject(
-      legacyDeclaration.connection.connectionString.paste,
-    );
+    // The legacy paste less its catch-all flag: a paste that claims no generic transport scheme leaves it out (#3247).
+    const { catchAll: _, ...legacyPaste } = legacyDeclaration.connection.connectionString.paste;
+    expect(engine?.connection.connectionString.paste).toMatchObject(legacyPaste);
     expect(engine?.connection.dialog.hints).toEqual(legacyDeclaration.connection.dialog.hints);
     const host = engine?.connection.dialog.hints.find(({ field }) => field === "host")?.text ?? "";
     expect(host).toEndWith("Paste an sc:// address with Paste URL.");
@@ -110,7 +110,6 @@ describe("the manifest", () => {
     expect(objects.containerNameSpelling).toBe(legacy.containerNameSpelling as never);
     expect(objects.agentWalkScope).toEqual({
       ...legacy.agentWalkScope,
-      alsoWalk: [],
       whenNoDefault: { ...legacy.agentWalkScope.whenNoDefault, skip: [] },
     } as never);
     expect(objects.declaresForeignKeys).toBe(false);

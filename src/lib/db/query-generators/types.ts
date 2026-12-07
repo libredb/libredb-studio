@@ -1,4 +1,4 @@
-import type { DialectRequests, SqlGenerators } from "@libredb/provider-sdk/manifest";
+import type { DialectRequests } from "@libredb/provider-sdk/manifest";
 import type { DialectOffers, ProviderCapabilities } from "@/lib/db/types";
 import type { ColumnSchema } from "@/lib/types";
 
@@ -66,8 +66,8 @@ export interface LanguageGenerators {
 }
 
 /**
- * What the generators read of an engine: its id, its catalog entry's SQL generator forms, and its entry's query dialect
- * name and row, null where it states no dialect: the row's offers decide whether Generate Count Query writes a count,
+ * What the generators read of an engine: its id, the request functions its SQL statement facts name, and its entry's
+ * query dialect name and row, null where it states no dialect: the row's offers decide whether Generate Count Query writes a count,
  * and its request templates write a dialect engine's text
  * (`dialectGeneratorsOf`), except where the row names request functions, whose text the package writes on Studio's
  * server (`requestWrittenOnServer`). A served engine of the browser's catalog (`ClientEngine`, src/lib/catalog/client-catalog.ts)
@@ -77,7 +77,6 @@ export interface LanguageGenerators {
 export interface GeneratorEngine {
   readonly id: string;
   readonly client: {
-    readonly sqlGenerators: SqlGenerators;
     /** The functions its SQL statement facts name for its tree click and Generate Query, null where it names none. */
     readonly sqlRequestFunctions: { readonly table: string; readonly select: string } | null;
     readonly editor: {

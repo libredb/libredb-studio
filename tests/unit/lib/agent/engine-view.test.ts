@@ -43,9 +43,7 @@ const MODEL: ObjectModel = {
     kind("item", "relation", "Item", "Items"),
     kind("view", "relation", "Lens", "Lenses"),
   ],
-  rowActions: [],
   containersNameKinds: false,
-  tablesNeedContainer: false,
   tablesAreDerivedGroupings: true,
   agentWalkScope: { mode: "session-default", alsoWalk: [["shared"]], whenNoDefault: null },
   schemaDiffScope: null,
@@ -74,7 +72,6 @@ function kind(
     enumeratedBy: null,
     countIsListing: false,
     machineNames: null,
-    group: null,
   };
 }
 
@@ -107,7 +104,9 @@ describe("agentEngineDeclarations", () => {
       capabilities: {
         containerLevels: MODEL.containerLevels,
         containerPathShapes: "exact",
-        objectKinds: MODEL.objectKinds,
+        // The model composed once: a kind that leaves its group out has none, and a model that leaves its row actions out
+        // declares none.
+        objectKinds: MODEL.objectKinds.map((declared) => ({ ...declared, group: null })),
         rowActions: [],
         containersNameKinds: false,
         tablesAreDerivedGroupings: true,
@@ -125,7 +124,6 @@ describe("agentEngineDeclarations", () => {
         ...structuredClone(MODEL),
         agentWalkScope: {
           mode: "session-default",
-          alsoWalk: [],
           whenNoDefault: { walk: "parent-default-children", skip: ["tmp"] },
         },
       };

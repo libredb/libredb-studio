@@ -41,18 +41,22 @@ describe("the manifest", () => {
   });
 
   test("the dialog functions are Studio's own, so none is stated, and the export's SQL writing functions are the package's", () => {
-    // Studio binds a host check, a host hint and a host identity only from its own function tables. The host rule
-    // keeps its required sentence; the open still refuses an unreadable account. The export's typed literal and sample
-    // declaration are the package's own (src/sql-writing.ts), which Studio's server calls.
+    // The legacy declaration named a host check, a host hint and a host identity, which only Studio's own function
+    // tables bound; the manifest has no such member (#3247), so the host rule keeps its required sentence alone and
+    // the open still refuses an unreadable account. The export's typed literal and sample declaration are the
+    // package's own (src/sql-writing.ts), which Studio's server calls.
     expect(legacyDeclaration.connection.hostHint).toBe("hostHint");
     expect(legacyDeclaration.connection.hostIdentity).toBe("hostIdentity");
-    expect(engine?.connection.hostHint).toBeNull();
-    expect(engine?.connection.hostIdentity).toBeNull();
+    expect([
+      Object.hasOwn(engine?.connection ?? {}, "hostHint"),
+      Object.hasOwn(engine?.connection ?? {}, "hostIdentity"),
+    ]).toEqual([false, false]);
     expect(engine?.connection.connectionString.seedCheck).toBe("seedCheck");
     const legacyHost = legacyDeclaration.connection.fieldRules.find((rule) => rule.field === "host");
     expect(legacyHost?.check).toBe("hostCheck");
+    // The legacy rules less the check every one of them stated, the member the manifest no longer has.
     expect(engine?.connection.fieldRules).toEqual(
-      legacyDeclaration.connection.fieldRules.map((rule) => (rule.field === "host" ? { ...rule, check: null } : rule)),
+      legacyDeclaration.connection.fieldRules.map(({ check: _, ...rule }) => rule),
     );
     expect(legacyDeclaration.sqlWriting.export.typedLiteral).toBe("typedLiteral");
     expect(legacyDeclaration.sqlWriting.export.declareFromSample).toBe("declareFromSample");
@@ -71,7 +75,6 @@ describe("the manifest", () => {
     });
     expect(engine?.connection.connectionString.paste).toEqual({
       reader: "pasteReader",
-      catchAll: false,
       formats: ["jdbc:snowflake://", "snowflake://", "a Snowflake account URL"],
       claims: ["jdbc:snowflake://", "snowflake://", "https://"],
     });
@@ -140,10 +143,9 @@ describe("the manifest", () => {
     // LIMIT and OFFSET paging.
     const objects = engine?.objects;
     if (objects === undefined) throw new Error("The manifest states no object model.");
-    // The legacy answer named no container to walk besides the default, which the schema states as an empty list.
+    // The legacy answer named no container to walk besides the default, which the manifest leaves out.
     expect(objects.agentWalkScope).toEqual({
       mode: "session-default",
-      alsoWalk: [],
       whenNoDefault: { walk: "parent-default-children", skip: ["INFORMATION_SCHEMA"] },
     });
     expect(objects.schemaDiffScope).toBe("agent-walk");

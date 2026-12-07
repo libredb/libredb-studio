@@ -109,7 +109,7 @@ export function connectionFieldRefusal(config: FieldRuleSpec, values: DialogFiel
 /**
  * The first refusal of the engine's `fieldRules` for `values`, as `connectionFieldRefusal` reads it, with the field it
  * refuses, or `undefined` when every declared check passes. A field `judged` answers false for is checked by its
- * `required` and its named check only, never by its format or its length range: the seed load hands it a credential
+ * `required` only, never by its format or its length range: the seed load hands it a credential
  * reference in a field the resolver resolves, in a file not read in literal mode, which names a value the file does not
  * hold (`refuseByFieldRules` in src/lib/seed/types.ts). Every field is judged whole when `judged` is left out.
  * `standIn` answers, for a field, the value that stands in for it where the field's own value is blank, which meets
@@ -135,8 +135,7 @@ export function connectionFieldRuleRefusal(
  * The refusal of `rule` for `field` holding `value`, or `undefined` when every check of the rule passes: `required`
  * on a blank value (`blankForRequired`) first, met instead by `standIn` where that is not blank by the same test, and
  * then no other check reads the blank value; then, on a value that holds one, its format and its length range where
- * the value is `judged`, and its named check, in that order. A stand-in is never read beside a value that is not
- * blank.
+ * the value is `judged`, in that order. A stand-in is never read beside a value that is not blank.
  */
 function ruleRefusal(
   config: Pick<FieldRuleSpec, "fieldClasses">,
@@ -149,14 +148,13 @@ function ruleRefusal(
   if (rule.required !== undefined && blankForRequired(config, field, value)) {
     return blankForRequired(config, field, standIn) ? rule.required : undefined;
   }
-  if (holdsNoValue(value)) return undefined;
+  if (holdsNoValue(value) || !judged) return undefined;
   const text = String(value);
-  if (!judged) return rule.check?.(text);
   if (rule.format !== undefined && !rule.format.pattern.test(text)) return rule.format.sentence;
   if (rule.charRange !== undefined && (text.length < rule.charRange.min || text.length > rule.charRange.max)) {
     return rule.charRange.sentence;
   }
-  return rule.check?.(text);
+  return undefined;
 }
 
 /** What `agentCredentialStandIn` reads of an engine record: its `grants` and its `fieldRules`. */

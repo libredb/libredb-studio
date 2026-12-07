@@ -52,10 +52,8 @@
           "accepted": true,
           "dialogOffersUri": true,
           "scheme": "libsql",
-          "urlTls": null,
           "paste": {
             "reader": null,
-            "catchAll": false,
             "formats": [
               "libsql://"
             ],
@@ -120,15 +118,11 @@
           ],
           "placement": [],
           "options": [],
-          "shownWhen": [],
           "absentValues": []
         },
         "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
-        "hostHint": null,
-        "hostIdentity": null,
-        "import": null,
         "connectBudgetMs": null
       },
       "facets": {
@@ -188,7 +182,6 @@
                 "statistics": "catalogStatistics"
               },
               "declaredSchema": "declaredSchema",
-              "retry": null,
               "commandShaped": false,
               "mapRows": null
             },
@@ -204,8 +197,7 @@
               "incomparableType": {
                 "source": "\\b(jsonb?|xml|point|line|lseg|box|path|polygon|circle)\\b",
                 "flags": "i"
-              },
-              "uncountableType": null
+              }
             },
             "statistics": {
               "probe": "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_stat1'",
@@ -213,8 +205,7 @@
               "limitNote": "This engine records no per-column distinct count or null fraction at all, so none is shown for any column here, and none can be obtained without reading the data."
             },
             "catalogCapture": null
-          },
-          "grounding": null
+          }
         }
       },
       "statementLanguageData": null,
@@ -292,8 +283,7 @@
         "updateTarget": {
           "dashCommentNeedsSeparator": false,
           "extraQueryOpeners": [],
-          "extraSetOperators": [],
-          "selectListHeads": []
+          "extraSetOperators": []
         },
         "completion": {
           "formatSegment": null,
@@ -403,7 +393,6 @@
                 "binary_float",
                 "money"
               ],
-              "boolean": [],
               "timestamp": [
                 "timestamp",
                 "timestamp without time zone",
@@ -445,13 +434,9 @@
             "-Infinity": "NULL"
           },
           "insertForm": "values",
-          "rewriteDeclared": null,
           "declareFromSample": null,
-          "typedLiteral": null,
-          "columnWriters": null,
-          "createTableKey": null
+          "typedLiteral": null
         },
-        "insertDocuments": null,
         "forms": {
           "createTable": {
             "autoIncrement": {
@@ -501,7 +486,6 @@
           "Requires table recreation."
         ]
       },
-      "sqlGenerators": null,
       "policy": {
         "writeReach": "open",
         "readsFileAccessPosture": false,
@@ -554,8 +538,7 @@
             "acceptsRowWrites": true,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "view",
@@ -571,8 +554,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "index",
@@ -588,8 +570,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "trigger",
@@ -605,13 +586,10 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
-        "rowActions": [],
         "containersNameKinds": false,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,

@@ -181,10 +181,6 @@ afterEach(() => {
   forgetServerCatalog();
 });
 
-/** The sentence a field rule naming a check answers for a field holding a value. */
-const unboundCheck = (field: string): string =>
-  `This LibreDB Studio cannot run the check the provider package declares for the field ${field}, so it does not send this connection.`;
-
 /** A connection of type `type` with `fields`. */
 function connectionOf(type: string, fields: Record<string, unknown>): DatabaseConnection {
   return { id: randomUUID(), name: "c", type, ...fields } as unknown as DatabaseConnection;
@@ -222,7 +218,7 @@ describe("the accessor", () => {
     expect(engine.catalog).toEqual({ location: "external", connectBudgetMs: null });
     expect(engine.connection.fields).toEqual(["host", "port", "user", "password", "database"]);
     // The field rules are the declaration's, in its field order, each pattern compiled once.
-    expect(engine.fieldRules.connectionFields).toEqual(["host", "user", "password", "database"]);
+    expect(engine.fieldRules.connectionFields).toEqual(["host", "user", "database"]);
     expect(engine.fieldRules.fieldShownWhen).toEqual({ database: { field: "user", equals: "reader" } });
     expect(engine.fieldRules.fieldDefaults).toEqual({ user: "reader" });
     const rules = engine.fieldRules;
@@ -235,6 +231,27 @@ describe("the accessor", () => {
     // A user other than reader hides the database, so its rule is not read.
     expect(refuse({ host: "db.local", user: "writer" })).toBeUndefined();
     expect(refuse({ host: "db.local", user: "reader", database: "d" })).toBeUndefined();
+  });
+
+  test("a dialog that states no field condition keeps every rule on the server, the required database's among them", () => {
+    // An engine whose dialog draws every field leaves its conditions out (#3247): no field is hidden, so every rule is read.
+    const manifest = admittedManifest("acmeunconditioned", (engine) => {
+      withFieldRules(engine);
+      // With no condition nothing reads the user's absent value, which the SDK refuses as unread, so it goes too.
+      delete (engine.connection.dialog as Record<string, unknown>).shownWhen;
+      (engine.connection.dialog as Record<string, unknown>).absentValues = [];
+    });
+    installServerCatalog(
+      composeServerCatalog([admittedFor("acme-unconditioned", manifest)], [], STUDIO_GRANT_REGISTER),
+    );
+
+    const rules = servedRecord("acmeunconditioned").fieldRules;
+    expect(Object.hasOwn(rules, "fieldShownWhen")).toBe(false);
+    expect(rules.connectionFields).toEqual(["host", "user", "database"]);
+    // A user other than reader hid the database under the condition; with none its rule is read.
+    expect(connectionFieldRefusal(rules, connectionOf("acmeunconditioned", { host: "db.local", user: "writer" }))).toBe(
+      "Enter the database. Nothing was sent.",
+    );
   });
 
   test("the type id refusal is unchanged by an installed catalog", () => {
@@ -673,9 +690,7 @@ describe("one engine record for every engine", () => {
           containerPathShapes: "exact",
           containerNameSpelling: null,
           objectKinds: [],
-          rowActions: [],
           containersNameKinds: false,
-          tablesNeedContainer: false,
           tablesAreDerivedGroupings: false,
           agentWalkScope: null,
           schemaDiffScope: null,
@@ -728,9 +743,7 @@ describe("one engine record for every engine", () => {
       containerPathShapes: "exact",
       containerNameSpelling: null,
       objectKinds: [],
-      rowActions: [],
       containersNameKinds: false,
-      tablesNeedContainer: false,
       tablesAreDerivedGroupings: false,
       agentWalkScope: null,
       schemaDiffScope: null,
@@ -830,12 +843,9 @@ describe("one engine record for every engine", () => {
             enumeratedBy: null,
             countIsListing: false,
             machineNames: null,
-            group: null,
           },
         ],
-        rowActions: [],
         containersNameKinds: false,
-        tablesNeedContainer: false,
         tablesAreDerivedGroupings: false,
         agentWalkScope: null,
         schemaDiffScope: null,
@@ -953,8 +963,11 @@ describe("one engine record for every engine", () => {
       false,
       true,
     ]);
-    // The member is the only offer the statement sessions change, and each record's offers are frozen.
-    expect({ ...servedRecord("acmesro").offers, editorStatements: true }).toEqual(servedRecord("acmesunstated").offers);
+    // The statement sessions change the editor statement and the column profile it serves, and nothing else; each
+    // record's offers are frozen.
+    expect({ ...servedRecord("acmesro").offers, editorStatements: true, columnProfile: true }).toEqual(
+      servedRecord("acmesunstated").offers,
+    );
     expect(servedRecord("acmesboth").offers).toBe(servedRecord("acmesunstated").offers);
     expect(servedRecord("acmeseditor").offers).toBe(servedRecord("acmesnone").offers);
     expect(Object.isFrozen(servedRecord("acmesro").offers)).toBe(true);
@@ -1039,7 +1052,7 @@ describe("one engine record for every engine", () => {
       const manifest = admittedManifest(
         engine,
         (declared) => {
-          declared.agent = { statementLanguage: data.name, overlay: { dialect: null, grounding: null } };
+          declared.agent = { statementLanguage: data.name, overlay: { dialect: null } };
           withStatementLanguageData(declared, data);
         },
         [],
@@ -1116,12 +1129,9 @@ describe("one engine record for every engine", () => {
             enumeratedBy: null,
             countIsListing: false,
             machineNames: null,
-            group: null,
           },
         ],
-        rowActions: [],
         containersNameKinds: false,
-        tablesNeedContainer: false,
         tablesAreDerivedGroupings: false,
         agentWalkScope: null,
         schemaDiffScope: null,
@@ -1312,7 +1322,7 @@ describe("what the catalog composes", () => {
         "escapeLiteral",
         "sqlWriting.escapeLiteral",
       ],
-      [(w) => ((w.export as Record<string, unknown>).columnWriters = own), own, "sqlWriting.export.columnWriters"],
+      [(w) => ((w.export as Record<string, unknown>).binaryLiteral = own), own, "sqlWriting.export.binaryLiteral"],
       [
         (w) => ((w as Record<string, unknown>).quoteIdentifier = "binaryStandardHex"),
         "binaryStandardHex",
@@ -1379,24 +1389,6 @@ describe("what the catalog composes", () => {
         STUDIO_GRANT_REGISTER,
       ),
     ).toThrow("composeServerCatalog: an engine of an admitted package is also named by a refused package's lock entry");
-  });
-
-  test("a field rule naming a check refuses a value with core's sentence naming the field, and passes an empty field", () => {
-    installServerCatalog(
-      composeServerCatalog(
-        [admittedFor("acme-check", admittedManifest("acmecheck", withFieldRules))],
-        [],
-        STUDIO_GRANT_REGISTER,
-      ),
-    );
-    const rules = servedRecord("acmecheck").fieldRules;
-    const base = { host: "db.local", user: "writer" };
-    expect(connectionFieldRefusal(rules, connectionOf("acmecheck", { ...base, password: randomUUID() }))).toBe(
-      unboundCheck("password"),
-    );
-    for (const password of [undefined, null, ""]) {
-      expect(connectionFieldRefusal(rules, connectionOf("acmecheck", { ...base, password }))).toBeUndefined();
-    }
   });
 });
 
@@ -1537,7 +1529,6 @@ describe("the set rules", () => {
       (monacoId: string, accent: string, tokenizerData: EditorTokenizer) => (engine: EditableEngine) => {
         (engine.editor as Record<string, unknown>).dialect = {
           name: `${engine.id}tab`,
-          offersColumnProfiling: false,
           offersCodeGeneration: false,
           offersCountQuery: false,
           offersSqlExport: false,
@@ -1586,7 +1577,6 @@ describe("the set rules", () => {
   const completingIn = (monacoId: string, completionData: EditorCompletion) => (engine: EditableEngine) => {
     (engine.editor as Record<string, unknown>).dialect = {
       name: `${engine.id}tab`,
-      offersColumnProfiling: false,
       offersCodeGeneration: false,
       offersCountQuery: false,
       offersSqlExport: false,
@@ -1718,7 +1708,6 @@ describe("the set rules", () => {
     // A dialect of the packages' own naming, rendered in the JSON editor language Studio holds of its own.
     const own = `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
     const ownOffers = {
-      offersColumnProfiling: false,
       offersCodeGeneration: false,
       offersCountQuery: false,
       offersSqlExport: true,
@@ -1761,7 +1750,7 @@ describe("the set rules", () => {
    */
   function languagePackage(name: string, engine: string, data: NonNullable<StatementLanguageData>) {
     const manifest = admittedManifest(engine, (declared) => {
-      declared.agent = { statementLanguage: data.name, overlay: { dialect: null, grounding: null } };
+      declared.agent = { statementLanguage: data.name, overlay: { dialect: null } };
       withStatementLanguageData(declared, data);
     });
     const pkg = admittedFor(name, manifest);
@@ -1808,7 +1797,7 @@ describe("the set rules", () => {
     compatibility.push({ ...structuredClone(compatibility[0]), engine: "acmetwob" });
     const shared = acmereadData(generatedLanguage(), generatedTool());
     raw.engines.forEach((engine, index) => {
-      engine.agent = { statementLanguage: shared.name, overlay: { dialect: null, grounding: null } };
+      engine.agent = { statementLanguage: shared.name, overlay: { dialect: null } };
       // One name, each engine its own MCP tool, so only the language rule reads the pair.
       withStatementLanguageData(engine, index === 0 ? shared : acmereadData(shared.name, generatedTool()));
     });
@@ -1934,7 +1923,7 @@ describe("the set rules", () => {
     const data = raw.engines.map(() => acmereadData(generatedLanguage(), shared));
     raw.engines.forEach((engine, index) => {
       const stated = data[index] as NonNullable<StatementLanguageData>;
-      engine.agent = { statementLanguage: stated.name, overlay: { dialect: null, grounding: null } };
+      engine.agent = { statementLanguage: stated.name, overlay: { dialect: null } };
       withStatementLanguageData(engine, stated);
     });
     const verdict = VALIDATOR.validate(raw);
@@ -2043,8 +2032,12 @@ describe("the set rules", () => {
           accepted: true,
           dialogOffersUri: false,
           scheme: null,
-          urlTls: null,
-          paste: { reader: "pasteReader", catchAll, formats: [`${id}://`], claims: [...claims] },
+          paste: {
+            reader: "pasteReader",
+            ...(catchAll ? { catchAll: true as const } : {}),
+            formats: [`${id}://`],
+            claims: [...claims],
+          },
           seedCheck: null,
         };
       }),
@@ -2090,7 +2083,6 @@ describe("the set rules", () => {
           accepted: true,
           dialogOffersUri: false,
           scheme: "acmeurlreader",
-          urlTls: null,
           paste: {
             reader: "pasteReader",
             catchAll: true,
@@ -2607,7 +2599,7 @@ describe("a package engine's register row", () => {
 
   test("a package record's statement language, decides-alone and text-not-SQL grants are its register row's only for the statement language data the row reviewed, and one changed byte of that data grants none of them", () => {
     const declaring = (data: typeof ACME_LANGUAGE_DATA | null) => (engine: EditableEngine) => {
-      engine.agent = { statementLanguage: "acmeql", overlay: { dialect: null, grounding: null } };
+      engine.agent = { statementLanguage: "acmeql", overlay: { dialect: null } };
       engine.sqlText.readsSqlText = false;
       if (data !== null) withStatementLanguageData(engine, data);
     };
@@ -2668,7 +2660,7 @@ describe("a package engine's register row", () => {
     const acme = admittedFor(
       "acme-language",
       admittedManifest("acmelanguage", (engine) => {
-        engine.agent = { statementLanguage: "acmeql", overlay: { dialect: null, grounding: null } };
+        engine.agent = { statementLanguage: "acmeql", overlay: { dialect: null } };
       }),
     );
 
@@ -3077,18 +3069,12 @@ describe("a package engine's register row", () => {
     // Every legacy record offers it: its connected provider's capabilities decide.
   });
 
-  test("a package engine is offered the column profile exactly where it speaks SQL, its execute serves the editor's session, it states no SQL generator forms of its own and it withholds no profile, or its dialect row offers the profile and names its count function", () => {
-    // Studio writes the profile's names only with its own forms, so an engine whose forms name a function of its own
-    // is offered none; the SDK's minimal manifest states such forms.
-    const noForms = (engine: EditableEngine) => {
-      (engine as Record<string, unknown>).sqlGenerators = null;
-    };
+  test("a package engine is offered the column profile exactly where it speaks SQL, its execute serves the editor's session and it withholds no profile, or its dialect row offers the profile and names its count function", () => {
     // A JSON engine under Studio's held JSON editor language, with no dialect row or with a row of its own naming
     // that offers the profiler to the menus' language rule.
     const json =
       (row: boolean, counted = false) =>
       (engine: EditableEngine) => {
-        noForms(engine);
         const held = HELD_EDITOR_LANGUAGES.json;
         (engine.editor as Record<string, unknown>).language = {
           queryLanguage: "json",
@@ -3118,33 +3104,26 @@ describe("a package engine's register row", () => {
           };
         }
       };
-    const offered = planPackage("acme-profile-offered", "acmeprofileoffered", [noForms]);
-    const offeredToo = planPackage("acme-profile-too", "acmeprofiletoo", [noForms]);
-    const ownForms = planPackage("acme-profile-forms", "acmeprofileforms", []);
-    const readOnly = planPackage("acme-profile-ro", "acmeprofilero", [noForms], ["readOnly"]);
+    const offered = planPackage("acme-profile-offered", "acmeprofileoffered", []);
+    const offeredToo = planPackage("acme-profile-too", "acmeprofiletoo", []);
+    const readOnly = planPackage("acme-profile-ro", "acmeprofilero", [], ["readOnly"]);
     const jsonBare = planPackage("acme-profile-json", "acmeprofilejson", [json(false)]);
     const jsonRow = planPackage("acme-profile-jsonrow", "acmeprofilejsonrow", [json(true)]);
     const jsonCounted = planPackage("acme-profile-jsoncounted", "acmeprofilejsoncounted", [json(true, true)]);
     installServerCatalog(
       composeServerCatalog(
-        [offered, offeredToo, ownForms, readOnly, jsonBare, jsonRow, jsonCounted].map(({ pkg }) => pkg),
+        [offered, offeredToo, readOnly, jsonBare, jsonRow, jsonCounted].map(({ pkg }) => pkg),
         [],
         STUDIO_GRANT_REGISTER,
       ),
     );
     const profiled = (id: string) => servedRecord(id).offers.columnProfile;
     expect(
-      [
-        "acmeprofileoffered",
-        "acmeprofileforms",
-        "acmeprofilero",
-        "acmeprofilejson",
-        "acmeprofilejsonrow",
-        "acmeprofilejsoncounted",
-      ].map((id) => [id, profiled(id)]),
+      ["acmeprofileoffered", "acmeprofilero", "acmeprofilejson", "acmeprofilejsonrow", "acmeprofilejsoncounted"].map(
+        (id) => [id, profiled(id)],
+      ),
     ).toEqual([
       ["acmeprofileoffered", true],
-      ["acmeprofileforms", false],
       ["acmeprofilero", false],
       ["acmeprofilejson", false],
       ["acmeprofilejsonrow", false],
@@ -3156,17 +3135,42 @@ describe("a package engine's register row", () => {
     // Every legacy record offers it, as before.
   });
 
-  test("a package SQL engine that withholds the column profile is not offered it, and supportsColumnProfiling is false", () => {
-    // The engine would be offered the profile but for its stated withholding: SQL, an execute serving the editor's
-    // session and no SQL generator forms of its own.
-    const noForms = (engine: EditableEngine) => {
-      (engine as Record<string, unknown>).sqlGenerators = null;
+  test("a package engine whose dialect row leaves out its column profile offer is served a row offering none, and is offered no profile", () => {
+    // A JSON engine whose row names its count function, so the row's offer alone decides; it leaves the offer out, its
+    // only spelling of none (#3247).
+    const unstated = (engine: EditableEngine) => {
+      const held = HELD_EDITOR_LANGUAGES.json;
+      (engine.editor as Record<string, unknown>).language = {
+        queryLanguage: "json",
+        monacoId: "json",
+        accent: held.accent,
+        console: held.console,
+      };
+      (engine.editor as Record<string, unknown>).dialect = {
+        name: "acmeprofileunstated",
+        offersCodeGeneration: false,
+        offersCountQuery: true,
+        offersSqlExport: false,
+        historyMask: null,
+        generators: null,
+        requestFunctions: { table: "treeClickRequest", select: "generateQueryRequest", count: "countRequest" },
+      };
     };
+    const planted = planPackage("acme-profile-unstated", "acmeprofileunstated", [unstated]);
+    installServerCatalog(composeServerCatalog([planted.pkg], [], STUDIO_GRANT_REGISTER));
+
+    expect(servedRecord("acmeprofileunstated").client.editor.dialect?.offersColumnProfiling).toBe(false);
+    expect(servedRecord("acmeprofileunstated").offers.columnProfile).toBe(false);
+  });
+
+  test("a package SQL engine that withholds the column profile is not offered it, and supportsColumnProfiling is false", () => {
+    // The engine would be offered the profile but for its stated withholding: SQL and an execute serving the editor's
+    // session.
     const withholds = (engine: EditableEngine) => {
       (engine.editor as Record<string, unknown>).withholdsColumnProfile = true;
     };
-    const offered = planPackage("acme-profile-kept", "acmeprofilekept", [noForms]);
-    const withheld = planPackage("acme-profile-withheld", "acmeprofilewithheld", [noForms, withholds]);
+    const offered = planPackage("acme-profile-kept", "acmeprofilekept", []);
+    const withheld = planPackage("acme-profile-withheld", "acmeprofilewithheld", [withholds]);
     installServerCatalog(composeServerCatalog([offered.pkg, withheld.pkg], [], STUDIO_GRANT_REGISTER));
     const capabilities = (id: string) => {
       const record = servedRecord(id);

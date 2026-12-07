@@ -114,6 +114,6 @@ describe("Apache Cassandra's agent overlay", () => {
     expect(engine.agent.overlay.dialect.profileComposition).toBeNull();
     expect(engine.agent.overlay.dialect.statistics).toBeNull();
     expect(engine.agent.overlay.dialect.catalogCapture).toBeNull();
-    expect(engine.agent.overlay.grounding).toBeNull();
+    expect(Object.hasOwn(engine.agent.overlay, "grounding")).toBe(false);
   });
 });

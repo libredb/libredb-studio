@@ -76,7 +76,7 @@ const refusal = (code: string): Json => ({ code, sentence: `The request is refus
 export function plantedReadingManifest(): Json {
   const draft: Json = JSON.parse(readFileSync(path.join(import.meta.dir, "../fixtures/minimal-manifest.json"), "utf8"));
   const [engine] = draft.engines;
-  engine.agent = { statementLanguage: "acmeread", overlay: { dialect: null, grounding: null } };
+  engine.agent = { statementLanguage: "acmeread", overlay: { dialect: null } };
   engine.statementLanguageData = {
     name: "acmeread",
     confirmation: {

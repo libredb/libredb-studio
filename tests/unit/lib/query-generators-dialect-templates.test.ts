@@ -139,6 +139,20 @@ describe("a dialect's request templates", () => {
     expect(Object.isFrozen(row)).toBe(true);
   });
 
+  // The probe of `engines[].editor.dialect.generators.select.objectMember` and `...table.objectMember` in the isolation
+  // ratchet's STAMPED_MEMBERS: at their none, null, Studio writes a request that names no object, which an engine's
+  // own reader need not refuse.
+  test("a request template with no object member writes a request that names no object", () => {
+    const members = [{ name: "from", value: "latest" }];
+    const unnamed = writtenRequest({ objectMember: null, members }, ["c0", "orders"]);
+    expect(JSON.parse(unnamed)).toEqual({ from: "latest" });
+    expect(unnamed).not.toContain("orders");
+    expect(JSON.parse(writtenRequest({ objectMember: "stream", members }, ["c0", "orders"]))).toEqual({
+      stream: "orders",
+      from: "latest",
+    });
+  });
+
   test("each committed dialect template answers what the generator functions it replaced answered", () => {
     const templated = publishedClientCatalog().engines.filter(
       ({ client: { editor } }) => editor.dialect !== null && editor.dialect.generators !== null,
@@ -186,7 +200,6 @@ describe("a dialect's request templates", () => {
         ...engine.editor,
         dialect: {
           name: dialect,
-          offersColumnProfiling: false,
           offersCodeGeneration: false,
           offersCountQuery: false,
           offersSqlExport: false,

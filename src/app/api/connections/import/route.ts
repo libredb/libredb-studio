@@ -6,6 +6,7 @@ import { createErrorResponse } from "@/lib/api/errors";
 import { guardRoute } from "@/lib/api/require-session";
 import { CUSTOM_CONNECTIONS_DISABLED_MESSAGE, customConnectionsAllowed } from "@/lib/config/custom-connections";
 import { CONNECTION_IMPORT_TEXT_TOO_LARGE, NO_SERVER_IMPORT } from "@/lib/connection-import";
+import { composeFormEntry } from "@/lib/db/connection-form";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
 import { readPackageConnectionImport } from "@/lib/provider-host/package-functions";
 
@@ -66,7 +67,7 @@ function utf8Bytes(text: string, max: number): number {
  * 4. the body exactly `{ type, text }`, `type` of the engine id form and `text` a string: 400;
  * 5. the engine the catalog serves for `type` (`servedEngineRecord`), else the catalog's own refusal, which names the
  *    id step 4 held to its form;
- * 6. an engine a package serves whose declaration states an import: 400 `NO_SERVER_IMPORT`;
+ * 6. an engine whose composed connection form offers an import (`composeFormEntry`): else 400 `NO_SERVER_IMPORT`;
  * 7. the text within `CONNECTION_IMPORT_TEXT_MAX_BYTES` UTF-8 bytes: 413;
  * 8. the importer (`readPackageConnectionImport`): 200 `{ outcome: "read", entries, refusals }`, or 200
  *    `{ outcome: "failed" }` for every failure of the package's code, logged there by engine, slot and kind.
@@ -101,9 +102,7 @@ export async function POST(request: Request) {
     if (typeof text !== "string") return refused(400, TEXT_NOT_STRING);
 
     const engine = servedEngineRecord(type);
-    const served = engine.source.package;
-    const declaration = served.manifest.engines.find((candidate) => candidate.id === engine.id);
-    if (declaration === undefined || declaration.connection.import === null) return refused(400, NO_SERVER_IMPORT);
+    if (composeFormEntry(engine.client.connection.form).import === null) return refused(400, NO_SERVER_IMPORT);
     if (utf8Bytes(text, CONNECTION_IMPORT_TEXT_MAX_BYTES) > CONNECTION_IMPORT_TEXT_MAX_BYTES) {
       return refused(413, CONNECTION_IMPORT_TEXT_TOO_LARGE);
     }

@@ -52,10 +52,8 @@
           "accepted": false,
           "dialogOffersUri": false,
           "scheme": "redis",
-          "urlTls": null,
           "paste": {
             "reader": null,
-            "catchAll": false,
             "formats": [
               "redis://",
               "rediss://"
@@ -74,8 +72,7 @@
                 }
               ],
               "user": true,
-              "database": true,
-              "queryParameter": null
+              "database": true
             }
           },
           "seedCheck": null
@@ -107,15 +104,11 @@
           "placeholders": [],
           "placement": [],
           "options": [],
-          "shownWhen": [],
           "absentValues": []
         },
         "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
-        "hostHint": null,
-        "hostIdentity": null,
-        "import": null,
         "connectBudgetMs": null
       },
       "facets": {
@@ -154,8 +147,7 @@
       "agent": {
         "statementLanguage": "rediscli",
         "overlay": {
-          "dialect": null,
-          "grounding": null
+          "dialect": null
         }
       },
       "statementLanguageData": {
@@ -437,7 +429,6 @@
         "explainFormat": null,
         "dialect": {
           "name": "redis",
-          "offersColumnProfiling": false,
           "offersCodeGeneration": true,
           "offersCountQuery": false,
           "offersSqlExport": true,
@@ -681,8 +672,7 @@
         "updateTarget": {
           "dashCommentNeedsSeparator": false,
           "extraQueryOpeners": [],
-          "extraSetOperators": [],
-          "selectListHeads": []
+          "extraSetOperators": []
         },
         "completion": {
           "formatSegment": null,
@@ -768,7 +758,6 @@
                 "binary_float",
                 "money"
               ],
-              "boolean": [],
               "timestamp": [
                 "timestamp",
                 "timestamp without time zone",
@@ -810,23 +799,17 @@
             "-Infinity": "NULL"
           },
           "insertForm": "values",
-          "rewriteDeclared": null,
           "declareFromSample": null,
-          "typedLiteral": null,
-          "columnWriters": null,
-          "createTableKey": null
-        },
-        "insertDocuments": null
+          "typedLiteral": null
+        }
       },
       "migrationDdl": {
         "tableDdl": "refused",
         "refusal": "-- Redis: Cannot generate table DDL. Keys are not tables and have no column definitions to change.",
-        "transactionWrapper": null,
         "reasons": [
           "Keys are not tables and have no column definitions to change."
         ]
       },
-      "sqlGenerators": null,
       "policy": {
         "writeReach": "open",
         "readsFileAccessPosture": false,
@@ -1019,8 +1002,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "function",
@@ -1036,13 +1018,10 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
-        "rowActions": [],
         "containersNameKinds": false,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": true,
         "agentWalkScope": null,
         "schemaDiffScope": null,

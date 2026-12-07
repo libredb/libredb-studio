@@ -56,10 +56,8 @@
           "accepted": false,
           "dialogOffersUri": false,
           "scheme": null,
-          "urlTls": null,
           "paste": {
             "reader": "pasteReader",
-            "catchAll": false,
             "formats": [
               "jdbc:snowflake://",
               "snowflake://",
@@ -242,41 +240,33 @@
             "field": "host",
             "required": "Enter Account: an account identifier such as myorg-myaccount, or its URL. Nothing was sent.",
             "format": null,
-            "charRange": null,
-            "check": null
+            "charRange": null
           },
           {
             "field": "user",
             "required": "Enter the user's login name. Nothing was sent.",
             "format": null,
-            "charRange": null,
-            "check": null
+            "charRange": null
           },
           {
             "field": "privateKey",
             "required": "Paste the private key for key-pair sign-in. Nothing was sent.",
             "format": null,
-            "charRange": null,
-            "check": null
+            "charRange": null
           },
           {
             "field": "password",
             "required": "Enter the programmatic access token. Nothing was sent.",
             "format": null,
-            "charRange": null,
-            "check": null
+            "charRange": null
           },
           {
             "field": "role",
             "required": "Enter the role every statement runs as. Nothing was sent.",
             "format": null,
-            "charRange": null,
-            "check": null
+            "charRange": null
           }
         ],
-        "hostHint": null,
-        "hostIdentity": null,
-        "import": null,
         "connectBudgetMs": 80000,
         "billedCompute": {
           "resumedWhen": "always"
@@ -667,8 +657,7 @@
         "updateTarget": {
           "dashCommentNeedsSeparator": false,
           "extraQueryOpeners": [],
-          "extraSetOperators": [],
-          "selectListHeads": []
+          "extraSetOperators": []
         },
         "completion": {
           "formatSegment": null,
@@ -758,7 +747,6 @@
                 "binary_float",
                 "money"
               ],
-              "boolean": [],
               "timestamp": [
                 "timestamp",
                 "timestamp without time zone",
@@ -800,13 +788,9 @@
             "-Infinity": "'-inf'::FLOAT"
           },
           "insertForm": "select",
-          "rewriteDeclared": null,
           "declareFromSample": "snowflakeDeclareFromSample",
-          "typedLiteral": "snowflakeLiteral",
-          "columnWriters": null,
-          "createTableKey": null
+          "typedLiteral": "snowflakeLiteral"
         },
-        "insertDocuments": null,
         "forms": {
           "createTable": null,
           "inlineRowEdit": "not-offered",
@@ -838,7 +822,6 @@
           "Snowflake: Cannot generate index DDL. Snowflake has indexes only on hybrid tables; write the index change by hand."
         ]
       },
-      "sqlGenerators": null,
       "sqlStatements": {
         "identifierQuoting": "double-always",
         "terminator": "semicolon",
@@ -913,8 +896,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "view",
@@ -930,8 +912,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "stream",
@@ -947,8 +928,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "task",
@@ -964,8 +944,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "sequence",
@@ -981,8 +960,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "stage",
@@ -998,8 +976,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "file-format",
@@ -1015,8 +992,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "pipe",
@@ -1032,8 +1008,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "function",
@@ -1049,8 +1024,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "procedure",
@@ -1066,17 +1040,13 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
-        "rowActions": [],
         "containersNameKinds": false,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": {
           "mode": "session-default",
-          "alsoWalk": [],
           "whenNoDefault": {
             "walk": "parent-default-children",
             "skip": [

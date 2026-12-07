@@ -33,10 +33,8 @@ describe("the manifest", () => {
   test("a pasted db2:// URL is read by the package's reader on Studio's server", () => {
     // The reader reads `security=SSL` and `ssl=` into the form's TLS mode, as the legacy reader did (tests/unit/paste);
     // a stored connection string's TLS parameters are read by the session itself (src/connection.ts).
-    expect(engine?.connection.connectionString.urlTls).toBeNull();
     expect(engine?.connection.connectionString.paste).toEqual({
       reader: "pasteReader",
-      catchAll: false,
       formats: ["db2://"],
       claims: ["db2://"],
     });
@@ -56,7 +54,6 @@ describe("the manifest", () => {
       countExpression: "COUNT(*)",
       requestFunctions: { table: "db2Table", select: "db2Select" },
     });
-    expect(engine?.sqlGenerators).toBeNull();
   });
 
   test("Db2 states the read query forms run_read_query served it by", () => {

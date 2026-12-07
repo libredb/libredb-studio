@@ -46,7 +46,7 @@ export function withPlantedDeclaredFields(engine: EditableEngine): void {
       cacheKey: true,
       label: "Tenant phrase",
       dialog: {
-        control: { kind: "text", typing: "verbatim", monospace: true, numeric: false },
+        control: { kind: "text", typing: "verbatim", monospace: true },
         save: "nonEmpty",
         icon: "key",
       },
@@ -64,7 +64,7 @@ export function withPlantedDeclaredFields(engine: EditableEngine): void {
       cacheKey: false,
       label: "View note",
       dialog: {
-        control: { kind: "text", typing: "free", monospace: false, numeric: false },
+        control: { kind: "text", typing: "free", monospace: false },
         save: "trimmed",
         icon: null,
       },
@@ -75,7 +75,7 @@ export function withPlantedDeclaredFields(engine: EditableEngine): void {
       cacheKey: false,
       label: "Plan note",
       dialog: {
-        control: { kind: "text", typing: "free", monospace: false, numeric: false },
+        control: { kind: "text", typing: "free", monospace: false },
         save: "typed",
         icon: null,
       },
@@ -96,12 +96,12 @@ export function withPlantedDeclaredFields(engine: EditableEngine): void {
         ],
       },
     ],
-    shownWhen: [...dialog.shownWhen, { field: "routeMap", when: { field: "tenantRegion", equals: "eu" } }],
+    shownWhen: [...(dialog.shownWhen ?? []), { field: "routeMap", when: { field: "tenantRegion", equals: "eu" } }],
     absentValues: [...dialog.absentValues, { field: "tenantRegion", value: "eu" }],
   };
   engine.connection.fieldRules = [
     ...(engine.connection.fieldRules as unknown[]),
-    { field: "tenantPhrase", required: PHRASE_REQUIRED, format: null, charRange: null, check: null },
+    { field: "tenantPhrase", required: PHRASE_REQUIRED, format: null, charRange: null },
   ];
 }
 

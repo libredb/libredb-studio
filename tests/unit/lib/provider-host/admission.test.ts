@@ -279,7 +279,6 @@ function engineOf(manifest: Manifest): EngineOf {
 function dialectRow(name: string): Record<string, unknown> {
   return {
     name,
-    offersColumnProfiling: false,
     offersCodeGeneration: false,
     offersCountQuery: false,
     offersSqlExport: false,
@@ -865,7 +864,7 @@ describe("before the import", () => {
       const agent = data.agent as NonNullable<typeof data.agent>;
       const text = { ...agent.text, investigation: { ...agent.text.investigation, toolRule } };
       Object.assign(manifest.engines[0] as Record<string, unknown>, {
-        agent: { statementLanguage: language, overlay: { dialect: null, grounding: null } },
+        agent: { statementLanguage: language, overlay: { dialect: null } },
         statementLanguageData: { ...data, agent: { ...agent, text } },
       });
       return { own, manifest };
@@ -937,7 +936,7 @@ describe("before the import", () => {
       const agent = data.agent as NonNullable<typeof data.agent>;
       const mcp = agent.mcp as NonNullable<typeof agent.mcp>;
       Object.assign(manifest.engines[0] as Record<string, unknown>, {
-        agent: { statementLanguage: language, overlay: { dialect: null, grounding: null } },
+        agent: { statementLanguage: language, overlay: { dialect: null } },
         statementLanguageData: { ...data, agent: { ...agent, mcp: { ...mcp, text: { ...mcp.text, description } } } },
       });
       return { own, manifest };
@@ -1374,26 +1373,6 @@ describe("the import and the record", () => {
     expect(objects).toBeGreaterThan(50);
   });
 
-  test("a package naming functions of its own in every slot outside sqlWriting and migrationDdl, none of which Studio's tables hold, is admitted", async () => {
-    const own = names();
-    const manifest = manifestFor(own.id);
-    const engine = manifest.engines[0] as Record<string, Record<string, unknown>>;
-    const fresh = (slot: string): string => `acme${slot}${counter}`;
-    // Its SQL writing and its migration DDL name Studio's shared functions, the only names a package's engine states
-    // there (S-16, S-19).
-    const writing = engine.sqlWriting as Record<string, Record<string, unknown>>;
-    expect([writing.escapeLiteral, writing.export?.binaryLiteral]).toEqual(["literalStandard", "binaryStandardHex"]);
-    expect([engine.migrationDdl?.columnDef, engine.migrationDdl?.dropTable]).toEqual([
-      "columnDefStandard",
-      "dropTableStandard",
-    ]);
-    const generators = engine.sqlGenerators as Record<string, unknown>;
-    generators.quote = fresh("quote");
-    generators.selectList = fresh("selectList");
-    const written = write({ name: own.name, id: own.id, manifest });
-    expect(await outcome(verified(written))).toBe("admitted");
-  });
-
   test("a package naming an SQL writing function outside Studio's shared functions is refused as value-not-allowed at a slot it may not name its own at", async () => {
     type Writing = Record<string, unknown> & { inlineEdit: Record<string, unknown>; export: Record<string, unknown> };
     const writingOf = (manifest: Manifest): Writing => (manifest.engines[0] as { sqlWriting: Writing }).sqlWriting;
@@ -1549,12 +1528,10 @@ describe("the import and the record", () => {
             enumeratedBy: null,
             countIsListing: false,
             machineNames: null,
-            group: null,
           },
         ],
         rowActions: [{ id: "inspect", label: "Inspect", kinds: ["widgets"], activates: false }],
         containersNameKinds: false,
-        tablesNeedContainer: false,
         tablesAreDerivedGroupings: false,
         agentWalkScope: null,
         schemaDiffScope: null,
@@ -1562,7 +1539,6 @@ describe("the import and the record", () => {
       };
       (engine.editor as Record<string, unknown>).dialect = {
         name: `acme${randomUUID().replaceAll("-", "").slice(0, 12)}`,
-        offersColumnProfiling: false,
         offersCodeGeneration: false,
         offersCountQuery: false,
         offersSqlExport: false,
@@ -1660,7 +1636,6 @@ function withSqlOverlay(
         statistics: "catalogStatistics",
       },
       declaredSchema: "declaredSchema",
-      retry: null,
       commandShaped: false,
       mapRows: null,
     },
@@ -1668,7 +1643,6 @@ function withSqlOverlay(
     profileComposition: {
       shapeTests: { email: "emailShapeTest", digitRun: "digitRunShapeTest" },
       incomparableType: { source: "\\bjson\\b", flags: "i" },
-      uncountableType: null,
     },
     statistics: { probe: null, build: "statisticsBuild", limitNote: null },
   };
@@ -1676,7 +1650,7 @@ function withSqlOverlay(
   change(dialect);
   (manifest.engines[0] as Record<string, unknown>).agent = {
     statementLanguage: "sql",
-    overlay: { dialect, grounding: null },
+    overlay: { dialect },
   };
   return manifest;
 }
@@ -1785,7 +1759,7 @@ describe("the function table", () => {
       const manifest = manifestFor(own.id);
       const language = `acme${randomUUID().replaceAll("-", "").slice(0, 12)}`;
       Object.assign(manifest.engines[0] as Record<string, unknown>, {
-        agent: { statementLanguage: language, overlay: { dialect: null, grounding: null } },
+        agent: { statementLanguage: language, overlay: { dialect: null } },
         statementLanguageData: acmetextData(language, `run_${language}_read`),
       });
       return { own, manifest };
@@ -1990,36 +1964,6 @@ describe("the function table", () => {
       );
     }
     for (const trap of traps) expect([trap, fs.existsSync(trap)]).toEqual([trap, false]);
-  });
-
-  test("a name at an overlay slot Studio binds no function for is refused before the import", async () => {
-    const cases: [string, (manifest: Manifest) => void, string, number][] = [
-      [
-        "grounding",
-        (manifest) => {
-          withSqlOverlay(manifest);
-          (manifest.engines[0] as { agent: { overlay: Record<string, unknown> } }).agent.overlay.grounding =
-            "groundingOverride";
-        },
-        "/engines/0/agent/overlay/grounding",
-        0,
-      ],
-    ];
-    for (const [slot, state, pointer, more] of cases) {
-      const own = names();
-      const manifest = manifestFor(own.id);
-      state(manifest);
-      const written = write({ ...own, manifest, edit: tableEdit(own.id) });
-      const refusal = refusalOf(await admit(verified(written)));
-      expect({ slot, code: refusal.code, rule: refusal.rule, pointer: refusal.pointer, more: refusal.more }).toEqual({
-        slot,
-        code: "PROVIDER_SCHEMA_INVALID",
-        rule: "value-not-allowed",
-        pointer,
-        more,
-      });
-      expect({ slot, ran: fs.existsSync(written.sentinel) }).toEqual({ slot, ran: false });
-    }
   });
 });
 

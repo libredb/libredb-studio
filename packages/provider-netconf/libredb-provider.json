@@ -55,8 +55,7 @@
               "control": {
                 "kind": "text",
                 "typing": "verbatim",
-                "monospace": true,
-                "numeric": false
+                "monospace": true
               },
               "save": "trimmed",
               "icon": "shield"
@@ -71,15 +70,13 @@
             "hostKeyFingerprint"
           ],
           "scope": "each",
-          "refusal": "{field} is NETCONF only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove {field} from this connection.",
-          "projectionRefusal": null
+          "refusal": "{field} is NETCONF only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove {field} from this connection."
         },
         "refused": [],
         "connectionString": {
           "accepted": false,
           "dialogOffersUri": false,
           "scheme": null,
-          "urlTls": null,
           "paste": null,
           "seedCheck": null
         },
@@ -114,15 +111,11 @@
           ],
           "placement": [],
           "options": [],
-          "shownWhen": [],
           "absentValues": []
         },
         "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
-        "hostHint": null,
-        "hostIdentity": null,
-        "import": null,
         "connectBudgetMs": null
       },
       "facets": {
@@ -144,8 +137,7 @@
       "agent": {
         "statementLanguage": "netconfrpc",
         "overlay": {
-          "dialect": null,
-          "grounding": null
+          "dialect": null
         }
       },
       "statementLanguageData": {
@@ -336,7 +328,6 @@
         "explainFormat": null,
         "dialect": {
           "name": "netconf",
-          "offersColumnProfiling": false,
           "offersCodeGeneration": false,
           "offersCountQuery": false,
           "offersSqlExport": true,
@@ -398,8 +389,7 @@
         "updateTarget": {
           "dashCommentNeedsSeparator": false,
           "extraQueryOpeners": [],
-          "extraSetOperators": [],
-          "selectListHeads": []
+          "extraSetOperators": []
         },
         "completion": {
           "formatSegment": null,
@@ -485,7 +475,6 @@
                 "binary_float",
                 "money"
               ],
-              "boolean": [],
               "timestamp": [
                 "timestamp",
                 "timestamp without time zone",
@@ -527,23 +516,17 @@
             "-Infinity": "NULL"
           },
           "insertForm": "values",
-          "rewriteDeclared": null,
           "declareFromSample": null,
-          "typedLiteral": null,
-          "columnWriters": null,
-          "createTableKey": null
-        },
-        "insertDocuments": null
+          "typedLiteral": null
+        }
       },
       "migrationDdl": {
         "tableDdl": "refused",
         "refusal": "-- NETCONF: Cannot generate table DDL. A NETCONF node's shape is declared in the device's YANG module, which the device serves and a client reads, and this provider builds four read operations and a close, and nothing else, so there is no column definition here for anything to change.",
-        "transactionWrapper": null,
         "reasons": [
           "A NETCONF node's shape is declared in the device's YANG module, which the device serves and a client reads, and this provider builds four read operations and a close, and nothing else, so there is no column definition here for anything to change."
         ]
       },
-      "sqlGenerators": null,
       "policy": {
         "writeReach": "none",
         "readsFileAccessPosture": false,
@@ -614,8 +597,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "key",
@@ -631,13 +613,10 @@
             "acceptsRowWrites": false,
             "enumeratedBy": "key-browser",
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
-        "rowActions": [],
         "containersNameKinds": false,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,

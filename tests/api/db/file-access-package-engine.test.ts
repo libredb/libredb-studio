@@ -66,8 +66,8 @@ const { clearProviderCache, getProviderCacheStats } = await import("@/lib/db/fac
 const ENGINE = "acmefileposture";
 
 /**
- * The planted package: an engine that opens a local file and reads the file access posture, stating no SQL generator
- * forms of its own and host paging, so the profile route writes its statements with Studio's forms.
+ * The planted package: an engine that opens a local file and reads the file access posture, stating host paging, so
+ * the profile route writes its statements with Studio's forms.
  */
 const FILE_PACKAGE: SessionPackage = {
   name: "acme-file-posture",
@@ -75,7 +75,6 @@ const FILE_PACKAGE: SessionPackage = {
   edit: (engine: EditableEngine) => {
     opensLocalFile(engine);
     engine.policy = { ...engine.policy, readsFileAccessPosture: true, deniedFileAccessRefusal: null };
-    (engine as Record<string, unknown>).sqlGenerators = null;
     withHostPaging()(engine);
   },
 };

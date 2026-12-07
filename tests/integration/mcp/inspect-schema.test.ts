@@ -102,7 +102,6 @@ const relationKind = (id: string, label: string) => ({
   enumeratedBy: null,
   countIsListing: false,
   machineNames: null,
-  group: null,
 });
 
 /** The planted models' ids, as a package engine's connection carries them. */
@@ -178,9 +177,7 @@ function plantedModel(
         containerPathShapes: "exact",
         containerNameSpelling: null,
         objectKinds: kinds.map(([kind, label]) => relationKind(kind, label)),
-        rowActions: [],
         containersNameKinds: false,
-        tablesNeedContainer: false,
         tablesAreDerivedGroupings: false,
         agentWalkScope: null,
         schemaDiffScope: null,

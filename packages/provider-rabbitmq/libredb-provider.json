@@ -88,7 +88,6 @@
           "accepted": false,
           "dialogOffersUri": false,
           "scheme": null,
-          "urlTls": null,
           "paste": null,
           "seedCheck": null
         },
@@ -167,7 +166,6 @@
           ],
           "placement": [],
           "options": [],
-          "shownWhen": [],
           "absentValues": []
         },
         "hostUriSchemes": [
@@ -187,15 +185,13 @@
             "field": "user",
             "required": "Username is required: RabbitMQ checks a user on the management API and on AMQP, such as studio-reader. Nothing was sent.",
             "format": null,
-            "charRange": null,
-            "check": null
+            "charRange": null
           },
           {
             "field": "password",
             "required": "Password is required: RabbitMQ checks one on the management API and on AMQP. Nothing was sent.",
             "format": null,
-            "charRange": null,
-            "check": null
+            "charRange": null
           },
           {
             "field": "amqpPort",
@@ -207,8 +203,7 @@
               },
               "sentence": "AMQP port must be a whole number from 1 to 65535, such as 5672. Nothing was sent."
             },
-            "charRange": null,
-            "check": null
+            "charRange": null
           },
           {
             "field": "apiPath",
@@ -220,13 +215,9 @@
               },
               "sentence": "Path prefix starts with / and takes a plain path such as /rabbitmq: no empty, . or .. segment, no %, ? or #, and no segment named api. Nothing was sent."
             },
-            "charRange": null,
-            "check": null
+            "charRange": null
           }
         ],
-        "hostHint": null,
-        "hostIdentity": null,
-        "import": null,
         "connectBudgetMs": null
       },
       "facets": {
@@ -248,8 +239,7 @@
       "agent": {
         "statementLanguage": "rabbitread",
         "overlay": {
-          "dialect": null,
-          "grounding": null
+          "dialect": null
         }
       },
       "statementLanguageData": {
@@ -552,7 +542,6 @@
         "explainFormat": null,
         "dialect": {
           "name": "rabbitmq",
-          "offersColumnProfiling": false,
           "offersCodeGeneration": false,
           "offersCountQuery": false,
           "offersSqlExport": false,
@@ -657,8 +646,7 @@
         "updateTarget": {
           "dashCommentNeedsSeparator": false,
           "extraQueryOpeners": [],
-          "extraSetOperators": [],
-          "selectListHeads": []
+          "extraSetOperators": []
         },
         "completion": {
           "formatSegment": null,
@@ -744,7 +732,6 @@
                 "binary_float",
                 "money"
               ],
-              "boolean": [],
               "timestamp": [
                 "timestamp",
                 "timestamp without time zone",
@@ -786,23 +773,17 @@
             "-Infinity": "NULL"
           },
           "insertForm": "values",
-          "rewriteDeclared": null,
           "declareFromSample": null,
-          "typedLiteral": null,
-          "columnWriters": null,
-          "createTableKey": null
-        },
-        "insertDocuments": null
+          "typedLiteral": null
+        }
       },
       "migrationDdl": {
         "tableDdl": "refused",
         "refusal": "-- RabbitMQ: Cannot generate table DDL. A stream holds messages, not rows with declared columns, so there is no column definition to change.",
-        "transactionWrapper": null,
         "reasons": [
           "A stream holds messages, not rows with declared columns, so there is no column definition to change."
         ]
       },
-      "sqlGenerators": null,
       "policy": {
         "writeReach": "none",
         "readsFileAccessPosture": false,
@@ -882,8 +863,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": true,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "queue",
@@ -899,8 +879,7 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": true,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "exchange",
@@ -916,17 +895,13 @@
             "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": true,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
-        "rowActions": [],
         "containersNameKinds": false,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": {
           "mode": "session-default",
-          "alsoWalk": [],
           "whenNoDefault": null
         },
         "schemaDiffScope": null,

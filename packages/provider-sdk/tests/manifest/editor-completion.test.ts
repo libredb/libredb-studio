@@ -62,7 +62,6 @@ function objectKind(id: string): Json {
     enumeratedBy: null,
     countIsListing: false,
     machineNames: null,
-    group: null,
   };
 }
 
@@ -78,9 +77,7 @@ function manifest(table: Json, tokenizer: Json, change: (data: Json, draft: Json
     containerPathShapes: "exact",
     containerNameSpelling: null,
     objectKinds: [objectKind("shelf"), objectKind("box")],
-    rowActions: [],
     containersNameKinds: false,
-    tablesNeedContainer: false,
     tablesAreDerivedGroupings: false,
     agentWalkScope: null,
     schemaDiffScope: null,

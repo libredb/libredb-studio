@@ -1,13 +1,13 @@
 /**
  * The engines the query generators' tests hand a generator (`GeneratorEngine`, src/lib/db/query-generators/types.ts):
- * a bundled engine as the browser holds it, and planted package engines whose SQL generator forms are their own. The
+ * a bundled engine as the browser holds it, and a planted package engine speaking SQL. The
  * result export's and the SQL writing's tests read the same served engine (`ResultExportSource.engine`, `sqlWritingOf`).
  *
  * `bundledGeneratorCatalog` is the browser's copy of the bundled catalog, the composed catalog's canonical text parsed
  * back as `fetch` hands the page the body of GET /api/engines, once per test file, and `generatorEngine` reads the
- * published catalog's copy the same way, so a generator test reads the forms the browser reads. `plantedSqlEngines` composes two package engines speaking SQL with no dialect through the server's
- * composer (./package-catalog): one stating the SDK's minimal manifest's forms, which name functions Studio holds none
- * for under a package's id, and one stating none. Ids are generated at run time; no engine id, driver or dialect name of
+ * published catalog's copy the same way, so a generator test reads the forms the browser reads. `plantedSqlEngines` composes a package
+ * engine speaking SQL with no dialect through the server's composer (./package-catalog), which writes Studio's shared
+ * forms. Ids are generated at run time; no engine id, driver or dialect name of
  * Studio's is written here.
  *
  * Kept apart from ./engine-catalog, which every reader test imports, so the generator tests load no React.
@@ -60,12 +60,10 @@ export interface PlantedGeneratorEngine {
   readonly capabilities: ProviderCapabilities;
 }
 
-/** Two planted SQL package engines and the browser's copy of the catalog serving them beside the bundled engines. */
+/** A planted SQL package engine and the browser's copy of the catalog serving it beside the bundled engines. */
 export interface PlantedSqlEngines {
   readonly catalog: ClientCatalog;
-  /** States the minimal manifest's SQL generator forms, each naming a function Studio holds none for under its id. */
-  readonly named: PlantedGeneratorEngine;
-  /** States no SQL generator forms, so it writes Studio's shared forms. */
+  /** Speaks SQL with no dialect, so it writes Studio's shared forms. */
   readonly shared: PlantedGeneratorEngine;
 }
 
@@ -79,20 +77,11 @@ export function composedCapabilities(record: EngineRecord): ProviderCapabilities
   return recordCapabilities(record, declaredSessionModel(record), servedPackage(record).session);
 }
 
-/** The two planted SQL package engines of `PlantedSqlEngines`, beside the bundled engines. */
+/** The planted SQL package engine of `PlantedSqlEngines`, beside the bundled engines. */
 export function plantedSqlEngines(): PlantedSqlEngines {
-  const namedId = plantedEngineId();
   const sharedId = plantedEngineId();
   const server = composeServerCatalog(
-    [
-      admittedFor(`acme-named-${randomUUID()}`, admittedManifest(namedId)),
-      admittedFor(
-        `acme-shared-${randomUUID()}`,
-        admittedManifest(sharedId, (engine) => {
-          (engine as Record<string, unknown>).sqlGenerators = null;
-        }),
-      ),
-    ],
+    [admittedFor(`acme-shared-${randomUUID()}`, admittedManifest(sharedId))],
     [],
     STUDIO_GRANT_REGISTER,
   );
@@ -108,5 +97,5 @@ export function plantedSqlEngines(): PlantedSqlEngines {
     if (engine === undefined || record === undefined) throw new Error(`the planted catalog serves no ${id}`);
     return { engine, capabilities: composedCapabilities(record) };
   };
-  return { catalog, named: planted(namedId), shared: planted(sharedId) };
+  return { catalog, shared: planted(sharedId) };
 }

@@ -52,7 +52,7 @@ describe("the manifest", () => {
       { id: "catalog", label: "Group", labelPlural: "Groups" },
       { id: "schema", label: "Edge node", labelPlural: "Edge nodes" },
     ]);
-    expect(objects.rowActions).toEqual([]);
+    expect(objects.rowActions).toBeUndefined();
     // The legacy order, node first, so the editor's tree is unchanged.
     expect(objects.objectKinds.map((kind) => kind.id)).toEqual([SPARKPLUG_KINDS.node, SPARKPLUG_KINDS.device]);
     for (const kind of objects.objectKinds) {
@@ -72,7 +72,7 @@ describe("the manifest", () => {
   test("the manifest states an agent walk scope of none, since every read-only session answers no container and no object", () => {
     const objects = engine.objects;
     if (objects === undefined) throw new Error("The manifest states no object model.");
-    expect(objects.agentWalkScope).toEqual({ mode: "none", alsoWalk: [], whenNoDefault: null });
+    expect(objects.agentWalkScope).toEqual({ mode: "none", whenNoDefault: null });
     expect(objects.schemaDiffScope).toBeNull();
     // The tree lists both kinds, so there is an inventory to withhold.
     expect(objects.objectKinds.map((kind) => kind.enumeratedBy)).toEqual([null, null]);

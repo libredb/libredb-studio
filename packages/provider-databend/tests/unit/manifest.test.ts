@@ -131,7 +131,6 @@ describe("the manifest", () => {
     });
     expect(engine.connection.connectionString.paste).toMatchObject({
       reader: "pasteReader",
-      catchAll: false,
       formats: ["databend://", "databend+http://", "databend+https://"],
     });
     expect(engine.connection.defaults).toEqual({ port: legacyCapabilities.capabilities.defaultPort });
@@ -215,7 +214,6 @@ describe("the manifest", () => {
             enumeratedBy: null,
             countIsListing: false,
             machineNames: null,
-            group: null,
           },
           kind,
         ),
@@ -223,9 +221,7 @@ describe("the manifest", () => {
     );
     expect(objects).toMatchObject({
       containerNameSpelling: null,
-      rowActions: [],
       containersNameKinds: false,
-      tablesNeedContainer: false,
       tablesAreDerivedGroupings: false,
       agentWalkScope: null,
       schemaDiffScope: null,

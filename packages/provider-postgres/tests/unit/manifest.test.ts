@@ -32,10 +32,8 @@ describe("the manifest", () => {
   });
 
   test("a connection string is accepted, and a pasted postgres:// or postgresql:// URL is read by the package's reader on Studio's server", () => {
-    expect(engine?.connection.connectionString.urlTls).toBeNull();
     expect(engine?.connection.connectionString.paste).toEqual({
       reader: "pasteReader",
-      catchAll: false,
       formats: ["postgres://", "postgresql://"],
       claims: ["postgres://", "postgresql://"],
     });
@@ -57,7 +55,6 @@ describe("the manifest", () => {
   });
 
   test("Generate Query is Studio's default form: no generators and no statement facts", () => {
-    expect(engine?.sqlGenerators).toBeNull();
     expect(engine).not.toHaveProperty("sqlStatements");
   });
 

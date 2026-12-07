@@ -103,7 +103,8 @@ import {
   type LanguageDataRequest,
   type SqlTextRequest,
 } from "./claim-grants";
-import { packageFieldRules } from "./connection-form";
+import { composeFormEntry, packageFieldRules } from "./connection-form";
+import { composePaste } from "./connection-string/composed-paste";
 import { grammarSha256 } from "./grammar-digest";
 import { engineLanguageSha256 } from "./language-digest";
 import { grammarFromFacts } from "./sql-grammar";
@@ -115,12 +116,14 @@ import { composeSharedSqlWriting } from "./sql-writing";
 import { statedConsole, statementLanguageRow } from "./statement-language-row";
 import { composeDeclaredFieldRoles } from "./declared-field-roles";
 import {
+  dialectEntryOf,
   projectCatalog,
   projectClaimRequests,
   projectClientFacts,
   projectConnectionForms,
   projectConnectionTables,
   projectQueryEditorFacts,
+  type QueryDialectEntry,
 } from "./engine-catalog/projection";
 import { HELD_DIALECT_EDITORS, HELD_EDITOR_LANGUAGES } from "./held-editor-languages";
 import type {
@@ -276,12 +279,11 @@ function packagePlanOffer(
 /**
  * Whether Studio offers the column profile of a package engine (`POST /api/db/profile`): exactly where `queryLanguage`,
  * its declaration's query language, is SQL, the one language the route writes a package's statements in,
- * `editorStatements`, its execute serving the editor's session, which the route runs its reads on (clause C-118),
- * `generatorForms`, the SQL generator forms its declaration states, is null, so the route writes its names with
- * Studio's own forms: a stated forms object always names a quote function of the package's, which Studio does not run
- * for a package (`refuseSqlForms` in ./query-generators refuses it), and `withholds`, its declaration's
+ * where it writes its names with Studio's own SQL forms, `editorStatements`, its execute serving the editor's session,
+ * which the route runs its reads on (clause C-118), and `withholds`, its declaration's
  * `editor.withholdsColumnProfile`, is absent, so an engine whose profile's full-column scans cost what a click should
- * not keeps the profile off its tables. An engine whose `dialect` row offers the profile and names its package's
+ * not keeps the profile off its tables. An engine whose `dialect` row, composed once (`dialectEntryOf` in
+ * ./engine-catalog/projection), offers the profile and names its package's
  * request functions with a count among them is offered it too, under the same execute and withholding: the route then
  * reads the documents its Generate Query request reads and the total its count request answers, both written by the
  * package's functions on Studio's server, and composes no statement of its own. The conditions are declared data, read
@@ -290,12 +292,11 @@ function packagePlanOffer(
 function packageProfileOffer(
   queryLanguage: string,
   editorStatements: boolean,
-  generatorForms: EngineDeclaration["sqlGenerators"],
   withholds: EngineDeclaration["editor"]["withholdsColumnProfile"],
-  dialect: EngineDeclaration["editor"]["dialect"],
+  dialect: QueryDialectEntry | null,
 ): boolean {
   if (!editorStatements || withholds !== undefined) return false;
-  if (queryLanguage === "sql") return generatorForms === null;
+  if (queryLanguage === "sql") return true;
   return dialect !== null && dialect.offersColumnProfiling && dialect.requestFunctions?.count !== undefined;
 }
 
@@ -494,12 +495,14 @@ function urlFormSchemes(engine: EngineDeclaration): readonly string[] {
 }
 
 /**
- * The prefixes `engine`'s paste claims where it is no catch-all: its named reader's declared claims, or its URL form's
+ * The prefixes `engine`'s paste claims where it is no catch-all (`composePaste`): its named reader's declared claims, or its URL form's
  * schemes, each written `<scheme>://`; none for a catch-all and for an engine that reads no paste.
  */
 function claimedPrefixes(engine: EngineDeclaration): readonly string[] {
-  const { paste } = engine.connection.connectionString;
-  if (paste === null || paste.catchAll) return [];
+  const declared = engine.connection.connectionString.paste;
+  if (declared === null) return [];
+  const paste = composePaste(declared);
+  if (paste.catchAll) return [];
   return paste.claims ?? urlFormSchemes(engine).map((scheme) => `${scheme}://`);
 }
 
@@ -984,7 +987,7 @@ export function composeServerCatalog(
           billedCompute: composedBilledCompute(engine.connection.billedCompute),
           ...composeDeclaredFieldRoles(engine.connection.declaredFields, grants.connectionFieldClasses),
         }),
-        fieldRules: packageFieldRules(id, forms[id], fields, grants.connectionFieldClasses),
+        fieldRules: packageFieldRules(id, composeFormEntry(forms[id]), fields, grants.connectionFieldClasses),
         grants,
         statementGrammar,
         // The declared SQL text but its redaction, a claim, each member by reference: what the client catalog serves
@@ -1048,9 +1051,8 @@ export function composeServerCatalog(
           packageProfileOffer(
             engine.editor.language.queryLanguage,
             executeServesEditor(pkg.manifest.calls),
-            engine.sqlGenerators,
             engine.editor.withholdsColumnProfile,
-            engine.editor.dialect,
+            engine.editor.dialect === null ? null : dialectEntryOf(engine.editor.dialect),
           ),
           hostFilesGranted(engine.connection.hostPathFields, grants.hostPathFields, row),
           database.offered,

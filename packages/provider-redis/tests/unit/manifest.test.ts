@@ -175,7 +175,6 @@ describe("the manifest", () => {
   test("the paste is the URL form, redis:// plain and rediss:// with require, default port 6379, with user and database", () => {
     expect(engine?.connection.connectionString.paste).toEqual({
       reader: null,
-      catchAll: false,
       formats: ["redis://", "rediss://"],
       urlForm: {
         schemes: [
@@ -184,7 +183,6 @@ describe("the manifest", () => {
         ],
         user: true,
         database: true,
-        queryParameter: null,
       },
     });
     // The default port is the one the connection declares, and every TLS mode the form names is one the connection

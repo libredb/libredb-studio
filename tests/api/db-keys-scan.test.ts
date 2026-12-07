@@ -153,7 +153,6 @@ const kindOf = (id: string) => ({
   enumeratedBy: null,
   countIsListing: false,
   machineNames: null,
-  group: null,
 });
 
 /** The declaration key of the catalog installed last, so a request of the same walk installs nothing. */
@@ -184,9 +183,7 @@ async function installWalkOf(provider: DatabaseProvider): Promise<void> {
         containerPathShapes: "exact",
         containerNameSpelling: null,
         objectKinds: [kindOf(rootKind ?? "key")],
-        rowActions: [],
         containersNameKinds: false,
-        tablesNeedContainer: false,
         tablesAreDerivedGroupings: false,
         agentWalkScope: null,
         schemaDiffScope: null,

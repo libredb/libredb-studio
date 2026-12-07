@@ -6,8 +6,6 @@ import {
   languageGeneratorRefusal,
   languageGenerators,
   languageWriters,
-  refuseSqlForms,
-  sqlGeneratorRefusal,
 } from "@/lib/db/query-generators";
 import { commentName, objectSegment } from "@/lib/db/query-generators/shared";
 import type { GeneratorEngine, GeneratorScope } from "@/lib/db/query-generators/types";
@@ -21,20 +19,15 @@ export type { DialectGenerators, GeneratorEngine, GeneratorScope } from "@/lib/d
  * The query generators, the engine-agnostic dispatcher: what a tree click runs, what Generate Query and Generate Count
  * Query write, and how a name or an address is quoted. Every text one engine writes in the browser is its dialect row's
  * request templates, a language row of the registry in `src/lib/db/query-generators/index.ts`, or Studio's shared SQL
- * forms, read here from the engine's catalog entry for its query dialect (`dialectGeneratorsOf`) and for the SQL
- * generator forms it refuses (`refuseSqlForms`), and by the declaration's query language otherwise, never by a type and
- * never by a dialect the capabilities name.
+ * forms, read here from the engine's catalog entry for its query dialect (`dialectGeneratorsOf`), and by the
+ * declaration's query language otherwise, never by a type and never by a dialect the capabilities name.
  * The seven that can write an SQL form (`quoteIdentifier`, `quoteTypedName`, `quoteObjectPath`,
  * `containerSpellingOf`, `generateTableQuery`, `generateSelectQuery`, `generateCountQuery`) take the engine
- * (`GeneratorEngine`: the browser's served engine, or the server's engine record) and check its SQL generator forms only
- * in their SQL arm, after every dialect, language and declared quoting rule, so a dialect or language engine's forms are
- * never checked; `undefined` is no connection, and nothing is checked for it. Where the engine's entry states SQL
- * generator forms, which name a function Studio does not run and which only a provider package's can, the SQL arm
- * raises `GeneratorRefusedError` with Studio's sentence, and `generatorRefusalFor` answers that sentence beforehand for
- * a surface that offers the statements.
+ * (`GeneratorEngine`: the browser's served engine, or the server's engine record); `undefined` is no connection.
  * A declaration that states a query language other than SQL, read where no dialect and no language row answers, is
- * refused the same way by `languageGeneratorRefusal`'s sentence before the SQL arm, so no SQL is written for a language
- * that is not SQL; a capability set that states no query language is written as SQL.
+ * refused by `languageGeneratorRefusal`'s sentence before the SQL arm, raised as `GeneratorRefusedError`, so no SQL is
+ * written for a language that is not SQL, and `generatorRefusalFor` answers that sentence beforehand for a surface that
+ * offers the statements; a capability set that states no query language is written as SQL.
  * The three that write a dialect's text (`generateTableQuery`, `generateSelectQuery`, `generateCountQuery`) take the
  * dialect from the engine's entry too, and with `undefined` no dialect row is read.
  * An engine whose dialect row names request functions is written by its provider package on Studio's server
@@ -72,26 +65,13 @@ const DECLARED_QUOTING: Record<
   "backtick-always": (name) => backtickQuote(name),
 };
 
-/** The check of an engine's SQL generator forms, called only in an SQL arm. */
-type SqlFormsCheck = () => void;
-
-/**
- * The check of `engine`'s SQL generator forms (`refuseSqlForms`), or of none for no connection. A generator hands the
- * check down and calls it only where an SQL form is about to be written, so an engine whose rule answers first is never
- * checked, and an engine whose forms Studio does not run is refused only there.
- */
-function sqlFormsCheck(engine: GeneratorEngine | undefined): SqlFormsCheck {
-  return () => {
-    if (engine !== undefined) refuseSqlForms(engine);
-  };
-}
-
 /**
  * Why Studio offers no generated statement for `engine`'s objects, or null where it writes them: null with no engine or
  * no capabilities (no connection, or a declaration not yet answered, where no generator reads a row); where the engine's
  * entry states a dialect, `dialectGeneratorRefusal`'s answer for it; null for a language whose row of Studio's writes
- * text (`languageWriters`), whose generators never read an SQL form; `languageGeneratorRefusal`'s sentence for a stated
- * language other than SQL whose text no row of Studio's writes, never the SQL forms; otherwise `sqlGeneratorRefusal`'s answer for the engine's entry. Pure:
+ * text (`languageWriters`), whose generators never read an SQL form; otherwise `languageGeneratorRefusal`'s sentence for
+ * a stated language other than SQL whose text no row of Studio's writes, and null for SQL, whose shared forms Studio
+ * writes. Pure:
  * the row menus draw Generate Query and Generate Count Query disabled with the sentence, and a generator call it
  * answers a sentence for raises `GeneratorRefusedError`.
  */
@@ -102,7 +82,7 @@ export function generatorRefusalFor(
   if (engine === null || capabilities === undefined) return null;
   if (engine.client.editor.dialect !== null) return dialectGeneratorRefusal(engine);
   if (languageWriters(capabilities) !== undefined) return null;
-  return languageGeneratorRefusal(capabilities) ?? sqlGeneratorRefusal(engine);
+  return languageGeneratorRefusal(capabilities);
 }
 
 /**
@@ -133,9 +113,8 @@ function refuseUnwrittenLanguage(capabilities: ProviderCapabilities): void {
  * fold-sensitive names get the dialect's quoting.
  *
  * The rule is read in order: a language that spells names its own way quotes with its row in `LANGUAGE_GENERATORS`;
- * a declared `identifierQuoting` comes next; then an engine whose catalog entry states SQL generator forms is refused
- * (`refuseSqlForms`); and every other engine, or no engine at all, gets the default below, where an unquoted name folds
- * to lowercase, so a name is quoted unless it is plain lower case.
+ * a declared `identifierQuoting` comes next; and every other engine, or no engine at all, gets the default below, where
+ * an unquoted name folds to lowercase, so a name is quoted unless it is plain lower case.
  *
  * An engine that never folds case and quotes with the double quote needs no row of its own: the default is already
  * exactly right for it, as both `SELECT "id" FROM "probe"` and the bare form parse (issue #264).
@@ -154,16 +133,11 @@ export function quoteIdentifier(
   capabilities: ProviderCapabilities,
   { always = false }: { always?: boolean } = {},
 ): string {
-  return quoteName(name, sqlFormsCheck(engine), capabilities, always);
+  return quoteName(name, capabilities, always);
 }
 
-/** `quoteIdentifier` with the check of the engine's forms, called only where no rule ahead of them answers. */
-function quoteName(
-  name: string,
-  checkForms: SqlFormsCheck,
-  capabilities: ProviderCapabilities,
-  always: boolean,
-): string {
+/** `quoteIdentifier`'s rule. */
+function quoteName(name: string, capabilities: ProviderCapabilities, always: boolean): string {
   // A language that spells names its own way quotes them with its own rule, the JSON language's engines included:
   // they don't use SQL identifier quoting (#1088, #1089).
   const language = languageGenerators(capabilities);
@@ -176,7 +150,6 @@ function quoteName(
   const declared = capabilities.identifierQuoting;
   if (declared !== undefined) return DECLARED_QUOTING[declared](name, always);
 
-  checkForms();
   // The default: an unquoted name folds to lowercase.
   return !always && /^[a-z_][a-z0-9_$]*$/.test(name) ? name : `"${name.replaceAll('"', '""')}"`;
 }
@@ -206,7 +179,7 @@ export function quoteTypedName(
   engine: GeneratorEngine | undefined,
   capabilities: ProviderCapabilities,
 ): string {
-  return PORTABLE_BARE_NAME.test(name) ? name : quoteName(name, sqlFormsCheck(engine), capabilities, true);
+  return PORTABLE_BARE_NAME.test(name) ? name : quoteName(name, capabilities, true);
 }
 
 /** The quote character of each declared quoting, which an engine-spelled segment is read with. */
@@ -266,15 +239,10 @@ function spelledQuote(capabilities: ProviderCapabilities): '"' | "`" {
 }
 
 /** Quote an engine-spelled segment part by part, or as one name where it does not read as a spelling. */
-function quoteSpelledSegment(
-  segment: string,
-  checkForms: SqlFormsCheck,
-  capabilities: ProviderCapabilities,
-  always: boolean,
-): string {
+function quoteSpelledSegment(segment: string, capabilities: ProviderCapabilities, always: boolean): string {
   const parts = readSpelledParts(segment, spelledQuote(capabilities));
-  if (parts === undefined) return quoteName(segment, checkForms, capabilities, always);
-  return parts.map((part) => quoteName(part, checkForms, capabilities, always)).join(".");
+  if (parts === undefined) return quoteName(segment, capabilities, always);
+  return parts.map((part) => quoteName(part, capabilities, always)).join(".");
 }
 
 /**
@@ -314,25 +282,18 @@ export function quoteObjectPath(
   capabilities: ProviderCapabilities,
   { always = false }: { always?: boolean } = {},
 ): string {
-  return quotePath(path, sqlFormsCheck(engine), capabilities, always);
+  return quotePath(path, capabilities, always);
 }
 
-/** `quoteObjectPath` with the check of the engine's forms. */
-function quotePath(
-  path: readonly string[],
-  checkForms: SqlFormsCheck,
-  capabilities: ProviderCapabilities,
-  always: boolean,
-): string {
+/** `quoteObjectPath`'s rule. */
+function quotePath(path: readonly string[], capabilities: ProviderCapabilities, always: boolean): string {
   // A language that addresses an object its own way writes the address with its own rule.
   const language = languageGenerators(capabilities);
   if (language?.quotePath !== undefined) return language.quotePath(path);
   const spelled = spelledSegmentIndex(path, capabilities);
   return path
     .map((segment, index) =>
-      index === spelled
-        ? quoteSpelledSegment(segment, checkForms, capabilities, always)
-        : quoteName(segment, checkForms, capabilities, always),
+      index === spelled ? quoteSpelledSegment(segment, capabilities, always) : quoteName(segment, capabilities, always),
     )
     .join(".");
 }
@@ -359,10 +320,9 @@ export function containerSpellingOf(
 ): ContainerSpelling | undefined {
   if (capabilities.containerNameSpelling !== "engine") return undefined;
   const quote = spelledQuote(capabilities);
-  const checkForms = sqlFormsCheck(engine);
   return {
     quote,
-    quotePath: (path) => quotePath(path, checkForms, capabilities, false),
+    quotePath: (path) => quotePath(path, capabilities, false),
     pathNames: (path) => {
       const spelled = spelledSegmentIndex(path, capabilities);
       return path.map((segment, index) =>
@@ -431,19 +391,16 @@ export function generateTableQuery(
   const language = languageWriters(capabilities);
   if (language !== undefined) return language.table(path, columns, capabilities);
   refuseUnwrittenLanguage(capabilities);
-  const checkForms = sqlFormsCheck(engine);
-  const table = quotePath(path, checkForms, capabilities, false);
-  // An engine whose entry states SQL generator forms is refused here, before any shared form is written.
-  checkForms();
+  const table = quotePath(path, capabilities, false);
   // An engine whose driver misreads some column types declares how its preview reads each one
   // (#786), so the preview names its columns rather than asking for `*`.
   const projection = capabilities.previewProjection;
   if (projection !== undefined) {
-    return projectedPreview(table, projection, columns ?? [], checkForms, capabilities);
+    return projectedPreview(table, projection, columns ?? [], capabilities);
   }
   // An engine whose preview reads a recent window, newest first (InfluxDB spec 6.6, I20).
   const window = capabilities.previewTimeWindow;
-  if (window !== undefined) return windowedPreview(table, window, checkForms, capabilities);
+  if (window !== undefined) return windowedPreview(table, window, capabilities);
   // Every other SQL dialect. Some once had branches of their own only to spell their row bound, and with no bound to
   // spell, one statement serves all of them. Issue #264's rule, that a bound must sit after any `FORMAT` or
   // `SETTINGS` clause, is moot for the same reason: there is no generated bound to misplace.
@@ -455,13 +412,8 @@ export function generateTableQuery(
  * window under the declaration's note, with no `LIMIT` in the text, so the limiter appends the preview cap after
  * `ORDER BY ... DESC` and Load More pages (finding F5).
  */
-function windowedPreview(
-  table: string,
-  window: PreviewTimeWindow,
-  checkForms: SqlFormsCheck,
-  capabilities: ProviderCapabilities,
-): string {
-  const column = quoteName(window.column, checkForms, capabilities, false);
+function windowedPreview(table: string, window: PreviewTimeWindow, capabilities: ProviderCapabilities): string {
+  const column = quoteName(window.column, capabilities, false);
   return `-- ${window.note}\nSELECT * FROM ${table} WHERE ${column} >= ${window.since} ORDER BY ${column} DESC${terminator(capabilities)}`;
 }
 
@@ -474,11 +426,10 @@ function windowExamples(
   table: string,
   window: PreviewTimeWindow,
   columns: readonly ColumnSchema[],
-  checkForms: SqlFormsCheck,
   capabilities: ProviderCapabilities,
 ): string[] {
   const numeric = columns.find((c) => c.type === "float" || c.type === "integer");
-  const column = quoteName(numeric?.name ?? "value", checkForms, capabilities, false);
+  const column = quoteName(numeric?.name ?? "value", capabilities, false);
   return window.examples.map(
     (example) =>
       `-- ${example
@@ -505,7 +456,6 @@ function projectedPreview(
   table: string,
   projection: NonNullable<ProviderCapabilities["previewProjection"]>,
   columns: readonly ColumnSchema[],
-  checkForms: SqlFormsCheck,
   capabilities: ProviderCapabilities,
 ): string {
   const rules = projection.rules.map((rule) => ({ pattern: new RegExp(rule.type), expression: rule.expression }));
@@ -513,7 +463,7 @@ function projectedPreview(
   const omitted: string[] = [];
   for (const column of columns) {
     const rule = rules.find((candidate) => candidate.pattern.test(column.type));
-    const quoted = quoteName(column.name, checkForms, capabilities, false);
+    const quoted = quoteName(column.name, capabilities, false);
     if (rule === undefined) {
       read.push(quoted);
     } else if (rule.expression === null) {
@@ -570,22 +520,18 @@ export function generateSelectQuery(
   const language = languageWriters(capabilities);
   if (language !== undefined) return language.select(path, columns, capabilities);
   refuseUnwrittenLanguage(capabilities);
-  const checkForms = sqlFormsCheck(engine);
-  const table = quotePath(path, checkForms, capabilities, false);
-  // An engine whose entry states SQL generator forms is refused here, before any shared form is written.
-  checkForms();
+  const table = quotePath(path, capabilities, false);
   // The windowed preview with its example lines below it (InfluxDB spec 6.6, I20).
   const window = capabilities.previewTimeWindow;
   if (window !== undefined) {
-    return [
-      windowedPreview(table, window, checkForms, capabilities),
-      ...windowExamples(table, window, columns, checkForms, capabilities),
-    ].join("\n");
+    return [windowedPreview(table, window, capabilities), ...windowExamples(table, window, columns, capabilities)].join(
+      "\n",
+    );
   }
   // Columns the engine refuses to project in a SELECT list (e.g. search mapped types like `flattened`, #1459)
   // are omitted so the starter query runs; an index holding only unprojectable columns falls back to `*`.
   const projectable = columns.filter((c) => c.projectable !== false);
-  const cols = projectable.map((c) => `  ${quoteName(c.name, checkForms, capabilities, false)}`).join(",\n") || "  *";
+  const cols = projectable.map((c) => `  ${quoteName(c.name, capabilities, false)}`).join(",\n") || "  *";
   // A grammar with no constant predicate (CQL, #1410) gets no WHERE clause rather than one it refuses.
   const where = capabilities.supportsConstantPredicate === false ? "" : "\nWHERE 1=1";
   // A grammar with no LIMIT clause bounds the rows at the head, as its SQL statement facts state.
@@ -628,17 +574,14 @@ export function generateCountQuery(
   const languageCount = languageWriters(capabilities)?.count;
   if (languageCount !== undefined) return languageCount(path, capabilities);
   refuseUnwrittenLanguage(capabilities);
-  // An engine whose entry states SQL generator forms is refused here; an SQL engine whose count is not `COUNT(*)` states
-  // it in its statement facts.
-  const checkForms = sqlFormsCheck(engine);
-  checkForms();
+  // An SQL engine whose count is not `COUNT(*)` states it in its statement facts.
   const countExpression = capabilities.countExpression ?? "COUNT(*)";
-  return `SELECT ${countExpression} AS row_count\nFROM ${quotePath(path, checkForms, capabilities, false)}${terminator(capabilities)}`;
+  return `SELECT ${countExpression} AS row_count\nFROM ${quotePath(path, capabilities, false)}${terminator(capabilities)}`;
 }
 
 /**
  * The address a request carries for the object at `path`, from the row of the language the declaration names: what a
- * request written outside the generators, such as Generate Test Data's document insert, puts beside its operation.
+ * request written outside the generators puts beside its operation.
  * Raises for a language whose requests carry no address of their own, rather than writing a request to nowhere.
  */
 export function requestAddress(

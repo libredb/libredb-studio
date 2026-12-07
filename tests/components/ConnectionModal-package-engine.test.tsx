@@ -20,7 +20,7 @@ import { storage } from "@/lib/storage";
 import type { DatabaseConnection } from "@/lib/types";
 import { agentRailOfRecords } from "../helpers/bundled-agent-registry";
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
-import { admittedFor, admittedManifest, type EditableEngine, withDialogFacts } from "../helpers/package-catalog";
+import { admittedFor, admittedManifest, withDialogFacts } from "../helpers/package-catalog";
 import { PLANTED_REFUSAL_CODE } from "../helpers/planted-client-catalog";
 
 /**
@@ -34,9 +34,8 @@ import { PLANTED_REFUSAL_CODE } from "../helpers/planted-client-catalog";
  * readers answering an admin, the form of tests/api/db/test-connection-package-engine.test.ts. The planted package's
  * implementation records the open context it is handed, so what reaches the package is asserted by value.
  *
- * The planted engine is `withDialogFacts` (tests/helpers/package-catalog.ts) with its named check on the shared secret
- * removed, since a typed secret must reach the route here and the named check's refusal is held by
- * tests/hooks/use-connection-form-package-engine.test.ts. The test fills each of these declared members: the Host box
+ * The planted engine is `withDialogFacts` (tests/helpers/package-catalog.ts), whose shared secret is held to no rule, so
+ * a typed secret reaches the route here. The test fills each of these declared members: the Host box
  * (a declared pattern rule and default), a declared default port, the user (a declared length rule), the select
  * `saslMechanism` with its two choices, the shared secret it shows, the vault (a declared label), the realm placed
  * behind Advanced, and one of its two declared TLS modes other than `disable`.
@@ -64,14 +63,6 @@ const REFUSED_ENGINE = "acmesavedgone";
 const VERIFY_FULL_HINT =
   "Encrypts and verifies the chain against the CA certificate below, and that it names the host you typed.";
 
-/** `withDialogFacts` with no named check on the shared secret, every other declared fact kept. */
-function withTypedSecret(engine: EditableEngine): void {
-  withDialogFacts(engine);
-  engine.connection.fieldRules = (engine.connection.fieldRules as { field: string }[]).filter(
-    (rule) => rule.field !== "password",
-  );
-}
-
 /** The calls the planted package's implementation was made, by name, in order. */
 const calls: string[] = [];
 /** Every open context the planted package was handed. */
@@ -98,7 +89,7 @@ const refusedPackage = { name: `acme-gone-${randomUUID()}`, version: `1.0.0-${ra
 
 let catalog: ClientCatalog;
 beforeAll(() => {
-  const pkg = admittedFor("acme-saved", admittedManifest(PACKAGE_ENGINE, withTypedSecret));
+  const pkg = admittedFor("acme-saved", admittedManifest(PACKAGE_ENGINE, withDialogFacts));
   const withRecorder: AdmittedForCatalog = { ...pkg, record: { ...pkg.record, impl: recorder } };
   const server = composeServerCatalog(
     [withRecorder],

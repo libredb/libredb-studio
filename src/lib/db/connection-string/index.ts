@@ -1,26 +1,24 @@
 import type { ConnectionStringEntry } from "@/lib/db/engine-catalog/projection";
+import { type ComposedPaste, composePaste } from "./composed-paste";
 import type { ConnectionStringPaste, ConnectionStringPasteReader, ParsedConnection, ServerReadPaste } from "./types";
 import { urlFormReader } from "./url-form";
 
-/** A declared paste, as an engine's projected connection string states it. */
-type DeclaredPaste = NonNullable<ConnectionStringEntry["paste"]>;
-
 /**
- * The three operations of `paste`, engine `type`'s declared paste, read in the browser: Studio's reader over its URL
+ * The three operations of `paste`, engine `type`'s declared paste composed (`composePaste`), read in the browser: Studio's reader over its URL
  * form (`urlFormReader`, clause M-95) where it states one, and null where it names a reader, which its provider package
  * exports and Studio's server runs (`composeServerPaste`), since no package function runs in a browser.
  *
  * @throws {Error} Naming the engine, for a paste that states neither reading or both, which the manifest validator
  * refuses (`paste-reading-not-one`), so no admitted declaration reaches this.
  */
-function pasteReaderOf(type: ParsedConnection["type"], paste: DeclaredPaste): ConnectionStringPasteReader | null {
+function pasteReaderOf(type: ParsedConnection["type"], paste: ComposedPaste): ConnectionStringPasteReader | null {
   if (paste.reader === null && paste.urlForm !== undefined) return urlFormReader(type, paste.urlForm);
   if (paste.reader !== null && paste.urlForm === undefined) return null;
   throw new Error(`${type} states a paste that does not state exactly one reading, a named reader or a URL form.`);
 }
 
-/** `paste`'s row: its declared catch-all flag and formats, and `reader`'s three operations by identity, frozen. */
-function composedPaste(paste: DeclaredPaste, reader: ConnectionStringPasteReader): ConnectionStringPaste {
+/** `paste`'s row: its composed catch-all flag, its formats, and `reader`'s three operations by identity, frozen. */
+function composedPaste(paste: ComposedPaste, reader: ConnectionStringPasteReader): ConnectionStringPaste {
   return Object.freeze({
     catchAll: paste.catchAll,
     claims: reader.claims,
@@ -71,24 +69,27 @@ export function claimsText(claims: readonly string[], text: string): boolean {
  * @throws {Error} As `pasteReaderOf` throws, for a paste that states neither reading or both.
  */
 export function composeServedPaste(engine: PasteSource): ConnectionStringPaste | null {
-  const { paste } = engine.client.connectionString;
-  if (paste === null) return null;
+  const declared = engine.client.connectionString.paste;
+  if (declared === null) return null;
+  const paste = composePaste(declared);
   const reader = pasteReaderOf(engine.id, paste);
   return reader === null ? null : composedPaste(paste, reader);
 }
 
 /**
  * `engine`'s paste where it names a reader its provider package exports, read on Studio's server: null where the entry
- * reads no paste or states a URL form (`composeServedPaste` reads that one in the browser); otherwise the declared
- * catch-all flag and formats, and a claim of the declared prefixes alone (`claimsText`). It loads no package code.
+ * reads no paste or states a URL form (`composeServedPaste` reads that one in the browser); otherwise the composed
+ * catch-all flag (`composePaste`), the declared formats, and a claim of the declared prefixes alone (`claimsText`). It
+ * loads no package code.
  * Frozen.
  *
  * @throws {Error} Naming the engine, for a named reader that states no claims, which the manifest validator refuses
  * (`paste-claims-missing`), so no admitted declaration reaches this.
  */
 export function composeServerPaste(engine: PasteSource): ServerReadPaste | null {
-  const { paste } = engine.client.connectionString;
-  if (paste === null || paste.reader === null) return null;
+  const declared = engine.client.connectionString.paste;
+  if (declared === null || declared.reader === null) return null;
+  const paste = composePaste(declared);
   const { claims } = paste;
   if (claims === undefined) {
     throw new Error(`${engine.id} names a paste reader with no claims, the prefixes of the texts it reads.`);

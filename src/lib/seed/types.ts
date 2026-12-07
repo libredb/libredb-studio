@@ -866,8 +866,7 @@ function refuseBySeedCheck(engine: EngineRecord, literalValues: boolean) {
  * by the dialog's own evaluator over the record's rules (`connectionFieldRuleRefusal` in
  * src/lib/db/connection-field-rules.ts), so a seed file is refused what the dialog refuses, except a required field the
  * entry's agent credential meets, with its sentence framed as the seed check's and the "Nothing was sent." ending cut.
- * A value not judged whole (`judgedWhole`) counts as set for `required` and is matched by no format or length range,
- * while a named check still reads it, and a package's check is one Studio cannot run, which refuses any value. A
+ * A value not judged whole (`judgedWhole`) counts as set for `required` and is matched by no format or length range. A
  * required `user` or `password` left blank is met by the agent credential the record's grants take, complete in their
  * form, only where the entry's own login leaves a required secret blank (`agentCredentialStandIn`): both read-only
  * sessions open as the agent, and the open check refuses the editor's session that blank secret, so no session opens

@@ -220,6 +220,24 @@ describe("a package engine's SQL dialect", () => {
     });
   });
 
+  test("a dialect stating no retry and no uncountable type composes neither", async () => {
+    const planted = plantedSqlOverlay({
+      edit: (engine) => {
+        const dialect = dialectOf(engine);
+        delete (dialect.catalogRead as Record<string, unknown>).retry;
+        delete (dialect.profileComposition as Record<string, unknown>).uncountableType;
+      },
+    });
+    await withCatalog(planted.catalog, () => {
+      const { catalogRead, profileComposition } = engineServerDialect(planted.id);
+      if (catalogRead === "unsupported" || profileComposition === "unsupported") {
+        throw new Error("the planted overlay states a catalog read and a profile");
+      }
+      expect(Object.hasOwn(catalogRead, "retry")).toBe(false);
+      expect(Object.hasOwn(profileComposition, "uncountableType")).toBe(false);
+    });
+  });
+
   test("a package's catalog retry sends the rewritten statement once, through the fence", async () => {
     const marker = `m${crypto.randomUUID().replaceAll("-", "")}`;
     // The match reads the refusal's message as the engine's grant lets Studio relay it: its own words, scrubbed.
@@ -324,7 +342,7 @@ describe("a package engine's SQL dialect", () => {
     const rules = [`Name each table as space.table ${crypto.randomUUID()}.`, "Read one table per statement."];
     const planning = { relations: false, rules };
     const statePlanning = (engine: Record<string, Record<string, unknown>>) => {
-      Object.assign(engine.agent?.overlay as Record<string, unknown>, { grounding: null, planning });
+      Object.assign(engine.agent?.overlay as Record<string, unknown>, { planning });
     };
     const base = languageServerPack("sql");
     const planned = plantedSqlOverlay({ edit: statePlanning });

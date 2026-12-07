@@ -136,7 +136,6 @@ function plantedKind(id: string, role: "config" | "relation"): ObjectModel["obje
     enumeratedBy: null,
     countIsListing: false,
     machineNames: null,
-    group: null,
   };
 }
 
@@ -155,7 +154,6 @@ export const PLANTED_ROW_ACTION_MODEL: ObjectModel = Object.freeze({
     { id: "trace", label: "Trace", kinds: ["widgets"], activates: true },
   ],
   containersNameKinds: false,
-  tablesNeedContainer: false,
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,
@@ -287,7 +285,6 @@ export function plantedEditorEngine(options: PlantedEditorOptions = {}): Planted
         consentDeadline,
         dialect: {
           name: generatedName("x"),
-          offersColumnProfiling: false,
           offersCodeGeneration: false,
           offersCountQuery: false,
           offersSqlExport: false,

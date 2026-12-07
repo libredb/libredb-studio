@@ -81,7 +81,6 @@ const plantedKind = (spec: ObjectKindSpec) => ({
   enumeratedBy: null,
   countIsListing: false,
   machineNames: null,
-  group: null,
   ...spec,
 });
 
@@ -154,9 +153,7 @@ function installModelOf(provider: DatabaseProvider): void {
         containerPathShapes: model.containerPathShapes,
         containerNameSpelling: null,
         objectKinds: model.objectKinds.map(plantedKind),
-        rowActions: [],
         containersNameKinds: model.containersNameKinds,
-        tablesNeedContainer: false,
         tablesAreDerivedGroupings: false,
         agentWalkScope: null,
         schemaDiffScope: null,

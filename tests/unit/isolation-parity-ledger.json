@@ -860,7 +860,7 @@
       "openedBy": "#3142",
       "foundIn": null,
       "legacy": "Generate Test Data on a MongoDB collection wrote an insertDocuments command (src/components/TestDataGenerator.tsx@99045ca7a over the insertDocuments row of src/lib/db/engine-declarations/mongodb.json@99045ca7a).",
-      "now": "Recorded as the answer change mongodb/testDataGeneration (lead decision S-1): MongoDB's manifest states insertDocuments null and no writing forms, so a MongoDB collection is not offered Generate Test Data: the tree's menus.",
+      "now": "Recorded as the answer change mongodb/testDataGeneration (lead decision S-1): MongoDB's manifest states no document writer, its SQL writing holding no insertDocuments member and no writing forms, so a MongoDB collection is not offered Generate Test Data: the tree's menus.",
       "closingItem": "m18a-parity-sweep (#3146)",
       "state": "closed",
       "closedBy": "#3146",
@@ -1302,7 +1302,7 @@
       "openedBy": "#3158",
       "foundIn": null,
       "legacy": "snowflakeAccountRefusal, snowflakeHostHint and snowflakeHostIdentity in src/lib/db/providers/sql/snowflake/account-host.ts@fd6431523, bound by the snowflake rows of CONNECTION_FORM_FUNCTIONS in src/lib/db/connection-form.ts@fd6431523: the dialog refused an Account it could not read as an account identifier or account URL in the account rule's own sentence before anything was sent, drew the host Studio connects to under the Account field, and keyed the saved connection by that host.",
-      "now": "Recorded as the answer change snowflake/dialogFunctions (lead decision S-1): Snowflake's manifest states the Account rule's required sentence with check null and hostHint and hostIdentity null; the package's open refuses an unreadable Account in the same sentence (checkSnowflakeAccount in packages/provider-snowflake/src/account-host.ts) on Test Connection or the first use: the connection dialog.",
+      "now": "Recorded as the answer change snowflake/dialogFunctions (lead decision S-1): Snowflake's manifest states the Account rule's required sentence, and the manifest has no field check, host hint or host identity member; the package's open refuses an unreadable Account in the same sentence (checkSnowflakeAccount in packages/provider-snowflake/src/account-host.ts) on Test Connection or the first use: the connection dialog.",
       "closingItem": "m18a-parity-sweep (#3146)",
       "state": "closed",
       "closedBy": "#3146",
@@ -6770,7 +6770,7 @@
       "surface": "enginesCatalog",
       "openedBy": "#3143",
       "legacy": "Couchbase's row of GET /api/engines from src/lib/db/engine-declarations/couchbase.json@99045ca7a, which declares no object model, no paging, no presentation and no schema refresh pattern, so the row's objectModel, paging, presentation and schemaRefreshPattern were null, its paste form named the legacy pasteReader and no URL form, its sqlGenerators named the generator forms and its sqlText's explainReading was declared, a legacy record's.",
-      "now": "The row carries the object model the package declares (Bucket and Scope container levels, the collection, function and index kinds), limit-offset paging over the manifest's grammar, the presentation (hue-orange and the package's icon), the schema refresh pattern \\b(CREATE|DROP|ALTER)\\s+(COLLECTION|SCOPE|INDEX)\\b, the declared URL paste form, sqlGenerators null and explainReading either, a package record's; the paste formats and the generator forms are couchbase/pasteFormats and couchbase/treeClickRequest.",
+      "now": "The row carries the object model the package declares (Bucket and Scope container levels, the collection, function and index kinds), limit-offset paging over the manifest's grammar, the presentation (hue-orange and the package's icon), the schema refresh pattern \\b(CREATE|DROP|ALTER)\\s+(COLLECTION|SCOPE|INDEX)\\b, the declared URL paste form and explainReading either, a package record's; the paste formats and the generator forms are couchbase/pasteFormats and couchbase/treeClickRequest.",
       "why": "The package states each as manifest data; its consumers are the browser's served catalog (the tree reads the object model, the editor the paging and the refresh pattern, the connection dialog the paste form, the engine list the presentation)."
     },
     {
@@ -9002,7 +9002,7 @@
       "surface": "testDataGeneration",
       "openedBy": "#3146",
       "legacy": "Generate Test Data on a MongoDB collection wrote an insertDocuments command (src/components/TestDataGenerator.tsx@99045ca7a over the insertDocuments row of src/lib/db/engine-declarations/mongodb.json@99045ca7a).",
-      "now": "MongoDB's manifest states insertDocuments null and no writing forms, so a MongoDB collection is not offered Generate Test Data, and nothing else changes: the tree's menus.",
+      "now": "MongoDB's manifest states no document writer, its SQL writing holding no insertDocuments member and no writing forms, so a MongoDB collection is not offered Generate Test Data, and nothing else changes: the tree's menus.",
       "why": "The document insert was Studio's own writer, which only package code could restate now, and the test data dialog is published, synchronous and handed no connection, so it cannot ask Studio's server for a package's request; the dialog is withheld rather than offered broken, and nothing a person runs is refused or rewritten (lead decision S-1 of the parity sweep)."
     },
     {

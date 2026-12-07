@@ -113,7 +113,6 @@ describe("the kind table", () => {
       enumeratedBy: null,
       countIsListing: true,
       machineNames: null,
-      group: null,
     });
   });
 
@@ -126,7 +125,7 @@ describe("the kind table", () => {
       id: "workloads",
       label: "Workloads",
     });
-    expect(OBJECT_KINDS.find((spec) => spec.id === "nodes")?.group).toBeNull();
+    expect(OBJECT_KINDS.find((spec) => spec.id === "nodes")?.group).toBeUndefined();
     expect(builtInKind("deployments")?.labelPlural).toBe("Deployments");
     expect(builtInKind(CUSTOM_RESOURCES_KIND)).toBeUndefined();
   });

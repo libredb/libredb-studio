@@ -83,8 +83,7 @@
               "control": {
                 "kind": "text",
                 "typing": "unchecked",
-                "monospace": true,
-                "numeric": false
+                "monospace": true
               },
               "save": "trimmed",
               "icon": "shield"
@@ -130,15 +129,13 @@
             "clientPrivateKeyPath"
           ],
           "scope": "each",
-          "refusal": "{field} is OPC UA only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove {field} from this connection.",
-          "projectionRefusal": null
+          "refusal": "{field} is OPC UA only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove {field} from this connection."
         },
         "refused": [],
         "connectionString": {
           "accepted": false,
           "dialogOffersUri": false,
           "scheme": null,
-          "urlTls": null,
           "paste": null,
           "seedCheck": "seedCheck"
         },
@@ -235,7 +232,6 @@
               ]
             }
           ],
-          "shownWhen": [],
           "absentValues": []
         },
         "hostUriSchemes": [],
@@ -249,9 +245,6 @@
         },
         "credentialWarnings": [],
         "fieldRules": [],
-        "hostHint": null,
-        "hostIdentity": null,
-        "import": null,
         "connectBudgetMs": null
       },
       "facets": {
@@ -271,8 +264,7 @@
       "agent": {
         "statementLanguage": "opcuaread",
         "overlay": {
-          "dialect": null,
-          "grounding": null
+          "dialect": null
         }
       },
       "statementLanguageData": {
@@ -499,7 +491,6 @@
         "explainFormat": null,
         "dialect": {
           "name": "opcua",
-          "offersColumnProfiling": false,
           "offersCodeGeneration": false,
           "offersCountQuery": false,
           "offersSqlExport": true,
@@ -557,8 +548,7 @@
         "updateTarget": {
           "dashCommentNeedsSeparator": false,
           "extraQueryOpeners": [],
-          "extraSetOperators": [],
-          "selectListHeads": []
+          "extraSetOperators": []
         },
         "completion": {
           "formatSegment": null,
@@ -644,7 +634,6 @@
                 "binary_float",
                 "money"
               ],
-              "boolean": [],
               "timestamp": [
                 "timestamp",
                 "timestamp without time zone",
@@ -686,23 +675,17 @@
             "-Infinity": "NULL"
           },
           "insertForm": "values",
-          "rewriteDeclared": null,
           "declareFromSample": null,
-          "typedLiteral": null,
-          "columnWriters": null,
-          "createTableKey": null
-        },
-        "insertDocuments": null
+          "typedLiteral": null
+        }
       },
       "migrationDdl": {
         "tableDdl": "refused",
         "refusal": "-- OPC UA: Cannot generate table DDL. An OPC UA node has attributes defined by its type in the server's own model, not columns, and this provider has no code that can write to a server, so there is no column definition to change.",
-        "transactionWrapper": null,
         "reasons": [
           "An OPC UA node has attributes defined by its type in the server's own model, not columns, and this provider has no code that can write to a server, so there is no column definition to change."
         ]
       },
-      "sqlGenerators": null,
       "policy": {
         "writeReach": "none",
         "readsFileAccessPosture": false,
@@ -762,13 +745,10 @@
             "acceptsRowWrites": false,
             "enumeratedBy": "key-browser",
             "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
-        "rowActions": [],
         "containersNameKinds": false,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,
