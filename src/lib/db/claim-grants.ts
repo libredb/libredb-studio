@@ -811,7 +811,7 @@ function grantEngine(engine: string, requested: ClaimRequestEntry, records: Clai
  * states them, and `grammarSha256`, the digest of the grammar the declaration states (the SDK's `grammarSha256`, which
  * src/lib/db/grammar-digest.ts re-exports),
  * or null for none. The server catalog's composer hands a package engine's from its admitted declaration, the digest
- * computed on the server, or the restrictive request with a null digest where its `sqlText` is null, which
+ * computed on the server, or the restrictive request with a null digest where it leaves its `sqlText` out, which
  * `grantSqlText` reads as an engine that states no SQL text.
  */
 export interface SqlTextRequest {
