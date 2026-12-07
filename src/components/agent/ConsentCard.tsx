@@ -107,8 +107,8 @@ const NO_HANDOVER_CHIPS: readonly HandoverChip[] = Object.freeze([]);
  * editor, as its terms say, so there is no editor run to bound and no chip to show.
  *
  * "no time limit" is the word for the ceiling, not for an absent field: the plumbing cannot
- * express an absent timeout, so `AGENT_HANDOVER_BUDGET` carries PostgreSQL's own 32-bit
- * maximum — a little over 24 days — and `execution-policy.ts` states in its own header that
+ * express an absent timeout, so `AGENT_HANDOVER_BUDGET` carries the 32-bit
+ * maximum a statement timeout setting takes - a little over 24 days - and `execution-policy.ts` states in its own header that
  * "no" is the part of the promise that does not hold literally. The terms popover carries
  * that full claim; the chip is its label, and sits beside it.
  */
@@ -243,7 +243,7 @@ export function ConsentCard({
             {[
               ...HANDOVER_CHIPS[language],
               /*
-                The SQLite chip is the label of the sentence below it, not a second opinion:
+                The engine's deadline chip is the label of the sentence below it, not a second opinion:
                 the two are adjacent, so nothing can show the compressed form alone.
               */
               ...(consentDeadline === null ? [] : [{ text: consentDeadline.chip, tone: "warn" as const }]),
@@ -262,7 +262,7 @@ export function ConsentCard({
         )}
         {/*
           Read off the SNAPSHOT, like everything else in this panel: a user who switches to
-          PostgreSQL while the step stands still opens the run on SQLite, and a warning that
+          another engine while the step stands still opens the run on the first one, and a warning that
           left with the switch would have been withdrawn from the one run it is true of.
 
           Ungated by the tick, because it is true of the run either way — the tick only

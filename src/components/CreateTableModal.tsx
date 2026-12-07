@@ -28,7 +28,7 @@ interface CreateTableModalProps {
   /**
    * The container the table is created in: the path of the object-tree folder it was asked
    * for in. Without it the statement named the table alone and it landed in the session's
-   * default container, measured on MySQL 26.7.0 as `e2e.ct_other` for a Create Table asked
+   * default container, measured on one shipped engine as `e2e.ct_other` for a Create Table asked
    * for under `e2e_other` (#1391). Empty or absent keeps the bare name, which is what the
    * flat explorer's button and an engine with no container level ask for.
    */
@@ -60,9 +60,9 @@ export interface CreateTableNames {
  * type name in any dialect.
  *
  * What the engines disagree about is not only the spelling but the SHAPE of the clause. For
- * example MySQL's `AUTO_INCREMENT` is a column attribute that precedes `PRIMARY KEY`; SQLite's
+ * example one engine's `AUTO_INCREMENT` is a column attribute that precedes `PRIMARY KEY`; another's
  * `AUTOINCREMENT` is a suffix that has to FOLLOW it, and only on a column typed exactly
- * `INTEGER`; DuckDB has no keyword at all and reaches for a sequence, which is a second
+ * `INTEGER`; a third has no keyword at all and reaches for a sequence, which is a second
  * statement. None of them is a value the type dropdown could hold and hand to the shared
  * qualifier path below, which is why `CreateTableSpec.autoIncrement.clause` is stored whole.
  * So the column stores the user's INTENT and `generateSQL` resolves it against the
@@ -161,7 +161,7 @@ function CreateTableForm({
       {
         name: "",
         // The engine's own first type, so an added column starts on a name it has:
-        // "VARCHAR(255)" is not one on SQLite's list.
+        // "VARCHAR(255)" is not one on every engine's list.
         type: spec.types[0],
         isPrimary: false,
         isNullable: true,
@@ -189,7 +189,7 @@ function CreateTableForm({
   // The container is a catalog name read back from the engine, so it is quoted to stay exact.
   // The table name is what the user typed, and it is NOT force-quoted: a regular name stays
   // bare, exactly as the flat button writes it. Quoting it would make the two buttons create
-  // different objects on an engine that folds case: on Oracle, `APP."orders"` is a lowercase
+  // different objects on an engine that folds case: where bare names fold to upper case, `APP."orders"` is a lowercase
   // table a later `SELECT * FROM orders` does not find.
   const qualified = container.length > 0;
   const nameInContainer = (name: string) =>
@@ -199,7 +199,7 @@ function CreateTableForm({
     if (tableNameError || columnNameErrors.some(Boolean)) return "";
 
     // Statements the CREATE TABLE depends on: a sequence, when the spec says the key defaults
-    // from one (DuckDB's, `docs/providers/duckdb.md`). `executeQuery` routes a
+    // from one (as `docs/providers/duckdb.md` describes). `executeQuery` routes a
     // multi-statement buffer to `/api/db/multi-query`, which splits on the dialect's own
     // grammar and runs the fragments in order.
     const prelude: string[] = [];
@@ -207,7 +207,7 @@ function CreateTableForm({
     const colDefs = columns.map((col) => {
       // An auto-increment key is a whole column clause rather than a type, because each
       // engine puts PRIMARY KEY in a different place inside it. It cannot go through the
-      // qualifier path below: appending " PRIMARY KEY" to SQLite's clause would give
+      // qualifier path below: appending " PRIMARY KEY" to a suffix clause would give
       // `INTEGER PRIMARY KEY AUTOINCREMENT PRIMARY KEY`.
       // `col.isPrimary` gates it because the clause SPELLS `PRIMARY KEY` itself: without
       // that read, unchecking PK on this column left the key in the SQL while the form
@@ -215,18 +215,17 @@ function CreateTableForm({
       if (col.type === AUTO_INCREMENT && col.isPrimary && spec.autoIncrement) {
         let clause = `${typedName(col.name)} ${spec.autoIncrement.clause}`;
         if (spec.autoIncrement.sequence) {
-          // For an engine whose spec sets `autoIncrement.sequence` (DuckDB, `docs/providers/duckdb.md`).
-          // `IF NOT EXISTS` because a DuckDB sequence OUTLIVES the table that defaults
-          // from it: measured on 1.5.5, `DROP TABLE widgets` leaves `widgets_id_seq`
-          // behind (`nextval` on it still answers), and a plain `CREATE SEQUENCE` then
-          // fails with `Sequence with name "widgets_id_seq" already exists!`. Without the
-          // guard, creating a table, dropping it and creating it again through this form
-          // fails the second time. The surviving sequence resumes its count, which costs
-          // a few ids and nothing else.
+          // For an engine whose spec sets `autoIncrement.sequence` (as `docs/providers/duckdb.md` describes).
+          // `IF NOT EXISTS` because a sequence can OUTLIVE the table that defaults from it:
+          // measured on one shipped engine, dropping the table leaves the sequence behind
+          // and a plain `CREATE SEQUENCE` of the same name then fails. Without the guard,
+          // creating a table, dropping it and creating it again through this form fails the
+          // second time. The surviving sequence resumes its count, which costs a few ids and
+          // nothing else.
           // In the table's own container, so the two land side by side. The name goes into
-          // a string literal below, so a quote in it is doubled there. Measured on DuckDB
-          // 1.5.5: a typed name holding a double quote makes `nextval` resolve a different
-          // sequence name, and the CREATE TABLE fails with DuckDB's own Catalog Error.
+          // a string literal below, so a quote in it is doubled there: measured on the same
+          // engine, a typed name holding a double quote made `nextval` resolve a different
+          // sequence name, and the CREATE TABLE failed.
           const sequenceName = nameInContainer(`${tableName}_${col.name}_seq`);
           prelude.push(`CREATE SEQUENCE IF NOT EXISTS ${sequenceName};`);
           clause += ` DEFAULT nextval('${sequenceName.replaceAll("'", "''")}')`;

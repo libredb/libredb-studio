@@ -176,7 +176,7 @@ export function QuotedBlock({
         WRAPS, and does not scroll sideways (item 9 of the redesign). `whitespace-pre-wrap`
         already broke at the newlines a statement carries; what was left was an
         `overflow-x-auto` under it, so a single long line — a `SELECT` with a dozen
-        columns, a Mongo pipeline written flat — put a second horizontal scrollbar inside
+        columns, a document pipeline written flat - put a second horizontal scrollbar inside
         a panel that already scrolls vertically, and the text ran off the edge of the one
         thing a user came here to read. `break-words` breaks the long token instead, which
         for a statement is the right trade: a wrapped identifier is still readable and
@@ -307,7 +307,7 @@ export function applyStatementName(draft: AgentPlanStatementView | null): string
   // it (#414). On an engine whose statements are not SQL the guard read nothing, so
   // `readOnly` is `false` for a reason that is not about this draft — and the sentence
   // below it, spoken to a screen-reader user who cannot see the card, would otherwise
-  // assert that nothing establishes this correct MongoDB aggregation only reads, as
+  // assert that nothing establishes this correct document aggregation only reads, as
   // though something had looked and been unconvinced.
   if (!draft.guardApplicable)
     marks.push(
@@ -322,8 +322,8 @@ export function applyStatementName(draft: AgentPlanStatementView | null): string
   else if (draft.identifiers.kind === "no-inventory") marks.push("Nothing checked the names it uses.");
   else if (draft.identifiers.unknownTables.length > 0) {
     // Named in the engine's own word (#414). This sentence is spoken to a user who
-    // cannot see the card, so it is the last place a Druid run should be told about
-    // "table(s)" while every visible surface beside it says datasources.
+    // cannot see the card, so it is the last place a run should be told about
+    // "table(s)" while every visible surface beside it uses the engine's own noun.
     marks.push(
       `It names ${draft.identifiers.unknownTables.length} ${draft.noun.singular}(s) the inventory this run read does not hold, so it may not run as written.`,
     );

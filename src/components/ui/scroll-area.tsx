@@ -13,8 +13,8 @@ function ScrollArea({ className, children, ...props }: React.ComponentProps<type
           and a table box GROWS to its content's minimum width no matter what: `width`
           is a floor for a table, not a cap, so it cannot be pinned — only `display`
           can. Past the viewport, its `overflow-x: hidden` then slices off the excess.
-          Measured in a browser on 2026-09-04 against a Cloudberry connection whose
-          object browser lists `pg_ext_aux.pg_pax_fastsequence`: the wrapper rendered
+          Measured in a browser on 2026-09-04 against a connection whose object
+          browser lists a long system relation name: the wrapper rendered
           327px inside a 299px viewport, so every row shifted right and lost its last
           28px — a table's `2.0k` row count read `2.0`, and the Explorer's count badge
           was sliced mid-glyph. `truncate` on the table name cannot prevent it, because

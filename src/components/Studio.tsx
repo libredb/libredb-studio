@@ -509,7 +509,7 @@ export default function Studio() {
   const runEditorQuery = useCallback(() => executeQuery(), [executeQuery]);
   const cancelEditorQuery = useCallback(() => cancelQuery(), [cancelQuery]);
   // Closing a tab stops its run as Stop does (SF-023): the tab's Stop button goes with it, and the statement used to
-  // run on, billed on Snowflake, until the browser closed. `cancelQuery` does nothing for a tab with no run in flight,
+  // run on, billed on a cloud warehouse, until the browser closed. `cancelQuery` does nothing for a tab with no run in flight,
   // and a tab the manager keeps open (the last one) keeps its run. Stable, so a keystroke leaves the bar's props alone.
   // Silent: the close's Undo toast is the one to click, and a cancel toast raised a moment later covered it.
   const closeTabAndCancel = useStableCallback((id: string, e: React.MouseEvent) => {
@@ -560,7 +560,7 @@ export default function Studio() {
   // `isTransactionProvider(provider)` — a runtime shape check no client can read — so
   // both shells used to supply all four unconditionally and POST /api/db/transaction
   // answered 400 "Transaction control is not supported for this database type"
-  // (measured 2026-08-19 on OpenSearch, for both begin and rollback). Unknown hides
+  // (measured 2026-08-19 on one shipped engine, for both begin and rollback). Unknown hides
   // them, like the row-edit gate above: metadata is also null when
   // /api/db/provider-meta fails.
   //
@@ -710,7 +710,7 @@ export default function Studio() {
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const openImport = useCallback(() => setIsImportModalOpen(true), []);
   // The three modal targets are ADDRESSES, not labels (#789, Task 35). A label is not
-  // unique - two containers hold one `customers` on the SQL Server this was measured on -
+  // unique - two containers hold one `customers` on the server this was measured on -
   // so a target spelled as a name opened whichever object the flat list held first.
   const [profilerPath, setProfilerPath] = useState<readonly string[] | null>(null);
   const [codeGenPath, setCodeGenPath] = useState<readonly string[] | null>(null);
@@ -1256,8 +1256,8 @@ export default function Studio() {
    * The same refusal as every other tab-opening gesture, because a key activation ends in
    * `setActiveTabId` too — and it is `openTabFor`'s rather than a second copy of it.
    *
-   * THE WALKED DATABASE TRAVELS WITH THE TAB. The panel walked ONE numbered database, and Redis has
-   * no database-qualified key syntax: the database is a property of the connection (`SELECT n`), so
+   * THE WALKED DATABASE TRAVELS WITH THE TAB. The panel walked ONE numbered database, and an engine of
+   * numbered databases may have no database-qualified key syntax: the database is a property of the connection (`SELECT n`), so
    * `GET report:daily` cannot name the one it means. Running this statement on the session's
    * database is what answered `(nil)` for a key that had just been listed, which is why the number
    * is handed over. `null` is the panel saying "the engine's own session database" - nothing to
@@ -1267,7 +1267,7 @@ export default function Studio() {
    * `enumeratedBy: "key-browser"` (`keyBrowserKind`) shows a key's value and metadata through the
    * object surface, addressed by the key alone, so nothing is generated and nothing runs where the
    * call below would write a read and execute it. The same refusal comes first, because this opens a
-   * tab too and ends in `setActiveTabId` (D82). Redis declares no such kind and keeps the call below.
+   * tab too and ends in `setActiveTabId` (D82). An engine that declares no such kind keeps the call below.
    * STABLE, and read at call time (X5), as `openTabFor` is: the metadata and the apply latch it reads
    * change while the sidebar it is handed to is memoized.
    */
@@ -1295,7 +1295,7 @@ export default function Studio() {
    * `SELECT * FROM order_total(integer) LIMIT 50` against the database. The old flat
    * explorer could not reach that state because it only ever listed relations; the tree
    * lists every kind the object surface enumerates (`enumerableKinds`: every declared kind
-   * but one only the Keys panel enumerates, such as etcd's `key`), so the gate is what keeps
+   * but one only the Keys panel enumerates, such as a key-value engine's `key`), so the gate is what keeps
    * a click on a function from being a failed statement in the reader's history.
    *
    * The PATH and not the name. `name` is the label and `path` is the address (standing
@@ -1314,7 +1314,7 @@ export default function Studio() {
         return;
       }
       /*
-       * A NON-RELATION row whose kind declares an ACTIVATING row action runs it: a Kubernetes pod
+       * A NON-RELATION row whose kind declares an ACTIVATING row action runs it: a cluster engine's pod
        * runs its Logs for the last 50 lines, the way a table previews 50 rows. It comes before the
        * source arm below, so a pod, whose kind also declares source, does not open its YAML; that
        * stays one menu item away as View Source.
@@ -1331,7 +1331,7 @@ export default function Studio() {
        * A NON-RELATION row whose kind declares source opens its Source tab (#789 Phase 2).
        *
        * One gesture, one behaviour per row, never two on one row. A relation that ALSO has
-       * source, a PostgreSQL view or a SQLite table, took the branch above and keeps its data
+       * source, a view or a table whose engine serves its definition, took the branch above and keeps its data
        * preview; its definition is one menu item away. The alternative, activating both, would
        * open two tabs from one press, and the alternative to THIS arm is the state Phase 1 left
        * every routine, trigger and package in: a row that does nothing at all on click, on
@@ -1829,8 +1829,9 @@ export default function Studio() {
                                 NOTHING HERE CONSULTS `metadata.capabilities` for the edit gate,
                                 and that is D57 closed by construction. The kind lookup above
                                 resolves a LABEL and nothing else. MEASURED end to end on a live
-                                MariaDB 12.3.2: `provider-meta` answered the MySQL six for a
-                                server whose connected provider serves `package` in full, so this
+                                wire-compatible server: `provider-meta` answered the six kinds
+                                of the engine it is compatible with, for a server whose
+                                connected provider serves `package` in full, so this
                                 shell's copy of a declaration is a statement about some server
                                 and not necessarily the connected one. The affordance travels
                                 with the read instead, on the part, from the provider that

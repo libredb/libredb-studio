@@ -230,7 +230,7 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
 
     // Format gate for the "Format SQL" context-menu action (#1085). Its label is fixed at
     // registration, so it is offered on an SQL tab only: a JSON tab formats through its toolbar
-    // button and the shortcut, and a PromQL, Redis or LibreDB tab has no formatter. It also asks
+    // button and the shortcut, and a tab in a language with no formatter has none. It also asks
     // the dialect registry, as the toolbar does, so the entry is never offered where SQL's record
     // gives no formatter, nor where the engine's entry serves no grammar to name the formatter's language from. Read
     // at invocation time for the reason the explain gate above gives.
@@ -427,8 +427,8 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
       if (formatter === undefined) return;
 
       try {
-        // The connection's grammar names the SQL formatter's language (Snowflake's keeps QUALIFY a clause,
-        // SF-041); only the SQL formatter reads it.
+        // The connection's grammar names the SQL formatter's language (one engine's keeps QUALIFY a
+        // clause, SF-041); only the SQL formatter reads it.
         const formatted = formatter(currentValue, sqlText?.grammar);
         editorRef.current.setValue(formatted);
         onChange?.(formatted);
@@ -682,13 +682,13 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
       copy once, so a closure registered there ran with the mounting render's `language`,
       `databaseType`, `monaco` and `onChange` for as long as the editor lived, which is what #200
       found for Explain. Both shells mount the editor on an SQL tab and retype it in an effect
-      once the connection's capabilities are known, so for a PromQL tab the mounting render was
+      once the connection's capabilities are known, so for a tab whose language is not SQL the mounting render was
       the wrong one on every page load: in both, Shift+Alt+F and "Format SQL" ran the SQL
-      formatter over PromQL (`up == 0` became `up = = 0`, and setValue clears Monaco's undo
+      formatter over a metrics query (`up == 0` became `up = = 0`, and setValue clears Monaco's undo
       history). The Cmd+Enter half is the standalone shell's alone, because only
       `use-query-execution.ts` listens for the `execute-query` event handleExecute dispatches and
       the embedded `StudioWorkspace` registers no listener (backlog U47). There, after a
-      remount under PostgreSQL, Cmd+Enter cut an expression at a `;` inside its `#` comment, and
+      remount under an SQL dialect, Cmd+Enter cut an expression at a `;` inside its `#` comment, and
       on an SQL tab the same closure held the `monaco === null` of a fresh load, so Cmd+Enter
       sent the whole buffer rather than the statement at the caret.
 

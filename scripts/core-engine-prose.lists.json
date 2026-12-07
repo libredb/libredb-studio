@@ -314,7 +314,40 @@
       "reason": "a configuration name of Studio's platform discovery or access, not the engine"
     }
   ],
-  "exactLines": [],
+  "exactLines": [
+    {
+      "file": "src/components/CreateTableModal.tsx",
+      "line": "// from one (as `docs/providers/duckdb.md` describes). `executeQuery` routes a",
+      "words": [
+        "duckdb"
+      ],
+      "reason": "cites a parked per-engine document by its repository path, which stays as written until M18b (CLAUDE.md, Layout)"
+    },
+    {
+      "file": "src/components/CreateTableModal.tsx",
+      "line": "// For an engine whose spec sets `autoIncrement.sequence` (as `docs/providers/duckdb.md` describes).",
+      "words": [
+        "duckdb"
+      ],
+      "reason": "cites a parked per-engine document by its repository path, which stays as written until M18b (CLAUDE.md, Layout)"
+    },
+    {
+      "file": "src/components/DataImportModal.tsx",
+      "line": "* `docs/providers/databend.md` section 9 quotes it.",
+      "words": [
+        "databend"
+      ],
+      "reason": "cites a parked per-engine document by its repository path, which stays as written until M18b (CLAUDE.md, Layout)"
+    },
+    {
+      "file": "src/components/object-tree/ObjectTree.tsx",
+      "line": "/** What the deferred panel says under a connection held for billed compute; `docs/providers/databend.md` 4.4 quotes it. */",
+      "words": [
+        "databend"
+      ],
+      "reason": "cites a parked per-engine document by its repository path, which stays as written until M18b (CLAUDE.md, Layout)"
+    }
+  ],
   "jsonMembers": [
     {
       "file": "package.json",

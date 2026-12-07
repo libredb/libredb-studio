@@ -9,8 +9,8 @@
  * is to hold what the walk has seen and rearrange it locally.
  *
  * WHAT IS DRAWN IS A SAMPLE, and it says so. `Scanned n/m` is the walk's progress against the count
- * the declaration's `totalScope` names: the server's own key count on Redis, and on etcd the exact
- * count of the range the walk covers. An engine that publishes no count declares `none`, and the line is
+ * the declaration's `totalScope` names: the server's own key count where the engine has one, or the
+ * exact count of the range the walk covers. An engine that publishes no count declares `none`, and the line is
  * `Scanned n` alone. A folder's number is how many keys the walk found under it, and
  * a prefix whose keys have not arrived yet does not appear at all. The alternative, presenting a
  * sample as a catalog, is the defect this panel exists to avoid.
@@ -21,9 +21,9 @@
  * than claiming an object.
  *
  * THE ROOT OF THE TREE IS A DATABASE WHERE THE ENGINE DECLARES ONE, which is the one thing above a
- * key that really exists. A Redis key space belongs to a numbered database, the walk takes that
+ * key that really exists. A key space may belong to a numbered database, the walk takes that
  * number, and the reader picks it from the engine's own container list, so the tree is drawn under
- * that row rather than floating free. An engine whose connection is one key space (etcd) declares no
+ * that row rather than floating free. An engine whose connection is one key space declares no
  * such level: its tree starts at the keys' first segments, and a key that begins with the separator
  * hangs under the separator's own root row (spec 4.6).
  */
@@ -92,7 +92,7 @@ export interface KeyBrowserProps {
    * finds out.
    *
    * THE DATABASE COMES WITH IT for the same reason and one more: this panel WALKS one numbered
-   * database, a key lives in exactly one of them, and Redis has no database-qualified key syntax — so
+   * database, a key lives in exactly one of them, and an engine of numbered databases may have no database-qualified key syntax - so
    * a generated `GET <key>` cannot name the database it belongs to. The number is what lets the shell
    * run the read where the key actually is; `null` is the engine's own session database, which is
    * nothing to override and the call the shell has always taken.
@@ -230,7 +230,7 @@ export function KeyBrowser({ connection, capability, databaseLevel, request, onO
   /**
    * The walk's shape, read once through the one helper (spec 3.4). Every text below that names a
    * separator or a pattern is derived from it, so a `glob` declaration draws today's panel byte for
-   * byte and a `prefix` one draws etcd's.
+   * byte and a `prefix` one draws a prefix walk's.
    */
   const shape = useMemo(() => keyScanShape(capability), [capability]);
   const separator = shape.separator;
@@ -417,7 +417,7 @@ export function KeyBrowser({ connection, capability, databaseLevel, request, onO
    * Whether the level under a given folder says anything by its type column.
    *
    * A WORD EVERY ROW SHARES IS A WORD THAT COSTS WIDTH AND TELLS NOBODY ANYTHING. Measured in a
-   * browser on the OPC UA fixture at depth 6: thirteen rows, every one of them `variable`, while
+   * browser on a hierarchical engine's fixture at depth 6: thirteen rows, every one of them `variable`, while
    * the indent and that 56px column left about 100px for the name and two siblings both drew
    * `Exceptio…`. A level that MIXES types keeps the column, because there it is the only thing
    * saying which row is readable; a level with a single row keeps it too, since one word is not a
@@ -663,10 +663,10 @@ export function KeyBrowser({ connection, capability, databaseLevel, request, onO
    * WHAT THE TWO NUMBERS OF THE PROGRESS LINE ARE, because they are not the same kind of number and
    * the obvious wording says they are.
    *
-   * On Redis the denominator is the server's own `DBSIZE`: EVERY key the database holds, whatever
+   * Where the engine counts its database, the denominator is the server's own count: EVERY key the database holds, whatever
    * pattern is in hand. The numerator is what the walk has been HANDED, and a `MATCH` narrows that to
-   * the keys that passed it, so with a pattern on, the fraction is not a walk position at all. Redis
-   * walks the whole table and filters; a walk that has finished with `user:*` reports `137` because
+   * the keys that passed it, so with a pattern on, the fraction is not a walk position at all. Such an
+   * engine walks the whole table and filters; a walk that has finished with `user:*` reports `137` because
    * 137 keys match, and "Scanned 137/1531" invites a reader to wait for a walk that is already over.
    * So the word follows the question: a plain walk is Scanned, a pattern is Matched.
    *
@@ -867,8 +867,8 @@ export function KeyBrowser({ connection, capability, databaseLevel, request, onO
             onClick={() => (scanningAll ? stop() : void scanAll())}
             /*
              * `exhausted` joins the guard, as it already does on `Scan more` above. Without it the control
-             * stays enabled on an engine whose walk is over and does nothing when pressed: measured on an
-             * MQTT connection, a press fired zero requests while the panel's own sentence advised reading
+             * stays enabled on an engine whose walk is over and does nothing when pressed: measured on a
+             * message broker connection, a press fired zero requests while the panel's own sentence advised reading
              * again, so the screen recommended an action its only enabled button could not perform. For every
              * other engine `exhausted` is true exactly when the cursor says the walk ended, which is when
              * `Scan all` has nothing left to ask for either.
@@ -924,7 +924,7 @@ export function KeyBrowser({ connection, capability, databaseLevel, request, onO
             in a browser in the light theme: `rgb(115,115,115)` on `rgb(242,242,242)` at 10px is
             4.25:1, under the 4.5:1 that small text needs, and in the picture the sentence sat faint
             inside its own amber box. Dark was already 7.78:1 - a token that reads differently in the
-            two themes is exactly the MQTT lesson, where a sentence shipped at 1.09:1.
+            two themes is exactly the earlier contrast lesson, where a sentence shipped at 1.09:1.
           */}
           <p className="break-words text-[10px] leading-relaxed text-foreground">{error}</p>
         </div>
@@ -1229,7 +1229,7 @@ export function KeyBrowser({ connection, capability, databaseLevel, request, onO
             const key = pathKey(node.path);
             /*
              * A TYPE WORD EVERY ROW ON THE LEVEL SHARES SAYS NOTHING, and it was saying it in 56px
-             * the NAME needed. Measured in a browser on the OPC UA fixture at depth 6, where the
+             * the NAME needed. Measured in a browser on a hierarchical engine's fixture at depth 6, where the
              * indent and that column left about 100px for the name and two sibling rows both read
              * `Exceptio...`: thirteen rows, every one of them a `variable`. Dropped only where it
              * is uniform, so a level that mixes variables, objects and methods keeps the column

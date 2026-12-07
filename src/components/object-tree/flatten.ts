@@ -73,8 +73,8 @@ export interface TreeRowModel {
    * On an OPEN OBJECT it is this walk's sentence for a describe that landed and carried
    * nothing, which is not the same row as one that has not been read: that one has no key in
    * `details`, draws the spinner, and carries no sentence. Four engines answer an object
-   * dropped between the listing and the expand with zero columns and no error, and a Couchbase
-   * `INFER` the user has no SELECT grant for answers the same way, so an open row with nothing
+   * dropped between the listing and the expand with zero columns and no error, and a document
+   * engine's schema inference the user has no SELECT grant for answers the same way, so an open row with nothing
    * under it and nothing said would be the tree's only report of three different states.
    */
   readonly unavailable?: string;
@@ -150,7 +150,7 @@ export interface FlattenTreeState {
    * row id.
    *
    * The same absent-versus-empty contract as `objects`, and it bites harder here: three engines
-   * measured (oracle, mysql, couchbase) answer an object that was dropped between the listing
+   * measured answer an object that was dropped between the listing
    * and the expand with zero columns and no error, so an empty `columns` is a real answer. A
    * missing KEY is the unread state, which the cache that owns this map renders as a busy row.
    */
@@ -323,7 +323,7 @@ function isChildPath(parentPath: readonly string[], path: readonly string[]): bo
  *
  * This is the single encoder behind every id and every cache key in the tree, and it has
  * to be injective because a plain join is not. `a/b` is a legal quoted identifier on
- * PostgreSQL, MySQL and Oracle, and joining raw gave the container `["a/b"]` and the
+ * several engines, and joining raw gave the container `["a/b"]` and the
  * `b` folder of container `["a"]` one string, so one row's twisty opened the other and
  * React warned about duplicate keys (#789). The same collision reached the counts cache,
  * where a two-level engine addresses `["a/b", "c"]` and `["a", "b/c"]` identically.
@@ -517,7 +517,7 @@ function appendObjects(
  * The Phase 1 ruling that every object row is a leaf rested on the LISTING surface, and that
  * half of it still stands: `countObjects(container)` and `listObjects(container, kind)` are both
  * container-scoped, nothing lists the children of one OBJECT, and so a kind's `childKinds` still
- * draws no folder, an Oracle package included. It was never true of COLUMNS.
+ * draws no folder, a package included. It was never true of COLUMNS.
  * `describeObject(path, kind)` is object-scoped, abstract on `src/lib/db/base-provider.ts`, and
  * implemented by every provider in the fleet, so the object-scoped method the ruling was waiting
  * for was already there for this one consumer. `POST /api/db/objects/describe` is its route, and
@@ -585,11 +585,11 @@ const NO_COLUMNS_REPORTED = "No columns reported";
  * is the standard `pathKey` itself sets.
  *
  * The naive `pathKey([...object.path, object.kind, column.name])` does NOT have that property,
- * and the collision is reachable rather than theoretical. On SQLite, a column named `trigger` on
+ * and the collision is reachable rather than theoretical. On an SQL engine, a column named `trigger` on
  * table `orders` gives the sequence ["orders", "table", "trigger"]; a trigger literally named
  * `table` on `orders` has the path ["orders", "table"] and the kind "trigger", which is the same
- * sequence and therefore the same key. Both identifiers are legal on SQLite, PostgreSQL, MySQL
- * and Oracle, and the same construction works at depth 1 on PostgreSQL. The id is React's list
+ * sequence and therefore the same key. Both identifiers are legal on every SQL engine measured,
+ * and the same construction works at depth 1 on an engine with schemas. The id is React's list
  * key, the `expanded` set member and the `data-row-id` the focus effect and `rowOf` match on, so
  * a collision opens one row's twisty on the other: the #789 defect the escaping was introduced
  * for.

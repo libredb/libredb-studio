@@ -3,8 +3,8 @@
 /**
  * The containers a walk can be pointed at, read so a reader can choose one.
  *
- * A WALK NAMES ONE DATABASE AND NOT THE ENGINE'S WHOLE KEY SPACE. Redis holds a fixed number of
- * NUMBERED databases, `SELECT` decides which one a connection talks to, and the walk takes the
+ * A WALK NAMES ONE DATABASE AND NOT THE ENGINE'S WHOLE KEY SPACE. A key-value engine may hold a fixed
+ * number of NUMBERED databases, `SELECT` decides which one a connection talks to, and the walk takes the
  * number as an argument — so a panel that never read the list could only ever walk whichever
  * database the session happened to be in, and a reader would have no way to reach the other fifteen.
  *

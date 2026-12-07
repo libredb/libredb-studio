@@ -119,8 +119,8 @@ class ScopeRefusal extends Error {}
  * `agentWalkScope` (SF-004): the session's own,
  * found one level at a time from the top, and never every container the account holds.
  *
- * Without a scope the inventory covers every container, and on Snowflake that is every database the role can see,
- * `SNOWFLAKE` and `SNOWFLAKE_SAMPLE_DATA` included: a diff of two connections read the same whole account twice for
+ * Without a scope the inventory covers every container, and on a cloud warehouse that is every database the role
+ * can see, the shared sample databases included: a diff of two connections read the same whole account twice for
  * minutes and answered "No differences found" whatever their Database and Schema said. The rule is the agent
  * grounding walk's own (`scopeGroundingContainers` in `src/lib/db/container-walk.ts`), so the two never disagree about
  * what a connection is: the deepest level's session default plus every path `alsoWalk` names, or, where that level
@@ -246,7 +246,7 @@ async function readLiveSchema(
     containerDepth(capabilities) > 0
   ) {
     // An engine whose connection names its containers compares those, not the whole account (SF-004). One whose walk
-    // default is only a container the server holds (RabbitMQ's `/`) does not declare it and reads every container.
+    // default is only a container the server holds (a broker's `/`) does not declare it and reads every container.
     const containers = await sessionScopedContainers(conn, capabilities, async (parent) => {
       const res = await post("/api/db/objects/containers", parent === undefined ? payload : { ...payload, parent });
       const listed = await res.json();
@@ -277,7 +277,7 @@ async function readLiveSchema(
   }
 
   // `includeDefaultSql`: the SQL a migration pastes after DEFAULT, captured now, while the table
-  // is still the table this snapshot describes. On MySQL it costs one DDL read per table with a
+  // is still the table this snapshot describes. On some engines it costs one DDL read per table with a
   // default, which a user-initiated read can afford and the agent's inventory does not ask for (#1031).
   const res = await post("/api/db/objects/inventory", {
     ...payload,
@@ -489,7 +489,7 @@ export function SchemaDiff({ schema, connection }: SchemaDiffProps) {
   const shownScope = pickedContainer === undefined ? (scopes?.selected ?? null) : pickedContainer;
   /**
    * The sentence a refused read gave (SF-004), or null. Current Schema then has no content to compare: the explorer's
-   * copy stood in for it, and on a Snowflake connection with no Database that copy is empty, so a diff listed every
+   * copy stood in for it, and on a cloud warehouse connection with no Database that copy is empty, so a diff listed every
    * object of the other side as added and offered a migration that recreated them there.
    */
   const liveRefusal = readForThisConnection?.refused === true ? liveSchemaError : null;
@@ -736,7 +736,7 @@ export function SchemaDiff({ schema, connection }: SchemaDiffProps) {
    * not again for as long as the panel stays open. The sequence the Diff tab exists for —
    * snapshot, change the database, compare — still answered "No differences found": the
    * snapshot froze that first copy, and so did the other side of the comparison. Measured
-   * against PostgreSQL 16 with the panel left open. Leaving the tab and coming back was
+   * against one shipped engine with the panel left open. Leaving the tab and coming back was
    * the only thing that helped, and it helped because `BottomPanel` mounts one view at a
    * time, so returning is a remount and the effect runs again — not a step anyone would
    * guess, and not one the panel tells you about.

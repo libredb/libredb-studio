@@ -31,7 +31,7 @@ interface PivotTableProps {
   /**
    * Whether this connection can RUN the SQL this panel generates, or undefined while nobody knows.
    *
-   * A browser pass on OPC UA pressed Generate SQL and watched it replace the reader's JSON read
+   * A browser pass on a connection whose language is not SQL pressed Generate SQL and watched it replace the reader's JSON read
    * request with a SELECT the engine cannot parse - the editor's contents gone, and the only way
    * back the undo stack. The engine's declared `queryLanguage` is the fact, so the control is drawn
    * where the answer is yes or not yet known and withheld where it is no.
@@ -250,7 +250,7 @@ export function PivotTable({
       // Every name here is arbitrary result data: a field is whatever the query
       // aliased it to, and a pivot key is a value the rows carried. Both are quoted
       // for the connected dialect rather than wrapped in a hard-coded `"` — that
-      // form is not even an identifier on MySQL, and a name holding the closing
+      // form is not even an identifier on every engine, and a name holding the closing
       // quote character would end the span and leave the rest to be parsed as SQL
       // (#290, PR #304 review).
       const quote = (name: string) => writing.quoteIdentifier(name);

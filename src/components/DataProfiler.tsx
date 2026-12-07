@@ -275,8 +275,8 @@ export function DataProfiler({
   /*
     Escape closes the modal.
 
-    U4: `/api/db/profile` can fail for any provider (#427 measured it on Redis,
-    where the route answered 400 for every key-prefix row), and the card that
+    U4: `/api/db/profile` can fail for any provider (#427 measured it on a
+    key-value engine, where the route answered 400 for every key-prefix row), and the card that
     failure renders was a dead end - this shell is hand-rolled rather than a
     `ui/dialog`, so nothing bound Escape for it and the header control was the only
     exit. Swapping the shell for the Radix primitive would bring Escape along, but
@@ -325,8 +325,8 @@ export function DataProfiler({
           `shrink-0` and `relative z-10`, and the title row `min-w-0` with the table
           name truncating: the card is `overflow-hidden`, so a header that shrinks or
           overflows takes its close control out of reach along with it - and the names
-          that overflow it are exactly the ones the profile route fails on (a Redis key
-          prefix is a whole glob, not an identifier).
+          that overflow it are exactly the ones the profile route fails on (a key-value
+          engine's key prefix is a whole glob, not an identifier).
         */}
           <div className="relative z-10 shrink-0 flex items-center justify-between gap-2 px-5 py-3 border-b border-hairline">
             <div className="flex min-w-0 items-center gap-2">

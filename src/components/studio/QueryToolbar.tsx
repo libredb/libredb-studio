@@ -14,9 +14,9 @@ import { Button } from "@/components/ui/button";
  * - `stop-waiting`: it cannot (`supportsQueryCancel: false`). The control still ends the
  *   editor's wait, so it reads "STOP WAITING", and the toast says the statement keeps running
  *   on the server. It used to read CANCEL and report "Query Cancelled" while the engine kept
- *   going (measured on ClickHouse before it could cancel, and on libSQL).
+ *   going (measured on two shipped engines, one of them before it could cancel).
  * - `unavailable`: the engine also blocks the server while it runs
- *   (`blocksServerWhileRunning`, SQLite). Nothing the user did next would be answered before
+ *   (`blocksServerWhileRunning`, an embedded engine). Nothing the user did next would be answered before
  *   the statement ends, so the control is disabled with the reason.
  *
  * Read on `=== false` / `=== true` only: an embedded host declares its own capabilities, and
