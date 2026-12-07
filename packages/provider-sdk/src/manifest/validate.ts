@@ -59,6 +59,7 @@ import {
   type MaintenanceSpec,
   type MaskingExemption,
   type MigrationSlot,
+  type ObjectKind,
   type ProfileComposition,
   type ProviderManifest,
   type SqlDialect,
@@ -1600,9 +1601,8 @@ const CONTAINER_LEVEL_LISTS: readonly string[] = Object.freeze(["", "schema", "c
  * states: a masked kind, a row action's kind, a child kind, an attached kind, a maintenance spec's kind and a catalog
  * capture's kind word. A repeated kind still counts as stated, so only the repeat itself is refused. At most one row
  * action states `activates` for a kind: a later activating action naming a kind an earlier one names is refused at its
- * `activates`. Each kind's source members agree with its `hasSource`: a kind with source states its `sourceLanguage`,
- * and a kind without source states none and does not accept source edits, each refused at the member's pointer as
- * `object-source-inconsistent`. A key scan shape's default count is at most its maxCount, refused at the default count
+ * `activates`. A kind has source exactly where it states its `sourceLanguage`, and a kind that accepts source edits has
+ * source, refused at its `acceptsSourceEdits` as `object-source-inconsistent`. A key scan shape's default count is at most its maxCount, refused at the default count
  * as `key-scan-count-inverted`, and a shape that states levels nests by a separator of one UTF-16 code unit, refused at
  * the separator as `key-scan-levels-separator`, so a pattern cannot end inside it and cut a folder in two, and reads a
  * prefix pattern with no total, no numbered database and no count hint, refused at its levels as
@@ -1613,8 +1613,8 @@ const CONTAINER_LEVEL_LISTS: readonly string[] = Object.freeze(["", "schema", "c
  * states it under exactly one container level,
  * refused at its database as `key-scan-database-level`, on an engine whose connection takes the database field, which
  * names the numbered database a session is in, refused at its database as `key-scan-database-field`.
- * An agent walk scope of `none` reads no container, so it leaves `alsoWalk` out and states a
- * null `whenNoDefault`, each refused at its member as `agent-walk-none-reads-containers`; the schema diff scope beside it
+ * An agent walk scope of `none` reads no container, so it leaves `alsoWalk` and `whenNoDefault`
+ * out, each refused at its member as `agent-walk-none-reads-containers`; the schema diff scope beside it
  * is not `agent-walk`, refused at the diff scope as `agent-walk-none-schema-diff`; and the model states at least one kind
  * the object tree lists (an `enumeratedBy` of null), refused at the scope's mode as `agent-walk-none-unlisted`, since a
  * model whose tree lists nothing withholds nothing. A declaration that states no model is read by none of them here:
@@ -1645,7 +1645,9 @@ function objectModelRuleRefusals(engine: EngineDeclaration, at: string): SchemaR
   const named = (kind: string, pointer: string) => {
     if (!stated.has(kind)) refusals.push(schemaRefusal("object-kind-unstated", pointer));
   };
-  model.maskedNameKinds.forEach((kind, index) => named(kind, `${base}/maskedNameKinds/${index}`));
+  (model.maskedNameKinds ?? absentReading("engines[].objects.maskedNameKinds")).forEach((kind, index) =>
+    named(kind, `${base}/maskedNameKinds/${index}`),
+  );
   const activated = new Set<string>();
   (model.rowActions ?? absentReading("engines[].objects.rowActions")).forEach((action, index) => {
     action.kinds.forEach((kind, position) => named(kind, `${base}/rowActions/${index}/kinds/${position}`));
@@ -1655,29 +1657,33 @@ function objectModelRuleRefusals(engine: EngineDeclaration, at: string): SchemaR
     }
     for (const kind of action.kinds) activated.add(kind);
   });
-  model.objectKinds.forEach(({ childKinds, attachedTo }, index) => {
-    childKinds.forEach((kind, position) => named(kind, `${base}/objectKinds/${index}/childKinds/${position}`));
+  model.objectKinds.forEach((kind, index) => {
+    const childKinds = kind.childKinds ?? absentReading("engines[].objects.objectKinds[].childKinds");
+    childKinds.forEach((child, position) => named(child, `${base}/objectKinds/${index}/childKinds/${position}`));
+    const attachedTo = kind.attachedTo ?? absentReading("engines[].objects.objectKinds[].attachedTo");
     if (attachedTo !== null) named(attachedTo, `${base}/objectKinds/${index}/attachedTo`);
   });
-  model.objectKinds.forEach(({ hasSource, sourceLanguage, acceptsSourceEdits }, index) => {
-    const at = `${base}/objectKinds/${index}`;
-    if (hasSource === (sourceLanguage === null)) {
-      refusals.push(schemaRefusal("object-source-inconsistent", `${at}/sourceLanguage`));
+  model.objectKinds.forEach((kind, index) => {
+    const sourceLanguage = kind.sourceLanguage ?? absentReading("engines[].objects.objectKinds[].sourceLanguage");
+    const acceptsSourceEdits =
+      kind.acceptsSourceEdits ?? absentReading("engines[].objects.objectKinds[].acceptsSourceEdits");
+    if (acceptsSourceEdits && sourceLanguage === null) {
+      refusals.push(schemaRefusal("object-source-inconsistent", `${base}/objectKinds/${index}/acceptsSourceEdits`));
     }
-    if (acceptsSourceEdits && !hasSource)
-      refusals.push(schemaRefusal("object-source-inconsistent", `${at}/acceptsSourceEdits`));
   });
   for (const [kind, pointer] of facetKindReferences(engine, at)) named(kind, pointer);
   const shape = model.keyScan ?? absentReading("engines[].objects.keyScan");
+  // A shape that leaves its levels out walks keys only, so it is held to no rule of a level walk.
+  const levelWalk = shape === null ? null : (shape.levels ?? absentReading("engines[].objects.keyScan.levels"));
   if (shape !== null && shape.defaultCount > shape.maxCount) {
     refusals.push(schemaRefusal("key-scan-count-inverted", `${base}/keyScan/defaultCount`));
   }
-  if (shape !== null && shape.levels !== undefined && shape.separator.length !== 1) {
+  if (shape !== null && levelWalk !== null && shape.separator.length !== 1) {
     refusals.push(schemaRefusal("key-scan-levels-separator", `${base}/keyScan/separator`));
   }
   if (
     shape !== null &&
-    shape.levels !== undefined &&
+    levelWalk !== null &&
     (shape.pattern !== "prefix" ||
       shape.totalScope !== "none" ||
       shape.database !== undefined ||
@@ -1685,8 +1691,8 @@ function objectModelRuleRefusals(engine: EngineDeclaration, at: string): SchemaR
   ) {
     refusals.push(schemaRefusal("key-scan-levels-spelling", `${base}/keyScan/levels`));
   }
-  if (shape !== null && typeof shape.levels === "object") {
-    const { rootKind } = shape.levels;
+  if (levelWalk !== null && typeof levelWalk === "object") {
+    const { rootKind } = levelWalk;
     const pointer = `${base}/keyScan/levels/rootKind`;
     named(rootKind, pointer);
     if (model.containerLevels.length > 0) refusals.push(schemaRefusal("key-scan-root-kind-container", pointer));
@@ -1705,7 +1711,7 @@ function objectModelRuleRefusals(engine: EngineDeclaration, at: string): SchemaR
     if ((scope.alsoWalk ?? absentReading("engines[].objects.agentWalkScope.alsoWalk")).length > 0) {
       refusals.push(schemaRefusal("agent-walk-none-reads-containers", `${base}/agentWalkScope/alsoWalk`));
     }
-    if (scope.whenNoDefault !== null) {
+    if ((scope.whenNoDefault ?? absentReading("engines[].objects.agentWalkScope.whenNoDefault")) !== null) {
       refusals.push(schemaRefusal("agent-walk-none-reads-containers", `${base}/agentWalkScope/whenNoDefault`));
     }
     if (model.schemaDiffScope === "agent-walk") {
@@ -3534,11 +3540,10 @@ function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVoc
       }
     } else {
       if (source !== "offered") {
-        engine.objects.objectKinds.forEach(({ hasSource }, position) => {
-          if (hasSource) {
-            refusals.push(
-              schemaRefusal("object-source-not-offered", `/engines/${index}/objects/objectKinds/${position}/hasSource`),
-            );
+        engine.objects.objectKinds.forEach(({ sourceLanguage }, position) => {
+          const pointer = `/engines/${index}/objects/objectKinds/${position}/sourceLanguage`;
+          if ((sourceLanguage ?? absentReading("engines[].objects.objectKinds[].sourceLanguage")) !== null) {
+            refusals.push(schemaRefusal("object-source-not-offered", pointer));
           }
         });
       }
@@ -3552,7 +3557,9 @@ function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVoc
         refusals.push(schemaRefusal("object-key-scan-not-offered", `/engines/${index}/objects/keyScan`));
       }
       if (editOffered) {
-        if (!engine.objects.objectKinds.some(({ acceptsSourceEdits }) => acceptsSourceEdits)) {
+        const editable = ({ acceptsSourceEdits }: ObjectKind) =>
+          acceptsSourceEdits ?? absentReading("engines[].objects.objectKinds[].acceptsSourceEdits");
+        if (!engine.objects.objectKinds.some(editable)) {
           refusals.push(schemaRefusal("object-edit-no-kind", `/engines/${index}/objects/objectKinds`));
         } else if (engine.safeguards.writePaths.objectEdit.reach === "absent") {
           refusals.push(schemaRefusal("object-edit-path-absent", `/engines/${index}/safeguards/writePaths/objectEdit`));
@@ -4059,9 +4066,9 @@ export function refusalSentence(refusal: ManifestRefusal): string {
     case "object-row-activation-duplicate":
       return `The row action at ${at} activates a row of a kind an earlier activating row action of the engine's object model already names.`;
     case "object-source-inconsistent":
-      return `The object kind member at ${at} contradicts the kind's hasSource: a kind with source states its source language, and only a kind with source states one or accepts source edits.`;
+      return `The object kind member at ${at} accepts source edits for a kind that states no source language: only a kind with source, which states its source language, accepts source edits.`;
     case "object-source-not-offered":
-      return `The object kind at ${at} has source, which an engine reads only through objects.source, and the package does not offer it.`;
+      return `The source language at ${at} gives its object kind a source, which an engine reads only through objects.source, and the package does not offer it.`;
     case "object-key-scan-missing":
       return `The object model at ${at} states no key scan shape, which an engine of a package that offers objects.keyScan states.`;
     case "object-key-scan-not-offered":
@@ -4087,7 +4094,7 @@ export function refusalSentence(refusal: ManifestRefusal): string {
     case "key-scan-database-field":
       return `The key scan's numbered database at ${at} is stated for an engine whose connection takes no database field, the field that names the numbered database a session is in.`;
     case "agent-walk-none-reads-containers":
-      return `The agent walk scope member at ${at} names a container to read, and a scope of none reads no container: leave alsoWalk out and state a null whenNoDefault.`;
+      return `The agent walk scope member at ${at} names a container to read, and a scope of none reads no container: leave alsoWalk and whenNoDefault out.`;
     case "agent-walk-none-schema-diff":
       return `The schema diff scope at ${at} reads the agent walk, and an agent walk scope of none walks no container: state session-container or null.`;
     case "agent-walk-none-unlisted":

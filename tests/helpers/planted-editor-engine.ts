@@ -126,15 +126,7 @@ function plantedKind(id: string, role: "config" | "relation"): ObjectModel["obje
     role,
     label: `Acme ${id}`,
     labelPlural: `Acme ${id}s`,
-    hasSource: false,
-    sourceLanguage: null,
-    hasColumns: false,
-    acceptsSourceEdits: false,
-    childKinds: [],
-    attachedTo: null,
-    acceptsRowWrites: false,
     enumeratedBy: null,
-    countIsListing: false,
     machineNames: null,
   };
 }
@@ -157,7 +149,6 @@ export const PLANTED_ROW_ACTION_MODEL: ObjectModel = Object.freeze({
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,
-  maskedNameKinds: [],
 }) as ObjectModel;
 
 /** A planted editor engine's catalog and the facts its declaration states, each read back by a test. */

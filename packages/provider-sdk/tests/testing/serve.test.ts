@@ -113,15 +113,8 @@ function objectKind(id: string): Json {
     role: "relation",
     label: id,
     labelPlural: id,
-    hasSource: false,
-    sourceLanguage: null,
     hasColumns: true,
-    acceptsSourceEdits: false,
-    childKinds: [],
-    attachedTo: null,
-    acceptsRowWrites: false,
     enumeratedBy: null,
-    countIsListing: false,
     machineNames: null,
   };
 }
@@ -138,13 +131,12 @@ function objectModel(): Json {
     objectKinds: [
       objectKind("table"),
       objectKind("view"),
-      { ...objectKind("routine"), role: "routine", hasSource: true, sourceLanguage: "sql" },
+      { ...objectKind("routine"), role: "routine", sourceLanguage: "sql" },
     ],
     containersNameKinds: false,
     tablesAreDerivedGroupings: false,
     agentWalkScope: null,
     schemaDiffScope: null,
-    maskedNameKinds: [],
   };
 }
 

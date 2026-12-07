@@ -45,9 +45,9 @@ import type {
   MaintenanceOperation,
   MaintenanceSpec,
   MonitoringPanels,
-  ObjectKind,
-  ObjectModel,
 } from "../manifest/manifest-types.generated";
+import { absentReading } from "../manifest/absent-readings";
+import type { ComposedObjectKind, ComposedObjectModel } from "../manifest/compose";
 import { ANSWER_LIST_MAX, isKeyScanCursor } from "./answers";
 import { isPlainRecord, pointerTo, readOwn, valueOf } from "./records";
 import { type CallRefusal, CallRefusalError } from "./refusals";
@@ -367,18 +367,19 @@ export function checkMonitoringPanelRequest(
 }
 
 /**
- * Every way `request` names what `model`, the object model of the session's engine, does not state, in request order:
- * a `containers` parent longer than the model's container levels, which lists below no level the model states (a
- * parent naming every level is the last level's container and passes); a `count`, `list` or `describeMany` container no
- * path shape of the levels admits (`exact`: every level; `prefixes`: one level up to every level), each refused
- * `request-level-not-stated`; and a `list`, `describe` or `describeMany` kind that is no stated kind's id, refused
+ * Every way `request` names what `model`, the object model of the session's engine as the session holds it, composed
+ * with each member the declaration may leave out at its absent reading (`composeObjectModel`), does not state, in
+ * request order: a `containers` parent longer than the model's container levels, which lists below no level the model
+ * states (a parent naming every level is the last level's container and passes); a `count`, `list` or `describeMany`
+ * container no path shape of the levels admits (`exact`: every level; `prefixes`: one level up to every level), each
+ * refused `request-level-not-stated`; and a `list`, `describe` or `describeMany` kind that is no stated kind's id, refused
  * `request-kind-not-stated`, a kind only the key browser enumerates being stated. A describe's object path is not read:
  * its shape depends on the kind's attachment, which the provider reads. A kind is compared with each stated id, so an
  * inherited name such as `__proto__` is unstated and nothing throws. An action outside the vocabulary, and a parent or
  * container that is not a list, are not read here: they are not a request of this shape, and reading the request's
  * frame refuses them by name. A refusal names a pointer into the request, never a value of it.
  */
-export function checkTreeRequest(model: ObjectModel, request: TreeRequest): readonly CallRefusal[] {
+export function checkTreeRequest(model: ComposedObjectModel, request: TreeRequest): readonly CallRefusal[] {
   const refusals: CallRefusal[] = [];
   const levels = model.containerLevels.length;
   const stated = (kind: unknown) => model.objectKinds.some((objectKind) => objectKind.id === kind);
@@ -424,7 +425,7 @@ export function checkTreeRequest(model: ObjectModel, request: TreeRequest): read
  * is not a list is not read here: it is not a request of this shape, and reading the request's frame refuses it by
  * name. A refusal names a pointer into the request, never a value of it.
  */
-export function checkSourceRequest(model: ObjectModel, request: SourceRequest): readonly CallRefusal[] {
+export function checkSourceRequest(model: ComposedObjectModel, request: SourceRequest): readonly CallRefusal[] {
   const kind = model.objectKinds.find((objectKind) => objectKind.id === request.kind);
   const refusals = [...pathRefusals(model, kind, request.path)];
   if (kind === undefined) refusals.push({ rule: "request-kind-not-stated", pointer: "/kind" });
@@ -436,7 +437,11 @@ export function checkSourceRequest(model: ObjectModel, request: SourceRequest): 
  * The refusals of `path`, a request's object path, for `kind`, the stated kind it names or undefined where the model
  * states none, read as `checkSourceRequest` documents: no segment, or deeper than `model` admits for the kind.
  */
-function pathRefusals(model: ObjectModel, kind: ObjectKind | undefined, path: unknown): readonly CallRefusal[] {
+function pathRefusals(
+  model: ComposedObjectModel,
+  kind: ComposedObjectKind | undefined,
+  path: unknown,
+): readonly CallRefusal[] {
   if (!Array.isArray(path)) return [];
   const deepest = model.containerLevels.length + 1 + (kind === undefined || kind.attachedTo === null ? 0 : 1);
   if (path.length === 0) return [{ rule: "request-field-empty", pointer: "/path", name: "path" }];
@@ -453,7 +458,7 @@ function pathRefusals(model: ObjectModel, kind: ObjectKind | undefined, path: un
  * `request-edit-not-stated`. Only the address is read here; an apply's plan is what Studio sealed, and a plan's text is
  * the reader's. A refusal names a pointer into the request, never a value of it.
  */
-export function checkEditRequest(model: ObjectModel, request: EditRequest): readonly CallRefusal[] {
+export function checkEditRequest(model: ComposedObjectModel, request: EditRequest): readonly CallRefusal[] {
   const kind = model.objectKinds.find((objectKind) => objectKind.id === request.kind);
   const refusals = [...pathRefusals(model, kind, request.path)];
   if (kind === undefined) refusals.push({ rule: "request-kind-not-stated", pointer: "/kind" });
@@ -469,7 +474,12 @@ export function checkEditRequest(model: ObjectModel, request: EditRequest): read
 function levelAdmitted(shape: KeyScanShape, request: unknown): boolean {
   try {
     const level = readOwn(request, "level");
-    return level.kind === "absent" || (level.kind === "data" && level.value === true && shape.levels !== undefined);
+    return (
+      level.kind === "absent" ||
+      (level.kind === "data" &&
+        level.value === true &&
+        (shape.levels ?? absentReading("engines[].objects.keyScan.levels")) !== null)
+    );
   } catch {
     return false;
   }

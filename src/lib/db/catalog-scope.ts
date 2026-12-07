@@ -1,4 +1,4 @@
-import type { ObjectModel, ServerLevel } from "@libredb/provider-sdk/manifest";
+import type { ComposedObjectModel, ServerLevel } from "@libredb/provider-sdk/manifest";
 import { DatabaseConfigError, markNotSent } from "@/lib/db/errors";
 import { declaredSessionModel, type EngineConnection, type EngineRecord } from "@/lib/db/server-catalog";
 
@@ -37,7 +37,7 @@ export function servesCatalogSessions(engine: EngineRecord, connection: EngineCo
  * @throws {Error} A host defect, when `model` states a catalog level already, which admission refuses
  * (`server-level-catalog-declared`).
  */
-function serverLevelModel(model: ObjectModel, level: ServerLevel): ObjectModel {
+function serverLevelModel(model: ComposedObjectModel, level: ServerLevel): ComposedObjectModel {
   if (model.containerLevels.some((declared) => declared.id === SERVER_CATALOG_LEVEL_ID)) {
     throw new Error(
       "A server-level engine's object model states a catalog level, which admission refuses (server-level-catalog-declared): a host defect.",
@@ -56,7 +56,7 @@ function serverLevelModel(model: ObjectModel, level: ServerLevel): ObjectModel {
  * model with a catalog level, each of which admission refuses (`server-level-model-unstated`,
  * `server-level-catalog-declared`).
  */
-export function connectionObjectModel(engine: EngineRecord, connection: EngineConnection): ObjectModel | null {
+export function connectionObjectModel(engine: EngineRecord, connection: EngineConnection): ComposedObjectModel | null {
   const model = declaredSessionModel(engine);
   const level = engine.grants.serverLevelAtCatalogChoice;
   if (level === null || !servesCatalogSessions(engine, connection)) return model;

@@ -9,7 +9,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import { DB2_GRAMMAR } from "../../src/grammar";
@@ -104,7 +104,8 @@ describe("the manifest", () => {
   });
 
   test("the object model is the session's: one schema level, exact paths and the nine kinds in the tree's order", () => {
-    const objects = engine?.objects;
+    // The model as a session reads it, each member it leaves out at its absent reading (#3252).
+    const objects = engine?.objects && composeObjectModel(engine.objects);
     if (objects === undefined || objects === null) throw new Error("The manifest states no object model.");
     expect(objects.containerLevels).toEqual([{ id: "schema", label: "Schema", labelPlural: "Schemas" }]);
     expect(objects.containerPathShapes).toBe("exact");
@@ -129,7 +130,8 @@ describe("the manifest", () => {
     ]);
     expect(objects.objectKinds.find((kind) => kind.id === "module")?.childKinds).toEqual(["procedure", "function"]);
     expect(objects.objectKinds.find((kind) => kind.id === "trigger")?.attachedTo).toBe("table");
-    expect(DB2_OBJECT_MODEL).toBe(manifestJson.engines[0].objects as never);
+    // The session reads the manifest's model composed, never a copy of its own.
+    expect(DB2_OBJECT_MODEL).toEqual(composeObjectModel(manifestJson.engines[0].objects as never));
   });
 
   test("the grants equal the legacy register row but the statementRead reason, which names the package's own module", () => {

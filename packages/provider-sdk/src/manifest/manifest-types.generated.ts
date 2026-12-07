@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "8521d3125cdcf4862463d39199cb2b094d8aa775e59e553fc24c92076950b28f";
+export const MANIFEST_SCHEMA_SHA256 = "393087646040de40599023c93798871ffa5514d5619b3175afb41d7f29b0bd2f";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -2645,7 +2645,7 @@ export type InlineEditRefusal = {
   readonly reason: string;
 } | null;
 
-/** The engine's object model, which an engine whose package offers objects.tree, objects.source or objects.keyScan, or whose maintenance specs or catalog capture name an object kind, states and every other engine may leave out: the container levels its tree draws, the object kinds its containers hold with what each kind's objects offer, the actions a row offers, how a container is addressed, named and walked, and the shape of its key scan. Every member is required, written as null, false or an empty list where the engine has none, except rowActions, tablesNeedContainer and keyScan, each left out where the engine has none, and the members added after M-8's amendment (docs/providers/CONTRACT.md): declaresForeignKeys, whose absence claims neither, and addressNameList, the name list by whose spelling the agent's grounding writes an object's address, whose absence reads as the dotted segments. */
+/** The engine's object model, which an engine whose package offers objects.tree, objects.source or objects.keyScan, or whose maintenance specs or catalog capture name an object kind, states and every other engine may leave out: the container levels its tree draws, the object kinds its containers hold with what each kind's objects offer, the actions a row offers, how a container is addressed, named and walked, and the shape of its key scan. Every member is required, written as null, false or an empty list where the engine has none, except rowActions, tablesNeedContainer, maskedNameKinds and keyScan, each left out where the engine has none, and the members added after M-8's amendment (docs/providers/CONTRACT.md): declaresForeignKeys, whose absence claims neither, and addressNameList, the name list by whose spelling the agent's grounding writes an object's address, whose absence reads as the dotted segments. */
 export interface ObjectModel {
   /** The engine's container levels, outermost first, exactly one of four lists: none where every object is addressed by its bare name, a lone schema, a lone catalog, or a catalog then the schema inside it. */
   readonly containerLevels: readonly ContainerLevel[];
@@ -2665,8 +2665,8 @@ export interface ObjectModel {
   readonly agentWalkScope: AgentWalkScope | null;
   /** Which containers a schema diff reads. agent-walk: the containers the agent walk scope names, read one level at a time from the top. session-container: the one container the server says the session is in, with the others offered by choice. null where a diff reads every container the connection reaches. */
   readonly schemaDiffScope: "agent-walk" | "session-container" | null;
-  /** The object kinds whose names the engine masks in what its read-only statement path answers machine readers, each once; every one a kind the model states. */
-  readonly maskedNameKinds: readonly ObjectKindId[];
+  /** The object kinds whose names the engine masks in what its read-only statement path answers machine readers, each once; every one a kind the model states. Left out where the engine masks no kind's names. */
+  readonly maskedNameKinds?: readonly ObjectKindId[];
   /** The shape of the walk objects.keyScan pages through the engine's key space, stated exactly where the package offers objects.keyScan; left out where it does not. */
   readonly keyScan?: KeyScanShape;
   /** Whether the engine declares foreign keys: false where it has none to declare, so a read that finds none says the engine declares none, and true where it declares them; left out where the engine claims neither. */
@@ -2720,23 +2720,22 @@ export interface ObjectKind {
   /** The engine's own word for one object of the kind, singular. */
   readonly label: string;
   readonly labelPlural: string;
-  /** Whether an object of the kind has a definition the engine reads back, shown as its source. */
-  readonly hasSource: boolean;
-  readonly sourceLanguage: MonacoLanguageId | null;
-  /** Whether an object of the kind has columns the engine describes, so its row opens onto them. */
-  readonly hasColumns: boolean;
-  /** Whether an object of the kind can have its definition edited and applied back. */
-  readonly acceptsSourceEdits: boolean;
-  /** The kinds nested under an object of the kind, each once. */
-  readonly childKinds: readonly ObjectKindId[];
-  /** The kind an object of the kind hangs off, rather than off its container; null where it hangs off its container. */
-  readonly attachedTo: ObjectKindId | null;
-  /** Whether a row write against an object of the kind is meaningful, so the kind is offered as an import or inline edit target. */
-  readonly acceptsRowWrites: boolean;
+  /** The language an object of the kind's definition is written in, stated exactly where the engine reads the definition back and shows it as the object's source; left out where an object of the kind has no source. */
+  readonly sourceLanguage?: MonacoLanguageId;
+  /** true where an object of the kind has columns the engine describes, so its row opens onto them; left out where it has none. */
+  readonly hasColumns?: true;
+  /** true where an object of the kind can have its definition edited and applied back; left out where it cannot. */
+  readonly acceptsSourceEdits?: true;
+  /** The kinds nested under an object of the kind, each once; left out where none is. */
+  readonly childKinds?: readonly ObjectKindId[];
+  /** The kind an object of the kind hangs off, rather than off its container; left out where it hangs off its container. */
+  readonly attachedTo?: ObjectKindId;
+  /** true where a row write against an object of the kind is meaningful, so the kind is offered as an import or inline edit target; left out where it is not. */
+  readonly acceptsRowWrites?: true;
   /** key-browser: only the key browser enumerates the kind, a page at a time, so it draws no folder and no walk over every kind lists it; null where the object tree does. */
   readonly enumeratedBy: "key-browser" | null;
-  /** Whether counting and listing the kind's objects are one read, so a refused count is a refused listing. */
-  readonly countIsListing: boolean;
+  /** true where counting and listing the kind's objects are one read, so a refused count is a refused listing; left out where they are two. */
+  readonly countIsListing?: true;
   /** withheld: the kind's object names are listed to the user and never to a machine reader, which reads only their count; null where they may reach one. */
   readonly machineNames: "withheld" | null;
   readonly group?: KindGroup;
@@ -2756,11 +2755,11 @@ export interface KindRowAction {
   readonly activates: boolean;
 }
 
-/** Which containers the agent's grounding walk reads, where it reads fewer than all. session-default: the one container the deepest level marks as the session's default, and each container alsoWalk names by its full path, alsoWalk left out where it names none. whenNoDefault, where the deepest level marks no default: parent-default-children reads the children of the one container the level above marks as its default, but each child skip names; null where no container is read beyond alsoWalk. none: the walk reads no container, since every open whose policy is read-only answers no container and no object; the run is ungrounded, and the scope states no alsoWalk. */
+/** Which containers the agent's grounding walk reads, where it reads fewer than all. session-default: the one container the deepest level marks as the session's default, and each container alsoWalk names by its full path, alsoWalk left out where it names none. whenNoDefault, where the deepest level marks no default: parent-default-children reads the children of the one container the level above marks as its default, but each child skip names; left out where no container is read beyond alsoWalk. none: the walk reads no container, since every open whose policy is read-only answers no container and no object; the run is ungrounded, and the scope states neither alsoWalk nor whenNoDefault. */
 export interface AgentWalkScope {
   readonly mode: "session-default" | "none";
   readonly alsoWalk?: readonly ContainerPath[];
-  readonly whenNoDefault: AgentWalkWhenNoDefault | null;
+  readonly whenNoDefault?: AgentWalkWhenNoDefault;
 }
 
 /** One container by its full path, the outermost level's name first. */

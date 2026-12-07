@@ -599,15 +599,8 @@
             "role": "relation",
             "label": "table",
             "labelPlural": "table",
-            "hasSource": false,
-            "sourceLanguage": null,
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -615,15 +608,8 @@
             "role": "relation",
             "label": "scalars",
             "labelPlural": "scalars",
-            "hasSource": false,
-            "sourceLanguage": null,
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           }
         ],
@@ -631,7 +617,6 @@
         "tablesAreDerivedGroupings": true,
         "agentWalkScope": null,
         "schemaDiffScope": null,
-        "maskedNameKinds": [],
         "declaresForeignKeys": false
       },
       "grants": {

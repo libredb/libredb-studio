@@ -55,7 +55,6 @@ describe("the kind", () => {
         label: "Collection",
         labelPlural: "Collections",
         hasColumns: true,
-        hasSource: true,
         sourceLanguage: "json",
         countIsListing: true,
       },

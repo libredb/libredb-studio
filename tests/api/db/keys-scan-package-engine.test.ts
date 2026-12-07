@@ -85,15 +85,7 @@ const WALK_MODEL: ObjectModel = {
       role: "config",
       label: "Entry",
       labelPlural: "Entries",
-      hasSource: false,
-      sourceLanguage: null,
-      hasColumns: false,
-      acceptsSourceEdits: false,
-      childKinds: [],
-      attachedTo: null,
-      acceptsRowWrites: false,
       enumeratedBy: "key-browser",
-      countIsListing: false,
       machineNames: null,
     },
   ],
@@ -101,7 +93,6 @@ const WALK_MODEL: ObjectModel = {
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,
-  maskedNameKinds: [],
   keyScan: SHAPE,
 };
 

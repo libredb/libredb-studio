@@ -16,7 +16,7 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { canonicalJsonText } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
@@ -141,11 +141,14 @@ describe("the manifest", () => {
     // it with the flag i), `declaresForeignKeys` false, `supportsColumnProfiling` false, and neither inline row edit,
     // test data nor a Create Table form. Its page was LIMIT 500 appended through Studio's limiter; the package states
     // LIMIT and OFFSET paging.
-    const objects = engine?.objects;
+    // The model as a session reads it, each member it leaves out at its absent reading (#3252).
+    const objects = engine?.objects && composeObjectModel(engine.objects);
     if (objects === undefined) throw new Error("The manifest states no object model.");
-    // The legacy answer named no container to walk besides the default, which the manifest leaves out.
+    // The legacy answer named no container to walk besides the default, which the manifest leaves out and the session
+    // reads as none.
     expect(objects.agentWalkScope).toEqual({
       mode: "session-default",
+      alsoWalk: [],
       whenNoDefault: { walk: "parent-default-children", skip: ["INFORMATION_SCHEMA"] },
     });
     expect(objects.schemaDiffScope).toBe("agent-walk");
@@ -179,7 +182,8 @@ describe("the manifest", () => {
   });
 
   test("the object model states the Database and Schema levels and the ten kinds the tree lists, in the legacy order", () => {
-    const objects = engine?.objects;
+    // The model as a session reads it, each member it leaves out at its absent reading (#3252).
+    const objects = engine?.objects && composeObjectModel(engine.objects);
     if (objects === undefined) throw new Error("The manifest states no object model.");
     expect(objects.containerLevels).toEqual([
       { id: "catalog", label: "Database", labelPlural: "Databases" },

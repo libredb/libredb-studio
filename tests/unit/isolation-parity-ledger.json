@@ -2145,7 +2145,7 @@
       "surface": "sidebar",
       "openedBy": "#2768",
       "legacy": "The MQTT provider's object tree and Keys panel in src/lib/db/providers/keyvalue/mqtt/index.ts@73be42bd4.",
-      "now": "The Keys panel is MQTT's whole sidebar: the package's topic kind is enumeratedBy key-browser with hasSource true, so every topic and its Source tab stay reachable there.",
+      "now": "The Keys panel is MQTT's whole sidebar: the package's topic kind is enumeratedBy key-browser and states its json source language, so every topic and its Source tab stay reachable there.",
       "why": "The package declares no object tree; the topics are listed by the key scan."
     },
     {
@@ -3739,7 +3739,7 @@
       "openedBy": "#2911",
       "legacy": "Source of a point (POST /api/db/objects/source) answered 400 modbus declares no readable source for kind \"holding_register\" with no code (src/lib/api/object-route.ts@242a431e9, line 890).",
       "now": "It is refused 400 FACET_NOT_OFFERED (objects.source), kind not-offered, not-sent, before the package is called.",
-      "why": "The manifest offers no objects.source. Its consumer, View Source, is offered only for a kind whose hasSource is true (TreeRow.tsx, #789), and all four Modbus kinds declare false on both, so no Studio surface asks it."
+      "why": "The manifest offers no objects.source. Its consumer, View Source, is offered only for a kind whose hasSource is true (TreeRow.tsx, #789), and no Modbus kind states a source language, so none has source and no Studio surface asks it."
     },
     {
       "id": "modbus/connectionFieldType",
@@ -4630,7 +4630,7 @@
       "openedBy": "#2915",
       "legacy": "Source of a table or scalar group (POST /api/db/objects/source) answered 400 snmp declares no readable source for kind \"table\" with no code (src/lib/api/object-route.ts@ce20efe98, line 890).",
       "now": "It is refused 400 FACET_NOT_OFFERED (objects.source), kind not-offered, not-sent, before the package is called.",
-      "why": "The manifest offers no objects.source. Its consumer, View Source, is offered only for a kind whose hasSource is true (TreeRow.tsx, #789), and both SNMP kinds declare false on both, so no Studio surface asks it."
+      "why": "The manifest offers no objects.source. Its consumer, View Source, is offered only for a kind whose hasSource is true (TreeRow.tsx, #789), and neither SNMP kind states a source language, so neither has source and no Studio surface asks it."
     },
     {
       "id": "snmp/emptyHostRefusal",

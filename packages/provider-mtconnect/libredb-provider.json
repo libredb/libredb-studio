@@ -829,15 +829,8 @@
             "role": "relation",
             "label": "Data item",
             "labelPlural": "Data items",
-            "hasSource": false,
-            "sourceLanguage": null,
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -845,15 +838,8 @@
             "role": "relation",
             "label": "Condition",
             "labelPlural": "Conditions",
-            "hasSource": false,
-            "sourceLanguage": null,
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -861,13 +847,8 @@
             "role": "config",
             "label": "Asset",
             "labelPlural": "Assets",
-            "hasSource": true,
             "sourceLanguage": "xml",
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": true,
             "machineNames": null
@@ -876,7 +857,6 @@
         "containersNameKinds": false,
         "tablesAreDerivedGroupings": false,
         "schemaDiffScope": null,
-        "maskedNameKinds": [],
         "declaresForeignKeys": false,
         "agentWalkScope": null
       },

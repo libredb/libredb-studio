@@ -23,6 +23,7 @@ import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { installHostCore } from "@/lib/provider-host/instance";
 import type { DatabaseConnection } from "@/lib/types";
 import type { ObjectEditPlan, ObjectEditStep, ObjectEditUnit, ObjectKindSpec } from "@/lib/db/types";
+import { declaredObjectKind } from "./declared-object-model";
 import { admittedFor, admittedManifest, type EditableEngine, packageRow } from "./package-catalog";
 
 /**
@@ -87,20 +88,8 @@ const KINDS: readonly ObjectKindSpec[] = [
 /** The planted engine's id: no engine Studio ships. */
 export const EDIT_ENGINE = "acmeedit";
 
-/** A kind of the planted model: `spec`'s members over the absent values of every other member. */
-const plantedKind = (spec: ObjectKindSpec) => ({
-  hasSource: false,
-  sourceLanguage: null,
-  hasColumns: spec.role === "relation",
-  acceptsSourceEdits: false,
-  childKinds: [],
-  attachedTo: null,
-  acceptsRowWrites: false,
-  enumeratedBy: null,
-  countIsListing: false,
-  machineNames: null,
-  ...spec,
-});
+/** A kind of the planted model: `spec`'s members, a relation having columns. */
+const plantedKind = (spec: ObjectKindSpec) => declaredObjectKind({ hasColumns: spec.role === "relation", ...spec });
 
 /**
  * The resolved connection every request in these suites is answered for.
@@ -222,7 +211,6 @@ const PACKAGE = admittedFor(
         tablesAreDerivedGroupings: false,
         agentWalkScope: null,
         schemaDiffScope: null,
-        maskedNameKinds: [],
       };
     },
     [],

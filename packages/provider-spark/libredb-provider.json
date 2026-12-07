@@ -614,15 +614,9 @@
             "role": "relation",
             "label": "Table",
             "labelPlural": "Tables",
-            "hasSource": true,
             "sourceLanguage": "sql",
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -630,15 +624,9 @@
             "role": "relation",
             "label": "View",
             "labelPlural": "Views",
-            "hasSource": true,
             "sourceLanguage": "sql",
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -646,15 +634,7 @@
             "role": "routine",
             "label": "Function",
             "labelPlural": "Functions",
-            "hasSource": false,
-            "sourceLanguage": null,
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           }
         ],
@@ -668,7 +648,6 @@
           }
         },
         "schemaDiffScope": null,
-        "maskedNameKinds": [],
         "declaresForeignKeys": false
       },
       "grants": {

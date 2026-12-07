@@ -157,11 +157,11 @@
 import type {
   BilledComputeAlways,
   BilledComputeNamed,
+  ComposedObjectModel,
   CredentialWarning,
   EngineDeclaration,
   FieldName,
   ImplicitCommit,
-  ObjectModel,
   Presentation,
   ProviderManifest,
   SqlStatements,
@@ -661,12 +661,13 @@ export function servedPackage(engine: EngineRecord): ServedPackage {
 }
 
 /**
- * The object model a package engine's declaration states, by reference, as its declared session holds it, or null where
- * it states none: the model a session of the engine carries where its package offers `objects.tree` or `objects.source`
- * (`bindSession` in src/lib/provider-host/core/contract-session.ts), which a refinement never changes (C-10). Read
- * without opening a session; `POST /api/db/provider-meta` answers it for a package's engine.
+ * The object model a package engine's declaration states, as its declared session holds it, composed with each member
+ * the declaration may leave out at its absent reading (`composeObjectModel`), or null where it states none: the model a
+ * session of the engine carries where its package offers `objects.tree` or `objects.source` (`bindSession` in
+ * src/lib/provider-host/core/contract-session.ts), which a refinement never changes (C-10). Read without opening a
+ * session; `POST /api/db/provider-meta` answers it for a package's engine.
  */
-export function declaredSessionModel(engine: EngineRecord): ObjectModel | null {
+export function declaredSessionModel(engine: EngineRecord): ComposedObjectModel | null {
   return servedPackage(engine).session.objectModel ?? null;
 }
 

@@ -7,8 +7,18 @@
  * optional must state, is published beside it as `@libredb/provider-sdk/smallest-manifest.json`, the starting point a
  * new provider's author copies. The value each optional member's absence reads as (`ABSENT_READINGS`, `absentReading`)
  * is exported here and from its own leaf subpath, `@libredb/provider-sdk/absent-readings`, which a browser module takes.
+ * An engine's object model composed with each member it may leave out at its absent reading (`composeObjectModel`) is
+ * the model an opened session holds and the SDK's request checks read; it is exported here and from its own leaf
+ * subpath, `@libredb/provider-sdk/compose`, through which a package reads its own manifest's model without the validator
+ * beside it.
  */
 export { ABSENT_READINGS, type AbsentReadingMember, absentReading } from "./absent-readings";
+export {
+  type ComposedObjectKind,
+  type ComposedObjectModel,
+  type ComposedWalkScope,
+  composeObjectModel,
+} from "./compose";
 export {
   admitDeclaredRequest,
   type DeclaredRequestRefusal,

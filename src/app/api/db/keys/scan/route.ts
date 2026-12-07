@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type { KeyScanShape as DeclaredKeyScanShape } from "@libredb/provider-sdk/manifest";
 import { keyScanCountRefusal, keyScanCursorRefusal, keyScanLevelRefusal, keyScanPage } from "@/lib/api/key-scan";
 import {
@@ -115,7 +116,7 @@ export async function POST(req: NextRequest) {
  * @throws {Error} A host defect, naming the engine, when the declaration states none.
  */
 function declaredKeyScan(engine: EngineRecord): DeclaredKeyScanShape {
-  const shape = declaredSessionModel(engine)?.keyScan ?? null;
+  const shape = declaredSessionModel(engine)?.keyScan ?? absentReading("engines[].objects.keyScan");
   if (shape === null) {
     throw new Error(
       `The engine ${quoteTypeId(engine.id)} offers the key scan and its declaration states no key scan shape, which admission refuses: a host defect.`,

@@ -487,15 +487,9 @@
             "role": "relation",
             "label": "Collection",
             "labelPlural": "Collections",
-            "hasSource": false,
-            "sourceLanguage": null,
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
             "acceptsRowWrites": true,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -503,15 +497,8 @@
             "role": "routine",
             "label": "Function",
             "labelPlural": "Functions",
-            "hasSource": true,
             "sourceLanguage": "sql",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -519,15 +506,8 @@
             "role": "config",
             "label": "Index",
             "labelPlural": "Indexes",
-            "hasSource": false,
-            "sourceLanguage": null,
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
             "attachedTo": "collection",
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           }
         ],
@@ -535,7 +515,6 @@
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,
-        "maskedNameKinds": [],
         "declaresForeignKeys": false
       },
       "grants": {

@@ -22,7 +22,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sourceBoundTruncationReason, type OpenPolicy, type TrustMaterial } from "@libredb/provider-sdk/calls";
 import type { TlsSettings, TunnelFarEnd } from "@libredb/provider-sdk/calls";
-import type { ObjectKind } from "@libredb/provider-sdk/manifest";
+import type { ComposedObjectKind } from "@libredb/provider-sdk/manifest";
 import { AGENT_PRINCIPAL_STATEMENTS, boundAgentStatement, describeAgentStatement } from "../../src/agent-read";
 import {
   CODE_PAGE_SQL,
@@ -1752,7 +1752,7 @@ describe("Db2Provider: object surface", () => {
       objectKinds: [
         ...DB2_OBJECT_MODEL.objectKinds,
         {
-          ...(DB2_OBJECT_MODEL.objectKinds[3] as ObjectKind),
+          ...(DB2_OBJECT_MODEL.objectKinds[3] as ComposedObjectKind),
           id: "nickname",
           label: "Nickname",
           labelPlural: "Nicknames",

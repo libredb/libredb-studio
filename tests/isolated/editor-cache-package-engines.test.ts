@@ -26,7 +26,7 @@ import {
   type OpenContext,
   type SocketEgress,
 } from "@libredb/provider-sdk/calls";
-import type { ObjectModel } from "@libredb/provider-sdk/manifest";
+import { composeObjectModel, type ObjectModel } from "@libredb/provider-sdk/manifest";
 import type { DatabaseConnection } from "@/lib/types";
 import { boundedChild } from "../helpers/bounded-node-child";
 import { setEgressFlag } from "../helpers/egress-flag";
@@ -73,15 +73,8 @@ const TREE_MODEL: ObjectModel = {
       role: "relation",
       label: "Item",
       labelPlural: "Items",
-      hasSource: false,
-      sourceLanguage: null,
       hasColumns: true,
-      acceptsSourceEdits: false,
-      childKinds: [],
-      attachedTo: null,
-      acceptsRowWrites: false,
       enumeratedBy: null,
-      countIsListing: false,
       machineNames: null,
     },
   ],
@@ -89,7 +82,6 @@ const TREE_MODEL: ObjectModel = {
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,
-  maskedNameKinds: [],
 };
 const providers = scratchDirectory("studio-editor-cache-package-engines-");
 let engines: Map<string, EngineRecord>;
@@ -514,7 +506,7 @@ describe("the sessions of a provider package's engine", () => {
     const ports = { late: () => undefined };
     const ctx = () => ({ deadline: Date.now() + 60_000, signal: new AbortController().signal, env: hooksEnv() });
 
-    expect(session.objectModel).toEqual(TREE_MODEL);
+    expect(session.objectModel).toEqual(composeObjectModel(TREE_MODEL));
     const refused = await core.treeCall(
       session,
       { action: "list", container: ["main"], kind: randomUUID() },

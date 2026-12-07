@@ -51,7 +51,7 @@ import {
   rowActionsForKind,
 } from "@/lib/db/object-kinds";
 import type { KindRowAction } from "@/exports/types";
-import type { ObjectModel } from "@libredb/provider-sdk/manifest";
+import { type ComposedObjectModel, composeObjectModel } from "@libredb/provider-sdk/manifest";
 import { declaredObjectModel } from "../../helpers/declared-object-model";
 
 const base = { queryLanguage: "sql" } as unknown as ProviderCapabilities;
@@ -1240,10 +1240,19 @@ describe("the object model in either form", () => {
   }
 
   test("every object kind reader takes the session's model, not a built provider's capabilities", () => {
-    const declared: ObjectModel = declaredObjectModel(stated);
+    const declared: ComposedObjectModel = composeObjectModel(declaredObjectModel(stated));
     const fromCapabilities = answers(stated);
+    const fromDeclared = answers(declared);
+    /** `read`'s answers without the kind `draft`'s. */
+    const withoutDraft = (read: ReturnType<typeof answers>) => ({
+      ...read,
+      kinds: read.kinds.filter((_, index) => IDS[index] !== "draft"),
+    });
 
-    expect(answers(declared)).toEqual(fromCapabilities);
+    // A declaration has source exactly where it states a source language, so it cannot state `draft`, a kind with
+    // source and no language: its declared form has no source. Every other kind reads the same in either form.
+    expect(withoutDraft(fromDeclared)).toEqual(withoutDraft(fromCapabilities));
+    expect(fromDeclared.kinds[IDS.indexOf("draft")]?.source).toBe(false);
     // The planted model reaches every arm: a kind the key browser alone enumerates, an attached kind, a source kind
     // with and without its language, a grouped kind, a withheld kind and an activating row action.
     expect(fromCapabilities.enumerable).toEqual(["item", "part", "entry", "draft", "sealed"]);

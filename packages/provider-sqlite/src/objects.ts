@@ -23,7 +23,8 @@ import type {
   ObjectDetailBatch,
   ObjectSourceDocument,
 } from "@libredb/provider-sdk/calls";
-import type { ObjectKind } from "@libredb/provider-sdk/manifest";
+import { composeObjectModel } from "@libredb/provider-sdk/compose";
+import type { ComposedObjectKind, ObjectModel } from "@libredb/provider-sdk/manifest";
 import { comparePaths } from "@libredb/provider-sdk/objects";
 import { unquoteStandard } from "@libredb/provider-sdk/sql";
 import manifest from "../libredb-provider.json" with { type: "json" };
@@ -31,11 +32,12 @@ import { driverFailure, SQLiteQueryError } from "./errors";
 import type { SQLiteHandle } from "./handle";
 
 /** Every object kind SQLite has, as the manifest's object model states them, in the order the tree draws them. */
-const SQLITE_OBJECT_KINDS: readonly ObjectKind[] = (manifest.engines[0]?.objects?.objectKinds ??
-  []) as readonly ObjectKind[];
+const SQLITE_OBJECT_KINDS: readonly ComposedObjectKind[] = composeObjectModel(
+  manifest.engines[0].objects as ObjectModel,
+).objectKinds;
 
 /** The declared kind of `id`, or undefined for one the manifest does not state. */
-function findKind(id: string): ObjectKind | undefined {
+function findKind(id: string): ComposedObjectKind | undefined {
   return SQLITE_OBJECT_KINDS.find((kind) => kind.id === id);
 }
 
@@ -44,7 +46,7 @@ function findKind(id: string): ObjectKind | undefined {
  * for a kind attached to another. The host bounds a source path's depth from above only, and a describe path not at
  * all, so this check is the package's own, in the words Studio's shared check wrote for the legacy provider.
  */
-function assertObjectPathShape(spec: ObjectKind, kind: string, path: readonly string[]): void {
+function assertObjectPathShape(spec: ComposedObjectKind, kind: string, path: readonly string[]): void {
   const shape = spec.attachedTo === null ? ["name"] : [spec.attachedTo, "name"];
   if (shape.length === path.length) return;
   throw new SQLiteQueryError(`A SQLite "${kind}" path is [${shape.join(", ")}], received ${JSON.stringify(path)}`);

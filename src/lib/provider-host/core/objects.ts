@@ -86,7 +86,7 @@ import {
   type TreeAnswerOf,
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
-import type { Calls, KeyScanShape, ObjectModel } from "@libredb/provider-sdk/manifest";
+import type { Calls, ComposedObjectModel, KeyScanShape } from "@libredb/provider-sdk/manifest";
 import {
   type HostCallPorts,
   lateFailure,
@@ -108,7 +108,7 @@ export interface ObjectsSession {
    * The engine's object model the session's tree, source, key scan and edit are read through; present where the session
    * offers `objects.tree`, `objects.source`, `objects.keyScan` or `objects.edit`.
    */
-  readonly objectModel?: ObjectModel;
+  readonly objectModel?: ComposedObjectModel;
   /**
    * Present, and true, exactly where the session was opened under a read-only policy, offers `objects.tree` and its
    * object model states an agent walk scope of `none` (clause M-94): every answer of its tree lists no container and no
@@ -163,7 +163,7 @@ function sessionSource(
 function sessionObjectModel(
   session: ObjectsSession,
   facet: "objects.tree" | "objects.source" | "objects.keyScan" | "objects.edit",
-): ObjectModel {
+): ComposedObjectModel {
   if (session.objectModel === undefined) {
     throw new Error(`The session offers ${facet} and states no object model, a defect of the host's session.`);
   }

@@ -44,7 +44,7 @@ import type {
   ObjectSourceForm,
   ObjectSourceOrigin,
 } from "@libredb/provider-sdk/calls";
-import type { ObjectKind as ObjectKindSpec } from "@libredb/provider-sdk/manifest";
+import type { ComposedObjectKind as ObjectKindSpec } from "@libredb/provider-sdk/manifest";
 import { unquoteStandard } from "@libredb/provider-sdk/sql";
 import { QueryError } from "./errors";
 import { displayName } from "./introspect";

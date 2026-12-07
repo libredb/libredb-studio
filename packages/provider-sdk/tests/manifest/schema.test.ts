@@ -180,7 +180,8 @@ function memberNodes(member: string): { pointer: string; required: boolean }[] {
 /**
  * Every optional member of an engine whose shape names the value its absence reads as, in the ratchet's form, with that
  * value: an empty list for a list of `minItems` 1 or more, false for a boolean whose `const` is true, and true for one
- * whose `const` is false. The walk goes from an engine of `engines` through `$ref`, `oneOf`, `anyOf`, `properties` and
+ * whose `const` is false; a member whose shape is either a boolean whose `const` is true or a record, such as a key scan's
+ * level walk, names null, since no boolean is its none. The walk goes from an engine of `engines` through `$ref`, `oneOf`, `anyOf`, `properties` and
  * a list's `items`, and refuses a walk deeper than 64 members by name, which only a recursive schema reaches.
  */
 function shapedDefaults(): Map<string, unknown> {
@@ -195,10 +196,12 @@ function shapedDefaults(): Map<string, unknown> {
       for (const [member, schema] of Object.entries(properties)) {
         const memberName = `${name}.${member}`;
         if (!required.includes(member)) {
-          for (const [shape] of alternatives(schema, `${at}/properties/${member}`)) {
+          const shapes = alternatives(schema, `${at}/properties/${member}`).map(([shape]) => shape);
+          const orRecord = shapes.some((shape) => shape.properties !== undefined);
+          for (const shape of shapes) {
             if (shape.type === "array" && typeof shape.minItems === "number" && shape.minItems > 0) {
               found.set(memberName, []);
-            } else if (shape.const === true) found.set(memberName, false);
+            } else if (shape.const === true) found.set(memberName, orRecord ? null : false);
             else if (shape.const === false) found.set(memberName, true);
           }
         }
@@ -509,16 +512,28 @@ describe("the manifest schema", () => {
     expect(optional("editorTokenizerRule")).toEqual(["pop", "push", "switchTo", "words"]);
     expect(optional("consoleQueryKey")).toEqual(["words"]);
     // A model with no row action, no container a bare table name needs, no kind group and no extra walked container, and a
-    // dialect row that offers no column profile, leave the member out (#3247).
+    // dialect row that offers no column profile, leave the member out (#3247); so does a model with no masked kind, a
+    // kind with no source, columns, source edits, children, attachment, row writes or count listing, and a walk scope
+    // with no rule for when no default is marked (#3252).
     expect(optional("objectModel")).toEqual([
       "addressNameList",
       "declaresForeignKeys",
       "keyScan",
+      "maskedNameKinds",
       "rowActions",
       "tablesNeedContainer",
     ]);
-    expect(optional("objectKind")).toEqual(["group"]);
-    expect(optional("agentWalkScope")).toEqual(["alsoWalk"]);
+    expect(optional("objectKind")).toEqual([
+      "acceptsRowWrites",
+      "acceptsSourceEdits",
+      "attachedTo",
+      "childKinds",
+      "countIsListing",
+      "group",
+      "hasColumns",
+      "sourceLanguage",
+    ]);
+    expect(optional("agentWalkScope")).toEqual(["alsoWalk", "whenNoDefault"]);
     expect(optional("queryDialectRow")).toEqual(["offersColumnProfiling", "requestFunctions"]);
     expect(optional("keyScanShape")).toEqual(["count", "database", "levels"]);
     // A catalog read with no retry, a profile that counts every type and a preview window with no example line leave

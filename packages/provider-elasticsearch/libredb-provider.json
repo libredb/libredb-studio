@@ -401,15 +401,9 @@
             "role": "relation",
             "label": "Index",
             "labelPlural": "Indices",
-            "hasSource": false,
-            "sourceLanguage": null,
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
             "acceptsRowWrites": true,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -417,15 +411,8 @@
             "role": "relation",
             "label": "Alias",
             "labelPlural": "Aliases",
-            "hasSource": false,
-            "sourceLanguage": null,
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -433,15 +420,8 @@
             "role": "relation",
             "label": "Data Stream",
             "labelPlural": "Data Streams",
-            "hasSource": false,
-            "sourceLanguage": null,
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -449,15 +429,8 @@
             "role": "config",
             "label": "Ingest Pipeline",
             "labelPlural": "Ingest Pipelines",
-            "hasSource": true,
             "sourceLanguage": "json",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -465,15 +438,8 @@
             "role": "config",
             "label": "Index Template",
             "labelPlural": "Index Templates",
-            "hasSource": true,
             "sourceLanguage": "json",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           }
         ],
@@ -481,7 +447,6 @@
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,
-        "maskedNameKinds": [],
         "declaresForeignKeys": false
       },
       "grants": {
@@ -954,15 +919,9 @@
             "role": "relation",
             "label": "Index",
             "labelPlural": "Indices",
-            "hasSource": false,
-            "sourceLanguage": null,
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
             "acceptsRowWrites": true,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -970,15 +929,8 @@
             "role": "relation",
             "label": "Alias",
             "labelPlural": "Aliases",
-            "hasSource": false,
-            "sourceLanguage": null,
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -986,15 +938,8 @@
             "role": "relation",
             "label": "Data Stream",
             "labelPlural": "Data Streams",
-            "hasSource": false,
-            "sourceLanguage": null,
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -1002,15 +947,8 @@
             "role": "config",
             "label": "Ingest Pipeline",
             "labelPlural": "Ingest Pipelines",
-            "hasSource": true,
             "sourceLanguage": "json",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -1018,15 +956,8 @@
             "role": "config",
             "label": "Index Template",
             "labelPlural": "Index Templates",
-            "hasSource": true,
             "sourceLanguage": "json",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           }
         ],
@@ -1034,7 +965,6 @@
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,
-        "maskedNameKinds": [],
         "declaresForeignKeys": false
       },
       "grants": {

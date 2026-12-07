@@ -56,7 +56,7 @@
  * answers `Unsupported SQL statement [UPDATE]` - which is the same measurement behind
  * manifest offering no inline row edit (`sqlWriting.forms.inlineRowEdit`).
  *
- * No kind declares `hasSource` and there is no `readObjectSource` here, and the reason
+ * No kind states a source language and there is no `readObjectSource` here, and the reason
  * differs per kind rather than being one sentence about the engine (#789). A datasource
  * and a system table have no definition text ANYWHERE, by the same parser refusal above:
  * neither was ever written down as a statement, so a refusal part would claim a read
@@ -83,7 +83,13 @@ import type {
   ObjectDetail,
   ObjectDetailBatch,
 } from "@libredb/provider-sdk/calls";
-import type { ContainerLevel, ObjectKind, ObjectModel } from "@libredb/provider-sdk/manifest";
+import { composeObjectModel } from "@libredb/provider-sdk/compose";
+import type {
+  ContainerLevel,
+  ComposedObjectKind,
+  ComposedObjectModel,
+  ObjectModel,
+} from "@libredb/provider-sdk/manifest";
 import { comparePaths } from "@libredb/provider-sdk/objects";
 import manifest from "../libredb-provider.json" with { type: "json" };
 import { DruidQueryError } from "./errors";
@@ -129,7 +135,7 @@ function callerBoundTruncationReason(limit: number): string {
  * The fact is the one `describeObject` below states and `INFORMATION_SCHEMA.COLUMNS` answers for all three alike, so
  * nothing here abstains and no object row in this engine is a leaf.
  */
-export const DRUID_OBJECT_MODEL: ObjectModel = manifest.engines[0].objects as ObjectModel;
+export const DRUID_OBJECT_MODEL: ComposedObjectModel = composeObjectModel(manifest.engines[0].objects as ObjectModel);
 
 // ============================================================================
 // SQL
@@ -308,12 +314,12 @@ function druidObjectColumnsSql(schema: string, name: string): string {
  * The container levels the model declares: at most two, which the manifest's schema holds, so the list is the depth.
  * One reader for the whole file, so the depth and the level list can never be taken by two different rules.
  */
-function declaredLevels(model: ObjectModel): readonly ContainerLevel[] {
+function declaredLevels(model: ComposedObjectModel): readonly ContainerLevel[] {
   return model.containerLevels;
 }
 
 /** The declared kind of `id`, or undefined for one the model does not state. */
-function findKind(model: ObjectModel, id: string): ObjectKind | undefined {
+function findKind(model: ComposedObjectModel, id: string): ComposedObjectKind | undefined {
   return model.objectKinds.find((kind) => kind.id === id);
 }
 
@@ -321,7 +327,7 @@ function findKind(model: ObjectModel, id: string): ObjectKind | undefined {
  * The container paths the model accepts, each the levels it names: every level under `exact`, and each prefix of one
  * level or more under `prefixes`.
  */
-function acceptedContainerShapes(model: ObjectModel): readonly (readonly ContainerLevel[])[] {
+function acceptedContainerShapes(model: ComposedObjectModel): readonly (readonly ContainerLevel[])[] {
   const levels = declaredLevels(model);
   if (model.containerPathShapes === "exact") return [levels];
   return levels.map((_, index) => levels.slice(0, index + 1));
@@ -331,7 +337,7 @@ function acceptedContainerShapes(model: ObjectModel): readonly (readonly Contain
  * Refuses a container path that is not one of the shapes the model describes, in the words Studio's shared check wrote
  * for the legacy provider: the shapes spelled by their levels' labels, in lower case.
  */
-function assertContainerPathShape(model: ObjectModel, container: readonly string[]): void {
+function assertContainerPathShape(model: ComposedObjectModel, container: readonly string[]): void {
   const shapes = acceptedContainerShapes(model);
   if (shapes.some((shape) => shape.length === container.length)) return;
   const rendered =
@@ -348,7 +354,12 @@ function assertContainerPathShape(model: ObjectModel, container: readonly string
  * a kind attached to another hangs off, and the name. No Druid kind declares `attachedTo`, so the shape is always the
  * declared levels plus the name.
  */
-function assertObjectPathShape(model: ObjectModel, spec: ObjectKind, kind: string, path: readonly string[]): void {
+function assertObjectPathShape(
+  model: ComposedObjectModel,
+  spec: ComposedObjectKind,
+  kind: string,
+  path: readonly string[],
+): void {
   const levels = declaredLevels(model).map((level) => level.label.toLowerCase());
   const shape = spec.attachedTo === null ? [...levels, "name"] : [...levels, spec.attachedTo, "name"];
   if (shape.length === path.length) return;
@@ -371,7 +382,7 @@ function assertObjectPathShape(model: ObjectModel, spec: ObjectKind, kind: strin
  * would reach `druidLiteral()` as the string "undefined" and quietly read a schema of
  * that name.
  */
-function containerSegment(model: ObjectModel, path: readonly string[], id: ContainerLevel["id"]): string {
+function containerSegment(model: ComposedObjectModel, path: readonly string[], id: ContainerLevel["id"]): string {
   const levels = declaredLevels(model);
   const index = levels.findIndex((level) => level.id === id);
   const segment = index < 0 ? undefined : path.slice(0, levels.length)[index];
@@ -394,7 +405,7 @@ function containerSegment(model: ObjectModel, path: readonly string[], id: Conta
  * an empty folder looks exactly like a schema holding nothing, which is the worst way
  * to report a caller mistake.
  */
-function containerSchema(model: ObjectModel, container: readonly string[]): string {
+function containerSchema(model: ComposedObjectModel, container: readonly string[]): string {
   assertContainerPathShape(model, container);
   return containerSegment(model, container, "schema");
 }
@@ -409,7 +420,7 @@ function containerSchema(model: ObjectModel, container: readonly string[]): stri
  * kinds out entirely, and an absent kind already means something else and stronger: the
  * engine has no such concept, so the tree draws no folder at all.
  */
-function seedZeroCounts(kinds: readonly ObjectKind[]): Record<string, KindCount> {
+function seedZeroCounts(kinds: readonly ComposedObjectKind[]): Record<string, KindCount> {
   return Object.fromEntries(kinds.map((kind) => [kind.id, { count: 0 } as KindCount]));
 }
 
@@ -543,7 +554,7 @@ export async function listContainers(reader: DruidReader, parent?: readonly stri
  */
 export async function countObjects(
   reader: DruidReader,
-  model: ObjectModel,
+  model: ComposedObjectModel,
   container: readonly string[],
 ): Promise<Record<string, KindCount>> {
   const schema = containerSchema(model, container);
@@ -578,7 +589,7 @@ export async function countObjects(
  */
 export async function listObjects(
   reader: DruidReader,
-  model: ObjectModel,
+  model: ComposedObjectModel,
   container: readonly string[],
   kind: string,
 ): Promise<DatabaseObject[]> {
@@ -615,7 +626,7 @@ export async function listObjects(
  */
 export async function describeObject(
   reader: DruidReader,
-  model: ObjectModel,
+  model: ComposedObjectModel,
   path: readonly string[],
   kind: string,
 ): Promise<ObjectDetail> {
@@ -689,7 +700,7 @@ export async function describeObject(
  */
 export async function describeObjects(
   reader: DruidReader,
-  model: ObjectModel,
+  model: ComposedObjectModel,
   container: readonly string[],
   kind: string,
   limit?: number,

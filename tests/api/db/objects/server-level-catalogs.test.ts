@@ -13,6 +13,7 @@
 // oxlint-disable no-await-in-loop -- each connection form is read after the one before, on one rate limiter cleared per post.
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { composeObjectModel } from "@libredb/provider-sdk/manifest";
 import { parseResponseJSON } from "../../../helpers/mock-next";
 import { admitSessionPackages, hooksKey, type SessionHooks } from "../../../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
@@ -82,6 +83,8 @@ const SERVICE_LEVEL = Object.freeze({
 });
 const DATABASES = ["crm", "shop"];
 const DATABASE_LEVEL = { id: "catalog", label: "Database", labelPlural: "Databases" };
+/** `SCHEMA_MODEL` as the declared session holds it and provider-meta answers it: composed at its absent readings. */
+const SERVED_MODEL = composeObjectModel(SCHEMA_MODEL);
 const providers = scratchDirectory("studio-server-level-catalogs-");
 let served: EngineRecord;
 let routed: EngineRecord;
@@ -132,7 +135,7 @@ describe("provider-meta on a server-level connection", () => {
     const answer = await meta(serverConnection(SERVED));
     expect(answer.status).toBe(200);
     expect(answer.body.objectModel).toEqual({
-      ...SCHEMA_MODEL,
+      ...SERVED_MODEL,
       containerLevels: [DATABASE_LEVEL, ...SCHEMA_MODEL.containerLevels],
     });
     expect(answer.body.capabilities).toMatchObject({
@@ -145,7 +148,7 @@ describe("provider-meta on a server-level connection", () => {
     for (const fields of [{ database: "shop" }, { connectionString: "acme://server.local/shop" }]) {
       const answer = await meta(serverConnection(SERVED, fields));
       expect([fields, answer.status]).toEqual([fields, 200]);
-      expect(answer.body.objectModel).toEqual(SCHEMA_MODEL);
+      expect(answer.body.objectModel).toEqual(SERVED_MODEL);
       expect(answer.body.capabilities.catalogSessions).toBeUndefined();
       expect(answer.body.capabilities.containerLevels).toEqual([
         { id: "schema", label: "Folder", labelPlural: "Folders" },
@@ -156,7 +159,7 @@ describe("provider-meta on a server-level connection", () => {
   test("an engine whose grant withholds the server level answers the declared model", async () => {
     const answer = await meta(serverConnection(WITHHELD));
     expect(answer.status).toBe(200);
-    expect(answer.body.objectModel).toEqual(SCHEMA_MODEL);
+    expect(answer.body.objectModel).toEqual(SERVED_MODEL);
     expect(answer.body.capabilities.catalogSessions).toBeUndefined();
   });
 });
@@ -188,7 +191,7 @@ describe("a server-level engine that selects its database by a field of its own"
       const answer = await meta(serverConnection(SERVICE, fields));
       expect([fields, answer.status]).toEqual([fields, 200]);
       expect(answer.body.objectModel).toEqual({
-        ...SCHEMA_MODEL,
+        ...SERVED_MODEL,
         containerLevels: [SERVICE_DATABASE_LEVEL, ...SCHEMA_MODEL.containerLevels],
       });
       expect(answer.body.capabilities).toMatchObject({
@@ -199,7 +202,7 @@ describe("a server-level engine that selects its database by a field of its own"
     for (const fields of [{ serviceName: "shop" }, { connectionString: "acme://server.local/shop" }]) {
       const answer = await meta(serverConnection(SERVICE, fields));
       expect([fields, answer.status]).toEqual([fields, 200]);
-      expect(answer.body.objectModel).toEqual(SCHEMA_MODEL);
+      expect(answer.body.objectModel).toEqual(SERVED_MODEL);
       expect(answer.body.capabilities.catalogSessions).toBeUndefined();
     }
   });

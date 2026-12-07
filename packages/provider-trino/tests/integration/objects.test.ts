@@ -74,7 +74,7 @@ import {
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
 import { PROVIDER_ERROR_KEY, type ProviderErrorRecord } from "@libredb/provider-sdk/errors";
-import type { ObjectKind, ObjectModel } from "@libredb/provider-sdk/manifest";
+import type { ComposedObjectKind, ComposedObjectModel } from "@libredb/provider-sdk/manifest";
 import { comparePaths } from "@libredb/provider-sdk/objects";
 import { serve } from "@libredb/provider-sdk/testing";
 import { openHttpTransport } from "../../src/http-transport";
@@ -368,12 +368,14 @@ function isSourcePartUnavailable(part: ObjectSourcePart): part is Extract<Object
 }
 
 /** A kind that declares columns. */
-function kindHasColumns(kind: ObjectKind): boolean {
+function kindHasColumns(kind: ComposedObjectKind): boolean {
   return kind.hasColumns;
 }
 
-/** A kind planted into a swapped declaration, every member the manifest states filled with its default. */
-function planted(kind: Partial<ObjectKind> & Pick<ObjectKind, "id" | "role" | "label" | "labelPlural">): ObjectKind {
+/** A kind planted into a swapped model, as the composer gives it: every member it leaves out at its default. */
+function planted(
+  kind: Partial<ComposedObjectKind> & Pick<ComposedObjectKind, "id" | "role" | "label" | "labelPlural">,
+): ComposedObjectKind {
   return {
     hasSource: false,
     sourceLanguage: null,
@@ -385,6 +387,7 @@ function planted(kind: Partial<ObjectKind> & Pick<ObjectKind, "id" | "role" | "l
     enumeratedBy: null,
     countIsListing: false,
     machineNames: null,
+    group: null,
     ...kind,
   };
 }
@@ -428,7 +431,7 @@ type ObjectEditOutcome = EditApplyAnswer;
 class ObjectProvider {
   constructor(readonly session: TrinoSession) {}
 
-  getCapabilities(): ObjectModel {
+  getCapabilities(): ComposedObjectModel {
     return TRINO_OBJECT_MODEL;
   }
 
@@ -1806,7 +1809,7 @@ describe("Trino object paths are derived from the declaration, never from a posi
   }
 
   /** The real declaration, with `containerLevels` replaced and nothing else. */
-  function withLevels(provider: ObjectProvider, containerLevels: ObjectModel["containerLevels"]): void {
+  function withLevels(provider: ObjectProvider, containerLevels: ComposedObjectModel["containerLevels"]): void {
     const real = TRINO_OBJECT_MODEL;
     spyOn(provider, "getCapabilities").mockReturnValue({ ...real, containerLevels });
   }
@@ -3859,7 +3862,7 @@ describe("Trino object edit: the derivations, driven to their BOUND values", () 
       spyOn(provider, "getCapabilities").mockReturnValue({
         ...real,
         containerLevels: [...LEVELS[shape]],
-      } as ObjectModel);
+      } as ComposedObjectModel);
       serveInstead(SHOW_PLUS_ONE, sourceRows("Create Function", [READ_TEXT]));
       const build = await buildOn(provider, EDITED, path);
       if (!build.built) throw new Error(build.refusal.sentence);

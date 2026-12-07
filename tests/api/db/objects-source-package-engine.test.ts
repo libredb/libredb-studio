@@ -62,15 +62,10 @@ function kindOf(id: string, hasSource: boolean): ObjectModel["objectKinds"][numb
     role: "relation",
     label: id,
     labelPlural: `${id}s`,
-    hasSource,
-    sourceLanguage: hasSource ? "sql" : null,
+    ...(hasSource ? { sourceLanguage: "sql" } : {}),
     hasColumns: true,
-    acceptsSourceEdits: hasSource,
-    childKinds: [],
-    attachedTo: null,
-    acceptsRowWrites: false,
+    ...(hasSource ? { acceptsSourceEdits: true as const } : {}),
     enumeratedBy: null,
-    countIsListing: false,
     machineNames: null,
   };
 }
@@ -85,7 +80,6 @@ const SOURCE_MODEL: ObjectModel = {
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,
-  maskedNameKinds: [],
 };
 
 /** `SOURCE_MODEL` with no kind stating source, for a package that offers the tree alone. */

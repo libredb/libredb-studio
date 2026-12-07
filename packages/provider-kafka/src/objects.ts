@@ -19,7 +19,7 @@ import {
   type ObjectSourceDocument,
   type ObjectSourcePart,
 } from "@libredb/provider-sdk/calls";
-import type { ObjectKind } from "@libredb/provider-sdk/manifest";
+import type { ComposedObjectKind } from "@libredb/provider-sdk/manifest";
 import {
   KafkaError,
   type KafkaConfigEntry,
@@ -32,7 +32,7 @@ import { readGroupSource } from "./groups";
 
 /** One kind the tree serves, with the members of the manifest's object kind that say how it is served. */
 export type KafkaObjectKind = Pick<
-  ObjectKind,
+  ComposedObjectKind,
   "id" | "role" | "label" | "labelPlural" | "hasColumns" | "hasSource" | "sourceLanguage" | "countIsListing"
 >;
 

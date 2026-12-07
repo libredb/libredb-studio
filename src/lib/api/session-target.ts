@@ -47,7 +47,7 @@ import {
   type PumpLimits,
   type SocketEgress,
 } from "@libredb/provider-sdk/calls";
-import type { ObjectModel } from "@libredb/provider-sdk/manifest";
+import type { ComposedObjectModel } from "@libredb/provider-sdk/manifest";
 import {
   type EditorQueryAnswer,
   type EditorQueryRun,
@@ -133,7 +133,7 @@ export interface SessionTarget<Session> {
  */
 export interface CatalogRoute<Target> {
   /** The object model the connection answers, the engine's server level above the declared levels. */
-  readonly model: ObjectModel;
+  readonly model: ComposedObjectModel;
   /** The target of `catalog`'s session; it rejects for a catalog the server does not list, before any open in it. */
   open(catalog: string): Promise<Target>;
 }

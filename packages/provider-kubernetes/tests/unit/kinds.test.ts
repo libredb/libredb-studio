@@ -90,9 +90,8 @@ describe("the kind table", () => {
 
   test("every kind is config with a YAML source and countIsListing, Custom Resources without a source", () => {
     for (const spec of OBJECT_KINDS.filter((candidate) => candidate.id !== CUSTOM_RESOURCES_KIND)) {
-      expect([spec.role, spec.hasSource, spec.sourceLanguage, spec.countIsListing, spec.hasColumns]).toEqual([
+      expect([spec.role, spec.sourceLanguage, spec.countIsListing, "hasColumns" in spec]).toEqual([
         "config",
-        true,
         "yaml",
         true,
         false,
@@ -103,13 +102,6 @@ describe("the kind table", () => {
       role: "config",
       label: "Custom Resource Type",
       labelPlural: "Custom Resources",
-      hasSource: false,
-      sourceLanguage: null,
-      hasColumns: false,
-      acceptsSourceEdits: false,
-      childKinds: [],
-      attachedTo: null,
-      acceptsRowWrites: false,
       enumeratedBy: null,
       countIsListing: true,
       machineNames: null,

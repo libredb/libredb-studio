@@ -70,15 +70,8 @@ const TREE_MODEL: ObjectModel = {
       role: "relation",
       label: "Collection",
       labelPlural: "Collections",
-      hasSource: false,
-      sourceLanguage: null,
       hasColumns: true,
-      acceptsSourceEdits: false,
-      childKinds: [],
-      attachedTo: null,
-      acceptsRowWrites: false,
       enumeratedBy: null,
-      countIsListing: false,
       machineNames: null,
     },
   ],
@@ -86,7 +79,6 @@ const TREE_MODEL: ObjectModel = {
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,
-  maskedNameKinds: [],
 };
 
 /** A package offering the tree, whose row grants no words; one whose row grants its words; one offering no tree. */

@@ -99,28 +99,20 @@ export const PLANTED_MASKING_EXEMPTION = Object.freeze({
   reason: "An opaque id no rule needs to mask.",
 });
 
-/** One object kind of a planted model, every member at the value its absence reads as but those `members` name. */
+/** One object kind of a planted model, stating the members a kind must and those `members` name. */
 function kindOf(id: string, role: string, members: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     id,
     role,
     label: `Acme ${id}`,
     labelPlural: `Acme ${id}s`,
-    hasSource: false,
-    sourceLanguage: null,
-    hasColumns: false,
-    acceptsSourceEdits: false,
-    childKinds: [],
-    attachedTo: null,
-    acceptsRowWrites: false,
     enumeratedBy: null,
-    countIsListing: false,
     machineNames: null,
     ...members,
   };
 }
 
-/** An object model, every member at the value its absence reads as but those `members` name. */
+/** An object model, every required member at the value its absence reads as but those `members` name. */
 function modelOf(members: Record<string, unknown>): ObjectModel {
   return {
     containerLevels: [],
@@ -131,7 +123,6 @@ function modelOf(members: Record<string, unknown>): ObjectModel {
     tablesAreDerivedGroupings: false,
     agentWalkScope: null,
     schemaDiffScope: null,
-    maskedNameKinds: [],
     ...members,
   } as ObjectModel;
 }
@@ -148,13 +139,12 @@ export const PLANTED_RICH_MODEL: ObjectModel = modelOf({
     kindOf("item", "relation", { hasColumns: true, acceptsRowWrites: true, childKinds: ["mark"] }),
     kindOf("mark", "attached", { attachedTo: "item", countIsListing: true }),
     kindOf("recipe", "routine", {
-      hasSource: true,
       sourceLanguage: "sql",
       acceptsSourceEdits: true,
       machineNames: "withheld",
       group: { id: "code", label: "Acme code" },
     }),
-    kindOf("note", "config", { hasSource: true, sourceLanguage: "json", enumeratedBy: "key-browser" }),
+    kindOf("note", "config", { sourceLanguage: "json", enumeratedBy: "key-browser" }),
   ],
   rowActions: [
     { id: "peek", label: "Peek", kinds: ["item"], activates: false },

@@ -44,7 +44,8 @@ import type {
   StorageStats,
   TableStats,
 } from "@libredb/provider-sdk/calls";
-import type { ObjectKind } from "@libredb/provider-sdk/manifest";
+import { composeObjectModel } from "@libredb/provider-sdk/compose";
+import type { ComposedObjectKind, ObjectModel } from "@libredb/provider-sdk/manifest";
 import { comparePaths } from "@libredb/provider-sdk/objects";
 import { carriesLossyNumber, formatBytes } from "@libredb/provider-sdk/values";
 import * as fs from "node:fs";
@@ -221,8 +222,8 @@ const LIBREDB_TABLE_STATS_TRUNCATED = `LibreDB keeps no row counter, so this pan
  * rather than being the one shape that disappears.
  *
  * No kind declares `acceptsRowWrites`: the query grammar is `get` / `put` / `delete` / `prefix` / `range` and has no
- * INSERT, so Generate Test Data would have nothing to emit. No kind declares `hasSource` either, and the reason is per
- * kind (#789). A document entry records `{ kind: "document" }` and nothing more, and a `keyspace` is a prefix this
+ * INSERT, so Generate Test Data would have nothing to emit. No kind states a source language either, and the reason is
+ * per kind (#789). A document entry records `{ kind: "document" }` and nothing more, and a `keyspace` is a prefix this
  * server derived, so neither has anything authored to show. A relational table's entry DOES persist its
  * `{ primaryKey, columns }` schema, and it stays out anyway: that map is already what `describeObject` answers as the
  * table's columns, no statement in this grammar could re-apply an edited one, and `recordRelational` throws on a schema
@@ -232,8 +233,9 @@ const LIBREDB_TABLE_STATS_TRUNCATED = `LibreDB keeps no row counter, so this pan
  * per kind, and none of them can answer an empty list - a cataloged table answers its declared column map, a cataloged
  * collection answers the id/document pair, and a derived grouping answers the key/value pair.
  */
-const LIBREDB_OBJECT_KINDS: readonly ObjectKind[] = (manifest.engines[0]?.objects?.objectKinds ??
-  []) as readonly ObjectKind[];
+const LIBREDB_OBJECT_KINDS: readonly ComposedObjectKind[] = composeObjectModel(
+  manifest.engines[0].objects as ObjectModel,
+).objectKinds;
 
 /**
  * Which declared kind a scanned namespace belongs to, from the CATALOG and nothing else.
@@ -1030,7 +1032,7 @@ export class LibreDBSession {
   }
 
   /** One spelling of the declaration check, so two methods cannot refuse by two rules. */
-  private assertDeclaredKind(kind: string): ObjectKind {
+  private assertDeclaredKind(kind: string): ComposedObjectKind {
     const spec = LIBREDB_OBJECT_KINDS.find((declared) => declared.id === kind);
     if (spec === undefined) throw new LibreDBQueryError(`LibreDB declares no object kind "${kind}"`);
     return spec;

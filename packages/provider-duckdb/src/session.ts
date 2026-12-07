@@ -71,7 +71,8 @@ import type {
   TableStats,
 } from "@libredb/provider-sdk/calls";
 import { applySourceBound } from "@libredb/provider-sdk/calls";
-import type { MaintenanceOperation, ObjectModel } from "@libredb/provider-sdk/manifest";
+import { composeObjectModel } from "@libredb/provider-sdk/compose";
+import type { MaintenanceOperation, ComposedObjectModel, ObjectModel } from "@libredb/provider-sdk/manifest";
 import { comparePaths } from "@libredb/provider-sdk/objects";
 import { readLeadingKeyword } from "@libredb/provider-sdk/sql";
 import * as fs from "node:fs";
@@ -165,7 +166,7 @@ import { readCount, type StatementAnswer, toQueryResult } from "./values";
 const DEFAULT_SCHEMA = "main";
 
 /** DuckDB's object model, the manifest's `objects`, which the object surface reads (./objects). */
-export const DUCKDB_OBJECT_MODEL = manifest.engines[0].objects as ObjectModel;
+export const DUCKDB_OBJECT_MODEL = composeObjectModel(manifest.engines[0].objects as ObjectModel);
 
 /**
  * The refusal of an open handed no admitted file: Studio admits the file a DuckDB connection opens before it opens the
@@ -183,7 +184,7 @@ const DUCKDB_NO_ADMITTED_FILE =
  */
 export interface DuckDBSessionSeams {
   readonly loadDriver?: () => Promise<DuckDBDriver>;
-  readonly objectModel?: ObjectModel;
+  readonly objectModel?: ComposedObjectModel;
 }
 
 // ============================================================================
@@ -253,7 +254,7 @@ export class DuckDBSession {
   /** The driver's load, which `openDuckDBClient` calls at the open. */
   private readonly loadDriver: (() => Promise<DuckDBDriver>) | undefined;
   /** The object model the object surface reads: the manifest's unless the seams hand another. */
-  private readonly objectModel: ObjectModel;
+  private readonly objectModel: ComposedObjectModel;
   /**
    * The editor's file and its catalog name, when it was opened read-only because this
    * process cannot write it (#1405). The name is what DuckDB's refusal quotes.

@@ -20,7 +20,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { CallContext } from "@libredb/provider-sdk/calls";
-import type { ObjectModel } from "@libredb/provider-sdk/manifest";
+import { composeObjectModel, type ObjectModel } from "@libredb/provider-sdk/manifest";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { PROVIDER_TEXT_WITHHELD, withheldErrorMessage } from "@/lib/db/operations/provider-text";
@@ -101,15 +101,8 @@ const DECLARED_MODEL: ObjectModel = {
       role: "relation",
       label: "Item",
       labelPlural: "Items",
-      hasSource: false,
-      sourceLanguage: null,
       hasColumns: true,
-      acceptsSourceEdits: false,
-      childKinds: [],
-      attachedTo: null,
-      acceptsRowWrites: false,
       enumeratedBy: null,
-      countIsListing: false,
       machineNames: null,
     },
   ],
@@ -117,7 +110,6 @@ const DECLARED_MODEL: ObjectModel = {
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,
-  maskedNameKinds: [],
 };
 
 beforeAll(async () => {
@@ -1183,7 +1175,8 @@ describe("the record readers on a provider package's engine", () => {
       status: 200,
       body: {
         engine: { id: MODELLED, displayName: expect.any(String) },
-        objectModel: DECLARED_MODEL,
+        // The declared session's model, composed at the absent readings of the members the declaration leaves out.
+        objectModel: composeObjectModel(DECLARED_MODEL),
         runControls: "declared",
         capabilities: {
           ...notOffered,

@@ -52,15 +52,8 @@ function objectKind(id: string): Json {
     role: "relation",
     label: "Item",
     labelPlural: "Items",
-    hasSource: false,
-    sourceLanguage: null,
     hasColumns: true,
-    acceptsSourceEdits: false,
-    childKinds: [],
-    attachedTo: null,
-    acceptsRowWrites: false,
     enumeratedBy: null,
-    countIsListing: false,
     machineNames: null,
   };
 }
@@ -81,7 +74,6 @@ function manifest(table: Json, tokenizer: Json, change: (data: Json, draft: Json
     tablesAreDerivedGroupings: false,
     agentWalkScope: null,
     schemaDiffScope: null,
-    maskedNameKinds: [],
   };
   Object.assign(draft.engines[0].editor.language, {
     queryLanguage: "json",

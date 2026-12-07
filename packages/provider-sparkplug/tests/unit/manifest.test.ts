@@ -8,6 +8,7 @@ import path from "node:path";
 import { checkMetadataOnlyColumns, checkMetadataOnlyRows } from "@libredb/provider-sdk/calls";
 import {
   compileManifestValidator,
+  composeObjectModel,
   type ProviderManifest,
   type StatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
@@ -55,7 +56,8 @@ describe("the manifest", () => {
     expect(objects.rowActions).toBeUndefined();
     // The legacy order, node first, so the editor's tree is unchanged.
     expect(objects.objectKinds.map((kind) => kind.id)).toEqual([SPARKPLUG_KINDS.node, SPARKPLUG_KINDS.device]);
-    for (const kind of objects.objectKinds) {
+    // Each kind as a session reads it, every member it leaves out at its absent reading (#3252).
+    for (const kind of composeObjectModel(objects).objectKinds) {
       expect(kind).toMatchObject({
         role: "relation",
         hasColumns: true,
@@ -72,7 +74,7 @@ describe("the manifest", () => {
   test("the manifest states an agent walk scope of none, since every read-only session answers no container and no object", () => {
     const objects = engine.objects;
     if (objects === undefined) throw new Error("The manifest states no object model.");
-    expect(objects.agentWalkScope).toEqual({ mode: "none", whenNoDefault: null });
+    expect(objects.agentWalkScope).toEqual({ mode: "none" });
     expect(objects.schemaDiffScope).toBeNull();
     // The tree lists both kinds, so there is an inventory to withhold.
     expect(objects.objectKinds.map((kind) => kind.enumeratedBy)).toEqual([null, null]);

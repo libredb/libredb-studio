@@ -736,15 +736,8 @@
             "role": "relation",
             "label": "Node",
             "labelPlural": "Nodes",
-            "hasSource": true,
             "sourceLanguage": "json",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": "key-browser",
-            "countIsListing": false,
             "machineNames": null
           }
         ],
@@ -752,7 +745,6 @@
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,
-        "maskedNameKinds": [],
         "keyScan": {
           "defaultCount": 200,
           "maxCount": 1000,

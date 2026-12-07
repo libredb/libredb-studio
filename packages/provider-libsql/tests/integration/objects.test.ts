@@ -471,11 +471,12 @@ describe("LibSQLProvider object surface (#789)", () => {
     }
   });
 
-  test("a kind that declares no hasColumns answers no columns at all", async () => {
+  test("a kind that leaves hasColumns out answers no columns at all", async () => {
     const index = (manifest.engines[0]?.objects?.objectKinds ?? []).find((kind) => kind.id === "index");
     objects = await connectedWithObjects();
 
-    expect(index?.hasColumns).toBe(false);
+    expect(index).toBeDefined();
+    expect(index).not.toHaveProperty("hasColumns");
     expect((await objects.describeObject(["idx_orders_customer"], "index")).columns).toEqual([]);
   });
 
@@ -828,8 +829,10 @@ describe("LibSQLProvider object source (#789)", () => {
    */
   test("every object of every source-bearing kind reads back the text the live capture holds", async () => {
     objects = await connectedWithObjects();
-    const sourceKinds = (manifest.engines[0]?.objects?.objectKinds ?? []).filter((kind) => kind.hasSource === true);
-    if (sourceKinds.length === 0) throw new Error("no kind declares hasSource, so this test reads nothing");
+    const sourceKinds = (manifest.engines[0]?.objects?.objectKinds ?? []).filter(
+      (kind) => kind.sourceLanguage !== undefined,
+    );
+    if (sourceKinds.length === 0) throw new Error("no kind states a source language, so this test reads nothing");
 
     let read = 0;
     let listedTotal = 0;

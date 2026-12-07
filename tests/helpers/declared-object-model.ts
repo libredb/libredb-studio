@@ -1,10 +1,10 @@
 /**
  * An object model in the declaration's form (the SDK's `ObjectModel`), written from a capability-shaped fixture: the
- * model members of a `ProviderCapabilities` value, every required member written out. An absent list is written as an
- * empty one, an absent flag as false, an absent path shape as `exact` and every other absent member as null, which is
- * the reading Studio's object kind readers give each absence; the members the declaration leaves out where the engine
- * has none, its row actions, the container need, a kind's group and the containers walked besides the default, are
- * left out where the capabilities state none. It is the projection the legacy bridge read a legacy provider's model
+ * model members of a `ProviderCapabilities` value. A required member the capabilities leave out is written at the
+ * reading Studio's object kind readers give its absence (an empty list, false, `exact` or null); a member the
+ * declaration leaves out where the engine has none (a kind's source language, columns, source edits, children,
+ * attachment, row writes, count listing and group, the row actions, the container need, the masked kinds and the walk
+ * scope's extra containers and fallback) is left out where the capabilities state none. It is the projection the legacy bridge read a legacy provider's model
  * through (src/lib/provider-host/legacy-object-model.ts, gone in M18a, #3204), kept for the tests whose fixtures state
  * a model as capabilities.
  */
@@ -21,21 +21,25 @@ function level(spec: ContainerLevelSpec): ContainerLevel {
   return { id: spec.id, label: spec.label, labelPlural: spec.labelPlural };
 }
 
-function kind(spec: ObjectKindSpec): ObjectKind {
+/**
+ * The object kind `spec` states, in the declaration's form: the members a kind must state, and each member it may leave
+ * out only where `spec` states it; whether it has a source is read from its source language, so `hasSource` is not
+ * written.
+ */
+export function declaredObjectKind(spec: ObjectKindSpec): ObjectKind {
   return {
     id: spec.id,
     role: spec.role,
     label: spec.label,
     labelPlural: spec.labelPlural,
-    hasSource: spec.hasSource === true,
-    sourceLanguage: spec.sourceLanguage ?? null,
-    hasColumns: spec.hasColumns === true,
-    acceptsSourceEdits: spec.acceptsSourceEdits === true,
-    childKinds: [...(spec.childKinds ?? [])],
-    attachedTo: spec.attachedTo ?? null,
-    acceptsRowWrites: spec.acceptsRowWrites === true,
+    ...(spec.sourceLanguage === undefined ? {} : { sourceLanguage: spec.sourceLanguage }),
+    ...(spec.hasColumns === true ? { hasColumns: true as const } : {}),
+    ...(spec.acceptsSourceEdits === true ? { acceptsSourceEdits: true as const } : {}),
+    ...(spec.childKinds === undefined || spec.childKinds.length === 0 ? {} : { childKinds: [...spec.childKinds] }),
+    ...(spec.attachedTo === undefined ? {} : { attachedTo: spec.attachedTo }),
+    ...(spec.acceptsRowWrites === true ? { acceptsRowWrites: true as const } : {}),
     enumeratedBy: spec.enumeratedBy ?? null,
-    countIsListing: spec.countIsListing === true,
+    ...(spec.countIsListing === true ? { countIsListing: true as const } : {}),
     machineNames: spec.machineNames ?? null,
     ...(spec.group === undefined ? {} : { group: { id: spec.group.id, label: spec.group.label } }),
   };
@@ -52,18 +56,19 @@ function walkScope(scope: NonNullable<ProviderCapabilities["agentWalkScope"]>): 
     ...(scope.alsoWalk === undefined || scope.alsoWalk.length === 0
       ? {}
       : { alsoWalk: scope.alsoWalk.map((path) => Array.from(path)) }),
-    whenNoDefault:
-      whenNoDefault === undefined ? null : { walk: whenNoDefault.walk, skip: [...(whenNoDefault.skip ?? [])] },
+    ...(whenNoDefault === undefined
+      ? {}
+      : { whenNoDefault: { walk: whenNoDefault.walk, skip: [...(whenNoDefault.skip ?? [])] } }),
   };
 }
 
-/** The object model `capabilities` answer, in the declaration's form, every required member written out. */
+/** The object model `capabilities` answer, in the declaration's form. */
 export function declaredObjectModel(capabilities: ProviderCapabilities): ObjectModel {
   return {
     containerLevels: (capabilities.containerLevels ?? []).map((entry) => level(entry)),
     containerPathShapes: capabilities.containerPathShapes ?? "exact",
     containerNameSpelling: capabilities.containerNameSpelling ?? null,
-    objectKinds: (capabilities.objectKinds ?? []).map((entry) => kind(entry)),
+    objectKinds: (capabilities.objectKinds ?? []).map((entry) => declaredObjectKind(entry)),
     ...(capabilities.rowActions === undefined || capabilities.rowActions.length === 0
       ? {}
       : { rowActions: capabilities.rowActions.map((entry) => rowAction(entry)) }),
@@ -72,6 +77,9 @@ export function declaredObjectModel(capabilities: ProviderCapabilities): ObjectM
     tablesAreDerivedGroupings: capabilities.tablesAreDerivedGroupings === true,
     agentWalkScope: capabilities.agentWalkScope === undefined ? null : walkScope(capabilities.agentWalkScope),
     schemaDiffScope: capabilities.schemaDiffScope ?? null,
-    maskedNameKinds: [...(capabilities.machineRedaction?.maskedNameKinds ?? [])],
+    ...(capabilities.machineRedaction?.maskedNameKinds === undefined ||
+    capabilities.machineRedaction.maskedNameKinds.length === 0
+      ? {}
+      : { maskedNameKinds: [...capabilities.machineRedaction.maskedNameKinds] }),
   };
 }

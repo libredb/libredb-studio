@@ -143,15 +143,7 @@ const kindOf = (id: string) => ({
   role: "relation",
   label: id,
   labelPlural: `${id}s`,
-  hasSource: false,
-  sourceLanguage: null,
-  hasColumns: false,
-  acceptsSourceEdits: false,
-  childKinds: [],
-  attachedTo: null,
-  acceptsRowWrites: false,
   enumeratedBy: null,
-  countIsListing: false,
   machineNames: null,
 });
 
@@ -187,7 +179,6 @@ async function installWalkOf(provider: DatabaseProvider): Promise<void> {
         tablesAreDerivedGroupings: false,
         agentWalkScope: null,
         schemaDiffScope: null,
-        maskedNameKinds: [],
         ...(capability === undefined
           ? {}
           : {

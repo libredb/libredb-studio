@@ -92,7 +92,13 @@
  */
 import type { GrantRegister, RegisterRow } from "@libredb/grant-register";
 import { declaredExplainFormats } from "@libredb/provider-sdk/calls";
-import type { AgentCuratedReading, Calls, EngineDeclaration, ProviderManifest } from "@libredb/provider-sdk/manifest";
+import {
+  type AgentCuratedReading,
+  type Calls,
+  composeObjectModel,
+  type EngineDeclaration,
+  type ProviderManifest,
+} from "@libredb/provider-sdk/manifest";
 import { CATALOG_CONFLICT_RULES, type CatalogConflictRule } from "@/lib/provider-host/provider-refusals";
 import { readPackageConfirmation } from "@/lib/provider-host/package-functions";
 import {
@@ -949,7 +955,7 @@ export function composeServerCatalog(
             maintenanceSpecs: engine.facets.maintenanceSpecs,
           }),
           panels: engine.facets.monitoring,
-          ...(engine.objects === undefined ? {} : { objectModel: engine.objects }),
+          ...(engine.objects === undefined ? {} : { objectModel: composeObjectModel(engine.objects) }),
           ...(engine.safeguards.metadataOnly === null ? {} : { metadataOnly: engine.safeguards.metadataOnly }),
           ...(engine.cautions === undefined ? {} : { cautions: engine.cautions }),
           ...grantedReadings(engine, grants),

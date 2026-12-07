@@ -73,9 +73,10 @@ import type {
   Caution,
   KeyScanShape,
   MonitoringPanels,
-  ObjectModel,
   ProviderManifest,
 } from "../manifest/manifest-types.generated";
+import { absentReading } from "../manifest/absent-readings";
+import { type ComposedObjectModel, composeObjectModel } from "../manifest/compose";
 import { cleanupContext, refuseCallStart } from "../calls/deadline";
 import { checkProviderModule, ProviderDefinitionError } from "../calls/define-provider";
 import { checkOpenCautions } from "../calls/cautions";
@@ -195,8 +196,8 @@ const SERVICES: readonly string[] = Object.freeze([
 
 /**
  * What the host's side keeps of an open session: its calls and its maintenance, narrowed as its open answered, the
- * monitoring panels, the curated readings and the object model of the engine it was opened as, the latter absent where
- * the engine states none, and whether its open policy made it a read-only statement session, `policy.readOnly` and
+ * monitoring panels, the curated readings and the object model of the engine it was opened as, composed, the latter
+ * absent where the engine states none, and whether its open policy made it a read-only statement session, `policy.readOnly` and
  * `policy.sendsStatements` both true.
  */
 interface HostSession {
@@ -206,7 +207,7 @@ interface HostSession {
   readonly maintenance: EngineMaintenance;
   readonly monitoring: MonitoringPanels;
   readonly readings: readonly AgentCuratedReading[];
-  readonly objectModel?: ObjectModel;
+  readonly objectModel?: ComposedObjectModel;
 }
 
 /** The maintenance each engine of `manifest` declares, by its id: the two maintenance members of its facets. */
@@ -243,10 +244,15 @@ function engineCautions(manifest: ProviderManifest): ReadonlyMap<string, readonl
   );
 }
 
-/** The object model each engine of `manifest` states, by its id; an engine that states none has no entry. */
-function engineObjectModels(manifest: ProviderManifest): ReadonlyMap<string, ObjectModel> {
+/**
+ * The object model each engine of `manifest` states, by its id, composed with each member it may leave out at its
+ * absent reading (`composeObjectModel`), as the host core's session holds it; an engine that states none has no entry.
+ */
+function engineObjectModels(manifest: ProviderManifest): ReadonlyMap<string, ComposedObjectModel> {
   return new Map(
-    manifest.engines.flatMap((engine) => (engine.objects === undefined ? [] : [[engine.id, engine.objects]])),
+    manifest.engines.flatMap((engine) =>
+      engine.objects === undefined ? [] : [[engine.id, composeObjectModel(engine.objects)]],
+    ),
   );
 }
 
@@ -326,7 +332,7 @@ function editRefusals(session: HostSession, request: EditRequest): readonly Call
  * is asked for it.
  */
 function sessionKeyScanShape(session: HostSession): KeyScanShape {
-  const shape = session.objectModel?.keyScan ?? null;
+  const shape = session.objectModel?.keyScan ?? absentReading("engines[].objects.keyScan");
   if (shape === null) {
     throw new Error(
       "The session offers objects.keyScan and its engine states no key scan shape, a defect of the host's session.",

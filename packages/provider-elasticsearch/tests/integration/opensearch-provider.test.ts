@@ -87,7 +87,7 @@ import {
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
 import { PROVIDER_ERROR_KEY, type ProviderErrorRecord } from "@libredb/provider-sdk/errors";
-import type { ObjectModel } from "@libredb/provider-sdk/manifest";
+import type { ComposedObjectModel, ObjectModel } from "@libredb/provider-sdk/manifest";
 import manifest from "../../libredb-provider.json" with { type: "json" };
 import record from "../../src/index";
 import { SearchHttpTransport } from "../../src/http-transport";
@@ -1950,7 +1950,7 @@ describe("OpenSearch object source", () => {
       template: STREAM_TEMPLATE_TEXT,
     };
 
-    const declared = openSearchModel().objectKinds.filter((kind) => kind.hasSource === true);
+    const declared = openSearchModel().objectKinds.filter((kind) => kind.sourceLanguage !== undefined);
     expect(declared.map((kind) => kind.id).sort()).toEqual(Object.keys(expected).sort());
 
     let read = 0;
@@ -2305,7 +2305,7 @@ describe("OpenSearch object source", () => {
     // would call `undefined`.
     const opened = await connectProvider();
     const { model } = opened.handle;
-    const withKinds = (objectKinds: ObjectModel["objectKinds"]) =>
+    const withKinds = (objectKinds: ComposedObjectModel["objectKinds"]) =>
       callsOf({ ...opened.handle, model: { ...model, objectKinds } });
     sentPaths = [];
 

@@ -107,7 +107,8 @@ import {
   type TreeAnswer,
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
-import type { ObjectKind, ObjectModel } from "@libredb/provider-sdk/manifest";
+import { composeObjectModel } from "@libredb/provider-sdk/compose";
+import type { ComposedObjectKind, ComposedObjectModel, ObjectModel } from "@libredb/provider-sdk/manifest";
 import type { LookupSource } from "@libredb/provider-sdk/net";
 import { comparePaths } from "@libredb/provider-sdk/objects";
 import { formatBytes } from "@libredb/provider-sdk/values";
@@ -303,10 +304,10 @@ const SEARCH_MAPPED_KINDS: readonly string[] = Object.freeze([
  *
  * @throws {Error} For an engine the manifest does not declare, a defect of the product table.
  */
-function objectModelOf(engine: SearchDialectId): ObjectModel {
+function objectModelOf(engine: SearchDialectId): ComposedObjectModel {
   const declared = manifest.engines.find((candidate) => candidate.id === engine);
   if (declared === undefined) throw new Error(`libredb-provider.json declares no ${engine} engine`);
-  return declared.objects as unknown as ObjectModel;
+  return composeObjectModel(declared.objects as ObjectModel);
 }
 
 // ============================================================================
@@ -325,7 +326,7 @@ export interface SearchSession {
   /** The product the open picked by the engine it was handed. */
   readonly product: SearchProduct;
   /** The object model the manifest declares for that engine. */
-  readonly model: ObjectModel;
+  readonly model: ComposedObjectModel;
   readonly transport: SearchTransport;
   /**
    * Opened under the agent read-only profile to be sent statements (`policy.readOnly` and `policy.sendsStatements`):
@@ -922,7 +923,7 @@ async function execute(session: SearchSession, request: ExecuteRequest, ctx: Cal
 // ============================================================================
 
 /** The kind of `id` the session's model declares, or undefined for one it does not. */
-function findKind(model: ObjectModel, id: string): ObjectKind | undefined {
+function findKind(model: ComposedObjectModel, id: string): ComposedObjectKind | undefined {
   return model.objectKinds.find((kind) => kind.id === id);
 }
 
@@ -1005,7 +1006,7 @@ function requireObjectPath(session: SearchSession, path: readonly string[], kind
 }
 
 /** Refuses a kind the session's model does not declare, in the legacy provider's words. */
-function requireKind(session: SearchSession, kind: string): ObjectKind {
+function requireKind(session: SearchSession, kind: string): ComposedObjectKind {
   const spec = findKind(session.model, kind);
   if (spec === undefined) throw new SearchQueryError(`${session.product.label} declares no object kind "${kind}"`);
   return spec;
@@ -1246,7 +1247,7 @@ function sourceRefusal(path: readonly string[], kind: string, unavailable: strin
  * One object's definition text (#789 Phase 2).
  *
  * TWO KINDS CAN ANSWER HERE AND THE DECLARATION SAYS WHICH: `pipeline` and `template`
- * state `hasSource`, and `index`, `alias` and `stream` state nothing for three
+ * state a `sourceLanguage`, and `index`, `alias` and `stream` state nothing for three
  * different measured reasons written out beside {@link SEARCH_SOURCE_READERS}. The
  * refusal is read off the declaration and never off the kind id, so a kind this engine
  * does not declare at all takes the same path.

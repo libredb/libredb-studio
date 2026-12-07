@@ -53,7 +53,7 @@ import * as fsNode from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { type ObjectSourceForm, type ObjectSourcePart, sourceBoundTruncationReason } from "@libredb/provider-sdk/calls";
-import type { ObjectKind, ObjectModel } from "@libredb/provider-sdk/manifest";
+import type { ComposedObjectKind, ComposedObjectModel } from "@libredb/provider-sdk/manifest";
 import { comparePaths } from "@libredb/provider-sdk/objects";
 import { openDuckDBClient } from "../../src/driver";
 import {
@@ -165,14 +165,14 @@ function isSourcePartUnavailable(part: ObjectSourcePart): part is Extract<Object
 }
 
 /** A fresh copy of the manifest's `table` kind, the base of a kind a test declares that DuckDB does not. */
-function tableKind(): ObjectKind {
+function tableKind(): ComposedObjectKind {
   const table = DUCKDB_OBJECT_MODEL.objectKinds.find((kind) => kind.id === "table");
   if (table === undefined) throw new Error("the manifest declares no table kind");
   return { ...table };
 }
 
 /** The manifest's object model, with `containerLevels` replaced and nothing else. */
-function withLevels(containerLevels: ObjectModel["containerLevels"]): ObjectModel {
+function withLevels(containerLevels: ComposedObjectModel["containerLevels"]): ComposedObjectModel {
   return { ...DUCKDB_OBJECT_MODEL, containerLevels };
 }
 
@@ -3618,7 +3618,7 @@ describe("DuckDB bulk column read", () => {
 
 describe("DuckDB object paths are derived from the declaration, never from a position", () => {
   /** A session over the crossed fixture, reading `objectModel` (the manifest's unless a test hands another). */
-  async function crossedProvider(objectModel: ObjectModel = DUCKDB_OBJECT_MODEL): Promise<DuckDBSession> {
+  async function crossedProvider(objectModel: ComposedObjectModel = DUCKDB_OBJECT_MODEL): Promise<DuckDBSession> {
     const provider = sessionOn(":memory:", {}, { objectModel });
     await provider.connect();
     await provider.query("ATTACH ':memory:' AS alpha");
@@ -3723,7 +3723,7 @@ describe("DuckDB object paths are derived from the declaration, never from a pos
         { id: "catalog", label: "Database", labelPlural: "Databases" },
         { id: "schema", label: "Schema", labelPlural: "Schemas" },
         { id: "schema", label: "Sub-schema", labelPlural: "Sub-schemas" },
-      ] as unknown as ObjectModel["containerLevels"]),
+      ] as unknown as ComposedObjectModel["containerLevels"]),
     );
     try {
       // `containerDepth()` answers at most 2 and is the ONLY reader of how deep a
@@ -4257,7 +4257,7 @@ describe("DuckDB object source", () => {
    */
   test("a kind that is not source-bearing, or is under-declared, raises by name", async () => {
     /** Reads the source of `x` as the kind `secret`, on a session whose declaration adds `extra`. */
-    const readSecret = async (extra: ObjectKind) => {
+    const readSecret = async (extra: ComposedObjectKind) => {
       const provider = await seededObjectProvider({
         objectModel: { ...DUCKDB_OBJECT_MODEL, objectKinds: [...DUCKDB_OBJECT_MODEL.objectKinds, extra] },
       });
@@ -4270,7 +4270,7 @@ describe("DuckDB object source", () => {
         await provider.disconnect();
       }
     };
-    const secret: ObjectKind = {
+    const secret: ComposedObjectKind = {
       ...tableKind(),
       id: "secret",
       role: "config",
@@ -4382,7 +4382,7 @@ describe("the macro vocabulary against duckdb_functions()", () => {
  */
 describe("DuckDB object statements: what the fixture cannot show", () => {
   /** The manifest's table and macro kinds, in that order. */
-  const KINDS: readonly ObjectKind[] = ["table", "macro"].map((id) => {
+  const KINDS: readonly ComposedObjectKind[] = ["table", "macro"].map((id) => {
     const kind = DUCKDB_OBJECT_MODEL.objectKinds.find((declared) => declared.id === id);
     if (kind === undefined) throw new Error(`the manifest declares no ${id} kind`);
     return kind;

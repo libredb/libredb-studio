@@ -92,15 +92,8 @@ const relationKind = (id: string, label: string) => ({
   role: "relation",
   label,
   labelPlural: `${label}s`,
-  hasSource: false,
-  sourceLanguage: null,
   hasColumns: true,
-  acceptsSourceEdits: false,
-  childKinds: [],
-  attachedTo: null,
-  acceptsRowWrites: false,
   enumeratedBy: null,
-  countIsListing: false,
   machineNames: null,
 });
 
@@ -181,7 +174,6 @@ function plantedModel(
         tablesAreDerivedGroupings: false,
         agentWalkScope: null,
         schemaDiffScope: null,
-        maskedNameKinds: [],
         declaresForeignKeys: true,
       };
     },

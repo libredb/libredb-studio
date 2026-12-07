@@ -28,15 +28,8 @@ export const SCHEMA_MODEL: ObjectModel = Object.freeze({
       role: "relation",
       label: "Item",
       labelPlural: "Items",
-      hasSource: false,
-      sourceLanguage: null,
       hasColumns: true,
-      acceptsSourceEdits: false,
-      childKinds: [],
-      attachedTo: null,
-      acceptsRowWrites: false,
       enumeratedBy: null,
-      countIsListing: false,
       machineNames: null,
     },
   ],
@@ -44,7 +37,6 @@ export const SCHEMA_MODEL: ObjectModel = Object.freeze({
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,
-  maskedNameKinds: [],
 }) as ObjectModel;
 
 /** The register row that grants the server level the package requests. */
@@ -160,7 +152,7 @@ export function serverConnection(engine: string, fields: Record<string, unknown>
 export const ROUTED_MODEL: ObjectModel = Object.freeze({
   ...SCHEMA_MODEL,
   objectKinds: SCHEMA_MODEL.objectKinds.map((kind) =>
-    Object.assign({}, kind, { hasSource: true, sourceLanguage: "sql", acceptsSourceEdits: true }),
+    Object.assign({}, kind, { sourceLanguage: "sql", acceptsSourceEdits: true }),
   ),
 }) as ObjectModel;
 

@@ -1,5 +1,5 @@
 import type { ObjectSourceDocument } from "@libredb/provider-sdk/calls";
-import type { ObjectModel } from "@libredb/provider-sdk/manifest";
+import type { ComposedObjectModel } from "@libredb/provider-sdk/manifest";
 import { callContext, EXECUTE_SLACK_MS, executeDeadlineFor } from "@/lib/api/editor-query";
 import { catalogAddress, type SessionTarget, type SourceTarget } from "@/lib/api/session-target";
 import { errorCode, errorKind } from "@/lib/db/error-record";
@@ -59,7 +59,7 @@ export interface ObjectSource {
  *
  * @throws {Error} A host defect, when the session states no object model.
  */
-export function sourceModel(session: ObjectsSession): ObjectModel {
+export function sourceModel(session: ObjectsSession): ComposedObjectModel {
   if (session.objectModel === undefined) {
     throw new Error("The session offers objects.source and states no object model, a defect of the host's session.");
   }

@@ -13,7 +13,7 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { canonicalJsonText } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
@@ -93,7 +93,8 @@ describe("the manifest", () => {
   });
 
   test("the object model is the legacy provider's collections and documents, with the Keys panel's walk rooted at a collection", () => {
-    const objects = engine?.objects;
+    // The model as a session reads it, each member it leaves out at its absent reading (#3252).
+    const objects = engine?.objects && composeObjectModel(engine.objects);
     if (objects === undefined) throw new Error("The manifest states no object model.");
     // FIRESTORE_OBJECT_KINDS, each optional member it left out written as the default it read as.
     expect(objects.objectKinds).toEqual([
@@ -112,6 +113,7 @@ describe("the manifest", () => {
         enumeratedBy: null,
         countIsListing: true,
         machineNames: null,
+        group: null,
       },
       {
         id: "document",
@@ -128,6 +130,7 @@ describe("the manifest", () => {
         enumeratedBy: "key-browser",
         countIsListing: false,
         machineNames: null,
+        group: null,
       },
     ]);
     // The legacy capabilities: no container level, no foreign key, and FIRESTORE_KEY_SCAN, whose page sizes are

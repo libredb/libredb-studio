@@ -64,7 +64,7 @@ import {
   type TreeAnswer,
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
-import type { ObjectKind, ObjectModel } from "@libredb/provider-sdk/manifest";
+import type { ComposedObjectKind, ComposedObjectModel } from "@libredb/provider-sdk/manifest";
 import { comparePaths } from "@libredb/provider-sdk/objects";
 import { unionFields, uniquelyKeyedRows } from "@libredb/provider-sdk/rows";
 import { formatBytes } from "@libredb/provider-sdk/values";
@@ -722,7 +722,7 @@ export interface CouchbaseObjectReader {
 }
 
 /** The kind of `id` the model declares, or undefined for one it does not. */
-function findKind(model: ObjectModel, id: string): ObjectKind | undefined {
+function findKind(model: ComposedObjectModel, id: string): ComposedObjectKind | undefined {
   return model.objectKinds.find((kind) => kind.id === id);
 }
 
@@ -774,7 +774,7 @@ async function objectRows<T extends CouchbaseRow>(
  */
 export async function listContainers(
   reader: CouchbaseObjectReader,
-  model: ObjectModel,
+  model: ComposedObjectModel,
   parent?: readonly string[],
 ): Promise<Container[]> {
   const parentPath = parent ?? [];
@@ -822,7 +822,7 @@ export async function listContainers(
  */
 async function kindObjects(
   reader: CouchbaseObjectReader,
-  model: ObjectModel,
+  model: ComposedObjectModel,
   container: readonly string[],
   kind: string,
 ): Promise<DatabaseObject[]> {
@@ -884,7 +884,7 @@ async function kindObjects(
  */
 export async function countObjects(
   reader: CouchbaseObjectReader,
-  model: ObjectModel,
+  model: ComposedObjectModel,
   container: readonly string[],
 ): Promise<Record<string, KindCount>> {
   const declared = model.objectKinds;
@@ -920,7 +920,7 @@ export async function countObjects(
  */
 export async function listObjects(
   reader: CouchbaseObjectReader,
-  model: ObjectModel,
+  model: ComposedObjectModel,
   container: readonly string[],
   kind: string,
 ): Promise<DatabaseObject[]> {
@@ -950,7 +950,7 @@ export async function listObjects(
  */
 export async function describeObject(
   reader: CouchbaseObjectReader,
-  model: ObjectModel,
+  model: ComposedObjectModel,
   path: readonly string[],
   kind: string,
 ): Promise<ObjectDetail> {
@@ -1016,7 +1016,7 @@ export async function describeObject(
  */
 export async function describeObjects(
   reader: CouchbaseObjectReader,
-  model: ObjectModel,
+  model: ComposedObjectModel,
   container: readonly string[],
   kind: string,
   limit?: number,
@@ -1083,8 +1083,8 @@ function sourceRefusal(path: readonly string[], kind: string, unavailable: strin
  * One object's definition text (#789 Phase 2).
  *
  * ONE kind can answer here and the DECLARATION says which, never the kind id: `function`
- * declares `hasSource` and `collection` and `index` do not. Both absences are facts about
- * the engine rather than gaps. A collection is SCHEMALESS, so there is no definition
+ * states a source language, so it has source, and `collection` and `index` do not. Both
+ * absences are facts about the engine rather than gaps. A collection is SCHEMALESS, so there is no definition
  * anybody wrote for one. An index is the interesting one: `system:indexes` publishes the
  * index's name, its keys, its `using` and its state, and NO field carrying the
  * `CREATE INDEX` text, so a Source tab there could only show a statement this product
@@ -1125,7 +1125,7 @@ function sourceRefusal(path: readonly string[], kind: string, unavailable: strin
  */
 export async function readObjectSource(
   reader: CouchbaseObjectReader,
-  model: ObjectModel,
+  model: ComposedObjectModel,
   path: readonly string[],
   kind: string,
 ): Promise<ObjectSourceDocument> {

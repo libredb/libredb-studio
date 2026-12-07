@@ -33,7 +33,13 @@ import {
   type SourceRequest,
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
-import type { Calls, Caution, MonitoringPanels, ObjectModel } from "@libredb/provider-sdk/manifest";
+import {
+  type Calls,
+  type Caution,
+  type ComposedObjectModel,
+  composeObjectModel,
+  type MonitoringPanels,
+} from "@libredb/provider-sdk/manifest";
 import { serve } from "@libredb/provider-sdk/testing";
 import {
   type ContractSession,
@@ -209,8 +215,11 @@ function callContext(signal?: AbortSignal): CallContext {
   return { deadline, signal: signal ?? deadlineSignal(deadline), env: NO_ENV };
 }
 
-/** The engine's object model: one container level, addressed exactly, holding the one kind `item`. */
-const MODEL: ObjectModel = {
+/**
+ * The engine's object model, composed as a declared session holds it: one container level, addressed exactly, holding
+ * the one kind `item`.
+ */
+const MODEL: ComposedObjectModel = composeObjectModel({
   containerLevels: [{ id: "schema", label: "Folder", labelPlural: "Folders" }],
   containerPathShapes: "exact",
   containerNameSpelling: null,
@@ -220,15 +229,8 @@ const MODEL: ObjectModel = {
       role: "relation",
       label: "Item",
       labelPlural: "Items",
-      hasSource: false,
-      sourceLanguage: null,
       hasColumns: true,
-      acceptsSourceEdits: false,
-      childKinds: [],
-      attachedTo: null,
-      acceptsRowWrites: false,
       enumeratedBy: null,
-      countIsListing: false,
       machineNames: null,
     },
   ],
@@ -236,8 +238,7 @@ const MODEL: ObjectModel = {
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,
-  maskedNameKinds: [],
-};
+});
 
 const declared = (calls: Calls) => ({ calls, maintenance: MAINTENANCE, panels: PANELS, objectModel: MODEL });
 const late: unknown[] = [];
@@ -521,11 +522,21 @@ describe("a session opened on a provider package", () => {
   test("a session opened under a read-only policy on an engine whose object model states an agent walk scope of none withholds its inventory, and no other session does", async () => {
     const handle = { session: randomUUID() };
     const log: Recorded[] = [];
-    const withheld: ObjectModel = { ...MODEL, agentWalkScope: { mode: "none", whenNoDefault: null } };
-    const sessionDefault: ObjectModel = { ...MODEL, agentWalkScope: { mode: "session-default", whenNoDefault: null } };
+    const withheld: ComposedObjectModel = {
+      ...MODEL,
+      agentWalkScope: { mode: "none", alsoWalk: [], whenNoDefault: null },
+    };
+    const sessionDefault: ComposedObjectModel = {
+      ...MODEL,
+      agentWalkScope: { mode: "session-default", alsoWalk: [], whenNoDefault: null },
+    };
     const metadata = { ...contextOf().policy, readOnly: true, sendsStatements: false };
     const statements = { ...contextOf().policy, readOnly: true, sendsStatements: true };
-    const open = async (policy: OpenContext["policy"], objectModel: ObjectModel, offered = ["objects.tree"]) => {
+    const open = async (
+      policy: OpenContext["policy"],
+      objectModel: ComposedObjectModel,
+      offered = ["objects.tree"],
+    ) => {
       const record = await openContractSession(
         implOf(async () => ({ handle }), log),
         { ...contextOf(), policy },
@@ -957,10 +968,14 @@ describe("a session opened on a provider package", () => {
       "monitoring.poolStats",
     ];
     // The one kind states its source here, so the host core admits a source call for it (clause C-115).
-    const sourced: ObjectModel = {
+    const sourced: ComposedObjectModel = {
       ...MODEL,
       objectKinds: [
-        { ...MODEL.objectKinds[0], hasSource: true, sourceLanguage: "sql" } as ObjectModel["objectKinds"][number],
+        {
+          ...MODEL.objectKinds[0],
+          hasSource: true,
+          sourceLanguage: "sql",
+        } as ComposedObjectModel["objectKinds"][number],
       ],
     };
     const opened = await openContractSession(

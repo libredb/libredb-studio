@@ -54,6 +54,7 @@ import { parseGrantRegister } from "@libredb/grant-register";
 import type { EditAnswer, EditRequest, ProviderImpl } from "@libredb/provider-sdk/calls";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { admittedFor, admittedManifest, type EditableEngine, packageRow } from "../helpers/package-catalog";
+import { declaredObjectKind } from "../helpers/declared-object-model";
 import { MockProviderSlot } from "../helpers/mock-provider-session";
 
 /*
@@ -69,20 +70,8 @@ const slot = new MockProviderSlot(createMockProvider());
 /** The declaration key of the catalog installed last, so a request of the same model installs nothing. */
 let installedModel: string | undefined;
 
-/** A kind of the planted model: `spec`'s members over the absent values of every other member. */
-const plantedKind = (spec: ObjectKindSpec) => ({
-  hasSource: false,
-  sourceLanguage: null,
-  hasColumns: spec.role === "relation",
-  acceptsSourceEdits: false,
-  childKinds: [],
-  attachedTo: null,
-  acceptsRowWrites: false,
-  enumeratedBy: null,
-  countIsListing: false,
-  machineNames: null,
-  ...spec,
-});
+/** A kind of the planted model: `spec`'s members, a relation having columns unless `spec` says otherwise. */
+const plantedKind = (spec: ObjectKindSpec) => declaredObjectKind({ hasColumns: spec.role === "relation", ...spec });
 
 /** The text every part holds now, as the planted object edit reads it (`plantedEdit`). */
 const CURRENT_PART_TEXT = "SELECT 1";
@@ -157,7 +146,6 @@ function installModelOf(provider: DatabaseProvider): void {
         tablesAreDerivedGroupings: false,
         agentWalkScope: null,
         schemaDiffScope: null,
-        maskedNameKinds: [],
         ...(model.keyScan === undefined
           ? {}
           : {

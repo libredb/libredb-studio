@@ -14,7 +14,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
@@ -183,7 +183,8 @@ describe("the manifest", () => {
   });
 
   test("the object model states the keyspace level, the seven kinds, and that the engine declares no foreign keys", () => {
-    const objects = engine?.objects;
+    // The model as a session reads it, each member it leaves out at its absent reading (#3252).
+    const objects = engine?.objects && composeObjectModel(engine.objects);
     if (objects === undefined) throw new Error("The manifest states no object model.");
     expect(objects.containerLevels).toEqual([{ id: "schema", label: "Keyspace", labelPlural: "Keyspaces" }]);
     expect(objects.containerPathShapes).toBe("exact");

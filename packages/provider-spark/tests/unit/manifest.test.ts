@@ -15,7 +15,7 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { canonicalJsonText } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
@@ -103,13 +103,15 @@ describe("the manifest", () => {
 
   test("the capability answers the legacy provider gave are stated as data: the object model, the labels, the refresh pattern, the quoting, the terminator, the written-in words and the port", () => {
     const legacy = legacyCapabilities.capabilities;
-    const objects = engine?.objects;
+    // The model as a session reads it, each member it leaves out at its absent reading (#3252).
+    const objects = engine?.objects && composeObjectModel(engine.objects);
     if (objects === undefined) throw new Error("The manifest states no object model.");
     expect(objects.containerLevels).toEqual(legacy.containerLevels as never);
     expect(objects.containerPathShapes).toBe(legacy.containerPathShapes as never);
     expect(objects.containerNameSpelling).toBe(legacy.containerNameSpelling as never);
     expect(objects.agentWalkScope).toEqual({
       ...legacy.agentWalkScope,
+      alsoWalk: [],
       whenNoDefault: { ...legacy.agentWalkScope.whenNoDefault, skip: [] },
     } as never);
     expect(objects.declaresForeignKeys).toBe(false);

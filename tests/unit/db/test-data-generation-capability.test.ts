@@ -31,10 +31,14 @@ describe("supportsTestDataGeneration (#1468)", () => {
     expect(offeredOnItem(forms("offered"))).toBe(true);
     expect(offeredOnItem(forms("not-offered"))).toBe(false);
     expect(offeredOnItem(() => undefined)).toBe(false);
-    // A kind that takes no row writes is offered nothing, whatever the declaration offers.
+    // A kind that leaves row writes out takes none, so it is offered nothing, whatever the declaration offers.
     const readOnly: ObjectModel = {
       ...PLANTED_TREE_MODEL,
-      objectKinds: PLANTED_TREE_MODEL.objectKinds.map((kind) => ({ ...kind, acceptsRowWrites: false })),
+      objectKinds: PLANTED_TREE_MODEL.objectKinds.map((kind) => {
+        const unwritten = { ...kind };
+        delete unwritten.acceptsRowWrites;
+        return unwritten;
+      }),
     };
     expect(offeredOnItem(forms("offered"), readOnly)).toBe(false);
     // An engine stating no SQL writing has no place to offer it, so its kinds are offered nothing.

@@ -18,7 +18,7 @@ import {
   type SocketEgress,
   type SourceRequest,
 } from "@libredb/provider-sdk/calls";
-import type { Calls, ObjectModel } from "@libredb/provider-sdk/manifest";
+import { type Calls, type ComposedObjectModel, composeObjectModel } from "@libredb/provider-sdk/manifest";
 import { EXECUTE_SLACK_MS } from "@/lib/api/editor-query";
 import { objectSource, sourceModel } from "@/lib/api/object-source";
 import type { CallEnd, SessionTarget } from "@/lib/api/session-target";
@@ -61,8 +61,8 @@ function callsOf(source = true): Calls {
   };
 }
 
-/** An object model of one container level and the one kind `routine`, with source. */
-const MODEL: ObjectModel = {
+/** An object model of one container level and the one kind `routine`, with source, composed as a session holds it. */
+const MODEL: ComposedObjectModel = composeObjectModel({
   containerLevels: [{ id: "schema", label: "Folder", labelPlural: "Folders" }],
   containerPathShapes: "exact",
   containerNameSpelling: null,
@@ -72,15 +72,8 @@ const MODEL: ObjectModel = {
       role: "routine",
       label: "Routine",
       labelPlural: "Routines",
-      hasSource: true,
       sourceLanguage: "sql",
-      hasColumns: false,
-      acceptsSourceEdits: false,
-      childKinds: [],
-      attachedTo: null,
-      acceptsRowWrites: false,
       enumeratedBy: null,
-      countIsListing: false,
       machineNames: null,
     },
   ],
@@ -88,8 +81,7 @@ const MODEL: ObjectModel = {
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,
-  maskedNameKinds: [],
-};
+});
 
 /** The document a read of `request` answers: its path and kind, and one readable part of `text`. */
 function documentOf(request: SourceRequest, text = marker()): ObjectSourceDocument {
@@ -177,7 +169,6 @@ function readingProvider(queryTimeout?: number) {
           role: "routine",
           label: "Routine",
           labelPlural: "Routines",
-          hasSource: true,
           sourceLanguage: "sql",
         },
       ],
@@ -240,7 +231,7 @@ describe("objectSource", () => {
     const opened = await objectSource(target, new AbortController().signal, ROUTE).read(["app", "f"], "function");
     expect(opened.path).toEqual(["app", "f"]);
     expect(readObjectSource.mock.calls as unknown[]).toEqual([[["app", "f"], "function"]]);
-    expect(sourceModel(target.session)).toBe(target.session.objectModel as ObjectModel);
+    expect(sourceModel(target.session)).toBe(target.session.objectModel as ComposedObjectModel);
   });
 
   // The case "providerSourceTarget builds one bridged session of the provider with no environment and no marks, its

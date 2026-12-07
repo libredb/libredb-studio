@@ -9,7 +9,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
 
@@ -110,7 +110,8 @@ describe("the manifest", () => {
   });
 
   test("the object model is the legacy provider's: a database and a schema level, prefix paths and the four kinds", () => {
-    const objects = engine?.objects;
+    // The model as a session reads it, each member it leaves out at its absent reading (#3252).
+    const objects = engine?.objects && composeObjectModel(engine.objects);
     if (objects === undefined || objects === null) throw new Error("The manifest states no object model.");
     expect(objects.containerLevels).toEqual([
       { id: "catalog", label: "Database", labelPlural: "Databases" },

@@ -588,15 +588,9 @@
             "role": "relation",
             "label": "Node",
             "labelPlural": "Nodes",
-            "hasSource": true,
             "sourceLanguage": "plaintext",
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
             "machineNames": null
           },
           {
@@ -604,15 +598,8 @@
             "role": "config",
             "label": "Key",
             "labelPlural": "Keys",
-            "hasSource": true,
             "sourceLanguage": "xml",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": "key-browser",
-            "countIsListing": false,
             "machineNames": null
           }
         ],
@@ -620,7 +607,6 @@
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,
-        "maskedNameKinds": [],
         "keyScan": {
           "defaultCount": 500,
           "maxCount": 1000,

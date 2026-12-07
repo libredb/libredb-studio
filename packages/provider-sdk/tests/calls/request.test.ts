@@ -56,15 +56,17 @@ import {
   type SourceRequest,
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
-import type {
-  AgentCuratedReading,
-  Calls,
-  KeyScanShape,
-  MaintenanceOperation,
-  MaintenanceSpec,
-  MonitoringPanels,
-  ObjectKind,
-  ObjectModel,
+import {
+  type AgentCuratedReading,
+  type Calls,
+  type ComposedObjectModel,
+  composeObjectModel,
+  type KeyScanShape,
+  type MaintenanceOperation,
+  type MaintenanceSpec,
+  type MonitoringPanels,
+  type ObjectKind,
+  type ObjectModel,
 } from "@libredb/provider-sdk/manifest";
 import { plantedReading } from "../helpers/planted-reading";
 
@@ -461,28 +463,20 @@ describe("checkMonitoringPanelRequest", () => {
   });
 });
 
-/** An object kind `id`, every member written out as a declaration states a plain relation. */
+/** An object kind `id`, a relation with columns, stating only the members a declaration must and its columns. */
 function kindOf(id: string): ObjectKind {
-  return {
-    id,
-    role: "relation",
-    label: id,
-    labelPlural: id,
-    hasSource: false,
-    sourceLanguage: null,
-    hasColumns: true,
-    acceptsSourceEdits: false,
-    childKinds: [],
-    attachedTo: null,
-    acceptsRowWrites: false,
-    enumeratedBy: null,
-    countIsListing: false,
-    machineNames: null,
-  };
+  return { id, role: "relation", label: id, labelPlural: id, hasColumns: true, enumeratedBy: null, machineNames: null };
 }
 
-/** An object model of `levels` container levels, the outer a catalog, addressed by `shapes`, stating the kinds given. */
-function modelOf(levels: 0 | 1 | 2, shapes: ObjectModel["containerPathShapes"], kinds: readonly string[]): ObjectModel {
+/**
+ * An object model of `levels` container levels, the outer a catalog, addressed by `shapes`, stating the kinds given, as
+ * a declaration states it.
+ */
+function authoredModelOf(
+  levels: 0 | 1 | 2,
+  shapes: ObjectModel["containerPathShapes"],
+  kinds: readonly string[],
+): ObjectModel {
   const schema = { id: "schema", label: "Folder", labelPlural: "Folders" } as const;
   const catalog = { id: "catalog", label: "Shelf", labelPlural: "Shelves" } as const;
   return {
@@ -494,8 +488,16 @@ function modelOf(levels: 0 | 1 | 2, shapes: ObjectModel["containerPathShapes"], 
     tablesAreDerivedGroupings: false,
     agentWalkScope: null,
     schemaDiffScope: null,
-    maskedNameKinds: [],
   };
+}
+
+/** `authoredModelOf`'s model composed, as a session holds it and its request checks read it. */
+function modelOf(
+  levels: 0 | 1 | 2,
+  shapes: ObjectModel["containerPathShapes"],
+  kinds: readonly string[],
+): ComposedObjectModel {
+  return composeObjectModel(authoredModelOf(levels, shapes, kinds));
 }
 
 const LEVEL_AT_PARENT: CallRefusal = { rule: "request-level-not-stated", pointer: "/parent" };
@@ -527,7 +529,7 @@ describe("checkTreeRequest", () => {
 
   test("a container no path shape of the object model's levels admits is refused at its pointer, under exact and prefixes alike", () => {
     /** The container lengths of 0 to 3 segments a count, a list and a describeMany over `model` admit. */
-    const admitted = (model: ObjectModel): number[][] =>
+    const admitted = (model: ComposedObjectModel): number[][] =>
       (["count", "list", "describeMany"] as const).map((action) =>
         [0, 1, 2, 3].filter((length) => {
           const container = pathOf(length);
@@ -566,7 +568,10 @@ describe("checkTreeRequest", () => {
       expect(checkTreeRequest(twoExact, { action: "describeMany", container, kind })).toEqual([KIND_AT_KIND]);
     }
     // A kind only the key browser enumerates is stated, so the request reaches the provider, which refuses listing it.
-    const keyed = { ...twoExact, objectKinds: [{ ...kindOf("key"), enumeratedBy: "key-browser" as const }] };
+    const keyed = composeObjectModel({
+      ...authoredModelOf(2, "exact", []),
+      objectKinds: [{ ...kindOf("key"), enumeratedBy: "key-browser" }],
+    });
     expect(checkTreeRequest(keyed, { action: "list", container, kind: "key" })).toEqual([]);
     // Both refusals of one request, container first.
     expect(checkTreeRequest(twoExact, { action: "list", container: pathOf(1), kind: "missing" })).toEqual([
@@ -623,7 +628,13 @@ function sourceKindOf(
   attachedTo: string | null = null,
   enumeratedBy: ObjectKind["enumeratedBy"] = null,
 ): ObjectKind {
-  return { ...kindOf(id), role: "routine", hasSource: true, sourceLanguage: "sql", attachedTo, enumeratedBy };
+  return {
+    ...kindOf(id),
+    role: "routine",
+    sourceLanguage: "sql",
+    ...(attachedTo === null ? {} : { attachedTo }),
+    enumeratedBy,
+  };
 }
 
 const SOURCE_KIND_AT_KIND: CallRefusal = { rule: "request-source-not-stated", pointer: "/kind" };
@@ -632,18 +643,19 @@ const PATH_NOT_ADMITTED: CallRefusal = { rule: "request-path-not-admitted", poin
 
 describe("checkSourceRequest", () => {
   /** A model of `levels` levels under `shapes`, stating a relation, a routine, a trigger on the relation and a key. */
-  const sourceModel = (levels: 0 | 1 | 2, shapes: ObjectModel["containerPathShapes"]): ObjectModel => ({
-    ...modelOf(levels, shapes, ["item"]),
-    objectKinds: [
-      kindOf("item"),
-      sourceKindOf("routine"),
-      sourceKindOf("trigger", "item"),
-      sourceKindOf("key", null, "key-browser"),
-    ],
-  });
+  const sourceModel = (levels: 0 | 1 | 2, shapes: ObjectModel["containerPathShapes"]): ComposedObjectModel =>
+    composeObjectModel({
+      ...authoredModelOf(levels, shapes, ["item"]),
+      objectKinds: [
+        kindOf("item"),
+        sourceKindOf("routine"),
+        sourceKindOf("trigger", "item"),
+        sourceKindOf("key", null, "key-browser"),
+      ],
+    });
 
   /** The path lengths of 0 to 9 segments a source request of `kind` over `model` is admitted at. */
-  const admitted = (model: ObjectModel, kind: string): number[] =>
+  const admitted = (model: ComposedObjectModel, kind: string): number[] =>
     [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].filter((length) => {
       const refusals = checkSourceRequest(model, { path: pathOf(length), kind });
       if (refusals.length > 0) expect(refusals).toEqual([length === 0 ? PATH_EMPTY : PATH_NOT_ADMITTED]);
@@ -689,6 +701,20 @@ describe("checkSourceRequest", () => {
     );
   });
 
+  test("a source read of a kind attached to no other is refused one segment deeper, whatever the kind's authored form leaves out", () => {
+    // The kind states only what a declaration must, so every member it may leave out is absent from its authored form;
+    // the session's model is the composed one, so the check reads each such member at its absent reading.
+    const authored = sourceKindOf("routine");
+    expect(Object.hasOwn(authored, "group")).toBe(false);
+    // A kind that leaves attachedTo out hangs off its container, so its path is no deeper than its container's.
+    expect(Object.hasOwn(authored, "attachedTo")).toBe(false);
+    const model = composeObjectModel({ ...authoredModelOf(1, "exact", []), objectKinds: [authored] });
+
+    expect(model.objectKinds[0]?.attachedTo).toBeNull();
+    expect(admitted(model, "routine")).toEqual([1, 2]);
+    expect(checkSourceRequest(model, { path: pathOf(3), kind: "routine" })).toEqual([PATH_NOT_ADMITTED]);
+  });
+
   test("no source request refusal carries a value of the request", () => {
     const twoExact = sourceModel(2, "exact");
     const segment = randomUUID();
@@ -708,10 +734,10 @@ describe("checkSourceRequest", () => {
 
 describe("checkEditRequest", () => {
   /** A model of two exact levels stating a relation, a routine that takes no edit, and an editable routine. */
-  const editModel: ObjectModel = {
-    ...modelOf(2, "exact", ["item"]),
+  const editModel = composeObjectModel({
+    ...authoredModelOf(2, "exact", ["item"]),
     objectKinds: [kindOf("item"), sourceKindOf("routine"), { ...sourceKindOf("procedure"), acceptsSourceEdits: true }],
-  };
+  });
   const EDIT_KIND_AT_KIND: CallRefusal = { rule: "request-edit-not-stated", pointer: "/kind" };
   const requests = (path: readonly string[], kind: string): readonly EditRequest[] => [
     { action: "plan", path, kind, partId: "definition", text: randomUUID() },
@@ -757,6 +783,20 @@ describe("checkEditRequest", () => {
       'The request names at "/kind" an object kind the engine\'s object model does not state accepts source edits, so the call was not made.',
     );
     expect(CALL_REFUSAL_RULES).toContain("request-edit-not-stated");
+  });
+
+  test("an edit of a kind that leaves acceptsSourceEdits out is refused, and a source read of a kind that states no language is refused", () => {
+    // Each kind states only the members a declaration must, and the source kind its language.
+    const bare = { id: "routine", role: "routine", label: "Routine", labelPlural: "Routines" } as const;
+    const stated = { ...bare, enumeratedBy: null, machineNames: null } as ObjectKind;
+    const sourced = { ...stated, sourceLanguage: "sql" } as ObjectKind;
+    const model = (kind: ObjectKind) => composeObjectModel({ ...authoredModelOf(1, "exact", []), objectKinds: [kind] });
+
+    for (const request of requests(pathOf(2), "routine")) {
+      expect(checkEditRequest(model(sourced), request)).toEqual([EDIT_KIND_AT_KIND]);
+    }
+    expect(checkSourceRequest(model(sourced), { path: pathOf(2), kind: "routine" })).toEqual([]);
+    expect(checkSourceRequest(model(stated), { path: pathOf(2), kind: "routine" })).toEqual([SOURCE_KIND_AT_KIND]);
   });
 });
 

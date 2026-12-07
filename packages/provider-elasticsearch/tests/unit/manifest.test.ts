@@ -14,7 +14,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyRows from "../fixtures/legacy-register-rows.json" with { type: "json" };
 
@@ -172,7 +172,9 @@ describe("the manifest", () => {
 
   test("the object model states no container level, the five kinds, and that neither engine declares foreign keys", () => {
     for (const id of ["elasticsearch", "opensearch"]) {
-      const objects = engine(id).objects;
+      // The model as a session reads it, each member it leaves out at its absent reading (#3252).
+      const declared = engine(id).objects;
+      const objects = declared && composeObjectModel(declared);
       if (objects === undefined) throw new Error(`The manifest states no object model for ${id}.`);
       expect(objects.containerLevels).toEqual([]);
       expect(objects.containerPathShapes).toBe("exact");

@@ -12,7 +12,7 @@
  */
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import type { ObjectSourceDocument, ObjectSourcePart } from "@libredb/provider-sdk/calls";
-import type { ObjectKind, ObjectModel } from "@libredb/provider-sdk/manifest";
+import type { ComposedObjectKind, ComposedObjectModel } from "@libredb/provider-sdk/manifest";
 import { comparePaths } from "@libredb/provider-sdk/objects";
 import { ClickHouseAuthenticationError, ClickHouseError, mapClickHouseError } from "../../src/errors";
 import * as objects from "../../src/objects";
@@ -46,8 +46,10 @@ function sqlWith(match: string): string {
   return server.sqlWith(match);
 }
 
-/** A kind planted into a swapped declaration, every member the manifest states filled with its default. */
-function planted(kind: Partial<ObjectKind> & Pick<ObjectKind, "id" | "role" | "label" | "labelPlural">): ObjectKind {
+/** A kind planted into a swapped model, as the composer gives it: every member it leaves out at its default. */
+function planted(
+  kind: Partial<ComposedObjectKind> & Pick<ComposedObjectKind, "id" | "role" | "label" | "labelPlural">,
+): ComposedObjectKind {
   return {
     hasSource: false,
     sourceLanguage: null,
@@ -59,6 +61,7 @@ function planted(kind: Partial<ObjectKind> & Pick<ObjectKind, "id" | "role" | "l
     enumeratedBy: null,
     countIsListing: false,
     machineNames: null,
+    group: null,
     ...kind,
   };
 }
@@ -78,7 +81,7 @@ class ObjectProvider {
     signal: new AbortController().signal,
   };
 
-  getCapabilities(): ObjectModel {
+  getCapabilities(): ComposedObjectModel {
     return objects.CLICKHOUSE_OBJECT_MODEL;
   }
 

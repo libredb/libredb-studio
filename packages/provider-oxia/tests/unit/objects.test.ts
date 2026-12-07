@@ -49,15 +49,13 @@ const textOf = (part: ObjectSourcePart): string => ("text" in part ? part.text :
 
 describe("the declared object kinds (SB2-7.1)", () => {
   test("the manifest declares the shard and the key the Keys panel enumerates, with no columns, edits or children", () => {
-    // The members the legacy constant stated, each kind's other members held by manifest.test.
+    // The members the legacy constant stated, each kind's other members held by manifest.test; each kind leaves its
+    // columns, source edits, row writes and children out, so it has none.
     const declared = manifestJson.engines[0].objects.objectKinds;
     for (const kind of declared) {
-      expect(kind).toMatchObject({
-        hasColumns: false,
-        acceptsSourceEdits: false,
-        acceptsRowWrites: false,
-        childKinds: [],
-      });
+      for (const member of ["hasColumns", "acceptsSourceEdits", "acceptsRowWrites", "childKinds"]) {
+        expect(Object.hasOwn(kind, member)).toBe(false);
+      }
     }
     expect(declared).toMatchObject([
       {
@@ -66,7 +64,6 @@ describe("the declared object kinds (SB2-7.1)", () => {
         label: "Shard",
         labelPlural: "Shards",
         enumeratedBy: null,
-        hasSource: true,
         sourceLanguage: "json",
       },
       {
@@ -75,7 +72,6 @@ describe("the declared object kinds (SB2-7.1)", () => {
         label: "Key",
         labelPlural: "Keys",
         enumeratedBy: "key-browser",
-        hasSource: true,
         sourceLanguage: "json",
       },
     ]);

@@ -1057,8 +1057,15 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
   },
   { member: "engines[].migrationDdl.reasons", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   { member: "engines[].migrationDdl.transactionWrapper", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].objects.agentWalkScope", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].objects.agentWalkScope.whenNoDefault", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].objects.agentWalkScope",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/db/container-walk.test.ts",
+      test: "no scope keeps the whole enumeration and leaves nothing unread",
+    },
+    reason: "At its none, null, the agent's grounding walk reads every container.",
+  },
   {
     member: "engines[].objects.agentWalkScope.whenNoDefault.skip",
     fails: "direction",
@@ -1068,7 +1075,16 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, an empty list, the agent's walk reads more containers.",
   },
-  { member: "engines[].objects.containerLevels", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].objects.containerLevels",
+    fails: "direction",
+    probe: {
+      file: "packages/provider-sdk/tests/calls/request.test.ts",
+      test: "a container no path shape of the object model's levels admits is refused at its pointer, under exact and prefixes alike",
+    },
+    reason:
+      "Its none, an empty list, admits only the root container, which a stated level refuses, so the two values address disjoint paths.",
+  },
   {
     member: "engines[].objects.containerNameSpelling",
     fails: "one spelling",
@@ -1079,24 +1095,26 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason:
       "Its none, null, is the reading that every segment is a raw name, and Studio writes another address under it.",
   },
-  { member: "engines[].objects.containersNameKinds", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
-    member: "engines[].objects.maskedNameKinds",
+    member: "engines[].objects.containersNameKinds",
     fails: "direction",
     probe: {
-      file: "tests/unit/db/record-capabilities.test.ts",
-      test: "a model that masks a kind's names declares machine redaction for it, and one that masks none declares none",
+      file: "tests/unit/db/container-walk.test.ts",
+      test: "an engine that does not declare containersNameKinds is never asked, and its named containers keep every kind",
     },
-    reason: "At its none, an empty list, the masking claim is the permissive one.",
+    reason:
+      "At its none, false, a named container is read for every kind and the refusal of one its parent's listing lacks is skipped.",
   },
-  { member: "engines[].objects.objectKinds[].acceptsRowWrites", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].objects.objectKinds[].acceptsSourceEdits", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].objects.objectKinds[].attachedTo", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].objects.objectKinds[].childKinds", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].objects.objectKinds[].countIsListing", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].objects.objectKinds[].enumeratedBy", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].objects.objectKinds[].hasColumns", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].objects.objectKinds[].hasSource", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].objects.objectKinds[].enumeratedBy",
+    fails: "one spelling",
+    probe: {
+      file: "tests/unit/db/object-kinds.test.ts",
+      test: "a kind the Keys panel enumerates leaves the enumerable kinds and stays among the declared ones",
+    },
+    reason:
+      "Its none, null, is the positive reading that the object tree enumerates the kind, so a member left out would put a key browser kind's names in the tree, the inventory, the agent and MCP.",
+  },
   {
     member: "engines[].objects.objectKinds[].machineNames",
     fails: "direction",
@@ -1106,9 +1124,25 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason: "At its none, null, a kind's names reach machine surfaces unmasked.",
   },
-  { member: "engines[].objects.objectKinds[].sourceLanguage", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].objects.schemaDiffScope", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].objects.tablesAreDerivedGroupings", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].objects.schemaDiffScope",
+    fails: "direction",
+    probe: {
+      file: "tests/components/SchemaDiff.test.tsx",
+      test: "an engine with no scope still reads every container, as before",
+    },
+    reason: "At its none, null, a schema diff reads every container the connection reaches.",
+  },
+  {
+    member: "engines[].objects.tablesAreDerivedGroupings",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/db/dialect-gates-registry.test.ts",
+      test: "a SQL engine whose rows are objects is offered the count, and one whose tables are derived groupings is not",
+    },
+    reason:
+      "At its none, false, Studio offers the count, the profile and per-row maintenance on rows that are no objects it can address.",
+  },
   { member: "engines[].sqlStatements.constantPredicate", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   { member: "engines[].sqlStatements.identifierQuoting", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   { member: "engines[].sqlStatements.multiRowInsert", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },

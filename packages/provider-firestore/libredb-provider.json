@@ -1682,13 +1682,7 @@
             "role": "relation",
             "label": "Collection",
             "labelPlural": "Collections",
-            "hasSource": false,
-            "sourceLanguage": null,
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": true,
             "machineNames": null
@@ -1698,15 +1692,8 @@
             "role": "config",
             "label": "Document",
             "labelPlural": "Documents",
-            "hasSource": true,
             "sourceLanguage": "json",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": "key-browser",
-            "countIsListing": false,
             "machineNames": null
           }
         ],
@@ -1714,7 +1701,6 @@
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,
-        "maskedNameKinds": [],
         "keyScan": {
           "defaultCount": 100,
           "maxCount": 1000,

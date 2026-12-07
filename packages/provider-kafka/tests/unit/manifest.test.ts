@@ -6,7 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { checkMetadataOnlyColumns, checkMetadataOnlyRows } from "@libredb/provider-sdk/calls";
-import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import { KAFKA_METADATA_ONLY } from "../../src/agent-metadata-read";
 import { KAFKA_OBJECT_KINDS } from "../../src/objects";
@@ -65,7 +65,8 @@ describe("the manifest", () => {
     // The tree's kinds are exactly the manifest's, in the order the tree draws their folders.
     expect(objects.objectKinds.map((kind) => kind.id)).toEqual(KAFKA_OBJECT_KINDS.map((kind) => kind.id));
     for (const served of KAFKA_OBJECT_KINDS) {
-      const declared = objects.objectKinds.find((kind) => kind.id === served.id);
+      // Each kind as a session reads it, every member it leaves out at its absent reading (#3252).
+      const declared = composeObjectModel(objects).objectKinds.find((kind) => kind.id === served.id);
       expect(declared).toMatchObject({
         id: served.id,
         role: served.role,

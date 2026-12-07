@@ -12,7 +12,7 @@
  * so "satisfies the shared object surface contract" holds the tree to the same invariants written out in the test.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import type { ObjectModel } from "@libredb/provider-sdk/manifest";
+import type { ComposedObjectModel } from "@libredb/provider-sdk/manifest";
 import { comparePaths } from "@libredb/provider-sdk/objects";
 import { DruidAuthenticationError, mapDruidError } from "../../src/errors";
 import { openHttpTransport } from "../../src/http-transport";
@@ -145,7 +145,7 @@ class ObjectProvider {
     signal: new AbortController().signal,
   };
 
-  getCapabilities(): ObjectModel {
+  getCapabilities(): ComposedObjectModel {
     return objects.DRUID_OBJECT_MODEL;
   }
 
