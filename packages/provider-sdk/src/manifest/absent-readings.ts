@@ -1,0 +1,56 @@
+/**
+ * The value each optional manifest member's absence reads as: one table from a member's path, in the isolation
+ * ratchet's form (names joined by `.`, `[]` after a list's name, rooted at `engines[]`), to its absent reading, so the
+ * SDK and Studio read every left-out member the same way.
+ *
+ * Every composer of a segment, in the SDK and in Studio, reads an authored optional member as
+ * `authored.member ?? absentReading("<member>")` and writes no literal default of its own; the manifest validator
+ * refuses a statement of a member at its absent reading as `default-stated`, since absence is the member's one
+ * spelling of that value, and the schema's shape refuses it too (packages/provider-sdk/tests/manifest/schema.test.ts
+ * holds both). A reading is null, false or an empty list, the member's none value.
+ *
+ * Leaf module: it imports nothing, so the browser and the VS Code extension's backend may take it through its own
+ * subpath, `@libredb/provider-sdk/absent-readings`, without the validator beside it.
+ */
+
+const NONE: readonly never[] = Object.freeze([]);
+
+/** Each optional member's absent reading, by the member's path. Frozen. */
+export const ABSENT_READINGS = Object.freeze({
+  "engines[].agent.overlay.dialect.catalogRead.retry": null,
+  "engines[].agent.overlay.dialect.profileComposition.uncountableType": null,
+  "engines[].cautions": NONE,
+  "engines[].cautions[].values": NONE,
+  "engines[].connection.connectionString.paste.catchAll": false,
+  "engines[].connection.connectionString.paste.urlForm.queryParameter": null,
+  "engines[].connection.declaredFields[].dialog.control.numeric": false,
+  "engines[].connection.dialog.shownWhen": NONE,
+  "engines[].connection.import": null,
+  "engines[].editor.dialect.generators.select.segments": NONE,
+  "engines[].editor.dialect.generators.table.segments": NONE,
+  "engines[].editor.dialect.offersColumnProfiling": false,
+  "engines[].editor.explainFormatAlternatives": NONE,
+  "engines[].editor.language.consoleData.routes[].query[].words": NONE,
+  "engines[].editor.language.tokenizerData.states[].rules[].pop": false,
+  "engines[].editor.language.tokenizerData.states[].rules[].words": NONE,
+  "engines[].editor.withholdsColumnProfile": false,
+  "engines[].objects.agentWalkScope.alsoWalk": NONE,
+  "engines[].objects.keyScan": null,
+  "engines[].objects.keyScan.levels": false,
+  "engines[].objects.objectKinds[].group": null,
+  "engines[].objects.rowActions": NONE,
+  "engines[].objects.tablesNeedContainer": false,
+  "engines[].sqlStatements.previewTimeWindow.examples": NONE,
+  "engines[].sqlText.updateTarget.selectListHeads": NONE,
+  "engines[].sqlWriting.export.createTableKey": null,
+  "engines[].sqlWriting.export.typeVocabulary.bareTypeFamily.boolean": NONE,
+  "engines[].statementLanguageData.agent.readings": NONE,
+} as const);
+
+/** A member `ABSENT_READINGS` holds, by its path. */
+export type AbsentReadingMember = keyof typeof ABSENT_READINGS;
+
+/** The value `member`'s absence reads as (`ABSENT_READINGS`). */
+export function absentReading<Member extends AbsentReadingMember>(member: Member): (typeof ABSENT_READINGS)[Member] {
+  return ABSENT_READINGS[member];
+}

@@ -24,6 +24,7 @@
  * the server is `sqlWrittenOnServer`, and Studio's server composes the row with `composeSqlWriting`, handed the
  * package's functions to bind in their place (src/lib/provider-host/server-sql-writing.ts).
  */
+import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import {
   PACKAGE_SQL_WRITING_SLOTS,
   type PackageSqlWritingSlot,
@@ -276,13 +277,16 @@ function inlineEditOf(edit: SqlWritingEntry["inlineEdit"], bind: Binder) {
 
 /**
  * The type vocabulary `vocabulary` declares: the bare type families as one record of each name to its kind, built kind
- * by kind in the declared kind order, the boolean family a declaration leaves out composed as no name, and each pattern
+ * by kind in the declared kind order, the boolean family a declaration leaves out composed as no name (`absentReading`), and each pattern
  * compiled once, here, from its source and flags. The record is frozen and the patterns are not, since a RegExp's
  * `lastIndex` is the engine's to write.
  */
 function vocabularyOf(vocabulary: SqlWritingEntry["export"]["typeVocabulary"]): ExportTypeVocabulary {
   const declared = vocabulary.bareTypeFamily;
-  const families: Readonly<Record<InferredKind, readonly string[]>> = { ...declared, boolean: declared.boolean ?? [] };
+  const families: Readonly<Record<InferredKind, readonly string[]>> = {
+    ...declared,
+    boolean: declared.boolean ?? absentReading("engines[].sqlWriting.export.typeVocabulary.bareTypeFamily.boolean"),
+  };
   const bareTypeFamily: Record<string, InferredKind> = Object.fromEntries(
     (Object.entries(families) as [InferredKind, readonly string[]][]).flatMap(([kind, names]) =>
       names.map((name) => [name, kind]),
@@ -312,11 +316,11 @@ function typedLiteralOf(facts: SqlWritingEntry["export"], vocabulary: ExportType
 
 /**
  * The export hooks `facts` declares, each bound through `bind`, a hook stated as null left out, and the CREATE TABLE key
- * a declaration leaves out composed as none.
+ * a declaration leaves out composed as none (`absentReading`).
  */
 function optionalHooksOf(facts: SqlWritingEntry["export"], vocabulary: ExportTypeVocabulary, bind: Binder) {
   const { declareFromSample } = facts;
-  const createTableKey = facts.createTableKey ?? null;
+  const createTableKey = facts.createTableKey ?? absentReading("engines[].sqlWriting.export.createTableKey");
   return {
     ...(declareFromSample === null ? {} : { declareFromSample: bind("declareFromSample", declareFromSample) }),
     ...typedLiteralOf(facts, vocabulary, bind),

@@ -108,12 +108,13 @@ describe("the build plan and the staged package", () => {
     ]);
   });
 
-  test("buildPlan builds the repository SDK's eighteen TypeScript entries and copies its schema and its smallest manifest", () => {
+  test("buildPlan builds the repository SDK's nineteen TypeScript entries and copies its schema and its smallest manifest", () => {
     const plan = buildPlan(SDK_MANIFEST, SDK_DIRECTORY);
 
     expect(Object.keys(plan.entries)).toEqual([
       "index",
       "manifest/index",
+      "manifest/absent-readings",
       "manifest/manifest-schema.generated",
       "values/index",
       "errors/index",

@@ -15,6 +15,7 @@
  * `connection/parse` read each served engine record's client facts instead. tests/unit/lib/db/connection-form.test.ts
  * holds the run-time import graph.
  */
+import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type {
   DeclaredFieldDialog,
   DeclaredFieldName,
@@ -344,7 +345,7 @@ function ruleOf(rule: FieldRule): ConnectionFieldRule {
 /**
  * An engine's projected connection form with each fact the declaration may leave out composed at its none: the
  * dialog's field conditions (`shownWhen`), none where the dialog draws every field, and the import, null where the
- * dialog offers none. The one reading of those facts, for the dialog's form (`composedForm`), the server's field rules
+ * dialog offers none, each read from the SDK's table of absent readings (`absentReading`). The one reading of those facts, for the dialog's form (`composedForm`), the server's field rules
  * (`packageFieldRules`) and the import route (src/app/api/connections/import/route.ts).
  */
 export interface ComposedFormEntry extends Omit<ConnectionFormEntry, "dialog" | "import"> {
@@ -358,8 +359,11 @@ export interface ComposedFormEntry extends Omit<ConnectionFormEntry, "dialog" | 
 export function composeFormEntry(entry: ConnectionFormEntry): ComposedFormEntry {
   return Object.freeze({
     ...entry,
-    dialog: Object.freeze({ ...entry.dialog, shownWhen: entry.dialog.shownWhen ?? Object.freeze([]) }),
-    import: entry.import ?? null,
+    dialog: Object.freeze({
+      ...entry.dialog,
+      shownWhen: entry.dialog.shownWhen ?? absentReading("engines[].connection.dialog.shownWhen"),
+    }),
+    import: entry.import ?? absentReading("engines[].connection.import"),
   });
 }
 

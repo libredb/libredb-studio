@@ -14,6 +14,7 @@
  * the row. Studio holds no row by type id: the browser reads an engine's row from its catalog entry with `sqlTextOf`,
  * and `sqlGrammarFor` answers only the no-connection row.
  */
+import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import { grammarFromFacts } from "@libredb/provider-sdk/sql";
 import type { SqlTextEntry } from "@/lib/db/engine-catalog/projection";
 import { NO_CONNECTION_SQL_GRAMMAR } from "./no-connection";
@@ -91,7 +92,7 @@ function quotedQualifierReaderOf(
 /**
  * Engine `id`'s grammar row, composed from `entry`, its projected SQL text: the grammar by `grammarFromFacts`;
  * `readsSqlText` as declared; the update target's flag, its two word lists and its select list heads as sets in the
- * declared order, the heads a declaration leaves out composed as an empty set; and each completion reader written from
+ * declared order, the heads a declaration leaves out composed as an empty set (`absentReading`); and each completion reader written from
  * its data, or null. The row holds no redaction. The row and every record in it are frozen, a trailing limit clause
  * apart, whose `lastIndex` is the engine's to write.
  *
@@ -106,7 +107,9 @@ export function composeSqlGrammar(id: string, entry: SqlTextEntry): SqlGrammarSp
       dashCommentNeedsSeparator: updateTarget.dashCommentNeedsSeparator,
       extraQueryOpeners: Object.freeze(new Set(updateTarget.extraQueryOpeners)),
       extraSetOperators: Object.freeze(new Set(updateTarget.extraSetOperators)),
-      selectListHeads: Object.freeze(new Set(updateTarget.selectListHeads ?? [])),
+      selectListHeads: Object.freeze(
+        new Set(updateTarget.selectListHeads ?? absentReading("engines[].sqlText.updateTarget.selectListHeads")),
+      ),
     }),
     completion: Object.freeze({
       formatSegment: segmentFormatterOf(id, completion.formatSegment),

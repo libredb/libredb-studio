@@ -2853,9 +2853,11 @@ describe("schema refusals", () => {
     expect("withholdsColumnProfile" in editorOf(manifest())).toBe(false);
     expect(refusalsFor(withholding(true))).toEqual([]);
     expect(validator.validateEngine(withholding(true).engines[0]).admitted).toBe(true);
-    for (const claim of [false, "true", 1, null]) {
+    for (const claim of ["true", 1, null]) {
       expect(refusalsFor(withholding(claim))).toEqual([refusal("value-not-allowed", AT)]);
     }
+    // False is what leaving the claim out already means.
+    expect(refusalsFor(withholding(false))).toEqual([refusal("default-stated", AT)]);
   });
 
   test("editor.implicitCommit states upper-case word sequences", () => {
@@ -3909,7 +3911,8 @@ describe("schema refusals", () => {
     expect(refusalsFor(cautioned((c) => (c[1].sentence = "a".repeat(600))))).toEqual([]);
 
     // The schema's own rules.
-    expect(refusalsFor(manifest((m) => (m.engines[0].cautions = [])))).toEqual([refusal("too-few", at)]);
+    // An empty list is what leaving the cautions out already means.
+    expect(refusalsFor(manifest((m) => (m.engines[0].cautions = [])))).toEqual([refusal("default-stated", at)]);
     expect(
       refusalsFor(
         cautioned((c) => c.splice(0, 2, ...Array.from({ length: 17 }, (_, i) => ({ ...fixed(), id: `c${i}` })))),
@@ -3939,7 +3942,7 @@ describe("schema refusals", () => {
     expect(refusalsFor(cautioned((c) => delete c[0].sentence))).toEqual([
       refusal("missing-key", `${at}/0`, "sentence"),
     ]);
-    expect(refusalsFor(cautioned((c) => (c[0].values = [])))).toEqual([refusal("too-few", `${at}/0/values`)]);
+    expect(refusalsFor(cautioned((c) => (c[0].values = [])))).toEqual([refusal("default-stated", `${at}/0/values`)]);
     expect(
       refusalsFor(
         cautioned((c) => {
@@ -9525,7 +9528,8 @@ describe("the object model", () => {
     // A walk that also answers one level at a time states levels as the literal true, or as an object naming its
     // root kind ("a level walk may name its root kind"), and nothing else.
     expect(refusalsFor(walked((m) => (objectsOf(m).keyScan.levels = true)))).toEqual([]);
-    expect(refusedShape("levels", false)).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
+    // False is what leaving the level walk out already means.
+    expect(refusedShape("levels", false)).toEqual([refusal("default-stated", `${SHAPE}/levels`)]);
     expect(refusedShape("levels", {})).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
     expect(refusedShape("levels", null)).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
     // A level walk nests by one code unit, so no folder is cut inside its separator; a key walk keeps up to four.
@@ -9604,7 +9608,7 @@ describe("the object model", () => {
     expect(rootedAs({ rootKind: 1 })).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
     expect(rootedAs({ rootKind: "" })).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
     expect(rootedAs({ rootKind: "item", extra: 1 })).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
-    expect(rootedAs(false)).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
+    expect(rootedAs(false)).toEqual([refusal("default-stated", `${SHAPE}/levels`)]);
     expect(rootedAs(null)).toEqual([refusal("no-variant", `${SHAPE}/levels`)]);
     // The root kind is a kind the model states.
     expect(rootedAs({ rootKind: "shelf" })).toEqual([refusal("object-kind-unstated", ROOT_KIND)]);
@@ -12002,8 +12006,9 @@ describe("curated readings", () => {
 
   test("an absent readings list reads as none and an empty one is refused", () => {
     expect(refusalsFor(agentManifest())).toEqual([]);
+    // An empty list is what leaving the readings out already means.
     expect(refusalsFor(readingManifest((agent) => (agent.readings = [])))).toEqual([
-      refusal("too-few", `${LANGUAGE_DATA}/agent/readings`),
+      refusal("default-stated", `${LANGUAGE_DATA}/agent/readings`),
     ]);
     const five = readingManifest(
       () => {},
@@ -12847,35 +12852,32 @@ describe("recommendation cards", () => {
 
 describe("the optional facts of the SQL text and the SQL writing", () => {
   const ENGINE = "/engines/0";
-  // Each converted member by its pointer, the rule its explicit none is refused as, a change that removes it and a
-  // change that states its explicit none (#3247): absence is the member's only spelling of none.
-  const converted: readonly (readonly [string, SchemaRefusalRule, (engine: Json) => void, (engine: Json) => void])[] = [
+  // Each converted member by its pointer, a change that removes it and a change that states its default (#3247):
+  // absence is the member's only spelling of none, and its default stated is refused as default-stated.
+  const converted: readonly (readonly [string, (engine: Json) => void, (engine: Json) => void])[] = [
     [
       "sqlText/updateTarget/selectListHeads",
-      "too-few",
       (engine) => delete engine.sqlText.updateTarget.selectListHeads,
       (engine) => (engine.sqlText.updateTarget.selectListHeads = []),
     ],
     [
       "sqlWriting/export/typeVocabulary/bareTypeFamily/boolean",
-      "too-few",
       (engine) => delete engine.sqlWriting.export.typeVocabulary.bareTypeFamily.boolean,
       (engine) => (engine.sqlWriting.export.typeVocabulary.bareTypeFamily.boolean = []),
     ],
     [
       "sqlWriting/export/createTableKey",
-      "wrong-type",
       (engine) => delete engine.sqlWriting.export.createTableKey,
       (engine) => (engine.sqlWriting.export.createTableKey = null),
     ],
   ];
 
   test.each(converted)(
-    "a manifest that leaves out %s is admitted, and one stating its explicit none is refused as %s",
-    (pointer, rule, leaveOut, stateNone) => {
+    "a manifest that leaves out %s is admitted, and one stating its default is refused as default-stated",
+    (pointer, leaveOut, stateNone) => {
       expect(refusalsFor(manifest((draft) => leaveOut(draft.engines[0])))).toEqual([]);
       expect(refusalsFor(manifest((draft) => stateNone(draft.engines[0])))).toEqual([
-        refusal(rule, `${ENGINE}/${pointer}`),
+        refusal("default-stated", `${ENGINE}/${pointer}`),
       ]);
     },
   );
@@ -12944,46 +12946,46 @@ describe("the optional facts of the connection", () => {
       ...members,
     },
   });
-  // Each converted member by its path, the rule its explicit none is refused as, the pointer of that refusal, a change
-  // that leaves it out and a change that states its explicit none (#3247): absence is the member's only spelling of none.
-  const converted: readonly (readonly [string, SchemaRefusalRule, string, (m: Json) => void, (m: Json) => void])[] = [
+  // Each converted member by its path, the oneOf parent that also matches none of its shapes where there is one, a
+  // change that leaves it out and a change that states its default (#3247): absence is the member's only spelling of
+  // none, and its default stated is refused as default-stated.
+  const converted: readonly (readonly [string, string | null, (m: Json) => void, (m: Json) => void])[] = [
     [
       "connectionString/paste/catchAll",
-      "value-not-allowed",
-      "connectionString/paste/catchAll",
+      null,
       (m) => (connectionStringOf(m).paste = readerPaste()),
       (m) => (connectionStringOf(m).paste = readerPaste({ catchAll: false })),
     ],
     [
       "connectionString/paste/urlForm/queryParameter",
-      "wrong-type",
-      "connectionString/paste/urlForm/queryParameter",
+      null,
       (m) => (connectionStringOf(m).paste = formPaste()),
       (m) => (connectionStringOf(m).paste = formPaste({ queryParameter: null })),
     ],
     [
       "declaredFields/0/dialog/control/numeric",
       // The control is a branch of the dialog's oneOf, so a value no branch admits fails every branch.
-      "no-variant",
       "declaredFields/0/dialog",
       (m) => declaringRouteNote(m, { kind: "text", typing: "free", monospace: false }),
       (m) => declaringRouteNote(m, { kind: "text", typing: "free", monospace: false, numeric: false }),
     ],
     [
       "dialog/shownWhen",
-      "too-few",
-      "dialog/shownWhen",
+      null,
       (m) => delete connectionOf(m).dialog.shownWhen,
       (m) => (connectionOf(m).dialog.shownWhen = []),
     ],
-    ["import", "wrong-type", "import", (m) => delete connectionOf(m).import, (m) => (connectionOf(m).import = null)],
+    ["import", null, (m) => delete connectionOf(m).import, (m) => (connectionOf(m).import = null)],
   ];
 
   test.each(converted)(
-    "a manifest that leaves out %s is admitted, and one stating its explicit none is refused as %s",
-    (_member, rule, pointer, leaveOut, stateNone) => {
+    "a manifest that leaves out %s is admitted, and one stating its default is refused as default-stated",
+    (member, parent, leaveOut, stateNone) => {
       expect(refusalsFor(manifest(leaveOut))).toEqual([]);
-      expect(refusalsFor(manifest(stateNone))).toEqual([refusal(rule, `${CONNECTION}/${pointer}`)]);
+      expect(refusalsFor(manifest(stateNone))).toEqual([
+        ...(parent === null ? [] : [refusal("no-variant", `${CONNECTION}/${parent}`)]),
+        refusal("default-stated", `${CONNECTION}/${member}`),
+      ]);
     },
   );
 
@@ -13032,60 +13034,48 @@ describe("the optional facts of the object model and the editor's dialect", () =
   const ENGINE = "/engines/0";
   /** The model's agent walk scope reading the session's default container, then `members`. */
   const sessionDefaultScope = (members: Json = {}) => ({ mode: "session-default", whenNoDefault: null, ...members });
-  // Each converted member by its path, the rule its explicit none is refused as, the pointer of that refusal, a change
-  // that leaves it out and a change that states its explicit none (#3247): absence is the member's only spelling of none.
-  // Each change is made to the fixture whose package offers objects.tree and whose engine states `objectModel()`.
-  const converted: readonly (readonly [string, SchemaRefusalRule, string, (m: Json) => void, (m: Json) => void])[] = [
-    [
-      "objects/rowActions",
-      "too-few",
-      "objects/rowActions",
-      (m) => delete objectsOf(m).rowActions,
-      (m) => (objectsOf(m).rowActions = []),
-    ],
+  // Each converted member by its path, the oneOf parent that also matches none of its shapes where there is one, a
+  // change that leaves it out and a change that states its default (#3247): absence is the member's only spelling of
+  // none, and its default stated is refused as default-stated. Each change is made to the fixture whose package offers
+  // objects.tree and whose engine states `objectModel()`.
+  const converted: readonly (readonly [string, string | null, (m: Json) => void, (m: Json) => void])[] = [
+    ["objects/rowActions", null, (m) => delete objectsOf(m).rowActions, (m) => (objectsOf(m).rowActions = [])],
     [
       "objects/tablesNeedContainer",
-      "value-not-allowed",
-      "objects/tablesNeedContainer",
+      null,
       (m) => delete objectsOf(m).tablesNeedContainer,
       (m) => (objectsOf(m).tablesNeedContainer = false),
     ],
     [
       "objects/objectKinds/0/group",
-      "wrong-type",
-      "objects/objectKinds/0/group",
+      null,
       (m) => delete objectsOf(m).objectKinds[0].group,
       (m) => (objectsOf(m).objectKinds[0].group = null),
     ],
     [
       "objects/agentWalkScope/alsoWalk",
       // The scope is a branch of the member's oneOf with null, so a value no branch admits fails every branch.
-      "no-variant",
       "objects/agentWalkScope",
       (m) => (objectsOf(m).agentWalkScope = sessionDefaultScope()),
       (m) => (objectsOf(m).agentWalkScope = sessionDefaultScope({ alsoWalk: [] })),
     ],
-    [
-      "objects/keyScan",
-      "wrong-type",
-      "objects/keyScan",
-      (m) => delete objectsOf(m).keyScan,
-      (m) => (objectsOf(m).keyScan = null),
-    ],
+    ["objects/keyScan", null, (m) => delete objectsOf(m).keyScan, (m) => (objectsOf(m).keyScan = null)],
     [
       "editor/dialect/offersColumnProfiling",
-      "value-not-allowed",
-      "editor/dialect/offersColumnProfiling",
+      null,
       (m) => (editorOf(m).dialect = dialect()),
       (m) => (editorOf(m).dialect = { ...dialect(), offersColumnProfiling: false }),
     ],
   ];
 
   test.each(converted)(
-    "a manifest that leaves out %s is admitted, and one stating its explicit none is refused as %s",
-    (_member, rule, pointer, leaveOut, stateNone) => {
+    "a manifest that leaves out %s is admitted, and one stating its default is refused as default-stated",
+    (member, parent, leaveOut, stateNone) => {
       expect(refusalsFor(modelled(leaveOut))).toEqual([]);
-      expect(refusalsFor(modelled(stateNone))).toEqual([refusal(rule, `${ENGINE}/${pointer}`)]);
+      expect(refusalsFor(modelled(stateNone))).toEqual([
+        ...(parent === null ? [] : [refusal("no-variant", `${ENGINE}/${parent}`)]),
+        refusal("default-stated", `${ENGINE}/${member}`),
+      ]);
     },
   );
 });
@@ -13108,29 +13098,27 @@ describe("the optional facts of the agent overlay and the SQL statements", () =>
         requestFunctions: null,
       };
     });
-  // Each converted member by its pointer, the rule its explicit none is refused as, the manifest that leaves it out and
-  // the manifest that states its explicit none (#3247): absence is the member's only spelling of none.
-  const converted: readonly (readonly [string, SchemaRefusalRule, () => Json, () => Json])[] = [
+  // Each converted member by its pointer, the manifest that leaves it out and the manifest that states its default
+  // (#3247): absence is the member's only spelling of none, and its default stated is refused as default-stated.
+  const converted: readonly (readonly [string, () => Json, () => Json])[] = [
     [
       `${DIALECT}/catalogRead/retry`,
-      "wrong-type",
       () => dialected((m) => delete sqlDialectOf(m).catalogRead.retry),
       () => dialected((m) => (sqlDialectOf(m).catalogRead.retry = null)),
     ],
     [
       `${DIALECT}/profileComposition/uncountableType`,
-      "wrong-type",
       () => dialected((m) => delete sqlDialectOf(m).profileComposition.uncountableType),
       () => dialected((m) => (sqlDialectOf(m).profileComposition.uncountableType = null)),
     ],
-    [`${WINDOW}/examples`, "too-few", () => windowed(), () => windowed({ examples: [] })],
+    [`${WINDOW}/examples`, () => windowed(), () => windowed({ examples: [] })],
   ];
 
   test.each(converted)(
-    "a manifest that leaves out %s is admitted, and one stating its explicit none is refused as %s",
-    (pointer, rule, leftOut, statedNone) => {
+    "a manifest that leaves out %s is admitted, and one stating its default is refused as default-stated",
+    (pointer, leftOut, statedDefault) => {
       expect(refusalsFor(leftOut())).toEqual([]);
-      expect(refusalsFor(statedNone())).toEqual([refusal(rule, pointer)]);
+      expect(refusalsFor(statedDefault())).toEqual([refusal("default-stated", pointer)]);
     },
   );
 
@@ -13143,5 +13131,65 @@ describe("the optional facts of the agent overlay and the SQL statements", () =>
     expect(refusalsFor(manifest((m) => (m.engines[0].sqlGenerators = null)))).toEqual([
       refusal("unknown-key", "/engines/0", "sqlGenerators"),
     ]);
+  });
+});
+
+describe("a stated value equal to a member's absent reading", () => {
+  const OBJECTS = "/engines/0/objects";
+  // Each row: a member #3247 converted, a change stating its absent reading, and the refusals that statement answers: a
+  // list of one or more stated empty, a claim that is true or left out stated false, a record with no null branch
+  // stated null, and a member under a oneOf parent, whose parent also matches none of its shapes.
+  const rows: readonly (readonly [string, (m: Json) => void, readonly SchemaRefusal[]])[] = [
+    [
+      "a list stated empty",
+      (m) => (objectsOf(m).rowActions = []),
+      [refusal("default-stated", `${OBJECTS}/rowActions`)],
+    ],
+    [
+      "a claim that is true or left out stated false",
+      (m) => (objectsOf(m).tablesNeedContainer = false),
+      [refusal("default-stated", `${OBJECTS}/tablesNeedContainer`)],
+    ],
+    [
+      "a record with no null branch stated null",
+      (m) => (objectsOf(m).objectKinds[0].group = null),
+      [refusal("default-stated", `${OBJECTS}/objectKinds/0/group`)],
+    ],
+    [
+      "a member under a oneOf parent",
+      (m) => (objectsOf(m).agentWalkScope = { mode: "session-default", whenNoDefault: null, alsoWalk: [] }),
+      [
+        refusal("no-variant", `${OBJECTS}/agentWalkScope`),
+        refusal("default-stated", `${OBJECTS}/agentWalkScope/alsoWalk`),
+      ],
+    ],
+  ];
+
+  test.each(rows)(
+    "a stated value equal to a member's absent reading is refused as default-stated at its pointer, and alone where the shape refuses the same pointer: %s",
+    (_row, change, refusals) => {
+      expect(refusalsFor(modelled(change))).toEqual(refusals);
+      // An engine read alone is refused by the same rule, at the pointer under the engine.
+      const engine = modelled(change).engines[0];
+      const verdict = validator.validateEngine(engine);
+      expect(verdict.admitted ? [] : verdict.refusals).toEqual(
+        refusals.map((item) => ({ ...item, pointer: item.pointer.slice("/engines/0".length) })),
+      );
+    },
+  );
+
+  test("each item of a list on the member's path is read, and a statement at another value is not refused", () => {
+    const stated = modelled((m) => {
+      objectsOf(m).objectKinds[1].group = null;
+      objectsOf(m).rowActions = [{ id: "inspect", label: "Inspect", kinds: ["item"], activates: false }];
+    });
+
+    expect(refusalsFor(stated)).toEqual([refusal("default-stated", `${OBJECTS}/objectKinds/1/group`)]);
+  });
+
+  test("the refusal names the pointer and says to remove the member", () => {
+    expect(refusalSentence(refusal("default-stated", `${OBJECTS}/rowActions`))).toBe(
+      `The value at ${OBJECTS}/rowActions is what leaving the member out already means: remove the member.`,
+    );
   });
 });

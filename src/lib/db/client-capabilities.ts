@@ -13,6 +13,7 @@
  * takes its explain answer from `recordCapabilities` itself. A declared query
  * dialect is the engine's own name (docs/providers/CONTRACT.md, clause M-50), answered as the text it states.
  */
+import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type {
   ContainerLevel,
   KeyScanShape as DeclaredKeyScanShape,
@@ -289,7 +290,7 @@ function maintenanceMembers(
 /**
  * The members `facts`, the SQL statement facts a record states, answers, each under the capability member of
  * `ProviderCapabilities` that carries it; none where the record states none. A preview window is composed frozen, its
- * example lines an empty list where it leaves them out. See `recordCapabilities`.
+ * example lines an empty list where it leaves them out (`absentReading`). See `recordCapabilities`.
  */
 function sqlStatementMembers(
   facts: SqlStatements | null,
@@ -318,7 +319,12 @@ function sqlStatementMembers(
     ...(terminator === "none" ? { statementTerminator: "none" as const } : {}),
     ...(previewTimeWindow === null
       ? {}
-      : { previewTimeWindow: Object.freeze({ ...previewTimeWindow, examples: previewTimeWindow.examples ?? [] }) }),
+      : {
+          previewTimeWindow: Object.freeze({
+            ...previewTimeWindow,
+            examples: previewTimeWindow.examples ?? absentReading("engines[].sqlStatements.previewTimeWindow.examples"),
+          }),
+        }),
     ...(selectRowBound === "limit" ? {} : { selectRowBound }),
     ...(constantPredicate ? {} : { supportsConstantPredicate: false }),
     ...(multiRowInsert ? {} : { supportsMultiRowInsert: false }),
