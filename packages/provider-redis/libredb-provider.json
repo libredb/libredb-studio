@@ -1125,7 +1125,8 @@
           "KEYDB_PASSWORD",
           "DFLY_requirepass"
         ],
-        "connection": "discoveredConnection"
+        "connection": "discoveredConnection",
+        "commandPasswordFlag": "--requirepass"
       }
     }
   ],

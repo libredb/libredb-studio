@@ -192,6 +192,14 @@ describe("the manifest", () => {
     expect(engine?.connection.tls.modes).toEqual(expect.arrayContaining(["disable", "require"]));
   });
 
+  test("states the command flag its container reads its password variable after", () => {
+    // The official image reads no password variable of its own: the one-click template starts
+    // `redis-server --requirepass $REDIS_PASSWORD`, so the variable is the one named after this flag.
+    expect(engine?.discovery?.commandPasswordFlag).toBe("--requirepass");
+    const schema = readFileSync(Bun.resolveSync("@libredb/provider-sdk/manifest.schema.json", import.meta.dir));
+    expect(compileManifestValidator(schema).validate(manifestJson)).toMatchObject({ admitted: true });
+  });
+
   test("the compatibility entries name Redis and its four relatives with the legacy caveats", () => {
     const [redis, ...relatives] = manifest.compatibility;
     expect(redis).toEqual({
