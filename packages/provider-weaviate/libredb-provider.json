@@ -54,7 +54,6 @@
           "accepted": false,
           "dialogOffersUri": false,
           "scheme": null,
-          "urlTls": null,
           "paste": null,
           "seedCheck": null
         },
@@ -99,7 +98,6 @@
           "placeholders": [],
           "placement": [],
           "options": [],
-          "shownWhen": [],
           "absentValues": []
         },
         "hostUriSchemes": [
@@ -113,9 +111,6 @@
           }
         ],
         "fieldRules": [],
-        "hostHint": null,
-        "hostIdentity": null,
-        "import": null,
         "connectBudgetMs": null
       },
       "facets": {

@@ -62,9 +62,9 @@ describe("the manifest", () => {
       catchAll: false,
       formats: ["sc://"],
     });
-    expect(engine?.connection.connectionString.paste).toMatchObject(
-      legacyDeclaration.connection.connectionString.paste,
-    );
+    // The legacy paste less its catch-all flag: a paste that claims no generic transport scheme leaves it out (#3247).
+    const { catchAll: _, ...legacyPaste } = legacyDeclaration.connection.connectionString.paste;
+    expect(engine?.connection.connectionString.paste).toMatchObject(legacyPaste);
     expect(engine?.connection.dialog.hints).toEqual(legacyDeclaration.connection.dialog.hints);
     const host = engine?.connection.dialog.hints.find(({ field }) => field === "host")?.text ?? "";
     expect(host).toEndWith("Paste an sc:// address with Paste URL.");

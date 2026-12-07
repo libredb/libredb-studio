@@ -372,7 +372,13 @@ describe("the manifest schema", () => {
     expect(optional("iconRect")).toEqual(["fill", "rx", "stroke"]);
     expect(optional("iconPath")).toEqual(["fill", "stroke"]);
     expect(optional("iconPolyline")).toEqual(["fill", "stroke"]);
-    expect(optional("connection")).toEqual(["billedCompute", "hostEndpoint"]);
+    expect(optional("connection")).toEqual(["billedCompute", "hostEndpoint", "import"]);
+    // A paste that is no catch-all, a URL form whose password travels only in the URL, a text box with no digit
+    // keyboard and a dialog with no field condition leave the member out (#3247).
+    expect(optional("connectionStringPaste")).toEqual(["catchAll", "claims", "urlForm"]);
+    expect(optional("connectionStringUrlForm")).toEqual(["queryParameter"]);
+    expect(optional("declaredTextControl")).toEqual(["numeric"]);
+    expect(optional("connectionDialog")).toEqual(["shownWhen"]);
     // An engine that shortens a long name without an error states its identifier byte bound; every other leaves it out.
     expect(optional("createTableForm")).toEqual(["maxIdentifierBytes"]);
     // Inside each new member every fact is required.

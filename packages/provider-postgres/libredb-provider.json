@@ -57,10 +57,8 @@
           "accepted": true,
           "dialogOffersUri": false,
           "scheme": "postgres",
-          "urlTls": null,
           "paste": {
             "reader": "pasteReader",
-            "catchAll": false,
             "formats": [
               "postgres://",
               "postgresql://"
@@ -103,15 +101,11 @@
           "placeholders": [],
           "placement": [],
           "options": [],
-          "shownWhen": [],
           "absentValues": []
         },
         "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
-        "hostHint": null,
-        "hostIdentity": null,
-        "import": null,
         "connectBudgetMs": null
       },
       "facets": {

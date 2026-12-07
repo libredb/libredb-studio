@@ -131,7 +131,6 @@ describe("the manifest", () => {
     });
     expect(engine.connection.connectionString.paste).toMatchObject({
       reader: "pasteReader",
-      catchAll: false,
       formats: ["databend://", "databend+http://", "databend+https://"],
     });
     expect(engine.connection.defaults).toEqual({ port: legacyCapabilities.capabilities.defaultPort });

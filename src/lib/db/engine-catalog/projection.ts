@@ -17,17 +17,16 @@
  * connection string and its dialog offers one (`connection.connectionString.accepted` and `dialogOffersUri`).
  *
  * The connection forms answer, per engine, what its connection dialog draws: its `displayName`, and of its
- * `connection` the `defaults`, the `tls` offer, the `dialog`, the `hostUriSchemes`, the `fieldRules`, the `hostHint`,
- * the `hostIdentity` and the `import`, each as the declaration states it: a pattern as its source and flags, and a
+ * `connection` the `defaults`, the `tls` offer, the `dialog`, the `hostUriSchemes`, the `fieldRules` and the `import`,
+ * each as the declaration states it, the `import` only where it states one: a pattern as its source and flags, and a
  * function as the name the declaration gives it, which src/lib/db/connection-form.ts binds to no function, since no
- * package function runs in a browser: a named check refuses its field by name, a named Host hint and Host identity are
- * read by nothing, and an import is read on Studio's server by the importer the engine's package exports.
+ * package function runs in a browser: an import is read on Studio's server by the importer the engine's package exports.
  *
  * The connection strings answer, per engine, the scheme shown for it and the functions that read its connection string,
- * the `scheme`, `urlTls`, `paste` and `seedCheck` of its `connection.connectionString`, each as the declaration states
- * it: a function as its name, which nothing in the browser binds. A paste that states a URL form is read by Studio's
- * reader (src/lib/db/connection-string/index.ts), and a named paste reader and seed check are the package's own
- * functions, called on Studio's server; a named `urlTls` is read by nothing.
+ * the `scheme`, `paste` and `seedCheck` of its `connection.connectionString`, each as the declaration states it: a
+ * function as its name, which nothing in the browser binds. A paste that states a URL form is read by Studio's reader
+ * (src/lib/db/connection-string/index.ts), and a named paste reader and seed check are the package's own functions,
+ * called on Studio's server.
  *
  * The editor facts answer, per engine, its execution UI, the keyword the rolled-back notice names and the consent card's
  * deadline (`editor.commitKeyword` and `editor.consentDeadline`), and, per alias, the engine each of its
@@ -158,7 +157,6 @@ export interface AuthoredDeclaration {
       readonly accepted: ConnectionStringOffer["accepted"];
       readonly dialogOffersUri: ConnectionStringOffer["dialogOffersUri"];
       readonly scheme: ConnectionStringOffer["scheme"];
-      readonly urlTls: ConnectionStringOffer["urlTls"];
       readonly paste: ConnectionStringOffer["paste"];
       readonly seedCheck: ConnectionStringOffer["seedCheck"];
     };
@@ -173,9 +171,7 @@ export interface AuthoredDeclaration {
     readonly hostUriSchemes: Connection["hostUriSchemes"];
     readonly credentialWarnings: Connection["credentialWarnings"];
     readonly fieldRules: Connection["fieldRules"];
-    readonly hostHint: Connection["hostHint"];
-    readonly hostIdentity: Connection["hostIdentity"];
-    readonly import: Connection["import"];
+    readonly import?: Connection["import"];
     readonly connectBudgetMs: Connection["connectBudgetMs"];
   };
   readonly facets: FacetClaims;
@@ -294,7 +290,7 @@ export type EngineCatalog = Readonly<Record<string, CatalogEntry>>;
 
 /**
  * The fields only one engine's provider reads, and how a seed of another type that carries one is refused: the
- * declaration's `connection.seedOnly`, its `scope` read as `kind`, and both sentences as the templates it states.
+ * declaration's `connection.seedOnly`, its `scope` read as `kind`, and its sentence as the template it states.
  */
 export interface SeedOnlyTemplate {
   /** Each field a seed of another type may not carry, of the contract's closed vocabulary or one the engine declares. */
@@ -339,22 +335,19 @@ export interface ConnectionFormEntry {
   readonly dialog: Connection["dialog"];
   readonly hostUriSchemes: Connection["hostUriSchemes"];
   readonly fieldRules: Connection["fieldRules"];
-  readonly hostHint: Connection["hostHint"];
-  readonly hostIdentity: Connection["hostIdentity"];
-  readonly import: Connection["import"];
+  /** The import the dialog offers, left out where the declaration states none. */
+  readonly import?: Connection["import"];
 }
 
 /** The connection forms: one frozen entry per engine id, keyed in ascending code-unit order of the ids. */
 export type ConnectionForms = Readonly<Record<string, ConnectionFormEntry>>;
 
 /**
- * One engine's connection string: the scheme shown for it, and the names of its URL TLS reader, its paste (a named
- * reader or a URL form) with its catch-all flag and formats, and its seed check, each as the declaration states it, a
- * function as its name.
+ * One engine's connection string: the scheme shown for it, and its paste (a named reader or a URL form) with its
+ * catch-all flag and formats, and the name of its seed check, each as the declaration states it, a function as its name.
  */
 export interface ConnectionStringEntry {
   readonly scheme: ConnectionStringOffer["scheme"];
-  readonly urlTls: ConnectionStringOffer["urlTls"];
   readonly paste: ConnectionStringOffer["paste"];
   readonly seedCheck: ConnectionStringOffer["seedCheck"];
 }
@@ -593,9 +586,8 @@ export function projectConnectionForms(declarations: readonly AuthoredDeclaratio
       dialog: connection.dialog,
       hostUriSchemes: connection.hostUriSchemes,
       fieldRules: connection.fieldRules,
-      hostHint: connection.hostHint,
-      hostIdentity: connection.hostIdentity,
-      import: connection.import,
+      // Copied by omission: canonicalJsonText refuses a member whose value is undefined.
+      ...(connection.import === undefined ? {} : { import: connection.import }),
     }),
   );
 }
@@ -609,7 +601,6 @@ export function projectConnectionStrings(declarations: readonly AuthoredDeclarat
   return recordOf(inIdOrder(declarations), ({ connection: { connectionString } }) =>
     frozenCopy<ConnectionStringEntry>({
       scheme: connectionString.scheme,
-      urlTls: connectionString.urlTls,
       paste: connectionString.paste,
       seedCheck: connectionString.seedCheck,
     }),

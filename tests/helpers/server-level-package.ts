@@ -87,7 +87,6 @@ export function serverLevelPackage(
         accepted: true,
         dialogOffersUri: false,
         scheme: null,
-        urlTls: null,
         paste: null,
         seedCheck: null,
       };

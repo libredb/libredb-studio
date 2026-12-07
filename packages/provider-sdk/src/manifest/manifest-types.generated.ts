@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "83ed4297425b4804b1013e7fe4a16c88fd1490a32e3617e5133d7b5a3a058e48";
+export const MANIFEST_SCHEMA_SHA256 = "8bc8ee36051a94d425a316aff8efa8a0560dce2f7a118e5180c9706e3469fd31";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -411,11 +411,7 @@ export interface Connection {
   readonly credentialWarnings: readonly CredentialWarning[];
   /** The checks the connection dialog runs on a field before Test Connection and Save send anything, at most one rule per field the engine takes; the dialog checks the fields in the order of fields, so the order of this list carries no meaning. */
   readonly fieldRules: readonly FieldRule[];
-  /** The function that answers, from the text in the Host box, the sentence the dialog draws in place of the static Host hint while it answers one; null where the engine has none. */
-  readonly hostHint: FunctionName | null;
-  /** The function that answers the server a Host text names, for telling whether a pasted connection string names the server already in the box; null where the text trimmed and lower-cased is its identity. */
-  readonly hostIdentity: FunctionName | null;
-  readonly import: ConnectionImport;
+  readonly import?: ConnectionImport;
   readonly connectBudgetMs: ConnectBudget;
   /** Where present, a request on a connection of the engine can resume compute the engine's service bills for while it runs, so Studio sends such a connection no background check and reads nothing past its declaration until the person uses it; absent where no request resumes billed compute. */
   readonly billedCompute?: BilledComputeAlways | BilledComputeNamed;
@@ -432,15 +428,13 @@ export interface ServerLevel {
 /** The name of a function the package exports, which the manifest names and never carries, local to its engine, or in sqlWriting and migrationDdl the name of one of Studio's shared SQL writing or migration DDL functions: a lower-case letter, then up to 63 letters or digits. */
 export type FunctionName = string;
 
-/** The checks on one field: a blank field is refused with required; a field that is not blank must match format, then hold a length within charRange, then pass check. A rule states at least one of them. */
+/** The checks on one field: a blank field is refused with required; a field that is not blank must match format, then hold a length within charRange. A rule states at least one of them. */
 export interface FieldRule {
   readonly field: DialogFieldName;
   /** The sentence a blank field is refused with; null where a blank field passes. */
   readonly required: string | null;
   readonly format: FieldFormat;
   readonly charRange: FieldCharRange;
-  /** The function that reads a field that passes format and charRange and answers its refusal sentence, or nothing where it passes; null where the field has none. */
-  readonly check: FunctionName | null;
 }
 
 /** The pattern a field that is not blank must match, and the sentence it is refused with where it does not; null where the field has none. */
@@ -466,11 +460,11 @@ export type FieldCharRange = {
 /** How long the host waits for an open of the engine and for its Test connection, in milliseconds from the open's start: at least 30,000, an SSH tunnel's 20 s handshake bound plus 10 s for the connect, and at most 300,000; null where the engine takes the host's default, DEFAULT_CONNECT_BUDGET_MS, 70,000. */
 export type ConnectBudget = number | null;
 
-/** An import the connection dialog offers for a new connection: the action's label, and the function that reads a pasted text into entries, one of which fills the form, without throwing; null where the dialog offers none. */
-export type ConnectionImport = {
+/** An import the connection dialog offers for a new connection: the action's label, and the function that reads a pasted text into entries, one of which fills the form, without throwing; left out where the dialog offers none. */
+export interface ConnectionImport {
   readonly label: string;
   readonly importer: FunctionName;
-} | null;
+}
 
 /** A field the engine refuses by name, and the sentence core refuses a connection that sets it with, which names the field and never its value. */
 export interface RefusedField {
@@ -489,8 +483,8 @@ export interface ConnectionDialog {
   readonly placement: readonly FieldPlacementEntry[];
   /** The choices of each select field the engine takes; every one of them has an entry. */
   readonly options: readonly FieldOptions[];
-  /** The fields the dialog draws only while another field holds one value; a field hidden by its condition is neither saved nor required. */
-  readonly shownWhen: readonly FieldShownWhen[];
+  /** The fields the dialog draws only while another field holds one value; a field hidden by its condition is neither saved nor required. Left out where the dialog draws every field. */
+  readonly shownWhen?: readonly FieldShownWhen[];
   /** The value a connection that leaves a field absent is read as, declared for a field a condition reads. */
   readonly absentValues: readonly FieldAbsentValue[];
 }
@@ -605,38 +599,34 @@ export type SeedOnly = {
   readonly scope: "each" | "set";
   /** The refusal sentence, in which {field} stands for the field refused. */
   readonly refusal: string;
-  /** The sentence that refuses a seed connection of another type carrying the fields when it is projected, in which {id} and {type} stand for the connection's id and type; null where the projection has none. */
-  readonly projectionRefusal: string | null;
 } | null;
 
-/** What an engine's connection string is. accepted: whether the provider opens what a connection string names. dialogOffersUri: whether the connection dialog offers a connection string box. scheme: the one URI scheme shown for the engine. urlTls: the function that reads the TLS a URL's query carries. paste: how the engine reads a connection string pasted into the dialog's Paste URL box. seedCheck: the function Studio runs on a seed file's connection before any socket. */
+/** What an engine's connection string is. accepted: whether the provider opens what a connection string names. dialogOffersUri: whether the connection dialog offers a connection string box. scheme: the one URI scheme shown for the engine. paste: how the engine reads a connection string pasted into the dialog's Paste URL box. seedCheck: the function Studio runs on a seed file's connection before any socket. */
 export interface ConnectionStringOffer {
   readonly accepted: boolean;
   readonly dialogOffersUri: boolean;
   /** The one URI scheme shown for the engine, lower-case as the parser reads a pasted scheme, of a form the engine's paste reads, and one its URL form lists where the paste states one; null where the engine has none. It names no alias the paste also accepts. */
   readonly scheme: string | null;
-  /** The function that reads the TLS a URL's query carries into a mode the connection form can hold, or keeps the parameter as written where no mode expresses it, never a weaker mode than the engine's driver applies; only the engine's named paste reader calls it, so it stands beside no URL form. Null where the engine's URL carries no TLS in its query. */
-  readonly urlTls: FunctionName | null;
   readonly paste: ConnectionStringPaste;
   /** The function Studio runs when it loads a seed file, on the fields the file writes for a connection of the engine, before any socket: it leaves a field written as a reference unjudged and answers each refusal as a field and a sentence that never quotes the value. Null where the engine is not checked at load. */
   readonly seedCheck: FunctionName | null;
 }
 
-/** How an engine reads a pasted connection string; null where the Paste URL box never names the engine. It states exactly one reading: a named reader, or, with reader null, a URL form. reader: the function of the package's function table Studio calls on its server, never in a browser, with a pasted text one of the claims claims, of at most 16,384 UTF-8 bytes, which answers the fields it read with its notices and cautions, a refusal, or that it does not read the text; null where the paste states a URL form. catchAll: whether it claims generic transport schemes other readers may claim on their own hosts, so Studio offers it a paste after every other reader. formats: the forms the Paste URL box names for the engine, each one that the paste connects with; for a URL form, exactly its schemes, each written <scheme>://, in the form's order. urlForm: the URL form Studio's own URL reader reads; absent where the paste names a reader. claims: for a paste that names a reader, the texts it claims, each a prefix of 1 to 64 printable ASCII characters with no upper-case letter, matched against the paste trimmed, with its scheme lower-cased and its first characters compared without letter case; the connection dialog and the VS Code extension offer a text to the reader on Studio's server only where it starts with one, and the reader may still answer that it does not read it; absent where the paste states a URL form. */
+/** How an engine reads a pasted connection string; null where the Paste URL box never names the engine. It states exactly one reading: a named reader, or, with reader null, a URL form. reader: the function of the package's function table Studio calls on its server, never in a browser, with a pasted text one of the claims claims, of at most 16,384 UTF-8 bytes, which answers the fields it read with its notices and cautions, a refusal, or that it does not read the text; null where the paste states a URL form. catchAll: true where it claims generic transport schemes other readers may claim on their own hosts, so Studio offers it a paste after every other reader; left out where it claims none. formats: the forms the Paste URL box names for the engine, each one that the paste connects with; for a URL form, exactly its schemes, each written <scheme>://, in the form's order. urlForm: the URL form Studio's own URL reader reads; absent where the paste names a reader. claims: for a paste that names a reader, the texts it claims, each a prefix of 1 to 64 printable ASCII characters with no upper-case letter, matched against the paste trimmed, with its scheme lower-cased and its first characters compared without letter case; the connection dialog and the VS Code extension offer a text to the reader on Studio's server only where it starts with one, and the reader may still answer that it does not read it; absent where the paste states a URL form. */
 export type ConnectionStringPaste = {
   readonly reader: FunctionName | null;
-  readonly catchAll: boolean;
+  readonly catchAll?: true;
   readonly formats: readonly string[];
   readonly urlForm?: ConnectionStringUrlForm;
   readonly claims?: readonly string[];
 } | null;
 
-/** How Studio's own URL reader fills the connection form from a pasted URL of one of the listed schemes, in the browser and in the VS Code extension's backend, with no package code. It always fills host (the URL's host, localhost where empty), port (the URL's, else the scheme's default port) and password (the first occurrence of the query parameter where the query names it, an empty value included, else the URL's password, percent-decoded), and sets the scheme's TLS mode. schemes: the schemes it reads, each once. user: whether it fills user from the URL's user, percent-decoded. database: whether it fills database from the URL's path after its first slash, percent-decoded. queryParameter: the name of the query parameter that carries the password, matched in its letter case; null where only the URL's password carries it. */
+/** How Studio's own URL reader fills the connection form from a pasted URL of one of the listed schemes, in the browser and in the VS Code extension's backend, with no package code. It always fills host (the URL's host, localhost where empty), port (the URL's, else the scheme's default port) and password (the first occurrence of the query parameter where the query names it, an empty value included, else the URL's password, percent-decoded), and sets the scheme's TLS mode. schemes: the schemes it reads, each once. user: whether it fills user from the URL's user, percent-decoded. database: whether it fills database from the URL's path after its first slash, percent-decoded. queryParameter: the name of the query parameter that carries the password, matched in its letter case; left out where only the URL's password carries it. */
 export interface ConnectionStringUrlForm {
   readonly schemes: readonly ConnectionStringUrlScheme[];
   readonly user: boolean;
   readonly database: boolean;
-  readonly queryParameter: string | null;
+  readonly queryParameter?: string;
 }
 
 /** Every connection of the engine resumes billed compute. */
@@ -759,12 +749,12 @@ export interface DeclaredSelectControl {
   readonly offerNone: boolean;
 }
 
-/** A one-line text box. typing: what the browser may do with the text: free, nothing switched off; unfilled, no autofill; unchecked, no autofill and no spell check; verbatim, no autofill, spell check, autocorrection or capitalisation. monospace: drawn in a fixed-width font. numeric: a touch keyboard offers digits. */
+/** A one-line text box. typing: what the browser may do with the text: free, nothing switched off; unfilled, no autofill; unchecked, no autofill and no spell check; verbatim, no autofill, spell check, autocorrection or capitalisation. monospace: drawn in a fixed-width font. numeric: true where a touch keyboard offers digits; left out where it offers the engine's whole keyboard. */
 export interface DeclaredTextControl {
   readonly kind: "text";
   readonly typing: "free" | "unfilled" | "unchecked" | "verbatim";
   readonly monospace: boolean;
-  readonly numeric: boolean;
+  readonly numeric?: true;
 }
 
 /** A multi-line box whose text is taken verbatim, for a document such as a map; rows: its height in lines. It is never masked, so a field declared secret is not drawn by one. */

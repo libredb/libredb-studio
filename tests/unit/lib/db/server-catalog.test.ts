@@ -181,10 +181,6 @@ afterEach(() => {
   forgetServerCatalog();
 });
 
-/** The sentence a field rule naming a check answers for a field holding a value. */
-const unboundCheck = (field: string): string =>
-  `This LibreDB Studio cannot run the check the provider package declares for the field ${field}, so it does not send this connection.`;
-
 /** A connection of type `type` with `fields`. */
 function connectionOf(type: string, fields: Record<string, unknown>): DatabaseConnection {
   return { id: randomUUID(), name: "c", type, ...fields } as unknown as DatabaseConnection;
@@ -222,7 +218,7 @@ describe("the accessor", () => {
     expect(engine.catalog).toEqual({ location: "external", connectBudgetMs: null });
     expect(engine.connection.fields).toEqual(["host", "port", "user", "password", "database"]);
     // The field rules are the declaration's, in its field order, each pattern compiled once.
-    expect(engine.fieldRules.connectionFields).toEqual(["host", "user", "password", "database"]);
+    expect(engine.fieldRules.connectionFields).toEqual(["host", "user", "database"]);
     expect(engine.fieldRules.fieldShownWhen).toEqual({ database: { field: "user", equals: "reader" } });
     expect(engine.fieldRules.fieldDefaults).toEqual({ user: "reader" });
     const rules = engine.fieldRules;
@@ -235,6 +231,27 @@ describe("the accessor", () => {
     // A user other than reader hides the database, so its rule is not read.
     expect(refuse({ host: "db.local", user: "writer" })).toBeUndefined();
     expect(refuse({ host: "db.local", user: "reader", database: "d" })).toBeUndefined();
+  });
+
+  test("a dialog that states no field condition keeps every rule on the server, the required database's among them", () => {
+    // An engine whose dialog draws every field leaves its conditions out (#3247): no field is hidden, so every rule is read.
+    const manifest = admittedManifest("acmeunconditioned", (engine) => {
+      withFieldRules(engine);
+      // With no condition nothing reads the user's absent value, which the SDK refuses as unread, so it goes too.
+      delete (engine.connection.dialog as Record<string, unknown>).shownWhen;
+      (engine.connection.dialog as Record<string, unknown>).absentValues = [];
+    });
+    installServerCatalog(
+      composeServerCatalog([admittedFor("acme-unconditioned", manifest)], [], STUDIO_GRANT_REGISTER),
+    );
+
+    const rules = servedRecord("acmeunconditioned").fieldRules;
+    expect(Object.hasOwn(rules, "fieldShownWhen")).toBe(false);
+    expect(rules.connectionFields).toEqual(["host", "user", "database"]);
+    // A user other than reader hid the database under the condition; with none its rule is read.
+    expect(connectionFieldRefusal(rules, connectionOf("acmeunconditioned", { host: "db.local", user: "writer" }))).toBe(
+      "Enter the database. Nothing was sent.",
+    );
   });
 
   test("the type id refusal is unchanged by an installed catalog", () => {
@@ -1380,24 +1397,6 @@ describe("what the catalog composes", () => {
       ),
     ).toThrow("composeServerCatalog: an engine of an admitted package is also named by a refused package's lock entry");
   });
-
-  test("a field rule naming a check refuses a value with core's sentence naming the field, and passes an empty field", () => {
-    installServerCatalog(
-      composeServerCatalog(
-        [admittedFor("acme-check", admittedManifest("acmecheck", withFieldRules))],
-        [],
-        STUDIO_GRANT_REGISTER,
-      ),
-    );
-    const rules = servedRecord("acmecheck").fieldRules;
-    const base = { host: "db.local", user: "writer" };
-    expect(connectionFieldRefusal(rules, connectionOf("acmecheck", { ...base, password: randomUUID() }))).toBe(
-      unboundCheck("password"),
-    );
-    for (const password of [undefined, null, ""]) {
-      expect(connectionFieldRefusal(rules, connectionOf("acmecheck", { ...base, password }))).toBeUndefined();
-    }
-  });
 });
 
 describe("the set rules", () => {
@@ -2043,8 +2042,12 @@ describe("the set rules", () => {
           accepted: true,
           dialogOffersUri: false,
           scheme: null,
-          urlTls: null,
-          paste: { reader: "pasteReader", catchAll, formats: [`${id}://`], claims: [...claims] },
+          paste: {
+            reader: "pasteReader",
+            ...(catchAll ? { catchAll: true as const } : {}),
+            formats: [`${id}://`],
+            claims: [...claims],
+          },
           seedCheck: null,
         };
       }),
@@ -2090,7 +2093,6 @@ describe("the set rules", () => {
           accepted: true,
           dialogOffersUri: false,
           scheme: "acmeurlreader",
-          urlTls: null,
           paste: {
             reader: "pasteReader",
             catchAll: true,

@@ -54,10 +54,8 @@
           "accepted": false,
           "dialogOffersUri": false,
           "scheme": "mssql",
-          "urlTls": null,
           "paste": {
             "reader": "pasteReader",
-            "catchAll": false,
             "formats": [
               "mssql://",
               "sqlserver://",
@@ -109,15 +107,11 @@
             }
           ],
           "options": [],
-          "shownWhen": [],
           "absentValues": []
         },
         "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
-        "hostHint": null,
-        "hostIdentity": null,
-        "import": null,
         "connectBudgetMs": null
       },
       "facets": {

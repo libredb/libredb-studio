@@ -59,16 +59,13 @@ describe("the manifest", () => {
   });
 
   test("a pasted oracle:// URL fills the host, the port, the user and the database, and no TLS mode", () => {
-    expect(engine?.connection.connectionString.urlTls).toBeNull();
     expect(engine?.connection.connectionString.paste).toEqual({
       reader: null,
-      catchAll: false,
       formats: ["oracle://"],
       urlForm: {
         schemes: [{ scheme: "oracle", defaultPort: 1521, tls: null }],
         user: true,
         database: true,
-        queryParameter: null,
       },
     });
     expect(engine?.connection.connectionString.accepted).toBe(true);

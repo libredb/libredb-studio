@@ -190,9 +190,8 @@ describe("readFunctionSlots", () => {
       connection: {
         connectionString: {
           accepted: false,
-          urlTls: "readUrlTls",
           seedCheck: "checkSeed",
-          paste: { reader: "readPaste", catchAll: false, formats: ["acme://"], claims: ["acme://"] },
+          paste: { reader: "readPaste", formats: ["acme://"], claims: ["acme://"] },
         },
         import: { label: "Import a profile", importer: "importProfile" },
       },
@@ -275,13 +274,9 @@ describe("readFunctionSlots", () => {
     for (const editor of [{ dialect: null }, { dialect: { name: "acme", generators: null } }]) {
       expect(readFunctionSlots({ agent: { overlay: null }, editor })).toEqual({ names: [], unread: [] });
     }
-    // A connection string offer of null, or one whose seed check is null, states no seed check; an import of null
-    // states no importer.
-    for (const connection of [
-      { connectionString: null },
-      { connectionString: { seedCheck: null } },
-      { import: null },
-    ]) {
+    // A connection string offer of null, or one whose seed check is null, states no seed check; a connection that
+    // leaves its import out states no importer.
+    for (const connection of [{ connectionString: null }, { connectionString: { seedCheck: null } }, {}]) {
       expect(readFunctionSlots({ agent: { overlay: null }, connection })).toEqual({ names: [], unread: [] });
     }
     // SQL text of null, or a `sql` or `none` redaction, which has no reader, states no command redaction reader.

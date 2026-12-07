@@ -88,7 +88,6 @@
           "accepted": false,
           "dialogOffersUri": false,
           "scheme": null,
-          "urlTls": null,
           "paste": null,
           "seedCheck": null
         },
@@ -167,7 +166,6 @@
           ],
           "placement": [],
           "options": [],
-          "shownWhen": [],
           "absentValues": []
         },
         "hostUriSchemes": [
@@ -187,15 +185,13 @@
             "field": "user",
             "required": "Username is required: RabbitMQ checks a user on the management API and on AMQP, such as studio-reader. Nothing was sent.",
             "format": null,
-            "charRange": null,
-            "check": null
+            "charRange": null
           },
           {
             "field": "password",
             "required": "Password is required: RabbitMQ checks one on the management API and on AMQP. Nothing was sent.",
             "format": null,
-            "charRange": null,
-            "check": null
+            "charRange": null
           },
           {
             "field": "amqpPort",
@@ -207,8 +203,7 @@
               },
               "sentence": "AMQP port must be a whole number from 1 to 65535, such as 5672. Nothing was sent."
             },
-            "charRange": null,
-            "check": null
+            "charRange": null
           },
           {
             "field": "apiPath",
@@ -220,13 +215,9 @@
               },
               "sentence": "Path prefix starts with / and takes a plain path such as /rabbitmq: no empty, . or .. segment, no %, ? or #, and no segment named api. Nothing was sent."
             },
-            "charRange": null,
-            "check": null
+            "charRange": null
           }
         ],
-        "hostHint": null,
-        "hostIdentity": null,
-        "import": null,
         "connectBudgetMs": null
       },
       "facets": {

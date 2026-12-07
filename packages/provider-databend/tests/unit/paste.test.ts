@@ -104,7 +104,6 @@ describe("Databend's paste reader", () => {
     const [engine] = manifestJson.engines;
     expect(engine?.connection.connectionString.paste).toEqual({
       reader: "pasteReader",
-      catchAll: false,
       formats: ["databend://", "databend+http://", "databend+https://"],
       claims: [
         "databend://",

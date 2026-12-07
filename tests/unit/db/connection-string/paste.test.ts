@@ -30,8 +30,7 @@ describe("the Paste URL box's formats", () => {
           accepted: true,
           dialogOffersUri: false,
           scheme: "acmepaste",
-          urlTls: null,
-          paste: { reader: "pasteReader", catchAll: false, formats: ["acmepaste://"], claims: ["acmepaste://"] },
+          paste: { reader: "pasteReader", formats: ["acmepaste://"], claims: ["acmepaste://"] },
           seedCheck: null,
         };
       },

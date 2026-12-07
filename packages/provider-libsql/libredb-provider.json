@@ -52,10 +52,8 @@
           "accepted": true,
           "dialogOffersUri": true,
           "scheme": "libsql",
-          "urlTls": null,
           "paste": {
             "reader": null,
-            "catchAll": false,
             "formats": [
               "libsql://"
             ],
@@ -120,15 +118,11 @@
           ],
           "placement": [],
           "options": [],
-          "shownWhen": [],
           "absentValues": []
         },
         "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
-        "hostHint": null,
-        "hostIdentity": null,
-        "import": null,
         "connectBudgetMs": null
       },
       "facets": {

@@ -1302,7 +1302,7 @@
       "openedBy": "#3158",
       "foundIn": null,
       "legacy": "snowflakeAccountRefusal, snowflakeHostHint and snowflakeHostIdentity in src/lib/db/providers/sql/snowflake/account-host.ts@fd6431523, bound by the snowflake rows of CONNECTION_FORM_FUNCTIONS in src/lib/db/connection-form.ts@fd6431523: the dialog refused an Account it could not read as an account identifier or account URL in the account rule's own sentence before anything was sent, drew the host Studio connects to under the Account field, and keyed the saved connection by that host.",
-      "now": "Recorded as the answer change snowflake/dialogFunctions (lead decision S-1): Snowflake's manifest states the Account rule's required sentence with check null and hostHint and hostIdentity null; the package's open refuses an unreadable Account in the same sentence (checkSnowflakeAccount in packages/provider-snowflake/src/account-host.ts) on Test Connection or the first use: the connection dialog.",
+      "now": "Recorded as the answer change snowflake/dialogFunctions (lead decision S-1): Snowflake's manifest states the Account rule's required sentence, and the manifest has no field check, host hint or host identity member; the package's open refuses an unreadable Account in the same sentence (checkSnowflakeAccount in packages/provider-snowflake/src/account-host.ts) on Test Connection or the first use: the connection dialog.",
       "closingItem": "m18a-parity-sweep (#3146)",
       "state": "closed",
       "closedBy": "#3146",

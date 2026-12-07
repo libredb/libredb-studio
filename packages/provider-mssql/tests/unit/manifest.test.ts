@@ -29,10 +29,8 @@ describe("the manifest", () => {
   });
 
   test("a pasted mssql:// or sqlserver:// URL or an ADO.NET string is read by the package's reader on Studio's server", () => {
-    expect(engine?.connection.connectionString.urlTls).toBeNull();
     expect(engine?.connection.connectionString.paste).toEqual({
       reader: "pasteReader",
-      catchAll: false,
       formats: ["mssql://", "sqlserver://", "Server=\u2026 (ADO.NET)"],
       claims: ["mssql://", "sqlserver://", "server=", "server ="],
     });

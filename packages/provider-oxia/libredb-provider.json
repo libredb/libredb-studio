@@ -54,8 +54,7 @@
               "control": {
                 "kind": "text",
                 "typing": "unchecked",
-                "monospace": true,
-                "numeric": false
+                "monospace": true
               },
               "save": "typed",
               "icon": "server"
@@ -76,7 +75,6 @@
           "accepted": false,
           "dialogOffersUri": false,
           "scheme": null,
-          "urlTls": null,
           "paste": null,
           "seedCheck": null
         },
@@ -143,7 +141,6 @@
           ],
           "placement": [],
           "options": [],
-          "shownWhen": [],
           "absentValues": []
         },
         "hostUriSchemes": [],
@@ -156,9 +153,6 @@
           }
         ],
         "fieldRules": [],
-        "hostHint": null,
-        "hostIdentity": null,
-        "import": null,
         "connectBudgetMs": null
       },
       "facets": {

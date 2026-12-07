@@ -52,10 +52,8 @@
           "accepted": false,
           "dialogOffersUri": false,
           "scheme": "redis",
-          "urlTls": null,
           "paste": {
             "reader": null,
-            "catchAll": false,
             "formats": [
               "redis://",
               "rediss://"
@@ -74,8 +72,7 @@
                 }
               ],
               "user": true,
-              "database": true,
-              "queryParameter": null
+              "database": true
             }
           },
           "seedCheck": null
@@ -107,15 +104,11 @@
           "placeholders": [],
           "placement": [],
           "options": [],
-          "shownWhen": [],
           "absentValues": []
         },
         "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
-        "hostHint": null,
-        "hostIdentity": null,
-        "import": null,
         "connectBudgetMs": null
       },
       "facets": {

@@ -587,8 +587,7 @@ describe("connection/parse", () => {
             accepted: true,
             dialogOffersUri: false,
             scheme: null,
-            urlTls: null,
-            paste: { reader: "pasteReader", catchAll: false, formats: ["acmeform://"], claims: ["acmeform://"] },
+            paste: { reader: "pasteReader", formats: ["acmeform://"], claims: ["acmeform://"] },
             seedCheck: null,
           };
         },

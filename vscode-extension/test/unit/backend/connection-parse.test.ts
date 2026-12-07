@@ -78,16 +78,13 @@ describe("connection/parse", () => {
           accepted: true,
           dialogOffersUri: false,
           scheme: PACKAGE_ENGINE,
-          urlTls: null,
           paste: {
             reader: null,
-            catchAll: false,
             formats: [`${PACKAGE_ENGINE}://`],
             urlForm: {
               schemes: [{ scheme: PACKAGE_ENGINE, defaultPort: PACKAGE_FORM.port, tls: null }],
               user: true,
               database: true,
-              queryParameter: null,
             },
           },
           seedCheck: null,

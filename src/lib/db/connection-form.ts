@@ -5,10 +5,10 @@
  *
  * Each engine's form is composed from its entry in the page's engine catalog (docs/providers/CONTRACT.md, clause
  * M-72): its declaration's `displayName` and, of its `connection`, the `defaults`, `tls`, `dialog`, `hostUriSchemes`,
- * `fieldRules` and `import` (`connectionFormOf`, read through `engineConnectionForm` in src/lib/db-ui-config.ts). A
- * declaration names a function and never carries one, and the composition binds none, since no package function runs
- * in a browser (docs/providers/CONTRACT.md, clause M-32): a field rule's named check refuses the field by name
- * (`unboundCheck`), a named Host hint and Host identity draw nothing, and an import is read on the server.
+ * `fieldRules` and `import` (`connectionFormOf`, read through `engineConnectionForm` in src/lib/db-ui-config.ts), each
+ * fact the entry may leave out composed once at its none (`composeFormEntry`). A declaration names a function and never
+ * carries one, and the composition binds none, since no package function runs in a browser (docs/providers/CONTRACT.md,
+ * clause M-32): an import is read on the server.
  *
  * UI-free: nothing here imports `react`, `lucide-react` or a module under src/components/, so a bundle with no React
  * can load it. The VS Code extension's child reads nothing here: its `engines/list` and the label of its
@@ -217,12 +217,6 @@ export interface ConnectionFieldRule {
   readonly format?: { readonly pattern: RegExp; readonly sentence: string };
   /** A field that is not blank and passes `format` must hold `min` to `max` characters, or `sentence` is the refusal. */
   readonly charRange?: { readonly min: number; readonly max: number; readonly sentence: string };
-  /**
-   * A field that is not blank and passes the two above is read by this function, whose answer is the refusal, or
-   * undefined where it passes. A rule that names a check is composed with `unboundCheck`, since Studio binds no
-   * function of a package, so it answers `unboundCheckSentence` for any value.
-   */
-  readonly check?: (value: string) => string | undefined;
 }
 
 /**
@@ -328,12 +322,9 @@ function declaredDescriptor(
   });
 }
 
-/** A field rule's check, as `ruleOf` takes it bound. */
-type FieldCheck = NonNullable<ConnectionFieldRule["check"]>;
-
-/** One declared field rule as the dialog checks it: its pattern compiled once, a named check bound by `bind`. */
-function ruleOf(rule: FieldRule, bind: (name: string) => FieldCheck): ConnectionFieldRule {
-  const { required, format, charRange, check } = rule;
+/** One declared field rule as the dialog checks it: its pattern compiled once. */
+function ruleOf(rule: FieldRule): ConnectionFieldRule {
+  const { required, format, charRange } = rule;
   return Object.freeze({
     ...(required === null ? {} : { required }),
     ...(format === null
@@ -347,16 +338,37 @@ function ruleOf(rule: FieldRule, bind: (name: string) => FieldCheck): Connection
     ...(charRange === null
       ? {}
       : { charRange: Object.freeze({ min: charRange.min, max: charRange.max, sentence: charRange.sentence }) }),
-    ...(check === null ? {} : { check: bind(check) }),
   });
 }
 
 /**
- * What a form is composed from besides its projected connection form: its fields, its connection string toggle, the
+ * An engine's projected connection form with each fact the declaration may leave out composed at its none: the
+ * dialog's field conditions (`shownWhen`), none where the dialog draws every field, and the import, null where the
+ * dialog offers none. The one reading of those facts, for the dialog's form (`composedForm`), the server's field rules
+ * (`packageFieldRules`) and the import route (src/app/api/connections/import/route.ts).
+ */
+export interface ComposedFormEntry extends Omit<ConnectionFormEntry, "dialog" | "import"> {
+  readonly dialog: Omit<ConnectionFormEntry["dialog"], "shownWhen"> & {
+    readonly shownWhen: NonNullable<ConnectionFormEntry["dialog"]["shownWhen"]>;
+  };
+  readonly import: NonNullable<ConnectionFormEntry["import"]> | null;
+}
+
+/** `entry` with each fact it may leave out composed at its none (`ComposedFormEntry`). Frozen. */
+export function composeFormEntry(entry: ConnectionFormEntry): ComposedFormEntry {
+  return Object.freeze({
+    ...entry,
+    dialog: Object.freeze({ ...entry.dialog, shownWhen: entry.dialog.shownWhen ?? Object.freeze([]) }),
+    import: entry.import ?? null,
+  });
+}
+
+/**
+ * What a form is composed from besides its composed connection form: its fields, its connection string toggle, the
  * fields it declares for itself with their dialogs, and the class Studio grants each of them.
  */
 interface FormMembers {
-  readonly entry: ConnectionFormEntry;
+  readonly entry: ComposedFormEntry;
   readonly fields: readonly DialogField[];
   readonly offersUri: boolean;
   readonly declared: readonly ClientDeclaredField[];
@@ -367,8 +379,7 @@ interface FormMembers {
 
 /**
  * Engine `id`'s form, composed from `members`, not yet frozen and with no credential warnings, which the caller adds:
- * the one composer of a served engine's form. A field rule's named check is bound to `unboundCheck`, a named Host hint
- * and Host identity are read by nothing, and a declared import is read on the server by the importer the engine's
+ * the one composer of a served engine's form. A declared import is read on the server by the importer the engine's
  * package exports (src/app/api/connections/import/route.ts).
  */
 function composedForm(
@@ -381,15 +392,7 @@ function composedForm(
   const fieldHints = perField(id, dialog.hints, ({ text }) => text, names);
   const fieldPlaceholders = perField(id, dialog.placeholders, ({ text }) => text, names);
   const fieldPlacement = perField(id, dialog.placement, ({ where }) => where, names);
-  const fieldRules = perField(
-    id,
-    entry.fieldRules,
-    (rule) => {
-      const unbound = unboundCheck(dialogField(id, rule.field, names));
-      return ruleOf(rule, () => unbound);
-    },
-    names,
-  );
+  const fieldRules = perField(id, entry.fieldRules, ruleOf, names);
   const fieldOptions = perField(id, dialog.options, ({ choices }) => choices, names);
   const fieldShownWhen = perField(
     id,
@@ -470,7 +473,7 @@ export function composeServedForm(engine: FormSource): ConnectionFormSpec {
   const { connection } = engine.client;
   const declared = new Set(connection.declaredFields.map(({ name }) => name));
   const spec = composedForm(id, {
-    entry: connection.form,
+    entry: composeFormEntry(connection.form),
     fields: Object.freeze(connection.fields.map((field) => dialogField(id, field, declared))),
     offersUri: connection.dialogOffersUri,
     declared: connection.declaredFields,
@@ -503,53 +506,27 @@ export function connectionFormOf(engine: FormSource): ConnectionFormSpec {
 }
 
 /**
- * The sentence a field rule of a provider package's engine that names a check answers for a field holding a value:
- * Studio binds no function of a package (docs/providers/CONTRACT.md, clause C-99), so it cannot run the check, and a
- * connection the check would read is not sent rather than sent unchecked. The field is a name of Studio's own field
- * vocabulary, never a value the package chose.
- */
-function unboundCheckSentence(field: DialogField): string {
-  return `This LibreDB Studio cannot run the check the provider package declares for the field ${field}, so it does not send this connection.`;
-}
-
-/** A field rule's named check of `field`, which Studio binds to no function: it answers `unboundCheckSentence` for any value. */
-function unboundCheck(field: DialogField): FieldCheck {
-  const unbound = unboundCheckSentence(field);
-  return () => unbound;
-}
-
-/**
- * The field rules of engine `id`, an admitted provider package's engine, composed from `entry`, its projected
- * connection form, `fields`, its declared connection fields, and `classes`, the class Studio grants each field it
+ * The field rules of engine `id`, an admitted provider package's engine, composed from `entry`, its composed
+ * connection form (`composeFormEntry`), `fields`, its declared connection fields, and `classes`, the class Studio grants each field it
  * declares for itself, for the server's open and test-connection checks: each rule's pattern compiled once,
  * `fieldShownWhen` and `fieldDefaults` from its dialog's conditions and absent values, and `fieldClasses` from
  * `classes`, only where it declares a field of its own, so a declared secret is blank as a core secret is. `connectionFields` is the declared fields a rule names, in declared order, which is the order the rules are
- * checked in; a field no rule names is never checked, so it is not listed. A rule that names a check answers
- * `unboundCheckSentence` for a field holding a value, since Studio binds no function of a package, the answer the
- * connection dialog's form gives too (`composedForm`), so the dialog and the server refuse the same connections with
- * the same sentence. Nothing else of the form is composed: the dialog composes the whole form from the engine's catalog
- * entry (`connectionFormOf`).
+ * checked in; a field no rule names is never checked, so it is not listed. The dialog's form reads the same rules
+ * (`composedForm`), so the dialog and the server refuse the same connections with the same sentence. Nothing else of
+ * the form is composed: the dialog composes the whole form from the engine's catalog entry (`connectionFormOf`).
  *
  * @throws {Error} Naming the engine and the field, for a field rule, condition or absent value of a field the connection
  * dialog does not draw, which the SDK's validator already refuses in an admitted declaration.
  */
 export function packageFieldRules(
   id: string,
-  entry: ConnectionFormEntry,
+  entry: ComposedFormEntry,
   fields: EngineDeclaration["connection"]["fields"],
   classes: readonly GrantedFieldClass[],
 ): FieldRuleSpec {
   const names = new Set(classes.map(({ field }) => field));
   const ruled = new Set<string>(entry.fieldRules.map((rule) => rule.field));
-  const fieldRules = perField(
-    id,
-    entry.fieldRules,
-    (rule) => {
-      const unbound = unboundCheck(dialogField(id, rule.field, names));
-      return ruleOf(rule, () => unbound);
-    },
-    names,
-  );
+  const fieldRules = perField(id, entry.fieldRules, ruleOf, names);
   const fieldShownWhen = perField(
     id,
     entry.dialog.shownWhen,

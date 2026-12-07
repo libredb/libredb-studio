@@ -1911,7 +1911,6 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
         required: null,
         format: { pattern: { source: "^[a-z]+$", flags: "" }, sentence: "Service name is lowercase letters." },
         charRange: null,
-        check: null,
       });
     });
     const entry = {
@@ -1946,28 +1945,6 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
     expect(literal([entry])).toEqual([]);
   });
 
-  it("a field rule's check of a package refuses at load, since Studio binds no function for a field rule", () => {
-    install("acmeseedcheck", withFieldRules);
-    const entry = {
-      id: "acme",
-      name: "Acme",
-      type: "acmeseedcheck",
-      host: "acme.internal",
-      user: "acmeuser",
-      roles: ["admin"],
-    };
-    for (const password of [randomUUID(), "${ACME_SEED_PASSWORD}"]) {
-      const refused = issues([{ ...entry, password }]);
-      expect(refused).toEqual([
-        [
-          "connections.0.password",
-          'Seed connection "acme": password is refused: This LibreDB Studio cannot run the check the provider package declares for the field password, so it does not send this connection.',
-        ],
-      ]);
-      expect(JSON.stringify(refused)).not.toContain(password);
-    }
-  });
-
   it("a package seed whose own login is blank loads where its agent credential is complete, and is refused by the field's sentence where it is not", () => {
     /** An engine edit requiring the user and the password, and declaring the agent credential `form` takes. */
     const requiringLogin =
@@ -1978,7 +1955,6 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
           required: `Enter the ${field}. Nothing was sent.`,
           format: null,
           charRange: null,
-          check: null,
         }));
         form?.edit(engine);
       };

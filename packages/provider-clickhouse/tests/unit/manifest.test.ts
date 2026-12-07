@@ -48,7 +48,6 @@ describe("the manifest", () => {
         ],
         user: true,
         database: true,
-        queryParameter: null,
       },
     });
   });

@@ -151,7 +151,6 @@ describe("the manifest", () => {
   test("the paste is read by the package's reader, which claims mongodb:// and mongodb+srv://", () => {
     expect(engine?.connection.connectionString.paste).toEqual({
       reader: "pasteReader",
-      catchAll: false,
       formats: ["mongodb://"],
       claims: ["mongodb://", "mongodb+srv://"],
     });

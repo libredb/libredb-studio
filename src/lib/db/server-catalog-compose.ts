@@ -103,7 +103,8 @@ import {
   type LanguageDataRequest,
   type SqlTextRequest,
 } from "./claim-grants";
-import { packageFieldRules } from "./connection-form";
+import { composeFormEntry, packageFieldRules } from "./connection-form";
+import { composePaste } from "./connection-string/composed-paste";
 import { grammarSha256 } from "./grammar-digest";
 import { engineLanguageSha256 } from "./language-digest";
 import { grammarFromFacts } from "./sql-grammar";
@@ -494,12 +495,14 @@ function urlFormSchemes(engine: EngineDeclaration): readonly string[] {
 }
 
 /**
- * The prefixes `engine`'s paste claims where it is no catch-all: its named reader's declared claims, or its URL form's
+ * The prefixes `engine`'s paste claims where it is no catch-all (`composePaste`): its named reader's declared claims, or its URL form's
  * schemes, each written `<scheme>://`; none for a catch-all and for an engine that reads no paste.
  */
 function claimedPrefixes(engine: EngineDeclaration): readonly string[] {
-  const { paste } = engine.connection.connectionString;
-  if (paste === null || paste.catchAll) return [];
+  const declared = engine.connection.connectionString.paste;
+  if (declared === null) return [];
+  const paste = composePaste(declared);
+  if (paste.catchAll) return [];
   return paste.claims ?? urlFormSchemes(engine).map((scheme) => `${scheme}://`);
 }
 
@@ -984,7 +987,7 @@ export function composeServerCatalog(
           billedCompute: composedBilledCompute(engine.connection.billedCompute),
           ...composeDeclaredFieldRoles(engine.connection.declaredFields, grants.connectionFieldClasses),
         }),
-        fieldRules: packageFieldRules(id, forms[id], fields, grants.connectionFieldClasses),
+        fieldRules: packageFieldRules(id, composeFormEntry(forms[id]), fields, grants.connectionFieldClasses),
         grants,
         statementGrammar,
         // The declared SQL text but its redaction, a claim, each member by reference: what the client catalog serves

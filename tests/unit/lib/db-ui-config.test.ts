@@ -319,7 +319,7 @@ describe("an entry whose sign-in select shows one secret at a time", () => {
     fieldRules: {
       host: {
         required: SENTENCES.accountEmpty,
-        check: (value) => (value.includes("://") ? SENTENCES.accountFormat : undefined),
+        format: { pattern: /^(?!.*:\/\/)/, sentence: SENTENCES.accountFormat },
       },
       user: { required: SENTENCES.userEmpty },
       privateKey: { required: SENTENCES.keyEmpty },
@@ -340,7 +340,7 @@ describe("an entry whose sign-in select shows one secret at a time", () => {
       ...fields,
     }) as DatabaseConnection;
 
-  test("checks the account with its check function, and refuses each empty required field in the sentence of its own", () => {
+  test("checks the account with its format, and refuses each empty required field in the sentence of its own", () => {
     expect(connectionFieldRefusal(signin, connection({}))).toBeUndefined();
     expect(connectionFieldRefusal(signin, connection({ host: "jdbc:acme://myorg-myaccount" }))).toBe(
       SENTENCES.accountFormat,

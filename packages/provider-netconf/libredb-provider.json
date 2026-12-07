@@ -55,8 +55,7 @@
               "control": {
                 "kind": "text",
                 "typing": "verbatim",
-                "monospace": true,
-                "numeric": false
+                "monospace": true
               },
               "save": "trimmed",
               "icon": "shield"
@@ -71,15 +70,13 @@
             "hostKeyFingerprint"
           ],
           "scope": "each",
-          "refusal": "{field} is NETCONF only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove {field} from this connection.",
-          "projectionRefusal": null
+          "refusal": "{field} is NETCONF only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove {field} from this connection."
         },
         "refused": [],
         "connectionString": {
           "accepted": false,
           "dialogOffersUri": false,
           "scheme": null,
-          "urlTls": null,
           "paste": null,
           "seedCheck": null
         },
@@ -114,15 +111,11 @@
           ],
           "placement": [],
           "options": [],
-          "shownWhen": [],
           "absentValues": []
         },
         "hostUriSchemes": [],
         "credentialWarnings": [],
         "fieldRules": [],
-        "hostHint": null,
-        "hostIdentity": null,
-        "import": null,
         "connectBudgetMs": null
       },
       "facets": {

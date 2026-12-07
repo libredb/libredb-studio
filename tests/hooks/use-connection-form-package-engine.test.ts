@@ -1,8 +1,8 @@
 /**
  * The connection form hook over a provider package's engine, with no module mock: the form is composed from the
  * engine's entry in the page's engine catalog by the real composer (src/lib/db/connection-form.ts), so what is held
- * here is what a browser runs. The planted engine (`withDialogFacts` in tests/helpers/package-catalog.ts) names a check,
- * a Host hint, a Host identity, an import and a paste reader, and Studio binds none of them for it in the browser (docs/providers/CONTRACT.md, clause M-32): its
+ * here is what a browser runs. The planted engine (`withDialogFacts` in tests/helpers/package-catalog.ts) names an
+ * import and a paste reader, and Studio binds neither for it in the browser (docs/providers/CONTRACT.md, clause M-32): its
  * import and its paste are read on Studio's server by the functions its package exports.
  */
 import "../setup-dom";
@@ -19,8 +19,6 @@ import { plantedClientCatalog } from "../helpers/planted-client-catalog";
 
 const PACKAGE_ENGINE = "acmeform";
 const CATALOG = plantedClientCatalog([PACKAGE_ENGINE], [], { [PACKAGE_ENGINE]: withDialogFacts }).client;
-const UNBOUND_PASSWORD_CHECK =
-  "This LibreDB Studio cannot run the check the provider package declares for the field password, so it does not send this connection.";
 
 /** The two lists of the planted engine's dialog these tests add an entry to. */
 type PlantedDialog = Record<string, unknown> & { options: unknown[]; shownWhen: unknown[] };
@@ -61,7 +59,6 @@ function withRequiredLogin(engine: EditableEngine): void {
     required: `Enter the ${field}. Nothing was sent.`,
     format: null,
     charRange: null,
-    check: null,
   }));
 }
 const REQUIRED_LOGIN_CATALOG = plantedClientCatalog(
@@ -108,41 +105,9 @@ function renderForm(catalog = CATALOG, editConnection: DatabaseConnection | null
 }
 
 describe("a provider package's engine in the connection form hook", () => {
-  test("a package engine's dialog binds no named function, and its import is read on the server", () => {
+  test("a package engine's import is read on the server", () => {
     const form = engineConnectionForm(CATALOG, PACKAGE_ENGINE);
-    expect(Object.hasOwn(form, "hostHint")).toBe(false);
-    expect(Object.hasOwn(form, "hostIdentity")).toBe(false);
     expect(form.connectionImport).toEqual({ label: "Import Acme profile", runs: "server" });
-    const check = form.fieldRules?.password?.check;
-    expect(check?.(randomUUID())).toBe(UNBOUND_PASSWORD_CHECK);
-    expect(check?.("")).toBe(UNBOUND_PASSWORD_CHECK);
-  });
-
-  test("Test and Save refuse a value in a field whose rule names a check, with core's sentence naming the field, and send nothing", async () => {
-    const { result, sent, saved, onTestConnection } = renderForm();
-    act(() => result.current.setType(PACKAGE_ENGINE));
-    expect(result.current.host).toBe("acme.example");
-    expect(result.current.port).toBe("7443");
-    const secret = randomUUID();
-    act(() => result.current.setFieldValue("password", secret));
-    await act(async () => {
-      await result.current.handleTestConnection();
-    });
-    expect(result.current.testResult).toEqual({ tone: "error", message: UNBOUND_PASSWORD_CHECK });
-    await act(async () => {
-      await result.current.handleConnect();
-    });
-    expect(result.current.testResult).toEqual({ tone: "error", message: UNBOUND_PASSWORD_CHECK });
-    expect(onTestConnection).not.toHaveBeenCalled();
-    expect(saved).toEqual([]);
-
-    act(() => result.current.setFieldValue("password", ""));
-    await act(async () => {
-      await result.current.handleTestConnection();
-    });
-    expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({ type: PACKAGE_ENGINE, host: "acme.example", port: 7443 });
-    expect(JSON.stringify(sent[0])).not.toContain(secret);
   });
 
   test("an https address raises SSL mode only to a mode the engine declares, and Test sends that mode", async () => {

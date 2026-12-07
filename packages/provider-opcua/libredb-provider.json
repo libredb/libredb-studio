@@ -83,8 +83,7 @@
               "control": {
                 "kind": "text",
                 "typing": "unchecked",
-                "monospace": true,
-                "numeric": false
+                "monospace": true
               },
               "save": "trimmed",
               "icon": "shield"
@@ -130,15 +129,13 @@
             "clientPrivateKeyPath"
           ],
           "scope": "each",
-          "refusal": "{field} is OPC UA only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove {field} from this connection.",
-          "projectionRefusal": null
+          "refusal": "{field} is OPC UA only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove {field} from this connection."
         },
         "refused": [],
         "connectionString": {
           "accepted": false,
           "dialogOffersUri": false,
           "scheme": null,
-          "urlTls": null,
           "paste": null,
           "seedCheck": "seedCheck"
         },
@@ -235,7 +232,6 @@
               ]
             }
           ],
-          "shownWhen": [],
           "absentValues": []
         },
         "hostUriSchemes": [],
@@ -249,9 +245,6 @@
         },
         "credentialWarnings": [],
         "fieldRules": [],
-        "hostHint": null,
-        "hostIdentity": null,
-        "import": null,
         "connectBudgetMs": null
       },
       "facets": {

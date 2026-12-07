@@ -619,7 +619,7 @@ export interface PlantedDeclaredField {
 
 /** The dialog of a planted declared field that states none: a free text box, saved as typed, with no icon. */
 export const PLANTED_TEXT_DIALOG: DeclaredFieldDialog = Object.freeze({
-  control: Object.freeze({ kind: "text", typing: "free", monospace: false, numeric: false }),
+  control: Object.freeze({ kind: "text", typing: "free", monospace: false }),
   save: "typed",
   icon: null,
 });
@@ -668,7 +668,6 @@ export function withOperatorOnlyFields(fields: readonly string[]): (engine: Edit
       fields: [...fields],
       scope: "each",
       refusal: "{field} is set only by the operator's seed file.",
-      projectionRefusal: null,
     };
   };
 }
@@ -678,14 +677,8 @@ export const API_KEY_PAIR_REFUSAL =
   "apiKeyId and apiKeySecret are Acme Key's only: no other engine's provider reads them.";
 
 /**
- * The projection refusal `withApiKeyPair` states, with `{id}` and `{type}` for the connection's id and type: the
- * manifest schema requires the member, and no Studio path reads it.
- */
-export const API_KEY_PAIR_PROJECTION = 'Seed connection "{id}" of type "{type}" carries an Acme Key API key pair.';
-
-/**
  * An engine edit that takes the API key pair, `apiKeyId` and `apiKeySecret`, after the fields it takes, and states the
- * pair as its seed-only "set" row with a projection refusal, as a package whose provider alone reads a pair states it:
+ * pair as its seed-only "set" row, as a package whose provider alone reads a pair states it:
  * a seed of another engine carrying either half is refused once for the pair, at load with `API_KEY_PAIR_REFUSAL`.
  */
 export function withApiKeyPair(engine: EditableEngine): void {
@@ -694,7 +687,6 @@ export function withApiKeyPair(engine: EditableEngine): void {
     fields: ["apiKeyId", "apiKeySecret"],
     scope: "set",
     refusal: API_KEY_PAIR_REFUSAL,
-    projectionRefusal: API_KEY_PAIR_PROJECTION,
   };
 }
 
@@ -736,9 +728,8 @@ export function withSample(sample: PlantedSample): (engine: EditableEngine) => v
 }
 
 /**
- * Field rules on four fields of the minimal manifest's: a required host of a pattern, a user of 3 to 16 characters, a
- * password read by a named check, and a required database shown only while the user is `reader`, which an absent user
- * reads as.
+ * Field rules on three fields of the minimal manifest's: a required host of a pattern, a user of 3 to 16 characters,
+ * and a required database shown only while the user is `reader`, which an absent user reads as.
  */
 export function withFieldRules(engine: EditableEngine): void {
   engine.connection.fieldRules = [
@@ -750,22 +741,18 @@ export function withFieldRules(engine: EditableEngine): void {
         sentence: "Host is letters, digits, dots and hyphens.",
       },
       charRange: null,
-      check: null,
     },
     {
       field: "user",
       required: null,
       format: null,
       charRange: { min: 3, max: 16, sentence: "User is 3 to 16 characters." },
-      check: null,
     },
-    { field: "password", required: null, format: null, charRange: null, check: "acmepasswordcheck" },
     {
       field: "database",
       required: "Enter the database. Nothing was sent.",
       format: null,
       charRange: null,
-      check: null,
     },
   ];
   (engine.connection.dialog as Record<string, unknown>).shownWhen = [
@@ -937,8 +924,7 @@ export async function withCatalog<T>(catalog: ServerCatalog, read: () => T | Pro
  * (on `saslMechanism`, a field the engine declares for itself as `withSaslMechanismField` does, offering None, so a new
  * form starts it at None) and its absent value; a field shown
  * only under each choice; host and port defaults; two of the five TLS modes; the Host box's `https` scheme; a published default pair whose password is the empty string; a field rule of each kind;
- * and, by the very names Studio's own form table binds for its bundled engines, a named check on the shared secret, a
- * Host hint, a Host identity and an import, with a declared paste of the `acmeform://` form.
+ * and an import named `importer`, with a declared paste of the `acmeform://` form.
  */
 export function withDialogFacts(engine: EditableEngine): void {
   (engine as Record<string, unknown>).displayName = "Acme Form";
@@ -993,26 +979,20 @@ export function withDialogFacts(engine: EditableEngine): void {
         sentence: "Host is letters, digits, dots and hyphens.",
       },
       charRange: null,
-      check: null,
     },
     {
       field: "user",
       required: null,
       format: null,
       charRange: { min: 3, max: 16, sentence: "User is 3 to 16 characters." },
-      check: null,
     },
-    { field: "password", required: null, format: null, charRange: null, check: "hostCheck" },
   ];
-  connection.hostHint = "hostHint";
-  connection.hostIdentity = "hostIdentity";
   connection.import = { label: "Import Acme profile", importer: "importer" };
   connection.connectionString = {
     accepted: true,
     dialogOffersUri: false,
     scheme: "acmeform",
-    urlTls: null,
-    paste: { reader: "pasteReader", catchAll: false, formats: ["acmeform://"], claims: ["acmeform://"] },
+    paste: { reader: "pasteReader", formats: ["acmeform://"], claims: ["acmeform://"] },
     seedCheck: null,
   };
 }
@@ -1022,14 +1002,14 @@ export interface PlantedUrlForm {
   readonly schemes: readonly (readonly [string, number, string | null])[];
   readonly user?: boolean;
   readonly database?: boolean;
-  readonly queryParameter?: string | null;
+  readonly queryParameter?: string;
 }
 
 /**
  * The edit stating `form` as an engine's paste (docs/providers/CONTRACT.md, clause M-95): a connection string it
  * accepts, `scheme` shown (the form's first scheme unless `options.scheme` says otherwise), and a paste naming no
  * reader whose formats are the form's schemes, each written `<scheme>://`, a catch-all where `options.catchAll` says
- * so. A member `form` leaves out is false, or null for the query parameter.
+ * so. A user or database `form` leaves out is false, and a query parameter it leaves out is left out.
  */
 export function withUrlForm(
   form: PlantedUrlForm,
@@ -1040,16 +1020,15 @@ export function withUrlForm(
       accepted: true,
       dialogOffersUri: false,
       scheme: options.scheme === undefined ? (form.schemes[0]?.[0] ?? null) : options.scheme,
-      urlTls: null,
       paste: {
         reader: null,
-        catchAll: options.catchAll ?? false,
+        ...(options.catchAll === true ? { catchAll: true } : {}),
         formats: form.schemes.map(([scheme]) => `${scheme}://`),
         urlForm: {
           schemes: form.schemes.map(([scheme, defaultPort, tls]) => ({ scheme, defaultPort, tls })),
           user: form.user ?? false,
           database: form.database ?? false,
-          queryParameter: form.queryParameter ?? null,
+          ...(form.queryParameter === undefined ? {} : { queryParameter: form.queryParameter }),
         },
       },
       seedCheck: null,

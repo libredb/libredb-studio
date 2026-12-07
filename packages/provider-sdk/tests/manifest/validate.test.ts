@@ -71,7 +71,6 @@ const SEED_ONLY = {
   fields: ["database"],
   scope: "each",
   refusal: "{field} is ExampleDB only.",
-  projectionRefusal: null,
 };
 const NATIVE = {
   package: "exampledb-native-linux-x64",
@@ -979,23 +978,23 @@ function dialect(flags: unknown[] | null = ["--token"]): Json {
 
 /** A paste reader named `pasteReader`, not a catch-all, naming `formats`. */
 function paste(formats: unknown[] = ["exampledb://"]): Json {
-  return { reader: "pasteReader", catchAll: false, formats, claims: ["exampledb://"] };
+  return { reader: "pasteReader", formats, claims: ["exampledb://"] };
 }
 
 /**
  * A paste that reads a URL form of `schemes`, each `[scheme, defaultPort, tls]`, naming no reader and listing each
- * scheme as `<scheme>://` among its formats; the form reads no user and no database unless `members` says so.
+ * scheme as `<scheme>://` among its formats, a catch-all only where `catchAll` says so; the form reads no user and no
+ * database and names no query parameter unless `members` says so.
  */
 function urlFormPaste(schemes: [string, number, string | null][], members: Json = {}, catchAll = false): Json {
   return {
     reader: null,
-    catchAll,
+    ...(catchAll ? { catchAll: true } : {}),
     formats: schemes.map(([scheme]) => `${scheme}://`),
     urlForm: {
       schemes: schemes.map(([scheme, defaultPort, tls]) => ({ scheme, defaultPort, tls })),
       user: false,
       database: false,
-      queryParameter: null,
       ...members,
     },
   };
@@ -1009,7 +1008,7 @@ function urlHosted(m: Json): void {
 
 /** A field rule for `field` that states only what `members` gives, every other member null. */
 function fieldRule(field: string, members: Json = {}): Json {
-  return { field, required: null, format: null, charRange: null, check: null, ...members };
+  return { field, required: null, format: null, charRange: null, ...members };
 }
 
 /** A format whose pattern is `source` with `flags`, refused with a generated sentence. */
@@ -1042,7 +1041,7 @@ function signInShaped(m: Json): void {
 
 /** How the dialog draws a declared field the cases below do not look at: a free text box, saved as typed, no icon. */
 const TEXT_DIALOG = {
-  control: { kind: "text", typing: "free", monospace: false, numeric: false },
+  control: { kind: "text", typing: "free", monospace: false },
   save: "typed",
   icon: null,
 };
@@ -1094,25 +1093,11 @@ describe("schema refusals", () => {
       "/engines/0/connection",
       "fieldRules",
     ],
-    ["connection.hostHint", (m: Json) => delete m.engines[0].connection.hostHint, "/engines/0/connection", "hostHint"],
-    [
-      "connection.hostIdentity",
-      (m: Json) => delete m.engines[0].connection.hostIdentity,
-      "/engines/0/connection",
-      "hostIdentity",
-    ],
-    ["connection.import", (m: Json) => delete m.engines[0].connection.import, "/engines/0/connection", "import"],
     [
       "connection.connectionString.scheme",
       (m: Json) => delete m.engines[0].connection.connectionString.scheme,
       "/engines/0/connection/connectionString",
       "scheme",
-    ],
-    [
-      "connection.connectionString.urlTls",
-      (m: Json) => delete m.engines[0].connection.connectionString.urlTls,
-      "/engines/0/connection/connectionString",
-      "urlTls",
     ],
     [
       "connection.connectionString.paste",
@@ -1742,20 +1727,17 @@ describe("schema refusals", () => {
     expect(refusalsFor(changed)).toEqual([refusal("unknown-key", "/engines/0/connection/refused/0", "value")]);
   });
 
-  test("a field rule with a pattern, a range and a named check, both host readers and an import are admitted", () => {
+  test("a field rule with a pattern and a range, and an import, are admitted", () => {
     const changed = manifest((m) => {
       connectionOf(m).fieldRules = [
         fieldRule("host", {
           required: randomUUID(),
           format: format("^[a-z]+$"),
           charRange: { min: 3, max: 512, sentence: randomUUID() },
-          check: "hostCheck",
         }),
         fieldRule("database", { format: format("^\\p{L}+$", "u") }),
         fieldRule("user", { required: randomUUID() }),
       ];
-      connectionOf(m).hostHint = "hostHint";
-      connectionOf(m).hostIdentity = "hostIdentity";
       connectionOf(m).import = { label: "Import kubeconfig", importer: "importer" };
     });
 
@@ -1817,34 +1799,12 @@ describe("schema refusals", () => {
     expect(refusalsFor(changed)).toEqual([refusal("wrong-type", "/engines/0/connection/fieldRules/0/charRange/min")]);
   });
 
-  test("a field rule with a fifth key, or without its check, is refused by key", () => {
+  test("a field rule with a key of no check is refused as unknown-key", () => {
     const fifth = manifest(
       (m) => (connectionOf(m).fieldRules = [fieldRule("host", { required: "r", message: randomUUID() })]),
     );
-    const noCheck = manifest((m) => {
-      const rule = fieldRule("host", { required: "r" });
-      delete rule.check;
-      connectionOf(m).fieldRules = [rule];
-    });
 
     expect(refusalsFor(fifth)).toEqual([refusal("unknown-key", "/engines/0/connection/fieldRules/0", "message")]);
-    expect(refusalsFor(noCheck)).toEqual([refusal("missing-key", "/engines/0/connection/fieldRules/0", "check")]);
-  });
-
-  test("a field rule check named in another form is one no-variant refusal", () => {
-    for (const check of ["Host-check", "", "1check", "x".repeat(65), 7]) {
-      const changed = manifest((m) => (connectionOf(m).fieldRules = [fieldRule("host", { check })]));
-
-      expect(refusalsFor(changed)).toEqual([refusal("no-variant", "/engines/0/connection/fieldRules/0/check")]);
-    }
-  });
-
-  test("a host hint named in another form is one no-variant refusal", () => {
-    const hint = manifest((m) => (connectionOf(m).hostHint = "host hint"));
-    const identity = manifest((m) => (connectionOf(m).hostIdentity = "HostIdentity"));
-
-    expect(refusalsFor(hint)).toEqual([refusal("no-variant", "/engines/0/connection/hostHint")]);
-    expect(refusalsFor(identity)).toEqual([refusal("no-variant", "/engines/0/connection/hostIdentity")]);
   });
 
   test("an importer named in another form is refused as pattern-mismatch", () => {
@@ -1861,11 +1821,10 @@ describe("schema refusals", () => {
     expect(refusalsFor(longLabel)).toEqual([refusal("out-of-range", "/engines/0/connection/import/label")]);
   });
 
-  test("a connection string with a scheme, a URL TLS reader, a paste reader and a seed check is admitted", () => {
+  test("a connection string with a scheme, a paste reader and a seed check is admitted", () => {
     const full = manifest((m) => {
       Object.assign(connectionStringOf(m), {
         scheme: "exampledb",
-        urlTls: "urlTls",
         paste: paste(["exampledb://", "Server=\u2026 (ADO.NET)", "x".repeat(128)]),
         seedCheck: "seedCheck",
       });
@@ -1892,11 +1851,9 @@ describe("schema refusals", () => {
     expect(refusalsFor(longest)).toEqual([]);
   });
 
-  test("a URL TLS reader or a seed check named in another form is one no-variant refusal", () => {
-    const urlTls = manifest((m) => Object.assign(connectionStringOf(m), { urlTls: "url-tls", paste: paste() }));
+  test("a seed check named in another form is one no-variant refusal", () => {
     const seedCheck = manifest((m) => (connectionStringOf(m).seedCheck = "Seed"));
 
-    expect(refusalsFor(urlTls)).toEqual([refusal("no-variant", "/engines/0/connection/connectionString/urlTls")]);
     expect(refusalsFor(seedCheck)).toEqual([refusal("no-variant", "/engines/0/connection/connectionString/seedCheck")]);
   });
 
@@ -1978,17 +1935,9 @@ describe("schema refusals", () => {
     }
   });
 
-  test("a paste without its catch-all flag is refused as missing-key", () => {
-    const noFlag = manifest((m) => {
-      const reader = paste();
-      delete reader.catchAll;
-      connectionStringOf(m).paste = reader;
-    });
+  test("a paste with a key it does not name is refused as unknown-key", () => {
     const fourth = manifest((m) => (connectionStringOf(m).paste = { ...paste(), order: 1 }));
 
-    expect(refusalsFor(noFlag)).toEqual([
-      refusal("missing-key", "/engines/0/connection/connectionString/paste", "catchAll"),
-    ]);
     expect(refusalsFor(fourth)).toEqual([
       refusal("unknown-key", "/engines/0/connection/connectionString/paste", "order"),
     ]);
@@ -4493,7 +4442,6 @@ describe("schema refusals", () => {
         fields: ["acmeCertificatePath"],
         scope: "each",
         refusal: "{field} is Kafka only.",
-        projectionRefusal: null,
       },
       // Kafka's own declared fields, and one more it declares with no dialog: its host path field.
       declaredFields: [
@@ -5410,7 +5358,7 @@ describe("rules the schema cannot state", () => {
           fingerprint: false,
           agentIdentity: false,
           dialog: {
-            control: { kind: "text", typing: "verbatim", monospace: true, numeric: false },
+            control: { kind: "text", typing: "verbatim", monospace: true },
             save: "nonEmpty",
             icon: "key",
           },
@@ -6075,9 +6023,7 @@ describe("rules the schema cannot state", () => {
       connection.dialog.placeholders = [{ field: "tenantNote", text: "note" }];
       connection.dialog.shownWhen = [{ field: "tenantNote", when: { field: "brokerMode", equals: "a" } }];
       connection.dialog.absentValues = [{ field: "brokerMode", value: "a" }];
-      connection.fieldRules = [
-        { field: "tenantNote", required: "Note is required.", format: null, charRange: null, check: null },
-      ];
+      connection.fieldRules = [{ field: "tenantNote", required: "Note is required.", format: null, charRange: null }];
     });
     expect(refusalsFor(admitted)).toEqual([]);
 
@@ -6104,7 +6050,7 @@ describe("rules the schema cannot state", () => {
       ],
       [
         "a field rule",
-        (c) => (c.fieldRules = [{ field: "otherNote", required: "r", format: null, charRange: null, check: null }]),
+        (c) => (c.fieldRules = [{ field: "otherNote", required: "r", format: null, charRange: null }]),
         "/engines/0/connection/fieldRules/0/field",
       ],
     ];
@@ -6777,40 +6723,12 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(single)).toEqual([]);
   });
 
-  test("a host reader on an engine without a host field is refused as host-reader-without-host", () => {
-    const changed = manifest((m) => {
-      connectionOf(m).fields = ["user", "password", "database"];
-      connectionOf(m).hostHint = "hostHint";
-      connectionOf(m).hostIdentity = "hostIdentity";
-    });
-    const withHost = manifest((m) => {
-      connectionOf(m).hostHint = "hostHint";
-      connectionOf(m).hostIdentity = "hostIdentity";
-    });
-
-    expect(refusalsFor(changed)).toEqual([
-      refusal("host-reader-without-host", "/engines/0/connection/hostHint"),
-      refusal("host-reader-without-host", "/engines/0/connection/hostIdentity"),
-    ]);
-    expect(refusalsFor(withHost)).toEqual([]);
-  });
-
   test("a scheme on an engine whose connection string reads no paste is refused as scheme-without-paste", () => {
     const changed = manifest((m) => (connectionStringOf(m).scheme = "kafka"));
     const withPaste = manifest((m) => Object.assign(connectionStringOf(m), { scheme: "kafka", paste: paste() }));
 
     expect(refusalsFor(changed)).toEqual([
       refusal("scheme-without-paste", "/engines/0/connection/connectionString/scheme"),
-    ]);
-    expect(refusalsFor(withPaste)).toEqual([]);
-  });
-
-  test("a URL TLS reader on an engine whose connection string reads no paste is refused as url-tls-without-paste", () => {
-    const changed = manifest((m) => (connectionStringOf(m).urlTls = "urlTls"));
-    const withPaste = manifest((m) => Object.assign(connectionStringOf(m), { urlTls: "urlTls", paste: paste() }));
-
-    expect(refusalsFor(changed)).toEqual([
-      refusal("url-tls-without-paste", "/engines/0/connection/connectionString/urlTls"),
     ]);
     expect(refusalsFor(withPaste)).toEqual([]);
   });
@@ -6980,17 +6898,6 @@ describe("rules the schema cannot state", () => {
       refusal("url-form-tls-mode-unlisted", "/engines/0/connection/connectionString/paste/urlForm/schemes/1/tls"),
       refusal("url-form-tls-mode-unlisted", "/engines/0/connection/connectionString/paste/urlForm/schemes/2/tls"),
     ]);
-  });
-
-  test("a URL TLS reader beside a URL form is refused as url-tls-with-url-form", () => {
-    const form = urlFormPaste([["exampledb", 7443, null]]);
-    const beside = manifest((m) => Object.assign(connectionStringOf(m), { urlTls: "urlTls", paste: form }));
-    const withReader = manifest((m) => Object.assign(connectionStringOf(m), { urlTls: "urlTls", paste: paste() }));
-
-    expect(refusalsFor(beside)).toEqual([
-      refusal("url-tls-with-url-form", "/engines/0/connection/connectionString/urlTls"),
-    ]);
-    expect(refusalsFor(withReader)).toEqual([]);
   });
 
   test("a TLS mode listed after one the provider contract orders after it is refused as tls-mode-order, at each such mode", () => {
@@ -7396,7 +7303,6 @@ describe("rules the schema cannot state", () => {
       fields: ["host"],
       scope: "each",
       refusal: "{field} is Kafka only.",
-      projectionRefusal: null,
     };
 
     expect(connectionOf(unseeded).seedOnly).toBeNull();
@@ -10329,7 +10235,7 @@ describe("an engine that reaches the whole server when its server-level field is
         fingerprint: false,
         agentIdentity: true,
         dialog: {
-          control: { kind: "text", typing: "unchecked", monospace: false, numeric: false },
+          control: { kind: "text", typing: "unchecked", monospace: false },
           save: "typed",
           icon: null,
         },
@@ -10720,7 +10626,7 @@ describe("one engine declaration", () => {
       refusals: [refusal("refused-field-declared", "/connection/refused/0")],
     });
   });
-  test("an engine declaration's field rules and host readers are held to the rules the schema cannot state, at pointers into it", () => {
+  test("an engine declaration's field rules are held to the rules the schema cannot state, at pointers into it", () => {
     const declaration = engine();
     declaration.connection.fields = ["user", "password", "database"];
     declaration.connection.fieldRules = [
@@ -10728,7 +10634,6 @@ describe("one engine declaration", () => {
       fieldRule("user", { required: "r" }),
       fieldRule("warehouse"),
     ];
-    declaration.connection.hostIdentity = "hostIdentity";
 
     expect(validator.validateEngine(declaration)).toEqual({
       admitted: false,
@@ -10738,21 +10643,17 @@ describe("one engine declaration", () => {
         refusal("field-rule-duplicate", "/connection/fieldRules/1/field"),
         refusal("field-rule-empty", "/connection/fieldRules/2"),
         refusal("field-undeclared", "/connection/fieldRules/2/field"),
-        refusal("host-reader-without-host", "/connection/hostIdentity"),
       ],
     });
   });
 
   test("an engine declaration's connection string is held to the rules the schema cannot state, at pointers into it", () => {
     const declaration = engine();
-    Object.assign(declaration.connection.connectionString, { scheme: "exampledb", urlTls: "urlTls" });
+    Object.assign(declaration.connection.connectionString, { scheme: "exampledb" });
 
     expect(validator.validateEngine(declaration)).toEqual({
       admitted: false,
-      refusals: [
-        refusal("scheme-without-paste", "/connection/connectionString/scheme"),
-        refusal("url-tls-without-paste", "/connection/connectionString/urlTls"),
-      ],
+      refusals: [refusal("scheme-without-paste", "/connection/connectionString/scheme")],
     });
   });
 
@@ -11037,16 +10938,12 @@ describe("refusals carry no value", () => {
             required: "Host is required.",
             format: { pattern: { source: "^[a-z]+$", flags: "u" }, sentence: "Host must be letters." },
             charRange: { min: 1, max: 9, sentence: "Host is too long." },
-            check: "hostCheck",
           }),
         ];
-        connectionOf(m).hostHint = "hostHint";
-        connectionOf(m).hostIdentity = "hostIdentity";
         connectionOf(m).import = { label: "Import kubeconfig", importer: "importer" };
         connectionOf(m).refused = [{ field: "region", refusal: "Region is refused." }];
         Object.assign(connectionStringOf(m), {
           scheme: "exampledb",
-          urlTls: "urlTls",
           paste: { reader: "pasteReader", catchAll: true, formats: ["exampledb://"] },
           seedCheck: "seedCheck",
         });
@@ -13133,5 +13030,123 @@ describe("the optional facts of the SQL text and the SQL writing", () => {
     expect(refusalsFor(refused(false))).toEqual([]);
     // The refused form is a branch of the migration's oneOf, so a key it does not name fails every branch.
     expect(refusalsFor(refused(true))).toEqual([refusal("no-variant", `${ENGINE}/migrationDdl`)]);
+  });
+});
+
+describe("the optional facts of the connection", () => {
+  const CONNECTION = "/engines/0/connection";
+  /** The fixture's engine with one public text field of its own, `routeNote`, drawn by a text box `control` describes. */
+  const declaringRouteNote = (m: Json, control: Json): void => {
+    connectionOf(m).fields.push("routeNote");
+    connectionOf(m).declaredFields = [
+      {
+        name: "routeNote",
+        class: "public",
+        cacheKey: false,
+        resolvable: false,
+        fingerprint: false,
+        agentIdentity: false,
+        dialog: { control, save: "typed", icon: null },
+      },
+    ];
+    connectionOf(m).dialog.labels = [{ field: "routeNote", text: "Route note" }];
+  };
+  const readerPaste = (members: Json = {}) => ({
+    reader: "pasteReader",
+    formats: ["exampledb://"],
+    claims: ["exampledb://"],
+    ...members,
+  });
+  const formPaste = (members: Json = {}) => ({
+    reader: null,
+    formats: ["exampledb://"],
+    urlForm: {
+      schemes: [{ scheme: "exampledb", defaultPort: 7443, tls: null }],
+      user: false,
+      database: false,
+      ...members,
+    },
+  });
+  // Each converted member by its path, the rule its explicit none is refused as, the pointer of that refusal, a change
+  // that leaves it out and a change that states its explicit none (#3247): absence is the member's only spelling of none.
+  const converted: readonly (readonly [string, SchemaRefusalRule, string, (m: Json) => void, (m: Json) => void])[] = [
+    [
+      "connectionString/paste/catchAll",
+      "value-not-allowed",
+      "connectionString/paste/catchAll",
+      (m) => (connectionStringOf(m).paste = readerPaste()),
+      (m) => (connectionStringOf(m).paste = readerPaste({ catchAll: false })),
+    ],
+    [
+      "connectionString/paste/urlForm/queryParameter",
+      "wrong-type",
+      "connectionString/paste/urlForm/queryParameter",
+      (m) => (connectionStringOf(m).paste = formPaste()),
+      (m) => (connectionStringOf(m).paste = formPaste({ queryParameter: null })),
+    ],
+    [
+      "declaredFields/0/dialog/control/numeric",
+      // The control is a branch of the dialog's oneOf, so a value no branch admits fails every branch.
+      "no-variant",
+      "declaredFields/0/dialog",
+      (m) => declaringRouteNote(m, { kind: "text", typing: "free", monospace: false }),
+      (m) => declaringRouteNote(m, { kind: "text", typing: "free", monospace: false, numeric: false }),
+    ],
+    [
+      "dialog/shownWhen",
+      "too-few",
+      "dialog/shownWhen",
+      (m) => delete connectionOf(m).dialog.shownWhen,
+      (m) => (connectionOf(m).dialog.shownWhen = []),
+    ],
+    ["import", "wrong-type", "import", (m) => delete connectionOf(m).import, (m) => (connectionOf(m).import = null)],
+  ];
+
+  test.each(converted)(
+    "a manifest that leaves out %s is admitted, and one stating its explicit none is refused as %s",
+    (_member, rule, pointer, leaveOut, stateNone) => {
+      expect(refusalsFor(manifest(leaveOut))).toEqual([]);
+      expect(refusalsFor(manifest(stateNone))).toEqual([refusal(rule, `${CONNECTION}/${pointer}`)]);
+    },
+  );
+
+  // Each deleted member is named by a function the package would export: no engine stated one and Studio bound none,
+  // so each is gone from the schema and refused as any unknown key is (#3247).
+  test("a manifest stating a host hint, a host identity, a URL TLS reader or a field rule check is refused as an unknown key", () => {
+    const stated = (change: (m: Json) => void) => refusalsFor(manifest(change));
+
+    expect(stated((m) => (connectionOf(m).hostHint = "hostHint"))).toEqual([
+      refusal("unknown-key", CONNECTION, "hostHint"),
+    ]);
+    expect(stated((m) => (connectionOf(m).hostIdentity = "hostIdentity"))).toEqual([
+      refusal("unknown-key", CONNECTION, "hostIdentity"),
+    ]);
+    expect(stated((m) => Object.assign(connectionStringOf(m), { urlTls: "urlTls", paste: readerPaste() }))).toEqual([
+      refusal("unknown-key", `${CONNECTION}/connectionString`, "urlTls"),
+    ]);
+    expect(
+      stated(
+        (m) =>
+          (connectionOf(m).fieldRules = [
+            { field: "host", required: "Enter a host.", format: null, charRange: null, check: "hostCheck" },
+          ]),
+      ),
+    ).toEqual([refusal("unknown-key", `${CONNECTION}/fieldRules/0`, "check")]);
+  });
+
+  test("a seed-only block stating a projection refusal is refused as an unknown key", () => {
+    // Nothing read the sentence since the served records replaced the generated catalog: another engine's seed carrying
+    // a seed-only field is refused at load, and its projection copies only the fields its own engine declares.
+    const stated = manifest(
+      (m) =>
+        (connectionOf(m).seedOnly = {
+          fields: ["database"],
+          scope: "each",
+          refusal: "{field} is ExampleDB only.",
+          projectionRefusal: 'Seed connection "{id}" of type "{type}" carries an ExampleDB field.',
+        }),
+    );
+
+    expect(refusalsFor(stated)).toEqual([refusal("unknown-key", `${CONNECTION}/seedOnly`, "projectionRefusal")]);
   });
 });

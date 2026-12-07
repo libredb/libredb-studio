@@ -263,14 +263,12 @@ describe("declared field rules (Databend design 6.3)", () => {
       required: E.USER_REQUIRED,
       format: null,
       charRange: null,
-      check: null,
     });
     expect(rules.get("password")).toEqual({
       field: "password",
       required: E.PASSWORD_REQUIRED,
       format: null,
       charRange: null,
-      check: null,
     });
     expect(rules.get("user")?.required).toBe(refuse({ user: "" }));
     expect(rules.get("password")?.required).toBe(refuse({ password: "" }));

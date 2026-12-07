@@ -14,8 +14,8 @@
  * paste, the SQL writing and migration DDL functions of its own it may name besides Studio's shared ones (the SDK's
  * `PACKAGE_SQL_WRITING_SLOTS` and `PACKAGE_MIGRATION_DDL_SLOTS`), each read as a name of the table only where it is no
  * shared name at its slot, and the function its container discovery names; every other function name a declaration
- * states (its URL TLS reader, hints, field rule checks, and its shared SQL writing and migration DDL names, among them)
- * is decided elsewhere and is never looked up in the table. `checkProviderModule` holds the table to the names both
+ * states (its shared SQL writing and migration DDL names among them) is decided elsewhere and is never looked up in the
+ * table. `checkProviderModule` holds the table to the names both
  * ways.
  *
  * `checkFunctionAnswer` holds an answer to its slot's form and bound, for the slots whose answer form the SDK states,

@@ -1553,7 +1553,7 @@ describe("the function table", () => {
     expect(checkProviderModule(withImporter((r) => (r.functions.exampledb.importProfile = "importProfile")))).toEqual([
       refusal("function-not-a-function", "/functions/exampledb/importProfile"),
     ]);
-    expect(checkProviderModule(withImporter((r) => (r.manifest.engines[0].connection.import = null)))).toEqual([
+    expect(checkProviderModule(withImporter((r) => delete r.manifest.engines[0].connection.import))).toEqual([
       refusal("function-undeclared", "/functions/exampledb/importProfile", { key: "importProfile" }),
     ]);
   });

@@ -1092,28 +1092,6 @@
             "$ref": "#/$defs/fieldRule"
           }
         },
-        "hostHint": {
-          "description": "The function that answers, from the text in the Host box, the sentence the dialog draws in place of the static Host hint while it answers one; null where the engine has none.",
-          "oneOf": [
-            {
-              "$ref": "#/$defs/functionName"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "hostIdentity": {
-          "description": "The function that answers the server a Host text names, for telling whether a pasted connection string names the server already in the box; null where the text trimmed and lower-cased is its identity.",
-          "oneOf": [
-            {
-              "$ref": "#/$defs/functionName"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "import": {
           "$ref": "#/$defs/connectionImport"
         },
@@ -1150,9 +1128,6 @@
         "hostUriSchemes",
         "credentialWarnings",
         "fieldRules",
-        "hostHint",
-        "hostIdentity",
-        "import",
         "connectBudgetMs"
       ],
       "additionalProperties": false
@@ -1192,7 +1167,7 @@
       "pattern": "^[a-z][A-Za-z0-9]{0,63}$"
     },
     "fieldRule": {
-      "description": "The checks on one field: a blank field is refused with required; a field that is not blank must match format, then hold a length within charRange, then pass check. A rule states at least one of them.",
+      "description": "The checks on one field: a blank field is refused with required; a field that is not blank must match format, then hold a length within charRange. A rule states at least one of them.",
       "type": "object",
       "properties": {
         "field": {
@@ -1209,20 +1184,9 @@
         },
         "charRange": {
           "$ref": "#/$defs/fieldCharRange"
-        },
-        "check": {
-          "description": "The function that reads a field that passes format and charRange and answers its refusal sentence, or nothing where it passes; null where the field has none.",
-          "oneOf": [
-            {
-              "$ref": "#/$defs/functionName"
-            },
-            {
-              "type": "null"
-            }
-          ]
         }
       },
-      "required": ["field", "required", "format", "charRange", "check"],
+      "required": ["field", "required", "format", "charRange"],
       "additionalProperties": false
     },
     "fieldFormat": {
@@ -1289,8 +1253,8 @@
       "maximum": 300000
     },
     "connectionImport": {
-      "description": "An import the connection dialog offers for a new connection: the action's label, and the function that reads a pasted text into entries, one of which fills the form, without throwing; null where the dialog offers none.",
-      "type": ["object", "null"],
+      "description": "An import the connection dialog offers for a new connection: the action's label, and the function that reads a pasted text into entries, one of which fills the form, without throwing; left out where the dialog offers none.",
+      "type": "object",
       "properties": {
         "label": {
           "type": "string",
@@ -1365,11 +1329,12 @@
           }
         },
         "shownWhen": {
-          "description": "The fields the dialog draws only while another field holds one value; a field hidden by its condition is neither saved nor required.",
+          "description": "The fields the dialog draws only while another field holds one value; a field hidden by its condition is neither saved nor required. Left out where the dialog draws every field.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/fieldShownWhen"
-          }
+          },
+          "minItems": 1
         },
         "absentValues": {
           "description": "The value a connection that leaves a field absent is read as, declared for a field a condition reads.",
@@ -1379,7 +1344,7 @@
           }
         }
       },
-      "required": ["order", "labels", "hints", "placeholders", "placement", "options", "shownWhen", "absentValues"],
+      "required": ["order", "labels", "hints", "placeholders", "placement", "options", "absentValues"],
       "additionalProperties": false
     },
     "fieldLabel": {
@@ -1673,20 +1638,13 @@
           "pattern": "^(?:[^{}]|\\{field\\})*$",
           "minLength": 1,
           "maxLength": 2000
-        },
-        "projectionRefusal": {
-          "description": "The sentence that refuses a seed connection of another type carrying the fields when it is projected, in which {id} and {type} stand for the connection's id and type; null where the projection has none.",
-          "type": ["string", "null"],
-          "pattern": "^(?:[^{}]|\\{id\\}|\\{type\\})*$",
-          "minLength": 1,
-          "maxLength": 2000
         }
       },
-      "required": ["fields", "scope", "refusal", "projectionRefusal"],
+      "required": ["fields", "scope", "refusal"],
       "additionalProperties": false
     },
     "connectionStringOffer": {
-      "description": "What an engine's connection string is. accepted: whether the provider opens what a connection string names. dialogOffersUri: whether the connection dialog offers a connection string box. scheme: the one URI scheme shown for the engine. urlTls: the function that reads the TLS a URL's query carries. paste: how the engine reads a connection string pasted into the dialog's Paste URL box. seedCheck: the function Studio runs on a seed file's connection before any socket.",
+      "description": "What an engine's connection string is. accepted: whether the provider opens what a connection string names. dialogOffersUri: whether the connection dialog offers a connection string box. scheme: the one URI scheme shown for the engine. paste: how the engine reads a connection string pasted into the dialog's Paste URL box. seedCheck: the function Studio runs on a seed file's connection before any socket.",
       "type": "object",
       "properties": {
         "accepted": {
@@ -1699,17 +1657,6 @@
           "description": "The one URI scheme shown for the engine, lower-case as the parser reads a pasted scheme, of a form the engine's paste reads, and one its URL form lists where the paste states one; null where the engine has none. It names no alias the paste also accepts.",
           "type": ["string", "null"],
           "pattern": "^[a-z][a-z0-9+.-]{0,31}$"
-        },
-        "urlTls": {
-          "description": "The function that reads the TLS a URL's query carries into a mode the connection form can hold, or keeps the parameter as written where no mode expresses it, never a weaker mode than the engine's driver applies; only the engine's named paste reader calls it, so it stands beside no URL form. Null where the engine's URL carries no TLS in its query.",
-          "oneOf": [
-            {
-              "$ref": "#/$defs/functionName"
-            },
-            {
-              "type": "null"
-            }
-          ]
         },
         "paste": {
           "$ref": "#/$defs/connectionStringPaste"
@@ -1726,11 +1673,11 @@
           ]
         }
       },
-      "required": ["accepted", "dialogOffersUri", "scheme", "urlTls", "paste", "seedCheck"],
+      "required": ["accepted", "dialogOffersUri", "scheme", "paste", "seedCheck"],
       "additionalProperties": false
     },
     "connectionStringPaste": {
-      "description": "How an engine reads a pasted connection string; null where the Paste URL box never names the engine. It states exactly one reading: a named reader, or, with reader null, a URL form. reader: the function of the package's function table Studio calls on its server, never in a browser, with a pasted text one of the claims claims, of at most 16,384 UTF-8 bytes, which answers the fields it read with its notices and cautions, a refusal, or that it does not read the text; null where the paste states a URL form. catchAll: whether it claims generic transport schemes other readers may claim on their own hosts, so Studio offers it a paste after every other reader. formats: the forms the Paste URL box names for the engine, each one that the paste connects with; for a URL form, exactly its schemes, each written <scheme>://, in the form's order. urlForm: the URL form Studio's own URL reader reads; absent where the paste names a reader. claims: for a paste that names a reader, the texts it claims, each a prefix of 1 to 64 printable ASCII characters with no upper-case letter, matched against the paste trimmed, with its scheme lower-cased and its first characters compared without letter case; the connection dialog and the VS Code extension offer a text to the reader on Studio's server only where it starts with one, and the reader may still answer that it does not read it; absent where the paste states a URL form.",
+      "description": "How an engine reads a pasted connection string; null where the Paste URL box never names the engine. It states exactly one reading: a named reader, or, with reader null, a URL form. reader: the function of the package's function table Studio calls on its server, never in a browser, with a pasted text one of the claims claims, of at most 16,384 UTF-8 bytes, which answers the fields it read with its notices and cautions, a refusal, or that it does not read the text; null where the paste states a URL form. catchAll: true where it claims generic transport schemes other readers may claim on their own hosts, so Studio offers it a paste after every other reader; left out where it claims none. formats: the forms the Paste URL box names for the engine, each one that the paste connects with; for a URL form, exactly its schemes, each written <scheme>://, in the form's order. urlForm: the URL form Studio's own URL reader reads; absent where the paste names a reader. claims: for a paste that names a reader, the texts it claims, each a prefix of 1 to 64 printable ASCII characters with no upper-case letter, matched against the paste trimmed, with its scheme lower-cased and its first characters compared without letter case; the connection dialog and the VS Code extension offer a text to the reader on Studio's server only where it starts with one, and the reader may still answer that it does not read it; absent where the paste states a URL form.",
       "type": ["object", "null"],
       "properties": {
         "reader": {
@@ -1744,7 +1691,7 @@
           ]
         },
         "catchAll": {
-          "type": "boolean"
+          "const": true
         },
         "formats": {
           "type": "array",
@@ -1771,11 +1718,11 @@
           "uniqueItems": true
         }
       },
-      "required": ["reader", "catchAll", "formats"],
+      "required": ["reader", "formats"],
       "additionalProperties": false
     },
     "connectionStringUrlForm": {
-      "description": "How Studio's own URL reader fills the connection form from a pasted URL of one of the listed schemes, in the browser and in the VS Code extension's backend, with no package code. It always fills host (the URL's host, localhost where empty), port (the URL's, else the scheme's default port) and password (the first occurrence of the query parameter where the query names it, an empty value included, else the URL's password, percent-decoded), and sets the scheme's TLS mode. schemes: the schemes it reads, each once. user: whether it fills user from the URL's user, percent-decoded. database: whether it fills database from the URL's path after its first slash, percent-decoded. queryParameter: the name of the query parameter that carries the password, matched in its letter case; null where only the URL's password carries it.",
+      "description": "How Studio's own URL reader fills the connection form from a pasted URL of one of the listed schemes, in the browser and in the VS Code extension's backend, with no package code. It always fills host (the URL's host, localhost where empty), port (the URL's, else the scheme's default port) and password (the first occurrence of the query parameter where the query names it, an empty value included, else the URL's password, percent-decoded), and sets the scheme's TLS mode. schemes: the schemes it reads, each once. user: whether it fills user from the URL's user, percent-decoded. database: whether it fills database from the URL's path after its first slash, percent-decoded. queryParameter: the name of the query parameter that carries the password, matched in its letter case; left out where only the URL's password carries it.",
       "type": "object",
       "properties": {
         "schemes": {
@@ -1793,11 +1740,11 @@
           "type": "boolean"
         },
         "queryParameter": {
-          "type": ["string", "null"],
+          "type": "string",
           "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,63}$"
         }
       },
-      "required": ["schemes", "user", "database", "queryParameter"],
+      "required": ["schemes", "user", "database"],
       "additionalProperties": false
     },
     "billedComputeAlways": {
@@ -2110,7 +2057,7 @@
       "additionalProperties": false
     },
     "declaredTextControl": {
-      "description": "A one-line text box. typing: what the browser may do with the text: free, nothing switched off; unfilled, no autofill; unchecked, no autofill and no spell check; verbatim, no autofill, spell check, autocorrection or capitalisation. monospace: drawn in a fixed-width font. numeric: a touch keyboard offers digits.",
+      "description": "A one-line text box. typing: what the browser may do with the text: free, nothing switched off; unfilled, no autofill; unchecked, no autofill and no spell check; verbatim, no autofill, spell check, autocorrection or capitalisation. monospace: drawn in a fixed-width font. numeric: true where a touch keyboard offers digits; left out where it offers the engine's whole keyboard.",
       "type": "object",
       "properties": {
         "kind": {
@@ -2124,10 +2071,10 @@
           "type": "boolean"
         },
         "numeric": {
-          "type": "boolean"
+          "const": true
         }
       },
-      "required": ["kind", "typing", "monospace", "numeric"],
+      "required": ["kind", "typing", "monospace"],
       "additionalProperties": false
     },
     "declaredTextareaControl": {

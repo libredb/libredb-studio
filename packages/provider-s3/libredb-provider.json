@@ -53,7 +53,6 @@
           "accepted": false,
           "dialogOffersUri": false,
           "scheme": null,
-          "urlTls": null,
           "paste": null,
           "seedCheck": null
         },
@@ -143,7 +142,6 @@
           ],
           "placement": [],
           "options": [],
-          "shownWhen": [],
           "absentValues": []
         },
         "hostUriSchemes": [
@@ -179,8 +177,7 @@
               "min": 3,
               "max": 512,
               "sentence": "Access key ID holds 3 to 512 characters, because S3 servers issue no shorter ID and it is sent inside the signed Authorization header. Nothing was sent."
-            },
-            "check": null
+            }
           },
           {
             "field": "database",
@@ -192,8 +189,7 @@
               },
               "sentence": "Bucket must be 1 to 255 letters, digits, dots, hyphens or underscores, starting and ending with a letter or digit. Nothing was sent."
             },
-            "charRange": null,
-            "check": null
+            "charRange": null
           },
           {
             "field": "region",
@@ -205,13 +201,9 @@
               },
               "sentence": "Region must be 1 to 64 letters, digits, hyphens or underscores, such as us-east-1. Nothing was sent."
             },
-            "charRange": null,
-            "check": null
+            "charRange": null
           }
         ],
-        "hostHint": null,
-        "hostIdentity": null,
-        "import": null,
         "connectBudgetMs": null
       },
       "facets": {
