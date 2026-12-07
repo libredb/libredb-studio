@@ -36,14 +36,14 @@ import type {
 import type { ConnectionFormEntry } from "@/lib/db/engine-catalog/projection";
 
 type Connection = EngineDeclaration["connection"];
-type ConnectionStringOffer = Connection["connectionString"];
+type ConnectionStringOffer = NonNullable<Connection["connectionString"]>;
 type DeclaredPaste = NonNullable<ConnectionStringOffer["paste"]>;
 
 /** The members of an admitted declaration's connection `composeConnection` reads, each as the declaration states it. */
 export interface ConnectionSource {
   readonly declaredFields?: Connection["declaredFields"];
   readonly seedOnly?: Connection["seedOnly"];
-  readonly connectionString: Pick<ConnectionStringOffer, "dialogOffersUri">;
+  readonly connectionString?: Pick<ConnectionStringOffer, "accepted" | "dialogOffersUri">;
   readonly agentCredential?: Connection["agentCredential"];
   readonly readsTrustMaterial?: Connection["readsTrustMaterial"];
   readonly serverLevel?: Connection["serverLevel"];
@@ -61,15 +61,16 @@ export interface ComposedDeclaredField extends Omit<DeclaredConnectionField, "re
  * An admitted declaration's connection as the server's readers take it, each member required: the fields the engine
  * declares for itself, none where it declares none; its seed-only row, its seed agent credential as the declaration
  * states it, the fields that supersede it, with no form of its own (the claim requests take the form the agent
- * credential form claim names, `projectClaimRequests`), and its server level, null where it states none; whether its
- * dialog offers a connection string box, false where it offers none; whether its provider is handed the operator's
+ * credential form claim names, `projectClaimRequests`), and its server level, null where it states none; whether a
+ * connection string names its local file, false where the file is named by its database alone, and whether its dialog
+ * offers a connection string box, false where it offers none; whether its provider is handed the operator's
  * trust material, false where it is handed none; the fields it refuses by name and the credentials it warns about,
  * none where it states none; and its connect budget, null where it takes the host's default.
  */
 export interface ComposedConnection {
   readonly declaredFields: readonly ComposedDeclaredField[];
   readonly seedOnly: SeedOnly | null;
-  readonly connectionString: { readonly dialogOffersUri: boolean };
+  readonly connectionString: { readonly accepted: boolean; readonly dialogOffersUri: boolean };
   readonly agentCredential: AgentCredential | null;
   readonly readsTrustMaterial: boolean;
   readonly serverLevel: ServerLevel | null;
@@ -92,8 +93,10 @@ export function composeConnection(connection: ConnectionSource): ComposedConnect
     ),
     seedOnly: connection.seedOnly ?? absentReading("engines[].connection.seedOnly"),
     connectionString: Object.freeze({
+      accepted:
+        connection.connectionString?.accepted ?? absentReading("engines[].connection.connectionString.accepted"),
       dialogOffersUri:
-        connection.connectionString.dialogOffersUri ??
+        connection.connectionString?.dialogOffersUri ??
         absentReading("engines[].connection.connectionString.dialogOffersUri"),
     }),
     agentCredential: connection.agentCredential ?? absentReading("engines[].connection.agentCredential"),
@@ -228,18 +231,19 @@ export interface ComposedStringEntry {
 
 /**
  * `entry`, the scheme, paste and seed check of an engine's connection string offer as its projected entry or its
- * admitted declaration states them, composed (`ComposedStringEntry`): the scheme null where the engine shows none, the
- * paste null where the engine reads none, and the seed check null where the engine is not checked at load. Frozen.
+ * admitted declaration states them, undefined where a declaration leaves its offer out, composed
+ * (`ComposedStringEntry`): the scheme null where the engine shows none, the paste null where the engine reads none, and
+ * the seed check null where the engine is not checked at load. Frozen.
  */
 export function composeStringEntry(
-  entry: Pick<ConnectionStringOffer, "scheme" | "paste" | "seedCheck">,
+  entry: Pick<ConnectionStringOffer, "scheme" | "paste" | "seedCheck"> | undefined,
 ): ComposedStringEntry {
   return Object.freeze({
-    scheme: entry.scheme ?? absentReading("engines[].connection.connectionString.scheme"),
+    scheme: entry?.scheme ?? absentReading("engines[].connection.connectionString.scheme"),
     paste:
-      entry.paste === undefined
+      entry?.paste === undefined
         ? absentReading("engines[].connection.connectionString.paste")
         : composePaste(entry.paste),
-    seedCheck: entry.seedCheck ?? absentReading("engines[].connection.connectionString.seedCheck"),
+    seedCheck: entry?.seedCheck ?? absentReading("engines[].connection.connectionString.seedCheck"),
   });
 }

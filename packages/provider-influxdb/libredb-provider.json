@@ -45,9 +45,6 @@
         "defaults": {
           "port": 8086
         },
-        "connectionString": {
-          "accepted": false
-        },
         "tls": {
           "modes": [
             "disable",
@@ -1624,9 +1621,6 @@
             "refusal": "InfluxDB 3 has no user name: clear User and put the token in Token."
           }
         ],
-        "connectionString": {
-          "accepted": false
-        },
         "tls": {
           "modes": [
             "disable",

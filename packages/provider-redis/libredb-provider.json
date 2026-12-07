@@ -46,7 +46,6 @@
           "port": 6379
         },
         "connectionString": {
-          "accepted": false,
           "scheme": "redis",
           "paste": {
             "formats": [

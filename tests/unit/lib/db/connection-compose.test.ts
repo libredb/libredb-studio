@@ -89,8 +89,12 @@ const LEFT_OUT: readonly (readonly [AbsentReadingMember, () => unknown])[] = [
   [`${CONNECTION}.declaredFields`, () => composeConnection(connectionWithout("declaredFields")).declaredFields],
   [`${CONNECTION}.seedOnly`, () => composeConnection(connectionWithout("seedOnly")).seedOnly],
   [
+    `${CONNECTION}.connectionString.accepted`,
+    () => composeConnection(connectionWithout("connectionString")).connectionString.accepted,
+  ],
+  [
     `${CONNECTION}.connectionString.dialogOffersUri`,
-    () => composeConnection({ ...smallestEngine().connection, connectionString: {} }).connectionString.dialogOffersUri,
+    () => composeConnection(connectionWithout("connectionString")).connectionString.dialogOffersUri,
   ],
   [`${CONNECTION}.agentCredential`, () => composeConnection(connectionWithout("agentCredential")).agentCredential],
   [
@@ -156,7 +160,10 @@ describe("composing an engine's connection", () => {
     expect(composed).toEqual({
       declaredFields: absentReading("engines[].connection.declaredFields"),
       seedOnly: absentReading("engines[].connection.seedOnly"),
-      connectionString: { dialogOffersUri: absentReading("engines[].connection.connectionString.dialogOffersUri") },
+      connectionString: {
+        accepted: absentReading("engines[].connection.connectionString.accepted"),
+        dialogOffersUri: absentReading("engines[].connection.connectionString.dialogOffersUri"),
+      },
       agentCredential: absentReading("engines[].connection.agentCredential"),
       readsTrustMaterial: absentReading("engines[].connection.readsTrustMaterial"),
       serverLevel: absentReading("engines[].connection.serverLevel"),
@@ -202,6 +209,16 @@ describe("composing an engine's connection", () => {
     const value = composed();
     expect(value).not.toBeUndefined();
     expect(value).toEqual(absentReading(member));
+  });
+
+  test("a connection that leaves its connection string out accepts none, offers no URI and reads no paste", () => {
+    const connection = connectionWithout("connectionString");
+
+    expect(composeConnection(connection).connectionString).toEqual({ accepted: false, dialogOffersUri: false });
+    expect(composeStringEntry(connection.connectionString)).toEqual({ scheme: null, paste: null, seedCheck: null });
+    // The control: an acceptance and a box the record states are composed as it states them.
+    const stated = composeConnection({ ...connection, connectionString: { accepted: true, dialogOffersUri: true } });
+    expect(stated.connectionString).toEqual({ accepted: true, dialogOffersUri: true });
   });
 
   test("a field rule that leaves its range out refuses no length", () => {

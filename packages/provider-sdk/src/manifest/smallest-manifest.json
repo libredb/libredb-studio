@@ -31,9 +31,6 @@
       "connection": {
         "fields": [],
         "defaults": {},
-        "connectionString": {
-          "accepted": false
-        },
         "tls": {
           "modes": []
         },

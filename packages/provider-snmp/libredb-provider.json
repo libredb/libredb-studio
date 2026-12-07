@@ -43,9 +43,6 @@
         "defaults": {
           "port": 161
         },
-        "connectionString": {
-          "accepted": false
-        },
         "tls": {
           "modes": []
         },

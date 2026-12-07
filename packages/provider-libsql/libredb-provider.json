@@ -46,7 +46,6 @@
           "port": 8080
         },
         "connectionString": {
-          "accepted": true,
           "dialogOffersUri": true,
           "scheme": "libsql",
           "paste": {

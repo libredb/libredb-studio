@@ -72,9 +72,6 @@
           "location"
         ],
         "defaults": {},
-        "connectionString": {
-          "accepted": false
-        },
         "tls": {
           "modes": []
         },

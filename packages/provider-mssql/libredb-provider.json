@@ -48,7 +48,6 @@
           "port": 1433
         },
         "connectionString": {
-          "accepted": false,
           "scheme": "mssql",
           "paste": {
             "reader": "pasteReader",

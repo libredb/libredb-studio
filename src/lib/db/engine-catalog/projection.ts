@@ -14,8 +14,9 @@
  * The connection tables answer, per engine, the fields its connection takes (`connection.fields`), the fields only its
  * provider reads and how a seed of another type that carries one is refused (`connection.seedOnly`), the fields it
  * refuses by name (`connection.refused`), the credentials it warns about (`connection.credentialWarnings`), whether its
- * provider is handed the operator's trust material (`connection.readsTrustMaterial`), and whether its provider opens a
- * connection string and its dialog offers one (`connection.connectionString.accepted` and `dialogOffersUri`).
+ * provider is handed the operator's trust material (`connection.readsTrustMaterial`), and whether a connection string
+ * names the local file its provider opens and its dialog offers one (`connection.connectionString.accepted` and
+ * `dialogOffersUri`, each composed, false where the declaration leaves it out).
  *
  * The connection forms answer, per engine, what its connection dialog draws: its `displayName`, and of its
  * `connection` the `defaults`, the `tls` offer, the `dialog`, the `hostUriSchemes`, the `fieldRules` and the `import`,
@@ -145,7 +146,7 @@ import { type ComposedConnection, composeConnection } from "@/lib/db/connection-
 import type { ProviderCapabilities } from "@/lib/db/types";
 
 type Connection = EngineDeclaration["connection"];
-type ConnectionStringOffer = Connection["connectionString"];
+type ConnectionStringOffer = NonNullable<Connection["connectionString"]>;
 
 /** The members of a declaration the projections read, every one a member the declaration authors. */
 export interface AuthoredDeclaration {
@@ -158,8 +159,8 @@ export interface AuthoredDeclaration {
     readonly defaults: Connection["defaults"];
     readonly seedOnly?: Connection["seedOnly"];
     readonly refused?: Connection["refused"];
-    readonly connectionString: {
-      readonly accepted: ConnectionStringOffer["accepted"];
+    readonly connectionString?: {
+      readonly accepted?: ConnectionStringOffer["accepted"];
       readonly dialogOffersUri?: ConnectionStringOffer["dialogOffersUri"];
       readonly scheme?: ConnectionStringOffer["scheme"];
       readonly paste?: ConnectionStringOffer["paste"];
@@ -607,7 +608,7 @@ export function projectConnectionTables(declarations: readonly AuthoredDeclarati
         : Object.freeze(credentialWarnings.map((warning) => warningOf(warning))),
     ),
     readsTrustMaterial: recordOf(ordered, ({ composed }) => composed.readsTrustMaterial),
-    connectionStringAccepted: recordOf(ordered, ({ connection }) => connection.connectionString.accepted),
+    connectionStringAccepted: recordOf(ordered, ({ composed }) => composed.connectionString.accepted),
     dialogOffersUri: recordOf(ordered, ({ composed }) => composed.connectionString.dialogOffersUri),
   });
 }
@@ -647,7 +648,8 @@ export function projectConnectionForms(declarations: readonly AuthoredDeclaratio
 }
 
 /**
- * The connection strings of `declarations`, each entry read from the members every declaration authors.
+ * The connection strings of `declarations`, each entry read from the members every declaration authors, an entry with
+ * no member for a declaration that leaves its connection string out.
  *
  * @throws {Error} When two declarations state the same `id`, naming it.
  */
@@ -655,9 +657,9 @@ export function projectConnectionStrings(declarations: readonly AuthoredDeclarat
   return recordOf(inIdOrder(declarations), ({ connection: { connectionString } }) =>
     frozenCopy<ConnectionStringEntry>({
       // Copied by omission: canonicalJsonText refuses a member whose value is undefined.
-      ...(connectionString.scheme === undefined ? {} : { scheme: connectionString.scheme }),
-      ...(connectionString.paste === undefined ? {} : { paste: connectionString.paste }),
-      ...(connectionString.seedCheck === undefined ? {} : { seedCheck: connectionString.seedCheck }),
+      ...(connectionString?.scheme === undefined ? {} : { scheme: connectionString.scheme }),
+      ...(connectionString?.paste === undefined ? {} : { paste: connectionString.paste }),
+      ...(connectionString?.seedCheck === undefined ? {} : { seedCheck: connectionString.seedCheck }),
     }),
   );
 }

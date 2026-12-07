@@ -2130,7 +2130,6 @@ describe("useConnectionForm", () => {
         [ALL]: (engine) => {
           withDialogFacts(engine);
           engine.connection.connectionString = {
-            accepted: true,
             paste: {
               reader: "pasteReader",
               catchAll: true,
@@ -2416,9 +2415,7 @@ describe("useConnectionForm", () => {
   const URI_ENGINE = "acmeformuri";
   const uriCatalog = publishedPlantedClientCatalog([URI_ENGINE], [], {
     [URI_ENGINE]: (engine) => {
-      const connectionString = engine.connection.connectionString as Record<string, unknown>;
-      connectionString.accepted = true;
-      connectionString.dialogOffersUri = true;
+      engine.connection.connectionString = { dialogOffersUri: true };
     },
   }).client;
 

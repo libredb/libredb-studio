@@ -1516,7 +1516,7 @@ describe("the function table", () => {
     const withSeedCheck = (change: (draft: Json) => void = () => {}): Json =>
       record((r) => {
         r.manifest = manifest((m) => {
-          m.engines[0].connection.connectionString.seedCheck = "checkSeed";
+          m.engines[0].connection.connectionString = { seedCheck: "checkSeed" };
         });
         r.functions = { exampledb: { checkSeed: () => [] } };
         change(r);

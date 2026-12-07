@@ -795,16 +795,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
       "At its none, an empty list, the seed refusal of an agent credential beside a superseding field is skipped.",
   },
   {
-    member: "engines[].connection.connectionString.accepted",
-    fails: "direction",
-    probe: {
-      file: "tests/unit/lib/provider-host/open-context.test.ts",
-      test: "a connection string that names Studio's storage is refused for a local file engine that accepts the string, and not read for one that does not",
-    },
-    reason:
-      "At its none, false, the connection string is not read, so the reserved-path refusal is not applied to the file it names.",
-  },
-  {
     member: "engines[].connection.credentialWarnings[].access",
     fails: "direction",
     probe: {

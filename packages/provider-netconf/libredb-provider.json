@@ -71,9 +71,6 @@
           "scope": "each",
           "refusal": "{field} is NETCONF only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove {field} from this connection."
         },
-        "connectionString": {
-          "accepted": false
-        },
         "tls": {
           "modes": []
         },

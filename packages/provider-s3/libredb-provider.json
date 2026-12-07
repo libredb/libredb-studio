@@ -46,9 +46,6 @@
         "defaults": {
           "port": 9000
         },
-        "connectionString": {
-          "accepted": false
-        },
         "tls": {
           "modes": [
             "disable",

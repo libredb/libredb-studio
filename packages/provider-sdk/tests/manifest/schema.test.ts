@@ -721,11 +721,12 @@ describe("the manifest schema", () => {
     // An engine that declares no field of its own, no seed-only field, no agent credential and no Host URI scheme
     // leaves the member out, and so does one that reads no trust material, has no server level or draws its dialog
     // as Studio does, and one that refuses no field by name, warns about no credential, checks no field in the dialog
-    // or takes the host's connect budget (#3252).
+    // or takes the host's connect budget (#3252), and one that states none of its connection string's members (#3253).
     expect(optional("connection")).toEqual([
       "agentCredential",
       "billedCompute",
       "connectBudgetMs",
+      "connectionString",
       "credentialWarnings",
       "declaredFields",
       "dialog",
@@ -743,8 +744,9 @@ describe("the manifest schema", () => {
     // dialog box, scheme or paste, a paste that names no reader, a URL form that fills no user or database, a scheme
     // that sets no TLS mode, a field whose references are not resolved and a dialog with no label, hint, placeholder,
     // placement, choices, order or absent value, a connection string no seed check reads and a field rule that refuses
-    // no blank field or states no format (#3252), and a field rule that checks no length (#3253).
-    expect(optional("connectionStringOffer")).toEqual(["dialogOffersUri", "paste", "scheme", "seedCheck"]);
+    // no blank field or states no format (#3252), and a field rule that checks no length and a connection string that
+    // names no local file (#3253).
+    expect(optional("connectionStringOffer")).toEqual(["accepted", "dialogOffersUri", "paste", "scheme", "seedCheck"]);
     expect(optional("fieldRule")).toEqual(["charRange", "format", "required"]);
     expect(optional("connectionStringPaste")).toEqual(["catchAll", "claims", "reader", "urlForm"]);
     expect(optional("connectionStringUrlForm")).toEqual(["database", "queryParameter", "user"]);

@@ -82,7 +82,7 @@ describe("the bound function slots", () => {
     const seedCheck = "/connection/connectionString/seedCheck";
     const stated = readFunctionSlots({
       agent: { overlay: null },
-      connection: { connectionString: { accepted: false, seedCheck: "acmeSeedCheck" } },
+      connection: { connectionString: { seedCheck: "acmeSeedCheck" } },
     });
     expect(stated).toEqual({ names: [{ slot: seedCheck, name: "acmeSeedCheck" }], unread: [] });
     expect([BOUND_FUNCTION_SLOTS.at(-23), FUNCTION_TABLE_SLOTS.at(-23)]).toEqual([seedCheck, seedCheck]);
@@ -171,7 +171,6 @@ describe("the bound function slots", () => {
       agent: { overlay: null },
       connection: {
         connectionString: {
-          accepted: true,
           paste: { reader: "readPaste", formats: ["acme://"], claims: ["acme://"] },
         },
       },

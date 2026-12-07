@@ -136,7 +136,7 @@ describe("the manifest", () => {
       catchAll: false,
       formats: ["databend://"],
     });
-    expect(engine.connection.connectionString.paste).toMatchObject({
+    expect(engine.connection.connectionString?.paste).toMatchObject({
       reader: "pasteReader",
       formats: ["databend://", "databend+http://", "databend+https://"],
     });

@@ -36,14 +36,14 @@ describe("the manifest", () => {
   });
 
   test("a connection string is accepted, and a pasted mysql:// URL is read by the package's reader on Studio's server", () => {
-    expect(engine?.connection.connectionString.paste).toEqual({
+    expect(engine?.connection.connectionString?.paste).toEqual({
       reader: "pasteReader",
       formats: ["mysql://"],
       claims: ["mysql://"],
     });
-    expect(engine?.connection.connectionString.accepted).toBe(true);
-    expect(engine?.connection.connectionString.dialogOffersUri).toBeUndefined();
-    expect(engine?.connection.connectionString.scheme).toBe("mysql");
+    expect(engine?.connection.fields).toContain("connectionString");
+    expect(engine?.connection.connectionString?.dialogOffersUri).toBeUndefined();
+    expect(engine?.connection.connectionString?.scheme).toBe("mysql");
   });
 
   test("Studio writes the page as LIMIT and OFFSET, so run_read_query is served with MySQL's read query forms", () => {

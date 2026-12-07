@@ -50,7 +50,6 @@
           "port": 27017
         },
         "connectionString": {
-          "accepted": true,
           "dialogOffersUri": true,
           "scheme": "mongodb",
           "paste": {

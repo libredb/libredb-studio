@@ -48,9 +48,6 @@
         "defaults": {
           "port": 1883
         },
-        "connectionString": {
-          "accepted": false
-        },
         "tls": {
           "modes": [
             "disable",

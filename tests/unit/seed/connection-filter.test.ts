@@ -404,25 +404,25 @@ describe("filterByRoles: engine-specific fields", () => {
       "acme-filternostring",
       admittedManifest("acmefilternostring", (engine) => {
         opensLocalFile(engine);
-        (engine.connection.connectionString as Record<string, unknown>).accepted = false;
+        delete engine.connection.connectionString;
       }),
     );
-    // Accepts a string but opens no local file: the file admission never reads it and the package is handed only its
-    // declared fields, so the string is no member of its seed.
-    const remote = admittedFor(
-      "acme-filterremotestring",
-      admittedManifest("acmefilterremotestring", (engine) => {
-        (engine.connection.connectionString as Record<string, unknown>).accepted = true;
-      }),
-    );
-    const catalog = composeServerCatalog(
-      [accepting, refusing, remote],
-      [],
-      STUDIO_GRANT_REGISTER.withPackageRows([
-        packageRow(accepting, "acmefilterstring", { opensLocalFile: true }),
-        packageRow(refusing, "acmefilternostring", { opensLocalFile: true }),
-        packageRow(remote, "acmefilterremotestring", { opensLocalFile: false }),
-      ]),
+    // A record that accepts a string but opens no local file, which no admitted manifest states (#3253): the file
+    // admission never reads it and the package is handed only its declared fields, so the string is no member of its
+    // seed.
+    const remote = admittedFor("acme-filterremotestring", admittedManifest("acmefilterremotestring"));
+    const catalog = withEngineRecord(
+      composeServerCatalog(
+        [accepting, refusing, remote],
+        [],
+        STUDIO_GRANT_REGISTER.withPackageRows([
+          packageRow(accepting, "acmefilterstring", { opensLocalFile: true }),
+          packageRow(refusing, "acmefilternostring", { opensLocalFile: true }),
+          packageRow(remote, "acmefilterremotestring", { opensLocalFile: false }),
+        ]),
+      ),
+      "acmefilterremotestring",
+      (engine) => ({ ...engine, connection: { ...engine.connection, connectionStringAccepted: true } }),
     );
     const seed = (type: string) =>
       ({ id: type, name: type, type, connectionString: "file:/srv/acme/shop.db", roles: ["*"] }) as never;

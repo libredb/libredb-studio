@@ -149,6 +149,8 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "temporal-literal-empty",
   "completion-quoting-unread",
   "char-range-inverted",
+  "local-file-string-unchecked",
+  "connection-string-accepted-unread",
   "scheme-without-paste",
   "paste-reading-not-one",
   "paste-claims-missing",
@@ -751,7 +753,7 @@ function hostEndpointRuleRefusals(connection: EngineDeclaration["connection"], a
   if ((connection.hostUriSchemes ?? absentReading("engines[].connection.hostUriSchemes")).length > 0) {
     refusals.push(schemaRefusal("host-endpoint-with-host-uri-schemes", pointer));
   }
-  if (connection.connectionString.paste?.urlForm !== undefined) {
+  if (connection.connectionString?.paste?.urlForm !== undefined) {
     refusals.push(schemaRefusal("host-endpoint-with-url-form", pointer));
   }
   const listed = new Set<string>();
@@ -1088,18 +1090,32 @@ function compositeLiteralRefusals(forms: CompositeLiterals, at: string): SchemaR
 }
 
 /**
- * The rules of an engine's connection string the schema cannot state, at pointers under `at`: a scheme only on an
- * engine whose connection string reads a paste, since Studio shows a scheme as one a paste of it reads. A paste states
- * exactly one reading, a named reader or a URL form; a named reader states the prefixes it claims, since the connection dialog offers it only a text it claims, and
- * a URL form states none, since its schemes are its claims; a URL form is held by `urlFormRuleRefusals`.
+ * The rules of an engine's connection string the schema cannot state, at pointers under `at`: an engine that opens a
+ * local file and lists connectionString among its fields accepts the string (`local-file-string-unchecked`), since the
+ * file admission reads the file's name only from a string the record accepts, and its provider would otherwise be
+ * handed a string the admission never read; and only an engine that opens a local file states the acceptance
+ * (`connection-string-accepted-unread`), since it says the string names the engine's file, and an engine with no file
+ * takes a connection string by listing connectionString among its fields; and a scheme only on an engine whose
+ * connection string reads a paste, since Studio shows a scheme as one a paste of it reads. A paste states exactly one
+ * reading, a named reader or a URL form; a named reader states the prefixes it claims, since the connection dialog
+ * offers it only a text it claims, and a URL form states none, since its schemes are its claims; a URL form is held by
+ * `urlFormRuleRefusals`.
  */
 function connectionStringRuleRefusals(connection: EngineDeclaration["connection"], at: string): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
   const { connectionString } = connection;
   const pointer = `${at}/connection/connectionString`;
-  const paste = connectionString.paste ?? absentReading("engines[].connection.connectionString.paste");
+  const accepted = connectionString?.accepted ?? absentReading("engines[].connection.connectionString.accepted");
+  const listed = connection.fields.indexOf("connectionString");
+  if (connection.opensLocalFile && listed !== -1 && !accepted) {
+    refusals.push(schemaRefusal("local-file-string-unchecked", `${at}/connection/fields/${listed}`));
+  }
+  if (!connection.opensLocalFile && accepted) {
+    refusals.push(schemaRefusal("connection-string-accepted-unread", `${pointer}/accepted`));
+  }
+  const paste = connectionString?.paste ?? absentReading("engines[].connection.connectionString.paste");
   if (paste === null) {
-    if ((connectionString.scheme ?? absentReading("engines[].connection.connectionString.scheme")) !== null) {
+    if ((connectionString?.scheme ?? absentReading("engines[].connection.connectionString.scheme")) !== null) {
       refusals.push(schemaRefusal("scheme-without-paste", `${pointer}/scheme`));
     }
     return refusals;
@@ -1141,7 +1157,7 @@ function urlFormRuleRefusals(
     if (listed.has(scheme)) refusals.push(schemaRefusal("url-form-scheme-duplicate", `${at}/schemes/${index}/scheme`));
     listed.add(scheme);
   });
-  const scheme = connection.connectionString.scheme ?? absentReading("engines[].connection.connectionString.scheme");
+  const scheme = connection.connectionString?.scheme ?? absentReading("engines[].connection.connectionString.scheme");
   if (scheme !== null && !listed.has(scheme))
     refusals.push(schemaRefusal("scheme-outside-url-form", `${pointer}/scheme`));
   const fields = new Set<string>(connection.fields);
@@ -3795,7 +3811,7 @@ function urlFormSchemeRuleRefusals(engines: readonly EngineDeclaration[]): Schem
   const refusals: SchemaRefusal[] = [];
   const earlier = new Set<string>();
   engines.forEach((engine, position) => {
-    const schemes = engine.connection.connectionString.paste?.urlForm?.schemes ?? [];
+    const schemes = engine.connection.connectionString?.paste?.urlForm?.schemes ?? [];
     schemes.forEach(({ scheme }, index) => {
       if (earlier.has(scheme)) {
         refusals.push(
@@ -4204,6 +4220,10 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The temporal literal at ${at} states no template for either kind: an engine that writes every date and timestamp as quoted text states null.`;
     case "char-range-inverted":
       return `The character range at ${at} has a minimum greater than its maximum.`;
+    case "local-file-string-unchecked":
+      return `The engine lists connectionString at ${at} and opens a local file, and does not state connection.connectionString.accepted: its provider would be handed a connection string the file admission never read.`;
+    case "connection-string-accepted-unread":
+      return `The acceptance at ${at} is stated by an engine that opens no local file: it says a connection string names the engine's file, and an engine with no file takes a connection string by listing connectionString among its fields.`;
     case "scheme-without-paste":
       return `The scheme at ${at} is declared for an engine whose connection string reads no paste.`;
     case "paste-reading-not-one":

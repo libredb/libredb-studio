@@ -51,7 +51,6 @@
           }
         ],
         "connectionString": {
-          "accepted": false,
           "paste": {
             "reader": "pasteReader",
             "formats": [

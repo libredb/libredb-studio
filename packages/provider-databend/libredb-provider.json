@@ -43,7 +43,6 @@
           "port": 8000
         },
         "connectionString": {
-          "accepted": false,
           "scheme": "databend",
           "paste": {
             "reader": "pasteReader",

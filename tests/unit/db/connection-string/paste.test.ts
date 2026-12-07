@@ -27,7 +27,6 @@ describe("the Paste URL box's formats", () => {
     const { client } = plantedClientCatalog(["acmepaste"], [], {
       acmepaste: (engine) => {
         engine.connection.connectionString = {
-          accepted: true,
           scheme: "acmepaste",
           paste: { reader: "pasteReader", formats: ["acmepaste://"], claims: ["acmepaste://"] },
         };

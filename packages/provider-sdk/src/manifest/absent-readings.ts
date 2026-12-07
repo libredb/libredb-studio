@@ -38,6 +38,7 @@ export const ABSENT_READINGS = Object.freeze({
   "engines[].cautions[].values": NONE,
   "engines[].connection.agentCredential": null,
   "engines[].connection.connectBudgetMs": null,
+  "engines[].connection.connectionString.accepted": false,
   "engines[].connection.connectionString.dialogOffersUri": false,
   "engines[].connection.connectionString.paste": null,
   "engines[].connection.connectionString.paste.catchAll": false,

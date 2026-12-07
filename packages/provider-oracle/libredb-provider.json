@@ -87,7 +87,6 @@
           "port": 1521
         },
         "connectionString": {
-          "accepted": true,
           "scheme": "oracle",
           "paste": {
             "formats": [

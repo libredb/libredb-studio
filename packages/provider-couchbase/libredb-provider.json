@@ -46,7 +46,6 @@
           "port": 8091
         },
         "connectionString": {
-          "accepted": true,
           "dialogOffersUri": true,
           "scheme": "couchbase",
           "paste": {

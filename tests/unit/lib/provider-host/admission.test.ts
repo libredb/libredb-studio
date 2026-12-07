@@ -1765,8 +1765,8 @@ describe("the function table", () => {
     const naming = (): { own: ReturnType<typeof names>; manifest: Manifest } => {
       const own = names();
       const manifest = manifestFor(own.id);
-      const engine = manifest.engines[0] as { connection: { connectionString: Record<string, unknown> } };
-      engine.connection.connectionString.seedCheck = "acmeSeedCheck";
+      const engine = manifest.engines[0] as { connection: { connectionString?: Record<string, unknown> } };
+      engine.connection.connectionString = { ...engine.connection.connectionString, seedCheck: "acmeSeedCheck" };
       return { own, manifest };
     };
 

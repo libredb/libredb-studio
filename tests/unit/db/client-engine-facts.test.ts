@@ -36,6 +36,8 @@ import { dialectGeneratorRefusal, DIALECT_GENERATORS_REFUSED_SENTENCE } from "@/
 import { offersCodeGeneration, offersCountQuery, type ProviderCapabilities } from "@/lib/db/types";
 import { EXPLAIN_FORMATS, getExplainStrategy, heldPlanOffer } from "@/lib/explain";
 import { MARKER, stringsOf } from "../../helpers/client-facts-census";
+import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
+import { shippedEngines } from "../../helpers/shipped-engines";
 import { CONSOLE_ROUTE_DATA } from "../../helpers/console-route-engine";
 import { acmereadData } from "../../helpers/declared-agent-language";
 import {
@@ -468,6 +470,27 @@ describe("client engine facts", () => {
     expect(rowOf({ name, offersSqlExport: true, historyMask: { credentialFlags: ["--token"] } })?.historyMask).toEqual({
       credentialFlags: ["--token"],
     });
+  });
+
+  test("the record accepts a connection string exactly where its declaration states it", () => {
+    // A connection string names the engine's file only where the engine opens one (#3253): the acceptance is left out
+    // everywhere else, and read as false.
+    const catalog = publishedServerCatalog();
+    const engines = shippedEngines();
+    const read = engines.map(({ id, declaration }) => {
+      const record = recordOf(catalog, id);
+      return {
+        id,
+        stated: declaration.connection.connectionString?.accepted === true,
+        served: record.connection.connectionStringAccepted,
+        client: record.client.connection.connectionStringAccepted,
+      };
+    });
+
+    expect(read.filter(({ stated, served, client }) => served !== stated || client !== stated)).toEqual([]);
+    const accepting = engines.filter(({ declaration }) => declaration.connection.connectionString?.accepted === true);
+    expect(accepting.length).toBeGreaterThan(0);
+    expect(accepting.filter(({ grants }) => !grants.opensLocalFile).map(({ id }) => id)).toEqual([]);
   });
 
   test("a language is a console exactly where its console data is stated", () => {

@@ -102,7 +102,6 @@
           "port": 50000
         },
         "connectionString": {
-          "accepted": true,
           "scheme": "db2",
           "paste": {
             "reader": "pasteReader",

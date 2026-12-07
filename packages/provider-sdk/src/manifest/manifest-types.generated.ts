@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "0a1e4bb2367911252af2cbbd855ab79049fa0ca7a86cd339448bcd03280c4530";
+export const MANIFEST_SCHEMA_SHA256 = "bf01d4c89b20e895a87804eb63aa5635670834493b0065234c57022bde5bd60a";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -483,7 +483,7 @@ export interface Connection {
   readonly seedOnly?: SeedOnly;
   /** The fields the engine refuses by name, each with the sentence core refuses a connection that sets it with, in the order core checks them: core refuses such a connection before any provider is built, so no provider receives one. None of them is one of the engine's fields, and each is listed once; left out where the engine refuses no field by name. */
   readonly refused?: readonly RefusedField[];
-  readonly connectionString: ConnectionStringOffer;
+  readonly connectionString?: ConnectionStringOffer;
   readonly tls: TlsOffer;
   /** Whether the engine's provider is handed the CA certificates of the file NODE_EXTRA_CA_CERTS names, as data: true where its TLS library does not read Node.js's trust store, so the variable never reaches it on its own; left out where the provider is handed none. Not a claim: no gate reads it, the certificates are the operator's public ones, and a provider that needs them and does not ask fails to verify, never verifies less. */
   readonly readsTrustMaterial?: true;
@@ -693,9 +693,9 @@ export interface SeedOnly {
   readonly refusal: string;
 }
 
-/** What an engine's connection string is. accepted: whether the provider opens what a connection string names. dialogOffersUri: true where the connection dialog offers a connection string box; left out where it offers none. scheme: the one URI scheme shown for the engine. paste: how the engine reads a connection string pasted into the dialog's Paste URL box. seedCheck: the function Studio runs on a seed file's connection before any socket. */
+/** What an engine's connection string is, left out where the engine states none of its members. accepted: true where a connection string names the local file the provider opens, so the file admission reads the file's name from it; stated only by an engine that opens a local file, and required of one that lists connectionString among its fields; left out where the file is named by database alone. dialogOffersUri: true where the connection dialog offers a connection string box; left out where it offers none. scheme: the one URI scheme shown for the engine. paste: how the engine reads a connection string pasted into the dialog's Paste URL box. seedCheck: the function Studio runs on a seed file's connection before any socket. */
 export interface ConnectionStringOffer {
-  readonly accepted: boolean;
+  readonly accepted?: true;
   readonly dialogOffersUri?: true;
   /** The one URI scheme shown for the engine, lower-case as the parser reads a pasted scheme, of a form the engine's paste reads, and one its URL form lists where the paste states one; left out where the engine has none. It names no alias the paste also accepts. */
   readonly scheme?: string;

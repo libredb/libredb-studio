@@ -51,7 +51,6 @@
           "port": 9092
         },
         "connectionString": {
-          "accepted": true,
           "dialogOffersUri": true
         },
         "tls": {

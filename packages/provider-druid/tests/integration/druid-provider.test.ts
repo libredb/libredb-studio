@@ -666,7 +666,7 @@ describe("DruidProvider metadata", () => {
     expect(manifest.calls.console.transaction).toBe("not-offered");
     expect(engine?.objects?.declaresForeignKeys).toBe(false);
     expect(engine?.facets).not.toHaveProperty("maintenance");
-    expect(engine?.connection.connectionString.accepted).toBe(false);
+    expect(engine?.connection).not.toHaveProperty(["connectionString", "accepted"]);
     expect(engine?.connection.defaults).toEqual({ port: 8888 });
     expect(engine?.editor.schemaRefresh).toEqual({ source: "\\b(INSERT|REPLACE)\\b", flags: "i" });
     // The object model (#789), asserted in full in the manifest test; repeated here only because this assertion is
@@ -712,7 +712,7 @@ describe("DruidProvider metadata", () => {
   test("declares no connection string, because Druid's SQL endpoint has no URI form", () => {
     // Its JDBC driver addresses Avatica (jdbc:avatica:remote:url=...), and
     // http:// / https:// already resolve to ClickHouse in the shared parser.
-    expect(engine?.connection.connectionString.accepted).toBe(false);
+    expect(engine?.connection).not.toHaveProperty(["connectionString", "accepted"]);
   });
 
   test("calls a table a Datasource, and a row a row", () => {

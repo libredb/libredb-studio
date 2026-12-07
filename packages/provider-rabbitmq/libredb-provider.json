@@ -83,9 +83,6 @@
             "refusal": "RabbitMQ connections take no TLS server name: the certificate is always checked against Host. Clear the field; nothing was sent."
           }
         ],
-        "connectionString": {
-          "accepted": false
-        },
         "tls": {
           "modes": [
             "disable",

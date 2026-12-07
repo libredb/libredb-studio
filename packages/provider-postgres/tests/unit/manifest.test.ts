@@ -39,14 +39,14 @@ describe("the manifest", () => {
   });
 
   test("a connection string is accepted, and a pasted postgres:// or postgresql:// URL is read by the package's reader on Studio's server", () => {
-    expect(engine?.connection.connectionString.paste).toEqual({
+    expect(engine?.connection.connectionString?.paste).toEqual({
       reader: "pasteReader",
       formats: ["postgres://", "postgresql://"],
       claims: ["postgres://", "postgresql://"],
     });
-    expect(engine?.connection.connectionString.accepted).toBe(true);
-    expect(engine?.connection.connectionString.dialogOffersUri).toBeUndefined();
-    expect(engine?.connection.connectionString.scheme).toBe("postgres");
+    expect(engine?.connection.fields).toContain("connectionString");
+    expect(engine?.connection.connectionString?.dialogOffersUri).toBeUndefined();
+    expect(engine?.connection.connectionString?.scheme).toBe("postgres");
   });
 
   test("a connection with no database reaches the whole server, as the connection states and the grants grant", () => {

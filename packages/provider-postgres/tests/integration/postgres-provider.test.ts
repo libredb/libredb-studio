@@ -4806,7 +4806,7 @@ describe("PostgresProvider", () => {
       expect(ENGINE.connection.defaults.port).toBe(5432);
       expect(ENGINE.editor.language.queryLanguage).toBe("sql");
       expect(ENGINE.editor.explainFormat).toBe("postgres-json");
-      expect(ENGINE.connection.connectionString.accepted).toBe(true);
+      expect(ENGINE.connection.fields).toContain("connectionString");
       // `UPDATE t SET c = v WHERE pk = v` is core PostgreSQL DML - exactly the
       // statement shape the inline row editor builds (#269).
       expect(ENGINE.sqlWriting.forms.inlineRowEdit).toBe("offered");

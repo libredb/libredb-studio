@@ -70,9 +70,6 @@
             "refusal": "Oxia has no user name: clear User. A bearer token goes under Token."
           }
         ],
-        "connectionString": {
-          "accepted": false
-        },
         "tls": {
           "modes": [
             "disable",

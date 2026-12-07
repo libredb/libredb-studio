@@ -45,7 +45,6 @@
           "port": 2379
         },
         "connectionString": {
-          "accepted": false,
           "seedCheck": "seedCheck"
         },
         "tls": {

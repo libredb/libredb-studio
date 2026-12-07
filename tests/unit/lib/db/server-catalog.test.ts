@@ -2015,7 +2015,6 @@ describe("the set rules", () => {
       name,
       admittedManifest(id, (engine) => {
         engine.connection.connectionString = {
-          accepted: true,
           paste: {
             reader: "pasteReader",
             ...(catchAll ? { catchAll: true as const } : {}),
@@ -2063,7 +2062,6 @@ describe("the set rules", () => {
       "acme-url-reader",
       admittedManifest("acmeurlreader", (engine) => {
         engine.connection.connectionString = {
-          accepted: true,
           scheme: "acmeurlreader",
           paste: {
             reader: "pasteReader",

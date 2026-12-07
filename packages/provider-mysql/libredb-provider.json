@@ -47,7 +47,6 @@
           "port": 3306
         },
         "connectionString": {
-          "accepted": true,
           "scheme": "mysql",
           "paste": {
             "reader": "pasteReader",

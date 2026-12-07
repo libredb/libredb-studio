@@ -84,7 +84,7 @@ describe("the manifest", () => {
   });
 
   test("a pasted oracle:// URL fills the host, the port, the user and the database, and no TLS mode", () => {
-    expect(engine?.connection.connectionString.paste).toEqual({
+    expect(engine?.connection.connectionString?.paste).toEqual({
       formats: ["oracle://"],
       urlForm: {
         schemes: [{ scheme: "oracle", defaultPort: 1521 }],
@@ -92,8 +92,8 @@ describe("the manifest", () => {
         database: true,
       },
     });
-    expect(engine?.connection.connectionString.accepted).toBe(true);
-    expect(engine?.connection.connectionString.dialogOffersUri).toBeUndefined();
+    expect(engine?.connection.fields).toContain("connectionString");
+    expect(engine?.connection.connectionString?.dialogOffersUri).toBeUndefined();
   });
 
   test("the connection string the declaration accepts is one of its fields, the legacy declaration's fields and it", () => {

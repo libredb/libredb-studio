@@ -845,15 +845,15 @@ describe("the SSH tunnel a package's open runs through", () => {
 });
 
 describe("the local file a package's open is handed", () => {
+  /** `engine` opening a local file by its database alone: it leaves its connection string record out (#3253). */
+  const opensFileByDatabase = (engine: EditableEngine): void => {
+    opensLocalFile(engine);
+    delete (engine.connection as Record<string, unknown>).connectionString;
+  };
+
   test("a record granted a local file is handed the file core admitted, as an absolute path or the in-memory name, and a record not granted one is handed none", () => {
     const granted = admittedFor("acme-ocfile", admittedManifest("acmeocfile", opensLocalFile));
-    const noString = admittedFor(
-      "acme-ocfilenostring",
-      admittedManifest("acmeocfilenostring", (engine) => {
-        opensLocalFile(engine);
-        (engine.connection.connectionString as Record<string, unknown>).accepted = false;
-      }),
-    );
+    const noString = admittedFor("acme-ocfilenostring", admittedManifest("acmeocfilenostring", opensFileByDatabase));
     const refused = admittedFor("acme-ocnofile", admittedManifest("acmeocnofile"));
     const fileNoRow = admittedFor("acme-ocfilenorow", admittedManifest("acmeocfilenorow", opensLocalFile));
     const serverNoRow = admittedFor("acme-ocservernorow", admittedManifest("acmeocservernorow"));
@@ -955,17 +955,11 @@ describe("the local file a package's open is handed", () => {
     expect(handed.connection).toEqual(fields);
   });
 
-  // The probe of `engines[].connection.connectionString.accepted` in the isolation ratchet's STAMPED_MEMBERS: at its
-  // none, false, the reserved-path refusal is not applied to the connection string, which is not read at all.
+  // A local file engine that leaves `connection.connectionString.accepted` out reads it as false: the reserved-path
+  // refusal is not applied to the connection string, which is not read at all.
   test("a connection string that names Studio's storage is refused for a local file engine that accepts the string, and not read for one that does not", () => {
     const accepting = admittedFor("acme-ocstringfile", admittedManifest("acmeocstringfile", opensLocalFile));
-    const declining = admittedFor(
-      "acme-ocnostringfile",
-      admittedManifest("acmeocnostringfile", (engine) => {
-        opensLocalFile(engine);
-        (engine.connection.connectionString as Record<string, unknown>).accepted = false;
-      }),
-    );
+    const declining = admittedFor("acme-ocnostringfile", admittedManifest("acmeocnostringfile", opensFileByDatabase));
     const ids = ["acmeocstringfile", "acmeocnostringfile"];
     const fields = { database: "x.db", connectionString: scratch.storageFile };
 
@@ -975,6 +969,74 @@ describe("the local file a package's open is handed", () => {
     expect(rowRefusedContext([accepting, declining], ids, "acmeocnostringfile", fields).admittedFile).toBe(
       path.resolve("x.db"),
     );
+  });
+
+  /** The open context of `id` in `catalog` for a connection of `fields`. */
+  const contextIn = (catalog: ReturnType<typeof composeServerCatalog>, id: string, fields: Record<string, unknown>) => {
+    const engine = catalog.engines.get(id) as EngineRecord;
+    return packageOpenContext({
+      connection: connectionOf(engine, fields),
+      engine,
+      execution: {},
+      deadline: Date.now() + 1000,
+      signal,
+    });
+  };
+
+  test("an engine record under a row that grants no local file is handed the same open context whether or not it accepts a connection string", () => {
+    const listing = admittedFor(
+      "acme-ocrowstring",
+      admittedManifest("acmeocrowstring", (engine) => (engine.connection.fields as string[]).push("connectionString")),
+    );
+    const declining = composeServerCatalog(
+      [listing],
+      [],
+      STUDIO_GRANT_REGISTER.withPackageRows([packageRow(listing, "acmeocrowstring", { opensLocalFile: false })]),
+    );
+    expect(declining.engines.get("acmeocrowstring")?.connection.connectionStringAccepted).toBe(false);
+    const accepting = withEngineRecord(declining, "acmeocrowstring", (engine) => ({
+      ...engine,
+      connection: { ...engine.connection, connectionStringAccepted: true },
+    }));
+    const fields = { host: "db.local", database: "app", connectionString: scratch.storageFile };
+    const handed = (catalog: typeof declining) => {
+      const context = contextIn(catalog, "acmeocrowstring", fields);
+      return { admitsFile: Object.hasOwn(context, "admittedFile"), connection: context.connection };
+    };
+
+    expect(handed(accepting)).toEqual(handed(declining));
+    expect(handed(declining)).toEqual({ admitsFile: false, connection: fields });
+  });
+
+  test("a connection of an engine that opens a local file and lists no connectionString is handed no connection string, and its file is named by its database", () => {
+    const pkg = admittedFor("acme-ocdbfile", admittedManifest("acmeocdbfile", opensFileByDatabase));
+    const catalog = composeServerCatalog(
+      [pkg],
+      [],
+      STUDIO_GRANT_REGISTER.withPackageRows([packageRow(pkg, "acmeocdbfile", { opensLocalFile: true })]),
+    );
+    const context = contextIn(catalog, "acmeocdbfile", { database: "x.db", connectionString: "file:data/y.db" });
+
+    expect(context.admittedFile).toBe(path.resolve("x.db"));
+    expect(Object.hasOwn(context.connection, "connectionString")).toBe(false);
+  });
+
+  test("an engine with no row that declares no local file is read as opening one: its file is named by its database, and a connection string it lists is handed on as its field", () => {
+    const pkg = admittedFor(
+      "acme-ocnorowstring",
+      admittedManifest("acmeocnorowstring", (engine) =>
+        (engine.connection.fields as string[]).push("connectionString"),
+      ),
+    );
+    const catalog = composeServerCatalog([pkg], [], STUDIO_GRANT_REGISTER.withPackageRows([]));
+    const engine = catalog.engines.get("acmeocnorowstring") as EngineRecord;
+    expect(engine.grants.opensLocalFile).toBe(true);
+    expect(engine.connection.connectionStringAccepted).toBe(false);
+    const connectionString = `file:${randomUUID()}.db`;
+    const context = contextIn(catalog, "acmeocnorowstring", { host: "db.local", database: "app", connectionString });
+
+    expect(context.admittedFile).toBe(path.resolve("app"));
+    expect(context.connection.connectionString).toBe(connectionString);
   });
 });
 
@@ -1268,14 +1330,15 @@ describe("the read roots a package's open is handed", () => {
 });
 
 describe("the connection string a shipped package's open is handed", () => {
-  test("every shipped package engine that accepts a connection string and opens no local file is handed the connection's string", () => {
-    // A package is handed only the fields its declaration names, so a declaration that accepts a connection string and
-    // leaves it out of its fields would have its provider dial what the other fields name instead, without a word. An
+  test("every shipped package engine that lists a connection string and opens no local file is handed the connection's string", () => {
+    // A package is handed only the fields its declaration names: an engine that opens no local file takes a connection
+    // string by listing connectionString among its fields, and its provider is handed the string as that field. An
     // engine that opens a local file reads its string as `admittedFile` (the describe above), not as a field.
     const accepting = nonEmptySubjects(
-      "the shipped package engines that accept a connection string and open no local file",
+      "the shipped package engines that list a connection string and open no local file",
       shippedEngines().filter(
-        ({ declaration, grants }) => declaration.connection.connectionString.accepted && !grants.opensLocalFile,
+        ({ declaration, grants }) =>
+          declaration.connection.fields.includes("connectionString") && !grants.opensLocalFile,
       ),
     );
     const unhanded = accepting.flatMap(({ id, packageDirectory }) => {
@@ -1298,7 +1361,7 @@ describe("the connection string a shipped package's open is handed", () => {
     });
 
     expect(unhanded).toEqual([]);
-    // Vacuity: more than one shipped package engine accepts a connection string.
+    // Vacuity: more than one shipped package engine lists a connection string.
     expect(accepting.length).toBeGreaterThan(1);
   });
 });

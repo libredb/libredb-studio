@@ -51,7 +51,6 @@
           "port": 5432
         },
         "connectionString": {
-          "accepted": true,
           "scheme": "postgres",
           "paste": {
             "reader": "pasteReader",

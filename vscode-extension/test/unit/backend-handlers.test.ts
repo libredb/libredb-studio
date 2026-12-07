@@ -584,7 +584,6 @@ describe("connection/parse", () => {
       plantedPackageCatalog(
         (engine) => {
           engine.connection.connectionString = {
-            accepted: true,
             paste: { reader: "pasteReader", formats: ["acmeform://"], claims: ["acmeform://"] },
           };
         },

@@ -46,7 +46,6 @@
           "port": 8123
         },
         "connectionString": {
-          "accepted": true,
           "dialogOffersUri": true,
           "scheme": "clickhouse",
           "paste": {
