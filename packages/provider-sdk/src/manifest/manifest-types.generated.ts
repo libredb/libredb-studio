@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "96ff461ffe8d559b6cadf0eba4632ae2826e90a11137393a9146469e2b1e2592";
+export const MANIFEST_SCHEMA_SHA256 = "eb90a398c36c1ad65ee7b1396fbee2d961af2ba17b9756645e3915a5bf997a88";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -165,7 +165,7 @@ export type ExecuteRequestField = "params" | "offset" | "readOnly" | "plan";
 /** An engine's type-id: a lower-case letter, then up to 31 lower-case letters or digits. */
 export type EngineId = string;
 
-/** One engine the package serves. A member is required unless it passes three tests, and a member that passes is optional, its absence the only spelling of none. One spelling: exactly one value, null, false or an empty list, says the engine states nothing there; an enum, a number, a name, a member with two such values, or one whose absent reading would be a positive value is required. Direction: under that value Studio only does less, offering, accepting or stepping past less; a member under whose none value Studio skips a refusal, a confirmation, a mask or a guard, reads a comment, string or statement boundary differently, or writes its own shared form where the engine would not loudly refuse it is required, and a probe shows the direction: one input Studio handles differently under the two values. History: the absent reading is what Studio did before the member existed. An optional member's schema refuses the explicit none by its shape (minItems 1, const true, or no null branch), and the one composer of its segment writes its default as its absent reading: null, false or an empty list, or true for a claim the next sentence names. A policy or MCP claim passes the three tests where its absence reads as its restrictive value, the value under which Studio grants least, or as a none that adds no request of its own: a claim whose restrictive value is true is stated only as false, its shape const false, and reads true where it is left out. A required member of the grants, the SQL grammar, the statement language data or the console data is never converted to optional; a member added there later answers the same three tests. A required member is written as null, false or an empty list where the engine has none; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, the agent segment, agent, by an engine that speaks no statement language, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, the presentation, presentation, the cautions, cautions, the sample, sample, the container discovery, discovery, and the SQL statement facts, sqlStatements, among them, is left out where the engine has none. */
+/** One engine the package serves. A member is required unless it passes three tests, and a member that passes is optional, its absence the only spelling of none. One spelling: exactly one value, null, false or an empty list, says the engine states nothing there; an enum, a number, a name, a member with two such values, or one whose absent reading would be a positive value is required. Direction: under that value Studio only does less, offering, accepting or stepping past less; a member under whose none value Studio skips a refusal, a confirmation, a mask or a guard, reads a comment, string or statement boundary differently, or writes its own shared form where the engine would not loudly refuse it is required, and a probe shows the direction: one input Studio handles differently under the two values. History: the absent reading is what Studio did before the member existed. An optional member's schema refuses the explicit none by its shape (minItems 1, const true, or no null branch), and the one composer of its segment writes its default as its absent reading: null, false or an empty list, or true for a claim the next sentence names. A policy or MCP claim passes the three tests where its absence reads as its restrictive value, the value under which Studio grants least, or as a none that adds no request of its own: a claim whose restrictive value is true is stated only as false, its shape const false, and reads true where it is left out. A required member of the grants, the SQL grammar, the statement language data or the console data is never converted to optional; a member added there later answers the same three tests. A required member is written as null, false or an empty list where the engine has none; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, the agent segment, agent, by an engine that speaks no statement language, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, the presentation, presentation, the cautions, cautions, the sample, sample, the container discovery, discovery, the resource discovery, resourceDiscovery, and the SQL statement facts, sqlStatements, among them, is left out where the engine has none. */
 export interface EngineDeclaration {
   readonly id: EngineId;
   readonly displayName: string;
@@ -189,6 +189,7 @@ export interface EngineDeclaration {
   readonly cautions?: readonly Caution[];
   readonly sample?: EngineSample;
   readonly discovery?: EngineDiscovery;
+  readonly resourceDiscovery?: EngineResourceDiscovery;
 }
 
 /** The built-in sample database the engine's package ships, which Studio copies into its data directory at boot and lists as a connection; Studio reads it only from a package its own distribution bundles. name, the connection's listed name: up to 64 UTF-16 code units with no control character (U+0000 to U+001F, U+007F to U+009F), no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C). fileName, the copy's file name in the data directory: one path segment of letters, digits, dots, underscores and hyphens, opening and closing with a letter or a digit. asset, the package-relative POSIX path of the sample's file inside the package's artifact, with no dot segment. sha256, the file's SHA-256 digest in lower-case hex. bytes, the file's size, from 1 byte to 16 MiB. The seed id, the variable that switches the sample and the variable that overrides its path follow from the engine id, the roles from Studio's grant, and the listing order from the distribution, so the member states none of them. */
@@ -200,11 +201,12 @@ export interface EngineSample {
   readonly bytes: number;
 }
 
-/** How Studio's container discovery recognises a service as the engine and connects it, read from every package Studio serves. variants: the forms the engine is recognised in, in the order Studio tries them, each with the label a discovered connection is named by, as <app> (<label>). envKeys: the environment keys Studio hands the function, and the only ones: of a container recognised as one of the variants, Studio hands each of these keys that holds a value, and nothing else of its environment; Studio's CapRover exporter forwards only the keys on its own allow-list, so a key it does not forward is never present. connection: the name of the function the package's function table exports, which Studio calls on its server with the container's variant, how it was recognised, those keys, and the env key the container's command line reads its password from, where it names one, and which answers the connection's fields, the key it is missing, or that the container is none of its engine's; Studio connects it on the discovered host and the engine's default port, connection.defaults.port, which an engine that states discovery states. */
+/** How Studio's container discovery recognises a service as the engine and connects it, read from every package Studio serves. variants: the forms the engine is recognised in, in the order Studio tries them, each with the label a discovered connection is named by, as <app> (<label>). envKeys: the environment keys Studio hands the function, and the only ones: of a container recognised as one of the variants, Studio hands each of these keys that holds a value, and nothing else of its environment; Studio's CapRover exporter forwards only the keys on its own allow-list, so a key it does not forward is never present. connection: the name of the function the package's function table exports, which Studio calls on its server with the container's variant, how it was recognised, those keys, and the env key the container's command line reads its password from, where it names one, and which answers the connection's fields, the key it is missing, or that the container is none of its engine's; Studio connects it on the discovered host and the engine's default port, connection.defaults.port, which an engine that states discovery states. commandPasswordFlag: the command line flag after which a container's command names the env key its password is read from, two hyphens, a lower-case letter and up to 62 lower-case letters, digits or hyphens; Studio's CapRover exporter forwards the name of that key where it is one of the keys it forwards; left out where the engine's command names none. */
 export interface EngineDiscovery {
   readonly variants: readonly DiscoveryVariant[];
   readonly envKeys: readonly DiscoveryEnvKey[];
   readonly connection: FunctionName;
+  readonly commandPasswordFlag?: string;
 }
 
 /** One form a discovered container is recognised as the engine in. label: the name a discovered connection carries in parentheses, up to 64 UTF-16 code units with no control character, line or paragraph separator, bidi embedding, override or isolate, or direction mark, unique within the engine. images: the image repositories recognised as the variant, each as discovery parses an image, without its registry host, tag, digest or library/ namespace; an image is listed once in a manifest; left out where only an env match recognises the variant. envMatch: the env key whose presence, an empty value included, recognises an image CapRover built itself (its repository's last segment starting img-captain-) as the variant, one of the discovery's envKeys and matched by one variant of a manifest at most; left out where only an image recognises it. A variant lists an image or states an env match. */
@@ -219,6 +221,95 @@ export type DiscoveryImage = string;
 
 /** An environment variable name a container's environment is read by: a letter or an underscore, then up to 127 letters, digits or underscores, in any case. */
 export type DiscoveryEnvKey = string;
+
+/** How Studio's resource discovery finds the engine's databases among the resources an operator manages in a cluster and connects them, read only from a package Studio's own distribution bundles. connection: the name of the function the package's function table exports, which Studio calls on its server with a discovered resource's kind, names, kept fields and kept Secret values, and which answers the connection's fields, a kept key the Secret lacks, or one of the engine's refusals; Studio connects it on a host under the Service the exporter checked, and on the engine's default port, connection.defaults.port, which an engine that states a resource discovery states, unless the function answers another. kinds: the resource kinds the engine's databases are found as, 1 to 8; a kind is listed only where the cluster's owner opts its slug in. refusals: the reasons the function may refuse a resource by, 1 to 16; left out where it refuses by none. */
+export interface EngineResourceDiscovery {
+  readonly connection: FunctionName;
+  readonly kinds: readonly ResourceKind[];
+  readonly refusals?: readonly ResourceRefusal[];
+}
+
+/** One kind of resource an operator manages, whose resources discovery lists in each opted-in namespace and reads as the engine's databases. slug: the kind's name in the discovery export, in the deployment's kind list and in a discovered connection's id, a lower-case letter and 1 to 15 lower-case letters or digits, declared once across every bundled package. label: the operator's name a discovered connection carries in parentheses, one line of 1 to 64 UTF-16 code units, unique within the engine. group, version, kind and plural: the resource's API group (a DNS subdomain of up to 253 characters holding a dot), version (v and a number without a leading zero, optionally followed by alpha or beta and such a number), kind and plural name, which the list request's path is built from; a group and plural pair is declared once across every bundled package. service: the Service a resource's connection dials, checked before its Secret is read. secret: the credential Secret a row of the resource is read from. fields: the resource's own fields discovery keeps in the export, 1 to 16; left out where none is kept. users: where the resource gives one row per database user, how its users are read; left out where the resource is one row. tlsField: the id of a boolean field of fields, the connection requiring TLS only where that field is true; left out where TLS is always required. reserves: 1 to 32 paths in the resource's spec that name Secrets the operator keeps for itself, never requested for a row of any kind; left out where it names none. reservedSuffixes: 1 to 32 name suffixes of Secrets the operator writes for its own use, each a hyphen and a name, never requested; left out where it writes none. reservedNames: 1 to 32 names of such Secrets, never requested; left out where it writes none. */
+export interface ResourceKind {
+  readonly slug: string;
+  readonly label: string;
+  readonly group: string;
+  readonly version: string;
+  readonly kind: string;
+  readonly plural: string;
+  readonly service: ResourceService;
+  readonly secret: ResourceSecret;
+  readonly fields?: readonly ResourceField[];
+  readonly users?: ResourceUsers;
+  readonly tlsField?: ResourceFieldId;
+  readonly reserves?: readonly ResourceReservePath[];
+  readonly reservedSuffixes?: readonly string[];
+  readonly reservedNames?: readonly string[];
+}
+
+/** The Service a discovered resource's connection dials. name: the Service's name as a name template whose only slot is {name}, the resource's name. nameField: the id of a serviceName field of the kind's fields that names the Service instead where the resource states it; left out where the template always names it. */
+export interface ResourceService {
+  readonly name: ResourceNameTemplate;
+  readonly nameField?: ResourceFieldId;
+}
+
+/** The credential Secret a row of a discovered resource is read from. type: the Secret type a credential Secret must have. name: the Secret's name as a name template with the slots {name}, the resource's name, {user}, the row's user where the kind has users, and the id of a user field that states absent. kept: the keys exported, in export order, and the keys a Secret must hold, 1 to 16 distinct key names. others: 1 to 32 distinct keys the operator also writes, never kept; a Secret holding a key outside kept and others is discarded whole; left out where it writes none. ownerLabel: a label key, an optional DNS subdomain and a slash, then a name of up to 63 characters; a Secret carrying it with the resource's name as its value belongs to the resource, beside an ownerReference to the resource; left out where only an ownerReference ties a Secret. nameNormalized: true where the operator normalizes a computed Secret name, which discovery does not compute, so a computed name that is not a plain lower-case name is marked unsupported; left out where it does not. supplied: where the resource's author may name a Secret of their own; left out where they may not. */
+export interface ResourceSecret {
+  readonly type: string;
+  readonly name: ResourceNameTemplate;
+  readonly kept: readonly ResourceSecretKey[];
+  readonly others?: readonly ResourceSecretKey[];
+  readonly ownerLabel?: string;
+  readonly nameNormalized?: true;
+  readonly supplied?: ResourceSuppliedSecret;
+}
+
+/** A credential Secret the resource's author names. field: the id of a reference field of the kind's fields that names the Secret. required: 1 to 16 distinct keys of kept such a Secret must hold, and the only ones it must. A supplied Secret that carries no ownerReference and no owner label belongs to the resource, so its type is never Opaque, and an untied generic Secret is never kept. */
+export interface ResourceSuppliedSecret {
+  readonly field: ResourceFieldId;
+  readonly required: readonly ResourceSecretKey[];
+}
+
+/** How a resource that gives one row per database user lists its users. at: the pointer to the resource's user list. name: the class a user's name must be of, label (an RFC 1123 label) or userName (1 to 63 letters, digits, underscores, dots, at signs, plus signs or hyphens). defaultUser: true where a resource whose list is absent, null or empty has one user named after the resource; left out where it has no row. fields: 1 to 16 fields read from each user; left out where none is read. secretNameField: the id of an objectName field of the user's fields that names the Secret instead of the template; left out where the template always names it. secretNamespaceAt: the pointer in a user to the namespace its Secret is in, a value other than the resource's namespace marking the row as in another namespace; left out where a user names none. databasesAt: the pointer in a user to its database list, a user whose list is absent or empty being marked as having no database; left out where a user names none. */
+export interface ResourceUsers {
+  readonly at: ResourcePointer;
+  readonly name: "label" | "userName";
+  readonly defaultUser?: true;
+  readonly fields?: readonly ResourceField[];
+  readonly secretNameField?: ResourceFieldId;
+  readonly secretNamespaceAt?: ResourcePointer;
+  readonly databasesAt?: ResourcePointer;
+}
+
+/** One field discovery reads from a resource or a user and keeps in the export. id: its name, unique among the kind's fields and its users' fields. at: the pointer to it. as: its class, reference (a non-empty text naming an object), objectName (an RFC 1123 subdomain of up to 253 characters), serviceName (an RFC 1035 label), text63 (a text of 1 to 63 characters), word63 (1 to 63 letters, digits, underscores or hyphens) or boolean; a value outside its class leaves the row out. each: where the field is a list, the pointer in each of its first 64 items to the member its class holds for; left out where the field is one value. absent: for a user field that is one value, the text of 1 to 63 characters a name template and the function read where a user states none; left out where nothing is read in its place. */
+export interface ResourceField {
+  readonly id: ResourceFieldId;
+  readonly at: ResourcePointer;
+  readonly as: "reference" | "objectName" | "serviceName" | "text63" | "word63" | "boolean";
+  readonly each?: ResourcePointer;
+  readonly absent?: string;
+}
+
+/** One reason the engine's resource discovery function may refuse a resource by. id: the name the function answers it by, unique within the engine. sentence: the reason Studio shows an admin, 1 to 240 UTF-16 code units, with slots only from {secret}, {user}, {service}, {name} and {namespace}, filled from names and never from a Secret value, no other brace, and no control character, line or paragraph separator, bidi embedding, override or isolate, or direction mark. */
+export interface ResourceRefusal {
+  readonly id: string;
+  readonly sentence: string;
+}
+
+/** The id of a field of a resource kind: a lower-case letter, then up to 31 letters or digits. */
+export type ResourceFieldId = string;
+
+/** A path into a resource or a user: one to eight segments, each a slash and a member name of a letter and letters or digits; reading it walks own members only. */
+export type ResourcePointer = string;
+
+/** A path into a resource that names a Secret: a pointer of one to eight segments, one of which may be /*, neither first nor last, which reads each item of the list before it. */
+export type ResourceReservePath = string;
+
+/** An object name with slots: lower-case letters, digits, dots and hyphens, and slots {<name>}, each a lower-case letter and up to 31 letters or digits, up to 253 characters. */
+export type ResourceNameTemplate = string;
+
+/** A key of a Secret's data: 1 to 253 letters, digits, dots, underscores or hyphens. */
+export type ResourceSecretKey = string;
 
 /** One caution an engine declares (docs/providers/CONTRACT.md, clause M-93): id, the name its open answers it by, unique within the engine; sentence, the caution in the package's own words, with a slot {name} for each value it declares and no other brace; sentenceOne, the sentence Studio shows instead where the caution's one value is a count of exactly one, holding that value's slot, stated only for a caution whose values are exactly one count; values, the named values an open answers with the caution, each with a slot in sentence. */
 export interface Caution {

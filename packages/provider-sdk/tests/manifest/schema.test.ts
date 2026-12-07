@@ -423,9 +423,133 @@ describe("the manifest schema", () => {
       "grants",
       "objects",
       "presentation",
+      "resourceDiscovery",
       "sample",
       "sqlStatements",
     ]);
+  });
+
+  /** The minimal fixture whose engine states `resourceDiscovery`. */
+  function withResourceDiscovery(resourceDiscovery: Json): Json {
+    const draft = fixture("minimal-manifest.json") as Json;
+    draft.engines[0].resourceDiscovery = resourceDiscovery;
+    return draft;
+  }
+
+  /** A resource kind of planted names with only its required members. */
+  function plainKind(): Json {
+    return {
+      slug: "widget",
+      label: "Acme Widget Operator",
+      group: "widgets.acme.example",
+      version: "v1",
+      kind: "Widget",
+      plural: "widgets",
+      service: { name: "{name}-rw" },
+      secret: { type: "example.test/basic", name: "{name}-app", kept: ["username", "secret"] },
+    };
+  }
+
+  /** A resource kind of planted names that states every optional member, each at a value other than its none. */
+  function fullKind(): Json {
+    return {
+      ...plainKind(),
+      service: { name: "{name}-svc", nameField: "service" },
+      secret: {
+        type: "example.test/basic",
+        name: "{name}-{db}-{user}",
+        kept: ["username", "secret", "dbname"],
+        others: ["uri"],
+        ownerLabel: "acme.example/widget",
+        nameNormalized: true,
+        supplied: { field: "supplied", required: ["username", "secret"] },
+      },
+      fields: [
+        { id: "tls", at: "/spec/tls/enabled", as: "boolean" },
+        { id: "service", at: "/spec/serviceName", as: "serviceName" },
+        { id: "supplied", at: "/spec/bootstrap/secret/name", as: "reference" },
+      ],
+      users: {
+        at: "/spec/users",
+        name: "label",
+        defaultUser: true,
+        fields: [
+          { id: "db", at: "/db", as: "word63", absent: "main" },
+          { id: "secret", at: "/secretName", as: "objectName" },
+          { id: "roles", at: "/roles", as: "word63", each: "/db" },
+        ],
+        secretNameField: "secret",
+        secretNamespaceAt: "/secretNamespace",
+        databasesAt: "/databases",
+      },
+      tlsField: "tls",
+      reserves: ["/spec/certificates/serverSecret", "/spec/roles/*/secret/name"],
+      reservedSuffixes: ["-ca"],
+      reservedNames: ["acme-root-ca"],
+    };
+  }
+
+  test("a resource discovery of one kind with only its required members is admitted", () => {
+    const manifest = withResourceDiscovery({ connection: "resourceConnection", kinds: [plainKind()] });
+    const full = withResourceDiscovery({
+      connection: "resourceConnection",
+      kinds: [fullKind()],
+      refusals: [{ id: "user", sentence: "the credential Secret {secret} holds a user other than {user}" }],
+    });
+
+    expect<unknown>(validator.validate(manifest)).toEqual({ admitted: true, manifest });
+    expect<unknown>(validator.validate(full)).toEqual({ admitted: true, manifest: full });
+  });
+
+  test("each required member of a resource kind, left out, is refused at its pointer", () => {
+    const at = "/engines/0/resourceDiscovery";
+    /** Every required member of the full statement, as the pointer of its owner and its name. */
+    const required: [string, string][] = [
+      ["", "connection"],
+      ["", "kinds"],
+      ...["slug", "label", "group", "version", "kind", "plural", "service", "secret"].map(
+        (member): [string, string] => ["/kinds/0", member],
+      ),
+      ["/kinds/0/service", "name"],
+      ["/kinds/0/secret", "type"],
+      ["/kinds/0/secret", "name"],
+      ["/kinds/0/secret", "kept"],
+      ["/kinds/0/secret/supplied", "field"],
+      ["/kinds/0/secret/supplied", "required"],
+      ["/kinds/0/users", "at"],
+      ["/kinds/0/users", "name"],
+      ["/kinds/0/fields/0", "id"],
+      ["/kinds/0/fields/0", "at"],
+      ["/kinds/0/fields/0", "as"],
+      ["/kinds/0/users/fields/0", "id"],
+      ["/kinds/0/users/fields/0", "at"],
+      ["/kinds/0/users/fields/0", "as"],
+      ["/refusals/0", "id"],
+      ["/refusals/0", "sentence"],
+    ];
+    const refused = required.map(([owner, member]) => {
+      const discovery: Json = {
+        connection: "resourceConnection",
+        kinds: [fullKind()],
+        refusals: [{ id: "user", sentence: "the credential Secret {secret} holds a user other than {user}" }],
+      };
+      const parent = owner
+        .split("/")
+        .slice(1)
+        .reduce((node: Json, segment) => node[segment], discovery);
+      delete parent[member];
+      const verdict = validator.validate(withResourceDiscovery(discovery));
+      return [
+        `${owner}/${member}`,
+        verdict.admitted
+          ? []
+          : (verdict.refusals as SchemaRefusal[]).map(({ rule, pointer, key }) => [rule, pointer, key]),
+      ];
+    });
+
+    expect(refused).toEqual(
+      required.map(([owner, member]) => [`${owner}/${member}`, [["missing-key", `${at}${owner}`, member]]]),
+    );
   });
 
   test("a planted optional member that admits null, false or an empty list is found, and one refusing its none by minItems 1, const true or no null branch is not", () => {
@@ -656,6 +780,28 @@ describe("the manifest schema", () => {
     // the member out (#3252).
     expect(optional("discoveryVariant")).toEqual(["envMatch", "images"]);
     expect(optional("hostEndpointScheme")).toEqual(["defaultPort"]);
+    // A container whose command names no password variable, a resource discovery whose function refuses by no reason of
+    // its own, and a resource kind, Service, Secret, user list or field that states nothing there leave the member out.
+    expect(optional("engineDiscovery")).toEqual(["commandPasswordFlag"]);
+    expect(optional("engineResourceDiscovery")).toEqual(["refusals"]);
+    expect(optional("resourceKind")).toEqual([
+      "fields",
+      "reservedNames",
+      "reservedSuffixes",
+      "reserves",
+      "tlsField",
+      "users",
+    ]);
+    expect(optional("resourceService")).toEqual(["nameField"]);
+    expect(optional("resourceSecret")).toEqual(["nameNormalized", "others", "ownerLabel", "supplied"]);
+    expect(optional("resourceUsers")).toEqual([
+      "databasesAt",
+      "defaultUser",
+      "fields",
+      "secretNameField",
+      "secretNamespaceAt",
+    ]);
+    expect(optional("resourceField")).toEqual(["absent", "each"]);
     // An engine that shortens a long name without an error states its identifier byte bound; every other leaves it out.
     // So does one with no auto-increment key or no column constraint, forms that offer no Create Table form, a
     // completion with no quoted qualifier reader, a paging with no unpaged ending and a session paging that takes no
@@ -712,6 +858,8 @@ describe("the manifest schema", () => {
       "editorCompletionColumnsOffer",
       "editorCompletionTypeDetail",
       "hostEndpointForm",
+      "resourceSuppliedSecret",
+      "resourceRefusal",
     ]) {
       expect([name, optional(name)]).toEqual([name, []]);
     }

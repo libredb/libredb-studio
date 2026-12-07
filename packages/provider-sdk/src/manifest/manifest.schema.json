@@ -388,7 +388,7 @@
       "pattern": "^[a-z][a-z0-9]{0,31}$"
     },
     "engineDeclaration": {
-      "description": "One engine the package serves. A member is required unless it passes three tests, and a member that passes is optional, its absence the only spelling of none. One spelling: exactly one value, null, false or an empty list, says the engine states nothing there; an enum, a number, a name, a member with two such values, or one whose absent reading would be a positive value is required. Direction: under that value Studio only does less, offering, accepting or stepping past less; a member under whose none value Studio skips a refusal, a confirmation, a mask or a guard, reads a comment, string or statement boundary differently, or writes its own shared form where the engine would not loudly refuse it is required, and a probe shows the direction: one input Studio handles differently under the two values. History: the absent reading is what Studio did before the member existed. An optional member's schema refuses the explicit none by its shape (minItems 1, const true, or no null branch), and the one composer of its segment writes its default as its absent reading: null, false or an empty list, or true for a claim the next sentence names. A policy or MCP claim passes the three tests where its absence reads as its restrictive value, the value under which Studio grants least, or as a none that adds no request of its own: a claim whose restrictive value is true is stated only as false, its shape const false, and reads true where it is left out. A required member of the grants, the SQL grammar, the statement language data or the console data is never converted to optional; a member added there later answers the same three tests. A required member is written as null, false or an empty list where the engine has none; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, the agent segment, agent, by an engine that speaks no statement language, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, the presentation, presentation, the cautions, cautions, the sample, sample, the container discovery, discovery, and the SQL statement facts, sqlStatements, among them, is left out where the engine has none.",
+      "description": "One engine the package serves. A member is required unless it passes three tests, and a member that passes is optional, its absence the only spelling of none. One spelling: exactly one value, null, false or an empty list, says the engine states nothing there; an enum, a number, a name, a member with two such values, or one whose absent reading would be a positive value is required. Direction: under that value Studio only does less, offering, accepting or stepping past less; a member under whose none value Studio skips a refusal, a confirmation, a mask or a guard, reads a comment, string or statement boundary differently, or writes its own shared form where the engine would not loudly refuse it is required, and a probe shows the direction: one input Studio handles differently under the two values. History: the absent reading is what Studio did before the member existed. An optional member's schema refuses the explicit none by its shape (minItems 1, const true, or no null branch), and the one composer of its segment writes its default as its absent reading: null, false or an empty list, or true for a claim the next sentence names. A policy or MCP claim passes the three tests where its absence reads as its restrictive value, the value under which Studio grants least, or as a none that adds no request of its own: a claim whose restrictive value is true is stated only as false, its shape const false, and reads true where it is left out. A required member of the grants, the SQL grammar, the statement language data or the console data is never converted to optional; a member added there later answers the same three tests. A required member is written as null, false or an empty list where the engine has none; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, the agent segment, agent, by an engine that speaks no statement language, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, the presentation, presentation, the cautions, cautions, the sample, sample, the container discovery, discovery, the resource discovery, resourceDiscovery, and the SQL statement facts, sqlStatements, among them, is left out where the engine has none.",
       "type": "object",
       "properties": {
         "id": {
@@ -461,6 +461,9 @@
         },
         "discovery": {
           "$ref": "#/$defs/engineDiscovery"
+        },
+        "resourceDiscovery": {
+          "$ref": "#/$defs/engineResourceDiscovery"
         }
       },
       "required": [
@@ -513,7 +516,7 @@
       "additionalProperties": false
     },
     "engineDiscovery": {
-      "description": "How Studio's container discovery recognises a service as the engine and connects it, read from every package Studio serves. variants: the forms the engine is recognised in, in the order Studio tries them, each with the label a discovered connection is named by, as <app> (<label>). envKeys: the environment keys Studio hands the function, and the only ones: of a container recognised as one of the variants, Studio hands each of these keys that holds a value, and nothing else of its environment; Studio's CapRover exporter forwards only the keys on its own allow-list, so a key it does not forward is never present. connection: the name of the function the package's function table exports, which Studio calls on its server with the container's variant, how it was recognised, those keys, and the env key the container's command line reads its password from, where it names one, and which answers the connection's fields, the key it is missing, or that the container is none of its engine's; Studio connects it on the discovered host and the engine's default port, connection.defaults.port, which an engine that states discovery states.",
+      "description": "How Studio's container discovery recognises a service as the engine and connects it, read from every package Studio serves. variants: the forms the engine is recognised in, in the order Studio tries them, each with the label a discovered connection is named by, as <app> (<label>). envKeys: the environment keys Studio hands the function, and the only ones: of a container recognised as one of the variants, Studio hands each of these keys that holds a value, and nothing else of its environment; Studio's CapRover exporter forwards only the keys on its own allow-list, so a key it does not forward is never present. connection: the name of the function the package's function table exports, which Studio calls on its server with the container's variant, how it was recognised, those keys, and the env key the container's command line reads its password from, where it names one, and which answers the connection's fields, the key it is missing, or that the container is none of its engine's; Studio connects it on the discovered host and the engine's default port, connection.defaults.port, which an engine that states discovery states. commandPasswordFlag: the command line flag after which a container's command names the env key its password is read from, two hyphens, a lower-case letter and up to 62 lower-case letters, digits or hyphens; Studio's CapRover exporter forwards the name of that key where it is one of the keys it forwards; left out where the engine's command names none.",
       "type": "object",
       "properties": {
         "variants": {
@@ -535,6 +538,10 @@
         },
         "connection": {
           "$ref": "#/$defs/functionName"
+        },
+        "commandPasswordFlag": {
+          "type": "string",
+          "pattern": "^--[a-z][a-z0-9-]{0,62}$"
         }
       },
       "required": ["variants", "envKeys", "connection"],
@@ -575,6 +582,309 @@
       "description": "An environment variable name a container's environment is read by: a letter or an underscore, then up to 127 letters, digits or underscores, in any case.",
       "type": "string",
       "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+    },
+    "engineResourceDiscovery": {
+      "description": "How Studio's resource discovery finds the engine's databases among the resources an operator manages in a cluster and connects them, read only from a package Studio's own distribution bundles. connection: the name of the function the package's function table exports, which Studio calls on its server with a discovered resource's kind, names, kept fields and kept Secret values, and which answers the connection's fields, a kept key the Secret lacks, or one of the engine's refusals; Studio connects it on a host under the Service the exporter checked, and on the engine's default port, connection.defaults.port, which an engine that states a resource discovery states, unless the function answers another. kinds: the resource kinds the engine's databases are found as, 1 to 8; a kind is listed only where the cluster's owner opts its slug in. refusals: the reasons the function may refuse a resource by, 1 to 16; left out where it refuses by none.",
+      "type": "object",
+      "properties": {
+        "connection": {
+          "$ref": "#/$defs/functionName"
+        },
+        "kinds": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/resourceKind"
+          }
+        },
+        "refusals": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/resourceRefusal"
+          }
+        }
+      },
+      "required": ["connection", "kinds"],
+      "additionalProperties": false
+    },
+    "resourceKind": {
+      "description": "One kind of resource an operator manages, whose resources discovery lists in each opted-in namespace and reads as the engine's databases. slug: the kind's name in the discovery export, in the deployment's kind list and in a discovered connection's id, a lower-case letter and 1 to 15 lower-case letters or digits, declared once across every bundled package. label: the operator's name a discovered connection carries in parentheses, one line of 1 to 64 UTF-16 code units, unique within the engine. group, version, kind and plural: the resource's API group (a DNS subdomain of up to 253 characters holding a dot), version (v and a number without a leading zero, optionally followed by alpha or beta and such a number), kind and plural name, which the list request's path is built from; a group and plural pair is declared once across every bundled package. service: the Service a resource's connection dials, checked before its Secret is read. secret: the credential Secret a row of the resource is read from. fields: the resource's own fields discovery keeps in the export, 1 to 16; left out where none is kept. users: where the resource gives one row per database user, how its users are read; left out where the resource is one row. tlsField: the id of a boolean field of fields, the connection requiring TLS only where that field is true; left out where TLS is always required. reserves: 1 to 32 paths in the resource's spec that name Secrets the operator keeps for itself, never requested for a row of any kind; left out where it names none. reservedSuffixes: 1 to 32 name suffixes of Secrets the operator writes for its own use, each a hyphen and a name, never requested; left out where it writes none. reservedNames: 1 to 32 names of such Secrets, never requested; left out where it writes none.",
+      "type": "object",
+      "properties": {
+        "slug": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]{1,15}$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069]*$"
+        },
+        "group": {
+          "type": "string",
+          "maxLength": 253,
+          "pattern": "^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?)+$"
+        },
+        "version": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^v[1-9][0-9]*(?:(?:alpha|beta)[1-9][0-9]*)?$"
+        },
+        "kind": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Za-z0-9]{0,62}$"
+        },
+        "plural": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]{0,62}$"
+        },
+        "service": {
+          "$ref": "#/$defs/resourceService"
+        },
+        "secret": {
+          "$ref": "#/$defs/resourceSecret"
+        },
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/resourceField"
+          }
+        },
+        "users": {
+          "$ref": "#/$defs/resourceUsers"
+        },
+        "tlsField": {
+          "$ref": "#/$defs/resourceFieldId"
+        },
+        "reserves": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/resourceReservePath"
+          }
+        },
+        "reservedSuffixes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "maxLength": 63,
+            "pattern": "^-[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$"
+          }
+        },
+        "reservedNames": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "maxLength": 253,
+            "pattern": "^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?(?:\\.[a-z0-9](?:[-a-z0-9]*[a-z0-9])?)*$"
+          }
+        }
+      },
+      "required": ["slug", "label", "group", "version", "kind", "plural", "service", "secret"],
+      "additionalProperties": false
+    },
+    "resourceService": {
+      "description": "The Service a discovered resource's connection dials. name: the Service's name as a name template whose only slot is {name}, the resource's name. nameField: the id of a serviceName field of the kind's fields that names the Service instead where the resource states it; left out where the template always names it.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/resourceNameTemplate"
+        },
+        "nameField": {
+          "$ref": "#/$defs/resourceFieldId"
+        }
+      },
+      "required": ["name"],
+      "additionalProperties": false
+    },
+    "resourceSecret": {
+      "description": "The credential Secret a row of a discovered resource is read from. type: the Secret type a credential Secret must have. name: the Secret's name as a name template with the slots {name}, the resource's name, {user}, the row's user where the kind has users, and the id of a user field that states absent. kept: the keys exported, in export order, and the keys a Secret must hold, 1 to 16 distinct key names. others: 1 to 32 distinct keys the operator also writes, never kept; a Secret holding a key outside kept and others is discarded whole; left out where it writes none. ownerLabel: a label key, an optional DNS subdomain and a slash, then a name of up to 63 characters; a Secret carrying it with the resource's name as its value belongs to the resource, beside an ownerReference to the resource; left out where only an ownerReference ties a Secret. nameNormalized: true where the operator normalizes a computed Secret name, which discovery does not compute, so a computed name that is not a plain lower-case name is marked unsupported; left out where it does not. supplied: where the resource's author may name a Secret of their own; left out where they may not.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9./-]{1,253}$"
+        },
+        "name": {
+          "$ref": "#/$defs/resourceNameTemplate"
+        },
+        "kept": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/resourceSecretKey"
+          }
+        },
+        "others": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/resourceSecretKey"
+          }
+        },
+        "ownerLabel": {
+          "type": "string",
+          "maxLength": 317,
+          "pattern": "^(?:[a-z0-9](?:[-a-z0-9]*[a-z0-9])?(?:\\.[a-z0-9](?:[-a-z0-9]*[a-z0-9])?)*/)?[A-Za-z0-9](?:[-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$"
+        },
+        "nameNormalized": {
+          "type": "boolean",
+          "const": true
+        },
+        "supplied": {
+          "$ref": "#/$defs/resourceSuppliedSecret"
+        }
+      },
+      "required": ["type", "name", "kept"],
+      "additionalProperties": false
+    },
+    "resourceSuppliedSecret": {
+      "description": "A credential Secret the resource's author names. field: the id of a reference field of the kind's fields that names the Secret. required: 1 to 16 distinct keys of kept such a Secret must hold, and the only ones it must. A supplied Secret that carries no ownerReference and no owner label belongs to the resource, so its type is never Opaque, and an untied generic Secret is never kept.",
+      "type": "object",
+      "properties": {
+        "field": {
+          "$ref": "#/$defs/resourceFieldId"
+        },
+        "required": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/resourceSecretKey"
+          }
+        }
+      },
+      "required": ["field", "required"],
+      "additionalProperties": false
+    },
+    "resourceUsers": {
+      "description": "How a resource that gives one row per database user lists its users. at: the pointer to the resource's user list. name: the class a user's name must be of, label (an RFC 1123 label) or userName (1 to 63 letters, digits, underscores, dots, at signs, plus signs or hyphens). defaultUser: true where a resource whose list is absent, null or empty has one user named after the resource; left out where it has no row. fields: 1 to 16 fields read from each user; left out where none is read. secretNameField: the id of an objectName field of the user's fields that names the Secret instead of the template; left out where the template always names it. secretNamespaceAt: the pointer in a user to the namespace its Secret is in, a value other than the resource's namespace marking the row as in another namespace; left out where a user names none. databasesAt: the pointer in a user to its database list, a user whose list is absent or empty being marked as having no database; left out where a user names none.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/resourcePointer"
+        },
+        "name": {
+          "type": "string",
+          "enum": ["label", "userName"]
+        },
+        "defaultUser": {
+          "type": "boolean",
+          "const": true
+        },
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/resourceField"
+          }
+        },
+        "secretNameField": {
+          "$ref": "#/$defs/resourceFieldId"
+        },
+        "secretNamespaceAt": {
+          "$ref": "#/$defs/resourcePointer"
+        },
+        "databasesAt": {
+          "$ref": "#/$defs/resourcePointer"
+        }
+      },
+      "required": ["at", "name"],
+      "additionalProperties": false
+    },
+    "resourceField": {
+      "description": "One field discovery reads from a resource or a user and keeps in the export. id: its name, unique among the kind's fields and its users' fields. at: the pointer to it. as: its class, reference (a non-empty text naming an object), objectName (an RFC 1123 subdomain of up to 253 characters), serviceName (an RFC 1035 label), text63 (a text of 1 to 63 characters), word63 (1 to 63 letters, digits, underscores or hyphens) or boolean; a value outside its class leaves the row out. each: where the field is a list, the pointer in each of its first 64 items to the member its class holds for; left out where the field is one value. absent: for a user field that is one value, the text of 1 to 63 characters a name template and the function read where a user states none; left out where nothing is read in its place.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/resourceFieldId"
+        },
+        "at": {
+          "$ref": "#/$defs/resourcePointer"
+        },
+        "as": {
+          "type": "string",
+          "enum": ["reference", "objectName", "serviceName", "text63", "word63", "boolean"]
+        },
+        "each": {
+          "$ref": "#/$defs/resourcePointer"
+        },
+        "absent": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 63,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069]*$"
+        }
+      },
+      "required": ["id", "at", "as"],
+      "additionalProperties": false
+    },
+    "resourceRefusal": {
+      "description": "One reason the engine's resource discovery function may refuse a resource by. id: the name the function answers it by, unique within the engine. sentence: the reason Studio shows an admin, 1 to 240 UTF-16 code units, with slots only from {secret}, {user}, {service}, {name} and {namespace}, filled from names and never from a Secret value, no other brace, and no control character, line or paragraph separator, bidi embedding, override or isolate, or direction mark.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+        },
+        "sentence": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "pattern": "^(?:[^{}\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069]|\\{[a-z][a-z0-9]{0,31}\\})*$"
+        }
+      },
+      "required": ["id", "sentence"],
+      "additionalProperties": false
+    },
+    "resourceFieldId": {
+      "description": "The id of a field of a resource kind: a lower-case letter, then up to 31 letters or digits.",
+      "type": "string",
+      "pattern": "^[a-z][A-Za-z0-9]{0,31}$"
+    },
+    "resourcePointer": {
+      "description": "A path into a resource or a user: one to eight segments, each a slash and a member name of a letter and letters or digits; reading it walks own members only.",
+      "type": "string",
+      "maxLength": 256,
+      "pattern": "^(?:/[A-Za-z][A-Za-z0-9]*){1,8}$"
+    },
+    "resourceReservePath": {
+      "description": "A path into a resource that names a Secret: a pointer of one to eight segments, one of which may be /*, neither first nor last, which reads each item of the list before it.",
+      "type": "string",
+      "maxLength": 256,
+      "pattern": "^(?=(?:/[^/]+){1,8}$)(?:/[A-Za-z][A-Za-z0-9]*)+(?:/\\*(?:/[A-Za-z][A-Za-z0-9]*)+)?$"
+    },
+    "resourceNameTemplate": {
+      "description": "An object name with slots: lower-case letters, digits, dots and hyphens, and slots {<name>}, each a lower-case letter and up to 31 letters or digits, up to 253 characters.",
+      "type": "string",
+      "maxLength": 253,
+      "pattern": "^(?:[a-z0-9.-]|\\{[a-z][A-Za-z0-9]{0,31}\\})+$"
+    },
+    "resourceSecretKey": {
+      "description": "A key of a Secret's data: 1 to 253 letters, digits, dots, underscores or hyphens.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{1,253}$"
     },
     "caution": {
       "description": "One caution an engine declares (docs/providers/CONTRACT.md, clause M-93): id, the name its open answers it by, unique within the engine; sentence, the caution in the package's own words, with a slot {name} for each value it declares and no other brace; sentenceOne, the sentence Studio shows instead where the caution's one value is a count of exactly one, holding that value's slot, stated only for a caution whose values are exactly one count; values, the named values an open answers with the caution, each with a slot in sentence.",

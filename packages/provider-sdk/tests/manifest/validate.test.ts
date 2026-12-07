@@ -11336,6 +11336,20 @@ describe("an engine's container discovery", () => {
     ]);
   });
 
+  test("a discovery that leaves out its command password flag is admitted, one stating a flag is held to its form, and one stating its default is refused as default-stated", () => {
+    const authFromFlag = "--auth-from";
+    expect(refusalsFor(discovering((d) => (d.commandPasswordFlag = authFromFlag)))).toEqual([]);
+    for (const flag of ["-a", "--", "--Auth", "--1auth", `--a${"b".repeat(63)}`, "--auth from", "--auth\u202e"]) {
+      expect({ flag, refusals: refusalsFor(discovering((d) => (d.commandPasswordFlag = flag))) }).toEqual({
+        flag,
+        refusals: [refusal("pattern-mismatch", `${at}/commandPasswordFlag`)],
+      });
+    }
+    expect(refusalsFor(discovering((d) => (d.commandPasswordFlag = null)))).toEqual([
+      refusal("default-stated", `${at}/commandPasswordFlag`),
+    ]);
+  });
+
   test("an image is a repository path as discovery parses it: no tag, digest or registry host, and no library namespace", () => {
     const image = (value: string) => discovering((d) => (d.variants[1].images = [value]));
     for (const value of ["redis", "my.image", "eqalpha/keydb", "a/b/c", "timescale/timescaledb-ha", "a__b/c_d.e"]) {
@@ -11462,6 +11476,110 @@ describe("an engine's container discovery", () => {
       "The variant at /engines/0/discovery lists no image and states no env match, so no container is ever recognised as it.",
     ]);
   });
+});
+
+describe("an engine's resource discovery", () => {
+  const at = "/engines/0/resourceDiscovery";
+
+  /** A resource discovery of one planted kind that states every optional member, each at a value other than its none. */
+  function resourceDiscovery(): Json {
+    return {
+      connection: "resourceConnection",
+      kinds: [
+        {
+          slug: "widget",
+          label: "Acme Widget Operator",
+          group: "widgets.acme.example",
+          version: "v1",
+          kind: "Widget",
+          plural: "widgets",
+          service: { name: "{name}-svc", nameField: "service" },
+          secret: {
+            type: "example.test/basic",
+            name: "{name}-{db}-{user}",
+            kept: ["username", "secret", "dbname"],
+            others: ["uri"],
+            ownerLabel: "acme.example/widget",
+            nameNormalized: true,
+            supplied: { field: "supplied", required: ["username", "secret"] },
+          },
+          fields: [
+            { id: "tls", at: "/spec/tls/enabled", as: "boolean" },
+            { id: "service", at: "/spec/serviceName", as: "serviceName" },
+            { id: "supplied", at: "/spec/bootstrap/secret/name", as: "reference" },
+          ],
+          users: {
+            at: "/spec/users",
+            name: "label",
+            defaultUser: true,
+            fields: [
+              { id: "db", at: "/db", as: "word63", absent: "main" },
+              { id: "secret", at: "/secretName", as: "objectName" },
+              { id: "roles", at: "/roles", as: "word63", each: "/db" },
+            ],
+            secretNameField: "secret",
+            secretNamespaceAt: "/secretNamespace",
+            databasesAt: "/databases",
+          },
+          tlsField: "tls",
+          reserves: ["/spec/certificates/serverSecret", "/spec/roles/*/secret/name"],
+          reservedSuffixes: ["-ca"],
+          reservedNames: ["acme-root-ca"],
+        },
+      ],
+      refusals: [{ id: "user", sentence: "the credential Secret {secret} holds a user other than {user}" }],
+    };
+  }
+
+  /** The minimal fixture whose engine states the `change`d resource discovery. */
+  function resourceDiscovering(change: (d: Json) => void = () => {}): Json {
+    return manifest((m) => {
+      const stated = resourceDiscovery();
+      change(stated);
+      m.engines[0].resourceDiscovery = stated;
+    });
+  }
+
+  test("a resource discovery stating every optional member is admitted, and an engine with none has no such key", () => {
+    const plain = validator.validate(manifest());
+    expect(plain.admitted && Object.hasOwn(plain.manifest.engines[0] ?? {}, "resourceDiscovery")).toBe(false);
+    expect(refusalsFor(resourceDiscovering())).toEqual([]);
+    expect(validator.validateEngine(resourceDiscovering().engines[0]).admitted).toBe(true);
+  });
+
+  // Each optional member is left out where the engine has none (#3256): absence is the member's only spelling of none,
+  // and its default stated is refused as default-stated.
+  test.each<[string, (d: Json) => void, (d: Json) => void]>([
+    ["refusals", (d) => delete d.refusals, (d) => (d.refusals = [])],
+    ["kinds/0/reserves", (d) => delete d.kinds[0].reserves, (d) => (d.kinds[0].reserves = [])],
+    [
+      "kinds/0/secret/nameNormalized",
+      (d) => delete d.kinds[0].secret.nameNormalized,
+      (d) => (d.kinds[0].secret.nameNormalized = false),
+    ],
+    [
+      "kinds/0/users/defaultUser",
+      (d) => delete d.kinds[0].users.defaultUser,
+      (d) => (d.kinds[0].users.defaultUser = false),
+    ],
+    [
+      "kinds/0/secret/ownerLabel",
+      (d) => delete d.kinds[0].secret.ownerLabel,
+      (d) => (d.kinds[0].secret.ownerLabel = null),
+    ],
+    [
+      "kinds/0/users/fields/0/absent",
+      (d) => delete d.kinds[0].users.fields[0].absent,
+      (d) => (d.kinds[0].users.fields[0].absent = null),
+    ],
+    ["kinds/0/fields/0/each", (d) => delete d.kinds[0].fields[0].each, (d) => (d.kinds[0].fields[0].each = null)],
+  ])(
+    "a manifest that leaves out %s is admitted, and one stating its default is refused as default-stated",
+    (pointer, leaveOut, stateNone) => {
+      expect(refusalsFor(resourceDiscovering(leaveOut))).toEqual([]);
+      expect(refusalsFor(resourceDiscovering(stateNone))).toEqual([refusal("default-stated", `${at}/${pointer}`)]);
+    },
+  );
 });
 
 describe("declared composite literals and column statements", () => {
