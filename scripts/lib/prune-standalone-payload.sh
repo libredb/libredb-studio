@@ -18,9 +18,10 @@
 # (server.js, package.json, .next, node_modules, public, data) must always
 # survive this step; LICENSE and README.md are deliberately kept too
 # (release-artifact convention; the MIT notice travels with the payload),
-# and so is THIRD_PARTY_NOTICES.txt, which carries the db2-node addon's
-# MIT text and its compiled crates' notices (#786) and which
-# build-standalone-payload.sh relies on finding here.
+# and so is THIRD_PARTY_NOTICES.txt, which carries the notices of the
+# code bundled into the web client and which build-standalone-payload.sh
+# relies on finding here (a bundled provider package carries its own
+# notices in its directory under providers/).
 #
 # Usage: prune-standalone-payload.sh <payload-dir>
 # ==============================================================================

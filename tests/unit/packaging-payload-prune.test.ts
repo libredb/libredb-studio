@@ -52,7 +52,7 @@ const KEEP_FILES = [
   "data/.gitkeep",
   "LICENSE",
   "README.md",
-  // The notices for the crates compiled into db2-node's addons (#786); the
+  // The root notices file of the code bundled into the web client; the
   // payload script copies it in after this prune, and a later prune run over
   // the same payload must not take it out again.
   "THIRD_PARTY_NOTICES.txt",

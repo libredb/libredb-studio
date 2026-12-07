@@ -92,6 +92,11 @@ interface ScannedPart {
 const SCANNED: readonly ScannedPart[] = [
   { file: "scripts/build-standalone-payload.sh" },
   { file: "scripts/build-desktop-appimage.sh" },
+  ...readdirSync(join(ROOT, "scripts", "lib"))
+    .filter((entry) => entry.endsWith(".sh"))
+    .sort()
+    .map((entry) => ({ file: `scripts/lib/${entry}` })),
+  { file: "scripts/generate-elkjs-notice.mjs" },
   { file: ".github/workflows/release-artifacts.yml", from: "\n  windows-package:\n", to: "\n  publish:\n" },
   { file: ".github/workflows/payload-rehearsal.yml" },
   { file: "Dockerfile" },

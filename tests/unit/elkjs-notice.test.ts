@@ -63,3 +63,21 @@ describe("elkjs notice", () => {
     expect(doc).toContain("scripts/generate-elkjs-notice.mjs");
   });
 });
+
+describe("the root notices file travels", () => {
+  test("to the standalone payload's root, after the prune, and the payload smoke checks it arrived", () => {
+    const script = readRepoFile("scripts/build-standalone-payload.sh");
+    const build = script.slice(0, script.indexOf('if [ "$RUN_SMOKE" = "true" ]'));
+    const smoke = script.slice(script.indexOf('if [ "$RUN_SMOKE" = "true" ]'));
+
+    expect(build).toContain('cp THIRD_PARTY_NOTICES.txt "$PAYLOAD_DIR/THIRD_PARTY_NOTICES.txt"');
+    expect(build.indexOf("cp THIRD_PARTY_NOTICES.txt")).toBeGreaterThan(build.indexOf("prune-standalone-payload.sh"));
+    expect(smoke).toContain('test -f "$SMOKE_DIR/THIRD_PARTY_NOTICES.txt"');
+  });
+
+  test("in the Docker build context", () => {
+    // .dockerignore drops *.md, so the notices are a .txt file and the
+    // context must not exclude it.
+    expect(readRepoFile(".dockerignore")).not.toMatch(/^\*\.txt$|^THIRD_PARTY_NOTICES/m);
+  });
+});
