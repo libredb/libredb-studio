@@ -852,15 +852,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason: "At its none, false, the field is not framed, so an edit plan sealed for one server verifies on another.",
   },
   {
-    member: "engines[].connection.fieldRules[].charRange",
-    fails: "direction",
-    probe: {
-      file: "tests/unit/lib/db/connection-field-rules.test.ts",
-      test: "a character range refuses a value shorter than its minimum, and a field with no range admits it",
-    },
-    reason: "At its none, null, a length refusal is skipped.",
-  },
-  {
     member: "engines[].connection.hostPathFields",
     fails: "direction",
     probe: {
@@ -948,12 +939,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     },
     reason:
       "At its none, null, Studio writes a request without the object's name, which an engine's own reader need not refuse.",
-  },
-  {
-    member: "engines[].editor.dialect.historyMask",
-    fails: "direction",
-    probe: { file: "tests/unit/lib/history-mask.test.ts", test: "no dialect, and a row stating none, have no mask" },
-    reason: "At its none, null, query history keeps credentials unmasked.",
   },
   {
     member: "engines[].editor.dialect.offersSqlExport",
@@ -1225,21 +1210,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
       test: "refuses a dash run that is only a comment on some engines",
     },
     reason: "At its none, false, Studio reads a dash run as a comment and skips a refusal.",
-  },
-  {
-    member: "engines[].sqlText.updateTarget.extraQueryOpeners",
-    fails: "direction",
-    probe: {
-      file: "tests/unit/sql/update-target.test.ts",
-      test: "a query opener the engine adds reads as a second query and is refused, and reads as a word where the engine adds none",
-    },
-    reason: "At its none, an empty list, a refusal is skipped.",
-  },
-  {
-    member: "engines[].sqlText.updateTarget.extraSetOperators",
-    fails: "direction",
-    probe: { file: "tests/unit/sql/update-target.test.ts", test: "refuses a set operation" },
-    reason: "At its none, an empty list, a refusal is skipped.",
   },
   {
     member: "engines[].sqlWriting.export.bareSpelling",

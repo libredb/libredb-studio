@@ -1973,7 +1973,6 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
       (engine.connection.fieldRules as unknown[]).push({
         field: "serviceName",
         format: { pattern: { source: "^[a-z]+$", flags: "" }, sentence: "Service name is lowercase letters." },
-        charRange: null,
       });
     });
     const entry = {
@@ -2016,7 +2015,6 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
         engine.connection.fieldRules = ["user", "password"].map((field) => ({
           field,
           required: `Enter the ${field}. Nothing was sent.`,
-          charRange: null,
         }));
         form?.edit(engine);
       };

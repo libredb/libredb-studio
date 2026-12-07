@@ -283,7 +283,6 @@
         "dialect": {
           "name": "influxql",
           "offersSqlExport": true,
-          "historyMask": null,
           "requestFunctions": {
             "table": "influxqlTableQuery",
             "select": "influxqlSelectQuery"
@@ -1330,9 +1329,7 @@
           "kind": "none"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null
@@ -1763,9 +1760,7 @@
           "nameQuote": null
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

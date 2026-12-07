@@ -664,7 +664,6 @@
         "dialect": {
           "name": "sparkplug",
           "offersSqlExport": true,
-          "historyMask": null,
           "generators": {
             "table": {
               "objectMember": null,
@@ -744,9 +743,7 @@
           "kind": "none"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

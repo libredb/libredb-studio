@@ -204,6 +204,19 @@ describe("composing an engine's connection", () => {
     expect(value).toEqual(absentReading(member));
   });
 
+  test("a field rule that leaves its range out refuses no length", () => {
+    const [rule] = composeFormEntry({
+      ...formEntryOf(smallestEngine()),
+      fieldRules: [{ field: "host", required: "Enter a host." }],
+    }).fieldRules;
+
+    expect(rule?.charRange).toBeNull();
+    expect(rule?.charRange).toBe(absentReading("engines[].connection.fieldRules[].charRange"));
+    // The control: a range the rule states is composed as it states it.
+    const charRange = { min: 1, max: 253, sentence: "The host is at most 253 characters." };
+    expect(composeFormEntry(formEntryWithRangedRule()).fieldRules[0]?.charRange).toEqual(charRange);
+  });
+
   test("a dialog that leaves its order out draws the engine's own order, and one that leaves its absent values out states none", () => {
     const entry = formEntryOf(smallestEngine());
     const withoutDialog: Partial<Record<string, unknown>> = { ...entry };
@@ -266,7 +279,7 @@ describe("composing an engine's connection", () => {
     const format = { pattern: { source: "^[a-z]+$", flags: "" as const }, sentence: "Lower-case letters only." };
     const ruled = composeFormEntry({
       ...formEntryOf(engine),
-      fieldRules: [{ field: "host", required: "Enter a host.", format, charRange: null }],
+      fieldRules: [{ field: "host", required: "Enter a host.", format }],
     });
     expect(ruled.fieldRules).toEqual([{ field: "host", required: "Enter a host.", format, charRange: null }]);
     expect(composeStringEntry({ seedCheck: "checkSeed" }).seedCheck).toBe("checkSeed");

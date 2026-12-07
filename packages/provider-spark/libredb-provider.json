@@ -132,8 +132,7 @@
         "fieldRules": [
           {
             "field": "host",
-            "required": "Host is required: the name or address of the Spark Connect server, or of the TLS proxy in front of it. Nothing was sent.",
-            "charRange": null
+            "required": "Host is required: the name or address of the Spark Connect server, or of the TLS proxy in front of it. Nothing was sent."
           },
           {
             "field": "password",
@@ -143,8 +142,7 @@
                 "flags": ""
               },
               "sentence": "Token takes printable ASCII with no space at either end: a gRPC header cannot carry other characters, and Spark compares the token exactly. Nothing was sent."
-            },
-            "charRange": null
+            }
           },
           {
             "field": "database",
@@ -154,8 +152,7 @@
                 "flags": "u"
               },
               "sentence": "Catalog takes one catalog name without dots, as spark.sql.catalog.<name> names it. Nothing was sent."
-            },
-            "charRange": null
+            }
           },
           {
             "field": "schema",
@@ -165,8 +162,7 @@
                 "flags": ""
               },
               "sentence": "Namespace takes a Spark SQL namespace: parts joined by dots, each a letter or _ followed by letters, digits or _, or written in backticks with a backtick doubled; at most 8 parts. Nothing was sent."
-            },
-            "charRange": null
+            }
           }
         ]
       },
@@ -337,9 +333,7 @@
           "nameQuote": null
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

@@ -819,13 +819,14 @@ function fieldRuleRefusals(connection: EngineDeclaration["connection"], at: stri
     seen.add(rule.field);
     const required = rule.required ?? absentReading("engines[].connection.fieldRules[].required");
     const format = rule.format ?? absentReading("engines[].connection.fieldRules[].format");
-    if (required === null && format === null && rule.charRange === null) {
+    const charRange = rule.charRange ?? absentReading("engines[].connection.fieldRules[].charRange");
+    if (required === null && format === null && charRange === null) {
       refusals.push(schemaRefusal("field-rule-empty", pointer));
     }
     if (format !== null && compiled(format.pattern.source, format.pattern.flags) === null) {
       refusals.push(schemaRefusal("pattern-invalid", `${pointer}/format/pattern/source`));
     }
-    if (rule.charRange !== null && rule.charRange.min > rule.charRange.max) {
+    if (charRange !== null && charRange.min > charRange.max) {
       refusals.push(schemaRefusal("char-range-inverted", `${pointer}/charRange`));
     }
   });

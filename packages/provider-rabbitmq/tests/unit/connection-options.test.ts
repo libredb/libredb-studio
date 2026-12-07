@@ -258,9 +258,9 @@ describe("declared field rules (Databend design 6.3)", () => {
     // core refuses a blank password before the provider is built; the provider's own refusal stays the last guard and
     // answers the same sentence.
     const rules = new Map(manifest.engines[0]?.connection.fieldRules?.map((rule) => [rule.field, rule]));
-    // Each rule states no format, so it leaves the member out (#3252).
-    expect(rules.get("user")).toEqual({ field: "user", required: E.USER_REQUIRED, charRange: null });
-    expect(rules.get("password")).toEqual({ field: "password", required: E.PASSWORD_REQUIRED, charRange: null });
+    // Each rule states no format (#3252) and no length range (#3253), so it leaves the member out.
+    expect(rules.get("user")).toEqual({ field: "user", required: E.USER_REQUIRED });
+    expect(rules.get("password")).toEqual({ field: "password", required: E.PASSWORD_REQUIRED });
     expect(rules.get("user")?.required).toBe(refuse({ user: "" }));
     expect(rules.get("password")?.required).toBe(refuse({ password: "" }));
   });

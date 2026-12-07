@@ -109,7 +109,6 @@ const withOwnDialect = (engine: EditableEngine) => {
   engine.editor.dialect = {
     name: `${OWN}x`,
     offersSqlExport: false,
-    historyMask: null,
   };
   engine.editor.language = {
     queryLanguage: "json",
@@ -128,7 +127,6 @@ const withSpelling = (engine: EditableEngine) => {
   engine.editor.dialect = {
     name: `${SPELLED}x`,
     offersSqlExport: false,
-    historyMask: null,
   };
   (engine as Record<string, unknown>).objects = { ...structuredClone(TREE_MODEL), addressNameList: "collections" };
   const planted = statementCompletion();

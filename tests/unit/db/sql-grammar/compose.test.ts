@@ -7,6 +7,7 @@
  * frozen.
  */
 import { describe, expect, test } from "bun:test";
+import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type { GrammarFacts } from "@libredb/provider-sdk/manifest";
 import { committedPackageEngineDeclaration } from "../../../helpers/committed-package-catalog";
 import type { SqlTextEntry } from "@/lib/db/engine-catalog/projection";
@@ -58,10 +59,12 @@ describe("Studio's SQL grammar, composed from the declarations", () => {
     expect(Object.keys(LIBREDB_GRAMMAR)).toEqual(["grammar", "readsSqlText", "updateTarget", "completion"]);
     expect(LIBREDB_GRAMMAR.readsSqlText).toBe(LIBREDB_TEXT.readsSqlText);
     expect([...LIBREDB_GRAMMAR.updateTarget.extraQueryOpeners]).toEqual([
-      ...LIBREDB_TEXT.updateTarget.extraQueryOpeners,
+      ...(LIBREDB_TEXT.updateTarget.extraQueryOpeners ??
+        absentReading("engines[].sqlText.updateTarget.extraQueryOpeners")),
     ]);
     expect([...LIBREDB_GRAMMAR.updateTarget.extraSetOperators]).toEqual([
-      ...LIBREDB_TEXT.updateTarget.extraSetOperators,
+      ...(LIBREDB_TEXT.updateTarget.extraSetOperators ??
+        absentReading("engines[].sqlText.updateTarget.extraSetOperators")),
     ]);
     expect(LIBREDB_GRAMMAR.updateTarget.dashCommentNeedsSeparator).toBe(
       LIBREDB_TEXT.updateTarget.dashCommentNeedsSeparator,
@@ -170,6 +173,25 @@ describe("Studio's SQL grammar, composed from the declarations", () => {
       updateTarget: { ...updateTarget, selectListHeads: ["top"] },
     });
     expect([...topped.updateTarget.selectListHeads]).toEqual(["top"]);
+  });
+
+  test("an update target that leaves its extra openers and set operators out composes two empty sets", () => {
+    // An engine that adds no query opener or set operator to the shared ones leaves the list out (#3253); the
+    // composition writes its none, so a reader never meets an absent list.
+    const updateTarget = structuredClone(LIBREDB_TEXT.updateTarget);
+    Reflect.deleteProperty(updateTarget, "extraQueryOpeners");
+    Reflect.deleteProperty(updateTarget, "extraSetOperators");
+    const row = composeSqlGrammar({ ...LIBREDB_TEXT, updateTarget });
+    for (const words of [row.updateTarget.extraQueryOpeners, row.updateTarget.extraSetOperators]) {
+      expect(words).toBeInstanceOf(Set);
+      expect([...words]).toEqual([]);
+    }
+    const stated = composeSqlGrammar({
+      ...LIBREDB_TEXT,
+      updateTarget: { ...updateTarget, extraQueryOpeners: ["PIVOT"], extraSetOperators: ["MINUS"] },
+    });
+    expect([...stated.updateTarget.extraQueryOpeners]).toEqual(["PIVOT"]);
+    expect([...stated.updateTarget.extraSetOperators]).toEqual(["MINUS"]);
   });
 
   test("a completion that states no quoted qualifier reader composes none", () => {

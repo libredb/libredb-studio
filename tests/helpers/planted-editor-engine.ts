@@ -286,7 +286,6 @@ export function plantedEditorEngine(options: PlantedEditorOptions = {}): Planted
           offersSqlExport: false,
           ...statedOffers(options.offers),
           ...(options.requests?.count === undefined ? {} : { offersCountQuery: true }),
-          historyMask: null,
           ...(options.templates === false || options.requests !== undefined
             ? {}
             : { generators: generatedTemplates() }),

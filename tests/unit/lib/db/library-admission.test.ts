@@ -335,7 +335,6 @@ function writesRequests(engine: EditableEngine): void {
     dialect: {
       name: `x${randomUUID().replaceAll("-", "").slice(0, 24)}`,
       offersSqlExport: false,
-      historyMask: null,
       requestFunctions: { ...REQUEST_FUNCTIONS },
     },
   };

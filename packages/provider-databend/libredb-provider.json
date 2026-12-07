@@ -132,8 +132,7 @@
         "fieldRules": [
           {
             "field": "user",
-            "required": "User is required: Databend signs in every request as a SQL user, root on a fresh self-hosted node. Nothing was sent.",
-            "charRange": null
+            "required": "User is required: Databend signs in every request as a SQL user, root on a fresh self-hosted node. Nothing was sent."
           },
           {
             "field": "warehouse",
@@ -143,8 +142,7 @@
                 "flags": ""
               },
               "sentence": "Warehouse must be 1 to 63 letters, digits, hyphens or underscores, as the warehouse is named in Databend Cloud. Nothing was sent."
-            },
-            "charRange": null
+            }
           }
         ],
         "billedCompute": {
@@ -253,9 +251,7 @@
           "nameQuote": null
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

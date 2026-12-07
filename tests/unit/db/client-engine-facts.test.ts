@@ -427,7 +427,7 @@ describe("client engine facts", () => {
     // templates are left out, each read at its absent reading.
     const declaration = structuredClone(admittedManifest("acmeclientrow").engines[0]) as AuthoredDeclaration;
     const editor = declaration.editor as Record<string, unknown>;
-    editor.dialect = { name, offersSqlExport: false, historyMask: null };
+    editor.dialect = { name, offersSqlExport: false };
     editor.language = { queryLanguage: "json", monacoId: "json", accent: HELD_EDITOR_LANGUAGES.json.accent };
 
     const row = projectQueryEditorFacts([declaration]).queryDialects[name];
@@ -450,6 +450,24 @@ describe("client engine facts", () => {
       client: { sqlRequestFunctions: null, editor: { queryDialect: name, dialect: row ?? null } },
     };
     expect(dialectGeneratorRefusal(engine)).toBe(DIALECT_GENERATORS_REFUSED_SENTENCE);
+  });
+
+  test("a dialect row that leaves its history mask out has none", () => {
+    // A row whose history keeps a statement as typed leaves its mask out (#3253), read at its absent reading.
+    const name = `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
+    const rowOf = (dialect: Record<string, unknown>) => {
+      const declaration = structuredClone(admittedManifest("acmeclientmask").engines[0]) as AuthoredDeclaration;
+      const editor = declaration.editor as Record<string, unknown>;
+      editor.dialect = dialect;
+      editor.language = { queryLanguage: "json", monacoId: "json", accent: HELD_EDITOR_LANGUAGES.json.accent };
+      return projectQueryEditorFacts([declaration]).queryDialects[name];
+    };
+
+    expect(rowOf({ name, offersSqlExport: true })?.historyMask).toBeNull();
+    // The control: a mask the row states is composed as it states it.
+    expect(rowOf({ name, offersSqlExport: true, historyMask: { credentialFlags: ["--token"] } })?.historyMask).toEqual({
+      credentialFlags: ["--token"],
+    });
   });
 
   test("a language is a console exactly where its console data is stated", () => {

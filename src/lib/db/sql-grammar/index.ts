@@ -83,8 +83,12 @@ export function composeSqlGrammar(entry: SqlTextEntry): SqlGrammarSpec {
     readsSqlText: entry.readsSqlText,
     updateTarget: Object.freeze({
       dashCommentNeedsSeparator: updateTarget.dashCommentNeedsSeparator,
-      extraQueryOpeners: Object.freeze(new Set(updateTarget.extraQueryOpeners)),
-      extraSetOperators: Object.freeze(new Set(updateTarget.extraSetOperators)),
+      extraQueryOpeners: Object.freeze(
+        new Set(updateTarget.extraQueryOpeners ?? absentReading("engines[].sqlText.updateTarget.extraQueryOpeners")),
+      ),
+      extraSetOperators: Object.freeze(
+        new Set(updateTarget.extraSetOperators ?? absentReading("engines[].sqlText.updateTarget.extraSetOperators")),
+      ),
       selectListHeads: Object.freeze(
         new Set(updateTarget.selectListHeads ?? absentReading("engines[].sqlText.updateTarget.selectListHeads")),
       ),

@@ -326,7 +326,6 @@
         "dialect": {
           "name": "snmp",
           "offersSqlExport": true,
-          "historyMask": null,
           "requestFunctions": {
             "table": "snmpTreeRequest",
             "select": "snmpTreeRequest"
@@ -372,9 +371,7 @@
           "kind": "none"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

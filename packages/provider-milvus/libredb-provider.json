@@ -478,7 +478,6 @@
         "dialect": {
           "name": "milvus",
           "offersSqlExport": false,
-          "historyMask": null,
           "requestFunctions": {
             "table": "milvusTableQuery",
             "select": "milvusSelectQuery"
@@ -648,9 +647,7 @@
           "kind": "none"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

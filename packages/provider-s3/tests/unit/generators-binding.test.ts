@@ -54,22 +54,22 @@ function answer(write: Request, segments: readonly string[], scope = { namesKey:
 describe("the dialect row and its request functions", () => {
   test("the dialect row is the legacy one with its two request functions, which the function table binds", () => {
     const { requestFunctions, ...offers } = engine.editor.dialect as NonNullable<typeof engine.editor.dialect>;
-    // The legacy row states its column profile, code generation and count offers as false and its request templates as
-    // null, which the manifest leaves out, each its only spelling of none (#3247, #3252), so the comparison is with the
-    // legacy row less those members.
-    const { offersColumnProfiling, offersCodeGeneration, offersCountQuery, generators, ...legacyOffers } =
+    // The legacy row states its column profile, code generation and count offers as false and its request templates and
+    // history mask as null, which the manifest leaves out, each its only spelling of none (#3247, #3252, #3253), so the
+    // comparison is with the legacy row less those members.
+    const { offersColumnProfiling, offersCodeGeneration, offersCountQuery, generators, historyMask, ...legacyOffers } =
       legacyDeclaration.editor.dialect;
-    expect([offersColumnProfiling, offersCodeGeneration, offersCountQuery, generators]).toEqual([
+    expect([offersColumnProfiling, offersCodeGeneration, offersCountQuery, generators, historyMask]).toEqual([
       false,
       false,
       false,
+      null,
       null,
     ]);
     expect(offers).toEqual(legacyOffers as never);
     expect(offers).toStrictEqual({
       name: "s3",
       offersSqlExport: false,
-      historyMask: null,
     });
     expect(requestFunctions).toEqual({ table: "s3TableQuery", select: "s3SelectQuery" });
     const names = readFunctionSlots(engine).names;

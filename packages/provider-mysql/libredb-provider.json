@@ -300,9 +300,7 @@
           "nameQuote": "`"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": true,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": true
         },
         "completion": {
           "formatSegment": null

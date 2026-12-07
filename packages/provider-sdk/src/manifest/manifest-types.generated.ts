@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "4c6f00629b61c94e011a4897858aa7542fb500e2921fb99fa9f535120c8dedb5";
+export const MANIFEST_SCHEMA_SHA256 = "0a1e4bb2367911252af2cbbd855ab79049fa0ca7a86cd339448bcd03280c4530";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -167,7 +167,7 @@ export type ExecuteRequestField = "params" | "offset" | "readOnly" | "plan";
 /** An engine's type-id: a lower-case letter, then up to 31 lower-case letters or digits. */
 export type EngineId = string;
 
-/** One engine the package serves. A member is required unless it passes three tests, and a member that passes is optional, its absence the only spelling of none. One spelling: exactly one value, null, false or an empty list, says the engine states nothing there; an enum, a number, a name, a member with two such values, or one whose absent reading would be a positive value is required. Direction: under that value Studio only does less, offering, accepting or stepping past less; a member under whose none value Studio skips a refusal, a confirmation, a mask or a guard, reads a comment, string or statement boundary differently, or writes its own shared form where the engine would not loudly refuse it is required, and a probe shows the direction: one input Studio handles differently under the two values. History: the absent reading is what Studio did before the member existed. An optional member's schema refuses the explicit none by its shape (minItems 1, const true, or no null branch), and the one composer of its segment writes its default as its absent reading: null, false or an empty list, or true for a claim the next sentence names. A policy or MCP claim passes the three tests where its absence reads as its restrictive value, the value under which Studio grants least, or as a none that adds no request of its own: a claim whose restrictive value is true is stated only as false, its shape const false, and reads true where it is left out. A member whose every stated value is a refusal, a caution or a confirmation only the engine's author can write, and whose none switches off no guard of Studio's own, passes too, and its absence reads as the empty list. A grant leaves a member out where it grants nothing for it: the absence reads as null, false or an empty list, a language digest left out reviews no statement language data, and a grant member whose none loosens what the row grants, or that has no restrictive value, stays required. A member of the SQL grammar, the statement language data or the console data is part of the text a grant's digest reviews: converting one restates the digest of every engine that held it at its none value, in one reviewed commit, and a member added there later answers the same three tests. A required member is written as null, false or an empty list where the engine has none; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, the agent segment, agent, by an engine that speaks no statement language, the statement language data, statementLanguageData, by an engine that speaks SQL or no statement language, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, the presentation, presentation, the cautions, cautions, the sample, sample, the container discovery, discovery, the resource discovery, resourceDiscovery, and the SQL statement facts, sqlStatements, among them, is left out where the engine has none. */
+/** One engine the package serves. A member is required unless it passes three tests, and a member that passes is optional, its absence the only spelling of none. One spelling: exactly one value, null, false or an empty list, says the engine states nothing there; an enum, a number, a name, a member with two such values, or one whose absent reading would be a positive value is required. Direction: under that value Studio only does less, offering, accepting or stepping past less; a member under whose none value Studio skips a refusal, a confirmation, a mask or a guard, reads a comment, string or statement boundary differently, or writes its own shared form where the engine would not loudly refuse it is required, and a probe shows the direction: one input Studio handles differently under the two values. History: the absent reading is what Studio did before the member existed. An optional member's schema refuses the explicit none by its shape (minItems 1, const true, or no null branch), and the one composer of its segment writes its default as its absent reading: null, false or an empty list, or true for a claim the next sentence names. A policy or MCP claim passes the three tests where its absence reads as its restrictive value, the value under which Studio grants least, or as a none that adds no request of its own: a claim whose restrictive value is true is stated only as false, its shape const false, and reads true where it is left out. A member whose every stated value is a refusal, a caution, a confirmation or a mask only the engine's author can write, and whose none switches off no guard of Studio's own, passes too, and its absence reads as the empty list, or as null where the member is one record. A grant leaves a member out where it grants nothing for it: the absence reads as null, false or an empty list, a language digest left out reviews no statement language data, and a grant member whose none loosens what the row grants, or that has no restrictive value, stays required. A member of the SQL grammar, the statement language data or the console data is part of the text a grant's digest reviews: converting one restates the digest of every engine that held it at its none value, in one reviewed commit, and a member added there later answers the same three tests. A required member is written as null, false or an empty list where the engine has none; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, the agent segment, agent, by an engine that speaks no statement language, the statement language data, statementLanguageData, by an engine that speaks SQL or no statement language, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, the presentation, presentation, the cautions, cautions, the sample, sample, the container discovery, discovery, the resource discovery, resourceDiscovery, and the SQL statement facts, sqlStatements, among them, is left out where the engine has none. */
 export interface EngineDeclaration {
   readonly id: EngineId;
   readonly displayName: string;
@@ -520,13 +520,13 @@ export interface ServerLevel {
 /** The name of a function the package exports, which the manifest names and never carries, local to its engine, or in sqlWriting and migrationDdl the name of one of Studio's shared SQL writing or migration DDL functions: a lower-case letter, then up to 63 letters or digits. */
 export type FunctionName = string;
 
-/** The checks on one field: a blank field is refused with required; a field that is not blank must match format, then hold a length within charRange. A rule states at least one of them. */
+/** The checks on one field: a blank field is refused with required; a field that is not blank must match format, then hold a length within charRange, each where the rule states it. A rule states at least one of them. */
 export interface FieldRule {
   readonly field: DialogFieldName;
   /** The sentence a blank field is refused with; left out where a blank field passes. */
   readonly required?: string;
   readonly format?: FieldFormat;
-  readonly charRange: FieldCharRange;
+  readonly charRange?: FieldCharRange;
 }
 
 /** The pattern a field that is not blank must match, and the sentence it is refused with where it does not; left out where the field has none. */
@@ -542,12 +542,12 @@ export interface BoundedPattern {
   readonly flags: "" | "u";
 }
 
-/** The length, in characters, a field that is not blank and matches its format must have, both ends included, and the sentence it is refused with otherwise; null where the field has none. */
-export type FieldCharRange = {
+/** The length, in characters, a field that is not blank and matches its format must have, both ends included, and the sentence it is refused with otherwise; left out where the field has none. */
+export interface FieldCharRange {
   readonly min: number;
   readonly max: number;
   readonly sentence: string;
-} | null;
+}
 
 /** How long the host waits for an open of the engine and for its Test connection, in milliseconds from the open's start: at least 30,000, an SSH tunnel's 20 s handshake bound plus 10 s for the connect, and at most 300,000; left out where the engine takes the host's default, DEFAULT_CONNECT_BUDGET_MS, 70,000. */
 export type ConnectBudget = number;
@@ -1644,14 +1644,14 @@ export type ExplainFormat = string;
 /** A query dialect Studio's editor reads, a grammar of JSON or of a command line that is neither MongoDB's JSON nor SQL: a lower-case letter, then up to 31 lower-case letters or digits; the engine names its own dialect, and its tabs open under that name. */
 export type QueryDialect = string;
 
-/** The engine's query dialect and what the editor offers for it, or null where the engine declares no dialect. name: the dialect, under whose name the editor opens the engine's tabs. offersColumnProfiling: true where the row offers Profile, left out where it offers none: beside the sql query language Profile is offered whatever the row says, and beside any other only where the row offers it and requestFunctions names a count function, the profile then read over the documents the Generate Query request reads and the total the count request answers. offersCodeGeneration: true where the code generator is offered, left out where it is not. offersCountQuery: true where Generate Count Query is offered, left out where it is not, never where generators states request templates, and, where requestFunctions is stated, exactly where it names a count function. offersSqlExport: whether the result export menu offers SQL INSERT statements and CREATE TABLE DDL. historyMask: the flags whose values query history never keeps. generators: the requests a tree click and Generate Query write, as templates, left out where the dialect's requests are not stated as data. requestFunctions: the functions of the engine's own function table that write those two requests, Generate Count Query's where the row offers it, and the request of each row action the engine's object model declares, stated only where generators is left out. */
+/** The engine's query dialect and what the editor offers for it, or null where the engine declares no dialect. name: the dialect, under whose name the editor opens the engine's tabs. offersColumnProfiling: true where the row offers Profile, left out where it offers none: beside the sql query language Profile is offered whatever the row says, and beside any other only where the row offers it and requestFunctions names a count function, the profile then read over the documents the Generate Query request reads and the total the count request answers. offersCodeGeneration: true where the code generator is offered, left out where it is not. offersCountQuery: true where Generate Count Query is offered, left out where it is not, never where generators states request templates, and, where requestFunctions is stated, exactly where it names a count function. offersSqlExport: whether the result export menu offers SQL INSERT statements and CREATE TABLE DDL. historyMask: the flags whose values query history never keeps, left out where it keeps a statement as typed. generators: the requests a tree click and Generate Query write, as templates, left out where the dialect's requests are not stated as data. requestFunctions: the functions of the engine's own function table that write those two requests, Generate Count Query's where the row offers it, and the request of each row action the engine's object model declares, stated only where generators is left out. */
 export type QueryDialectRow = {
   readonly name: QueryDialect;
   readonly offersColumnProfiling?: true;
   readonly offersCodeGeneration?: true;
   readonly offersCountQuery?: true;
   readonly offersSqlExport: boolean;
-  readonly historyMask: HistoryMask;
+  readonly historyMask?: HistoryMask;
   readonly generators?: DialectRequests;
   readonly requestFunctions?: DialectRequestFunctions;
 } | null;
@@ -1970,10 +1970,10 @@ export type MonacoLanguageId = string;
 /** The border class an agent answer's statement block takes in the language, up to 32 characters: border-hue-, one hue of Studio's palette in lower-case letters that is none of the three status hues (amber, rose, emerald), optionally -alt, then /40. */
 export type EditorAccent = string;
 
-/** The command-line flags whose values query history never keeps, each once, or null where history keeps a statement as typed. */
-export type HistoryMask = {
+/** The command-line flags whose values query history never keeps, each once; left out where history keeps a statement as typed. */
+export interface HistoryMask {
   readonly credentialFlags: readonly CredentialFlag[];
-} | null;
+}
 
 /** A long command-line option: two hyphens, a lower-case letter, then up to 62 lower-case letters, digits or hyphens. */
 export type CredentialFlag = string;
@@ -2191,11 +2191,11 @@ export interface NoRedaction {
 /** The character that opens the engine's quoted identifier, whose closed names redaction keeps; null where the engine has none. */
 export type NameQuote = '"' | "`" | "[" | null;
 
-/** The facts the update target reader needs beyond the grammar. dashCommentNeedsSeparator: whether -- opens a comment only when a space or a control character follows it. extraQueryOpeners: the words beside the shared set that open a query. extraSetOperators: the words beside the shared set that join two queries. selectListHeads: the clauses beside ALL and DISTINCT that the engine's grammar takes after SELECT, before the select list's first item, each of which says how many rows come back rather than where a field comes from, so the reader steps past it to read the list. Each other list is empty where the engine adds none. selectListHeads is left out where the grammar takes none, and the reader then refuses a select list that opens with such a clause: stating a head makes the reader accept more, while each of the other three makes it refuse more, so those three stay required with their permissive none written out. */
+/** The facts the update target reader needs beyond the grammar. dashCommentNeedsSeparator: whether -- opens a comment only when a space or a control character follows it. extraQueryOpeners: the words beside the shared set that open a query. extraSetOperators: the words beside the shared set that join two queries. selectListHeads: the clauses beside ALL and DISTINCT that the engine's grammar takes after SELECT, before the select list's first item, each of which says how many rows come back rather than where a field comes from, so the reader steps past it to read the list. extraQueryOpeners and extraSetOperators are each left out where the engine adds none: a stated word makes the reader refuse more, a refusal only the engine's author can write, and the shared openers and set operators are refused with or without it. selectListHeads is left out where the grammar takes none, and the reader then refuses a select list that opens with such a clause. dashCommentNeedsSeparator is required. */
 export interface UpdateTargetWords {
   readonly dashCommentNeedsSeparator: boolean;
-  readonly extraQueryOpeners: readonly SqlKeyword[];
-  readonly extraSetOperators: readonly SqlKeyword[];
+  readonly extraQueryOpeners?: readonly SqlKeyword[];
+  readonly extraSetOperators?: readonly SqlKeyword[];
   readonly selectListHeads?: readonly SelectListHead[];
 }
 

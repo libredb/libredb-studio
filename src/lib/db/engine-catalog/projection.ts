@@ -428,7 +428,7 @@ export interface QueryDialectEntry {
   readonly offersCodeGeneration: boolean;
   readonly offersCountQuery: boolean;
   readonly offersSqlExport: boolean;
-  readonly historyMask: HistoryMask;
+  readonly historyMask: HistoryMask | null;
   readonly generators: DialectRequests | null;
   readonly requestFunctions?: {
     readonly table: string;
@@ -785,7 +785,10 @@ export function dialectEntryOf(dialect: NonNullable<Editor["dialect"]>): QueryDi
       dialect.offersCodeGeneration ?? absentReading("engines[].editor.dialect.offersCodeGeneration"),
     offersCountQuery: dialect.offersCountQuery ?? absentReading("engines[].editor.dialect.offersCountQuery"),
     offersSqlExport: dialect.offersSqlExport,
-    historyMask: dialect.historyMask === null ? null : { credentialFlags: dialect.historyMask.credentialFlags },
+    historyMask:
+      dialect.historyMask === undefined
+        ? absentReading("engines[].editor.dialect.historyMask")
+        : { credentialFlags: dialect.historyMask.credentialFlags },
     generators: dialect.generators ?? absentReading("engines[].editor.dialect.generators"),
     ...(dialect.requestFunctions === undefined
       ? {}

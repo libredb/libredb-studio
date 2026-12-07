@@ -217,7 +217,6 @@ describe("a dialect's request templates", () => {
         dialect: {
           name: dialect,
           offersSqlExport: false,
-          historyMask: null,
           generators,
         },
         language: { queryLanguage: "json", monacoId: "json", accent: "border-hue-cyan/40" },

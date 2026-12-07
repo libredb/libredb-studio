@@ -288,7 +288,6 @@
         "dialect": {
           "name": "cypher",
           "offersSqlExport": true,
-          "historyMask": null,
           "requestFunctions": {
             "table": "cypherTableQuery",
             "select": "cypherSelectQuery"
@@ -1625,9 +1624,7 @@
           "kind": "none"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

@@ -166,8 +166,7 @@
                 "flags": ""
               },
               "sentence": "Default namespace must be a DNS-1123 label: at most 63 lower-case letters, digits or hyphens, starting and ending with a letter or digit. Nothing was sent."
-            },
-            "charRange": null
+            }
           },
           {
             "field": "namespaces",
@@ -177,8 +176,7 @@
                 "flags": ""
               },
               "sentence": "Namespaces must list DNS-1123 labels separated by commas or spaces: at most 63 lower-case letters, digits or hyphens each, starting and ending with a letter or digit. Nothing was sent."
-            },
-            "charRange": null
+            }
           }
         ],
         "import": {
@@ -1657,9 +1655,7 @@
           "kind": "none"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

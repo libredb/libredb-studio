@@ -342,7 +342,6 @@
         "dialect": {
           "name": "etcd",
           "offersSqlExport": true,
-          "historyMask": null,
           "requestFunctions": {
             "table": "etcdTableQuery",
             "select": "etcdSelectQuery"
@@ -1022,9 +1021,7 @@
           "kind": "none"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

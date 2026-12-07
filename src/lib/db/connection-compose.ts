@@ -26,6 +26,7 @@ import type {
   CredentialWarning,
   DeclaredConnectionField,
   EngineDeclaration,
+  FieldCharRange,
   FieldFormat,
   FieldRule,
   RefusedField,
@@ -110,8 +111,8 @@ export function composeConnection(connection: ConnectionSource): ComposedConnect
  * takes no field that needs one; the dialog's field conditions (`shownWhen`) and absent values, none where the dialog
  * draws every field; the dialog's order, none where it keeps the engine's own; the Host URI schemes, none where the
  * Host box accepts no URI; the import, null where the dialog offers none; and the field rules, none where the dialog
- * checks no field, each with its required sentence and its format, null where a blank field passes or the field has
- * none. A dialog the declaration leaves out whole is composed as one that states none of its members.
+ * checks no field, each with its required sentence, its format and its length range, null where a blank field passes
+ * or the field has none. A dialog the declaration leaves out whole is composed as one that states none of its members.
  */
 export interface ComposedFormEntry
   extends Omit<ConnectionFormEntry, "dialog" | "hostUriSchemes" | "import" | "fieldRules"> {
@@ -121,10 +122,14 @@ export interface ComposedFormEntry
   readonly fieldRules: readonly ComposedFieldRule[];
 }
 
-/** A field rule with its required sentence and its format composed: null where a blank field passes or it has none. */
-export interface ComposedFieldRule extends Omit<FieldRule, "required" | "format"> {
+/**
+ * A field rule with its required sentence, its format and its length range composed: null where a blank field passes
+ * or it has none.
+ */
+export interface ComposedFieldRule extends Omit<FieldRule, "required" | "format" | "charRange"> {
   readonly required: string | null;
   readonly format: FieldFormat | null;
+  readonly charRange: FieldCharRange | null;
 }
 
 /** `entry` with each fact it may leave out composed at its none (`ComposedFormEntry`). Frozen. */
@@ -145,12 +150,14 @@ export function composeFormEntry(entry: ConnectionFormEntry): ComposedFormEntry 
     hostUriSchemes: entry.hostUriSchemes ?? absentReading("engines[].connection.hostUriSchemes"),
     import: entry.import ?? absentReading("engines[].connection.import"),
     fieldRules: Object.freeze(
-      (entry.fieldRules ?? absentReading("engines[].connection.fieldRules")).map(({ required, format, ...rule }) =>
-        Object.freeze({
-          ...rule,
-          required: required ?? absentReading("engines[].connection.fieldRules[].required"),
-          format: format ?? absentReading("engines[].connection.fieldRules[].format"),
-        }),
+      (entry.fieldRules ?? absentReading("engines[].connection.fieldRules")).map(
+        ({ required, format, charRange, ...rule }) =>
+          Object.freeze({
+            ...rule,
+            required: required ?? absentReading("engines[].connection.fieldRules[].required"),
+            format: format ?? absentReading("engines[].connection.fieldRules[].format"),
+            charRange: charRange ?? absentReading("engines[].connection.fieldRules[].charRange"),
+          }),
       ),
     ),
   });

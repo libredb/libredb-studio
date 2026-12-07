@@ -1490,7 +1490,6 @@ describe("the function table", () => {
             offersCodeGeneration: false,
             offersCountQuery: false,
             offersSqlExport: false,
-            historyMask: null,
             generators: null,
             requestFunctions: { table: "treeClickRequest", select: "generateQueryRequest" },
           };

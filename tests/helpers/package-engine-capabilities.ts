@@ -180,7 +180,6 @@ export function plantedDialect() {
     row: {
       offersCodeGeneration: true,
       offersSqlExport: true,
-      historyMask: null,
     },
   } as const;
 }
@@ -255,7 +254,6 @@ function withRowActionDialect(engine: EditableEngine): void {
   engine.editor.dialect = {
     name: "acmecapsrows",
     offersSqlExport: false,
-    historyMask: null,
     requestFunctions: { ...ROW_ACTION_REQUEST_FUNCTIONS },
   };
 }

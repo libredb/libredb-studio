@@ -247,7 +247,6 @@
           "name": "libredb",
           "offersCodeGeneration": true,
           "offersSqlExport": true,
-          "historyMask": null,
           "requestFunctions": {
             "table": "libredbTableQuery",
             "select": "libredbSelectQuery"
@@ -364,9 +363,7 @@
           "kind": "none"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

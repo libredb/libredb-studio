@@ -278,7 +278,6 @@ function dialectRow(name: string): Record<string, unknown> {
   return {
     name,
     offersSqlExport: false,
-    historyMask: null,
   };
 }
 
@@ -1526,7 +1525,6 @@ describe("the import and the record", () => {
       (engine.editor as Record<string, unknown>).dialect = {
         name: `acme${randomUUID().replaceAll("-", "").slice(0, 12)}`,
         offersSqlExport: false,
-        historyMask: null,
         requestFunctions: {
           table: "treeClickRequest",
           select: "generateQueryRequest",

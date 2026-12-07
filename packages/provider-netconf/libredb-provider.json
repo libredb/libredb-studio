@@ -303,7 +303,6 @@
         "dialect": {
           "name": "netconf",
           "offersSqlExport": true,
-          "historyMask": null,
           "requestFunctions": {
             "table": "netconfTreeRequest",
             "select": "netconfTreeRequest"
@@ -349,9 +348,7 @@
           "kind": "none"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

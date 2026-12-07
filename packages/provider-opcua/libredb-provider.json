@@ -464,8 +464,7 @@
         ],
         "dialect": {
           "name": "opcua",
-          "offersSqlExport": true,
-          "historyMask": null
+          "offersSqlExport": true
         },
         "language": {
           "queryLanguage": "json",
@@ -507,9 +506,7 @@
           "kind": "none"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

@@ -310,7 +310,6 @@ function withJsonDialect(
     dialect: {
       name: id,
       offersSqlExport: false,
-      historyMask: null,
       ...(requestFunctions !== undefined && { requestFunctions: { ...requestFunctions } }),
     },
     language: {

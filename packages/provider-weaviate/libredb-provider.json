@@ -461,7 +461,6 @@
         "dialect": {
           "name": "weaviate",
           "offersSqlExport": false,
-          "historyMask": null,
           "requestFunctions": {
             "table": "weaviateTableQuery",
             "select": "weaviateSelectQuery"
@@ -812,9 +811,7 @@
           "kind": "none"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

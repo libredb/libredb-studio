@@ -296,7 +296,6 @@
           "name": "firestore",
           "offersCountQuery": true,
           "offersSqlExport": false,
-          "historyMask": null,
           "requestFunctions": {
             "table": "firestoreTableQuery",
             "select": "firestoreSelectQuery",
@@ -1412,9 +1411,7 @@
           "kind": "none"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

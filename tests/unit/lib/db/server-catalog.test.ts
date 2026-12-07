@@ -1525,7 +1525,6 @@ describe("the set rules", () => {
         (engine.editor as Record<string, unknown>).dialect = {
           name: `${engine.id}tab`,
           offersSqlExport: false,
-          historyMask: null,
         };
         (engine.editor as Record<string, unknown>).language = {
           queryLanguage: "json",
@@ -1569,7 +1568,6 @@ describe("the set rules", () => {
     (engine.editor as Record<string, unknown>).dialect = {
       name: `${engine.id}tab`,
       offersSqlExport: false,
-      historyMask: null,
     };
     (engine.editor as Record<string, unknown>).language = {
       queryLanguage: "json",
@@ -1699,7 +1697,6 @@ describe("the set rules", () => {
     const own = `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
     const ownOffers = {
       offersSqlExport: true,
-      historyMask: null,
     };
     const ownEditor: MonacoId = "json";
     const ownOf = (name: string, generators: unknown) =>
@@ -3110,7 +3107,6 @@ describe("a package engine's register row", () => {
             offersColumnProfiling: true,
             ...(counted ? { offersCountQuery: true } : {}),
             offersSqlExport: false,
-            historyMask: null,
             // A row whose package writes its requests, a count among them, is profiled over the documents they read.
             ...(counted
               ? {
@@ -3169,7 +3165,6 @@ describe("a package engine's register row", () => {
         name: "acmeprofileunstated",
         offersCountQuery: true,
         offersSqlExport: false,
-        historyMask: null,
         requestFunctions: { table: "treeClickRequest", select: "generateQueryRequest", count: "countRequest" },
       };
     };

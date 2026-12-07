@@ -376,7 +376,6 @@
         "dialect": {
           "name": "modbus",
           "offersSqlExport": true,
-          "historyMask": null,
           "requestFunctions": {
             "table": "modbusTreeRequest",
             "select": "modbusTreeRequest"
@@ -422,9 +421,7 @@
           "kind": "none"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

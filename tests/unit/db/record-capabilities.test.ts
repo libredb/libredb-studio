@@ -361,7 +361,6 @@ describe("record capabilities", () => {
           name: "acmeprofiledialect",
           offersColumnProfiling: true,
           offersSqlExport: false,
-          historyMask: null,
         };
       }
     };

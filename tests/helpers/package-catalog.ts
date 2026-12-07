@@ -763,7 +763,6 @@ export function withFieldRules(engine: EditableEngine): void {
         pattern: { source: "^[a-z0-9.-]+$", flags: "" },
         sentence: "Host is letters, digits, dots and hyphens.",
       },
-      charRange: null,
     },
     {
       field: "user",
@@ -772,7 +771,6 @@ export function withFieldRules(engine: EditableEngine): void {
     {
       field: "database",
       required: "Enter the database. Nothing was sent.",
-      charRange: null,
     },
   ];
   engine.connection.dialog = {
@@ -999,7 +997,6 @@ export function withDialogFacts(engine: EditableEngine): void {
         pattern: { source: "^[a-z0-9.-]+$", flags: "" },
         sentence: "Host is letters, digits, dots and hyphens.",
       },
-      charRange: null,
     },
     {
       field: "user",

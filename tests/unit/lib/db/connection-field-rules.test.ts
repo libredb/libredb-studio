@@ -7,8 +7,10 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { builtinModules } from "node:module";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { connectionFormOf, type FieldRuleSpec } from "@/lib/db/connection-form";
 import type { EngineRecord } from "@/lib/db/server-catalog";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import {
   agentCredentialStandIn,
   connectionFieldRefusal,
@@ -17,9 +19,22 @@ import {
 } from "@/lib/db/connection-field-rules";
 import type { DatabaseConnection } from "@/lib/types";
 import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
+import { admittedFor, admittedManifest, type EditableEngine } from "../../../helpers/package-catalog";
 import { valueImportClosure, valueImportsOf } from "../../../helpers/value-import-closure";
 
 const MODULE = "src/lib/db/connection-field-rules.ts";
+
+/**
+ * The field rules of a planted engine `id` whose manifest states `rules`, as the server catalog composes them from the
+ * admitted declaration: the path a package's rules take to the dialog and to the test-connection path.
+ */
+function plantedRules(id: string, rules: readonly Record<string, unknown>[]): FieldRuleSpec {
+  const manifest = admittedManifest(id, (engine: EditableEngine) => {
+    engine.connection.fieldRules = structuredClone(rules);
+  });
+  const catalog = composeServerCatalog([admittedFor(`${id}-rules`, manifest)], [], STUDIO_GRANT_REGISTER);
+  return (catalog.engines.get(id) as EngineRecord).fieldRules;
+}
 
 describe("src/lib/db/connection-field-rules.ts", () => {
   test("its run-time graph reaches no React, component, provider or Node built-in module", () => {
@@ -188,17 +203,26 @@ describe("src/lib/db/connection-field-rules.ts", () => {
     expect(requiredSecretOf(conditioned, {})).toBeUndefined();
   });
 
-  // The probe of `engines[].connection.fieldRules[].charRange` in the isolation ratchet's STAMPED_MEMBERS: at its none,
-  // null, no length is refused.
+  // A rule that checks no length leaves its range out, which reads as null: no length is refused (#3253).
   test("a character range refuses a value shorter than its minimum, and a field with no range admits it", () => {
     const sentence = `User is 3 to 16 characters (${randomUUID()}).`;
-    const ranged: FieldRuleSpec = {
-      connectionFields: ["user"],
-      fieldRules: { user: { required: "Enter the user.", charRange: { min: 3, max: 16, sentence } } },
-    };
-    const unranged: FieldRuleSpec = { ...ranged, fieldRules: { user: { required: "Enter the user." } } };
-    expect(connectionFieldRefusal(ranged, { user: "ab" })).toBe(sentence);
-    expect(connectionFieldRefusal(unranged, { user: "ab" })).toBeUndefined();
+    const rules = plantedRules("acmeranged", [
+      { field: "user", required: "Enter the user.", charRange: { min: 3, max: 16, sentence } },
+      { field: "database", required: "Enter the database." },
+    ]);
+    expect(connectionFieldRefusal(rules, { user: "ab", database: "warehouse" })).toBe(sentence);
+    expect(connectionFieldRefusal(rules, { user: "analyst", database: "ab" })).toBeUndefined();
+  });
+
+  test("a rule that states no range still refuses a blank field and a malformed one", () => {
+    const required = `Enter the host (${randomUUID()}).`;
+    const malformed = `Host is lower-case letters (${randomUUID()}).`;
+    const rules = plantedRules("acmeunranged", [
+      { field: "host", required, format: { pattern: { source: "^[a-z]+$", flags: "" }, sentence: malformed } },
+    ]);
+    expect(connectionFieldRefusal(rules, { host: "" })).toBe(required);
+    expect(connectionFieldRefusal(rules, { host: "Bad Host" })).toBe(malformed);
+    expect(connectionFieldRefusal(rules, { host: "warehouse" })).toBeUndefined();
   });
 
   test("the agent credential stands in for user and password in the form the record's grants take, complete or not at all", () => {

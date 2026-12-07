@@ -283,7 +283,6 @@
         },
         "updateTarget": {
           "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
           "extraSetOperators": [
             "MINUS"
           ]

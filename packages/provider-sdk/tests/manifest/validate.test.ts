@@ -993,12 +993,15 @@ function kafkaManifest(): Json {
   return JSON.parse(readFileSync(path.join(import.meta.dir, "../fixtures/kafka-manifest.json"), "utf8"));
 }
 
-/** A dialect row named `kubectl` that offers nothing, masks `flags` and states no request templates. */
+/**
+ * A dialect row named `kubectl` that offers nothing, masks `flags`, its mask left out where `flags` is null, and states
+ * no request templates.
+ */
 function dialect(flags: unknown[] | null = ["--token"]): Json {
   return {
     name: "kubectl",
     offersSqlExport: true,
-    historyMask: flags === null ? null : { credentialFlags: flags },
+    ...(flags === null ? {} : { historyMask: { credentialFlags: flags } }),
   };
 }
 
@@ -1030,11 +1033,11 @@ function urlHosted(m: Json): void {
 }
 
 /**
- * A field rule for `field` that states only what `members` gives: its required sentence and its format left out, and its
- * character range null.
+ * A field rule for `field` that states only what `members` gives: its required sentence, its format and its character
+ * range left out.
  */
 function fieldRule(field: string, members: Json = {}): Json {
-  return { field, charRange: null, ...members };
+  return { field, ...members };
 }
 
 /** A format whose pattern is `source` with `flags`, refused with a generated sentence. */
@@ -1139,7 +1142,7 @@ describe("schema refusals", () => {
           member,
         ] as const,
     ),
-    ...["name", "offersSqlExport", "historyMask"].map(
+    ...["name", "offersSqlExport"].map(
       (member) =>
         [
           `editor.dialect.${member}`,
@@ -1196,7 +1199,7 @@ describe("schema refusals", () => {
           member,
         ] as const,
     ),
-    ...["dashCommentNeedsSeparator", "extraQueryOpeners", "extraSetOperators"].map(
+    ...["dashCommentNeedsSeparator"].map(
       (member) =>
         [
           `sqlText.updateTarget.${member}`,
@@ -5882,7 +5885,7 @@ describe("rules the schema cannot state", () => {
       dialogIn(connection).placeholders = [{ field: "tenantNote", text: "note" }];
       dialogIn(connection).shownWhen = [{ field: "tenantNote", when: { field: "brokerMode", equals: "a" } }];
       dialogIn(connection).absentValues = [{ field: "brokerMode", value: "a" }];
-      connection.fieldRules = [{ field: "tenantNote", required: "Note is required.", charRange: null }];
+      connection.fieldRules = [{ field: "tenantNote", required: "Note is required." }];
     });
     expect(refusalsFor(admitted)).toEqual([]);
 
@@ -5909,7 +5912,7 @@ describe("rules the schema cannot state", () => {
       ],
       [
         "a field rule",
-        (c) => (c.fieldRules = [{ field: "otherNote", required: "r", charRange: null }]),
+        (c) => (c.fieldRules = [{ field: "otherNote", required: "r" }]),
         "/engines/0/connection/fieldRules/0/field",
       ],
     ];
@@ -6350,7 +6353,7 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(changed)).toEqual([refusal("field-rule-duplicate", "/engines/0/connection/fieldRules/2/field")]);
   });
 
-  test("a field rule that states nothing is refused as field-rule-empty", () => {
+  test("a rule that states only its field is refused as field-rule-empty", () => {
     const changed = manifest(
       (m) => (connectionOf(m).fieldRules = [fieldRule("user", { required: randomUUID() }), fieldRule("host")]),
     );
@@ -13445,6 +13448,17 @@ describe("the optional facts of the SQL text and the SQL writing", () => {
       (engine) => delete engine.sqlWriting.export.createTableKey,
       (engine) => (engine.sqlWriting.export.createTableKey = null),
     ],
+    // An engine that adds no query opener or set operator to the shared ones leaves the list out (#3253).
+    [
+      "sqlText/updateTarget/extraQueryOpeners",
+      (engine) => delete engine.sqlText.updateTarget.extraQueryOpeners,
+      (engine) => (engine.sqlText.updateTarget.extraQueryOpeners = []),
+    ],
+    [
+      "sqlText/updateTarget/extraSetOperators",
+      (engine) => delete engine.sqlText.updateTarget.extraSetOperators,
+      (engine) => (engine.sqlText.updateTarget.extraSetOperators = []),
+    ],
   ];
 
   test.each(converted)(
@@ -13864,6 +13878,13 @@ describe("the optional facts of the connection", () => {
       (m) => (connectionOf(m).dialog = { order: ["host"], shownWhen: [] }),
     ],
     ["import", null, (m) => delete connectionOf(m).import, (m) => (connectionOf(m).import = null)],
+    // A field rule that checks no length leaves its range out (#3253).
+    [
+      "fieldRules/0/charRange",
+      null,
+      (m) => (connectionOf(m).fieldRules = [fieldRule("host", { required: "Enter a host." })]),
+      (m) => (connectionOf(m).fieldRules = [fieldRule("host", { required: "Enter a host.", charRange: null })]),
+    ],
   ];
 
   test.each(converted)(
@@ -13892,12 +13913,7 @@ describe("the optional facts of the connection", () => {
       refusal("unknown-key", `${CONNECTION}/connectionString`, "urlTls"),
     ]);
     expect(
-      stated(
-        (m) =>
-          (connectionOf(m).fieldRules = [
-            { field: "host", required: "Enter a host.", charRange: null, check: "hostCheck" },
-          ]),
-      ),
+      stated((m) => (connectionOf(m).fieldRules = [{ field: "host", required: "Enter a host.", check: "hostCheck" }])),
     ).toEqual([refusal("unknown-key", `${CONNECTION}/fieldRules/0`, "check")]);
   });
 
@@ -14119,6 +14135,13 @@ describe("the optional facts of the object model and the editor's dialect", () =
       (m) => (editorOf(m).dialect = dialect()),
       (m) => (editorOf(m).dialect = { ...dialect(), offersColumnProfiling: false }),
     ],
+    // A row whose history keeps a statement as typed leaves its mask out (#3253).
+    [
+      "editor/dialect/historyMask",
+      null,
+      (m) => (editorOf(m).dialect = dialect(null)),
+      (m) => (editorOf(m).dialect = { ...dialect(null), historyMask: null }),
+    ],
   ];
 
   test.each(converted)(
@@ -14242,7 +14265,7 @@ describe("the optional facts of the object model", () => {
 describe("the optional facts of the editor", () => {
   const EDITOR = "/engines/0/editor";
   /** A dialect row that offers nothing, masks nothing and states no request templates, then `members`. */
-  const row = (members: Json = {}) => ({ name: "kubectl", offersSqlExport: true, historyMask: null, ...members });
+  const row = (members: Json = {}) => ({ name: "kubectl", offersSqlExport: true, ...members });
   /** Implicit commit statements of one sequence, then `members`. */
   const committing = (members: Json = {}) => ({ statements: ["CREATE"], ...members });
   // Each converted member by its pointer under the editor, a change that leaves it out and a change that states its

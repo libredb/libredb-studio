@@ -106,7 +106,6 @@
         "dialect": {
           "name": "kafka",
           "offersSqlExport": true,
-          "historyMask": null,
           "generators": {
             "table": {
               "objectMember": "topic",
@@ -171,9 +170,7 @@
           "reader": "redactionReader"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

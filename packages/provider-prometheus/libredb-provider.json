@@ -250,7 +250,6 @@
         "dialect": {
           "name": "promql",
           "offersSqlExport": true,
-          "historyMask": null,
           "requestFunctions": {
             "table": "promqlTableQuery",
             "select": "promqlSelectQuery"
@@ -632,9 +631,7 @@
           "kind": "none"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
           "formatSegment": null

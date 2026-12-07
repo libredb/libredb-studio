@@ -116,7 +116,6 @@ const writesDocumentRequests = (engine: EditableEngine) => {
       offersColumnProfiling: true,
       offersCountQuery: true,
       offersSqlExport: false,
-      historyMask: null,
       requestFunctions: { ...DOC_REQUESTS },
     },
     language: { queryLanguage: "json", monacoId: "json", accent: held.accent },
