@@ -249,7 +249,9 @@ type MySQLQueryable = Pick<PoolConnection, "query" | "execute">;
  *   plain `EXPLAIN` of the `mysql-text` strategy instead of a failing panel.
  * - StarRocks 3.3, whose overview this recovers (measured through the provider,
  *   2026-08-24); its health still fails on a missing
- *   `information_schema.PROCESSLIST`, which is the engine's gap, not the protocol.
+ *   `information_schema.PROCESSLIST`, which is the engine's gap, not the protocol: the
+ *   active sessions read answers "Unknown table 'information_schema.PROCESSLIST'", and Studio's
+ *   panel shows that sentence verbatim.
  * - MySQL 26.7.0 itself refuses `CHECK TABLE` prepared - measured 2026-08-24 on
  *   `mysql:latest` - so one maintenance action was unavailable on the engine this
  *   provider is named for.
@@ -1421,6 +1423,9 @@ const INDEX_STATS_SQL = `
 // shard database, `vt_probe_0/orders`. `stat_value` is the index size in pages, per index rather
 // than per tablespace, and the row is keyed on database/table/index columns that
 // information_schema.STATISTICS reports the same way, so nothing here parses or guesses a prefix.
+// These rows include the PRIMARY index, whose size is the row data, so their sum is not the index bytes: measured
+// against MySQL 26.7.0 on a 144 KB database, the per-index sum read 147,456 B (= 49,152 data + 98,304 indexes),
+// which Studio's storage panel once drew as Indexes at 100% of the database with the remainder at "-49152 B".
 const INDEX_SIZES_SQL = `
           SELECT
             database_name,
@@ -4056,6 +4061,11 @@ export class MysqlSession {
     this.releaseHeldConnection(conn);
   }
 
+  /**
+   * One statement on the transaction's held connection. The connection runs one statement per call, so Studio's
+   * transaction route sends a script statement by statement (#1390): measured on MySQL 26.7.0, two UPDATE lines
+   * sent whole failed "near 'UPDATE ...' at line 2".
+   */
   public async queryInTransaction(sql: string, params?: unknown[]): Promise<QueryResult> {
     if (!this.txConn || !this.txActive) throw new QueryError(NO_ACTIVE_TRANSACTION);
 
@@ -4552,6 +4562,10 @@ export class MysqlSession {
    * `<database>.<trigger>` and a trigger name is unique per database on this engine (measured,
    * ER_TRG_ALREADY_EXISTS), so the parent is part of the ADDRESS the tree draws and not part of
    * the statement that reads it.
+   *
+   * The kind is part of the address: on MySQL and MariaDB one name addresses objects of different kinds in one
+   * database (a table and a procedure named alike), measured while Studio's object source was built, so Studio
+   * sends the kind with the path and focuses a source tab by both.
    */
   public async readObjectSource(path: readonly string[], kind: string, limit?: number): Promise<ObjectSourceDocument> {
     this.ensureConnected();

@@ -1496,6 +1496,8 @@ describe("MySQLProvider", () => {
     });
     test("declares the MySQL Create Table grammar (#1822)", () => {
       // The form's grammar is the manifest's declaration, which Studio hands the Create Table form.
+      // Studio writes the folder's database into the statement: measured on MySQL 26.7.0, a Create Table asked
+      // for under `e2e_other` with the bare name created `e2e.ct_other` in the session's default database (#1391).
       expect(ENGINE.sqlWriting.forms.createTable).toEqual({
         autoIncrement: { clause: "INT AUTO_INCREMENT PRIMARY KEY", sequence: false },
         columnConstraints: true,

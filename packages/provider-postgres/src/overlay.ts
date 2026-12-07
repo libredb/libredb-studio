@@ -10,7 +10,8 @@
  * - The estimating plan is the prefix `EXPLAIN (FORMAT JSON)`: `EXPLAIN` executes only with `ANALYZE`, so the prefix
  *   without it describes the plan without running it.
  * - The profile's incomparable types are `\b(jsonb?|xml|point|line|lseg|box|path|polygon|circle)\b`,
- *   case-insensitive, and it states no uncountable type.
+ *   case-insensitive, and it states no uncountable type. PostgreSQL has no `MIN(boolean)`, so a boolean column's
+ *   range is a measure Studio's profile reports refused with the engine's reason.
  * - The statistics reading has no probe, since absence is per table and already NULL in the read itself.
  * - The capture reads columns, relations and indexes, and its kind words are `pg_class.relkind`'s: `r` and `p` a
  *   table, `v` a view, `m` a materialized view and `S` a sequence.

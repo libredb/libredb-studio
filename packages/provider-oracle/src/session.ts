@@ -1987,6 +1987,13 @@ export class OracleSession {
     };
   }
 
+  /**
+   * One statement, sent as given. Readings Studio's callers were measured on, moved here from their comments:
+   * `NUMBER` carries 38 digits and the driver passes no precision on, and oracledb handed .10000000000000000001
+   * over as 0.1 and 1234567890123456.7891 as 1234567890123456.8, so Studio's row editor refuses a decimal key;
+   * the engine refuses a trailing semicolon (ORA-00933) and a script separator line (`/`), so Studio sends each
+   * statement without them; and a CLOB takes no aggregate (ORA-22849) while `IS NULL` still reads it.
+   */
   public async query(sql: string, params?: unknown[], queryId?: string): Promise<QueryResult> {
     this.ensureConnected();
 

@@ -555,6 +555,15 @@ function arrayRowsOf(text: string): QueryConfig {
 /**
  * One answer as a result set: its columns named by `uniqueFieldNames`, and each row keyed by those
  * names by position (`keyRowsByPosition`, which raises a row whose value count is not the column count).
+ *
+ * What Studio's row editor reads from these values, measured 2026-09-18 on PostgreSQL 16.15 through its inline edit
+ * hook and moved here from its comments: 0.30000000000000004 in a `double precision` column reaches the table
+ * exactly and `WHERE f_id = 0.30000000000000004` finds the row, and 1e21 and 1e300 matched one row each; a `bytea`
+ * key sent back as text is refused with `invalid byte sequence for encoding "UTF8": 0x00`; a `timestamp` and a
+ * `timestamptz` key both arrive through JSON as `"2026-01-01T10:00:00.123Z"`, the microseconds gone and a `Z` on a
+ * value stored with no zone; and a `COUNT(*)` arrives as a string. On PostgreSQL 16 a grid read while `zz_dup_keys`
+ * held k_id 1 twice and its k_id 2 row was deleted answered the editor's grouped count with one group of two rows,
+ * and editing one cell of the sample data under a guessed foreign key changed fifteen rows.
  */
 function pgResultSet(answer: PgArrayAnswer, sql: string, userTypes?: ReadonlyMap<number, string>): QueryResultSet {
   const declared = answer.fields ?? [];
@@ -2857,6 +2866,13 @@ export type PostgresExplainFormat = "postgres-json" | "postgres-text-analyze" | 
  * that form is not probed, because a server accepting the parenthesised ANALYZE form
  * accepts it too. `SELECT 1` is what they run: the first two forms execute what they
  * explain, and this one has nothing to execute.
+ *
+ * An EXPLAIN prefixes ONE statement, and the simple-query protocol runs the rest of a text
+ * as statements of their own: measured on Materialize 26.44.1, AlloyDB Omni 17.9 and Apache
+ * Cloudberry 2.1.0, `SELECT 1 AS a; INSERT ...` explained the SELECT and ran the INSERT, so
+ * one Run of it applied the INSERT twice, once in the run and once in its background plan
+ * request (#1311). And measured on PostgreSQL 18.6, Cancel left the plan statement `active`
+ * after the run's own backend went idle until the plan request carried a query id of its own.
  */
 const EXPLAIN_PROBES: readonly (readonly [sql: string, format: PostgresExplainFormat])[] = [
   ["EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT 1", "postgres-json"],
@@ -4540,6 +4556,9 @@ export class PostgresSession {
    * decompiled reconstruction, not the original text of the command", so every part is
    * `origin: "regenerated"`; a view and a materialized view are `form: "partial"` because
    * `pg_get_viewdef` answers the bare `SELECT` with no `CREATE` around it, measured on 18.4.
+   * `form` is not completeness: measured on 18.4, a part the caller's limit truncated keeps
+   * `form: "complete"`, since `form` says how the engine renders the definition and `truncated`
+   * says how much of it arrived.
    *
    * PASS THE OID, NEVER A CAST. The statements are in `viewSourceSql`, and the measurement
    * behind that rule is there too: the `pg_get_*` family applies NO privilege check, so a
@@ -5119,6 +5138,10 @@ export class PostgresSession {
    * CONSTRUCTION, so this check run there would refuse every legitimate apply. A copy is therefore
    * impossible rather than unnecessary, and the consumer-built rider is REPORTED instead, by the
    * result count the apply asserts on what came back.
+   *
+   * Where a statement ends is the engine's reading and not a flat one: measured on PostgreSQL 18, block comments
+   * nest, so `/* a /* b *\/ ; DROP TABLE t; -- *\/ SELECT 1` is one statement there (S1), and a line comment
+   * holding a lone carriage return ends at it on PostgreSQL and not on CockroachDB.
    */
   private async countSubmittedStatements(text: string): Promise<SubmittedStatementCount> {
     const client = await this.pool!.connect();
@@ -5815,6 +5838,10 @@ export class PostgresSession {
 
   /**
    * Get database overview metrics
+   *
+   * Some wire-compatible servers leave panels with nothing to read, and Studio shows the server's own sentence for
+   * each: Materialize reaches it on three panels with nothing wrong, and Apache Cloudberry on two with a planner
+   * restriction a reader can act on.
    */
   public async getOverview(): Promise<DatabaseOverview> {
     this.ensureConnected();

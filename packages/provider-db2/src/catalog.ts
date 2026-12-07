@@ -16,7 +16,8 @@
  *    an explicit length PADS a shorter value with blanks rather than warning, and the reader cuts
  *    the padding off by the byte length `LENGTH(x)` reports beside it.
  * 2. Catalog text is read as HEX, under an alias ending `_HEX`, and decoded here. 1.0.22 decoded
- *    every non-ASCII byte of a VARCHAR as EBCDIC 037 (K1), which is why this started; 1.0.24
+ *    every non-ASCII byte of a VARCHAR as EBCDIC 037 (K1), which is why this started (while it did, no Db2 kind
+ *    accepted row writes and Db2 declared no create-table, so Studio's import dialog refused Db2 up front); 1.0.24
  *    decodes a Unicode database's text correctly. It stays because a SUBSTRING chunk of a
  *    definition or a default can end inside a character, which only bytes can be cut at cleanly,
  *    and because on a database with another code page the driver's decoding was not measured,

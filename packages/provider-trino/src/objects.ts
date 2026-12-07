@@ -13,6 +13,9 @@
  * holding objects. Nothing in the model below is per catalog except the statements' own
  * catalog segment, which is the point: `information_schema` is PER CATALOG here, so a
  * query against one catalog's copy says nothing whatsoever about another's.
+ * Listing the schemas of a Hive or Iceberg catalog walks its metastore, so Studio asks for
+ * the session's default catalog alone below the top level on a page load and leaves the
+ * other catalogs for the tree to read when opened.
  *
  * Everything below was measured against a live Trino 476 on 2026-09-11, with the `memory`
  * and `tpch` catalogs the repo's `database-compose.yml` configures plus an `iceberg`

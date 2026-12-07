@@ -7,6 +7,9 @@
  * nothing in this file knows how the statements travel - that is the transport's
  * job, and the seam guard enforces it.
  *
+ * A libSQL database has no TOAST and no free space map: Studio's storage panel once labelled its remainder
+ * "Other (TOAST, FSM)" and read "4.00 KB" of PostgreSQL structures against a real 64 KB libSQL database (#515).
+ *
  * Two shapes drive the design, both measured on 2026-08-27 against sqld 0.24.33 and
  * against a Turso Cloud database:
  *
