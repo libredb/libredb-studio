@@ -50,6 +50,8 @@ let capturedTestDataGeneratorProps: Record<string, unknown> = {};
 // The arguments StudioWorkspace hands the shared tab manager. `metadata` used to
 // be hardcoded `null` here, which made the whole of #427 inert in this surface.
 let capturedTabManagerArgs: Record<string, unknown> = {};
+// The arguments StudioWorkspace hands its query adapter, the host's statement verdict among them.
+let capturedQueryAdapterArgs: Record<string, unknown> = {};
 
 // ---- Trackable mock functions (shared across mocks + assertions) ----
 
@@ -151,24 +153,27 @@ mock.module("@/workspace/hooks/use-connection-adapter", () => ({
 }));
 
 mock.module("@/workspace/hooks/use-query-adapter", () => ({
-  useQueryAdapter: mock(() => ({
-    executeQuery: mockExecuteQuery,
-    forceExecuteQuery: mockForceExecuteQuery,
-    proceedSafetyCheck: mockProceedSafetyCheck,
-    cancelQuery: mockCancelQuery,
-    handleLoadMore: mockHandleLoadMore,
-    handleUnlimitedQuery: mockHandleUnlimitedQuery,
-    safetyCheckQuery: null,
-    setSafetyCheckQuery: mockSetSafetyCheckQuery,
-    unlimitedWarningOpen: false,
-    setUnlimitedWarningOpen: mockSetUnlimitedWarningOpen,
-    pendingUnlimitedQuery: null,
-    setPendingUnlimitedQuery: mock(() => {}),
-    historyKey: 0,
-    bottomPanelMode: "results",
-    setBottomPanelMode: mockSetBottomPanelMode,
-    ...queryAdapterOverride,
-  })),
+  useQueryAdapter: mock((args: Record<string, unknown>) => {
+    capturedQueryAdapterArgs = args;
+    return {
+      executeQuery: mockExecuteQuery,
+      forceExecuteQuery: mockForceExecuteQuery,
+      proceedSafetyCheck: mockProceedSafetyCheck,
+      cancelQuery: mockCancelQuery,
+      handleLoadMore: mockHandleLoadMore,
+      handleUnlimitedQuery: mockHandleUnlimitedQuery,
+      safetyCheckQuery: null,
+      setSafetyCheckQuery: mockSetSafetyCheckQuery,
+      unlimitedWarningOpen: false,
+      setUnlimitedWarningOpen: mockSetUnlimitedWarningOpen,
+      pendingUnlimitedQuery: null,
+      setPendingUnlimitedQuery: mock(() => {}),
+      historyKey: 0,
+      bottomPanelMode: "results",
+      setBottomPanelMode: mockSetBottomPanelMode,
+      ...queryAdapterOverride,
+    };
+  }),
 }));
 
 // ---- Mock shared studio hooks ----
@@ -456,6 +461,7 @@ describe("StudioWorkspace", () => {
     capturedCodeGeneratorProps = {};
     capturedTestDataGeneratorProps = {};
     capturedTabManagerArgs = {};
+    capturedQueryAdapterArgs = {};
 
     // Reset overrides
     connAdapterOverride = {};
@@ -1613,6 +1619,27 @@ describe("StudioWorkspace", () => {
     expect(capturedSafetyDialogProps.onProceed).toBe(mockProceedSafetyCheck);
     act(() => (capturedSafetyDialogProps.onClose as () => void)());
     expect(mockSetSafetyCheckQuery).toHaveBeenCalledWith(null);
+  });
+
+  test("the workspace hands its query adapter the host's verdict, and none where the host passes none", () => {
+    const onStatementVerdict = mock(async () => ({ decision: "run" as const }));
+    renderWorkspace({ onStatementVerdict });
+    expect(capturedQueryAdapterArgs.onStatementVerdict).toBe(onStatementVerdict);
+    cleanup();
+    renderWorkspace();
+    expect(capturedQueryAdapterArgs.onStatementVerdict).toBeUndefined();
+  });
+
+  test("the safety dialog is handed the typed ask the adapter read from the verdict", () => {
+    const typedConfirmation = { type: "text" as const, expected: crypto.randomUUID() };
+    queryAdapterOverride = { safetyCheckQuery: "drop items", safetyCheckTypedConfirmation: typedConfirmation };
+    renderWorkspace();
+    expect(capturedSafetyDialogProps.typedConfirmation).toBe(typedConfirmation);
+    cleanup();
+    // The local gate's dialog and a verdict with no typed ask hand none, so the dialog draws what it drew before.
+    queryAdapterOverride = { safetyCheckQuery: "drop items" };
+    renderWorkspace();
+    expect(capturedSafetyDialogProps.typedConfirmation).toBeUndefined();
   });
 
   test("onAnalyzeSafety returns the embedded high-risk stub", async () => {

@@ -1983,11 +1983,14 @@
       "openedBy": "#2937",
       "foundIn": "#3135",
       "legacy": "ETCD_DESTRUCTIVE_VOCABULARY in src/lib/db/providers/keyvalue/etcd/destructive.ts@19b49e9c9, read in the browser by the published library's workspace (its query adapter and its safety dialog): a put, a del and a lease revoke asked, a range delete and a lease revoke asked the person to type the prefix, start key or lease id, or the connection's name with every target (etcdTypedConfirmation), a text the provider's parser refuses named nothing and reached the host with no dialog, to be refused there, and a statement that named no write reached the host with no dialog.",
-      "now": "The workspace's browser row of a language whose confirmation reader is its package's cannot tell what a text runs, so the workspace asks one click about every statement, one the reader refuses and one it would run unasked included, before its host's onQueryExecute is called, and asks nothing typed; a refused statement is refused by the package's own session only after the click: library embedders.",
+      "now": "With the host's verdict (onStatementVerdict of StudioWorkspaceProps, answered on the host's server by readStatementVerdict of @libredb/studio/providers from the reader Studio's run gate reads, under the same bound), the workspace asks its host once at Run: a statement the reader refuses is refused before any dialog and before onQueryExecute, in the reader's sentence; one it names no operation of runs with no dialog; one it asks about opens the dialog with its typed ask. The verdict costs one request to the host's server where legacy read the row in the browser, and a host that passes no verdict keeps one click on every statement: library embedders.",
       "closingItem": "m18a-35 (#3140)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3140",
+      "heldBy": {
+        "file": "tests/isolated/package-confirmation-workspace-flow.test.ts",
+        "test": "with the host's verdict, a statement the package's reader refuses is refused before any dialog and before the host's run, in the reader's sentence, and the package is never opened"
+      }
     },
     {
       "id": "firestore/libraryConfirmationVerdict",
@@ -1997,11 +2000,14 @@
       "openedBy": "#3149",
       "foundIn": "#3135",
       "legacy": "FIRESTORE_DESTRUCTIVE_VOCABULARY in src/lib/db/providers/document/firestore/destructive.ts@e2f35740b, read in the browser by the published library's workspace (its query adapter and its safety dialog): a statement the console guard refuses (a write, a second statement, the modular API) or one over the console's 64 KiB bound was refused on the tab with the guard's sentence before the host was called, nothing asked, and a statement the guard admits reached the host with no dialog.",
-      "now": "The workspace's browser row of a language whose confirmation reader is its package's cannot tell what a text runs, so the workspace asks one click about every statement, one the reader refuses and one it would run unasked included, before its host's onQueryExecute is called, and asks nothing typed; a refused statement is refused by the package's own session only after the click: library embedders.",
+      "now": "With the host's verdict (onStatementVerdict of StudioWorkspaceProps, answered on the host's server by readStatementVerdict of @libredb/studio/providers from the reader Studio's run gate reads, under the same bound), the workspace asks its host once at Run: a statement the reader refuses is refused before any dialog and before onQueryExecute, in the reader's sentence; one it names no operation of runs with no dialog; one it asks about opens the dialog with its typed ask. The verdict costs one request to the host's server where legacy read the row in the browser, and a host that passes no verdict keeps one click on every statement: library embedders.",
       "closingItem": "m18a-35 (#3140)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3140",
+      "heldBy": {
+        "file": "tests/isolated/package-confirmation-workspace-flow.test.ts",
+        "test": "with the host's verdict, a statement the package's reader refuses is refused before any dialog and before the host's run, in the reader's sentence, and the package is never opened"
+      }
     },
     {
       "id": "influxdb/libraryConfirmationVerdict",
@@ -2011,11 +2017,14 @@
       "openedBy": "#3078",
       "foundIn": "#3135",
       "legacy": "INFLUXDB_DESTRUCTIVE_VOCABULARY in src/lib/languages/influxql/destructive.ts@0e59cecd0, read in the browser by the published library's workspace (its query adapter and its safety dialog): an InfluxQL statement the read policy refuses (a write, INTO, a second statement, a lexical fault) or one over the row's byte bound was refused on the tab with the policy's sentence before the host was called, nothing asked, and a statement the policy admits reached the host with no dialog.",
-      "now": "The workspace's browser row of a language whose confirmation reader is its package's cannot tell what a text runs, so the workspace asks one click about every statement, one the reader refuses and one it would run unasked included, before its host's onQueryExecute is called, and asks nothing typed; a refused statement is refused by the package's own session only after the click: library embedders.",
+      "now": "With the host's verdict (onStatementVerdict of StudioWorkspaceProps, answered on the host's server by readStatementVerdict of @libredb/studio/providers from the reader Studio's run gate reads, under the same bound), the workspace asks its host once at Run: a statement the reader refuses is refused before any dialog and before onQueryExecute, in the reader's sentence; one it names no operation of runs with no dialog; one it asks about opens the dialog with its typed ask. The verdict costs one request to the host's server where legacy read the row in the browser, and a host that passes no verdict keeps one click on every statement: library embedders.",
       "closingItem": "m18a-35 (#3140)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3140",
+      "heldBy": {
+        "file": "tests/isolated/package-confirmation-workspace-flow.test.ts",
+        "test": "with the host's verdict, a statement the package's reader refuses is refused before any dialog and before the host's run, in the reader's sentence, and the package is never opened"
+      }
     },
     {
       "id": "kubernetes/libraryConfirmationVerdict",
@@ -2025,11 +2034,14 @@
       "openedBy": "#3080",
       "foundIn": "#3135",
       "legacy": "KUBERNETES_DESTRUCTIVE_VOCABULARY in src/lib/languages/kubectl/destructive.ts@0ebdf19d0, read in the browser by the published library's workspace (its query adapter and its safety dialog): a kubectl line the console's parser refuses (a write, exec or a tunnel, a connection flag, a flag outside v1) or one over the row's byte bound was refused on the tab with the parser's sentence before the host was called, nothing asked, and a line the parser admits reached the host with no dialog.",
-      "now": "The workspace's browser row of a language whose confirmation reader is its package's cannot tell what a text runs, so the workspace asks one click about every statement, one the reader refuses and one it would run unasked included, before its host's onQueryExecute is called, and asks nothing typed; a refused statement is refused by the package's own session only after the click: library embedders.",
+      "now": "With the host's verdict (onStatementVerdict of StudioWorkspaceProps, answered on the host's server by readStatementVerdict of @libredb/studio/providers from the reader Studio's run gate reads, under the same bound), the workspace asks its host once at Run: a statement the reader refuses is refused before any dialog and before onQueryExecute, in the reader's sentence; one it names no operation of runs with no dialog; one it asks about opens the dialog with its typed ask. The verdict costs one request to the host's server where legacy read the row in the browser, and a host that passes no verdict keeps one click on every statement: library embedders.",
       "closingItem": "m18a-35 (#3140)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3140",
+      "heldBy": {
+        "file": "tests/isolated/package-confirmation-workspace-flow.test.ts",
+        "test": "with the host's verdict, a statement the package's reader refuses is refused before any dialog and before the host's run, in the reader's sentence, and the package is never opened"
+      }
     },
     {
       "id": "libredb/libraryConfirmationVerdict",
@@ -2039,11 +2051,14 @@
       "openedBy": "#3182",
       "foundIn": "#3135",
       "legacy": "src/lib/db/engine-declarations/libredb.json@27e534c14 declared no statement language row (statementLanguageData null) and readsSqlText true, so the published library's workspace read a LibreDB statement in the browser as SQL text under its reviewed grammar (isDangerousQuery): nothing was refused before the host was called, nothing asked anything typed, a statement the SQL reading found no write and no unreadable run in reached the host with no dialog, and any other asked one click.",
-      "now": "The workspace's browser row of a language whose confirmation reader is its package's cannot tell what a text runs, so the workspace asks one click about every statement, one the reader refuses and one it would run unasked included, before its host's onQueryExecute is called, and asks nothing typed; a refused statement is refused by the package's own session only after the click: library embedders.",
+      "now": "With the host's verdict (onStatementVerdict of StudioWorkspaceProps, answered on the host's server by readStatementVerdict of @libredb/studio/providers from the reader Studio's run gate reads, under the same bound), the workspace asks its host once at Run: a statement the reader refuses is refused before any dialog and before onQueryExecute, in the reader's sentence; one it names no operation of runs with no dialog; one it asks about opens the dialog with its typed ask. The verdict costs one request to the host's server where legacy read the row in the browser, and a host that passes no verdict keeps one click on every statement: library embedders.",
       "closingItem": "m18a-35 (#3140)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3140",
+      "heldBy": {
+        "file": "tests/isolated/package-confirmation-workspace-flow.test.ts",
+        "test": "with the host's verdict, a statement the package's reader refuses is refused before any dialog and before the host's run, in the reader's sentence, and the package is never opened"
+      }
     },
     {
       "id": "mongodb/libraryConfirmationVerdict",
@@ -2053,11 +2068,14 @@
       "openedBy": "#3142",
       "foundIn": "#3135",
       "legacy": "MONGODB_DESTRUCTIVE_VOCABULARY in src/lib/languages/mongo/destructive.ts@0803e31b0, read in the browser by the published library's workspace (its query adapter and its safety dialog), beside the SQL reading its decidesAlone false kept: nothing was refused before the host was called, nothing asked anything typed, a deleteOne, deleteMany, updateOne, updateMany or an aggregate with a top-level $out or $merge stage asked one click, as did a text that is no JSON document with a string operation, and an operation outside that list reached the host with no dialog unless the SQL reading found a write in its text.",
-      "now": "The workspace's browser row of a language whose confirmation reader is its package's cannot tell what a text runs, so the workspace asks one click about every statement, one the reader refuses and one it would run unasked included, before its host's onQueryExecute is called, and asks nothing typed; a refused statement is refused by the package's own session only after the click: library embedders.",
+      "now": "With the host's verdict (onStatementVerdict of StudioWorkspaceProps, answered on the host's server by readStatementVerdict of @libredb/studio/providers from the reader Studio's run gate reads, under the same bound), the workspace asks its host once at Run: a statement the reader refuses is refused before any dialog and before onQueryExecute, in the reader's sentence; one it names no operation of runs with no dialog; one it asks about opens the dialog with its typed ask. The verdict costs one request to the host's server where legacy read the row in the browser, and a host that passes no verdict keeps one click on every statement: library embedders.",
       "closingItem": "m18a-35 (#3140)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3140",
+      "heldBy": {
+        "file": "tests/isolated/package-confirmation-workspace-flow.test.ts",
+        "test": "with the host's verdict, a statement the package's reader refuses is refused before any dialog and before the host's run, in the reader's sentence, and the package is never opened"
+      }
     },
     {
       "id": "oxia/libraryConfirmationVerdict",
@@ -2067,11 +2085,14 @@
       "openedBy": "#2936",
       "foundIn": "#3135",
       "legacy": "OXIA_DESTRUCTIVE_VOCABULARY in src/lib/languages/oxiacli/destructive.ts@56e22a764, read in the browser by the published library's workspace (its query adapter and its safety dialog): a command the guard refuses (a write or stream verb, a key under __oxia/, a refused flag) or one over the row's byte bound was refused on the tab with the guard's sentence before the host was called, nothing asked, and a command the guard admits reached the host with no dialog.",
-      "now": "The workspace's browser row of a language whose confirmation reader is its package's cannot tell what a text runs, so the workspace asks one click about every statement, one the reader refuses and one it would run unasked included, before its host's onQueryExecute is called, and asks nothing typed; a refused statement is refused by the package's own session only after the click: library embedders.",
+      "now": "With the host's verdict (onStatementVerdict of StudioWorkspaceProps, answered on the host's server by readStatementVerdict of @libredb/studio/providers from the reader Studio's run gate reads, under the same bound), the workspace asks its host once at Run: a statement the reader refuses is refused before any dialog and before onQueryExecute, in the reader's sentence; one it names no operation of runs with no dialog; one it asks about opens the dialog with its typed ask. The verdict costs one request to the host's server where legacy read the row in the browser, and a host that passes no verdict keeps one click on every statement: library embedders.",
       "closingItem": "m18a-35 (#3140)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3140",
+      "heldBy": {
+        "file": "tests/isolated/package-confirmation-workspace-flow.test.ts",
+        "test": "with the host's verdict, a statement the package's reader refuses is refused before any dialog and before the host's run, in the reader's sentence, and the package is never opened"
+      }
     },
     {
       "id": "redis/libraryConfirmationVerdict",
@@ -2081,11 +2102,14 @@
       "openedBy": "#2938",
       "foundIn": "#3135",
       "legacy": "REDIS_DESTRUCTIVE_VOCABULARY in src/lib/languages/rediscli/destructive.ts@7bb89f0f0, read in the browser by the published library's workspace (its query adapter and its safety dialog), beside the SQL reading its decidesAlone false kept: a second command line or an unreadable text (an unclosed quote) was refused on the tab with redisRefusal's sentence before the host was called, a command the row names (DEL, FLUSHALL and the other writes of REDIS_DESTRUCTIVE_COMMANDS) asked one click with nothing typed, and any other command reached the host with no dialog unless the SQL reading found a write in its text.",
-      "now": "The workspace's browser row of a language whose confirmation reader is its package's cannot tell what a text runs, so the workspace asks one click about every statement, one the reader refuses and one it would run unasked included, before its host's onQueryExecute is called, and asks nothing typed; a refused statement is refused by the package's own session only after the click: library embedders.",
+      "now": "With the host's verdict (onStatementVerdict of StudioWorkspaceProps, answered on the host's server by readStatementVerdict of @libredb/studio/providers from the reader Studio's run gate reads, under the same bound), the workspace asks its host once at Run: a statement the reader refuses is refused before any dialog and before onQueryExecute, in the reader's sentence; one it names no operation of runs with no dialog; one it asks about opens the dialog with its typed ask. The verdict costs one request to the host's server where legacy read the row in the browser, and a host that passes no verdict keeps one click on every statement: library embedders.",
       "closingItem": "m18a-35 (#3140)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3140",
+      "heldBy": {
+        "file": "tests/isolated/package-confirmation-workspace-flow.test.ts",
+        "test": "with the host's verdict, a statement the package's reader refuses is refused before any dialog and before the host's run, in the reader's sentence, and the package is never opened"
+      }
     },
     {
       "id": "s3/libraryConfirmationVerdict",
@@ -2095,11 +2119,14 @@
       "openedBy": "#3079",
       "foundIn": "#3135",
       "legacy": "S3_DESTRUCTIVE_VOCABULARY in src/lib/db/providers/objectstore/s3/destructive.ts@99045ca7a, read in the browser by the published library's workspace (its query adapter and its safety dialog): a command the console parser refuses (a write command, an unknown flag, a bucket or key the console cannot address) or one over the row's byte bound was refused on the tab with the parser's sentence before the host was called, nothing asked, and a command the parser admits reached the host with no dialog.",
-      "now": "The workspace's browser row of a language whose confirmation reader is its package's cannot tell what a text runs, so the workspace asks one click about every statement, one the reader refuses and one it would run unasked included, before its host's onQueryExecute is called, and asks nothing typed; a refused statement is refused by the package's own session only after the click: library embedders.",
+      "now": "With the host's verdict (onStatementVerdict of StudioWorkspaceProps, answered on the host's server by readStatementVerdict of @libredb/studio/providers from the reader Studio's run gate reads, under the same bound), the workspace asks its host once at Run: a statement the reader refuses is refused before any dialog and before onQueryExecute, in the reader's sentence; one it names no operation of runs with no dialog; one it asks about opens the dialog with its typed ask. The verdict costs one request to the host's server where legacy read the row in the browser, and a host that passes no verdict keeps one click on every statement: library embedders.",
       "closingItem": "m18a-35 (#3140)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#3140",
+      "heldBy": {
+        "file": "tests/isolated/package-confirmation-workspace-flow.test.ts",
+        "test": "with the host's verdict, a statement the package's reader refuses is refused before any dialog and before the host's run, in the reader's sentence, and the package is never opened"
+      }
     }
   ],
   "answerChanges": [
@@ -5844,7 +5871,7 @@
       "surface": "libraryTypedAsk",
       "openedBy": "#2937",
       "legacy": "The published library's workspace asked etcd's typed confirmations from the legacy row in the browser (src/lib/db/providers/keyvalue/etcd/guard.ts@19b49e9c9).",
-      "now": "In the published library's workspace, where no server gate runs, the browser asks one click for every statement of a package-function engine, so etcd's typed asks are not asked there: library embedders.",
+      "now": "In the published library's workspace, where no server gate runs, etcd's typed asks are asked only where the host passes its verdict (onStatementVerdict of StudioWorkspaceProps, answered on the host's server by readStatementVerdict of @libredb/studio/providers): the dialog draws the reader's typed ask from the verdict; a host that passes none keeps one click for every statement and asks nothing typed: library embedders.",
       "why": "A package's confirmation reader is a function the server runs; the browser holds no package code."
     },
     {

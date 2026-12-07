@@ -18,7 +18,8 @@ import type { TypedConfirmationAsk } from "@/lib/db/types";
  * `./server-catalog.ts`), and the browser's gate compiles its own copy from the engine's catalog entry. A language
  * whose reader is its package's own (`package-function`) is read by that reader on the server only: the server's
  * composer hands the row the bound reader, and the browser, which holds no package code, compiles a row that cannot
- * tell what any text runs, so its gate asks about every statement and the server's run gate gives the verdict. This
+ * tell what any text runs, so its gate asks about every statement and the server gives the verdict: Studio's run gate,
+ * or, for the published library's embedded workspace, its host's server through `readStatementVerdict`. This
  * module imports types, the SDK's bound of a confirmation reader's text and core's engine-neutral `console-route`
  * reader (`./console-route-reader.ts`) only, and names no engine and no language, so the gate reads every engine's row
  * through the same steps, in the browser and on the server.

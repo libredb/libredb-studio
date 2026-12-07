@@ -57,8 +57,9 @@ interface QuerySafetyDialogProps {
    */
   connectionName?: string;
   /**
-   * What the person types before the statement runs, as a caller already read it: the server's 428 answer, or the
-   * verdict on a connection whose environment the caller knows (FND-5 slice 6c). Given, the field and its targets are
+   * What the person types before the statement runs, as a caller already read it: the server's 428 answer, the
+   * verdict on a connection whose environment the caller knows (FND-5 slice 6c), or the embedded workspace's host's
+   * verdict (`onStatementVerdict` in src/workspace/types.ts). Given, the field and its targets are
    * drawn from it; `null` or omitted draws no field. The dialog reads no typed ask of its own: the browser's row of an
    * engine states none, since only a package's own confirmation reader, which runs on the server, states one.
    */

@@ -208,6 +208,7 @@ function StudioWorkspaceView({
   connections: externalConnections,
   currentUser,
   onQueryExecute,
+  onStatementVerdict,
   onSchemaFetch,
   onObjectsFetch,
   onSaveQuery: onSaveQueryProp,
@@ -332,6 +333,7 @@ function StudioWorkspaceView({
   const queryExec = useQueryAdapter({
     activeConnection: conn.activeConnection,
     onQueryExecute,
+    onStatementVerdict,
     tabs: tabMgr.tabs,
     activeTabId: tabMgr.activeTabId,
     currentTab: tabMgr.currentTab,
@@ -1439,6 +1441,7 @@ function StudioWorkspaceView({
         onCloseImport={closeImport}
         onImport={runImport}
         safetyCheckQuery={queryExec.safetyCheckQuery}
+        safetyCheckTypedConfirmation={queryExec.safetyCheckTypedConfirmation}
         onCloseSafety={closeSafety}
         onProceedSafety={proceedSafety}
         onAnalyzeSafety={analyzeSafety}

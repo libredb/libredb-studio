@@ -12,10 +12,12 @@ import { rowRefusal, rowTextByteLimit, statedConsole, statementLanguageRow } fro
  * row, and the gate reads its statements as SQL or asks about every one. A
  * language whose reader is its package's own (`package-function`) is read on the server only: the browser holds no
  * package code, so the row it compiles cannot tell what any text runs, asks about every statement and states no typed
- * ask and no refusal, and the server's run gate answers the verdict (`confirmationReadByServer` names such an engine,
- * so Studio's editor takes the verdict from the run's own answer). The browser's readers take the engine's catalog
- * entry (`ClientEngine` in src/lib/catalog/client-catalog.ts), never a type, so this module reads no statement language
- * data of its own and names no engine's commands, operations or readers. A row has the shape in
+ * ask and no refusal, and the server answers the verdict (`confirmationReadByServer` names such an engine, so Studio's
+ * editor takes the verdict from the run's own answer, and the published library's embedded workspace asks its host's
+ * verdict where its host passes one, `onStatementVerdict` in src/workspace/types.ts, which the host's server answers
+ * with `readStatementVerdict` in src/lib/provider-host/library-admission.ts). The browser's readers take the engine's
+ * catalog entry (`ClientEngine` in src/lib/catalog/client-catalog.ts), never a type, so this module reads no statement
+ * language data of its own and names no engine's commands, operations or readers. A row has the shape in
  * `./destructive-vocabulary.ts`.
  *
  * `isDangerousQuery` reads a statement's SQL keywords, and for MongoDB and Redis
@@ -63,8 +65,10 @@ export function engineStatementLanguageRow(engine: ClientEngine): DestructiveVoc
  * entry carries names its package's own reader (`package-function`), which runs on the server and never in the browser,
  * so the row the browser compiles for it asks about every statement and states no typed ask and no refusal. A caller
  * that sends the run to the server's run gate (`confirmation: "ask"`) then takes the verdict from the run's own answer
- * (a 428 that asks, a 400 `STATEMENT_REFUSED`) instead of asking locally first. False for no connection and for every
- * other engine, whose row the browser reads as the server does.
+ * (a 428 that asks, a 400 `STATEMENT_REFUSED`) instead of asking locally first; the embedded workspace, whose host runs
+ * the statement, asks its host's verdict instead where the host passes one (`onStatementVerdict`), and asks one click
+ * about every statement where it passes none. False for no connection and for every other engine, whose row the
+ * browser reads as the server does.
  */
 export function confirmationReadByServer(engine?: ClientEngine): boolean {
   return engine?.client.languageConfirmation?.confirmation.reader === "package-function";
