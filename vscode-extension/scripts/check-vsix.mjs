@@ -13,7 +13,7 @@ const MIB = 1024 * 1024;
  * and `backendBytes` the backend child bundle extension/dist/backend.js.
  * The unpacked budget rests on the content measured at 05978d406.
  * There the VSIX held 26,308,352 bytes unpacked, packed into 7,146,241.
- * Of those, 23,318,241 were the bundled providers directory of 41 packages, the largest @libredb/provider-opcua at 3,031,592.
+ * Of those, 23,318,241 were the bundled providers directory of 41 packages, the largest package at 3,031,592.
  * Below, the budget admits that content plus one more package as large as the largest, 29,339,944 bytes.
  * Above, it stays within what the VSIX budget admits at that packing ratio, 30,882,033 bytes, so content that compresses
  * better than today's meets this check first.
