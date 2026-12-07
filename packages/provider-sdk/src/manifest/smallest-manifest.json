@@ -1,0 +1,158 @@
+{
+  "contract": "0.1",
+  "runtime": {
+    "entry": "dist/index.mjs"
+  },
+  "calls": {
+    "console": {
+      "execute": {
+        "honours": []
+      },
+      "cancel": "offered",
+      "endScope": "offered",
+      "transaction": "offered"
+    },
+    "objects": {
+      "tree": "not-offered",
+      "source": "not-offered"
+    },
+    "maintenance": {
+      "run": "offered",
+      "preview": "offered"
+    },
+    "monitoring": {
+      "panel": "offered",
+      "poolStats": "offered"
+    }
+  },
+  "engines": [
+    {
+      "id": "exampledb",
+      "displayName": "ExampleDB",
+      "location": "external",
+      "connection": {
+        "fields": [],
+        "declaredFields": [],
+        "defaults": {},
+        "seedOnly": null,
+        "refused": [],
+        "connectionString": {
+          "accepted": false,
+          "dialogOffersUri": false,
+          "scheme": null,
+          "paste": null,
+          "seedCheck": null
+        },
+        "tls": {
+          "modes": []
+        },
+        "readsTrustMaterial": false,
+        "sshTunnel": {
+          "offered": true
+        },
+        "hostPathFields": [],
+        "opensLocalFile": false,
+        "serverLevel": null,
+        "agentCredential": null,
+        "dialog": {
+          "order": null,
+          "labels": [],
+          "hints": [],
+          "placeholders": [],
+          "placement": [],
+          "options": [],
+          "absentValues": []
+        },
+        "hostUriSchemes": [],
+        "credentialWarnings": [],
+        "fieldRules": [],
+        "connectBudgetMs": null
+      },
+      "facets": {
+        "monitoring": {
+          "overview": "offered",
+          "performance": "offered",
+          "slowQueries": "offered",
+          "activeSessions": "offered",
+          "tables": "offered",
+          "indexes": "offered",
+          "storage": "offered"
+        },
+        "maintenance": [],
+        "maintenanceSpecs": [],
+        "agentReadings": []
+      },
+      "agent": {
+        "statementLanguage": null,
+        "overlay": null
+      },
+      "statementLanguageData": null,
+      "editor": {
+        "commitKeyword": "COMMIT",
+        "consentDeadline": null,
+        "fenceAliases": [],
+        "explainFormat": null,
+        "dialect": null,
+        "language": {
+          "queryLanguage": "sql",
+          "monacoId": "sql",
+          "accent": "border-hue-blue/40",
+          "console": false
+        }
+      },
+      "sqlText": null,
+      "sqlWriting": null,
+      "migrationDdl": null,
+      "policy": {
+        "writeReach": "open",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": "pair",
+        "maskingExemptColumns": null
+      },
+      "mcp": {
+        "exposable": false,
+        "statementRead": false,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false
+      },
+      "safeguards": {
+        "writePaths": {
+          "editor": {
+            "reach": "open"
+          },
+          "objectEdit": {
+            "reach": "open"
+          },
+          "maintenance": {
+            "reach": "open"
+          },
+          "transaction": {
+            "reach": "open"
+          }
+        },
+        "metadataOnly": null,
+        "inlineEditRefusedColumns": null
+      }
+    }
+  ],
+  "compatibility": [
+    {
+      "engine": "exampledb",
+      "product": "ExampleDB",
+      "versions": {
+        "kind": "list",
+        "list": [
+          "1.0"
+        ]
+      },
+      "tested": [
+        {
+          "version": "1.0"
+        }
+      ]
+    }
+  ]
+}

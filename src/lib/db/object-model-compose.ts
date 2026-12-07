@@ -2,14 +2,17 @@
  * An engine's declared object model with each fact the declaration may leave out composed once at its none: its row
  * actions, none where no row offers an action; whether a bare table name needs a container, false where a bare name
  * resolves; each kind's group, null where the kind's folder is drawn in its container; and the containers its agent
- * walk reads besides the default, none where it names none. The one reading of those facts, for the capabilities a
+ * walk reads besides the default, none where it names none, each read from the SDK's table of absent readings
+ * (`absentReading`). The one reading of those facts, for the capabilities a
  * record answers the browser (`recordCapabilities` in ./client-capabilities), the agent's view of the engine
  * (`agentEngineDeclarations` in src/lib/agent/engine-view.ts) and the check of a row action's request
  * (`isDeclaredRowAction` in src/lib/provider-host/dialect-requests.ts). The client catalog and an opened session keep
  * the model as the declaration states it, since the host core's checks read none of these facts.
  *
- * Leaf module: it imports the SDK's generated types only, so the browser may take it.
+ * Leaf module: it imports the SDK's generated types and its leaf table of absent readings only, so the browser may take
+ * it.
  */
+import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type { AgentWalkScope, KindGroup, KindRowAction, ObjectKind, ObjectModel } from "@libredb/provider-sdk/manifest";
 
 /** A declared object kind with its group composed: null where the kind's folder is drawn in its container. */
@@ -37,16 +40,18 @@ export function composeObjectModel(model: ObjectModel): ComposedObjectModel {
   return Object.freeze({
     ...stated,
     objectKinds: Object.freeze(
-      objectKinds.map(({ group, ...kind }) => Object.freeze({ ...kind, group: group ?? null })),
+      objectKinds.map(({ group, ...kind }) =>
+        Object.freeze({ ...kind, group: group ?? absentReading("engines[].objects.objectKinds[].group") }),
+      ),
     ),
-    rowActions: rowActions ?? [],
-    tablesNeedContainer: tablesNeedContainer ?? false,
+    rowActions: rowActions ?? absentReading("engines[].objects.rowActions"),
+    tablesNeedContainer: tablesNeedContainer ?? absentReading("engines[].objects.tablesNeedContainer"),
     agentWalkScope:
       agentWalkScope === null
         ? null
         : Object.freeze({
             mode: agentWalkScope.mode,
-            alsoWalk: agentWalkScope.alsoWalk ?? [],
+            alsoWalk: agentWalkScope.alsoWalk ?? absentReading("engines[].objects.agentWalkScope.alsoWalk"),
             whenNoDefault: agentWalkScope.whenNoDefault,
           }),
   });

@@ -50,6 +50,7 @@ import {
   realIo,
   renderBaseline,
   SECOND_CONSUMER_PENDING,
+  SMALLEST_MANIFEST_FILE,
   STAMPED_MEMBERS,
   type SecondConsumerPending,
   type StampedMember,
@@ -1578,9 +1579,9 @@ describe("stamped required members", () => {
     reason: "a stated head refuses a statement the empty list resolves",
   };
   const refusal = (holders: number, consumers: number) =>
-    `STAMPED_MEMBERS: engines[].heads is a required member ${holders} shipped engines or packages hold only at its none value [], and ${consumers} states it; no entry names it: make it optional under the rule in $defs/engineDeclaration's description, or name it in STAMPED_MEMBERS with the rule test it fails and its probe`;
+    `STAMPED_MEMBERS: engines[].heads is a required member ${holders} shipped engines or packages hold only at its none value [], and ${consumers} state it; no entry names it: make it optional under the rule in $defs/engineDeclaration's description, or name it in STAMPED_MEMBERS with the rule test it fails and its probe`;
 
-  test("a required member at most one engine states, held by another at its none value only, is refused unless STAMPED_MEMBERS names it", () => {
+  test("a required member one engine states, held by another at its none value only, is refused unless STAMPED_MEMBERS names it", () => {
     const one = holding(["top"], [], []);
 
     expect(measureStamped(one).stamped).toEqual([refusal(2, 1)]);
@@ -1595,7 +1596,31 @@ describe("stamped required members", () => {
     }
   });
 
-  test("a STAMPED_MEMBERS entry is stale when its member is no required member with a none value, has two consumers, lies under a never-converted segment, or is listed twice, and may name a member with one holder", () => {
+  test("a planted required member that two engines state and a third holds at its none value is refused until an entry names it", () => {
+    const two = holding(["top"], ["top"], []);
+
+    expect(measureStamped(two).stamped).toEqual([refusal(1, 2)]);
+    for (const entry of [UNCLASSIFIED, CLASSIFIED]) {
+      const named = measureStamped(two, [entry]);
+      expect({ entry: entry.fails, stamped: named.stamped, stale: named.stale }).toEqual({
+        entry: entry.fails,
+        stamped: [],
+        stale: [],
+      });
+    }
+    // Every holder states it: no engine stamps it, so nothing is refused.
+    expect(measureStamped(holding(["top"], ["top"], ["top"])).stamped).toEqual([]);
+  });
+
+  test("an entry for a member with two consumers is not stale", () => {
+    const named = measureStamped(holding(["top"], ["top"], []), [UNCLASSIFIED]);
+
+    expect({ stamped: named.stamped, stale: named.stale }).toEqual({ stamped: [], stale: [] });
+    expect(named.baseline.counters["contract.unclassifiedStampedMembers"]).toBe(1);
+    expect(named.baseline.ids["contract.unclassifiedStampedMemberNames"]).toEqual(["engines[].heads"]);
+  });
+
+  test("a STAMPED_MEMBERS entry is stale when its member is no required member with a none value, lies under a never-converted segment, or is listed twice, and may name a member with one holder", () => {
     const optional = withEngineMembers({ heads: { type: "array", items: { type: "string" }, minItems: 1 } });
     expect(measureStamped(holding(["top"], ["a"], ["b"]), [UNCLASSIFIED], optional).stale).toEqual([
       "STAMPED_MEMBERS: engines[].heads is no required member with a none value",
@@ -1604,12 +1629,6 @@ describe("stamped required members", () => {
     expect(measureStamped(holding(["top"], [], []), [UNCLASSIFIED, nothing]).stale).toEqual([
       "STAMPED_MEMBERS: engines[].nothing is no required member with a none value",
     ]);
-
-    const two = measureStamped(holding(["top"], ["top"], []), [UNCLASSIFIED]);
-    expect(two.stale).toEqual([
-      "STAMPED_MEMBERS: engines[].heads is stated by 2 shipped engines or packages, not at most one",
-    ]);
-    expect(two.stamped).toEqual([]);
 
     const language = { ...UNCLASSIFIED, member: "engines[].statementLanguageData" };
     expect(measureStamped(holding(["top"], [], []), [UNCLASSIFIED, language]).stale).toEqual([
@@ -1677,7 +1696,7 @@ describe("stamped required members", () => {
     const under = measureStamped(files, [], schema, [LANGUAGE_SEGMENT, POLICY]);
     expect({ stamped: under.stamped, stale: under.stale }).toEqual({ stamped: [], stale: [] });
     expect(measureStamped(files, [], schema).stamped).toEqual([
-      "STAMPED_MEMBERS: engines[].policy.x is a required member 2 shipped engines or packages hold only at its none value false, and 1 states it; no entry names it: make it optional under the rule in $defs/engineDeclaration's description, or name it in STAMPED_MEMBERS with the rule test it fails and its probe",
+      "STAMPED_MEMBERS: engines[].policy.x is a required member 2 shipped engines or packages hold only at its none value false, and 1 state it; no entry names it: make it optional under the rule in $defs/engineDeclaration's description, or name it in STAMPED_MEMBERS with the rule test it fails and its probe",
     ]);
     expect(
       measureStamped(holding(["top"], ["top"], ["top"]), [], HEADS_SCHEMA, [LANGUAGE_SEGMENT, POLICY]).stale,
@@ -1695,7 +1714,7 @@ describe("stamped required members", () => {
     expect(classified.ids["contract.unclassifiedStampedMemberNames"]).toEqual([]);
     // A stale entry counts nothing.
     expect(
-      measureStamped(holding(["top"], ["top"], []), [UNCLASSIFIED]).baseline.counters[
+      measureStamped(one, [{ ...UNCLASSIFIED, member: "engines[].nothing" }]).baseline.counters[
         "contract.unclassifiedStampedMembers"
       ],
     ).toBe(0);
@@ -1721,6 +1740,83 @@ describe("stamped required members", () => {
           "contract.unclassifiedStampedMemberNames: engines[].heads is an unclassified STAMPED_MEMBERS entry, and the baseline does not list it",
       },
     ]);
+  });
+});
+
+describe("the smallest manifest", () => {
+  /** The SDK's smallest manifest holding `engines`, in an envelope the ratchet does not read. */
+  const smallest = (engines: unknown): Files => ({
+    [SMALLEST_MANIFEST_FILE]: `${JSON.stringify({ contract: "0.1", engines }, null, 2)}\n`,
+  });
+  /** Eight members: two maintenance specs state one name, `engines[].facets.maintenanceSpecs[].title`, once. */
+  const ENGINE = {
+    id: "exampledb",
+    connection: { fields: [], tls: { modes: [] } },
+    facets: { maintenanceSpecs: [{ title: null }, { title: null }] },
+  };
+  const COUNTER = "contract.smallestEngineMembers";
+  const NAMES = "contract.smallestEngineMemberNames";
+
+  test("the smallest engine counter is the member count of the SDK's smallest manifest, and a planted member raises it", () => {
+    expect(SMALLEST_MANIFEST_FILE).toBe("packages/provider-sdk/src/manifest/smallest-manifest.json");
+    const before = measureFiles(smallest([ENGINE])).baseline;
+
+    expect(before.counters[COUNTER]).toBe(8);
+    expect(before.ids[NAMES]).toEqual([
+      "engines[].connection",
+      "engines[].connection.fields",
+      "engines[].connection.tls",
+      "engines[].connection.tls.modes",
+      "engines[].facets",
+      "engines[].facets.maintenanceSpecs",
+      "engines[].facets.maintenanceSpecs[].title",
+      "engines[].id",
+    ]);
+    expect(GATE_COUNTERS).toContainEqual({ name: COUNTER, direction: "falls" });
+
+    const planted = measureFiles(smallest([{ ...ENGINE, connection: { ...ENGINE.connection, refused: [] } }])).baseline;
+    expect(planted.counters[COUNTER]).toBe(9);
+    expect(compareWithBaseline(before, planted)).toEqual([
+      { kind: "worse", message: `${COUNTER}: baseline 8, now 9; it may only fall` },
+      {
+        kind: "worse",
+        message: `${NAMES}: engines[].connection.refused is a member the SDK's smallest manifest states, and the baseline does not list it`,
+      },
+    ]);
+
+    const fewer = measureFiles(smallest([{ ...ENGINE, facets: undefined }])).baseline;
+    expect(fewer.counters[COUNTER]).toBe(5);
+    expect(compareWithBaseline(before, fewer).map((finding) => finding.kind)).toEqual([
+      "better",
+      "better",
+      "better",
+      "better",
+    ]);
+    expect(compareWithBaseline(before, fewer)[1]).toEqual({
+      kind: "better",
+      message: `${NAMES}: engines[].facets is no longer a member the SDK's smallest manifest states; ${REGENERATE}`,
+    });
+  });
+
+  test("a tree without the smallest manifest counts none, and one stating no engine, two engines or a non-object engine is refused by name", () => {
+    expect(gate({})[COUNTER]).toBe(0);
+    expect(measureFiles({}).baseline.ids[NAMES]).toEqual([]);
+
+    expect(() => measureFiles(smallest([]))).toThrow(
+      `${SMALLEST_MANIFEST_FILE} states 0 engines, not one, so the smallest engine's members cannot be counted`,
+    );
+    expect(() => measureFiles(smallest([ENGINE, ENGINE]))).toThrow(
+      `${SMALLEST_MANIFEST_FILE} states 2 engines, not one, so the smallest engine's members cannot be counted`,
+    );
+    expect(() => measureFiles(smallest({ id: "exampledb" }))).toThrow(
+      `${SMALLEST_MANIFEST_FILE}: engines is not an array`,
+    );
+    expect(() => measureFiles(smallest(["exampledb"]))).toThrow(
+      `${SMALLEST_MANIFEST_FILE}: its engine is not an object`,
+    );
+    expect(() => measureFiles({ [SMALLEST_MANIFEST_FILE]: "[]\n" })).toThrow(
+      `${SMALLEST_MANIFEST_FILE} is not a JSON object`,
+    );
   });
 });
 
@@ -2258,6 +2354,10 @@ describe("direction and messages", () => {
       { ...declaration("alpha", ["host"], { heads: ["top"] }), ...declaration("gamma", ["host"], { heads: [] }) },
       withEngineMembers({ heads: { type: "array", items: { type: "string" } } }, ["heads"]),
     ),
+    // The SDK's smallest manifest, whose engine states one member, where the base tree holds none.
+    "contract.smallestEngineMembers": {
+      "packages/provider-sdk/src/manifest/smallest-manifest.json": `${JSON.stringify({ engines: [{ id: "exampledb" }] })}\n`,
+    },
     "legacyForks.offersLegacyProvider": { "src/lib/fork.ts": "if (record.offers.legacyProvider) return;\n" },
     "legacyForks.legacyProviderType": { "src/lib/fork.ts": "const type = legacyProviderType(record);\n" },
     "legacyForks.legacyConnection": { "src/lib/fork.ts": "const connection = legacyConnection(record, input);\n" },
@@ -2603,6 +2703,7 @@ describe("the baseline file", () => {
       "coreSource.filesWithEngineInPathList",
       "contract.singleConsumerMemberNames",
       "contract.unclassifiedStampedMemberNames",
+      "contract.smallestEngineMemberNames",
     ]);
     expect(GATE_COUNTERS.slice(-FORK_COUNTERS.length).map((counter) => counter.name)).toEqual([...FORK_COUNTERS]);
     for (const name of REPORT_COUNTERS) expect(JSON.stringify(parsed)).not.toContain(`"${name}"`);
@@ -3035,7 +3136,7 @@ describe("the command line", () => {
       "The baseline is not rewritten: make each stamped member above optional under the rule, or name it in STAMPED_MEMBERS.",
     ]);
     expect(out.error).toContain(
-      "STAMPED_MEMBERS: engines[].heads is a required member 1 shipped engines or packages hold only at its none value [], and 1 states it; no entry names it: make it optional under the rule in $defs/engineDeclaration's description, or name it in STAMPED_MEMBERS with the rule test it fails and its probe",
+      "STAMPED_MEMBERS: engines[].heads is a required member 1 shipped engines or packages hold only at its none value [], and 1 state it; no entry names it: make it optional under the rule in $defs/engineDeclaration's description, or name it in STAMPED_MEMBERS with the rule test it fails and its probe",
     );
   });
 

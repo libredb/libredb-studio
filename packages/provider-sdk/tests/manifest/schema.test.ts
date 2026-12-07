@@ -8,6 +8,7 @@ import { describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020.js";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { ABSENT_READINGS } from "@libredb/provider-sdk/absent-readings";
 import { compileManifestValidator, type SchemaRefusal } from "@libredb/provider-sdk/manifest";
 import { engineIds } from "../helpers/engine-ids";
 
@@ -125,6 +126,108 @@ function explicitNoneOptionals(schema: unknown): string[] {
   walk(document, "");
   return found.sort();
 }
+
+/** A schema node, as JSON.parse answers it. */
+type SchemaNode = Record<string, unknown>;
+
+/** `node` and every node it reaches through `$ref`, `oneOf` and `anyOf`, each with its JSON Pointer. */
+function alternatives(node: unknown, pointer: string): [SchemaNode, string][] {
+  if (typeof node !== "object" || node === null || Array.isArray(node)) return [];
+  const object = node as SchemaNode;
+  if (typeof object.$ref === "string") {
+    const name = object.$ref.slice("#/$defs/".length);
+    return alternatives((SCHEMA as { $defs: Record<string, unknown> }).$defs[name], `/$defs/${name}`);
+  }
+  const found: [SchemaNode, string][] = [[object, pointer]];
+  for (const keyword of ["oneOf", "anyOf"]) {
+    const branches = object[keyword];
+    if (Array.isArray(branches)) {
+      branches.forEach((branch, index) => found.push(...alternatives(branch, `${pointer}/${keyword}/${index}`)));
+    }
+  }
+  return found;
+}
+
+/**
+ * Every schema node that states `member`, a member named in the ratchet's form (`engines[].objects.rowActions`: names
+ * joined by `.`, `[]` after a list's name), each with its JSON Pointer and whether the object holding it requires it.
+ */
+function memberNodes(member: string): { pointer: string; required: boolean }[] {
+  const names = member.split(".");
+  let current: [SchemaNode, string][] = [[SCHEMA as SchemaNode, ""]];
+  const found: { pointer: string; required: boolean }[] = [];
+  names.forEach((segment, index) => {
+    const list = segment.endsWith("[]");
+    const name = list ? segment.slice(0, -2) : segment;
+    const next: [SchemaNode, string][] = [];
+    for (const [node, pointer] of current.flatMap(([node, at]) => alternatives(node, at))) {
+      const properties = node.properties as Record<string, unknown> | undefined;
+      if (properties === undefined || !Object.hasOwn(properties, name)) continue;
+      const at = `${pointer}/properties/${name}`;
+      if (index === names.length - 1) {
+        found.push({ pointer: at, required: ((node.required as string[] | undefined) ?? []).includes(name) });
+      } else if (list) {
+        for (const [owner, ownerAt] of alternatives(properties[name], at)) {
+          if (owner.items !== undefined) next.push([owner.items as SchemaNode, `${ownerAt}/items`]);
+        }
+      } else next.push([properties[name] as SchemaNode, at]);
+    }
+    current = next;
+  });
+  return found;
+}
+
+/**
+ * Every optional member of an engine whose shape names the value its absence reads as, in the ratchet's form, with that
+ * value: an empty list for a list of `minItems` 1 or more, false for a boolean whose `const` is true, and true for one
+ * whose `const` is false. The walk goes from an engine of `engines` through `$ref`, `oneOf`, `anyOf`, `properties` and
+ * a list's `items`, and refuses a walk deeper than 64 members by name, which only a recursive schema reaches.
+ */
+function shapedDefaults(): Map<string, unknown> {
+  const found = new Map<string, unknown>();
+  const walk = (node: unknown, pointer: string, name: string, depth: number): void => {
+    if (depth > 64) throw new Error(`the walk of the schema's optional members runs past 64 members at ${name}`);
+    for (const [object, at] of alternatives(node, pointer)) {
+      if (object.items !== undefined) walk(object.items, `${at}/items`, `${name}[]`, depth + 1);
+      const properties = object.properties as Record<string, unknown> | undefined;
+      if (properties === undefined) continue;
+      const required = (object.required as string[] | undefined) ?? [];
+      for (const [member, schema] of Object.entries(properties)) {
+        const memberName = `${name}.${member}`;
+        if (!required.includes(member)) {
+          for (const [shape] of alternatives(schema, `${at}/properties/${member}`)) {
+            if (shape.type === "array" && typeof shape.minItems === "number" && shape.minItems > 0) {
+              found.set(memberName, []);
+            } else if (shape.const === true) found.set(memberName, false);
+            else if (shape.const === false) found.set(memberName, true);
+          }
+        }
+        walk(schema, `${at}/properties/${member}`, memberName, depth + 1);
+      }
+    }
+  };
+  walk((SCHEMA as { properties: { engines: unknown } }).properties.engines, "/properties/engines", "engines", 0);
+  return found;
+}
+
+/**
+ * The optional members whose shape names a default (`shapedDefaults`) but whose absence reads otherwise, each with the
+ * reading it has; none is in `ABSENT_READINGS`. The list is closed and only shrinks.
+ */
+const READ_OTHERWISE: Readonly<Record<string, string>> = {
+  "engines[].connection.connectionString.paste.claims":
+    "absent where the paste states a URL form, whose schemes are its claims",
+  "engines[].editor.language.completionData.positions": "absent where the completion states a command line instead",
+  "engines[].editor.language.completionData.commandLine.commands[].flags[].values":
+    "absent where the flag takes no value or offers a name list instead",
+  "engines[].editor.language.completionData.commandLine.globalFlags[].values":
+    "absent where the flag takes no value or offers a name list instead",
+  "engines[].statementLanguageData.agent.mcp.text.readPast": "absent where the text states readPastByCut instead",
+  "engines[].statementLanguageData.agent.readings[].evidence.heldNotice":
+    "absent where a run holding the reading is told nothing, a text that no list of parts spells",
+  "engines[].statementLanguageData.agent.text.grounding.ungroundedPlanning":
+    "absent where a statement plan with no inventory is told the shared refusal",
+};
 
 describe("the manifest schema", () => {
   test("every object schema is closed except vendor and the envelope", () => {
@@ -280,7 +383,8 @@ describe("the manifest schema", () => {
     expect(refused(pair(segmented(null, [0, 1, 2, 3, 4, 5, 6, 7, 0])))).toEqual([
       ["too-many", `${at}/table/segments`, undefined],
     ]);
-    expect(refused(pair(segmented(null, [])))).toEqual([["too-few", `${at}/table/segments`, undefined]]);
+    // Segments stated empty are what leaving them out already means.
+    expect(refused(pair(segmented(null, [])))).toEqual([["default-stated", `${at}/table/segments`, undefined]]);
     expect(refused(pair({ ...segmented(null, [0]), segments: [{ name: "group", segment: 0, bogus: 1 }] }))).toEqual([
       ["unknown-key", `${at}/table/segments/0`, "bogus"],
     ]);
@@ -330,6 +434,45 @@ describe("the manifest schema", () => {
 
   test("an optional member admits no explicit spelling of none, but for the closed list of those that did when the rule was adopted, which only shrinks, and the tri-state declaresForeignKeys", () => {
     expect(explicitNoneOptionals(SCHEMA)).toEqual([...EXPLICIT_NONE_OPTIONALS, ...TRI_STATES].sort());
+  });
+
+  test("every member with an absent reading is optional and its shape refuses that reading", () => {
+    const document = SCHEMA as { $id: string };
+    const ajv = new Ajv2020({ strict: true, allErrors: true });
+    ajv.compile(document);
+    const verdicts = Object.entries(ABSENT_READINGS).flatMap(([member, reading]) => {
+      const nodes = memberNodes(member);
+      if (nodes.length === 0) return [[member, "no schema node"]];
+      return nodes.map(({ pointer, required }) => {
+        const fragment = pointer.split("/").map(encodeURIComponent).join("/");
+        const admits = ajv.compile({ $ref: `${document.$id}#${fragment}` })(reading);
+        return [member, pointer, required ? "required" : "optional", admits ? "admits its reading" : "refuses it"];
+      });
+    });
+
+    expect(
+      verdicts.filter((verdict) => verdict.length !== 4 || verdict[2] !== "optional" || verdict[3] !== "refuses it"),
+    ).toEqual([]);
+    expect(verdicts.length).toBeGreaterThanOrEqual(Object.keys(ABSENT_READINGS).length);
+  });
+
+  test("every optional member whose shape names a default has that default in the table", () => {
+    const shaped = shapedDefaults();
+    const table: Readonly<Record<string, unknown>> = ABSENT_READINGS;
+    const expected = [...shaped].filter(([member]) => !Object.hasOwn(READ_OTHERWISE, member)).sort();
+    const stated = [...shaped]
+      .filter(([member]) => Object.hasOwn(table, member))
+      .map(([member]) => [member, table[member]])
+      .sort();
+
+    expect(stated).toEqual(expected);
+    // The closed list names only members whose shape still names a default, and none the table holds.
+    expect(Object.keys(READ_OTHERWISE).filter((member) => !shaped.has(member) || Object.hasOwn(table, member))).toEqual(
+      [],
+    );
+    // The walk finds the members #3247 converted to a list of one or more and to a claim that is true or left out.
+    expect(shaped.get("engines[].objects.rowActions")).toEqual([]);
+    expect(shaped.get("engines[].objects.tablesNeedContainer")).toBe(false);
   });
 
   test("an engine's connection, SQL writing, editor, object model and icon shapes leave out only the members an engine may state alone", () => {

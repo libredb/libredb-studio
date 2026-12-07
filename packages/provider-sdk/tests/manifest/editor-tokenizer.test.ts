@@ -175,7 +175,7 @@ describe("an editor tokenizer stated as data", () => {
     ).toEqual([]);
   });
 
-  test("each bound of the schema, one past its limit, is refused by the schema's own rule at its pointer", () => {
+  test("each bound of the schema, one past its limit, is refused by the schema's own rule at its pointer, or as default-stated where it is the member's absent reading", () => {
     const words = (count: number) => Array.from({ length: count }, (_, index) => `w${index}`);
     const cases: [string, (data: Json) => void, SchemaRefusal][] = [
       ["no state", (data) => (data.states = []), refusal("too-few", `${DATA}/states`)],
@@ -231,7 +231,8 @@ describe("an editor tokenizer stated as data", () => {
           (data.states[0].rules[4].words = Array.from({ length: 5 }, () => ({ list: "keywords", token: "keyword" }))),
         refusal("too-many", `${rule(0, 4)}/words`),
       ],
-      ["no case", (data) => (data.states[0].rules[4].words = []), refusal("too-few", `${rule(0, 4)}/words`)],
+      // A rule's word lists and its pop stated at what leaving them out already means.
+      ["no case", (data) => (data.states[0].rules[4].words = []), refusal("default-stated", `${rule(0, 4)}/words`)],
       [
         "a five character line comment",
         (data) => (data.lineComment = "#####"),
@@ -252,7 +253,7 @@ describe("an editor tokenizer stated as data", () => {
         (data) => (data.states[2].name = "Single"),
         refusal("pattern-mismatch", `${DATA}/states/2/name`),
       ],
-      ["pop false", (data) => (data.states[1].rules[2].pop = false), refusal("value-not-allowed", `${rule(1, 2)}/pop`)],
+      ["pop false", (data) => (data.states[1].rules[2].pop = false), refusal("default-stated", `${rule(1, 2)}/pop`)],
       [
         "an unknown member",
         (data) => (data.states[0].rules[0].next = "root"),

@@ -3,8 +3,12 @@
  * reads a manifest against it (docs/providers/CONTRACT.md), and the admission of an agent request under the request
  * form a data-declared statement language declares (`admitDeclaredRequest`, `declaredRequestIdentity`). The schema file
  * itself is published as `@libredb/provider-sdk/manifest.schema.json`, so a host, the kit and a test read the one file
- * by package name.
+ * by package name. The smallest valid manifest, one engine stating exactly the members an engine that offers nothing
+ * optional must state, is published beside it as `@libredb/provider-sdk/smallest-manifest.json`, the starting point a
+ * new provider's author copies. The value each optional member's absence reads as (`ABSENT_READINGS`, `absentReading`)
+ * is exported here and from its own leaf subpath, `@libredb/provider-sdk/absent-readings`, which a browser module takes.
  */
+export { ABSENT_READINGS, type AbsentReadingMember, absentReading } from "./absent-readings";
 export {
   admitDeclaredRequest,
   type DeclaredRequestRefusal,

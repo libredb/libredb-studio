@@ -37,6 +37,8 @@ const SDK_MANIFEST = JSON.parse(fs.readFileSync(path.join(ROOT, SDK_DIRECTORY, "
   exports: Record<string, string>;
 };
 const SDK_SQL_SOURCE = "packages/provider-sdk/src/sql/";
+/** The SDK's leaf table of each optional manifest member's absent reading, which imports nothing. */
+const SDK_ABSENT_READINGS = "@libredb/provider-sdk/absent-readings";
 
 /** Every module specifier the file imports, type-only imports included. */
 const specifiers = (source: string): readonly string[] =>
@@ -150,17 +152,24 @@ describe("the plan-draft reader stays reachable from a browser", () => {
     // compatibility default from `@libredb/provider-sdk/sql`: the specifier resolves through the package's `exports`,
     // and each file it reaches value-imports only files of its own directory. The grammar compiler and the canonical
     // JSON text it compares a fact with its absent reading by are the SDK's since they moved there, so the registry
-    // reaches them through the same entry.
+    // reaches them through the same entry. The registry reads an absent select list head set from the SDK's table of
+    // absent readings, a leaf that imports nothing, through its own subpath.
     const valueSpecifiers = (source: string): readonly string[] =>
       [...source.matchAll(/^(?:import|export)\s(?!type\s)[^;]*?from\s+"([^"]+)"/gm)].map((match) => match[1]);
     const resolve = (specifier: string, from: string): string => {
       if (specifier === SDK_SQL) return path.posix.join(SDK_DIRECTORY, SDK_MANIFEST.exports["./sql"]);
+      if (specifier === SDK_ABSENT_READINGS) {
+        return path.posix.join(SDK_DIRECTORY, SDK_MANIFEST.exports["./absent-readings"]);
+      }
       const base = specifier.startsWith("@/")
         ? `src/${specifier.slice(2)}`
         : path.posix.join(path.posix.dirname(from), specifier);
       return fs.existsSync(path.join(ROOT, `${base}.ts`)) ? `${base}.ts` : `${base}/index.ts`;
     };
-    const LEAVES = new Set(["src/lib/is-record.ts"]);
+    const LEAVES = new Set([
+      "src/lib/is-record.ts",
+      path.posix.join(SDK_DIRECTORY, SDK_MANIFEST.exports["./absent-readings"]),
+    ]);
     const registry = new Set<string>();
     const walk = ["src/lib/db/sql-grammar/index.ts"];
     while (walk.length > 0) {

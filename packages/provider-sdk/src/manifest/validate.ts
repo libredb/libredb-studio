@@ -12,12 +12,16 @@
  * A manifest is read in three steps. The envelope first, `{ contract }`, which every contract keeps, so a host can tell
  * a manifest built against another contract from a broken one. Then, only for the contract this schema serves, the
  * whole schema. Then, only on a manifest the schema admits, the rules JSON Schema cannot state, each a code rule with a
- * name of its own. Every failure is a refusal naming its rule and a JSON Pointer into the manifest, and the key for an
+ * name of its own. One code rule runs whether or not the schema admits the manifest: `default-stated`, a statement of an
+ * optional member at the value its absence already reads as (./absent-readings.ts), which the schema's shape refuses
+ * too; it takes the place of the shape's refusal at the same pointer, and stands beside a `no-variant` at a parent.
+ * Every failure is a refusal naming its rule and a JSON Pointer into the manifest, and the key for an
  * unknown or missing one; no refusal carries a value of the manifest, except the refusal of a contract this SDK does
  * not serve, which names the contract the envelope declares.
  */
 import { createHash } from "node:crypto";
 import Ajv2020, { type ErrorObject, type ValidateFunction } from "ajv/dist/2020.js";
+import { ABSENT_READINGS, absentReading } from "./absent-readings";
 import { AGENT_READING_PANELS } from "../calls/types";
 import {
   MIGRATION_DECLINE_FILLS,
@@ -77,6 +81,7 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "too-many",
   "duplicate",
   "no-variant",
+  "default-stated",
   "engine-id-duplicate",
   "compatibility-engine-missing",
   "compatibility-engine-undeclared",
@@ -467,6 +472,73 @@ export function refusalsOf(errors: readonly AjvError[]): SchemaRefusal[] {
   return ordered(refusals);
 }
 
+/** A member of `ABSENT_READINGS` by the names of its path, below an engine of `engines`, with its absent reading. */
+const ABSENT_READING_PATHS: readonly (readonly [names: readonly string[], reading: null | false | readonly never[]])[] =
+  Object.entries(ABSENT_READINGS satisfies Readonly<Record<string, null | false | readonly never[]>>).map(
+    ([member, reading]) => {
+      const [engine, ...names] = member.split(".");
+      if (engine !== "engines[]") throw new Error(`the absent reading of ${member} is not a member of an engine`);
+      return [names, reading] as const;
+    },
+  );
+
+/** Whether `value` is `reading`: every reading is null, false or an empty list, so this is their deep equality. */
+function isReading(value: unknown, reading: null | false | readonly never[]): boolean {
+  return Array.isArray(reading) ? Array.isArray(value) && value.length === 0 : value === reading;
+}
+
+/**
+ * The statements under `value`, at `pointer`, of the member `names` reaches that state its absent reading `reading`,
+ * each as one `default-stated` refusal at the statement's pointer. The walk reads own data properties only and every
+ * item of a list on the path (a name ending in `[]`), and passes over any value of another shape, which the schema
+ * refuses on its own.
+ */
+function statedReadings(
+  value: unknown,
+  names: readonly string[],
+  pointer: string,
+  reading: null | false | readonly never[],
+): SchemaRefusal[] {
+  const [segment, ...rest] = names;
+  if (segment === undefined) return isReading(value, reading) ? [schemaRefusal("default-stated", pointer)] : [];
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return [];
+  const list = segment.endsWith("[]");
+  const name = list ? segment.slice(0, -"[]".length) : segment;
+  const property = Object.getOwnPropertyDescriptor(value, name);
+  if (property === undefined || !Object.hasOwn(property, "value")) return [];
+  const at = `${pointer}/${name}`;
+  if (!list) return statedReadings(property.value, rest, at, reading);
+  const items: unknown = property.value;
+  if (!Array.isArray(items)) return [];
+  return items.flatMap((item, index) => statedReadings(item, rest, `${at}/${index}`, reading));
+}
+
+/**
+ * The statements of `engine`, an engine declaration at `at`, of an optional member at the value its absence already
+ * reads as (`ABSENT_READINGS`), each refused as `default-stated` at its pointer: absence is the member's one spelling of
+ * that value. The schema's shape refuses each such statement too; this names the cause, for every member alike.
+ */
+function defaultStatedRefusals(engine: unknown, at: string): SchemaRefusal[] {
+  return ABSENT_READING_PATHS.flatMap(([names, reading]) => statedReadings(engine, names, at, reading));
+}
+
+/** The `default-stated` refusals of every engine of `manifest`, a value the envelope admitted (`defaultStatedRefusals`). */
+function manifestDefaultStatedRefusals(manifest: unknown): SchemaRefusal[] {
+  const engines = (manifest as { engines?: unknown }).engines;
+  if (!Array.isArray(engines)) return [];
+  return engines.flatMap((engine, index) => defaultStatedRefusals(engine, `/engines/${index}`));
+}
+
+/**
+ * `schema`, the schema's refusals of a value, with `stated`, its `default-stated` refusals: a refusal of the shape at
+ * the pointer of a `default-stated` one is dropped, since it refuses the same statement for the same cause, and one at
+ * another pointer, a `no-variant` at a parent among them, is kept.
+ */
+function withDefaultsStated(schema: readonly SchemaRefusal[], stated: readonly SchemaRefusal[]): SchemaRefusal[] {
+  const pointers = new Set(stated.map(({ pointer }) => pointer));
+  return ordered([...schema.filter(({ pointer }) => !pointers.has(pointer)), ...stated]);
+}
+
 /**
  * The vocabularies of the schema the rules read: the contract's connection field names, the members of a stored
  * connection that are no field, the placeable and select field names, the generic fence tags, the kinds of a bare type
@@ -501,7 +573,7 @@ function dialogRuleRefusals(
   const refusals: SchemaRefusal[] = [];
   const { dialog } = connection;
   // A dialog that draws every field leaves its conditions out.
-  const shownWhen = dialog.shownWhen ?? [];
+  const shownWhen = dialog.shownWhen ?? absentReading("engines[].connection.dialog.shownWhen");
   const base = `${at}/connection/dialog`;
   const fields = new Set<string>(connection.fields);
   const declaredSelects = new Set<string>(
@@ -1575,7 +1647,7 @@ function objectModelRuleRefusals(engine: EngineDeclaration, at: string): SchemaR
   };
   model.maskedNameKinds.forEach((kind, index) => named(kind, `${base}/maskedNameKinds/${index}`));
   const activated = new Set<string>();
-  (model.rowActions ?? []).forEach((action, index) => {
+  (model.rowActions ?? absentReading("engines[].objects.rowActions")).forEach((action, index) => {
     action.kinds.forEach((kind, position) => named(kind, `${base}/rowActions/${index}/kinds/${position}`));
     if (!action.activates) return;
     if (action.kinds.some((kind) => activated.has(kind))) {
@@ -1596,7 +1668,7 @@ function objectModelRuleRefusals(engine: EngineDeclaration, at: string): SchemaR
       refusals.push(schemaRefusal("object-source-inconsistent", `${at}/acceptsSourceEdits`));
   });
   for (const [kind, pointer] of facetKindReferences(engine, at)) named(kind, pointer);
-  const shape = model.keyScan ?? null;
+  const shape = model.keyScan ?? absentReading("engines[].objects.keyScan");
   if (shape !== null && shape.defaultCount > shape.maxCount) {
     refusals.push(schemaRefusal("key-scan-count-inverted", `${base}/keyScan/defaultCount`));
   }
@@ -1630,7 +1702,7 @@ function objectModelRuleRefusals(engine: EngineDeclaration, at: string): SchemaR
   }
   const scope = model.agentWalkScope;
   if (scope !== null && scope.mode === "none") {
-    if ((scope.alsoWalk ?? []).length > 0) {
+    if ((scope.alsoWalk ?? absentReading("engines[].objects.agentWalkScope.alsoWalk")).length > 0) {
       refusals.push(schemaRefusal("agent-walk-none-reads-containers", `${base}/agentWalkScope/alsoWalk`));
     }
     if (scope.whenNoDefault !== null) {
@@ -1687,7 +1759,7 @@ function serverLevelRuleRefusals(engine: EngineDeclaration, at: string): SchemaR
   if (objects?.containerLevels.some(({ id }) => id === "catalog")) {
     refusals.push(schemaRefusal("server-level-catalog-declared", `${at}/objects/containerLevels`));
   }
-  if ((objects?.keyScan ?? null) !== null) {
+  if ((objects?.keyScan ?? absentReading("engines[].objects.keyScan")) !== null) {
     refusals.push(schemaRefusal("server-level-key-scan", `${at}/objects/keyScan`));
   }
   if (connection.opensLocalFile) refusals.push(schemaRefusal("server-level-local-file", claim));
@@ -2835,7 +2907,7 @@ function statementLanguageDataRefusals(engine: EngineDeclaration, at: string): S
     if (plan !== undefined && plan !== null) {
       refusals.push(...textFillRefusals(plan, AGENT_PLAN_POSTURE_FILLS, `${pointer}/agent/text/posture/plan`));
     }
-    const readings = data.agent.readings ?? [];
+    const readings = data.agent.readings ?? absentReading("engines[].statementLanguageData.agent.readings");
     const vocabulary = [...new Set<string>([...AGENT_TOOL_NAMES, ...readings.map(({ tool }) => tool.name)])];
     refusals.push(...agentToolTextRefusals(data.agent.text, vocabulary, `${pointer}/agent/text`));
     const { card } = data.agent;
@@ -2920,7 +2992,7 @@ function cautionRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefus
     const pointer = `${at}/cautions/${index}`;
     if (ids.has(caution.id)) refusals.push(schemaRefusal("caution-id-duplicate", `${pointer}/id`));
     ids.add(caution.id);
-    const values = caution.values ?? [];
+    const values = caution.values ?? absentReading("engines[].cautions[].values");
     const names = new Set<string>();
     values.forEach((value, position) => {
       if (names.has(value.name)) {
@@ -3473,7 +3545,7 @@ function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVoc
       if (engine.connection.serverLevel !== null && tree !== "offered") {
         refusals.push(schemaRefusal("server-level-model-unstated", `/engines/${index}/connection/serverLevel`));
       }
-      const shape = engine.objects.keyScan ?? null;
+      const shape = engine.objects.keyScan ?? absentReading("engines[].objects.keyScan");
       if (keyScan === "offered" && shape === null) {
         refusals.push(schemaRefusal("object-key-scan-missing", `/engines/${index}/objects/keyScan`));
       } else if (keyScan !== "offered" && shape !== null) {
@@ -3510,7 +3582,7 @@ function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVoc
         refusals.push(schemaRefusal("function-name-shared", `/engines/${index}/sqlWriting/${path}`));
       }
     }
-    const declaresRowActions = (engine.objects?.rowActions ?? []).length > 0;
+    const declaresRowActions = (engine.objects?.rowActions ?? absentReading("engines[].objects.rowActions")).length > 0;
     const namesRowActionFunction = engine.editor.dialect?.requestFunctions?.rowAction !== undefined;
     if (declaresRowActions && !namesRowActionFunction) {
       refusals.push(schemaRefusal("row-actions-unwritten", `/engines/${index}/objects/rowActions`));
@@ -3592,15 +3664,21 @@ export function compileManifestValidator(schemaBytes: Uint8Array): ManifestValid
       if (declared !== contract) {
         return { admitted: false, refusals: [{ code: "PROVIDER_CONTRACT_UNSUPPORTED", contract: declared }] };
       }
-      if (!validateManifest(value)) return { admitted: false, refusals: refusalsOf(errorsOf(validateManifest)) };
+      const stated = manifestDefaultStatedRefusals(value);
+      if (!validateManifest(value)) {
+        return { admitted: false, refusals: withDefaultsStated(refusalsOf(errorsOf(validateManifest)), stated) };
+      }
       const manifest = value as ProviderManifest;
-      const refusals = ordered(manifestRuleRefusals(manifest, vocabularies));
+      const refusals = ordered([...manifestRuleRefusals(manifest, vocabularies), ...stated]);
       return refusals.length === 0 ? { admitted: true, manifest } : { admitted: false, refusals };
     },
     validateEngine(value) {
-      if (!validateDeclaration(value)) return { admitted: false, refusals: refusalsOf(errorsOf(validateDeclaration)) };
+      const stated = defaultStatedRefusals(value, "");
+      if (!validateDeclaration(value)) {
+        return { admitted: false, refusals: withDefaultsStated(refusalsOf(errorsOf(validateDeclaration)), stated) };
+      }
       const engine = value as EngineDeclaration;
-      const refusals = ordered(engineRuleRefusals(engine, "", vocabularies));
+      const refusals = ordered([...engineRuleRefusals(engine, "", vocabularies), ...stated]);
       return refusals.length === 0 ? { admitted: true, engine } : { admitted: false, refusals };
     },
   };
@@ -3636,6 +3714,8 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The item at ${at} repeats an earlier item of its list.`;
     case "no-variant":
       return `The value at ${at} has none of the shapes the provider contract defines there.`;
+    case "default-stated":
+      return `The value at ${at} is what leaving the member out already means: remove the member.`;
     case "engine-id-duplicate":
       return `The engine id at ${at} repeats the id of an earlier engine.`;
     case "compatibility-engine-missing":

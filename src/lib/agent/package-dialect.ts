@@ -41,6 +41,7 @@ import type {
   CatalogRows,
   ComposedKindResolver,
 } from "@libredb/provider-sdk/agent";
+import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type { ProfileTypePattern, SqlDialect } from "@libredb/provider-sdk/manifest";
 import { grantedDialect, grantedOverlay } from "@/lib/db/granted-dialect";
 import { type EngineRecord, servedEngineRecord, servedEngines } from "@/lib/db/server-catalog";
@@ -111,7 +112,7 @@ export function servedPackageDialects(): readonly AgentEngineServerDialect[] {
 /**
  * The dialect of `engine`, composed from `declared`, the dialect its declaration states; see `packageServerDialect`. A
  * catalog read that leaves its retry out composes none, and a profile that leaves its uncountable type out composes
- * none, so the profile counts every type.
+ * none, so the profile counts every type, each read from the SDK's table of absent readings (`absentReading`).
  */
 function composedDialect(engine: EngineRecord, declared: NonNullable<SqlDialect>): AgentEngineServerDialect {
   const writing = engine.sqlWriting;
@@ -138,7 +139,8 @@ function composedDialect(engine: EngineRecord, declared: NonNullable<SqlDialect>
             declaredSchema: (schema: string) =>
               callPackageFunction(engine, "/agent/overlay/dialect/catalogRead/declaredSchema", [schema]),
           }),
-          ...(declared.catalogRead.retry !== undefined && {
+          ...((declared.catalogRead.retry ?? absentReading("engines[].agent.overlay.dialect.catalogRead.retry")) !==
+            null && {
             retry: Object.freeze({
               matches: (message: string) =>
                 callPackageFunction(engine, "/agent/overlay/dialect/catalogRead/retry/matches", [message]),
@@ -156,6 +158,11 @@ function composedDialect(engine: EngineRecord, declared: NonNullable<SqlDialect>
     declared.planEstimate === null ? "unsupported" : Object.freeze({ ...declared.planEstimate });
 
   const profile = declared.profileComposition;
+  const uncountableType =
+    profile === null
+      ? null
+      : (profile.uncountableType ??
+        absentReading("engines[].agent.overlay.dialect.profileComposition.uncountableType"));
   const profileComposition: AgentProfileComposition | "unsupported" =
     profile === null
       ? "unsupported"
@@ -173,7 +180,7 @@ function composedDialect(engine: EngineRecord, declared: NonNullable<SqlDialect>
               ]),
           }),
           incomparableType: compiled(profile.incomparableType),
-          ...(profile.uncountableType !== undefined && { uncountableType: compiled(profile.uncountableType) }),
+          ...(uncountableType !== null && { uncountableType: compiled(uncountableType) }),
         });
 
   const reading = declared.statistics;

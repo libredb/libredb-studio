@@ -1,12 +1,13 @@
 /**
  * An engine's declared paste with each fact the declaration may leave out composed once at its none: the catch-all
  * flag, false where the paste claims no generic transport scheme, and a URL form's query parameter, null where only the
- * URL's password carries the password. The one reading of those facts, for the paste rows the browser and the VS Code
+ * URL's password carries the password, each read from the SDK's table of absent readings (`absentReading`). The one reading of those facts, for the paste rows the browser and the VS Code
  * extension's backend walk (./index), Studio's reader over a URL form (./url-form) and the server catalog's check of
  * overlapping claims (`claimedPrefixes` in src/lib/db/server-catalog-compose.ts).
  *
- * Leaf module: it imports the SDK's generated types only.
+ * Leaf module: it imports the SDK's generated types and its leaf table of absent readings only.
  */
+import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type { ConnectionStringPaste, ConnectionStringUrlForm } from "@libredb/provider-sdk/manifest";
 
 /** A declared URL form with its query parameter composed: null where the form names none. */
@@ -25,9 +26,16 @@ export function composePaste(paste: NonNullable<ConnectionStringPaste>): Compose
   const { catchAll, urlForm, ...stated } = paste;
   return Object.freeze({
     ...stated,
-    catchAll: catchAll ?? false,
+    catchAll: catchAll ?? absentReading("engines[].connection.connectionString.paste.catchAll"),
     ...(urlForm === undefined
       ? {}
-      : { urlForm: Object.freeze({ ...urlForm, queryParameter: urlForm.queryParameter ?? null }) }),
+      : {
+          urlForm: Object.freeze({
+            ...urlForm,
+            queryParameter:
+              urlForm.queryParameter ??
+              absentReading("engines[].connection.connectionString.paste.urlForm.queryParameter"),
+          }),
+        }),
   });
 }
