@@ -27,7 +27,7 @@ import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
 import { canonicalJsonText } from "@/lib/db/canonical-json";
 import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
-import type { EngineRecord } from "@/lib/db/server-catalog";
+import type { EngineRecord, ServerCatalog } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { agentRailOfRecords } from "./bundled-agent-registry";
 import {
@@ -117,8 +117,13 @@ export function fromLegacyRow(row: DestructiveVocabulary, declared: readonly str
  */
 export type PlantedConfirmationRow = "granted" | "absent" | "other-digest" | "other-language";
 
-/** The planted engine's record on the server and its entry in the browser's catalog. */
+/**
+ * The planted engine's record on the server, the server's catalog that composed it (a case installs it with
+ * `withCatalog`, tests/helpers/package-catalog.ts, to read it through a published entry) and its entry in the browser's
+ * catalog.
+ */
 export interface PlantedConfirmationEngine {
+  readonly server: ServerCatalog;
   readonly record: EngineRecord;
   readonly entry: ClientEngine;
 }
@@ -127,7 +132,7 @@ export interface PlantedConfirmationEngine {
  * The planted engine `id`, whose package exports `reader` under `PLANTED_CONFIRMATION_FUNCTION` and whose language data
  * names it with `options.confirmation` (`DROP_CONFIRMATION` by default), its engine changed further by `options.edit`,
  * composed with the row `options.row` says (`granted` by default), granting decides-alone as the confirmation part
- * claims it, its grants changed by `options.grants`: the server's record and the browser's entry of it.
+ * claims it, its grants changed by `options.grants`: the server's catalog, its record and the browser's entry of it.
  */
 export function confirmationCatalog(
   id: string,
@@ -173,7 +178,7 @@ export function confirmationCatalog(
   ) as { engines: ClientEngine[] };
   const entry = client.engines.find((engine) => engine.id === id);
   if (entry === undefined) throw new Error(`the planted client catalog serves no ${id}`);
-  return { record, entry };
+  return { server, record, entry };
 }
 
 /** The SQL grammar `manifest`'s first engine declares. */

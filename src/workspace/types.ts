@@ -21,6 +21,7 @@ import type {
   SqlWritingAnswer,
   SqlWritingInput,
 } from "@/lib/db/types";
+import type { StatementVerdict } from "@/lib/editor/statement-analysis";
 
 // === Connection (platform → studio) ===
 
@@ -503,6 +504,40 @@ export interface StudioWorkspaceProps {
       unlimited?: boolean;
     },
   ) => Promise<WorkspaceQueryResult>;
+  /**
+   * The host's verdict on a statement of a provider package engine that reads its own confirmation, if this host can
+   * ask its server for it: `run`, `confirm` with what the person types where the reader asks it, or `refuse` with a
+   * sentence.
+   *
+   * Asked once per run entry (Run, a tree click, a row action, a modal's statement), for an engine whose catalog entry
+   * names its package's own confirmation reader (`confirmationReadByServer`), after the workspace's own checks of the
+   * text and before the safety dialog and `onQueryExecute`; never while typing, never on the dialog's Proceed, a later
+   * page or an unlimited run, and never for another engine, whose statements the workspace reads in the browser. A
+   * package's code never runs in the browser, so the workspace asks its host, and the host's server answers with
+   * `readStatementVerdict` of `@libredb/studio/providers`, the verdict Studio's own run gate reads. Two lines are the
+   * whole of a host's part: in the browser, forward `connectionId` and `statement` to the host's server; on the server,
+   * `readStatementVerdict(connectionOf(connectionId), statement)`, whose answer goes back unchanged.
+   *
+   * A verdict of `refuse` is drawn on the tab as a refused statement is, and nothing runs; `confirm` opens the safety
+   * dialog with its typed ask, and Proceed runs the statement through `onQueryExecute` without asking again; `run` calls
+   * `onQueryExecute` with no dialog.
+   *
+   * OPTIONAL: where it is missing, the workspace asks one click about every statement of such an engine, one the reader
+   * would refuse and one it would run unasked included, and asks nothing typed, since the browser holds no package code.
+   *
+   * ADVISORY: the verdict decides what the workspace asks the person, never what runs; what runs is decided by
+   * `onQueryExecute` and, under it, by the package's own session. A host that answers `run` for everything runs every
+   * statement of these engines unasked, which is its own choice about its own users.
+   *
+   * A throw, a rejection, a value that is no promise and an answer of any other form refuse the run with a sentence on
+   * the tab, and nothing runs. A rejection's `Error` message is drawn, so a host relays the server export's sentence;
+   * any other failure is drawn as the workspace's own sentence. A verdict that lands after the open connection changed
+   * runs nothing either. See `heldStatementVerdict` in src/workspace/statement-verdict.ts.
+   *
+   * The host's endpoint for it runs the package's reader on a text the browser sent, so it belongs behind the session
+   * and the limits of the host's run endpoint.
+   */
+  onStatementVerdict?: (connectionId: string, statement: string) => Promise<StatementVerdict>;
   /**
    * The host's reading of one connection's objects (#789).
    *
