@@ -1,13 +1,13 @@
 /**
  * The package's manifest, libredb-provider.json: LibreDB's declaration, its statement language as data, its object
- * model, its grants, its presentation, its sample and the calls its record serves, read as the SDK's validator reads it
- * and held to the legacy declaration, register row and provider answers it was composed from.
+ * model, its grants, its presentation, its sample and the calls its record serves, read as the SDK's validator reads
+ * it, the members a test below names held to the legacy register row and provider answers it was composed from.
  *
- * The three legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (1689df5c3):
- * `legacy-declaration.json` is src/lib/db/engine-declarations/libredb.json byte for byte, `legacy-register-row.json`
- * is LibreDB's row of packages/grant-register/src/register.json, and `legacy-capabilities.json` is what the legacy
- * provider's `getCapabilities()` and `getLabels()` answered, written by a tool run at that commit. The package imports
- * nothing of Studio's core, so the move's every difference is stated here against those copies.
+ * The two legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (1689df5c3):
+ * `legacy-register-row.json` is LibreDB's row of packages/grant-register/src/register.json, and
+ * `legacy-capabilities.json` is what the legacy provider's `getCapabilities()` and `getLabels()` answered, written by a
+ * tool run at that commit. The package imports nothing of Studio's core, so a test below that holds a member to its
+ * legacy text reads it from those copies.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -15,25 +15,10 @@ import { version } from "@libredb/libredb";
 import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
-import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
 
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
-
-/** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
-function differences(a: unknown, b: unknown, at = ""): string[] {
-  const record = (value: unknown): value is Record<string, unknown> =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
-  if (record(a) && record(b)) {
-    return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((key) => {
-      if (!Object.hasOwn(a, key)) return [`${at}/${key} (added)`];
-      if (!Object.hasOwn(b, key)) return [`${at}/${key} (removed)`];
-      return differences(a[key], b[key], `${at}/${key}`);
-    });
-  }
-  return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
-}
 
 describe("the manifest", () => {
   test("the manifest validates with the SDK's validator for the one engine libredb", () => {
@@ -45,25 +30,9 @@ describe("the manifest", () => {
     expect(manifest.runtime).toEqual({ entry: "dist/index.mjs" });
   });
 
-  test("the engine entry equals LibreDB's legacy declaration but the rows this package states as data", () => {
-    // The statement language the legacy agent leg held in code (libredbkv), the request functions the legacy generators
-    // were, the editor grammar the legacy Monarch registration was, the schema refresh pattern the legacy capabilities
-    // answered, readsSqlText false since the package's own reader reads a command, and the object model, the grants, the
-    // presentation and the sample Studio's code, register and sample table stated.
-    expect(differences(legacyDeclaration, engine)).toEqual([
-      "/connection/serverLevel (added)",
-      "/connection/serverLevelWithoutDatabase (removed)",
-      "/editor/dialect/requestFunctions (added)",
-      "/editor/language/tokenizerData (added)",
-      "/editor/schemaRefresh (added)",
-      "/grants (added)",
-      "/objects (added)",
-      "/presentation (added)",
-      "/sample (added)",
-      "/sqlText/readsSqlText",
-      "/sqlText/updateTarget/selectListHeads (added)",
-      "/statementLanguageData",
-    ]);
+  test("the engine reads no SQL text, names its request functions and refreshes its schema by the legacy capabilities' pattern", () => {
+    // readsSqlText is false since the package's own reader reads a command, and the request functions are what the
+    // legacy generators were.
     expect(engine?.sqlText?.readsSqlText).toBe(false);
     expect(engine?.editor.dialect?.requestFunctions).toEqual({
       table: "libredbTableQuery",
@@ -78,13 +47,23 @@ describe("the manifest", () => {
 
   test("the grants equal the legacy register row but readsSqlText, decidesAlone, languageSha256 and metadataEndpoint", () => {
     const grants = engine?.grants?.grants as Record<string, unknown> | undefined;
+    const { decidesAlone, languageSha256, readsSqlText, metadataEndpoint, ...kept } = grants ?? {};
+    const legacy: Record<string, unknown> = legacyRow.grants;
+    const {
+      decidesAlone: legacyDecidesAlone,
+      languageSha256: legacyLanguageSha256,
+      readsSqlText: legacyReadsSqlText,
+      ...legacyKept
+    } = legacy;
+    // Every other grant is the legacy row's: none differs, is added or is removed.
+    expect(kept).toEqual(legacyKept);
+    // The three the package changed each differ from the legacy value.
+    expect(decidesAlone).not.toEqual(legacyDecidesAlone);
+    expect(languageSha256).not.toEqual(legacyLanguageSha256);
+    expect(readsSqlText).not.toEqual(legacyReadsSqlText);
     // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
-    expect(differences(legacyRow.grants, grants)).toEqual([
-      "/decidesAlone",
-      "/languageSha256",
-      "/metadataEndpoint (added)",
-      "/readsSqlText",
-    ]);
+    expect(Object.hasOwn(legacy, "metadataEndpoint")).toBe(false);
+    expect(metadataEndpoint).toBe(false);
     expect(grants?.metadataEndpoint).toBe(false);
     expect(grants?.readsSqlText).toBe(false);
     expect(grants?.decidesAlone).toBe(true);
@@ -95,14 +74,26 @@ describe("the manifest", () => {
 
   test("the reasons keep the legacy register row's but those naming a Studio path, and add the three changed grants'", () => {
     const reasons = engine?.grants?.reasons as Record<string, string> | undefined;
-    expect(differences(legacyRow.reasons, reasons)).toEqual([
-      "/agentExecution",
-      "/decidesAlone (added)",
-      "/languageSha256 (added)",
-      "/readsSqlText (added)",
-      "/singleWriterFile",
-      "/statementRead",
-    ]);
+    const { agentExecution, singleWriterFile, statementRead, decidesAlone, languageSha256, readsSqlText, ...kept } =
+      reasons ?? {};
+    const legacy: Record<string, string> = legacyRow.reasons;
+    const {
+      agentExecution: legacyAgentExecution,
+      singleWriterFile: legacySingleWriterFile,
+      statementRead: legacyStatementRead,
+      ...legacyKept
+    } = legacy;
+    // Every other reason is the legacy row's: none differs, is added or is removed.
+    expect(kept).toEqual(legacyKept);
+    // The three that named a Studio path each differ from the legacy reason.
+    expect(agentExecution).not.toEqual(legacyAgentExecution);
+    expect(singleWriterFile).not.toEqual(legacySingleWriterFile);
+    expect(statementRead).not.toEqual(legacyStatementRead);
+    // The three changed grants' reasons are added: the legacy row holds none of them.
+    for (const [key, reason] of Object.entries({ decidesAlone, languageSha256, readsSqlText })) {
+      expect(Object.hasOwn(legacy, key)).toBe(false);
+      expect(reason).toBeString();
+    }
     // Each rewritten reason names the package's own module in place of Studio's.
     for (const key of ["agentExecution", "singleWriterFile", "statementRead"]) {
       expect(reasons?.[key]).toMatch(/\(src\/[a-z-]+\.ts\)/);

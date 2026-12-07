@@ -11,8 +11,8 @@
  * bundle loads under Node.js.
  *
  * WHAT THE LEGACY TESTS READ OF STUDIO'S CORE IS NOT HERE. The provider's validation of a connection's fields, its
- * capabilities and its labels are the manifest's facts now (tests/unit/manifest.test.ts compares them with the legacy
- * declaration); the resolution of a relative path is Studio's admission of the file, which hands the session an
+ * capabilities and its labels are the manifest's facts now (tests/unit/manifest.test.ts holds the capabilities and the
+ * labels); the resolution of a relative path is Studio's admission of the file, which hands the session an
  * absolute path; the panels the manifest does not offer (performance, slow queries, sessions) and the base class's
  * reading of every panel are Studio's; the log lines the legacy provider wrote for a file opened read-only and for an
  * interrupt the driver refused are gone with the move. A case that asserted a class of Studio's errors asserts the
@@ -1263,7 +1263,7 @@ describe("monitoring", () => {
 
   // The legacy "the performance panel reports nothing rather than inventing a zero" and "slow queries and active
   // sessions are empty and never fabricated" read the base class's answers for panels DuckDB does not offer: the
-  // manifest's facets offer neither, so Studio never asks (tests/unit/manifest.test.ts).
+  // manifest's facets offer neither (libredb-provider.json), so Studio never asks.
 
   test("an in-memory table publishes no bytes, so its size fields are absent", async () => {
     // Measured: every segment of a :memory: database answers persistent: false with a

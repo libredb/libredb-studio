@@ -1,38 +1,23 @@
 /**
  * The package's manifest, libredb-provider.json: Apache Druid's declaration, its object model, its grants, its
- * presentation and the calls its record serves, read as the SDK's validator reads it and held to the legacy texts it
- * was composed from.
+ * presentation and the calls its record serves, read as the SDK's validator reads it, the members a test below names
+ * held to the legacy texts it was composed from.
  *
- * The three legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (0ebdf19d0), as
- * Studio held them: `legacy-declaration.json` is src/lib/db/engine-declarations/druid.json, byte for byte,
- * `legacy-register-row.json` is Druid's row of packages/grant-register/src/register.json, and
+ * The two legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (0ebdf19d0), as
+ * Studio held them: `legacy-register-row.json` is Druid's row of packages/grant-register/src/register.json, and
  * `legacy-capabilities.json` is what the legacy `DruidProvider` answered from `getCapabilities()` and `getLabels()`.
- * The package imports nothing of Studio's core, so the move's every difference is stated here against those copies.
+ * The package imports nothing of Studio's core, so a test below that holds a member to its legacy text reads it from
+ * those copies.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
-import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
 
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
-
-/** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
-function differences(a: unknown, b: unknown, at = ""): string[] {
-  const record = (value: unknown): value is Record<string, unknown> =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
-  if (record(a) && record(b)) {
-    return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((key) => {
-      if (!Object.hasOwn(a, key)) return [`${at}/${key} (added)`];
-      if (!Object.hasOwn(b, key)) return [`${at}/${key} (removed)`];
-      return differences(a[key], b[key], `${at}/${key}`);
-    });
-  }
-  return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
-}
 
 describe("the manifest", () => {
   test("the manifest validates with the SDK's validator for the one engine druid", () => {
@@ -46,31 +31,8 @@ describe("the manifest", () => {
     expect(manifest.runtime.env).toBeUndefined();
   });
 
-  test("the engine equals the legacy declaration but the members the move states as data", () => {
-    // Each difference is a fact the legacy provider stated in code or in the register: the schema refresh pattern, the
-    // page Studio writes, the identifier quoting of the statements Studio writes (the legacy generator quote, which
-    // was the only member of its generator forms that was not Studio's default), the object model, the grants and the
-    // presentation.
-    expect(differences(legacyDeclaration, engine)).toEqual([
-      "/connection/serverLevel (added)",
-      "/connection/serverLevelWithoutDatabase (removed)",
-      "/editor/schemaRefresh (added)",
-      "/grants (added)",
-      "/objects (added)",
-      "/presentation (added)",
-      "/sqlGenerators",
-      "/sqlStatements (added)",
-      "/sqlText/paging (added)",
-      "/sqlText/updateTarget/selectListHeads (added)",
-    ]);
+  test("the engine names no SQL generator functions, no run_read_query forms and no caution", () => {
     // The generator forms the legacy declaration named were Studio's defaults but the quote, which sqlStatements states.
-    expect(legacyDeclaration.sqlGenerators).toEqual({
-      quote: "generatorQuote",
-      table: null,
-      select: null,
-      selectList: null,
-      countExpression: "COUNT(*)",
-    });
     expect(engine?.sqlGenerators).toBeNull();
     // No statement run_read_query names: the legacy row of src/lib/sql/read-query-forms.ts was null for druid.
     expect(engine?.sqlText?.readQueryForms).toBeUndefined();

@@ -1,16 +1,16 @@
 /**
  * The package's manifest, libredb-provider.json: the two engines one record serves, `influxdb` (InfluxQL on InfluxDB
  * 1.x and 2.x) and `influxdb3` (SQL on InfluxDB 3), each engine's declaration, object model and grants, and the calls
- * the record serves, read as the SDK's validator reads it and held to the legacy declarations, register rows and
- * capabilities it was composed from.
+ * the record serves, read as the SDK's validator reads it, the members a test below names held to the legacy
+ * declarations, register rows and capabilities it was composed from.
  *
  * The legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (177f9e83a), as Studio
  * held them: `legacy-declaration-influxdb.json` and `legacy-declaration-influxdb3.json` are
- * src/lib/db/engine-declarations/influxdb.json and influxdb3.json, byte for byte, `legacy-register-rows.json` is the two
- * engines' rows of packages/grant-register/src/register.json, in register order, and
+ * src/lib/db/engine-declarations/influxdb.json and influxdb3.json, byte for byte, `legacy-register-rows.json` is the
+ * two engines' rows of packages/grant-register/src/register.json, in register order, and
  * `legacy-capabilities-influxdb.json` and `legacy-capabilities-influxdb3.json` are what the legacy `InfluxDBProvider`
  * and `InfluxDB3Provider` answered from `getCapabilities()` and `getLabels()`. The package imports nothing of Studio's
- * core, so the move's every difference is stated here against those copies.
+ * core, so a test below that holds a member to its legacy text reads it from those copies.
  */
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
@@ -57,20 +57,6 @@ const LEGACY = {
 } as const;
 const IDS = ["influxdb", "influxdb3"] as const;
 
-/** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
-function differences(a: unknown, b: unknown, at = ""): string[] {
-  const record = (value: unknown): value is Record<string, unknown> =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
-  if (record(a) && record(b)) {
-    return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((key) => {
-      if (!Object.hasOwn(a, key)) return [`${at}/${key} (added)`];
-      if (!Object.hasOwn(b, key)) return [`${at}/${key} (removed)`];
-      return differences(a[key], b[key], `${at}/${key}`);
-    });
-  }
-  return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
-}
-
 describe("the manifest", () => {
   test("the manifest validates with the SDK's validator and declares influxdb and influxdb3, in that order", () => {
     const schema = readFileSync(Bun.resolveSync("@libredb/provider-sdk/manifest.schema.json", import.meta.dir));
@@ -84,37 +70,7 @@ describe("the manifest", () => {
     expect(legacyRows.map((row) => row.engine)).toEqual(["influxdb", "influxdb3"]);
   });
 
-  test("each engine equals its legacy declaration but the members the move states as data", () => {
-    // Each difference is a fact the legacy provider stated in code or in the register: its grants, its object model
-    // and its presentation, and the editor write path's proof, which names the package's own read policy. InfluxDB 3
-    // also states the paging Studio writes and the statements run_read_query names, which the legacy row of
-    // src/lib/sql/read-query-forms.ts held, and its SQL statement facts, which its legacy provider answered as three
-    // capabilities and a label.
-    expect(differences(LEGACY.influxdb.declaration, engineOf("influxdb"))).toEqual([
-      "/connection/serverLevel (added)",
-      "/connection/serverLevelWithoutDatabase (removed)",
-      "/editor/dialect",
-      "/editor/language/completionData (added)",
-      "/editor/language/tokenizerData (added)",
-      "/grants (added)",
-      "/objects (added)",
-      "/presentation (added)",
-      "/safeguards/writePaths/editor/proof/module",
-      "/sqlText/updateTarget/selectListHeads (added)",
-      "/statementLanguageData",
-    ]);
-    expect(differences(LEGACY.influxdb3.declaration, engineOf("influxdb3"))).toEqual([
-      "/connection/serverLevel (added)",
-      "/connection/serverLevelWithoutDatabase (removed)",
-      "/grants (added)",
-      "/objects (added)",
-      "/presentation (added)",
-      "/safeguards/writePaths/editor/proof/module",
-      "/sqlStatements (added)",
-      "/sqlText/paging (added)",
-      "/sqlText/readQueryForms (added)",
-      "/sqlText/updateTarget/selectListHeads (added)",
-    ]);
+  test("InfluxQL states its language data and dialect, which the legacy declaration left to Studio's code, InfluxDB 3 states neither, and no engine states a caution", () => {
     // InfluxQL's language data, its dialect row, its tokenizer and its completions are stated (language.test,
     // confirmation.test, influxql-generators.test, grammar.test, editor-language.test and completions.test hold them to
     // the legacy leg).

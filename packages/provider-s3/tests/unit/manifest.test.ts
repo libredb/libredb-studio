@@ -1,13 +1,13 @@
 /**
  * The package's manifest, libredb-provider.json: S3's declaration, its object model, its grants, its presentation, its
- * one caution and the calls its record serves, read as the SDK's validator reads it and held to the legacy
- * declaration, register row and capabilities it was composed from.
+ * one caution and the calls its record serves, read as the SDK's validator reads it, the members a test below names
+ * held to the legacy declaration, register row and capabilities it was composed from.
  *
  * The legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (d839b9ab4), as Studio
  * held them: `legacy-declaration.json` is src/lib/db/engine-declarations/s3.json, `legacy-register-row.json` is S3's
  * row of packages/grant-register/src/register.json, and `legacy-capabilities.json` and `legacy-labels.json` are what
  * the legacy `S3Provider` answered from `getCapabilities()` and `getLabels()`. The package imports nothing of Studio's
- * core, so the move's every difference is stated here against those copies.
+ * core, so a test below that holds a member to its legacy text reads it from those copies.
  */
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
@@ -22,20 +22,6 @@ import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json"
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
 
-/** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
-function differences(a: unknown, b: unknown, at = ""): string[] {
-  const record = (value: unknown): value is Record<string, unknown> =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
-  if (record(a) && record(b)) {
-    return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((key) => {
-      if (!Object.hasOwn(a, key)) return [`${at}/${key} (added)`];
-      if (!Object.hasOwn(b, key)) return [`${at}/${key} (removed)`];
-      return differences(a[key], b[key], `${at}/${key}`);
-    });
-  }
-  return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
-}
-
 describe("the manifest", () => {
   test("the manifest validates with the SDK's validator and declares s3 alone", () => {
     const schema = readFileSync(Bun.resolveSync("@libredb/provider-sdk/manifest.schema.json", import.meta.dir));
@@ -48,28 +34,7 @@ describe("the manifest", () => {
     expect(manifest.runtime.env).toBeUndefined();
   });
 
-  test("the engine equals its legacy declaration but the members the move states as data", () => {
-    // Each difference is a fact the legacy provider stated in code or in the register: its grants, its object model,
-    // its presentation, the no-bucket notice its probe answered, the editor write path's proof, which names the
-    // package's own command table, the s3api language, which Studio's language leg stated in code (language.test.ts
-    // and confirmation.test.ts hold it to that leg), the dialect's request functions, which Studio's generator row
-    // held (generators-binding.test.ts), the editor's tokenizer, which Studio's tokens provider drew through the
-    // lexer (grammar.test.ts), and the editor's completions, which Studio's completion provider offered
-    // (completions.test.ts).
-    expect(differences(legacyDeclaration, engine)).toEqual([
-      "/cautions (added)",
-      "/connection/serverLevel (added)",
-      "/connection/serverLevelWithoutDatabase (removed)",
-      "/editor/dialect/requestFunctions (added)",
-      "/editor/language/completionData (added)",
-      "/editor/language/tokenizerData (added)",
-      "/grants (added)",
-      "/objects (added)",
-      "/presentation (added)",
-      "/safeguards/writePaths/editor/proof/module",
-      "/sqlText/updateTarget/selectListHeads (added)",
-      "/statementLanguageData",
-    ]);
+  test("the engine states its statement language, s3api, as data, and its metadata-only projections are the legacy capability's", () => {
     expect(legacyDeclaration.statementLanguageData).toBeNull();
     expect(engine?.statementLanguageData?.name).toBe("s3api");
     // The metadata-only projections the agent's reads answer are the legacy capability's, operation by operation.

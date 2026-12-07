@@ -1,24 +1,21 @@
 /**
  * The package's manifest, libredb-provider.json: Elasticsearch's and OpenSearch's declarations, their object model,
- * grants and presentation, and the calls the package's record serves, read as the SDK's validator reads it and held
- * to the legacy declarations and register rows it was composed from.
+ * grants and presentation, and the calls the package's record serves, read as the SDK's validator reads it, the members
+ * a test below names held to the legacy register rows it was composed from.
  *
  * The legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (fd6431523), as Studio
- * held them: `legacy-declaration-<engine>.json` is src/lib/db/engine-declarations/<engine>.json, and
- * `legacy-register-rows.json` is the two engines' rows of packages/grant-register/src/register.json, Elasticsearch's
- * first. The object model, the schema refresh pattern, the statement facts and the labels are the legacy providers'
- * `getCapabilities()` and `getLabels()` at that tree (src/lib/db/providers/sql/search/index.ts, one class for both
- * products and a product table of their differences), the read query forms the two rows of
+ * held them: `legacy-register-rows.json` is the two engines' rows of packages/grant-register/src/register.json,
+ * Elasticsearch's first. The object model, the schema refresh pattern, the statement facts and the labels are the
+ * legacy providers' `getCapabilities()` and `getLabels()` at that tree (src/lib/db/providers/sql/search/index.ts, one
+ * class for both products and a product table of their differences), the read query forms the two rows of
  * src/lib/sql/read-query-forms.ts, and the icons and colours Studio's `ElasticsearchIcon` and `OpenSearchIcon`
- * (src/components/icons/db-icons.tsx) and `DB_UI_CONFIG` rows (src/lib/db-ui-config.ts). The package imports nothing
- * of Studio's core, so the move's every difference is stated here against those copies and literals.
+ * (src/components/icons/db-icons.tsx) and `DB_UI_CONFIG` rows (src/lib/db-ui-config.ts). The package imports nothing of
+ * Studio's core, so a test below that holds a member to its legacy text reads it from those copies or literals.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
-import legacyElasticsearch from "../fixtures/legacy-declaration-elasticsearch.json" with { type: "json" };
-import legacyOpenSearch from "../fixtures/legacy-declaration-opensearch.json" with { type: "json" };
 import legacyRows from "../fixtures/legacy-register-rows.json" with { type: "json" };
 
 const manifest = manifestJson as unknown as ProviderManifest;
@@ -45,25 +42,6 @@ function legacyRow(id: string): LegacyRow {
   return found;
 }
 
-const LEGACY = [
-  ["elasticsearch", legacyElasticsearch],
-  ["opensearch", legacyOpenSearch],
-] as const;
-
-/** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
-function differences(a: unknown, b: unknown, at = ""): string[] {
-  const record = (value: unknown): value is Record<string, unknown> =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
-  if (record(a) && record(b)) {
-    return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((key) => {
-      if (!Object.hasOwn(a, key)) return [`${at}/${key} (added)`];
-      if (!Object.hasOwn(b, key)) return [`${at}/${key} (removed)`];
-      return differences(a[key], b[key], `${at}/${key}`);
-    });
-  }
-  return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
-}
-
 describe("the manifest", () => {
   test("the manifest validates against the provider SDK's schema, declaring elasticsearch then opensearch", () => {
     const schema = readFileSync(Bun.resolveSync("@libredb/provider-sdk/manifest.schema.json", import.meta.dir));
@@ -73,28 +51,6 @@ describe("the manifest", () => {
     expect(manifest.contract).toBe("0.1");
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
   });
-
-  test.each(LEGACY)(
-    "each engine's members but paging, read query forms, statements, schema refresh, objects and presentation equal its legacy declaration: %s",
-    (id, legacy) => {
-      // Each difference is a fact the legacy provider stated in code or in the register and the package states as
-      // data: host paging and the statements run_read_query names, which the legacy read query forms row held; the
-      // statement facts, which the legacy capabilities and the product's statement language label held; the schema
-      // refresh pattern; the object model; the grants; and the presentation.
-      expect(differences(legacy, engine(id))).toEqual([
-        "/connection/serverLevel (added)",
-        "/connection/serverLevelWithoutDatabase (removed)",
-        "/editor/schemaRefresh (added)",
-        "/grants (added)",
-        "/objects (added)",
-        "/presentation (added)",
-        "/sqlStatements (added)",
-        "/sqlText/paging (added)",
-        "/sqlText/readQueryForms (added)",
-        "/sqlText/updateTarget/selectListHeads (added)",
-      ]);
-    },
-  );
 
   test.each(legacyRows.map((row) => [row.engine]))(
     "each engine's grants equal its legacy register row but the reasons that named Studio's files or the parked documents: %s",

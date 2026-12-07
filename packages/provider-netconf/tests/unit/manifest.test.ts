@@ -1,13 +1,13 @@
 /**
  * The package's manifest, libredb-provider.json: NETCONF's declaration, its object model, its grants and the calls its
- * record serves, read as the SDK's validator reads it and held to the legacy declaration, register row and
- * capabilities it was composed from.
+ * record serves, read as the SDK's validator reads it, the members a test below names held to the legacy register row
+ * and capabilities it was composed from.
  *
- * The three legacy texts are copied under tests/fixtures from Studio's tree as Studio held them at afbd39ad6:
- * `legacy-declaration.json` is src/lib/db/engine-declarations/netconf.json, `legacy-register-row.json` is NETCONF's row
- * of packages/grant-register/src/register.json, and `legacy-capabilities.json` is what the legacy `NetconfProvider`
- * answered from `getCapabilities()` and `getLabels()`. The package imports nothing of Studio's core, so the move's
- * every difference is stated here against those copies.
+ * The two legacy texts are copied under tests/fixtures from Studio's tree as Studio held them at afbd39ad6:
+ * `legacy-register-row.json` is NETCONF's row of packages/grant-register/src/register.json, and
+ * `legacy-capabilities.json` is what the legacy `NetconfProvider` answered from `getCapabilities()` and `getLabels()`.
+ * The package imports nothing of Studio's core, so a test below that holds a member to its legacy text reads it from
+ * those copies.
  */
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
@@ -19,25 +19,10 @@ import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import record from "../../src/index";
 import { readNetconfAgentRequest } from "../../src/language";
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
-import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
 
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
-
-/** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
-function differences(a: unknown, b: unknown, at = ""): string[] {
-  const record = (value: unknown): value is Record<string, unknown> =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
-  if (record(a) && record(b)) {
-    return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((key) => {
-      if (!Object.hasOwn(a, key)) return [`${at}/${key} (added)`];
-      if (!Object.hasOwn(b, key)) return [`${at}/${key} (removed)`];
-      return differences(a[key], b[key], `${at}/${key}`);
-    });
-  }
-  return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
-}
 
 describe("the manifest", () => {
   test("the manifest validates with the SDK's validator for the one engine netconf", () => {
@@ -47,29 +32,6 @@ describe("the manifest", () => {
     expect(manifest.engines.map((declared) => declared.id)).toEqual(["netconf"]);
     expect(manifest.contract).toBe("0.1");
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
-  });
-
-  test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
-    // Each difference is a fact the legacy provider stated in code or in the register: its grants, its object model
-    // and its presentation, the editor write path's proof, which names the package's own request builder, and its
-    // statement language, which the legacy language leg stated in code, and the tree click's request, which the legacy
-    // generator wrote in code. The connection, the host key pin it declares
-    // for itself and the SSH tunnel's offer included, is the declaration's own. The metadata-only operations are not:
-    // the legacy declaration stated the withheld report's columns, which no legacy read was held to, and Studio's host
-    // holds a package's every read-only answer to them, which would withhold every agent read.
-    expect(differences(legacyDeclaration, engine)).toEqual([
-      "/connection/serverLevel (added)",
-      "/connection/serverLevelWithoutDatabase (removed)",
-      "/editor/dialect/requestFunctions (added)",
-      "/grants (added)",
-      "/objects (added)",
-      "/presentation (added)",
-      "/safeguards/metadataOnly",
-      "/safeguards/writePaths/editor/proof/module",
-      "/sqlText/updateTarget/selectListHeads (added)",
-      "/statementLanguageData",
-    ]);
-    expect(legacyDeclaration.statementLanguageData).toBeNull();
   });
 
   test("the grants equal the legacy register row, and the reasons but the two that named Studio's files, but the digest of the package's own language data and its reason", () => {

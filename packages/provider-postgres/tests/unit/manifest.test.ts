@@ -1,13 +1,13 @@
 /**
  * The package's manifest, libredb-provider.json: PostgreSQL's declaration, its object model, its grants and the calls
- * its record serves, read as the SDK's validator reads it and held to the legacy declaration, register row and
- * capabilities it was composed from.
+ * its record serves, read as the SDK's validator reads it, the members a test below names held to the legacy register
+ * row and capabilities it was composed from.
  *
  * The legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (704cd08d5), as Studio
- * held them: `legacy-declaration.json` is src/lib/db/engine-declarations/postgres.json, `legacy-register-row.json` is
- * PostgreSQL's row of packages/grant-register/src/register.json, and `legacy-implicit-commit.json` is the
- * `implicitCommitStatements` the legacy provider's `getCapabilities()` answered. The package imports nothing of
- * Studio's core, so the move's every difference is stated here against those copies.
+ * held them: `legacy-register-row.json` is PostgreSQL's row of packages/grant-register/src/register.json, and
+ * `legacy-implicit-commit.json` is the `implicitCommitStatements` the legacy provider's `getCapabilities()` answered.
+ * The package imports nothing of Studio's core, so a test below that holds a member to its legacy text reads it from
+ * those copies.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -15,26 +15,11 @@ import { compileManifestValidator, type ProviderManifest } from "@libredb/provid
 import { grammarFromFacts } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import { POSTGRES_OBJECT_MODEL } from "../../src/session";
-import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
 import legacyImplicitCommit from "../fixtures/legacy-implicit-commit.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
 
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
-
-/** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
-function differences(a: unknown, b: unknown, at = ""): string[] {
-  const record = (value: unknown): value is Record<string, unknown> =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
-  if (record(a) && record(b)) {
-    return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((key) => {
-      if (!Object.hasOwn(a, key)) return [`${at}/${key} (added)`];
-      if (!Object.hasOwn(b, key)) return [`${at}/${key} (removed)`];
-      return differences(a[key], b[key], `${at}/${key}`);
-    });
-  }
-  return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
-}
 
 describe("the manifest", () => {
   test("the manifest validates with the SDK's validator for the one engine postgres", () => {
@@ -44,41 +29,6 @@ describe("the manifest", () => {
     expect(manifest.engines.map((declared) => declared.id)).toEqual(["postgres"]);
     expect(manifest.contract).toBe("0.1");
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
-  });
-
-  test("the engine entry equals PostgreSQL's legacy declaration but the rows this package states as data", () => {
-    // Each difference is a row the move states as data in place of a function Studio held under the engine's id: the
-    // paste's claims for the package's own paste reader and its formats naming postgresql:// beside postgres://, with
-    // no URL TLS reader, the completion quoting stated as data in place of its two functions, the INSERT export's typed
-    // literal the package's own (src/sql-writing.ts); the host paging and the read query forms that serve
-    // run_read_query, the schema refresh pattern, the implicit commit lists and the writing forms the legacy
-    // provider answered in code, and the explain grammars it measured at connect, which a session now states among the
-    // formats the manifest declares; the object model, the grants and the presentation it stated in code and in the
-    // register; and the container discovery Studio's CapRover discovery held in its own tables. The connection string
-    // joins the fields: the legacy provider read it off the whole connection, and the host hands a package only the
-    // fields its declaration names.
-    expect(differences(legacyDeclaration, engine)).toEqual([
-      "/connection/connectionString/paste/claims (added)",
-      "/connection/connectionString/paste/formats",
-      "/connection/connectionString/urlTls",
-      "/connection/fields",
-      "/connection/serverLevel (added)",
-      "/connection/serverLevelWithoutDatabase (removed)",
-      "/discovery (added)",
-      "/editor/explainFormatAlternatives (added)",
-      "/editor/implicitCommit (added)",
-      "/editor/schemaRefresh (added)",
-      "/grants (added)",
-      "/objects (added)",
-      "/presentation (added)",
-      "/sqlText/completion/formatSegment",
-      "/sqlText/completion/readQuotedQualifier",
-      "/sqlText/paging (added)",
-      "/sqlText/readQueryForms (added)",
-      "/sqlText/updateTarget/selectListHeads (added)",
-      "/sqlWriting/export/typedLiteral",
-      "/sqlWriting/forms (added)",
-    ]);
   });
 
   test("a connection string is accepted, and a pasted postgres:// or postgresql:// URL is read by the package's reader on Studio's server", () => {

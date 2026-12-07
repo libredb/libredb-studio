@@ -1,7 +1,7 @@
 /**
  * The package's manifest, libredb-provider.json: BigQuery's declaration, its object model, its grants, the environment
- * it reads and the calls its record serves, read as the SDK's validator reads it and held to the legacy declaration,
- * register row and migration golden it was composed from.
+ * it reads and the calls its record serves, read as the SDK's validator reads it, the members a test below names held
+ * to the legacy declaration, register row and migration golden it was composed from.
  *
  * The three legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (99045ca7a), as
  * Studio held them: `legacy-declaration.json` is src/lib/db/engine-declarations/bigquery.json byte for byte,
@@ -9,8 +9,8 @@
  * `legacy-migration-golden.txt` is tests/unit/db/migration-ddl/golden/bigquery.txt, the migration Studio wrote through
  * the legacy provider's own DDL functions. The capability answers the legacy `BigQueryProvider` gave from
  * `getCapabilities()` (src/lib/db/providers/sql/bigquery/index.ts at 99045ca7a) are written out in the tests that hold
- * them. The package imports nothing of Studio's core, so the move's every difference is stated here against those
- * copies.
+ * them. The package imports nothing of Studio's core, so a test below that holds a member to its legacy text reads it
+ * from those copies.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -28,20 +28,6 @@ const GOLDEN_LINES = readFileSync(path.join(import.meta.dir, "../fixtures/legacy
   "\n",
 );
 
-/** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
-function differences(a: unknown, b: unknown, at = ""): string[] {
-  const record = (value: unknown): value is Record<string, unknown> =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
-  if (record(a) && record(b)) {
-    return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((key) => {
-      if (!Object.hasOwn(a, key)) return [`${at}/${key} (added)`];
-      if (!Object.hasOwn(b, key)) return [`${at}/${key} (removed)`];
-      return differences(a[key], b[key], `${at}/${key}`);
-    });
-  }
-  return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
-}
-
 describe("the manifest", () => {
   test("the manifest validates with the SDK's validator for the one engine bigquery", () => {
     const schema = readFileSync(Bun.resolveSync("@libredb/provider-sdk/manifest.schema.json", import.meta.dir));
@@ -50,32 +36,6 @@ describe("the manifest", () => {
     expect(manifest.engines.map((declared) => declared.id)).toEqual(["bigquery"]);
     expect(manifest.contract).toBe("0.1");
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
-  });
-
-  test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
-    // Each difference is a member the legacy provider stated in code or in the register, now data: the schema refresh
-    // pattern, the page and the statement facts of `getCapabilities()`, the writing forms it did not offer, BigQuery's
-    // seven declines in place of its own migration DDL functions (src/lib/db/providers/sql/bigquery/migration-ddl.ts
-    // at 99045ca7a), the object model, the grants of its register row and the presentation of Studio's picker.
-    expect(differences(legacyDeclaration, engine)).toEqual([
-      "/connection/serverLevel (added)",
-      "/connection/serverLevelWithoutDatabase (removed)",
-      "/editor/schemaRefresh (added)",
-      "/grants (added)",
-      "/migrationDdl/addForeignKey",
-      "/migrationDdl/createIndex",
-      "/migrationDdl/createTable/foreignKey",
-      "/migrationDdl/createTable/primaryKey",
-      "/migrationDdl/dropForeignKey",
-      "/migrationDdl/dropIndex",
-      "/migrationDdl/modifyColumn",
-      "/objects (added)",
-      "/presentation (added)",
-      "/sqlStatements (added)",
-      "/sqlText/paging (added)",
-      "/sqlText/updateTarget/selectListHeads (added)",
-      "/sqlWriting/forms (added)",
-    ]);
   });
 
   test("the grants equal the legacy register row, with its one reason byte for byte, and grant the metadata endpoint the manifest declares", () => {

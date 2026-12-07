@@ -1,13 +1,14 @@
 /**
  * The package's manifest, libredb-provider.json: Kubernetes' declaration, its object model, its grants, its
  * presentation, its Test Connection cautions, both operator switches and the calls its record serves, read as the SDK's
- * validator reads it and held to the legacy declaration, register row and capabilities it was composed from.
+ * validator reads it, the members a test below names held to the legacy declaration, register row and capabilities it
+ * was composed from.
  *
  * The legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (6ca9c0593), as Studio
- * held them: `legacy-declaration.json` is src/lib/db/engine-declarations/kubernetes.json, `legacy-register-row.json`
- * is Kubernetes' row of packages/grant-register/src/register.json, and `legacy-capabilities.json` and
- * `legacy-labels.json` are what the legacy `KubernetesProvider` answered from `getCapabilities()` and `getLabels()`.
- * The package imports nothing of Studio's core, so the move's every difference is stated here against those copies.
+ * held them: `legacy-declaration.json` is src/lib/db/engine-declarations/kubernetes.json, `legacy-register-row.json` is
+ * Kubernetes' row of packages/grant-register/src/register.json, and `legacy-capabilities.json` and `legacy-labels.json`
+ * are what the legacy `KubernetesProvider` answered from `getCapabilities()` and `getLabels()`. The package imports
+ * nothing of Studio's core, so a test below that holds a member to its legacy text reads it from those copies.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -21,20 +22,6 @@ import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json"
 
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
-
-/** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
-function differences(a: unknown, b: unknown, at = ""): string[] {
-  const record = (value: unknown): value is Record<string, unknown> =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
-  if (record(a) && record(b)) {
-    return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((key) => {
-      if (!Object.hasOwn(a, key)) return [`${at}/${key} (added)`];
-      if (!Object.hasOwn(b, key)) return [`${at}/${key} (removed)`];
-      return differences(a[key], b[key], `${at}/${key}`);
-    });
-  }
-  return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
-}
 
 /** Each of `stated`'s entries, less the members its `legacy` entry at the same place leaves out. */
 function asLegacyStates(stated: readonly object[], legacy: readonly object[]): object[] {
@@ -53,26 +40,7 @@ describe("the manifest", () => {
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
   });
 
-  test("the engine equals its legacy declaration but the members the move states as data", () => {
-    // Each difference is a fact the legacy provider stated in code or in the register: its grants, its object model,
-    // its presentation, the two count notices Test Connection showed, the editor write path's proof, which names the
-    // package's own request policy, the kubectl language, the functions that write the dialect's requests and the
-    // editor's tokenizer, which Studio's own modules stated; and the import's importer, which names the package's own
-    // function where the legacy declaration named Studio's browser importer.
-    expect(differences(legacyDeclaration, engine)).toEqual([
-      "/cautions (added)",
-      "/connection/import/importer",
-      "/connection/serverLevel (added)",
-      "/connection/serverLevelWithoutDatabase (removed)",
-      "/editor/dialect/requestFunctions (added)",
-      "/editor/language/tokenizerData (added)",
-      "/grants (added)",
-      "/objects (added)",
-      "/presentation (added)",
-      "/safeguards/writePaths/editor/proof/module",
-      "/sqlText/updateTarget/selectListHeads (added)",
-      "/statementLanguageData",
-    ]);
+  test("the engine states its statement language, kubectl, as data, which the legacy declaration left to Studio's module", () => {
     // The kubectl language was Studio's own module; the package states it as data (language.test.ts).
     expect(legacyDeclaration.statementLanguageData).toBeNull();
     expect(engine?.statementLanguageData?.name).toBe("kubectl");

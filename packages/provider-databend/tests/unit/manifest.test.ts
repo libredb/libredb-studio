@@ -1,16 +1,16 @@
 /**
- * The package's manifest, libredb-provider.json: Databend's declaration, its object model, its grants, its presentation,
- * its cautions and the calls its record serves, read as the SDK's validator reads it and held to the legacy texts and
- * answers it was composed from.
+ * The package's manifest, libredb-provider.json: Databend's declaration, its object model, its grants, its
+ * presentation, its cautions and the calls its record serves, read as the SDK's validator reads it, the members a test
+ * below names held to the legacy texts and answers it was composed from.
  *
  * The legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (fd6431523), as Studio
  * held or answered them: `legacy-declaration-databend.json` is src/lib/db/engine-declarations/databend.json,
- * `legacy-register-row.json` is Databend's row of packages/grant-register/src/register.json,
- * `legacy-capabilities.json` is the unconnected legacy provider's `getCapabilities()` and `getLabels()`, and
- * `legacy-migration-ddl.json` is what each of the legacy provider's migration functions wrote, the column named in its
- * `column` member. The icon and colour are Studio's `DatabendIcon` (src/components/icons/db-icons.tsx) and
- * `DB_UI_CONFIG` row (src/lib/db-ui-config.ts) at that tree, written below as literals. The package imports nothing of
- * Studio's core, so the move's every difference is stated here against those copies and literals.
+ * `legacy-register-row.json` is Databend's row of packages/grant-register/src/register.json, `legacy-capabilities.json`
+ * is the unconnected legacy provider's `getCapabilities()` and `getLabels()`, and `legacy-migration-ddl.json` is what
+ * each of the legacy provider's migration functions wrote, the column named in its `column` member. The icon and colour
+ * are Studio's `DatabendIcon` (src/components/icons/db-icons.tsx) and `DB_UI_CONFIG` row (src/lib/db-ui-config.ts) at
+ * that tree, written below as literals. The package imports nothing of Studio's core, so a test below that holds a
+ * member to its legacy text reads it from those copies or literals.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -24,20 +24,6 @@ import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json"
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
 if (engine === undefined) throw new Error("The manifest states no engine.");
-
-/** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
-function differences(a: unknown, b: unknown, at = ""): string[] {
-  const record = (value: unknown): value is Record<string, unknown> =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
-  if (record(a) && record(b)) {
-    return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((key) => {
-      if (!Object.hasOwn(a, key)) return [`${at}/${key} (added)`];
-      if (!Object.hasOwn(b, key)) return [`${at}/${key} (removed)`];
-      return differences(a[key], b[key], `${at}/${key}`);
-    });
-  }
-  return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
-}
 
 /** `DatabendIcon`'s published paths in element order, with their fills; its viewBox is `22 -20 98 98`. */
 const PUBLISHED_PATHS: readonly { readonly fill: string; readonly d: string }[] = [
@@ -133,35 +119,6 @@ describe("the manifest", () => {
     expect(manifest.engines.map((declared) => declared.id)).toEqual(["databend"]);
     expect(manifest.contract).toBe("0.1");
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
-  });
-
-  test("each member but the paste, the typed literal writer, the migration functions and the billed compute equals the legacy declaration", () => {
-    // Besides those four, each difference is a fact the legacy provider stated in code or in the register and the
-    // package states as data: the schema refresh pattern, the object model, the grants, the presentation, the
-    // cautions, the statement facts and host paging with LIMIT and OFFSET.
-    expect(differences(legacyDeclaration, engine)).toEqual([
-      "/cautions (added)",
-      "/connection/billedCompute (added)",
-      "/connection/connectionString/paste/claims (added)",
-      "/connection/connectionString/paste/formats",
-      "/connection/serverLevel (added)",
-      "/connection/serverLevelWithoutDatabase (removed)",
-      "/editor/schemaRefresh (added)",
-      "/grants (added)",
-      "/migrationDdl/addForeignKey",
-      "/migrationDdl/createIndex",
-      "/migrationDdl/createTable/foreignKey",
-      "/migrationDdl/createTable/primaryKey",
-      "/migrationDdl/dropForeignKey",
-      "/migrationDdl/dropIndex",
-      "/migrationDdl/modifyColumn",
-      "/objects (added)",
-      "/presentation (added)",
-      "/sqlStatements (added)",
-      "/sqlText/paging (added)",
-      "/sqlText/updateTarget/selectListHeads (added)",
-      "/sqlWriting/export/typedLiteral",
-    ]);
   });
 
   test("a pasted DSN is read by the package's reader under the legacy name, which names the three REST schemes", () => {

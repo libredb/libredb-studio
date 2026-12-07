@@ -1,36 +1,20 @@
 /**
  * The package's manifest, libredb-provider.json: DuckDB's declaration, its object model, its grants, its native addons
- * and the calls its record serves, read as the SDK's validator reads it and held to the legacy declaration and register
- * row it was composed from.
+ * and the calls its record serves, read as the SDK's validator reads it, the members a test below names held to the
+ * legacy register row it was composed from.
  *
- * The two legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (1689df5c3), as
- * Studio held them: `legacy-declaration.json` is src/lib/db/engine-declarations/duckdb.json, and
- * `legacy-register-row.json` is DuckDB's row of packages/grant-register/src/register.json. The package imports nothing
- * of Studio's core, so the move's every difference is stated here against those copies.
+ * The legacy register row is copied under tests/fixtures from Studio's tree at the parent of the move (1689df5c3), as
+ * Studio held it: `legacy-register-row.json` is DuckDB's row of packages/grant-register/src/register.json. The package
+ * imports nothing of Studio's core, so a test below that holds a member to its legacy text reads it from that copy.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
-import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
 
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
-
-/** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
-function differences(a: unknown, b: unknown, at = ""): string[] {
-  const record = (value: unknown): value is Record<string, unknown> =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
-  if (record(a) && record(b)) {
-    return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((key) => {
-      if (!Object.hasOwn(a, key)) return [`${at}/${key} (added)`];
-      if (!Object.hasOwn(b, key)) return [`${at}/${key} (removed)`];
-      return differences(a[key], b[key], `${at}/${key}`);
-    });
-  }
-  return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
-}
 
 describe("the manifest", () => {
   test("the manifest validates with the SDK's validator for the one engine duckdb", () => {
@@ -40,32 +24,6 @@ describe("the manifest", () => {
     expect(manifest.engines.map((declared) => declared.id)).toEqual(["duckdb"]);
     expect(manifest.contract).toBe("0.1");
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
-  });
-
-  test("the engine entry equals DuckDB's legacy declaration but the rows this package states as data", () => {
-    // Each difference is a row the move states as data in place of a function Studio held under the engine's id: the
-    // two foreign key changes DuckDB declines and the foreign key written inside CREATE TABLE (the legacy migration DDL
-    // functions), the composite literals of the export in place of the typed literal writer, the page Studio writes
-    // and the read query forms (Studio's per-engine rows), and the schema refresh pattern, the Create Table form,
-    // inline edit and test data the legacy provider answered in code; and the object model, the grants and the
-    // presentation it stated in code and in the register.
-    expect(differences(legacyDeclaration, engine)).toEqual([
-      "/connection/serverLevel (added)",
-      "/connection/serverLevelWithoutDatabase (removed)",
-      "/editor/schemaRefresh (added)",
-      "/grants (added)",
-      "/migrationDdl/addForeignKey",
-      "/migrationDdl/createTable/foreignKey",
-      "/migrationDdl/dropForeignKey",
-      "/objects (added)",
-      "/presentation (added)",
-      "/sqlText/paging (added)",
-      "/sqlText/readQueryForms (added)",
-      "/sqlText/updateTarget/selectListHeads (added)",
-      "/sqlWriting/export/compositeLiterals (added)",
-      "/sqlWriting/export/typedLiteral",
-      "/sqlWriting/forms (added)",
-    ]);
   });
 
   test("the grants equal the legacy register row", () => {

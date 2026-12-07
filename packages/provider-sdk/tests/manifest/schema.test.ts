@@ -5,6 +5,7 @@
  * like the Kafka provider's.
  */
 import { describe, expect, test } from "bun:test";
+import Ajv2020 from "ajv/dist/2020.js";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { compileManifestValidator, type SchemaRefusal } from "@libredb/provider-sdk/manifest";
@@ -57,6 +58,73 @@ function objectSchemas(node: unknown, pointer: string, found: Map<string, unknow
   if (schema.items !== undefined) objectSchemas(schema.items, `${pointer}/items`, found);
   if (schema.oneOf !== undefined) objectSchemas(schema.oneOf, `${pointer}/oneOf`, found);
   return found;
+}
+
+/**
+ * The optional members that were written with an explicit none when the optional-fact rule of
+ * `$defs/engineDeclaration`'s description was adopted (#3247), by JSON Pointer: each admits null, false or an empty
+ * list besides its absence, so one fact has two spellings of none. The list only shrinks: the rule's second pull
+ * request makes each one refuse its explicit none or makes it required, and no member joins it.
+ */
+const EXPLICIT_NONE_OPTIONALS = [
+  "/$defs/agentMcpTool/properties/answersWarnings",
+  "/$defs/agentMcpTool/properties/leastTimeout",
+  "/$defs/agentMcpTool/properties/withholdsDatabase",
+  "/$defs/agentRequestRefusedNames/properties/contains",
+  "/$defs/agentTextPosture/properties/plan",
+  "/$defs/compatibilityEntry/properties/notes",
+  "/$defs/editorCompletionColumns/properties/omitTypes",
+  "/$defs/editorCompletionColumns/properties/typeDetails",
+  "/$defs/editorCompletionTyped/properties/open",
+  "/$defs/editorCompletionTyped/properties/texts",
+  "/$defs/objectModel/properties/keyScan",
+];
+
+/**
+ * The optional members whose absence is a third value, not a none default: `declaresForeignKeys` is true, false, or
+ * absent where the engine claims neither, so its false is a claim and stays admitted.
+ */
+const TRI_STATES = ["/$defs/objectModel/properties/declaresForeignKeys"];
+
+/**
+ * Every optional member of the document that admits an explicit none, by JSON Pointer, sorted: a property a node's
+ * `properties` names and its `required` does not, whose schema admits null, false or an empty list as the validator
+ * answers. The walk goes by schema position only, through `properties` values, `$defs` values, `items`,
+ * `additionalProperties`, `oneOf` and `anyOf`, so a property that happens to be named like a keyword is never read
+ * as a schema. The document is compiled once with ajv's JSON Schema 2020-12 entry in strict mode, as the SDK's
+ * `compileManifestValidator` compiles it, and each member compiled as a reference `<$id>#<pointer>` into it.
+ */
+function explicitNoneOptionals(schema: unknown): string[] {
+  const document = schema as { $id: string };
+  const ajv = new Ajv2020({ strict: true, allErrors: true });
+  ajv.compile(document);
+  const admitsNone = (pointer: string): boolean => {
+    const fragment = pointer.split("/").map(encodeURIComponent).join("/");
+    const validate = ajv.compile({ $ref: `${document.$id}#${fragment}` });
+    return [null, false, []].some((none) => validate(none));
+  };
+  const found: string[] = [];
+  const walk = (node: unknown, pointer: string): void => {
+    if (typeof node !== "object" || node === null || Array.isArray(node)) return;
+    const object = node as Record<string, unknown>;
+    const required = Array.isArray(object.required) ? (object.required as string[]) : [];
+    for (const keyword of ["properties", "$defs"]) {
+      const members = object[keyword];
+      if (typeof members !== "object" || members === null) continue;
+      for (const [name, member] of Object.entries(members)) {
+        const at = `${pointer}/${keyword}/${name.replaceAll("~", "~0").replaceAll("/", "~1")}`;
+        if (keyword === "properties" && !required.includes(name) && admitsNone(at)) found.push(at);
+        walk(member, at);
+      }
+    }
+    for (const keyword of ["items", "additionalProperties"]) walk(object[keyword], `${pointer}/${keyword}`);
+    for (const keyword of ["oneOf", "anyOf"]) {
+      const branches = object[keyword];
+      if (Array.isArray(branches)) branches.forEach((branch, index) => walk(branch, `${pointer}/${keyword}/${index}`));
+    }
+  };
+  walk(document, "");
+  return found.sort();
 }
 
 describe("the manifest schema", () => {
@@ -242,6 +310,27 @@ describe("the manifest schema", () => {
       "sample",
       "sqlStatements",
     ]);
+  });
+
+  test("a planted optional member that admits null, false or an empty list is found, and one refusing its none by minItems 1, const true or no null branch is not", () => {
+    const planted = structuredClone(SCHEMA) as {
+      $defs: { engineDeclaration: { properties: Record<string, unknown> } };
+    };
+    Object.assign(planted.$defs.engineDeclaration.properties, {
+      plantedList: { type: "array", items: { type: "string" } },
+      plantedNullable: { type: ["string", "null"] },
+      plantedNonEmptyList: { type: "array", items: { type: "string" }, minItems: 1 },
+      plantedClaim: { type: "boolean", const: true },
+    });
+    const at = "/$defs/engineDeclaration/properties";
+
+    expect(explicitNoneOptionals(planted)).toEqual(
+      [...EXPLICIT_NONE_OPTIONALS, ...TRI_STATES, `${at}/plantedList`, `${at}/plantedNullable`].sort(),
+    );
+  });
+
+  test("an optional member admits no explicit spelling of none, but for the closed list of those that did when the rule was adopted, which only shrinks, and the tri-state declaresForeignKeys", () => {
+    expect(explicitNoneOptionals(SCHEMA)).toEqual([...EXPLICIT_NONE_OPTIONALS, ...TRI_STATES].sort());
   });
 
   test("an engine's connection, SQL writing, editor, object model and icon shapes leave out only the members an engine may state alone", () => {

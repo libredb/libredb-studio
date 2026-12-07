@@ -4732,8 +4732,8 @@ describe("PostgresProvider", () => {
   // --------------------------------------------------------------------------
 
   describe("getCapabilities()", () => {
-    // The member is pending until the manifest schema states it (#3168): the legacy lists are the package's fixture,
-    // which tests/unit/manifest.test.ts holds the manifest to as its one pending difference.
+    // The legacy lists are the package's fixture, which tests/unit/manifest.test.ts holds the manifest's
+    // `editor.implicitCommit` to.
     test("declares only the statements that end the transaction, because PostgreSQL's DDL is transactional", () => {
       // `END` is the COMMIT synonym and `PREPARE TRANSACTION` detaches the transaction; no DDL.
       expect(legacyImplicitCommit.statements).toEqual(["END", "PREPARE TRANSACTION"]);

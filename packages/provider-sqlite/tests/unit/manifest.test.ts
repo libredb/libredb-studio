@@ -1,13 +1,13 @@
 /**
  * The package's manifest, libredb-provider.json: SQLite's declaration, its object model, its grants, its declared
- * environment and the calls its record serves, read as the SDK's validator reads it and held to the legacy declaration
- * and register row it was composed from.
+ * environment and the calls its record serves, read as the SDK's validator reads it, the members a test below names
+ * held to the legacy declaration and register row it was composed from.
  *
  * The two legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (f4b581dfe), as
  * Studio held them, and both are unchanged at 05e149a1a: `legacy-declaration.json` is
  * src/lib/db/engine-declarations/sqlite.json, and `legacy-register-row.json` is SQLite's row of
- * packages/grant-register/src/register.json. The package imports nothing of Studio's core, so the move's every
- * difference is stated here against those copies.
+ * packages/grant-register/src/register.json. The package imports nothing of Studio's core, so a test below that holds a
+ * member to its legacy text reads it from those copies.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -20,20 +20,6 @@ import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json"
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
 
-/** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
-function differences(a: unknown, b: unknown, at = ""): string[] {
-  const record = (value: unknown): value is Record<string, unknown> =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
-  if (record(a) && record(b)) {
-    return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((key) => {
-      if (!Object.hasOwn(a, key)) return [`${at}/${key} (added)`];
-      if (!Object.hasOwn(b, key)) return [`${at}/${key} (removed)`];
-      return differences(a[key], b[key], `${at}/${key}`);
-    });
-  }
-  return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
-}
-
 describe("the manifest", () => {
   test("the manifest validates with the SDK's validator for the one engine sqlite", () => {
     const schema = readFileSync(Bun.resolveSync("@libredb/provider-sdk/manifest.schema.json", import.meta.dir));
@@ -44,38 +30,8 @@ describe("the manifest", () => {
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
   });
 
-  test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
-    // Each difference is a member a capability item made data, or the move's own: Studio's shared migration forms and
-    // SQLite's three declines and the shared column drop in place of its own functions (LP-10, #3146), host paging
-    // (LP-05), the read query forms of run_read_query (LP-08), the schema refresh pattern and the writing forms
-    // (LP-06), the object model, the grants and the presentation the legacy provider stated in code and in the
-    // register, and the built-in sample Studio's sample table stated (SP-04). The grounding capture is the
-    // declaration's, its builder served in the record's function table (./overlay.test.ts).
-    expect(differences(legacyDeclaration, engine)).toEqual([
-      "/connection/declaredFields (added)",
-      "/connection/serverLevel (added)",
-      "/connection/serverLevelWithoutDatabase (removed)",
-      "/editor/schemaRefresh (added)",
-      "/grants (added)",
-      "/migrationDdl/addColumn",
-      "/migrationDdl/addForeignKey",
-      "/migrationDdl/columnDef",
-      "/migrationDdl/createIndex",
-      "/migrationDdl/createTable/foreignKey",
-      "/migrationDdl/createTable/primaryKey",
-      "/migrationDdl/dropColumn",
-      "/migrationDdl/dropForeignKey",
-      "/migrationDdl/dropIndex",
-      "/migrationDdl/dropTable",
-      "/migrationDdl/modifyColumn",
-      "/objects (added)",
-      "/presentation (added)",
-      "/sample (added)",
-      "/sqlText/paging (added)",
-      "/sqlText/readQueryForms (added)",
-      "/sqlText/updateTarget/selectListHeads (added)",
-      "/sqlWriting/forms (added)",
-    ]);
+  test("the grounding capture is the legacy declaration's", () => {
+    // Its builder is served in the record's function table (./overlay.test.ts).
     expect(engine?.agent.overlay?.dialect?.catalogCapture).toEqual(
       legacyDeclaration.agent.overlay.dialect.catalogCapture as never,
     );

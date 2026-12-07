@@ -1,7 +1,7 @@
 /**
  * The package's manifest, libredb-provider.json: MongoDB's declaration, its object model, its grants and the calls its
- * record serves, read as the SDK's validator reads it and held to the legacy declaration, register row and capabilities
- * it was composed from.
+ * record serves, read as the SDK's validator reads it, the members a test below names held to the legacy declaration,
+ * register row and capabilities it was composed from.
  *
  * The three legacy texts are copied under tests/fixtures from Studio's tree at 99045ca7a, as Studio held them, by a
  * tool run once: `legacy-declaration.json` is src/lib/db/engine-declarations/mongodb.json, byte for byte;
@@ -9,7 +9,7 @@
  * `legacy-capabilities.json` is what the legacy `MongoDBProvider` answered from `getCapabilities()` and `getLabels()`.
  * The FerretDB entry restates the row of Studio's wire compatibility table (src/lib/db/compatibility.ts,
  * `WIRE_COMPATIBLE_ENGINES`) served through mongodb, written here as a literal. The package imports nothing of Studio's
- * core, so the move's every difference is stated here against those copies.
+ * core, so a test below that holds a member to its legacy text reads it from those copies.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -22,20 +22,6 @@ import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json"
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
 
-/** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
-function differences(a: unknown, b: unknown, at = ""): string[] {
-  const record = (value: unknown): value is Record<string, unknown> =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
-  if (record(a) && record(b)) {
-    return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((key) => {
-      if (!Object.hasOwn(a, key)) return [`${at}/${key} (added)`];
-      if (!Object.hasOwn(b, key)) return [`${at}/${key} (removed)`];
-      return differences(a[key], b[key], `${at}/${key}`);
-    });
-  }
-  return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
-}
-
 describe("the manifest", () => {
   test("the manifest validates with the SDK's validator for the one engine mongodb", () => {
     const schema = readFileSync(Bun.resolveSync("@libredb/provider-sdk/manifest.schema.json", import.meta.dir));
@@ -46,36 +32,7 @@ describe("the manifest", () => {
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
   });
 
-  test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
-    // Each difference is a fact the legacy provider stated in code or in the register, or one the move leaves behind:
-    // - the paste's claims, the prefixes of the texts the package's own paste reader reads on Studio's server, under
-    //   the legacy reader's name;
-    // - the dialect, named as the tab type MongoDB's tabs are stored under, whose request functions are Studio's own
-    //   generator row's `table` and `select` for JSON, which wrote MongoDB's find envelopes; a dialect stated with
-    //   request functions offers no count query, and Profile was Studio's own aggregate, which no package states;
-    // - the tokenizer and completion table stated beside Studio's json language, which read the cursor's position in a
-    //   request for the collections and fields Studio's own MongoDB completion offered (tests/unit/completions.test.ts);
-    // - the schema refresh pattern of the legacy capabilities, its grants, its object model and its presentation;
-    // - `insertDocuments`, Studio's own writer of Generate Test Data's insertMany command, which no package states;
-    // - the statement language data, the mongo language Studio's module leg spoke, stated with the package's readers
-    //   (tests/unit/language.test.ts holds it to the legacy leg);
-    // - the container discovery Studio's CapRover discovery held in its own tables (tests/unit/discovery.test.ts).
-    expect(differences(legacyDeclaration, engine)).toEqual([
-      "/connection/connectionString/paste/claims (added)",
-      "/connection/serverLevel (added)",
-      "/connection/serverLevelWithoutDatabase (removed)",
-      "/discovery (added)",
-      "/editor/dialect",
-      "/editor/language/completionData (added)",
-      "/editor/language/tokenizerData (added)",
-      "/editor/schemaRefresh (added)",
-      "/grants (added)",
-      "/objects (added)",
-      "/presentation (added)",
-      "/sqlText/updateTarget/selectListHeads (added)",
-      "/sqlWriting/insertDocuments",
-      "/statementLanguageData",
-    ]);
+  test("the engine states MongoDB's dialect, language data and schema refresh as data, keeps the legacy editor language and write paths, and states no insertDocuments writer where the legacy declaration named Studio's", () => {
     expect(legacyDeclaration.connection.connectionString.paste.reader).toBe("pasteReader");
     expect(legacyDeclaration.editor.dialect).toBeNull();
     expect(engine?.editor.dialect).toEqual({

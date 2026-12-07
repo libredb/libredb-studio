@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
 /**
  * The isolation ratchet: counters of provider knowledge in Studio's core, in its non-engine packages, of the grant
- * register's legacy rows, of the parity ledger's open gaps, of core source files named after an engine and of contract
- * members only one shipped engine or package states that may only fall, and of engines in packages that may only rise
- * (issues #2514, #2580, #2777 and #2778).
+ * register's legacy rows, of the parity ledger's open gaps, of core source files named after an engine, of contract
+ * members only one shipped engine or package states and of required members stamped at their none value that no review
+ * has classified, that may only fall, and of engines in packages that may only rise (issues #2514, #2580, #2777, #2778
+ * and #3247).
  * Every `packages/` directory is classified, so none holds engine knowledge no counter counts.
  * `tests/unit/isolation-ratchet.test.ts` measures the working tree and holds it to the committed baseline
  * `tests/unit/isolation-ratchet.baseline.json`, so a change that adds engine knowledge to core fails, and a change
@@ -18,15 +19,17 @@
  * sorted engines or packages stating it. The report counter `contract.singleConsumerMembers.raw` counts the
  * single-consumer members before any pending entry excuses one: the gate plus the excused members.
  * `--write` (as `bun run isolation:baseline`) writes the baseline, and refuses, writing nothing, when an exception, a
- * path exception, a pending second consumer or a non-engine package entry is stale, when a `packages/` directory is
- * unclassified, when the parity ledger has a refused row, or when any gate counter is worse than the committed
- * baseline: the command never raises a gate counter, except `parity.openGaps` by new open gaps the ledger's rule
- * admits (below). It writes when no baseline exists yet.
+ * path exception, a pending second consumer, a stamped member entry, a never-converted segment or a non-engine package
+ * entry is stale, when a stamped member has no entry, when a `packages/` directory is unclassified, when the parity
+ * ledger has a refused row, or when any gate counter is worse than the committed baseline: the command never raises a
+ * gate counter, except `parity.openGaps` by new open gaps the ledger's rule admits (below). It writes when no baseline
+ * exists yet.
  * `--parity` prints the parity ledger's open gaps for the lead: `parity open gaps <n>`, then for each closing item, in
  * text order, `closing <item>: <count>` followed by its open rows in id order, `  <id> <kind>, opened by <pr>`; a
  * ledger with a refused row prints the refusals to the error stream instead and exits 1.
- * A baseline that does not parse is refused by `--write` too, so a change that adds or removes a counter deletes the
- * file and regenerates it, which review sees as a whole-file rewrite.
+ * A baseline that does not parse is refused by `--write` too, so a change that adds or removes a counter, or changes
+ * what one counts, deletes the file and regenerates it, which review sees as a whole-file rewrite; its commit body
+ * shows that only the counters and lists it names moved.
  *
  * The measurement is a pure function over a file list and a reader. It reads files and starts nothing.
  *
@@ -89,32 +92,45 @@
  *   no engine id, or that repeats an earlier entry's file is stale and fails. A renamed engine-named core file is a new
  *   file, refused even at an unchanged count.
  * - Shipped engines, read only when the tree holds `LANGUAGE_SCHEMA_FILE` (a tree without it has no contract member
- *   and reads no pending entry): every engine declaration, its id its file's base name, and every engine of every
- *   engine package's `packages/provider-<name>/libredb-provider.json` (`engines[]`, its id its `id`). A legacy engine's
- *   instance is its declaration with its legacy grant register row's `grants` and `reasons` as its `grants` member (the
- *   `engineGrant` form), whenever the tree holds the register. A declaration or manifest that is not a JSON object, an
- *   engine package with no manifest, a manifest whose `engines` is not an array or whose engine has no string `id`, an
- *   id stated twice, a `connection.fields` present and not an array of strings, a declaration with its own `grants`
- *   while the register holds its legacy row, and a declaration with no legacy row while the tree holds the register are
- *   refused by name, thrown: a contract the ratchet cannot read never counts as fewer members.
+ *   and reads no pending entry, no stamped member entry and no never-converted segment): every engine declaration, its
+ *   id its file's base name, and every engine of every engine package's
+ *   `packages/provider-<name>/libredb-provider.json` (`engines[]`, its id its `id`). A legacy engine's instance is its
+ *   declaration with its legacy grant register row's `grants` and `reasons` as its `grants` member (the `engineGrant`
+ *   form), whenever the tree holds the register. A declaration or manifest that is not a JSON object, an engine package
+ *   with no manifest, a manifest whose `engines` is not an array or whose engine has no string `id`, an id stated
+ *   twice, a `connection.fields` present and not an array of strings, a declaration with its own `grants` while the
+ *   register holds its legacy row, and a declaration with no legacy row while the tree holds the register are refused
+ *   by name, thrown: a contract the ratchet cannot read never counts as fewer members.
  * - Contract members: the manifest schema walked from its root through `$ref`, `properties`, `items`, `oneOf`, `anyOf`
  *   and a schema-valued `additionalProperties`. A member is named by its instance path: property names joined by `.`,
  *   `[]` for an array's items and `{}` for a map's values, so `calls.console.execute.sessions`; a field name member is
  *   `engines[].connection.fields=<name>`, and a branch form member `<path>|<discriminator>`. The members are each name
  *   of every string enum the walk reaches at `engines[].connection.fields[]`, its consumers the engines whose
- *   `connection.fields` hold it; each optional member (a property some node leaves out of its `required`) and each
- *   nullable member (a `oneOf` or `anyOf` of exactly one form and `{ "type": "null" }`, counted once with the optional
- *   member of its path), its consumers the engines stating it for a member under `engines[].`, the packages stating it
- *   for any other; and each branch form, every other branch but a null one of a `oneOf` or `anyOf` the walk reaches
- *   outside `engines[].connection.fields[]`, its consumers the engines or packages, by the same rule, holding at its
+ *   `connection.fields` hold it; each optional member (a property some node leaves out of its `required`), each
+ *   nullable member (a `oneOf` or `anyOf` of exactly one form and `{ "type": "null" }`, counted once with the member
+ *   of its path) and each required member with a none value (below), its consumers the engines stating it for a
+ *   member under `engines[].`, the packages stating it for any other; and each branch form, every other branch but a
+ *   null one of a `oneOf` or `anyOf` the walk reaches outside `engines[].connection.fields[]`, its consumers the engines or packages, by the same rule, holding at its
  *   path a value the branch accepts. A branch form's discriminator is the `const` of its `properties.kind`, read on the
  *   branch and through its `$ref` chain, else the definition its `$ref` names, else `#<index>`; a node one of whose
  *   branches references `#/$defs/declaredFieldName` only admits an engine's own name beside a core one, so it holds no
  *   branch form and the walk follows its other branches only, at the connection's fields and at each dialog list's
  *   field alike. Whether a branch accepts a value is the validator's answer: the schema compiled with ajv's 2020-12
  *   entry in strict mode, as `compileManifestValidator` compiles it, and each branch as a reference into it by its JSON
- *   Pointer under the schema's `$id`. Stating is holding the member with a value other than null, so `"not-offered"`,
- *   `false` and `[]` state it. The walk refuses by name a recursive definition, a reference not of the form
+ *   Pointer under the schema's `$id`. A member is counted by what its consumers state, not by its spelling (#3247),
+ *   so making a required member optional, its none value refused by its shape and left out where the engine has none,
+ *   never moves the count. Stating is holding the member at least once with a value other than its none value. An
+ *   optional or nullable member's none value is null (its absence, or an explicit null), so `"not-offered"`, `false`
+ *   and `[]` state it; on this reading the tri-state `objects.declaresForeignKeys`, whose `false` is a claim, keeps its
+ *   43 consumers, where a reading of `false` as its none value would leave 8. A required member's none value is read
+ *   among null, `false` and `[]` from what each schema the walk reaches at its path admits, as the validator answers:
+ *   null when every one admits null, whatever else it admits; else the one value every one admits alone. A required
+ *   member with no such value (a string, number, enum or object, one admitting `false` and `[]` but not null, or one
+ *   whose schemas admit different values, as the two branches of the SSH tunnel's `offered` do) is no path member;
+ *   `0`, `""` and `{}` are values, never none. What this shape-based reading cannot see: a member every holder but one
+ *   states at its none value, where the lone engine at the none value is the one with nothing to say and the gate
+ *   counts the others as consumers; a required enum with a word meaning none; and a member stamped `""` or `0`. The
+ *   walk refuses by name a recursive definition, a reference not of the form
  *   `#/$defs/<name>` or naming no member, a node holding an applicator keyword it does not read (`UNREAD_KEYWORDS`),
  *   two branches of one node with one name, two `oneOf` or `anyOf` nodes at one path, a declared name branch beside a
  *   branch that is not a reference alone, a schema it never reaches
@@ -133,6 +149,27 @@
  *   serves that states the member (no second consumer to wait for) or whose statement `reason` cites no issue for, or
  *   the legacy engine that is its member's one consumer (so no second consumer), or when it repeats an earlier entry's
  *   member.
+ * - Stamped members (#3247): a required contract member with a none value that at most one shipped engine or package
+ *   states and more hold (a holder holds it at least once at any value, so a member under an optional parent counts
+ *   the engines holding the parent): the shape of a fact one engine needs, made required and stamped at its none value
+ *   on every other engine, where the optional-fact rule in `$defs/engineDeclaration`'s description would leave it out.
+ *   Each one outside the never-converted segments that no `STAMPED_MEMBERS` entry names is refused by name, collected
+ *   in `Measurement.stamped`, so it fails the working tree test and `--write`.
+ * - Never-converted segments: `NEVER_CONVERTED_SEGMENTS`, a closed list of parts of the engine declaration, each with
+ *   its reason, whose required members are never converted to optional: a stamped member under one is not refused,
+ *   since each segment is held by its own review (the grammar and language digests, the grant review record, the
+ *   claims' restrictive values). A member is under a segment when it equals it or continues it with `.`, `[]` or `{}`.
+ *   A segment that is no member the contract member walk reaches is stale and fails.
+ * - Stamped member entries: `STAMPED_MEMBERS`, a closed list of reviewed verdicts `{ member, fails, probe, reason }`,
+ *   sorted by member. `fails` names the test of the rule the member fails (`one spelling`, `direction` or `history`),
+ *   and `probe` the test, by file and title, that shows it; or `fails` is `unclassified`, with no probe, for a member
+ *   stamped when the rule was adopted and not yet read against it. An entry may name any required member with a none
+ *   value and at most one consumer, so a verdict on a member one engine alone holds has a home. It is stale and fails
+ *   when its member is no required member with a none value or has two or more consumers, when it lies under a
+ *   never-converted segment, when it repeats an earlier entry's member, when its reason is empty, when an unclassified
+ *   entry names a probe, and when a classified entry names none, or a probe file that is not test code under a test
+ *   root or a package's `tests/`, that the tree does not hold, or that holds the title as no whole quoted literal (the
+ *   parity ledger's `heldBy` rule).
  * - The parity ledger: `PARITY_LEDGER_FILE`, hand-edited, read as JSON whenever the tree holds it; a tree without it
  *   has no rows. It lists every surface an engine moved into a provider package lost against its legacy row. Its
  *   members are exactly `//` (the rule, a list of sentences), `surfaces` (each surface id with one sentence saying what
@@ -190,15 +227,20 @@
  * - `parity.openGaps`: the parity ledger's gap rows in state `open`.
  * - `coreSource.filesWithEngineInPath`: the core files with an engine in their path, after the path exceptions.
  * - `contract.singleConsumerMembers`: the contract members exactly one shipped engine or package states, less those a
- *   pending second consumer excuses; branch forms and nullable members among them (#2942).
+ *   pending second consumer excuses; branch forms, nullable members (#2942) and required members with a none value
+ *   (#3247) among them. A new optional fact one engine states raises it: when a named engine, in the tree or planned
+ *   under an open issue, will state it too, a `SECOND_CONSUMER_PENDING` entry excuses it; otherwise the baseline is
+ *   regenerated in review, the commit and pull request bodies naming the member and why the contract needs it.
+ * - `contract.unclassifiedStampedMembers`: the `STAMPED_MEMBERS` entries that are `unclassified` and not stale, so a
+ *   new unclassified entry is refused, and classifying one, or making its member optional, is an improvement.
  * - `legacyForks.offersLegacyProvider`, `.legacyProviderType`, `.legacyConnection`, `.providerForm`: the
  *   legacy-or-package forks of hand-written core source, defined below.
  * The baseline also lists the ids behind three id counters, `coreHandwritten.engineIdsNamed`, `enginesInPackages.ids`
  * and `nonEnginePackages.engineIdsNamed`: an id named in core or in a non-engine package that the baseline does not
  * list is refused even when the count is unchanged, and a packaged engine id no provider package serves now is refused.
- * It lists the files and members behind the two gates above the forks, `coreSource.filesWithEngineInPathList` and
- * `contract.singleConsumerMemberNames`: a file or member the baseline does not list is refused even at an unchanged
- * count, and one that is gone is an improvement to take in.
+ * It lists the files and members behind the three gates above the forks, `coreSource.filesWithEngineInPathList`,
+ * `contract.singleConsumerMemberNames` and `contract.unclassifiedStampedMemberNames`: a file or member the baseline
+ * does not list is refused even at an unchanged count, and one that is gone is an improvement to take in.
  * It lists the parity ledger's open and closed gap ids too, `parity.openGapIds` and `parity.closedGapIds`: a new open
  * id is refused, an open id now closed is an improvement to take in, an open id that is neither open nor closed now
  * left the ledger without being closed and is refused, and a closed id that is no longer a closed row is refused.
@@ -291,6 +333,7 @@ export const GATE_COUNTERS: readonly GateCounter[] = [
   { name: "parity.openGaps", direction: "falls" },
   { name: "coreSource.filesWithEngineInPath", direction: "falls" },
   { name: "contract.singleConsumerMembers", direction: "falls" },
+  { name: "contract.unclassifiedStampedMembers", direction: "falls" },
   { name: "legacyForks.offersLegacyProvider", direction: "falls" },
   { name: "legacyForks.legacyProviderType", direction: "falls" },
   { name: "legacyForks.legacyConnection", direction: "falls" },
@@ -348,6 +391,7 @@ const ID_LISTS = [
   "parity.closedGapIds",
   "coreSource.filesWithEngineInPathList",
   "contract.singleConsumerMemberNames",
+  "contract.unclassifiedStampedMemberNames",
 ] as const;
 
 type IdList = (typeof ID_LISTS)[number];
@@ -359,11 +403,12 @@ export interface Baseline {
 }
 
 /**
- * One measurement of a tree. `stale` names each exception, path exception, pending second consumer or non-engine
- * package entry that is stale, and `unclassified` each `packages/<directory>/` no counter counts. `lineGateFiles`
- * lists, sorted, the files each line gate counted, so the one-gate rule is testable and a count can be traced to its
- * files. `legacyForkFiles` maps, for each fork counter, every file holding its pattern, in sorted order, to the lines
- * counted in it.
+ * One measurement of a tree. `stale` names each exception, path exception, pending second consumer, stamped member
+ * entry, never-converted segment or non-engine package entry that is stale, `stamped` each stamped member outside the
+ * never-converted segments that no `STAMPED_MEMBERS` entry names, and `unclassified` each `packages/<directory>/` no
+ * counter counts. `lineGateFiles` lists, sorted, the files each line gate counted, so the one-gate rule is testable
+ * and a count can be traced to its files. `legacyForkFiles` maps, for each fork counter, every file holding its
+ * pattern, in sorted order, to the lines counted in it.
  */
 export interface Measurement {
   readonly baseline: Baseline;
@@ -372,6 +417,7 @@ export interface Measurement {
   readonly lineGateFiles: Readonly<Record<LineGate, readonly string[]>>;
   readonly legacyForkFiles: Readonly<Record<LegacyForkCounter, Readonly<Record<string, number>>>>;
   readonly stale: readonly string[];
+  readonly stamped: readonly string[];
   readonly unclassified: readonly string[];
   /**
    * Each single-consumer contract member `contract.singleConsumerMembers` counts, to the one engine or package that
@@ -429,13 +475,37 @@ export interface SecondConsumerPending {
   readonly reason: string;
 }
 
-/** The lists a measurement takes besides the tree. */
+/**
+ * The lists a measurement takes besides the tree. A tree without the manifest schema reads no pending entry, no stamped
+ * member entry and no never-converted segment.
+ */
 export interface MeasureLists {
   readonly inward: readonly { readonly modules: readonly string[] }[];
   readonly exceptions: readonly Exception[];
   readonly nonEnginePackages: readonly NonEnginePackage[];
   readonly pathExceptions: readonly PathException[];
   readonly secondConsumerPending: readonly SecondConsumerPending[];
+  readonly stampedMembers: readonly StampedMember[];
+  readonly neverConvertedSegments: readonly NeverConvertedSegment[];
+}
+
+/**
+ * A reviewed verdict on a required contract member with a none value and at most one consumer (#3247): the test of
+ * the optional-fact rule in `$defs/engineDeclaration`'s description that keeps it required (`one spelling`,
+ * `direction` or `history`), with the test whose title shows it (`probe`) and one sentence of reason; or
+ * `unclassified`, with no probe, for a member stamped when the rule was adopted and not yet read against it.
+ */
+export interface StampedMember {
+  readonly member: string;
+  readonly fails: "one spelling" | "direction" | "history" | "unclassified";
+  readonly probe?: { readonly file: string; readonly test: string };
+  readonly reason: string;
+}
+
+/** A part of the engine declaration whose required members are never converted to optional, with the reason. */
+export interface NeverConvertedSegment {
+  readonly segment: string;
+  readonly reason: string;
 }
 
 /** A tree to measure: its file paths, relative to the root with forward slashes, and a reader for them. */
@@ -670,6 +740,143 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
     engines: ["oracle"],
     reason: "Oracle states the server level of its pluggable databases through serviceName (#3225).",
   },
+];
+
+/** The reason of every stamped member the rule found unread when it was adopted. */
+const UNCLASSIFIED_STAMPED =
+  "stamped when the optional-fact rule was adopted (#3247); classified or made optional by its second pull request";
+
+/**
+ * The reviewed verdicts on stamped required members, sorted by member: each stamped member outside the never-converted
+ * segments needs an entry, and an `unclassified` one raises `contract.unclassifiedStampedMembers`.
+ */
+export const STAMPED_MEMBERS: readonly StampedMember[] = [
+  { member: "engines[].agent.overlay.dialect.catalogRead.retry", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].agent.overlay.dialect.profileComposition.uncountableType",
+    fails: "unclassified",
+    reason: UNCLASSIFIED_STAMPED,
+  },
+  { member: "engines[].agent.overlay.grounding", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].agent.overlay.planning.relations", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].connection.agentCredential.supersededBy", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].connection.connectionString.paste.catchAll",
+    fails: "unclassified",
+    reason: UNCLASSIFIED_STAMPED,
+  },
+  {
+    member: "engines[].connection.connectionString.paste.urlForm.queryParameter",
+    fails: "unclassified",
+    reason: UNCLASSIFIED_STAMPED,
+  },
+  { member: "engines[].connection.connectionString.urlTls", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].connection.credentialWarnings[].access", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].connection.declaredFields[].dialog.control.numeric",
+    fails: "unclassified",
+    reason: UNCLASSIFIED_STAMPED,
+  },
+  {
+    member: "engines[].connection.declaredFields[].dialog.control.offerNone",
+    fails: "unclassified",
+    reason: UNCLASSIFIED_STAMPED,
+  },
+  { member: "engines[].connection.declaredFields[].fingerprint", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].connection.dialog.absentValues", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].connection.dialog.order", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].connection.dialog.shownWhen", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].connection.fieldRules[].charRange", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].connection.fieldRules[].check", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].connection.hostHint", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].connection.hostIdentity", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].connection.hostPathFields", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].connection.import", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].connection.readsTrustMaterial", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].connection.seedOnly.projectionRefusal", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].connection.serverLevel", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].editor.consentDeadline", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].editor.dialect.generators.select.objectMember",
+    fails: "unclassified",
+    reason: UNCLASSIFIED_STAMPED,
+  },
+  {
+    member: "engines[].editor.dialect.generators.table.objectMember",
+    fails: "unclassified",
+    reason: UNCLASSIFIED_STAMPED,
+  },
+  { member: "engines[].editor.dialect.historyMask", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].editor.dialect.offersColumnProfiling", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].facets.maintenanceSpecs[].kinds", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].facets.maintenanceSpecs[].preview", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].facets.maintenanceSpecs[].title", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].migrationDdl.modifyColumn.restate.removeDroppedDefault",
+    fails: "unclassified",
+    reason: UNCLASSIFIED_STAMPED,
+  },
+  { member: "engines[].objects.agentWalkScope.alsoWalk", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].objects.agentWalkScope.whenNoDefault.skip",
+    fails: "unclassified",
+    reason: UNCLASSIFIED_STAMPED,
+  },
+  { member: "engines[].objects.containerNameSpelling", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].objects.maskedNameKinds", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].objects.objectKinds[].group", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].objects.objectKinds[].machineNames", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].objects.rowActions", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].objects.tablesNeedContainer", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].sqlGenerators", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].sqlStatements.previewTimeWindow", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].sqlText.updateTarget.dashCommentNeedsSeparator",
+    fails: "unclassified",
+    reason: UNCLASSIFIED_STAMPED,
+  },
+  { member: "engines[].sqlText.updateTarget.extraQueryOpeners", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].sqlText.updateTarget.extraSetOperators", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].sqlText.updateTarget.selectListHeads", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].sqlWriting.export.columnWriters", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].sqlWriting.export.createTableKey", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].sqlWriting.export.rewriteDeclared", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].sqlWriting.export.typeVocabulary.bareTypeFamily.boolean",
+    fails: "unclassified",
+    reason: UNCLASSIFIED_STAMPED,
+  },
+  {
+    member: "engines[].sqlWriting.forms.createTable.autoIncrement.sequence",
+    fails: "unclassified",
+    reason: UNCLASSIFIED_STAMPED,
+  },
+  { member: "engines[].sqlWriting.insertDocuments", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  { member: "engines[].sqlWriting.temporalLiteral.date", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+];
+
+/** The claims' reason: each is read at its restrictive value, so a member left out would read as the loose one. */
+const CLAIMS = "a claim read at its restrictive value, so a member left out would read as the loose one";
+
+/**
+ * The never-converted segments, matching a member equal to the segment or under it (`<segment>.`, `<segment>[]`,
+ * `<segment>{}`): a required member there is never converted to optional, and one stamped there needs no entry, since
+ * each segment is held by its own review.
+ */
+export const NEVER_CONVERTED_SEGMENTS: readonly NeverConvertedSegment[] = [
+  {
+    segment: "engines[].grants",
+    reason: "the grant review record, where a line a reviewer did not write must not exist",
+  },
+  { segment: "engines[].sqlText.grammar", reason: "lexical facts pinned by the grammar digest, grammarSha256" },
+  { segment: "engines[].statementLanguageData", reason: "pinned by the language digest, languageSha256" },
+  {
+    segment: "engines[].editor.language.consoleData",
+    reason: "pinned by the language digest with the statement language data",
+  },
+  { segment: "engines[].policy", reason: CLAIMS },
+  { segment: "engines[].mcp", reason: CLAIMS },
+  { segment: "engines[].safeguards", reason: CLAIMS },
 ];
 
 /** A GitHub issue reference in a `SECOND_CONSUMER_PENDING` reason: `#` and a number, not followed by a word character. */
@@ -1013,6 +1220,21 @@ function isHeldByTestCode(file: string): boolean {
   return TEST_CODE_FILE.test(file) && (under(TEST_ROOTS, file) || PACKAGE_TESTS.test(file));
 }
 
+/**
+ * What is wrong with `test` as a test title `file` holds, or null: `file` must be test code (`isHeldByTestCode`), in
+ * the tree, and hold `test` as a whole quoted literal (`"title"`, `'title'` or a backtick pair). The answer names the
+ * file or the title, for its caller to lead.
+ */
+function testTitleProblem(file: string, test: string, files: ReadonlySet<string>, tree: Tree): string | null {
+  if (!isHeldByTestCode(file)) return `${file}, which is no test code file`;
+  if (!files.has(file)) return `${file}, which the tree does not hold`;
+  const text = tree.read(file);
+  if (!QUOTES.some((quote) => text.includes(`${quote}${test}${quote}`))) {
+    return `the test "${test}", which ${file} holds as no whole quoted literal`;
+  }
+  return null;
+}
+
 /** Every refused row of a ledger of the right shape, in row order, gaps first, each message naming its row. */
 function ledgerRefusals(
   ledger: Ledger,
@@ -1055,16 +1277,9 @@ function ledgerRefusals(
       if (gap.closedBy === null) refuse("is closed with no closedBy");
       if (gap.heldBy === null) {
         refuse("is closed with no heldBy");
-      } else if (!isHeldByTestCode(gap.heldBy.file)) {
-        refuse(`is held by ${gap.heldBy.file}, which is no test code file`);
-      } else if (!files.has(gap.heldBy.file)) {
-        refuse(`is held by ${gap.heldBy.file}, which the tree does not hold`);
       } else {
-        const text = tree.read(gap.heldBy.file);
-        const { test } = gap.heldBy;
-        if (!QUOTES.some((quote) => text.includes(`${quote}${test}${quote}`))) {
-          refuse(`is held by the test "${test}", which ${gap.heldBy.file} holds as no whole quoted literal`);
-        }
+        const problem = testTitleProblem(gap.heldBy.file, gap.heldBy.test, files, tree);
+        if (problem !== null) refuse(`is held by ${problem}`);
       }
     }
     if (!PATH_AT_COMMIT.test(gap.legacy)) refuse("has a legacy answer that names no path at a commit (<path>@<sha>)");
@@ -1283,11 +1498,23 @@ interface BranchNode {
 }
 
 /**
- * The manifest schema's contract members: each optional or nullable member's steps, by name, the connection field
- * names, and each `oneOf` or `anyOf` node holding branch forms, by its path.
+ * A member at a property path: its steps, the JSON Pointer of every property schema the walk reaches at its path (and
+ * of its `oneOf` or `anyOf` node when it is nullable), whether some node leaves it out of its `required`, and whether
+ * it is a nullable member (a node of exactly one form and null).
+ */
+interface PathMember {
+  readonly steps: readonly MemberStep[];
+  readonly pointers: readonly string[];
+  readonly optional: boolean;
+  readonly nullable: boolean;
+}
+
+/**
+ * The manifest schema's contract members: each property and nullable member, by name, the connection field names,
+ * and each `oneOf` or `anyOf` node holding branch forms, by its path.
  */
 interface ContractMembers {
-  readonly pathMembers: ReadonlyMap<string, readonly MemberStep[]>;
+  readonly pathMembers: ReadonlyMap<string, PathMember>;
   readonly fieldNames: readonly string[];
   readonly branchNodes: ReadonlyMap<string, BranchNode>;
 }
@@ -1314,11 +1541,13 @@ function branchDiscriminator(branch: unknown, index: number, definitions: Record
 
 /**
  * The contract members of the manifest schema, walked from the root through `$ref`, `properties`, `items`, `oneOf`,
- * `anyOf` and a schema-valued `additionalProperties`. Every property some node leaves out of its `required` is an
- * optional member, and the string enums the walk reaches at `FIELD_NAME_PATH` hold the field names, every name of each.
+ * `anyOf` and a schema-valued `additionalProperties`. Every property is recorded with the JSON Pointer of each schema
+ * the walk reaches at its path, optional when some node leaves it out of its `required` and required otherwise (its
+ * none value, if any, read by `noneValue`), and the string enums the walk reaches at `FIELD_NAME_PATH` hold the field
+ * names, every name of each.
  * A `oneOf` or `anyOf` node elsewhere holds branch forms: each branch but a null one is a member named
  * `<path>|<discriminator>` (`branchDiscriminator`). A node of exactly one form and null is instead the nullable member
- * at its path, counted once with the optional member of that path, and a node one of whose branches references
+ * at its path, counted once with the property member of that path, and a node one of whose branches references
  * `DECLARED_FIELD_NAME_REFERENCE` only admits an engine's own name beside a core one, so it holds no branch form and
  * the walk follows its other branches only (`declaredNameBranches`), wherever it stands: at `FIELD_NAME_PATH` and at
  * the field of each dialog list alike. The branches at `FIELD_NAME_PATH` are read for field names only, and the names
@@ -1334,7 +1563,22 @@ function branchDiscriminator(branch: unknown, index: number, definitions: Record
  */
 function contractMembers(schema: Record<string, unknown>): ContractMembers {
   const definitions = isObject(schema.$defs) ? schema.$defs : {};
-  const pathMembers = new Map<string, readonly MemberStep[]>();
+  const pathMembers = new Map<string, PathMember>();
+  const addMember = (
+    steps: readonly MemberStep[],
+    pointer: string,
+    reading: { readonly optional: boolean; readonly nullable: boolean },
+  ): void => {
+    const name = memberName(steps);
+    const earlier = pathMembers.get(name);
+    const pointers = earlier?.pointers ?? [];
+    pathMembers.set(name, {
+      steps,
+      pointers: pointers.includes(pointer) ? pointers : [...pointers, pointer],
+      optional: (earlier?.optional ?? false) || reading.optional,
+      nullable: (earlier?.nullable ?? false) || reading.nullable,
+    });
+  };
   const branchNodes = new Map<string, BranchNode>();
   const reached = new Set<string>();
   const fieldNames = new Set<string>();
@@ -1355,7 +1599,7 @@ function contractMembers(schema: Record<string, unknown>): ContractMembers {
     }
     const forms = branches.flatMap((branch, index) => (isNullBranch(branch) ? [] : [{ branch, index }]));
     if (forms.length === 1 && branches.length === 2) {
-      pathMembers.set(name, steps);
+      addMember(steps, pointer, { optional: false, nullable: true });
       branchNodes.set(name, { keyword, pointer, steps, branches: [] });
       return;
     }
@@ -1430,8 +1674,9 @@ function contractMembers(schema: Record<string, unknown>): ContractMembers {
       const required = Array.isArray(node.required) ? node.required : [];
       for (const [property, value] of Object.entries(node.properties)) {
         const member = [...steps, { property }];
-        if (!required.includes(property)) pathMembers.set(memberName(member), member);
-        walk(value, member, `${pointer}/properties/${pointerStep(property)}`, onPath);
+        const at = `${pointer}/properties/${pointerStep(property)}`;
+        addMember(member, at, { optional: !required.includes(property), nullable: false });
+        walk(value, member, at, onPath);
       }
     }
   };
@@ -1450,36 +1695,90 @@ function contractMembers(schema: Record<string, unknown>): ContractMembers {
 }
 
 /**
- * Each branch form's validator: the schema compiled once with ajv's JSON Schema 2020-12 entry in strict mode with every
- * error reported, as the SDK's `compileManifestValidator` compiles it, and each branch compiled as a reference
- * `<$id>#<pointer>` into it, the form that validator compiles its envelope by (the pointer's steps URI-encoded, as
- * ajv's own `escapeFragment` encodes them). Refused by name: a schema with no string `$id` to compile a branch under,
- * and a schema ajv refuses, with ajv's message.
+ * A validator for a JSON Pointer into the schema, given what the walk reached there (named in a refusal).
  */
+type PointerValidator = (pointer: string, reaching: string) => ValidateFunction;
+
+/**
+ * The validators of the schema's JSON Pointers: the schema compiled once, on the first pointer asked for, with ajv's
+ * JSON Schema 2020-12 entry in strict mode with every error reported, as the SDK's `compileManifestValidator` compiles
+ * it, and each pointer compiled once as a reference `<$id>#<pointer>` into it, the form that validator compiles its
+ * envelope by (the pointer's steps URI-encoded, as ajv's own `escapeFragment` encodes them). The walk compiles each
+ * branch form and each schema at a required member this way. Refused by name: a schema with no string `$id` to
+ * compile a pointer under, naming what first needed one, and a schema ajv refuses, with ajv's message.
+ */
+function pointerValidators(schema: Record<string, unknown>): PointerValidator {
+  let ajv: Ajv2020 | undefined;
+  const validators = new Map<string, ValidateFunction>();
+  return (pointer, reaching) => {
+    const known = validators.get(pointer);
+    if (known !== undefined) return known;
+    if (typeof schema.$id !== "string") {
+      refuseWalk(
+        `reaches ${reaching} in a schema with no string $id, under which it compiles each branch form and each required member's schema`,
+      );
+    }
+    if (ajv === undefined) {
+      ajv = new Ajv2020({ strict: true, allErrors: true });
+      try {
+        ajv.compile(schema);
+      } catch (error) {
+        refuseWalk(`cannot compile the schema with ajv: ${(error as Error).message}`);
+      }
+    }
+    const fragment = pointer.split("/").map(encodeURIComponent).join("/");
+    const validate = ajv.compile({ $ref: `${schema.$id}#${fragment}` });
+    validators.set(pointer, validate);
+    return validate;
+  };
+}
+
+/** Each branch form's validator, by its name (`pointerValidators`). */
 function branchValidators(
-  schema: Record<string, unknown>,
+  validator: PointerValidator,
   nodes: readonly BranchNode[],
 ): ReadonlyMap<string, ValidateFunction> {
   const validators = new Map<string, ValidateFunction>();
-  const forms = nodes.flatMap((node) => node.branches);
-  if (forms.length === 0) return validators;
-  if (typeof schema.$id !== "string") {
-    const first = nodes.find((node) => node.branches.length > 0) as BranchNode;
-    refuseWalk(
-      `reaches a oneOf or anyOf branch form at ${memberName(first.steps)} in a schema with no string $id, under which it compiles each branch`,
-    );
-  }
-  const ajv = new Ajv2020({ strict: true, allErrors: true });
-  try {
-    ajv.compile(schema);
-  } catch (error) {
-    refuseWalk(`cannot compile the schema with ajv: ${(error as Error).message}`);
-  }
-  for (const form of forms) {
-    const fragment = form.pointer.split("/").map(encodeURIComponent).join("/");
-    validators.set(form.name, ajv.compile({ $ref: `${schema.$id}#${fragment}` }));
+  for (const node of nodes) {
+    for (const form of node.branches) {
+      validators.set(form.name, validator(form.pointer, `a oneOf or anyOf branch form at ${memberName(node.steps)}`));
+    }
   }
   return validators;
+}
+
+/**
+ * The three values that can say an engine states nothing at a member, by their JSON spelling. `0`, `""` and `{}` are
+ * values, never none.
+ */
+const NONE_VALUES = { null: null, false: false, "[]": [] } as const;
+type NoneValue = keyof typeof NONE_VALUES;
+
+/** Whether `found` is the none value `none`, an empty list compared as an empty array. */
+function isNone(found: unknown, none: NoneValue): boolean {
+  return none === "[]" ? Array.isArray(found) && found.length === 0 : found === NONE_VALUES[none];
+}
+
+/**
+ * The value that says an engine states nothing at a path member, or undefined when the member is no path member. An
+ * optional or nullable member's none value is null (an optional member's none is its absence, and an explicit null
+ * states nothing either). A required member's is read from the values among `NONE_VALUES` each schema at its path
+ * admits, as the validator answers: null when every schema admits null, whatever else they admit; else the one value
+ * every schema admits alone; and no none value when a schema admits two values but null, none at all, or one the
+ * others do not, so a required enum, number or name, and a member whose branches disagree, is no path member.
+ */
+function noneValue(name: string, member: PathMember, validator: PointerValidator): NoneValue | undefined {
+  if (member.optional || member.nullable) return "null";
+  const candidates = Object.keys(NONE_VALUES) as NoneValue[];
+  const admitted = member.pointers.map((pointer) => {
+    const validate = validator(pointer, `the required member ${name}`);
+    return candidates.filter((none) => validate(structuredClone(NONE_VALUES[none])));
+  });
+  if (admitted.every((values) => values.includes("null"))) return "null";
+  const [first] = admitted[0] ?? [];
+  return first !== undefined && admitted.every((values) => values.length === 1 && values[0] === first)
+    ? first
+    : undefined;
 }
 
 /** A file's text read as a JSON object, refused by name when it is not JSON or not an object. */
@@ -1617,12 +1916,15 @@ function valuesAt(value: unknown, steps: readonly MemberStep[]): unknown[] {
   return values;
 }
 
-/** Whether `value` states the member at `steps`: holds it with a value other than null. */
-function states(value: unknown, steps: readonly MemberStep[]): boolean {
-  return valuesAt(value, steps).some((found) => found !== null);
+/** Whether the values one engine or package holds at a member state it: one of them is other than its none value. */
+function states(values: readonly unknown[], none: NoneValue): boolean {
+  return values.some((found) => !isNone(found, none));
 }
 
-/** The contract reading: every contract member's consumers, and the stale `SECOND_CONSUMER_PENDING` entries. */
+/**
+ * The contract reading: every contract member's consumers, the stale `SECOND_CONSUMER_PENDING` and `STAMPED_MEMBERS`
+ * entries and never-converted segments, and the stamped member guard's refusals.
+ */
 interface ContractReading {
   /** Each member with one consumer and no pending entry excusing it, to that consumer. */
   readonly singles: Readonly<Record<string, string>>;
@@ -1631,6 +1933,82 @@ interface ContractReading {
   /** Each branch form member, by name, to its consumers, sorted. */
   readonly branchForms: Readonly<Record<string, readonly string[]>>;
   readonly stale: readonly string[];
+  /** The refusal of each stamped member outside the never-converted segments that no `STAMPED_MEMBERS` entry names. */
+  readonly stamped: readonly string[];
+  /** The members of the `STAMPED_MEMBERS` entries that are `unclassified` and not stale, sorted. */
+  readonly unclassifiedStamped: readonly string[];
+}
+
+/** A required member with a none value, as the stamped member guard reads it. */
+interface RequiredReading {
+  readonly none: NoneValue;
+  /** The engines or packages holding it at any value at least once. */
+  readonly holders: number;
+  /** The engines or packages stating it: holding it at least once at a value other than its none value. */
+  readonly consumers: number;
+}
+
+/** Whether `member` is `segment` or lies under it: `<segment>.`, `<segment>[]` or `<segment>{}` and more. */
+function underSegment(member: string, segment: string): boolean {
+  return member === segment || [".", "[]", "{}"].some((step) => member.startsWith(`${segment}${step}`));
+}
+
+/**
+ * The stamped member guard over the required members' readings: the refusal of each stamped member (a required member
+ * with a none value, at most one consumer and more holders than consumers) outside the never-converted segments that
+ * no entry names; the stale entries and segments; and the unclassified entries' members.
+ */
+function stampedReading(
+  required: ReadonlyMap<string, RequiredReading>,
+  reached: ReadonlySet<string>,
+  entries: readonly StampedMember[],
+  segments: readonly NeverConvertedSegment[],
+  files: ReadonlySet<string>,
+  tree: Tree,
+): { stale: string[]; stamped: string[]; unclassified: string[] } {
+  const stale: string[] = [];
+  for (const { segment } of segments) {
+    if (!reached.has(segment)) {
+      stale.push(`NEVER_CONVERTED_SEGMENTS: ${segment} is no member the contract member walk reaches`);
+    }
+  }
+  const segmentOf = (member: string) => segments.find(({ segment }) => underSegment(member, segment))?.segment;
+  const listed = new Set<string>();
+  const unclassified: string[] = [];
+  for (const entry of entries) {
+    const problems: string[] = [];
+    if (listed.has(entry.member)) problems.push("is listed twice");
+    listed.add(entry.member);
+    const reading = required.get(entry.member);
+    if (reading === undefined) problems.push("is no required member with a none value");
+    else if (reading.consumers > 1) {
+      problems.push(`is stated by ${reading.consumers} shipped engines or packages, not at most one`);
+    }
+    const segment = segmentOf(entry.member);
+    if (segment !== undefined) problems.push(`lies under the never-converted segment ${segment}`);
+    if (entry.reason === "") problems.push("has an empty reason");
+    if (entry.fails === "unclassified") {
+      if (entry.probe !== undefined) {
+        problems.push("is unclassified and names a probe, which only a classified entry has");
+      }
+    } else if (entry.probe === undefined) {
+      problems.push("is classified and names no probe");
+    } else {
+      const problem = testTitleProblem(entry.probe.file, entry.probe.test, files, tree);
+      if (problem !== null) problems.push(`names the probe ${problem}`);
+    }
+    for (const problem of problems) stale.push(`STAMPED_MEMBERS: ${entry.member} ${problem}`);
+    if (problems.length === 0 && entry.fails === "unclassified") unclassified.push(entry.member);
+  }
+  const stamped: string[] = [];
+  for (const name of [...required.keys()].sort()) {
+    const { none, holders, consumers } = required.get(name) as RequiredReading;
+    if (consumers > 1 || holders <= consumers || listed.has(name) || segmentOf(name) !== undefined) continue;
+    stamped.push(
+      `STAMPED_MEMBERS: ${name} is a required member ${holders - consumers} shipped engines or packages hold only at its none value ${none}, and ${consumers} states it; no entry names it: make it optional under the rule in $defs/engineDeclaration's description, or name it in STAMPED_MEMBERS with the rule test it fails and its probe`,
+    );
+  }
+  return { stale, stamped, unclassified: unclassified.sort() };
 }
 
 /** Whether a member's steps are under `engines[]`, so its consumers are engines rather than packages. */
@@ -1693,8 +2071,9 @@ function branchConsumers(
 
 /**
  * Reads the contract members of a tree holding the manifest schema: each connection field name with the engines whose
- * `connection.fields` hold it, each optional or nullable member with the engines stating it (a member under
- * `engines[].`) or the packages stating it (any other), and each branch form with its consumers (`branchConsumers`).
+ * `connection.fields` hold it, each optional or nullable member and each required member with a none value
+ * (`noneValue`) with the engines stating it (a member under `engines[].`) or the packages stating it (any other), and
+ * each branch form with its consumers (`branchConsumers`).
  * A member with one consumer is single, unless a pending entry excuses it.
  */
 function readContract(
@@ -1702,8 +2081,10 @@ function readContract(
   declarations: readonly string[],
   packages: readonly ShippedPackage[],
   registerRows: readonly CountedRow[] | null,
-  pendingEntries: readonly SecondConsumerPending[],
+  lists: MeasureLists,
+  files: ReadonlySet<string>,
 ): ContractReading {
+  const pendingEntries = lists.secondConsumerPending;
   const schema = readJsonObject(tree, LANGUAGE_SCHEMA_FILE);
   const members = contractMembers(schema);
   const engines = shippedEngines(tree, declarations, packages, registerRows);
@@ -1718,16 +2099,22 @@ function readContract(
       stating.map(({ id }) => id),
     );
   }
-  for (const [name, steps] of members.pathMembers) {
-    consumers.set(
-      name,
-      engineLevel(steps)
-        ? engines.filter(({ instance }) => states(instance, steps.slice(2))).map(({ id }) => id)
-        : packages.filter(({ manifest }) => states(manifest, steps)).map(({ id }) => id),
-    );
-  }
+  const validator = pointerValidators(schema);
   const nodes = [...members.branchNodes.values()];
-  const forms = branchConsumers(nodes, branchValidators(schema, nodes), engines, packages);
+  const forms = branchConsumers(nodes, branchValidators(validator, nodes), engines, packages);
+  const required = new Map<string, RequiredReading>();
+  for (const [name, member] of members.pathMembers) {
+    const none = noneValue(name, member, validator);
+    if (none === undefined) continue;
+    const { steps } = member;
+    const holders = engineLevel(steps)
+      ? engines.map(({ id, instance }) => ({ id, values: valuesAt(instance, steps.slice(2)) }))
+      : packages.map(({ id, manifest }) => ({ id, values: valuesAt(manifest, steps) }));
+    const holding = holders.filter(({ values }) => values.length > 0);
+    const stating = holding.filter(({ values }) => states(values, none)).map(({ id }) => id);
+    consumers.set(name, stating);
+    if (!member.optional) required.set(name, { none, holders: holding.length, consumers: stating.length });
+  }
   for (const [name, stating] of forms) consumers.set(name, stating);
 
   const stale: string[] = [];
@@ -1765,7 +2152,16 @@ function readContract(
   }
   const branchForms: Record<string, readonly string[]> = {};
   for (const name of [...forms.keys()].sort()) branchForms[name] = [...(forms.get(name) as string[])].sort();
-  return { singles, pending, branchForms, stale };
+  const guard = stampedReading(
+    required,
+    new Set(members.pathMembers.keys()),
+    lists.stampedMembers,
+    lists.neverConvertedSegments,
+    files,
+    tree,
+  );
+  stale.push(...guard.stale);
+  return { singles, pending, branchForms, stale, stamped: guard.stamped, unclassifiedStamped: guard.unclassified };
 }
 
 /** Measures a tree: every gate and report counter, and the stale entries of the reviewed lists. */
@@ -1862,14 +2258,8 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
 
   const fileSet = new Set(files);
   const contract = fileSet.has(LANGUAGE_SCHEMA_FILE)
-    ? readContract(
-        tree,
-        declarations,
-        packages,
-        registerFiles.length === 0 ? null : registerRows,
-        lists.secondConsumerPending,
-      )
-    : { singles: {}, pending: {}, branchForms: {}, stale: [] };
+    ? readContract(tree, declarations, packages, registerFiles.length === 0 ? null : registerRows, lists, fileSet)
+    : { singles: {}, pending: {}, branchForms: {}, stale: [], stamped: [], unclassifiedStamped: [] };
   stale.push(...contract.stale);
   const ledger = fileSet.has(PARITY_LEDGER_FILE) ? readLedger(tree.read(PARITY_LEDGER_FILE)) : EMPTY_LEDGER;
   const parityRefusals = ledgerRefusals(ledger, packaged, fileSet, tree);
@@ -1901,6 +2291,7 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
     "parity.openGaps": openGaps.length,
     "coreSource.filesWithEngineInPath": pathFiles.length,
     "contract.singleConsumerMembers": Object.keys(contract.singles).length,
+    "contract.unclassifiedStampedMembers": contract.unclassifiedStamped.length,
     ...forkCounts,
   };
   return {
@@ -1914,6 +2305,7 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
         "parity.closedGapIds": [...new Set(closedGaps.map((gap) => gap.id))].sort(),
         "coreSource.filesWithEngineInPathList": pathFiles,
         "contract.singleConsumerMemberNames": Object.keys(contract.singles).sort(),
+        "contract.unclassifiedStampedMemberNames": [...contract.unclassifiedStamped],
       },
     },
     report: {
@@ -1938,6 +2330,7 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
     lineGateFiles: { "coreGenerated.lines": generated, "statementLanguages.lines": statementLanguageModules },
     legacyForkFiles: forks,
     stale,
+    stamped: contract.stamped,
     unclassified,
     singleConsumers: contract.singles,
     pendingConsumers: contract.pending,
@@ -2093,6 +2486,13 @@ export function compareWithBaseline(
       "contract.singleConsumerMemberNames",
       "is a contract member only one shipped engine or package states, and the baseline does not list it",
       "is no longer a single-consumer member",
+    ),
+    ...listFindings(
+      baseline,
+      current,
+      "contract.unclassifiedStampedMemberNames",
+      "is an unclassified STAMPED_MEMBERS entry, and the baseline does not list it",
+      "is no longer an unclassified stamped member",
     ),
   );
   const outside = ids.length > 0 || counters.some(({ name, finding }) => finding !== null && name !== PARITY_COUNTER);
@@ -2255,6 +2655,8 @@ export function main(argv: readonly string[], io: Io): number {
       nonEnginePackages: NON_ENGINE_PACKAGES,
       pathExceptions: PATH_EXCEPTIONS,
       secondConsumerPending: SECOND_CONSUMER_PENDING,
+      stampedMembers: STAMPED_MEMBERS,
+      neverConvertedSegments: NEVER_CONVERTED_SEGMENTS,
     },
   );
   if (parity) {
@@ -2282,9 +2684,15 @@ export function main(argv: readonly string[], io: Io): number {
     io.log(`report contract.branchForms.consumers ${JSON.stringify(measured.branchForms)}`);
     return 0;
   }
-  if (measured.stale.length > 0) {
+  if (measured.stale.length > 0 || measured.stamped.length > 0) {
     for (const line of measured.stale) io.error(line);
-    io.error("The baseline is not rewritten: remove or correct each stale entry above.");
+    if (measured.stale.length > 0) io.error("The baseline is not rewritten: remove or correct each stale entry above.");
+    for (const line of measured.stamped) io.error(line);
+    if (measured.stamped.length > 0) {
+      io.error(
+        "The baseline is not rewritten: make each stamped member above optional under the rule, or name it in STAMPED_MEMBERS.",
+      );
+    }
     return 1;
   }
   if (measured.unclassified.length > 0) {

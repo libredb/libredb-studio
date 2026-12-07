@@ -13,6 +13,8 @@
  * The single-consumer contract members (#2778) are read from a planted manifest schema; a planted tree holding the
  * schema also holds the eight language machinery modules, since the language machinery report refuses a tree holding
  * some of its nine files but not all (`contractTree`).
+ * The stamped required members (#3247), with the reviewed `STAMPED_MEMBERS` and `NEVER_CONVERTED_SEGMENTS` lists, are
+ * read from the same planted schema; the planted lists default to empty, as the pending list does.
  */
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -34,6 +36,8 @@ import {
   main,
   type Measurement,
   measure,
+  NEVER_CONVERTED_SEGMENTS,
+  type NeverConvertedSegment,
   NON_ENGINE_GENERATED,
   NON_ENGINE_PACKAGES,
   type NonEnginePackage,
@@ -46,7 +50,9 @@ import {
   realIo,
   renderBaseline,
   SECOND_CONSUMER_PENDING,
+  STAMPED_MEMBERS,
   type SecondConsumerPending,
+  type StampedMember,
 } from "../../scripts/isolation-ratchet";
 import { INWARD_IMPORTS } from "./lib/db/provider-imports/inward-allowlist";
 
@@ -69,6 +75,8 @@ interface Lists {
   readonly nonEnginePackages?: readonly NonEnginePackage[];
   readonly pathExceptions?: readonly PathException[];
   readonly secondConsumerPending?: readonly SecondConsumerPending[];
+  readonly stampedMembers?: readonly StampedMember[];
+  readonly neverConvertedSegments?: readonly NeverConvertedSegment[];
 }
 
 function tree(files: Files) {
@@ -89,6 +97,8 @@ function measureFiles(extra: Files, lists: Lists = {}, base: Files = BASE): Meas
     nonEnginePackages: lists.nonEnginePackages ?? NON_ENGINE_PACKAGES,
     pathExceptions: lists.pathExceptions ?? [],
     secondConsumerPending: lists.secondConsumerPending ?? [],
+    stampedMembers: lists.stampedMembers ?? [],
+    neverConvertedSegments: lists.neverConvertedSegments ?? [],
   });
 }
 
@@ -212,13 +222,15 @@ function ledgerRefusal(text: string): string {
  * `connection.fields` hold names of the planted `fieldName` enum, whose `objects` and `objects.keyScan` are optional,
  * and whose `grants` is the planted `engineGrant` form with two optional reasons; the root's optional `calls` holds an
  * optional `sessions`. It also holds `$defs.engineDeclaration.properties.statementLanguageData`, which the language
- * machinery report requires of a schema. Its `$id` is what the walk compiles a `oneOf` or `anyOf` branch under.
+ * machinery report requires of a schema. Its `$id` is what the walk compiles a `oneOf` or `anyOf` branch and each
+ * schema at a required member under. Its `engines` refuses an empty list by `minItems: 1`, as the real schema's does,
+ * since a required list admitting an empty one is itself a counted member.
  */
 const CONTRACT_SCHEMA = {
   $id: "urn:test:provider-manifest",
   type: "object",
   properties: {
-    engines: { type: "array", items: { $ref: "#/$defs/engineDeclaration" } },
+    engines: { type: "array", items: { $ref: "#/$defs/engineDeclaration" }, minItems: 1 },
     calls: { type: "object", properties: { sessions: { type: "boolean" } } },
   },
   required: ["engines"],
@@ -347,6 +359,8 @@ const REAL_LISTS = {
   nonEnginePackages: NON_ENGINE_PACKAGES,
   pathExceptions: PATH_EXCEPTIONS,
   secondConsumerPending: SECOND_CONSUMER_PENDING,
+  stampedMembers: STAMPED_MEMBERS,
+  neverConvertedSegments: NEVER_CONVERTED_SEGMENTS,
 };
 
 describe("naming an engine in hand-written core", () => {
@@ -565,6 +579,8 @@ describe("engine ids and packages", () => {
       nonEnginePackages: NON_ENGINE_PACKAGES,
       pathExceptions: [],
       secondConsumerPending: [],
+      stampedMembers: [],
+      neverConvertedSegments: [],
     });
 
     expect(measured.baseline.counters.enginesInPackages).toBe(1);
@@ -1408,7 +1424,7 @@ describe("single-consumer contract members", () => {
     const { $id, ...noId } = SLOT_SCHEMA;
     expect($id).toBe("urn:test:provider-manifest");
     expect(contractRefusal({}, noId)).toBe(
-      `${LANGUAGE_SCHEMA_FILE}: the contract member walk reaches a oneOf or anyOf branch form at engines[].slot in a schema with no string $id, under which it compiles each branch`,
+      `${LANGUAGE_SCHEMA_FILE}: the contract member walk reaches a oneOf or anyOf branch form at engines[].slot in a schema with no string $id, under which it compiles each branch form and each required member's schema`,
     );
     // A schema ajv refuses to compile is refused with ajv's message.
     const unknownKeyword = withEngineMembers({
@@ -1430,6 +1446,281 @@ describe("single-consumer contract members", () => {
     expect(contractRefusal({}, nested)).toBe(
       `${LANGUAGE_SCHEMA_FILE}: the contract member walk reaches two oneOf or anyOf nodes at engines[].slot, /$defs/engineDeclaration/properties/slot and /$defs/inner, so it cannot tell which one a stated value entered`,
     );
+  });
+
+  /** A required boolean and a required nullable record, each stated by alpha alone, beside a list of heads. */
+  const NONE_MEMBERS = { flag: { type: "boolean" }, record: { type: ["object", "null"] } };
+  /** Alpha states heads, flag and record; beta and gamma hold each at its none value, or leave heads out. */
+  const statedByAlpha = (none: Record<string, unknown>): Files => ({
+    ...declaration("alpha", ["host"], { heads: ["top"], flag: true, record: {} }),
+    ...declaration("gamma", ["host"], { ...none, flag: false, record: null }),
+    ...manifest("beta", [packagedEngine("beta", ["host"], { ...none, flag: false, record: null })]),
+  });
+
+  test("a required member with exactly one none value is stated by holding another value, so a required list one engine states non-empty is a single-consumer member", () => {
+    const schema = withEngineMembers({ heads: { type: "array", items: { type: "string" } }, ...NONE_MEMBERS }, [
+      "heads",
+      "flag",
+      "record",
+    ]);
+    const measured = measureSchema(statedByAlpha({ heads: [] }), schema);
+
+    // An empty list, false and null are each member's one none value, so beta and gamma state none of them.
+    expect(measured.singleConsumers).toEqual({
+      "engines[].flag": "alpha",
+      "engines[].heads": "alpha",
+      "engines[].record": "alpha",
+    });
+    expect(measured.baseline.counters[SINGLE]).toBe(3);
+  });
+
+  test("making that member optional, its empty list refused by minItems 1 and left out where the engine has none, leaves the single-consumer count and names unchanged", () => {
+    const required = withEngineMembers({ heads: { type: "array", items: { type: "string" } }, ...NONE_MEMBERS }, [
+      "heads",
+      "flag",
+      "record",
+    ]);
+    const optional = withEngineMembers(
+      { heads: { type: "array", items: { type: "string" }, minItems: 1 }, ...NONE_MEMBERS },
+      ["flag", "record"],
+    );
+    const stamped = measureSchema(statedByAlpha({ heads: [] }), required);
+    const leftOut = measureSchema(statedByAlpha({}), optional);
+
+    expect(leftOut.baseline.counters[SINGLE]).toBe(stamped.baseline.counters[SINGLE] as number);
+    expect(leftOut.baseline.ids[SINGLE_NAMES]).toEqual(stamped.baseline.ids[SINGLE_NAMES] as string[]);
+    expect(leftOut.singleConsumers).toEqual(stamped.singleConsumers);
+  });
+
+  test("a required member whose schemas admit null has null as its none value, and one with two none values and no null, with none, or whose schemas at one path admit different none values is not counted", () => {
+    const schema = withEngineMembers(
+      {
+        // Admits null and an empty list: null is its none value, so an empty list states it.
+        arrayOrNull: { type: ["array", "null"], items: { type: "string" } },
+        // Admits false and an empty list and no null: no single none value.
+        falseOrEmpty: { enum: [false, [], "on"] },
+        // Admits none of null, false and an empty list.
+        mode: { enum: ["fast", "slow"] },
+        // Its offered member is const true in one branch and const false in the other.
+        tunnel: { oneOf: [{ $ref: "#/$defs/on" }, { $ref: "#/$defs/off" }] },
+      },
+      ["arrayOrNull", "falseOrEmpty", "mode", "tunnel"],
+      {
+        on: {
+          type: "object",
+          properties: { offered: { const: true }, port: { type: "integer" } },
+          required: ["offered", "port"],
+          additionalProperties: false,
+        },
+        off: {
+          type: "object",
+          properties: { offered: { const: false } },
+          required: ["offered"],
+          additionalProperties: false,
+        },
+      },
+    );
+    const none = { arrayOrNull: null, falseOrEmpty: false, mode: "slow", tunnel: { offered: false } };
+    const measured = measureSchema(
+      {
+        ...declaration("alpha", ["host"], {
+          arrayOrNull: [],
+          falseOrEmpty: "on",
+          mode: "fast",
+          tunnel: { offered: true, port: 22 },
+        }),
+        ...declaration("gamma", ["host"], none),
+        ...manifest("beta", [packagedEngine("beta", ["host"], { ...none, falseOrEmpty: [] })]),
+      },
+      schema,
+    );
+
+    // The tunnel's branch forms count as before; its offered member, its port, the two enums and falseOrEmpty do not.
+    expect(measured.singleConsumers).toEqual({
+      "engines[].arrayOrNull": "alpha",
+      "engines[].tunnel|on": "alpha",
+    });
+    expect(measured.branchForms).toEqual({
+      "engines[].tunnel|off": ["beta", "gamma"],
+      "engines[].tunnel|on": ["alpha"],
+    });
+  });
+});
+
+describe("stamped required members", () => {
+  /** A required list of heads, each engine's none value an empty list. */
+  const HEADS_SCHEMA = withEngineMembers({ heads: { type: "array", items: { type: "string" } } }, ["heads"]);
+  /** The planted schema's required statementLanguageData admits only null, so every planted engine stamps it. */
+  const LANGUAGE_SEGMENT: NeverConvertedSegment = {
+    segment: "engines[].statementLanguageData",
+    reason: "pinned by the language digest",
+  };
+  const PROBE_FILE = "tests/unit/heads.test.ts";
+  const PROBE_TITLE = "a statement of heads refuses more";
+  /** Alpha, gamma and beta (a package) each holding heads at the given value. */
+  const holding = (alpha: unknown, gamma: unknown, beta: unknown): Files => ({
+    ...declaration("alpha", ["host"], { heads: alpha }),
+    ...declaration("gamma", ["host"], { heads: gamma }),
+    ...manifest("beta", [packagedEngine("beta", ["host"], { heads: beta })]),
+    [PROBE_FILE]: `test("${PROBE_TITLE}", () => {});\n`,
+  });
+  const measureStamped = (
+    extra: Files,
+    entries: readonly StampedMember[] = [],
+    schema: unknown = HEADS_SCHEMA,
+    segments: readonly NeverConvertedSegment[] = [LANGUAGE_SEGMENT],
+  ) => measureFiles({}, { stampedMembers: entries, neverConvertedSegments: segments }, contractTree(extra, schema));
+  const UNCLASSIFIED: StampedMember = { member: "engines[].heads", fails: "unclassified", reason: "not yet read" };
+  const CLASSIFIED: StampedMember = {
+    member: "engines[].heads",
+    fails: "direction",
+    probe: { file: PROBE_FILE, test: PROBE_TITLE },
+    reason: "a stated head refuses a statement the empty list resolves",
+  };
+  const refusal = (holders: number, consumers: number) =>
+    `STAMPED_MEMBERS: engines[].heads is a required member ${holders} shipped engines or packages hold only at its none value [], and ${consumers} states it; no entry names it: make it optional under the rule in $defs/engineDeclaration's description, or name it in STAMPED_MEMBERS with the rule test it fails and its probe`;
+
+  test("a required member at most one engine states, held by another at its none value only, is refused unless STAMPED_MEMBERS names it", () => {
+    const one = holding(["top"], [], []);
+
+    expect(measureStamped(one).stamped).toEqual([refusal(2, 1)]);
+    expect(measureStamped(holding([], [], [])).stamped).toEqual([refusal(3, 0)]);
+    for (const entry of [UNCLASSIFIED, CLASSIFIED]) {
+      const named = measureStamped(one, [entry]);
+      expect({ entry: entry.fails, stamped: named.stamped, stale: named.stale }).toEqual({
+        entry: entry.fails,
+        stamped: [],
+        stale: [],
+      });
+    }
+  });
+
+  test("a STAMPED_MEMBERS entry is stale when its member is no required member with a none value, has two consumers, lies under a never-converted segment, or is listed twice, and may name a member with one holder", () => {
+    const optional = withEngineMembers({ heads: { type: "array", items: { type: "string" }, minItems: 1 } });
+    expect(measureStamped(holding(["top"], ["a"], ["b"]), [UNCLASSIFIED], optional).stale).toEqual([
+      "STAMPED_MEMBERS: engines[].heads is no required member with a none value",
+    ]);
+    const nothing = { ...UNCLASSIFIED, member: "engines[].nothing" };
+    expect(measureStamped(holding(["top"], [], []), [UNCLASSIFIED, nothing]).stale).toEqual([
+      "STAMPED_MEMBERS: engines[].nothing is no required member with a none value",
+    ]);
+
+    const two = measureStamped(holding(["top"], ["top"], []), [UNCLASSIFIED]);
+    expect(two.stale).toEqual([
+      "STAMPED_MEMBERS: engines[].heads is stated by 2 shipped engines or packages, not at most one",
+    ]);
+    expect(two.stamped).toEqual([]);
+
+    const language = { ...UNCLASSIFIED, member: "engines[].statementLanguageData" };
+    expect(measureStamped(holding(["top"], [], []), [UNCLASSIFIED, language]).stale).toEqual([
+      "STAMPED_MEMBERS: engines[].statementLanguageData lies under the never-converted segment engines[].statementLanguageData",
+    ]);
+
+    const twice = measureStamped(holding(["top"], [], []), [UNCLASSIFIED, UNCLASSIFIED]);
+    expect(twice.stale).toEqual(["STAMPED_MEMBERS: engines[].heads is listed twice"]);
+    expect(twice.stamped).toEqual([]);
+
+    // Only alpha holds heads: it is not stamped, and an entry may still record its verdict.
+    const alone = measureStamped(
+      {
+        ...declaration("alpha", ["host"], { heads: ["top"] }),
+        ...declaration("gamma", ["host"]),
+        [PROBE_FILE]: `test("${PROBE_TITLE}", () => {});\n`,
+      },
+      [CLASSIFIED],
+    );
+    expect({ stamped: alone.stamped, stale: alone.stale }).toEqual({ stamped: [], stale: [] });
+  });
+
+  test("a classified entry names a probe the tree holds as a test title, and an unclassified one names none", () => {
+    const one = holding(["top"], [], []);
+    const staleOf = (entry: StampedMember, files: Files = one) => measureStamped(files, [entry]).stale;
+    const noProbe: StampedMember = { member: CLASSIFIED.member, fails: CLASSIFIED.fails, reason: CLASSIFIED.reason };
+
+    expect(staleOf(noProbe)).toEqual(["STAMPED_MEMBERS: engines[].heads is classified and names no probe"]);
+    const elsewhere = { ...CLASSIFIED, probe: { file: "tests/unit/other.test.ts", test: PROBE_TITLE } };
+    expect(staleOf(elsewhere)).toEqual([
+      "STAMPED_MEMBERS: engines[].heads names the probe tests/unit/other.test.ts, which the tree does not hold",
+    ]);
+    const source = { ...CLASSIFIED, probe: { file: "src/lib/heads.ts", test: PROBE_TITLE } };
+    expect(staleOf(source, { ...one, "src/lib/heads.ts": `"${PROBE_TITLE}";\n` })).toEqual([
+      "STAMPED_MEMBERS: engines[].heads names the probe src/lib/heads.ts, which is no test code file",
+    ]);
+    const unquoted = { ...CLASSIFIED, probe: { file: PROBE_FILE, test: "heads" } };
+    expect(staleOf(unquoted)).toEqual([
+      `STAMPED_MEMBERS: engines[].heads names the probe the test "heads", which ${PROBE_FILE} holds as no whole quoted literal`,
+    ]);
+    expect(staleOf({ ...UNCLASSIFIED, probe: CLASSIFIED.probe })).toEqual([
+      "STAMPED_MEMBERS: engines[].heads is unclassified and names a probe, which only a classified entry has",
+    ]);
+    expect(staleOf({ ...CLASSIFIED, reason: "" })).toEqual(["STAMPED_MEMBERS: engines[].heads has an empty reason"]);
+  });
+
+  test("a stamped member under a never-converted segment is not refused, and a segment the walk does not reach is stale", () => {
+    const POLICY: NeverConvertedSegment = {
+      segment: "engines[].policy",
+      reason: "claims read at their restrictive value",
+    };
+    const schema = withEngineMembers(
+      {
+        heads: { type: "array", items: { type: "string" } },
+        policy: { type: "object", properties: { x: { type: "boolean" } }, required: ["x"] },
+      },
+      ["heads", "policy"],
+    );
+    const files = {
+      ...declaration("alpha", ["host"], { heads: ["top"], policy: { x: true } }),
+      ...declaration("gamma", ["host"], { heads: ["top"], policy: { x: false } }),
+      ...manifest("beta", [packagedEngine("beta", ["host"], { heads: ["top"], policy: { x: false } })]),
+    };
+
+    const under = measureStamped(files, [], schema, [LANGUAGE_SEGMENT, POLICY]);
+    expect({ stamped: under.stamped, stale: under.stale }).toEqual({ stamped: [], stale: [] });
+    expect(measureStamped(files, [], schema).stamped).toEqual([
+      "STAMPED_MEMBERS: engines[].policy.x is a required member 2 shipped engines or packages hold only at its none value false, and 1 states it; no entry names it: make it optional under the rule in $defs/engineDeclaration's description, or name it in STAMPED_MEMBERS with the rule test it fails and its probe",
+    ]);
+    expect(
+      measureStamped(holding(["top"], ["top"], ["top"]), [], HEADS_SCHEMA, [LANGUAGE_SEGMENT, POLICY]).stale,
+    ).toEqual(["NEVER_CONVERTED_SEGMENTS: engines[].policy is no member the contract member walk reaches"]);
+  });
+
+  test("contract.unclassifiedStampedMembers counts the unclassified entries and their names, and classifying one is an improvement", () => {
+    const one = holding(["top"], [], []);
+    const unclassified = measureStamped(one, [UNCLASSIFIED]).baseline;
+    const classified = measureStamped(one, [CLASSIFIED]).baseline;
+
+    expect(unclassified.counters["contract.unclassifiedStampedMembers"]).toBe(1);
+    expect(unclassified.ids["contract.unclassifiedStampedMemberNames"]).toEqual(["engines[].heads"]);
+    expect(classified.counters["contract.unclassifiedStampedMembers"]).toBe(0);
+    expect(classified.ids["contract.unclassifiedStampedMemberNames"]).toEqual([]);
+    // A stale entry counts nothing.
+    expect(
+      measureStamped(holding(["top"], ["top"], []), [UNCLASSIFIED]).baseline.counters[
+        "contract.unclassifiedStampedMembers"
+      ],
+    ).toBe(0);
+
+    expect(compareWithBaseline(unclassified, classified)).toEqual([
+      {
+        kind: "better",
+        message: `contract.unclassifiedStampedMembers: baseline 1, now 0, an improvement; ${REGENERATE}`,
+      },
+      {
+        kind: "better",
+        message: `contract.unclassifiedStampedMemberNames: engines[].heads is no longer an unclassified stamped member; ${REGENERATE}`,
+      },
+    ]);
+    expect(compareWithBaseline(classified, unclassified)).toEqual([
+      {
+        kind: "worse",
+        message: "contract.unclassifiedStampedMembers: baseline 0, now 1; it may only fall",
+      },
+      {
+        kind: "worse",
+        message:
+          "contract.unclassifiedStampedMemberNames: engines[].heads is an unclassified STAMPED_MEMBERS entry, and the baseline does not list it",
+      },
+    ]);
   });
 });
 
@@ -1962,6 +2253,11 @@ describe("direction and messages", () => {
     "coreSource.filesWithEngineInPath": { "src/lib/explain/alpha-x.ts": "" },
     // One planted declaration states a planted field name no other engine states.
     "contract.singleConsumerMembers": contractTree(declaration("alpha", ["region"])),
+    // A planted required list alpha states and gamma stamps empty, named by an unclassified entry.
+    "contract.unclassifiedStampedMembers": contractTree(
+      { ...declaration("alpha", ["host"], { heads: ["top"] }), ...declaration("gamma", ["host"], { heads: [] }) },
+      withEngineMembers({ heads: { type: "array", items: { type: "string" } } }, ["heads"]),
+    ),
     "legacyForks.offersLegacyProvider": { "src/lib/fork.ts": "if (record.offers.legacyProvider) return;\n" },
     "legacyForks.legacyProviderType": { "src/lib/fork.ts": "const type = legacyProviderType(record);\n" },
     "legacyForks.legacyConnection": { "src/lib/fork.ts": "const connection = legacyConnection(record, input);\n" },
@@ -1976,6 +2272,10 @@ describe("direction and messages", () => {
       const before = measureFiles({}, { inward: [] }).baseline;
       const after = measureFiles(files, {
         inward: name === "inwardImportPairs" ? [{ modules: ["a.ts"] }] : [],
+        stampedMembers:
+          name === "contract.unclassifiedStampedMembers"
+            ? [{ member: "engines[].heads", fails: "unclassified", reason: "not yet read" }]
+            : [],
       }).baseline;
       const findings = compareWithBaseline(before, after);
       const own = findings.find((finding) => finding.message.startsWith(`${name}:`));
@@ -2162,6 +2462,8 @@ function measureForks(files: Files): Measurement {
     nonEnginePackages: [],
     pathExceptions: [],
     secondConsumerPending: [],
+    stampedMembers: [],
+    neverConvertedSegments: [],
   });
 }
 
@@ -2300,6 +2602,7 @@ describe("the baseline file", () => {
       "parity.closedGapIds",
       "coreSource.filesWithEngineInPathList",
       "contract.singleConsumerMemberNames",
+      "contract.unclassifiedStampedMemberNames",
     ]);
     expect(GATE_COUNTERS.slice(-FORK_COUNTERS.length).map((counter) => counter.name)).toEqual([...FORK_COUNTERS]);
     for (const name of REPORT_COUNTERS) expect(JSON.stringify(parsed)).not.toContain(`"${name}"`);
@@ -2713,6 +3016,29 @@ describe("the command line", () => {
     expect(out.error.at(-1)).toBe("The baseline is not rewritten: remove or correct each stale entry above.");
   });
 
+  test("--write refuses a stamped member no entry names, after any stale entry, each list with its own closing sentence", () => {
+    const schema = withEngineMembers({ heads: { type: "array", items: { type: "string" } } }, ["heads"]);
+    const files = contractTree(
+      { ...declaration("alpha", ["host"], { heads: ["top"] }), ...declaration("gamma", ["host"], { heads: [] }) },
+      schema,
+    );
+    const { io, out } = fakeIo(files, null);
+
+    expect(main(["--write"], io)).toBe(1);
+    expect(out.written).toEqual([]);
+    const stale = measureForCli(files).stale;
+    expect(stale.length).toBeGreaterThan(0);
+    expect(out.error).toEqual([
+      ...stale,
+      "The baseline is not rewritten: remove or correct each stale entry above.",
+      ...measureForCli(files).stamped,
+      "The baseline is not rewritten: make each stamped member above optional under the rule, or name it in STAMPED_MEMBERS.",
+    ]);
+    expect(out.error).toContain(
+      "STAMPED_MEMBERS: engines[].heads is a required member 1 shipped engines or packages hold only at its none value [], and 1 states it; no entry names it: make it optional under the rule in $defs/engineDeclaration's description, or name it in STAMPED_MEMBERS with the rule test it fails and its probe",
+    );
+  });
+
   test("--write refuses a rise of a fork gate and takes its fall", () => {
     const without = withExceptionLines();
     const withFork = { ...without, "src/lib/fork.ts": "if (record.offers.legacyProvider) return;\n" };
@@ -2892,6 +3218,7 @@ describe("the working tree", () => {
     );
 
     expect(measured.stale).toEqual([]);
+    expect(measured.stamped).toEqual([]);
     expect(measured.unclassified).toEqual([]);
     expect(compareWithBaseline(committed, measured.baseline)).toEqual([]);
     expect(committedText === renderBaseline(measured.baseline) ? "exact" : `not exact: ${REGENERATE}`).toBe("exact");
