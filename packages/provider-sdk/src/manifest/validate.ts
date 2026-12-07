@@ -62,6 +62,8 @@ import {
   type ObjectKind,
   type ProfileComposition,
   type ProviderManifest,
+  type ResourceField,
+  type ResourceKind,
   type SqlDialect,
   type StatementLanguage,
   type TlsMode,
@@ -336,6 +338,20 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "discovery-env-match-duplicate",
   "discovery-label-duplicate",
   "discovery-variant-unmatched",
+  "resource-discovery-without-default-port",
+  "resource-kind-slug-duplicate",
+  "resource-kind-resource-duplicate",
+  "resource-kind-label-duplicate",
+  "resource-field-id-duplicate",
+  "resource-field-reference-unknown",
+  "resource-field-absent-misplaced",
+  "resource-template-slot-unknown",
+  "resource-secret-key-repeated",
+  "resource-supplied-key-unkept",
+  "resource-supplied-secret-untyped",
+  "resource-refusal-id-duplicate",
+  "resource-refusal-slot-unknown",
+  "resource-pointer-outside-spec",
 ] as const);
 
 export type SchemaRefusalRule = (typeof SCHEMA_REFUSAL_RULES)[number];
@@ -3365,6 +3381,8 @@ function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
   refusals.push(...sampleRuleRefusals(engine, at));
   refusals.push(...discoveryRuleRefusals(engine, at));
   refusals.push(...discoveryRepeatRefusals([engine], () => at));
+  refusals.push(...resourceDiscoveryRefusals(engine, at));
+  refusals.push(...resourceKindRepeatRefusals([engine], () => at));
   return refusals;
 }
 
@@ -3509,6 +3527,207 @@ function discoveryRepeatRefusals(
         refusals.push(schemaRefusal("discovery-env-match-duplicate", `${pointer}/envMatch`));
       }
       matches.add(envMatch);
+    });
+  });
+  return refusals;
+}
+
+/** A slot of a resource kind's name template: a field id, or `name` or `user`, in braces. */
+const RESOURCE_TEMPLATE_SLOT = /\{([a-z][A-Za-z0-9]{0,31})\}/g;
+
+/** A slot of a resource discovery refusal's sentence, in braces. */
+const RESOURCE_REFUSAL_SLOT = /\{([a-z][a-z0-9]{0,31})\}/g;
+
+/** The slots a resource discovery refusal's sentence may hold, each filled from a name and never from a Secret value. */
+const RESOURCE_REFUSAL_SLOTS: readonly string[] = Object.freeze(["secret", "user", "service", "name", "namespace"]);
+
+/** The member every path a resource kind reads from the resource itself starts under. */
+const RESOURCE_SPEC = "/spec/";
+
+function slotsOf(text: string, slot: RegExp): string[] {
+  return Array.from(text.matchAll(slot), (match) => match[1] ?? "");
+}
+
+/**
+ * A field reference's refusal at `pointer`: `id` names no field of `fields`, the level the referring member reads, or a
+ * field of a class other than `as`, or a list field, whose value is never the one value the member reads.
+ */
+function resourceFieldReferenceRefusals(
+  fields: readonly ResourceField[],
+  id: string | null,
+  as: ResourceField["as"],
+  pointer: string,
+): SchemaRefusal[] {
+  if (id === null) return [];
+  const field = fields.find((candidate) => candidate.id === id);
+  if (field !== undefined && field.as === as && field.each === undefined) return [];
+  return [schemaRefusal("resource-field-reference-unknown", pointer)];
+}
+
+/**
+ * The rules of one resource kind the schema cannot state, at their pointers under `pointer`. A field id is stated once
+ * among the kind's fields and its users' fields (`resource-field-id-duplicate`), since a template slot and the function's
+ * values name a field by it. A field reference names a field of its member's level and class that is one value
+ * (`resource-field-reference-unknown`): `tlsField` a boolean field of the resource, `service.nameField` a serviceName
+ * field of the resource, `secret.supplied.field` a reference field of the resource, and `users.secretNameField` an
+ * objectName field of the users. An absent text is stated only on a user field of one text value
+ * (`resource-field-absent-misplaced`), the only field a template or the function reads in a missing value's place. A
+ * template holds only its slots (`resource-template-slot-unknown`): `{name}` in the Service's, and in the Secret's also
+ * `{user}` where the kind has users and the id of a user field that states an absent text. A key the operator also
+ * writes is never kept (`resource-secret-key-repeated`), a supplied Secret's required key is kept
+ * (`resource-supplied-key-unkept`), and a supplied Secret is never beside the generic type Opaque
+ * (`resource-supplied-secret-untyped`), so an untied generic Secret is never kept. A path read from the resource, a field
+ * of the resource's, the user list's or a reserve path, starts under its spec, and a field of the resource is never in
+ * the user list (`resource-pointer-outside-spec`), so discovery reads no member the operator writes and no user's member
+ * as the resource's.
+ */
+function resourceKindRefusals(kind: ResourceKind, pointer: string): SchemaRefusal[] {
+  const refusals: SchemaRefusal[] = [];
+  const fields = kind.fields ?? absentReading("engines[].resourceDiscovery.kinds[].fields");
+  const users = kind.users ?? absentReading("engines[].resourceDiscovery.kinds[].users");
+  const userFields = users?.fields ?? absentReading("engines[].resourceDiscovery.kinds[].users.fields");
+  const usersAt = users?.at ?? null;
+
+  const ids = new Set<string>();
+  const leveled: [field: ResourceField, at: string, user: boolean][] = [
+    ...fields.map((field, index): [ResourceField, string, boolean] => [field, `${pointer}/fields/${index}`, false]),
+    ...userFields.map((field, index): [ResourceField, string, boolean] => [
+      field,
+      `${pointer}/users/fields/${index}`,
+      true,
+    ]),
+  ];
+  for (const [field, at, user] of leveled) {
+    if (ids.has(field.id)) refusals.push(schemaRefusal("resource-field-id-duplicate", `${at}/id`));
+    ids.add(field.id);
+    if (field.absent !== undefined && (!user || field.each !== undefined || field.as === "boolean")) {
+      refusals.push(schemaRefusal("resource-field-absent-misplaced", `${at}/absent`));
+    }
+    if (user) continue;
+    const outside = !field.at.startsWith(RESOURCE_SPEC);
+    const inUsers = usersAt !== null && (field.at === usersAt || field.at.startsWith(`${usersAt}/`));
+    if (outside || inUsers) refusals.push(schemaRefusal("resource-pointer-outside-spec", `${at}/at`));
+  }
+
+  const { service, secret } = kind;
+  const supplied = secret.supplied ?? absentReading("engines[].resourceDiscovery.kinds[].secret.supplied");
+  refusals.push(
+    ...resourceFieldReferenceRefusals(
+      fields,
+      kind.tlsField ?? absentReading("engines[].resourceDiscovery.kinds[].tlsField"),
+      "boolean",
+      `${pointer}/tlsField`,
+    ),
+    ...resourceFieldReferenceRefusals(
+      fields,
+      service.nameField ?? absentReading("engines[].resourceDiscovery.kinds[].service.nameField"),
+      "serviceName",
+      `${pointer}/service/nameField`,
+    ),
+    ...resourceFieldReferenceRefusals(fields, supplied?.field ?? null, "reference", `${pointer}/secret/supplied/field`),
+    ...resourceFieldReferenceRefusals(
+      userFields,
+      users?.secretNameField ?? absentReading("engines[].resourceDiscovery.kinds[].users.secretNameField"),
+      "objectName",
+      `${pointer}/users/secretNameField`,
+    ),
+  );
+
+  if (slotsOf(service.name, RESOURCE_TEMPLATE_SLOT).some((slot) => slot !== "name")) {
+    refusals.push(schemaRefusal("resource-template-slot-unknown", `${pointer}/service/name`));
+  }
+  const secretSlots = new Set(["name"]);
+  if (users !== null) secretSlots.add("user");
+  for (const field of userFields) if (field.absent !== undefined) secretSlots.add(field.id);
+  if (slotsOf(secret.name, RESOURCE_TEMPLATE_SLOT).some((slot) => !secretSlots.has(slot))) {
+    refusals.push(schemaRefusal("resource-template-slot-unknown", `${pointer}/secret/name`));
+  }
+
+  (secret.others ?? absentReading("engines[].resourceDiscovery.kinds[].secret.others")).forEach((key, index) => {
+    if (secret.kept.includes(key)) {
+      refusals.push(schemaRefusal("resource-secret-key-repeated", `${pointer}/secret/others/${index}`));
+    }
+  });
+  if (supplied !== null) {
+    supplied.required.forEach((key, index) => {
+      if (!secret.kept.includes(key)) {
+        refusals.push(schemaRefusal("resource-supplied-key-unkept", `${pointer}/secret/supplied/required/${index}`));
+      }
+    });
+    if (secret.type === "Opaque") {
+      refusals.push(schemaRefusal("resource-supplied-secret-untyped", `${pointer}/secret/supplied`));
+    }
+  }
+
+  if (usersAt !== null && !usersAt.startsWith(RESOURCE_SPEC)) {
+    refusals.push(schemaRefusal("resource-pointer-outside-spec", `${pointer}/users/at`));
+  }
+  (kind.reserves ?? absentReading("engines[].resourceDiscovery.kinds[].reserves")).forEach((path, index) => {
+    if (!path.startsWith(RESOURCE_SPEC)) {
+      refusals.push(schemaRefusal("resource-pointer-outside-spec", `${pointer}/reserves/${index}`));
+    }
+  });
+  return refusals;
+}
+
+/**
+ * The rules of an engine's resource discovery the schema cannot state, at their pointers under `at`: an engine that
+ * states it states a default port (`resource-discovery-without-default-port`), the port Studio connects a discovered
+ * resource on where its function answers none; a kind's label is stated once in the engine
+ * (`resource-kind-label-duplicate`), since it names the connection; each kind holds to `resourceKindRefusals`; and a
+ * refusal's id is stated once in the engine (`resource-refusal-id-duplicate`), since the function answers it by that id,
+ * and its sentence holds only the slots Studio fills from names (`resource-refusal-slot-unknown`).
+ */
+function resourceDiscoveryRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
+  const { resourceDiscovery } = engine;
+  if (resourceDiscovery === undefined) return [];
+  const pointer = `${at}/resourceDiscovery`;
+  const refusals: SchemaRefusal[] = [];
+  if (engine.connection.defaults.port === undefined) {
+    refusals.push(schemaRefusal("resource-discovery-without-default-port", pointer));
+  }
+  const labels = new Set<string>();
+  resourceDiscovery.kinds.forEach((kind, index) => {
+    const kindAt = `${pointer}/kinds/${index}`;
+    if (labels.has(kind.label)) refusals.push(schemaRefusal("resource-kind-label-duplicate", `${kindAt}/label`));
+    labels.add(kind.label);
+    refusals.push(...resourceKindRefusals(kind, kindAt));
+  });
+  const ids = new Set<string>();
+  (resourceDiscovery.refusals ?? absentReading("engines[].resourceDiscovery.refusals")).forEach((refusal, index) => {
+    const refusalAt = `${pointer}/refusals/${index}`;
+    if (ids.has(refusal.id)) refusals.push(schemaRefusal("resource-refusal-id-duplicate", `${refusalAt}/id`));
+    ids.add(refusal.id);
+    if (slotsOf(refusal.sentence, RESOURCE_REFUSAL_SLOT).some((slot) => !RESOURCE_REFUSAL_SLOTS.includes(slot))) {
+      refusals.push(schemaRefusal("resource-refusal-slot-unknown", `${refusalAt}/sentence`));
+    }
+  });
+  return refusals;
+}
+
+/**
+ * The rule of resource discovery across `engines`, which one engine's rules cannot see beyond itself: a kind's slug is
+ * stated once (`resource-kind-slug-duplicate`), since the deployment's kind list and a connection's id name the kind
+ * by it, and a group and plural pair is stated once (`resource-kind-resource-duplicate`, at the later kind), so one
+ * resource is listed as one kind. Read over one engine by its own rules, and over a manifest's engines by the
+ * manifest's, an exact repeat of a refusal removed.
+ */
+function resourceKindRepeatRefusals(
+  engines: readonly EngineDeclaration[],
+  atOf: (index: number) => string,
+): SchemaRefusal[] {
+  const refusals: SchemaRefusal[] = [];
+  const slugs = new Set<string>();
+  const resources = new Set<string>();
+  engines.forEach((engine, engineIndex) => {
+    engine.resourceDiscovery?.kinds.forEach((kind, index) => {
+      const pointer = `${atOf(engineIndex)}/resourceDiscovery/kinds/${index}`;
+      if (slugs.has(kind.slug)) refusals.push(schemaRefusal("resource-kind-slug-duplicate", `${pointer}/slug`));
+      slugs.add(kind.slug);
+      // A group holds no slash, so the pair is one key.
+      const resource = `${kind.group}/${kind.plural}`;
+      if (resources.has(resource)) refusals.push(schemaRefusal("resource-kind-resource-duplicate", pointer));
+      resources.add(resource);
     });
   });
   return refusals;
@@ -3703,6 +3922,7 @@ function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVoc
   });
   refusals.push(...fenceAliasRuleRefusals(manifest.engines));
   refusals.push(...discoveryRepeatRefusals(manifest.engines, (index) => `/engines/${index}`));
+  refusals.push(...resourceKindRepeatRefusals(manifest.engines, (index) => `/engines/${index}`));
   refusals.push(...urlFormSchemeRuleRefusals(manifest.engines));
   manifest.compatibility.forEach((entry, index) => {
     if (!declared.has(entry.engine)) {
@@ -4331,5 +4551,33 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The variant label at ${at} repeats the label of an earlier variant of the engine.`;
     case "discovery-variant-unmatched":
       return `The variant at ${at} lists no image and states no env match, so no container is ever recognised as it.`;
+    case "resource-discovery-without-default-port":
+      return `The resource discovery at ${at} is stated for an engine whose connection states no default port, which is the port Studio connects a discovered resource on where its function answers none.`;
+    case "resource-kind-slug-duplicate":
+      return `The resource kind slug at ${at} repeats the slug of an earlier kind of the manifest, so the deployment's kind list would name two kinds by it.`;
+    case "resource-kind-resource-duplicate":
+      return `The resource kind at ${at} states the API group and plural of an earlier kind of the manifest, so one resource would be listed as two kinds.`;
+    case "resource-kind-label-duplicate":
+      return `The resource kind label at ${at} repeats the label of an earlier kind of the engine.`;
+    case "resource-field-id-duplicate":
+      return `The field id at ${at} repeats the id of an earlier field of its kind or of its kind's users.`;
+    case "resource-field-reference-unknown":
+      return `The field reference at ${at} names no field of the level and class its member reads, or names a list field.`;
+    case "resource-field-absent-misplaced":
+      return `The absent text at ${at} is stated on a list field, a boolean field or a field of the resource, and only a user field of one text value is read in its place.`;
+    case "resource-template-slot-unknown":
+      return `The name template at ${at} holds a slot outside its set: {name} in a Service name, and in a Secret name also {user} where the kind has users and the id of a user field that states an absent text.`;
+    case "resource-secret-key-repeated":
+      return `The Secret key at ${at} among the others is also kept, so a key would be both exported and never kept.`;
+    case "resource-supplied-key-unkept":
+      return `The required key at ${at} of a supplied Secret is not kept, and only kept keys are exported.`;
+    case "resource-supplied-secret-untyped":
+      return `The supplied Secret at ${at} is stated for a kind whose Secret type is Opaque, so a generic Secret tied to nothing would be kept.`;
+    case "resource-refusal-id-duplicate":
+      return `The refusal id at ${at} repeats the id of an earlier refusal of the engine.`;
+    case "resource-refusal-slot-unknown":
+      return `The refusal sentence at ${at} holds a slot other than {secret}, {user}, {service}, {name} and {namespace}.`;
+    case "resource-pointer-outside-spec":
+      return `The path at ${at} does not lead into the resource's spec, or leads into its user list from a field of the resource itself.`;
   }
 }

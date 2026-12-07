@@ -11531,13 +11531,24 @@ describe("an engine's resource discovery", () => {
     };
   }
 
-  /** The minimal fixture whose engine states the `change`d resource discovery. */
-  function resourceDiscovering(change: (d: Json) => void = () => {}): Json {
+  /** The minimal fixture whose engine states the `change`d resource discovery, the manifest then `edit`ed. */
+  function resourceDiscovering(change: (d: Json) => void = () => {}, edit: (m: Json) => void = () => {}): Json {
     return manifest((m) => {
       const stated = resourceDiscovery();
       change(stated);
       m.engines[0].resourceDiscovery = stated;
+      edit(m);
     });
+  }
+
+  /** Adds a second kind to `d`, its own slug, label and resource, then `change`d. */
+  function secondKind(d: Json, change: (kind: Json) => void = () => {}): void {
+    const kind = structuredClone(d.kinds[0]);
+    kind.slug = "gadget";
+    kind.label = "Acme Gadget Operator";
+    kind.plural = "gadgets";
+    change(kind);
+    d.kinds.push(kind);
   }
 
   test("a resource discovery stating every optional member is admitted, and an engine with none has no such key", () => {
@@ -11569,7 +11580,11 @@ describe("an engine's resource discovery", () => {
     ],
     [
       "kinds/0/users/fields/0/absent",
-      (d) => delete d.kinds[0].users.fields[0].absent,
+      // A user field without an absent text is no slot of the Secret's name template.
+      (d) => {
+        delete d.kinds[0].users.fields[0].absent;
+        d.kinds[0].secret.name = "{name}-{user}";
+      },
       (d) => (d.kinds[0].users.fields[0].absent = null),
     ],
     ["kinds/0/fields/0/each", (d) => delete d.kinds[0].fields[0].each, (d) => (d.kinds[0].fields[0].each = null)],
@@ -11580,6 +11595,290 @@ describe("an engine's resource discovery", () => {
       expect(refusalsFor(resourceDiscovering(stateNone))).toEqual([refusal("default-stated", `${at}/${pointer}`)]);
     },
   );
+
+  test("a resource discovery is stated only beside a default port, the port Studio connects a resource on", () => {
+    const portless = resourceDiscovering(
+      () => {},
+      (m) => delete m.engines[0].connection.defaults.port,
+    );
+    expect(refusalsFor(portless)).toEqual([refusal("resource-discovery-without-default-port", at)]);
+    expect(validator.validateEngine(portless.engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("resource-discovery-without-default-port", "/resourceDiscovery")],
+    });
+  });
+
+  // One row per rule the schema cannot state: each manifest breaks only that rule and is refused at its pointer.
+  const suppliedField = "supplied";
+  test.each<[SchemaRefusalRule, string, (d: Json) => void, string]>([
+    [
+      "resource-kind-slug-duplicate",
+      "a slug two kinds state",
+      (d) => secondKind(d, (k) => (k.slug = "widget")),
+      "kinds/1/slug",
+    ],
+    [
+      "resource-kind-resource-duplicate",
+      "a group and plural two kinds state",
+      (d) => secondKind(d, (k) => (k.plural = "widgets")),
+      "kinds/1",
+    ],
+    [
+      "resource-kind-label-duplicate",
+      "a label two kinds of the engine state",
+      (d) => secondKind(d, (k) => (k.label = "Acme Widget Operator")),
+      "kinds/1/label",
+    ],
+    [
+      "resource-field-id-duplicate",
+      "an id a field and a user field state",
+      (d) => d.kinds[0].fields.push({ id: "db", at: "/spec/db", as: "word63" }),
+      "kinds/0/users/fields/0/id",
+    ],
+    [
+      "resource-field-id-duplicate",
+      "an id two fields of the resource state",
+      (d) => d.kinds[0].fields.push({ id: "tls", at: "/spec/tlsMode", as: "boolean" }),
+      "kinds/0/fields/3/id",
+    ],
+    [
+      "resource-field-reference-unknown",
+      "a TLS field that names no field",
+      (d) => (d.kinds[0].tlsField = "missing"),
+      "kinds/0/tlsField",
+    ],
+    [
+      "resource-field-reference-unknown",
+      "a TLS field that names a field of another class",
+      (d) => (d.kinds[0].tlsField = "service"),
+      "kinds/0/tlsField",
+    ],
+    [
+      "resource-field-reference-unknown",
+      "a TLS field that names a list field",
+      (d) => {
+        d.kinds[0].fields.push({ id: "flags", at: "/spec/flags", as: "boolean", each: "/on" });
+        d.kinds[0].tlsField = "flags";
+      },
+      "kinds/0/tlsField",
+    ],
+    [
+      "resource-field-reference-unknown",
+      "a Service name field that names a field of another class",
+      (d) => (d.kinds[0].service.nameField = "tls"),
+      "kinds/0/service/nameField",
+    ],
+    [
+      "resource-field-reference-unknown",
+      "a supplied Secret's field that names a user field",
+      (d) => (d.kinds[0].secret.supplied.field = "secret"),
+      "kinds/0/secret/supplied/field",
+    ],
+    [
+      "resource-field-reference-unknown",
+      "a user's Secret name field that names a field of the resource",
+      (d) => (d.kinds[0].users.secretNameField = suppliedField),
+      "kinds/0/users/secretNameField",
+    ],
+    [
+      "resource-field-absent-misplaced",
+      "an absent text on a list field",
+      (d) => (d.kinds[0].users.fields[2].absent = "none"),
+      "kinds/0/users/fields/2/absent",
+    ],
+    [
+      "resource-field-absent-misplaced",
+      "an absent text on a boolean field",
+      (d) => d.kinds[0].users.fields.push({ id: "admin", at: "/admin", as: "boolean", absent: "no" }),
+      "kinds/0/users/fields/3/absent",
+    ],
+    [
+      "resource-field-absent-misplaced",
+      "an absent text on a field of the resource",
+      (d) => (d.kinds[0].fields[1].absent = "primary"),
+      "kinds/0/fields/1/absent",
+    ],
+    [
+      "resource-template-slot-unknown",
+      "a Service name with a slot other than {name}",
+      (d) => (d.kinds[0].service.name = "{name}-{user}"),
+      "kinds/0/service/name",
+    ],
+    [
+      "resource-template-slot-unknown",
+      "a Secret name with a slot no field states",
+      (d) => (d.kinds[0].secret.name = "{name}-{other}"),
+      "kinds/0/secret/name",
+    ],
+    [
+      "resource-template-slot-unknown",
+      "a Secret name with a user field that states no absent text",
+      (d) => (d.kinds[0].secret.name = "{name}-{secret}"),
+      "kinds/0/secret/name",
+    ],
+    [
+      "resource-template-slot-unknown",
+      "a Secret name with a field of the resource",
+      (d) => (d.kinds[0].secret.name = "{name}-{tls}"),
+      "kinds/0/secret/name",
+    ],
+    [
+      "resource-template-slot-unknown",
+      "a Secret name with {user} in a kind without users",
+      (d) => {
+        delete d.kinds[0].users;
+        d.kinds[0].secret.name = "{name}-{user}";
+      },
+      "kinds/0/secret/name",
+    ],
+    [
+      "resource-secret-key-repeated",
+      "a key both kept and among the others",
+      (d) => d.kinds[0].secret.others.push("dbname"),
+      "kinds/0/secret/others/1",
+    ],
+    [
+      "resource-supplied-key-unkept",
+      "a supplied Secret's required key that is not kept",
+      (d) => d.kinds[0].secret.supplied.required.push("uri"),
+      "kinds/0/secret/supplied/required/2",
+    ],
+    [
+      "resource-supplied-secret-untyped",
+      "a supplied Secret beside the generic Secret type",
+      (d) => (d.kinds[0].secret.type = "Opaque"),
+      "kinds/0/secret/supplied",
+    ],
+    [
+      "resource-refusal-id-duplicate",
+      "a refusal id stated twice",
+      (d) => d.refusals.push({ id: "user", sentence: "the user {user} is refused" }),
+      "refusals/1/id",
+    ],
+    [
+      "resource-refusal-slot-unknown",
+      "a refusal sentence with a slot outside its set",
+      (d) => (d.refusals[0].sentence = "the credential Secret {secret} holds the key {key}"),
+      "refusals/0/sentence",
+    ],
+    [
+      "resource-pointer-outside-spec",
+      "a field of the resource outside its spec",
+      (d) => (d.kinds[0].fields[0].at = "/status/tls"),
+      "kinds/0/fields/0/at",
+    ],
+    [
+      "resource-pointer-outside-spec",
+      "a field of the resource under a member whose name only begins with spec",
+      (d) => (d.kinds[0].fields[0].at = "/specification/tls"),
+      "kinds/0/fields/0/at",
+    ],
+    [
+      "resource-pointer-outside-spec",
+      "a field of the resource in its user list",
+      (d) => (d.kinds[0].fields[0].at = "/spec/users/tls"),
+      "kinds/0/fields/0/at",
+    ],
+    [
+      "resource-pointer-outside-spec",
+      "a user list outside the spec",
+      (d) => (d.kinds[0].users.at = "/users"),
+      "kinds/0/users/at",
+    ],
+    [
+      "resource-pointer-outside-spec",
+      "a reserve path outside the spec",
+      (d) => (d.kinds[0].reserves[0] = "/metadata/annotations/secret"),
+      "kinds/0/reserves/0",
+    ],
+  ])("%s: %s is refused at its pointer", (rule, _title, change, pointer) => {
+    expect(refusalsFor(resourceDiscovering(change))).toEqual([refusal(rule, `${at}/${pointer}`)]);
+    expect(validator.validateEngine(resourceDiscovering(change).engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal(rule, `/resourceDiscovery/${pointer}`)],
+    });
+  });
+
+  test("a kind's slug, and its group and plural pair, are stated once in a manifest, across its engines", () => {
+    const other = (change: (kind: Json) => void) =>
+      manifest((m) => {
+        m.engines[0].resourceDiscovery = resourceDiscovery();
+        const stated = resourceDiscovery();
+        stated.kinds[0].slug = "gadget";
+        stated.kinds[0].plural = "gadgets";
+        change(stated.kinds[0]);
+        m.engines.push({ ...structuredClone(m.engines[0]), id: "otherdb", resourceDiscovery: stated });
+        m.compatibility.push({ ...structuredClone(m.compatibility[0]), engine: "otherdb" });
+      });
+    // A label is the engine's own, so another engine may repeat it.
+    expect(refusalsFor(other(() => {}))).toEqual([]);
+    expect(refusalsFor(other((k) => (k.slug = "widget")))).toEqual([
+      refusal("resource-kind-slug-duplicate", "/engines/1/resourceDiscovery/kinds/0/slug"),
+    ]);
+    expect(refusalsFor(other((k) => (k.plural = "widgets")))).toEqual([
+      refusal("resource-kind-resource-duplicate", "/engines/1/resourceDiscovery/kinds/0"),
+    ]);
+    // The same plural in another group is another resource.
+    expect(
+      refusalsFor(
+        other((k) => {
+          k.plural = "widgets";
+          k.group = "widgets.other.example";
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  test("each resource discovery refusal has its sentence, which carries no value", () => {
+    const marker = `m${randomUUID().replaceAll("-", "")}`;
+    const refused = refusalsFor(
+      resourceDiscovering((d) => {
+        d.kinds[0].secret.name = `{name}-{${marker.slice(0, 20)}}`;
+        d.kinds[0].secret.others.push(marker);
+        d.kinds[0].secret.kept.push(marker);
+      }),
+    );
+    expect(refused).toEqual([
+      refusal("resource-template-slot-unknown", `${at}/kinds/0/secret/name`),
+      refusal("resource-secret-key-repeated", `${at}/kinds/0/secret/others/1`),
+    ]);
+    for (const item of refused) {
+      expect(JSON.stringify(item)).not.toContain(marker.slice(0, 20));
+      expect(refusalSentence(item)).not.toContain(marker.slice(0, 20));
+    }
+    const rules: readonly SchemaRefusalRule[] = [
+      "resource-discovery-without-default-port",
+      "resource-kind-slug-duplicate",
+      "resource-kind-resource-duplicate",
+      "resource-kind-label-duplicate",
+      "resource-field-id-duplicate",
+      "resource-field-reference-unknown",
+      "resource-field-absent-misplaced",
+      "resource-template-slot-unknown",
+      "resource-secret-key-repeated",
+      "resource-supplied-key-unkept",
+      "resource-supplied-secret-untyped",
+      "resource-refusal-id-duplicate",
+      "resource-refusal-slot-unknown",
+      "resource-pointer-outside-spec",
+    ];
+    expect(rules.map((rule) => refusalSentence(refusal(rule, "/engines/0/resourceDiscovery")))).toEqual([
+      "The resource discovery at /engines/0/resourceDiscovery is stated for an engine whose connection states no default port, which is the port Studio connects a discovered resource on where its function answers none.",
+      "The resource kind slug at /engines/0/resourceDiscovery repeats the slug of an earlier kind of the manifest, so the deployment's kind list would name two kinds by it.",
+      "The resource kind at /engines/0/resourceDiscovery states the API group and plural of an earlier kind of the manifest, so one resource would be listed as two kinds.",
+      "The resource kind label at /engines/0/resourceDiscovery repeats the label of an earlier kind of the engine.",
+      "The field id at /engines/0/resourceDiscovery repeats the id of an earlier field of its kind or of its kind's users.",
+      "The field reference at /engines/0/resourceDiscovery names no field of the level and class its member reads, or names a list field.",
+      "The absent text at /engines/0/resourceDiscovery is stated on a list field, a boolean field or a field of the resource, and only a user field of one text value is read in its place.",
+      "The name template at /engines/0/resourceDiscovery holds a slot outside its set: {name} in a Service name, and in a Secret name also {user} where the kind has users and the id of a user field that states an absent text.",
+      "The Secret key at /engines/0/resourceDiscovery among the others is also kept, so a key would be both exported and never kept.",
+      "The required key at /engines/0/resourceDiscovery of a supplied Secret is not kept, and only kept keys are exported.",
+      "The supplied Secret at /engines/0/resourceDiscovery is stated for a kind whose Secret type is Opaque, so a generic Secret tied to nothing would be kept.",
+      "The refusal id at /engines/0/resourceDiscovery repeats the id of an earlier refusal of the engine.",
+      "The refusal sentence at /engines/0/resourceDiscovery holds a slot other than {secret}, {user}, {service}, {name} and {namespace}.",
+      "The path at /engines/0/resourceDiscovery does not lead into the resource's spec, or leads into its user list from a field of the resource itself.",
+    ]);
+  });
 });
 
 describe("declared composite literals and column statements", () => {
