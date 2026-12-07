@@ -52,7 +52,7 @@ describe("the manifest", () => {
     }
     expect(paths.transaction).toEqual(legacyPaths.transaction);
     // The dialect names no generator of Studio's table.
-    expect(engine?.editor.dialect?.generators).toBeNull();
+    expect(engine?.editor.dialect?.generators).toBeUndefined();
     // The legacy provider answers no caution at open and states no credential warning, so the manifest states none.
     expect(engine?.cautions).toBeUndefined();
     expect(engine?.connection.credentialWarnings).toEqual([]);

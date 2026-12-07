@@ -335,7 +335,6 @@ describe("the key command", () => {
         queryLanguage: "json",
         monacoId: "acme-request",
         accent: "border-hue-teal/40",
-        console: true,
         consoleData: structuredClone(CONSOLE_ROUTE_DATA),
       },
     };

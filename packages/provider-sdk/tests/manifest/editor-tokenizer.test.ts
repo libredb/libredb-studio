@@ -64,8 +64,26 @@ describe("an editor tokenizer stated as data", () => {
   test("a tokenizer outside the bounded subset is refused by pointer", () => {
     const cases: [string, (data: Json, draft: Json) => void, SchemaRefusal][] = [
       [
+        // A language is a console exactly where it states console data (#3252).
         "beside a console",
-        (_data, draft) => (draft.engines[0].editor.language.console = true),
+        (_data, draft) =>
+          (draft.engines[0].editor.language.consoleData = {
+            dialect: {
+              methods: ["GET"],
+              pathPrefix: "/",
+              shortForm: false,
+              commentMarkers: ["#"],
+              bodyComments: false,
+              maxTextBytes: 4096,
+              maxDepth: 32,
+              maxNodes: 4096,
+              maxNumericLeaves: 262_144,
+              maxScalarLeaves: 32_768,
+            },
+            routes: [
+              { method: "GET", template: "items", op: "read", class: "read", params: [], query: [], body: "none" },
+            ],
+          }),
         refusal("tokenizer-with-console", DATA),
       ],
       [

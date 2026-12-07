@@ -961,7 +961,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason:
       "At its none, null, the language's rule offers code generation and the count, and the result export writes Studio's shared SQL.",
   },
-  { member: "engines[].editor.dialect.generators", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].editor.dialect.generators.select.members",
     fails: "direction",
@@ -1008,8 +1007,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     probe: { file: "tests/unit/lib/history-mask.test.ts", test: "no dialect, and a row stating none, have no mask" },
     reason: "At its none, null, query history keeps credentials unmasked.",
   },
-  { member: "engines[].editor.dialect.offersCodeGeneration", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].editor.dialect.offersCountQuery", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].editor.dialect.offersSqlExport",
     fails: "one spelling",
@@ -1020,9 +1017,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason:
       "Its none, false, withholds the SQL export, while the member's absent reading before it existed was that the export is offered.",
   },
-  { member: "engines[].editor.explainFormat", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].editor.fenceAliases", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].editor.implicitCommit.exceptions", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   { member: "engines[].editor.language.completionData.nameLists", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].editor.language.completionData.positions[].typed.run",
@@ -1040,7 +1034,6 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason: UNCLASSIFIED_STAMPED,
   },
   { member: "engines[].editor.language.completionData.wordLists", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].editor.language.console", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   {
     member: "engines[].editor.language.tokenizerData.autoClosingPairs",
     fails: "unclassified",

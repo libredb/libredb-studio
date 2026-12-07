@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "393087646040de40599023c93798871ffa5514d5619b3175afb41d7f29b0bd2f";
+export const MANIFEST_SCHEMA_SHA256 = "75075eacc60692687ccafc62a6f7e95e2621fc503ff5fceff03390c5c6eea83a";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1522,10 +1522,10 @@ export interface Editor {
   /** The one word that keeps an open transaction on the engine, which the notice Studio shows when a statement left a transaction open and it was rolled back names: a letter, then up to 31 letters, digits or underscores. */
   readonly commitKeyword: string;
   readonly consentDeadline: ConsentDeadline;
-  /** The fence tags, other than the engine's own id, that name the engine: a fenced block a model writes under one of them holds a statement for this engine. The engine's id is always a fence tag naming it, so it is never listed here, and a generic fence tag names no engine, so it is never listed either. */
-  readonly fenceAliases: readonly FenceTag[];
-  readonly explainFormat: ExplainFormat;
-  /** The other explain formats a session of the engine may state it measured at open, its refinement's explain, where the engine's servers do not all accept one plan grammar: each a format as explainFormat writes one, never explainFormat itself and never one listed twice; stated only beside an explainFormat that is not null. Left out where every server accepts the declared format. Studio admits only a format it holds an explain strategy for, as it admits explainFormat. */
+  /** The fence tags, other than the engine's own id, that name the engine: a fenced block a model writes under one of them holds a statement for this engine. The engine's id is always a fence tag naming it, so it is never listed here, and a generic fence tag names no engine, so it is never listed either. Left out where no tag but the engine's id names it. */
+  readonly fenceAliases?: readonly FenceTag[];
+  readonly explainFormat?: ExplainFormat;
+  /** The other explain formats a session of the engine may state it measured at open, its refinement's explain, where the engine's servers do not all accept one plan grammar: each a format as explainFormat writes one, never explainFormat itself and never one listed twice; stated only beside a stated explainFormat. Left out where every server accepts the declared format. Studio admits only a format it holds an explain strategy for, as it admits explainFormat. */
   readonly explainFormatAlternatives?: readonly string[];
   readonly dialect: QueryDialectRow;
   readonly language: EditorLanguageFacts;
@@ -1549,21 +1549,21 @@ export type FenceTag = string;
 /** The fence tags of a query language several engines speak: a block under one of them holds a query and names no engine, so no engine declares one as an alias. */
 export type GenericFenceTag = "sql" | "cql";
 
-/** The format of the engine's query plans, as the provider declares it for a connection it has not connected: a lower-case letter, then lower-case letters, digits and single hyphens, at most 32 characters; Studio admits only a format it holds an explain strategy for, and reads a plan with that format's strategy. Null where the engine offers no explain. */
-export type ExplainFormat = string | null;
+/** The format of the engine's query plans, as the provider declares it for a connection it has not connected: a lower-case letter, then lower-case letters, digits and single hyphens, at most 32 characters; Studio admits only a format it holds an explain strategy for, and reads a plan with that format's strategy. Left out where the engine offers no explain. */
+export type ExplainFormat = string;
 
 /** A query dialect Studio's editor reads, a grammar of JSON or of a command line that is neither MongoDB's JSON nor SQL: a lower-case letter, then up to 31 lower-case letters or digits; the engine names its own dialect, and its tabs open under that name. */
 export type QueryDialect = string;
 
-/** The engine's query dialect and what the editor offers for it, or null where the engine declares no dialect. name: the dialect, under whose name the editor opens the engine's tabs. offersColumnProfiling: true where the row offers Profile, left out where it offers none: beside the sql query language Profile is offered whatever the row says, and beside any other only where the row offers it and requestFunctions names a count function, the profile then read over the documents the Generate Query request reads and the total the count request answers. offersCodeGeneration: whether the code generator is offered. offersCountQuery: whether Generate Count Query is offered, never where generators states request templates, and, where requestFunctions is stated, exactly where it names a count function. offersSqlExport: whether the result export menu offers SQL INSERT statements and CREATE TABLE DDL. historyMask: the flags whose values query history never keeps. generators: the requests a tree click and Generate Query write, as templates, or null where the dialect's requests are not stated as data. requestFunctions: the functions of the engine's own function table that write those two requests, Generate Count Query's where the row offers it, and the request of each row action the engine's object model declares, stated only where generators is null. */
+/** The engine's query dialect and what the editor offers for it, or null where the engine declares no dialect. name: the dialect, under whose name the editor opens the engine's tabs. offersColumnProfiling: true where the row offers Profile, left out where it offers none: beside the sql query language Profile is offered whatever the row says, and beside any other only where the row offers it and requestFunctions names a count function, the profile then read over the documents the Generate Query request reads and the total the count request answers. offersCodeGeneration: true where the code generator is offered, left out where it is not. offersCountQuery: true where Generate Count Query is offered, left out where it is not, never where generators states request templates, and, where requestFunctions is stated, exactly where it names a count function. offersSqlExport: whether the result export menu offers SQL INSERT statements and CREATE TABLE DDL. historyMask: the flags whose values query history never keeps. generators: the requests a tree click and Generate Query write, as templates, left out where the dialect's requests are not stated as data. requestFunctions: the functions of the engine's own function table that write those two requests, Generate Count Query's where the row offers it, and the request of each row action the engine's object model declares, stated only where generators is left out. */
 export type QueryDialectRow = {
   readonly name: QueryDialect;
   readonly offersColumnProfiling?: true;
-  readonly offersCodeGeneration: boolean;
-  readonly offersCountQuery: boolean;
+  readonly offersCodeGeneration?: true;
+  readonly offersCountQuery?: true;
   readonly offersSqlExport: boolean;
   readonly historyMask: HistoryMask;
-  readonly generators: DialectRequests;
+  readonly generators?: DialectRequests;
   readonly requestFunctions?: DialectRequestFunctions;
 } | null;
 
@@ -1575,11 +1575,11 @@ export interface DialectRequestFunctions {
   readonly count?: FunctionName;
 }
 
-/** The requests a dialect whose tabs hold a JSON request writes, each as a template, or null where they are not stated as data. table: the request a tree click writes and runs on the user's behalf. select: the request Generate Query writes into a tab, not run. */
-export type DialectRequests = {
+/** The requests a dialect whose tabs hold a JSON request writes, each as a template, stated only where they are stated as data. table: the request a tree click writes and runs on the user's behalf. select: the request Generate Query writes into a tab, not run. */
+export interface DialectRequests {
   readonly table: RequestTemplate;
   readonly select: RequestTemplate;
-} | null;
+}
 
 /** One JSON request object Studio writes for an object, its members in this order: the member named objectMember, holding the object's name, the last segment of its path, where objectMember is not null; then one string member per entry of segments, holding that segment of the path, where the segment is present and not empty, and left out otherwise; then the members, each with its constant value. A template names an object member, segments or both; segments, where present, lists 1 to 8 entries, members lists at most 16, and no name appears twice. */
 export interface RequestTemplate {
@@ -1603,12 +1603,11 @@ export interface RequestTemplateMember {
 /** A member name of a request template: a lower-case letter, then up to 63 letters, digits or underscores, so it is never an array index or __proto__ and a JavaScript object built from the template keeps its order and holds it as its own member. */
 export type RequestMemberName = string;
 
-/** The language the engine's query tabs are written and rendered in. queryLanguage: the query language the engine speaks; an engine with no dialect opens its tabs under that language's tab type (sql for sql, mongodb for json, and promql, cypher and influxql for their own), an engine with a dialect under the dialect's name, so no tab type is stated. monacoId: the Monaco language the tabs render in, one of Studio's editor languages, or the console or tokenizer this engine states as data under an id the installed Monaco does not register itself. accent: that language's accent. console: whether the language is a console dialect, registered under its Monaco id, which is also its dialect id, so no second id is stated. consoleData: the console dialect and its route table, stated as data, only where console is true; Studio then draws, completes and refuses the console's request line from this data alone, and holds no code for the language. tokenizerData: the language's tokenizer, stated as data, only where console is false; Studio registers it under monacoId through Monaco's setTokensProvider, run by the SDK's tokenizer entry, and holds no code for the language. Stated beside one of Studio's editor languages, it is read for completion only, with completionData beside it: Studio registers nothing, keeps drawing and formatting the tabs in its own language, and completes this engine's tabs alone from completionData. completionData: what the editor's completion offers in the language, stated as data, only where tokenizerData is stated; the SDK's completion entry reads the cursor's position through that tokenizer or the SDK's shell word reader, so Studio holds no code for the language. */
+/** The language the engine's query tabs are written and rendered in. queryLanguage: the query language the engine speaks; an engine with no dialect opens its tabs under that language's tab type (sql for sql, mongodb for json, and promql, cypher and influxql for their own), an engine with a dialect under the dialect's name, so no tab type is stated. monacoId: the Monaco language the tabs render in, one of Studio's editor languages, or the console or tokenizer this engine states as data under an id the installed Monaco does not register itself. accent: that language's accent. consoleData: the console dialect and its route table, stated as data where the language is a console dialect, which registers under its Monaco id, also its dialect id, so no second id is stated, and left out where it is none; Studio then draws, completes and refuses the console's request line from this data alone, and holds no code for the language. tokenizerData: the language's tokenizer, stated as data, only where consoleData is left out; Studio registers it under monacoId through Monaco's setTokensProvider, run by the SDK's tokenizer entry, and holds no code for the language. Stated beside one of Studio's editor languages, it is read for completion only, with completionData beside it: Studio registers nothing, keeps drawing and formatting the tabs in its own language, and completes this engine's tabs alone from completionData. completionData: what the editor's completion offers in the language, stated as data, only where tokenizerData is stated; the SDK's completion entry reads the cursor's position through that tokenizer or the SDK's shell word reader, so Studio holds no code for the language. */
 export interface EditorLanguageFacts {
   readonly queryLanguage: QueryLanguage;
   readonly monacoId: MonacoLanguageId;
   readonly accent: EditorAccent;
-  readonly console: boolean;
   readonly consoleData?: ConsoleData;
   readonly tokenizerData?: EditorTokenizer;
   readonly completionData?: EditorCompletion;
@@ -2316,10 +2315,10 @@ export interface SchemaRefreshPattern {
   readonly flags: "i";
 }
 
-/** The statements that end the engine's open transaction implicitly, which SANDBOX refuses before anything is sent, since it runs a text inside a transaction it rolls back and a statement that commits on its own would leave the change behind. Each entry is a word sequence SANDBOX compares with a statement's leading words, read from its operative keyword. statements: the sequences that end the transaction. exceptions: the sequences a statements entry matches that do not end it. An engine that leaves the member out has SANDBOX refuse only COMMIT, ROLLBACK and ABORT. */
+/** The statements that end the engine's open transaction implicitly, which SANDBOX refuses before anything is sent, since it runs a text inside a transaction it rolls back and a statement that commits on its own would leave the change behind. Each entry is a word sequence SANDBOX compares with a statement's leading words, read from its operative keyword. statements: the sequences that end the transaction. exceptions: the sequences a statements entry matches that do not end it, left out where every sequence a statements entry matches ends it. An engine that leaves the member out has SANDBOX refuse only COMMIT, ROLLBACK and ABORT. */
 export interface ImplicitCommit {
   readonly statements: readonly ImplicitCommitWords[];
-  readonly exceptions: readonly ImplicitCommitWords[];
+  readonly exceptions?: readonly ImplicitCommitWords[];
 }
 
 /** One to three upper-case words separated by one space, each an upper-case letter, then up to 63 upper-case letters, digits or underscores: the words a statement opens with, upper-cased as SANDBOX reads them, which reads three words at most. */

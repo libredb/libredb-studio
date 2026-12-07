@@ -39,7 +39,7 @@ describe("the manifest", () => {
 
   test("the dialect names no generator of Studio's table, the engine states no caution, and its one credential warning is the legacy declaration's", () => {
     expect(legacyDeclaration.statementLanguageData).toBeNull();
-    expect(engine?.editor.dialect?.generators).toBeNull();
+    expect(engine?.editor.dialect?.generators).toBeUndefined();
     // The legacy provider answers no caution at open, so the manifest states none.
     expect(engine?.cautions).toBeUndefined();
     // The one credential warning is the legacy declaration's: a token that declares no expiry.

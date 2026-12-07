@@ -29,18 +29,9 @@ function engine(change: (draft: Draft) => void = () => {}): NamingEngine {
   // Built into a local first: a dialect is a member of the declaration `NamingEngine` does not read.
   const stated = {
     editor: {
-      explainFormat: draft.explainFormat,
-      dialect:
-        draft.dialect === null
-          ? null
-          : {
-              name: draft.dialect,
-              offersCodeGeneration: false,
-              offersCountQuery: false,
-              offersSqlExport: false,
-              historyMask: null,
-              generators: null,
-            },
+      // An engine that offers no explain leaves its explain format out (#3252).
+      ...(draft.explainFormat === null ? {} : { explainFormat: draft.explainFormat }),
+      dialect: draft.dialect === null ? null : { name: draft.dialect, offersSqlExport: false, historyMask: null },
       language: { queryLanguage: draft.queryLanguage, monacoId: draft.monacoId },
     },
     sqlText: { grammar: { formatterLanguage: draft.formatterLanguage } },

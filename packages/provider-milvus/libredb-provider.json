@@ -501,14 +501,10 @@
         "fenceAliases": [
           "milvusrpc"
         ],
-        "explainFormat": null,
         "dialect": {
           "name": "milvus",
-          "offersCodeGeneration": false,
-          "offersCountQuery": false,
           "offersSqlExport": false,
           "historyMask": null,
-          "generators": null,
           "requestFunctions": {
             "table": "milvusTableQuery",
             "select": "milvusSelectQuery"
@@ -518,7 +514,6 @@
           "queryLanguage": "json",
           "monacoId": "milvus",
           "accent": "border-hue-teal/40",
-          "console": true,
           "consoleData": {
             "dialect": {
               "methods": [

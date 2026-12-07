@@ -333,11 +333,8 @@ function writesRequests(engine: EditableEngine): void {
     ...engine.editor,
     dialect: {
       name: `x${randomUUID().replaceAll("-", "").slice(0, 24)}`,
-      offersCodeGeneration: false,
-      offersCountQuery: false,
       offersSqlExport: false,
       historyMask: null,
-      generators: null,
       requestFunctions: { ...REQUEST_FUNCTIONS },
     },
   };

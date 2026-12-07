@@ -1,3 +1,4 @@
+import { absentReading } from "../manifest/absent-readings";
 import { exceedsUtf8Bytes, utf8ByteLength } from "./bounds";
 import { type ConsoleDialectSpec, RequestRefusal, type RouteSpec } from "./dialect";
 import { type ConsoleToken, INITIAL_CONSOLE_STATE, tokenizeLine } from "./lexer";
@@ -617,7 +618,9 @@ function matchRoute<Op extends string>(
 }
 
 function queryValueText(spec: { readonly kind: string; readonly words?: readonly string[] }): string {
-  const words = (spec.words ?? []).join(", ");
+  const listed: readonly string[] =
+    spec.words ?? absentReading("engines[].editor.language.consoleData.routes[].query[].words");
+  const words = listed.join(", ");
   if (spec.kind === "positive-int") return "a positive integer";
   if (spec.kind === "positive-int-or-words") return `a positive integer or one of ${words}`;
   // `text` before the list below, which is the fallback: a kind with no arm is read as a word list with no words,
@@ -631,7 +634,8 @@ function queryValueAccepted(
   value: string,
 ): boolean {
   const positive = POSITIVE_INT.test(value) && Number.isSafeInteger(Number(value));
-  const words = spec.words ?? [];
+  const words: readonly string[] =
+    spec.words ?? absentReading("engines[].editor.language.consoleData.routes[].query[].words");
   if (spec.kind === "positive-int") return positive;
   if (spec.kind === "positive-int-or-words") return positive || words.includes(value);
   // Non-empty, and nothing about length. MEASURED rather than assumed: the whole text is held to

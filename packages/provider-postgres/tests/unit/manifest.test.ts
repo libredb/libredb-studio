@@ -114,8 +114,10 @@ describe("the manifest", () => {
   test("the editor states PostgreSQL's implicit commit statements", () => {
     // The two statements that end a transaction on PostgreSQL, which the legacy provider answered in code, stated in the
     // member MySQL's move added to the schema, so SANDBOX refuses them.
+    // The legacy answer states no exception as an empty list, which the manifest leaves out, its only spelling of none
+    // (#3252), so the comparison is with the legacy answer less that member.
     expect(legacyImplicitCommit).toEqual({ statements: ["END", "PREPARE TRANSACTION"], exceptions: [] });
-    expect(engine?.editor.implicitCommit).toEqual(legacyImplicitCommit);
+    expect(engine?.editor.implicitCommit).toStrictEqual({ statements: legacyImplicitCommit.statements });
   });
 
   test("the editor states the JSON explain format, the explain that executes under ANALYZE and the four fence aliases", () => {

@@ -272,14 +272,10 @@
         "fenceAliases": [
           "promql"
         ],
-        "explainFormat": null,
         "dialect": {
           "name": "promql",
-          "offersCodeGeneration": false,
-          "offersCountQuery": false,
           "offersSqlExport": true,
           "historyMask": null,
-          "generators": null,
           "requestFunctions": {
             "table": "promqlTableQuery",
             "select": "promqlSelectQuery"
@@ -289,7 +285,6 @@
           "queryLanguage": "promql",
           "monacoId": "promql",
           "accent": "border-hue-indigo/40",
-          "console": false,
           "tokenizerData": {
             "ignoreCase": true,
             "wordLists": [

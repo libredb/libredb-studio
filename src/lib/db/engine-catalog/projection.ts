@@ -174,7 +174,7 @@ export interface AuthoredDeclaration {
   readonly editor: {
     readonly commitKeyword: Editor["commitKeyword"];
     readonly consentDeadline: Editor["consentDeadline"];
-    readonly fenceAliases: Editor["fenceAliases"];
+    readonly fenceAliases?: Editor["fenceAliases"];
     readonly dialect: Editor["dialect"];
     readonly language: Editor["language"];
   };
@@ -369,7 +369,7 @@ export interface QueryDialectEntry {
   readonly offersCountQuery: boolean;
   readonly offersSqlExport: boolean;
   readonly historyMask: HistoryMask;
-  readonly generators: DialectRequests;
+  readonly generators: DialectRequests | null;
   readonly requestFunctions?: {
     readonly table: string;
     readonly select: string;
@@ -387,9 +387,10 @@ export interface DialectEditorEntry {
 }
 
 /**
- * One Monaco language's facts: the accent an agent answer's statement block takes, whether it is a console, the
- * console's dialect and routes where its declaration states them as data, and the language's tokenizer and its
- * completion table where its declaration states them as data, each member absent otherwise. An engine's client facts
+ * One Monaco language's facts: the accent an agent answer's statement block takes, whether it is a console, true
+ * exactly where its declaration states the console's dialect and routes as data, those where it states them, and the
+ * language's tokenizer and its completion table where its declaration states them as data, each member absent
+ * otherwise. An engine's client facts
  * carry in this entry, for it alone, the tokenizer and completion table it states beside one of Studio's languages
  * (`besideCompletionOf`), which the shared entry of that language leaves out.
  */
@@ -591,6 +592,27 @@ export function projectConnectionStrings(declarations: readonly AuthoredDeclarat
   );
 }
 
+/** The editor facts a declaration may leave out, as the projections read them (`composeEditorFacts`). */
+export interface ComposedEditorFacts {
+  readonly fenceAliases: readonly string[];
+  readonly explainFormat: string | null;
+}
+
+/**
+ * The editor facts `editor` may leave out, each read at its absent reading where it does (`absentReading`): its fence
+ * aliases, none where it states none, and its explain format, null where it offers no explain. The one reading of the
+ * two members, for the projections below and the server catalog's set rules (../server-catalog-compose.ts).
+ */
+export function composeEditorFacts(editor: {
+  readonly fenceAliases?: Editor["fenceAliases"];
+  readonly explainFormat?: Editor["explainFormat"];
+}): ComposedEditorFacts {
+  return {
+    fenceAliases: editor.fenceAliases ?? absentReading("engines[].editor.fenceAliases"),
+    explainFormat: editor.explainFormat ?? absentReading("engines[].editor.explainFormat"),
+  };
+}
+
 /**
  * Each fence alias of `ordered` mapped to the engine id that declares it, in `ordered`'s order and then each
  * declaration's own order of its aliases.
@@ -603,7 +625,7 @@ function fenceAliasesOf(ordered: readonly AuthoredDeclaration[]): Readonly<Recor
   const ids = new Set(ordered.map(({ id }) => id));
   const engines = new Map<string, string>();
   for (const { id, editor } of ordered) {
-    for (const alias of editor.fenceAliases) {
+    for (const alias of composeEditorFacts(editor).fenceAliases) {
       if (alias !== id && ids.has(alias)) {
         throw new Error(
           `The fence alias ${JSON.stringify(alias)} of ${id} is the engine id of another admitted declaration.`,
@@ -678,8 +700,9 @@ function valuesOf<Value>(stated: ReadonlyMap<string, { readonly value: Value }>)
 
 /**
  * The dialect row `dialect` states, frozen, member by member in one order, its flag list, request templates and request
- * function names copied; the column profile offer composed once, false where the row leaves it out (`absentReading`); the request
- * functions left out where the row names none, and the row action function and the count function each where it names
+ * function names copied; the column profile, code generation and count offers composed once, each false where the row
+ * leaves it out, and the request templates null where it leaves them out (`absentReading`); the request functions left
+ * out where the row names none, and the row action function and the count function each where it names
  * none, as the manifest leaves them out. The one reading of the row, for the catalog's dialect rows and the server
  * catalog's profile offer (`packageProfileOffer` in src/lib/db/server-catalog-compose.ts).
  */
@@ -688,11 +711,12 @@ export function dialectEntryOf(dialect: NonNullable<Editor["dialect"]>): QueryDi
     tabType: dialect.name,
     offersColumnProfiling:
       dialect.offersColumnProfiling ?? absentReading("engines[].editor.dialect.offersColumnProfiling"),
-    offersCodeGeneration: dialect.offersCodeGeneration,
-    offersCountQuery: dialect.offersCountQuery,
+    offersCodeGeneration:
+      dialect.offersCodeGeneration ?? absentReading("engines[].editor.dialect.offersCodeGeneration"),
+    offersCountQuery: dialect.offersCountQuery ?? absentReading("engines[].editor.dialect.offersCountQuery"),
     offersSqlExport: dialect.offersSqlExport,
     historyMask: dialect.historyMask === null ? null : { credentialFlags: dialect.historyMask.credentialFlags },
-    generators: dialect.generators,
+    generators: dialect.generators ?? absentReading("engines[].editor.dialect.generators"),
     ...(dialect.requestFunctions === undefined
       ? {}
       : {
@@ -752,7 +776,8 @@ export function projectQueryEditorFacts(
     const shared = besideCompletionOf(language, besideLanguages) === null;
     const facts = frozenCopy<EditorLanguageEntry>({
       accent: language.accent,
-      console: language.console,
+      // A language is a console exactly where it states its console data (#3252).
+      console: language.consoleData !== undefined,
       ...(language.consoleData === undefined ? {} : { consoleData: language.consoleData }),
       ...(language.tokenizerData === undefined || !shared ? {} : { tokenizerData: language.tokenizerData }),
       ...(language.completionData === undefined || !shared ? {} : { completionData: language.completionData }),
@@ -832,7 +857,7 @@ export interface EditorBindingEntry {
  */
 export type ClientDeclaration = AuthoredDeclaration & {
   readonly editor: {
-    readonly explainFormat: Editor["explainFormat"];
+    readonly explainFormat?: Editor["explainFormat"];
     readonly withholdsSchemaDiagram?: Editor["withholdsSchemaDiagram"];
   };
   readonly objects?: ObjectModel;
@@ -1091,12 +1116,12 @@ export function projectClientFacts(
       dialogOffersUri: tables.dialogOffersUri[id],
       connectionString: strings[id],
       executionUi: editorFacts.executionUi[id],
-      fenceAliases: editor.fenceAliases,
+      fenceAliases: composeEditorFacts(editor).fenceAliases,
       withholdsSchemaDiagram: editor.withholdsSchemaDiagram,
       binding: {
         queryLanguage: editor.language.queryLanguage,
         queryDialect: editor.dialect?.name ?? null,
-        explainFormat: editor.explainFormat,
+        explainFormat: composeEditorFacts(editor).explainFormat,
       },
       queryEditor,
       besideCompletion: besideCompletionOf(editor.language, besideLanguages),

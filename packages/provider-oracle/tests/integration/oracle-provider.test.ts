@@ -1897,7 +1897,7 @@ describe("OracleProvider", () => {
       // Explain is intentionally disabled until an Oracle dialect wrapper exists (#126):
       // the UI's EXPLAIN builder has no EXPLAIN PLAN FOR / DBMS_XPLAN flow, so advertising
       // the capability made the Explain action silently run the unmodified query.
-      expect(ENGINE.editor.explainFormat).toBeNull();
+      expect(Object.hasOwn(ENGINE.editor, "explainFormat")).toBe(false);
       expect(ENGINE.connection.connectionString.accepted).toBe(true);
       // `UPDATE t SET c = v WHERE pk = v` is core Oracle DML - the shape the inline
       // row editor builds (#269).

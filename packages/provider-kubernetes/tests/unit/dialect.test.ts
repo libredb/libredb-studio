@@ -53,20 +53,23 @@ const action = (path: readonly string[], id: string, kind = "pods", readOnly = f
 describe("the kubectl dialect's records", () => {
   test("offers no profile, model, count statement or SQL export", () => {
     // The legacy row, less the generators Studio's catalog no longer holds for a package engine: the request
-    // functions are the package's. The legacy row states its column profile offer as false, which the manifest leaves
-    // out, its only spelling of none (#3247), so the comparison is with the legacy row less that member.
+    // functions are the package's. The legacy row states its column profile, code generation and count offers as false
+    // and its request templates as null, which the manifest leaves out, each its only spelling of none (#3247, #3252),
+    // so the comparison is with the legacy row less those members.
     const { requestFunctions, ...row } = dialect;
-    const { offersColumnProfiling, ...legacyRow } = legacyDeclaration.editor.dialect;
-    expect(offersColumnProfiling).toBe(false);
+    const { offersColumnProfiling, offersCodeGeneration, offersCountQuery, generators, ...legacyRow } =
+      legacyDeclaration.editor.dialect;
+    expect([offersColumnProfiling, offersCodeGeneration, offersCountQuery, generators]).toEqual([
+      false,
+      false,
+      false,
+      null,
+    ]);
     expect(row).toEqual(legacyRow as never);
-    expect(Object.hasOwn(row, "offersColumnProfiling")).toBe(false);
-    expect(row).toMatchObject({
-      name: "kubectl",
-      offersCodeGeneration: false,
-      offersCountQuery: false,
-      offersSqlExport: false,
-      generators: null,
-    });
+    for (const member of ["offersColumnProfiling", "offersCodeGeneration", "offersCountQuery", "generators"]) {
+      expect([member, Object.hasOwn(row, member)]).toEqual([member, false]);
+    }
+    expect(row).toMatchObject({ name: "kubectl", offersSqlExport: false });
     expect(requestFunctions).toEqual({
       table: "kubectlTableQuery",
       select: "kubectlSelectQuery",

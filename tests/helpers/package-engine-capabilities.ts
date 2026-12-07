@@ -182,10 +182,8 @@ export function plantedDialect() {
     name: "acmecapsjsonrows",
     row: {
       offersCodeGeneration: true,
-      offersCountQuery: false,
       offersSqlExport: true,
       historyMask: null,
-      generators: null,
     },
   } as const;
 }
@@ -199,7 +197,6 @@ function withPlantedDialect(engine: EditableEngine): void {
     queryLanguage: "json",
     monacoId: "json",
     accent: language.accent,
-    console: language.console,
   };
   engine.editor.explainFormat = STUDIO_HELD_NAMES.explainFormats[0];
 }
@@ -260,11 +257,8 @@ const ROW_ACTION_REQUEST_FUNCTIONS = Object.freeze({
 function withRowActionDialect(engine: EditableEngine): void {
   engine.editor.dialect = {
     name: "acmecapsrows",
-    offersCodeGeneration: false,
-    offersCountQuery: false,
     offersSqlExport: false,
     historyMask: null,
-    generators: null,
     requestFunctions: { ...ROW_ACTION_REQUEST_FUNCTIONS },
   };
 }

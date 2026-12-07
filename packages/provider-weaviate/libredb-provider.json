@@ -480,14 +480,10 @@
         "fenceAliases": [
           "weaviateapi"
         ],
-        "explainFormat": null,
         "dialect": {
           "name": "weaviate",
-          "offersCodeGeneration": false,
-          "offersCountQuery": false,
           "offersSqlExport": false,
           "historyMask": null,
-          "generators": null,
           "requestFunctions": {
             "table": "weaviateTableQuery",
             "select": "weaviateSelectQuery"
@@ -497,7 +493,6 @@
           "queryLanguage": "json",
           "monacoId": "weaviate",
           "accent": "border-hue-lime-alt/40",
-          "console": true,
           "consoleData": {
             "dialect": {
               "methods": [

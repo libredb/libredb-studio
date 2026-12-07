@@ -996,11 +996,8 @@
         "fenceAliases": [
           "kubectl"
         ],
-        "explainFormat": null,
         "dialect": {
           "name": "kubectl",
-          "offersCodeGeneration": false,
-          "offersCountQuery": false,
           "offersSqlExport": false,
           "historyMask": {
             "credentialFlags": [
@@ -1012,7 +1009,6 @@
               "--docker-password"
             ]
           },
-          "generators": null,
           "requestFunctions": {
             "table": "kubectlTableQuery",
             "select": "kubectlSelectQuery",
@@ -1023,7 +1019,6 @@
           "queryLanguage": "json",
           "monacoId": "kubectl",
           "accent": "border-hue-teal-alt/40",
-          "console": false,
           "tokenizerData": {
             "ignoreCase": false,
             "wordLists": [],

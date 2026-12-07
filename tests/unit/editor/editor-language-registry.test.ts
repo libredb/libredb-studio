@@ -158,16 +158,13 @@ describe("composeEditorLanguages", () => {
     expect(sortedKeys(EDITOR_LANGUAGES)).toEqual(sortedKeys(HELD_EDITOR_LANGUAGES));
   });
 
-  test("composeEditorLanguages refuses by name a stated language Studio holds no code for, a language no declaration states, and a console the code and the declarations disagree on", () => {
+  test("composeEditorLanguages refuses by name a stated language Studio holds no code for, a language no declaration states, and a console of Studio's code its declarations state no console data for", () => {
     expect(() =>
       composeEditorLanguages({ ...facts, delta: { accent: "border-hue-pink/40", console: false } }, code),
     ).toThrow('The editor language "delta" is stated by an admitted declaration, and Studio holds no code for it.');
     const unstated = Object.fromEntries(Object.entries(facts).filter(([key]) => key !== "beta"));
     expect(() => composeEditorLanguages(unstated, code)).toThrow(
       'Studio holds the editor language "beta", and no admitted declaration states its accent.',
-    );
-    expect(() => composeEditorLanguages({ ...facts, beta: { ...facts.beta, console: true } }, code)).toThrow(
-      'The editor language "beta" is stated as a console dialect, and Studio\'s code for it registers none.',
     );
     expect(() => composeEditorLanguages({ ...facts, gamma: { ...facts.gamma, console: false } }, code)).toThrow(
       'The editor language "gamma" is stated as no console dialect, and Studio\'s code for it registers one.',

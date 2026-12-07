@@ -79,7 +79,6 @@ function manifest(change: (draft: Json) => void = () => {}): Json {
   Object.assign(engine.editor.language, {
     queryLanguage: "json",
     monacoId: "exampleconsole",
-    console: true,
     consoleData: consoleData(),
   });
   engine.statementLanguageData = {

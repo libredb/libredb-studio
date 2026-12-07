@@ -202,8 +202,9 @@ export function recordResumesBilledCompute(engine: EngineRecord, connection: Eng
 }
 
 /**
- * The implicit commit members of a record's stated `implicitCommit`, the two lists by reference, and none where it
- * states none; see `recordCapabilities`.
+ * The implicit commit members of a record's stated `implicitCommit`, the two lists by reference, the exceptions an
+ * empty list where it leaves them out (`absentReading`), and none where it states no implicit commit; see
+ * `recordCapabilities`.
  */
 function implicitCommitMembers(
   implicitCommit: EngineRecord["implicitCommit"],
@@ -211,7 +212,7 @@ function implicitCommitMembers(
   if (implicitCommit === null) return {};
   return {
     implicitCommitStatements: implicitCommit.statements,
-    implicitCommitExceptions: implicitCommit.exceptions,
+    implicitCommitExceptions: implicitCommit.exceptions ?? absentReading("engines[].editor.implicitCommit.exceptions"),
   };
 }
 

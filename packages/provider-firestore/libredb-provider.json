@@ -318,11 +318,9 @@
         "explainFormat": "plan-rows",
         "dialect": {
           "name": "firestore",
-          "offersCodeGeneration": false,
           "offersCountQuery": true,
           "offersSqlExport": false,
           "historyMask": null,
-          "generators": null,
           "requestFunctions": {
             "table": "firestoreTableQuery",
             "select": "firestoreSelectQuery",
@@ -333,7 +331,6 @@
           "queryLanguage": "json",
           "monacoId": "firestore",
           "accent": "border-hue-pink-alt/40",
-          "console": false,
           "tokenizerData": {
             "ignoreCase": false,
             "wordLists": [

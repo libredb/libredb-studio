@@ -216,13 +216,11 @@ describe("a dialect's request templates", () => {
         ...engine.editor,
         dialect: {
           name: dialect,
-          offersCodeGeneration: false,
-          offersCountQuery: false,
           offersSqlExport: false,
           historyMask: null,
           generators,
         },
-        language: { queryLanguage: "json", monacoId: "json", accent: "border-hue-cyan/40", console: false },
+        language: { queryLanguage: "json", monacoId: "json", accent: "border-hue-cyan/40" },
       };
     });
     const row = projectQueryEditorFacts(manifest.engines as readonly AuthoredDeclaration[]).queryDialects[dialect];

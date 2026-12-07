@@ -108,17 +108,13 @@ const withOwnDialect = (engine: EditableEngine) => {
   engine.editor.fenceAliases = [OWN_ALIAS];
   engine.editor.dialect = {
     name: `${OWN}x`,
-    offersCodeGeneration: false,
-    offersCountQuery: false,
     offersSqlExport: false,
     historyMask: null,
-    generators: null,
   };
   engine.editor.language = {
     queryLanguage: "json",
     monacoId: CONSOLE_ROUTE_MONACO_ID,
     accent: "border-hue-teal/40",
-    console: true,
     consoleData: structuredClone(CONSOLE_ROUTE_DATA),
   };
 };
@@ -131,11 +127,8 @@ const SPELLED = `acmeagentspelled${randomUUID().slice(0, 8)}`;
 const withSpelling = (engine: EditableEngine) => {
   engine.editor.dialect = {
     name: `${SPELLED}x`,
-    offersCodeGeneration: false,
-    offersCountQuery: false,
     offersSqlExport: false,
     historyMask: null,
-    generators: null,
   };
   (engine as Record<string, unknown>).objects = { ...structuredClone(TREE_MODEL), addressNameList: "collections" };
   const planted = statementCompletion();

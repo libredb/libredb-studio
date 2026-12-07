@@ -40,7 +40,7 @@ describe("the manifest", () => {
     expect(engine?.editor.explainFormat).toBe("plan-rows");
     expect(legacyDeclaration.editor.dialect.offersCountQuery).toBe(true);
     expect(engine?.editor.dialect?.offersCountQuery).toBe(true);
-    expect(engine?.editor.dialect?.generators).toBeNull();
+    expect(engine?.editor.dialect?.generators).toBeUndefined();
     expect(engine?.cautions).toBeUndefined();
   });
 

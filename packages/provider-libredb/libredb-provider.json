@@ -271,14 +271,11 @@
         "fenceAliases": [
           "libredbkv"
         ],
-        "explainFormat": null,
         "dialect": {
           "name": "libredb",
           "offersCodeGeneration": true,
-          "offersCountQuery": false,
           "offersSqlExport": true,
           "historyMask": null,
-          "generators": null,
           "requestFunctions": {
             "table": "libredbTableQuery",
             "select": "libredbSelectQuery"
@@ -288,7 +285,6 @@
           "queryLanguage": "json",
           "monacoId": "libredb",
           "accent": "border-hue-violet/40",
-          "console": false,
           "tokenizerData": {
             "ignoreCase": true,
             "wordLists": [

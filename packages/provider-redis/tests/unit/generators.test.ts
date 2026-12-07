@@ -579,7 +579,7 @@ describe("generator output through the console's reader", () => {
 describe("the dialect's request functions", () => {
   test("the manifest names the click and Generate Command, which the function table exports", () => {
     expect(engine?.editor.dialect?.requestFunctions).toEqual({ table: "redisTableQuery", select: "redisSelectQuery" });
-    expect(engine?.editor.dialect?.generators).toBeNull();
+    expect(engine?.editor.dialect?.generators).toBeUndefined();
     expect(engine?.editor.dialect?.offersCodeGeneration).toBe(true);
     expect(record.functions?.redis?.redisTableQuery).toBe(redisTableQuery);
     expect(record.functions?.redis?.redisSelectQuery).toBe(redisSelectQuery);

@@ -77,8 +77,9 @@ function refuseOtherIds(key: string, row: EditorLanguageCode): void {
 }
 
 /**
- * The facts `facts` states for the language `key`, refusing by name a language no declaration states and a console
- * that `facts` and the code row disagree on.
+ * The facts `facts` states for the language `key`, refusing by name a language no declaration states, one stated as
+ * console data, and a console the code row registers for a language `facts` states as none. A language is a console
+ * exactly where its declaration states console data (`EditorLanguageEntry`), which the code row may not hold beside it.
  */
 function statedFactsOf(
   facts: Readonly<Record<string, EditorLanguageEntry>>,
@@ -94,11 +95,6 @@ function statedFactsOf(
   if (stated.consoleData !== undefined) {
     throw new Error(
       `The editor language ${JSON.stringify(key)} is stated as console data, and Studio's code holds a row for it too.`,
-    );
-  }
-  if (stated.console && row.console === undefined) {
-    throw new Error(
-      `The editor language ${JSON.stringify(key)} is stated as a console dialect, and Studio's code for it registers none.`,
     );
   }
   if (!stated.console && row.console !== undefined) {
@@ -118,8 +114,8 @@ function statedFactsOf(
  *
  * @throws {Error} Before answering, naming the language: for a language `facts` states that `code` holds no row for
  * and states no console data for, a code row whose Monaco id is not its key, a console registering under another id
- * than its key, a code row no declaration states, a console the declarations state that the code does not register,
- * or the reverse, and a language stated as console data that the code holds a row for too.
+ * than its key, a code row no declaration states, a console the code registers for a language the declarations state
+ * as none, and a language stated as console data that the code holds a row for too.
  */
 export function composeEditorLanguages<Id extends string>(
   facts: Readonly<Record<Id, EditorLanguageEntry>>,

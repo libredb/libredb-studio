@@ -310,14 +310,10 @@
         "fenceAliases": [
           "cypher"
         ],
-        "explainFormat": null,
         "dialect": {
           "name": "cypher",
-          "offersCodeGeneration": false,
-          "offersCountQuery": false,
           "offersSqlExport": true,
           "historyMask": null,
-          "generators": null,
           "requestFunctions": {
             "table": "cypherTableQuery",
             "select": "cypherSelectQuery"
@@ -327,7 +323,6 @@
           "queryLanguage": "cypher",
           "monacoId": "graph-cypher",
           "accent": "border-hue-purple/40",
-          "console": false,
           "tokenizerData": {
             "ignoreCase": true,
             "wordLists": [

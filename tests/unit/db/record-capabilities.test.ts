@@ -355,17 +355,13 @@ describe("record capabilities", () => {
         queryLanguage: "json",
         monacoId: "json",
         accent: held.accent,
-        console: held.console,
       };
       if (row) {
         (engine.editor as Record<string, unknown>).dialect = {
           name: "acmeprofiledialect",
           offersColumnProfiling: true,
-          offersCodeGeneration: false,
-          offersCountQuery: false,
           offersSqlExport: false,
           historyMask: null,
-          generators: null,
         };
       }
     };
@@ -769,6 +765,31 @@ describe("record capabilities", () => {
     for (const member of ["implicitCommitStatements", "implicitCommitExceptions"] as const) {
       expect([member, Object.hasOwn(none.capabilities, member)]).toEqual([member, false]);
     }
+  });
+
+  test("an implicit commit that states no exception composes none", () => {
+    // Absence is the exceptions list's only spelling of none (#3252): every statement the list names is refused.
+    const statements = ["CREATE"];
+    const declaring = plantedSqlEngine({
+      edit: (engine) => {
+        engine.editor.implicitCommit = { statements };
+      },
+    });
+    const { capabilities } = declaring;
+    expect(capabilities.implicitCommitStatements).toEqual(statements);
+    expect(capabilities.implicitCommitExceptions).toEqual([]);
+    const grammar = declaring.record.statementGrammar;
+    if (grammar === null) throw new Error("the planted record states no grammar");
+    expect(
+      sandboxRefusal(
+        "CREATE TEMPORARY TABLE t (a int)",
+        grammar,
+        capabilities.implicitCommitStatements,
+        capabilities.implicitCommitExceptions,
+      ),
+    ).toContain("SANDBOX cannot run CREATE");
+    // The answer holds no undefined member: it equals its own JSON round trip.
+    expect(JSON.parse(JSON.stringify(capabilities))).toStrictEqual({ ...capabilities });
   });
 
   test("a record's stated SQL statement facts are composed as the quoting, the terminator, the preview window, the row bound and the count", () => {

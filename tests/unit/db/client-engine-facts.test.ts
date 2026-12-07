@@ -11,6 +11,7 @@ import { randomUUID } from "node:crypto";
 import type { ProviderManifest, StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import {
+  type AuthoredDeclaration,
   type ClientDeclaration,
   type ClientFactsSource,
   clientFactsOf,
@@ -27,7 +28,10 @@ import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
 import { type EngineRecord, type ServerCatalog, servedPackage } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
+import { dialectGeneratorRefusal, DIALECT_GENERATORS_REFUSED_SENTENCE } from "@/lib/db/query-generators";
+import { offersCodeGeneration, offersCountQuery, type ProviderCapabilities } from "@/lib/db/types";
 import { MARKER, stringsOf } from "../../helpers/client-facts-census";
+import { CONSOLE_ROUTE_DATA } from "../../helpers/console-route-engine";
 import { acmereadData } from "../../helpers/declared-agent-language";
 import {
   admittedFor,
@@ -127,7 +131,6 @@ function richManifest(texts: ReturnType<typeof plantedTexts>, data: NonNullable<
       queryLanguage: "json",
       monacoId: "json",
       accent: HELD_EDITOR_LANGUAGES.json.accent,
-      console: HELD_EDITOR_LANGUAGES.json.console,
     };
     (engine as Record<string, unknown>).objects = structuredClone(PLANTED_MODEL);
     engine.connection.credentialWarnings = [{ kind: "no-secret", message: texts.warning }];
@@ -372,6 +375,57 @@ describe("client engine facts", () => {
       ]);
       expect(JSON.parse(text)).toStrictEqual(client);
     }
+  });
+
+  test("a dialect row that leaves its offers and templates out offers no code generation and no count and writes nothing of its own", () => {
+    const name = `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
+    // The row states only what a row must (#3252): its offers of code generation and the count and its request
+    // templates are left out, each read at its absent reading.
+    const declaration = structuredClone(admittedManifest("acmeclientrow").engines[0]) as AuthoredDeclaration;
+    const editor = declaration.editor as Record<string, unknown>;
+    editor.dialect = { name, offersSqlExport: false, historyMask: null };
+    editor.language = { queryLanguage: "json", monacoId: "json", accent: HELD_EDITOR_LANGUAGES.json.accent };
+
+    const row = projectQueryEditorFacts([declaration]).queryDialects[name];
+    expect(row).toStrictEqual({
+      tabType: name,
+      offersColumnProfiling: false,
+      offersCodeGeneration: false,
+      offersCountQuery: false,
+      offersSqlExport: false,
+      historyMask: null,
+      generators: null,
+    });
+    // The menus offer neither, though the language alone would offer both.
+    const capabilities = { queryLanguage: "json" } as ProviderCapabilities;
+    expect(offersCodeGeneration(capabilities, row)).toBe(false);
+    expect(offersCountQuery(capabilities, row)).toBe(false);
+    // A row with no templates and no request functions writes nothing: Studio holds no generators of its own for it.
+    const engine = {
+      id: "acmeclientrow",
+      client: { sqlRequestFunctions: null, editor: { queryDialect: name, dialect: row ?? null } },
+    };
+    expect(dialectGeneratorRefusal(engine)).toBe(DIALECT_GENERATORS_REFUSED_SENTENCE);
+  });
+
+  test("a language is a console exactly where its console data is stated", () => {
+    const consoled = structuredClone(admittedManifest("acmeclientconsole").engines[0]) as AuthoredDeclaration;
+    (consoled.editor as Record<string, unknown>).language = {
+      queryLanguage: "json",
+      monacoId: "acmeconsolelang",
+      accent: "border-hue-teal/40",
+      consoleData: CONSOLE_ROUTE_DATA,
+    };
+    const plain = structuredClone(admittedManifest("acmeclientplainlang").engines[0]) as AuthoredDeclaration;
+    (plain.editor as Record<string, unknown>).language = {
+      queryLanguage: "json",
+      monacoId: "json",
+      accent: HELD_EDITOR_LANGUAGES.json.accent,
+    };
+
+    // Each projected alone: the two speak one query language, whose tab type holds one editor language.
+    expect(projectQueryEditorFacts([consoled]).editorLanguages.acmeconsolelang?.console).toBe(true);
+    expect(projectQueryEditorFacts([plain]).editorLanguages.json?.console).toBe(false);
   });
 
   test("a client facts entry whose dialect, tab type or editor language its keyed records lack is refused by name", () => {

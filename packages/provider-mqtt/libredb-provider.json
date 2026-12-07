@@ -381,20 +381,15 @@
         "fenceAliases": [
           "mqttread"
         ],
-        "explainFormat": null,
         "dialect": {
           "name": "mqtt",
-          "offersCodeGeneration": false,
-          "offersCountQuery": false,
           "offersSqlExport": true,
-          "historyMask": null,
-          "generators": null
+          "historyMask": null
         },
         "language": {
           "queryLanguage": "json",
           "monacoId": "json",
-          "accent": "border-hue-cyan/40",
-          "console": false
+          "accent": "border-hue-cyan/40"
         }
       },
       "sqlText": {

@@ -13,6 +13,7 @@ import {
   CallRefusalError,
   callRefusalSentence,
   checkRefinement,
+  declaredExplainFormats,
   type EngineMaintenance,
   type MaintenanceAccepted,
   type Refinement,
@@ -877,6 +878,20 @@ describe("runsStatementsOnHostThread", () => {
     expect(reads).toBe(0);
     expect(JSON.stringify(refusals)).not.toContain(planted);
     for (const item of refusals) expect(callRefusalSentence(item)).not.toContain(planted);
+  });
+});
+
+describe("declaredExplainFormats", () => {
+  test("an editor that leaves its explain format out declares no explain format", () => {
+    // Absence is the explain format's only spelling of none (#3252): the session's refinement then states none it
+    // measured, and Explain stays withdrawn.
+    expect(declaredExplainFormats({})).toStrictEqual([]);
+    expect(declaredExplainFormats({ explainFormat: "acme-json" })).toEqual(["acme-json"]);
+    expect(declaredExplainFormats({ explainFormat: "acme-json", explainFormatAlternatives: ["acme-text"] })).toEqual([
+      "acme-json",
+      "acme-text",
+    ]);
+    expect(Object.isFrozen(declaredExplainFormats({}))).toBe(true);
   });
 });
 
