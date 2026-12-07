@@ -232,10 +232,12 @@ export interface DatabaseConnection {
    * Connect with no TLS although a secret then crosses the network in cleartext (#786), on an engine whose
    * connection group declares it.
    *
-   * An explicit acceptance of a risk, and never a default. An engine that reads it REFUSES a connection that would
-   * send its password, token or other secret with no TLS to a host that is not loopback (for some, also outside a
-   * tunnel) unless this is `true`; what counts as the secret, and which endpoints the rule covers, is each
-   * provider package's own rule, stated in its document. Among the engines that read it are both
+   * An explicit acceptance of a risk, and never a default. An engine that reads it REFUSES, unless this is `true`, a
+   * connection with no TLS that its own rule covers: one that would send a password, token or other secret to a host
+   * that is not loopback (for some, also outside a tunnel), or the connection itself where what it reads crosses the
+   * network although its key only signs; an engine may also name its driver's cleartext mechanism once this is `true`.
+   * What the rule covers, and on which endpoints, is each provider package's own rule.
+   * Among the engines that read it are both
    * InfluxDB types (`influxdb`, `influxdb3`, InfluxDB spec I7), each of which refuses a non-empty secret
    * with TLS off, to a host that is not loopback and outside a tunnel, unless this is `true`. An engine that does not
    * read it either encrypts the password itself or follows its own driver's default.
