@@ -42,7 +42,6 @@ describe("the manifest", () => {
       offersCountQuery: true,
       offersSqlExport: true,
       historyMask: null,
-      generators: null,
       requestFunctions: { table: "mongodbTable", select: "mongodbSelect", count: "mongodbCount" },
     });
     // The legacy declaration named Studio's document writer; the SQL writing has no such member since #3247, and the
@@ -56,7 +55,11 @@ describe("the manifest", () => {
     expect(legacyDeclaration.statementLanguageData).toBeNull();
     expect(engine?.statementLanguageData?.name).toBe(legacyDeclaration.agent.statementLanguage);
     const { tokenizerData, completionData, ...drawn } = engine?.editor.language ?? {};
-    expect(drawn).toEqual(legacyDeclaration.editor.language as never);
+    // The legacy language states whether it is a console, a member gone since a language is a console exactly where it
+    // states console data (#3252), so the comparison is with the legacy language less that member.
+    const { console: legacyConsole, ...legacyLanguage } = legacyDeclaration.editor.language;
+    expect(legacyConsole).toBe(false);
+    expect(drawn).toEqual(legacyLanguage as never);
     expect(tokenizerData).toBeDefined();
     expect(completionData).toBeDefined();
     // The schema refresh is the legacy capabilities' pattern, read without regard to case as Studio read it.

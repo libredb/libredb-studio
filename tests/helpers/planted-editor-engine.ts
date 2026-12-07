@@ -240,7 +240,6 @@ function plantedLanguage(options: PlantedEditorOptions): Record<string, unknown>
       queryLanguage: "json",
       monacoId: options.console.monacoId,
       accent: options.console.accent,
-      console: true,
       consoleData: structuredClone(options.console.consoleData),
     };
   }
@@ -249,7 +248,6 @@ function plantedLanguage(options: PlantedEditorOptions): Record<string, unknown>
       queryLanguage: "json",
       monacoId: options.tokenizer.monacoId,
       accent: options.tokenizer.accent,
-      console: false,
       tokenizerData: structuredClone(options.tokenizer.tokenizerData),
       ...(options.completion === undefined ? {} : { completionData: structuredClone(options.completion) }),
     };
@@ -258,8 +256,17 @@ function plantedLanguage(options: PlantedEditorOptions): Record<string, unknown>
     queryLanguage: "json",
     monacoId: "json",
     accent: HELD_EDITOR_LANGUAGES.json.accent,
-    console: HELD_EDITOR_LANGUAGES.json.console,
   };
+}
+
+/**
+ * The offers of `offers` a manifest states: each one withheld is left out, since a withheld offer's only spelling is
+ * its absence, and the export offer is stated whichever it is.
+ */
+function statedOffers(offers: Partial<PlantedDialectOffers> | undefined): Partial<PlantedDialectOffers> {
+  return Object.fromEntries(
+    Object.entries(offers ?? {}).filter(([member, offered]) => offered || member === "offersSqlExport"),
+  );
 }
 
 /** The planted engine `PLANTED_EDITOR_ENGINE_ID` beside the bundled engines, changed as `options` asks. */
@@ -276,13 +283,13 @@ export function plantedEditorEngine(options: PlantedEditorOptions = {}): Planted
         consentDeadline,
         dialect: {
           name: generatedName("x"),
-          offersCodeGeneration: false,
-          offersCountQuery: false,
           offersSqlExport: false,
-          ...options.offers,
+          ...statedOffers(options.offers),
           ...(options.requests?.count === undefined ? {} : { offersCountQuery: true }),
           historyMask: null,
-          generators: options.templates === false || options.requests !== undefined ? null : generatedTemplates(),
+          ...(options.templates === false || options.requests !== undefined
+            ? {}
+            : { generators: generatedTemplates() }),
           ...(options.requests === undefined
             ? {}
             : {

@@ -408,14 +408,10 @@
         "fenceAliases": [
           "s3api"
         ],
-        "explainFormat": null,
         "dialect": {
           "name": "s3",
-          "offersCodeGeneration": false,
-          "offersCountQuery": false,
           "offersSqlExport": false,
           "historyMask": null,
-          "generators": null,
           "requestFunctions": {
             "table": "s3TableQuery",
             "select": "s3SelectQuery"
@@ -425,10 +421,8 @@
           "queryLanguage": "json",
           "monacoId": "s3",
           "accent": "border-hue-indigo-alt/40",
-          "console": false,
           "tokenizerData": {
             "ignoreCase": false,
-            "wordLists": [],
             "states": [
               {
                 "name": "before",
@@ -1558,38 +1552,31 @@
                 },
                 {
                   "name": "--query",
-                  "takesValue": true,
-                  "offered": false
+                  "takesValue": true
                 },
                 {
                   "name": "--profile",
-                  "takesValue": true,
-                  "offered": false
+                  "takesValue": true
                 },
                 {
                   "name": "--ca-bundle",
-                  "takesValue": true,
-                  "offered": false
+                  "takesValue": true
                 },
                 {
                   "name": "--cli-read-timeout",
-                  "takesValue": true,
-                  "offered": false
+                  "takesValue": true
                 },
                 {
                   "name": "--cli-connect-timeout",
-                  "takesValue": true,
-                  "offered": false
+                  "takesValue": true
                 },
                 {
                   "name": "--cli-binary-format",
-                  "takesValue": true,
-                  "offered": false
+                  "takesValue": true
                 },
                 {
                   "name": "--cli-error-format",
-                  "takesValue": true,
-                  "offered": false
+                  "takesValue": true
                 }
               ]
             }

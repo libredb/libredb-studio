@@ -7,12 +7,12 @@ import { type CompiledTokenizer, compileTokenizer } from "../tokenizer/tokenize"
 import type {
   EditorCompletion,
   EditorCompletionColumns,
-  EditorCompletionCommandLine,
   EditorCompletionNameList,
   EditorCompletionWordList,
   EditorTokenizer,
   EditorTokenName,
 } from "../manifest/manifest-types.generated";
+import { type ComposedCompletionCommandLine, composeCompletionData } from "./compose";
 import { CompletionDataError, completionRefusals } from "./refusals";
 
 /** What a position offers, its lists resolved. */
@@ -47,22 +47,24 @@ export interface CompiledCompletions {
       }
     | {
         readonly kind: "command-line";
-        readonly commandLine: EditorCompletionCommandLine;
+        readonly commandLine: ComposedCompletionCommandLine;
         readonly wordLists: ReadonlyMap<string, EditorCompletionWordList>;
         readonly nameLists: ReadonlyMap<string, EditorCompletionNameList>;
       };
 }
 
 /**
- * `data` compiled beside `tokenizerData`, the tokenizer its language states.
+ * `authored`, a completion table as a manifest states it, composed once (`composeCompletionData`) and compiled beside
+ * `tokenizerData`, the tokenizer its language states.
  *
  * @throws {TokenizerDataError} Where the tokenizer entry refuses the tokenizer.
- * @throws {CompletionDataError} Where `completionRefusals` refuses anything of `data`, naming every refusal.
+ * @throws {CompletionDataError} Where `completionRefusals` refuses anything of `authored`, naming every refusal.
  */
-export function compileCompletions(data: EditorCompletion, tokenizerData: EditorTokenizer): CompiledCompletions {
+export function compileCompletions(authored: EditorCompletion, tokenizerData: EditorTokenizer): CompiledCompletions {
   const tokenizer = compileTokenizer(tokenizerData);
-  const refusals = completionRefusals(data, tokenizerData);
+  const refusals = completionRefusals(authored, tokenizerData);
   if (refusals.length > 0) throw new CompletionDataError(refusals);
+  const data = composeCompletionData(authored);
   const wordLists = new Map(data.wordLists.map((list) => [list.name, list]));
   const nameLists = new Map(data.nameLists.map((list) => [list.name, list]));
   const triggerCharacters = [...data.triggerCharacters];
@@ -73,13 +75,12 @@ export function compileCompletions(data: EditorCompletion, tokenizerData: Editor
     };
   }
   const stateIndex = new Map(tokenizerData.states.map((state, index) => [state.name, index]));
-  const indices = (names: readonly string[] | undefined) =>
-    new Set((names ?? []).map((name) => stateIndex.get(name) as number));
+  const indices = (names: readonly string[]) => new Set(names.map((name) => stateIndex.get(name) as number));
   const positions = (data.positions ?? []).map(
     (position): CompiledPosition => ({
       states: indices(position.states),
       tokens: new Set(position.typed.tokens),
-      texts: new Set(position.typed.texts ?? []),
+      texts: new Set(position.typed.texts),
       run: position.typed.run,
       open: indices(position.typed.open),
       offers: position.offers.map((offer): CompiledOffer => {

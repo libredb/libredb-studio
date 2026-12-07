@@ -286,7 +286,6 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "dialect-request-count",
   "row-actions-unwritten",
   "row-action-function-unused",
-  "console-data-not-console",
   "console-route-method-undeclared",
   "console-route-duplicate",
   "console-route-params-mismatch",
@@ -1121,7 +1120,7 @@ function tlsModeRuleRefusals(
 
 /**
  * The rules of a console an engine states as data that the schema cannot state, at pointers under `at`, the editor
- * language: the data stands only beside `console: true`; each route names one of the dialect's methods and repeats no
+ * language: each route names one of the dialect's methods and repeats no
  * earlier route's method and template; its params are exactly the `{name}` placeholders its template writes, none
  * written twice; its params and its query keys each name no key twice; and a query key states words exactly where its
  * kind takes them, `positive-int-or-words` and `word-list`.
@@ -1130,7 +1129,6 @@ function consoleDataRuleRefusals(language: EngineDeclaration["editor"]["language
   const { consoleData } = language;
   if (consoleData === undefined) return [];
   const prefix = `${at}/consoleData`;
-  if (!language.console) return [schemaRefusal("console-data-not-console", prefix)];
   const refusals: SchemaRefusal[] = [];
   const methods = new Set<string>(consoleData.dialect.methods);
   const routesSeen = new Set<string>();
@@ -1171,7 +1169,8 @@ function consoleDataRuleRefusals(language: EngineDeclaration["editor"]["language
 
 /**
  * The rules of a tokenizer an engine states as data that the schema cannot state, at pointers under `at`, the editor
- * language: the data stands only beside `console: false`, since a console is drawn by the console layer; and every
+ * language: the data stands only where the language states no console data, since a console is drawn by the console
+ * layer; and every
  * rule of the tokenizer entry's `tokenizerRefusals` holds, each refused at its pointer under the data. A refusal names
  * its rule and pointer, never the pattern or word it refuses.
  */
@@ -1179,7 +1178,7 @@ function tokenizerDataRuleRefusals(language: EngineDeclaration["editor"]["langua
   const { tokenizerData } = language;
   if (tokenizerData === undefined) return [];
   const prefix = `${at}/tokenizerData`;
-  if (language.console) return [schemaRefusal("tokenizer-with-console", prefix)];
+  if (language.consoleData !== undefined) return [schemaRefusal("tokenizer-with-console", prefix)];
   return tokenizerRefusals(tokenizerData).map(({ rule, pointer }) => schemaRefusal(rule, `${prefix}${pointer}`));
 }
 
@@ -1198,7 +1197,8 @@ function completionDataRuleRefusals(engine: EngineDeclaration, at: string): Sche
   if (tokenizerData === undefined) return [schemaRefusal("completion-without-tokenizer", prefix)];
   const kinds = new Set((engine.objects?.objectKinds ?? []).map(({ id }) => id));
   const refusals: SchemaRefusal[] = [];
-  completionData.nameLists.forEach((list, index) => {
+  const nameLists = completionData.nameLists ?? absentReading("engines[].editor.language.completionData.nameLists");
+  nameLists.forEach((list, index) => {
     list.objectKinds.forEach((kind, kindIndex) => {
       if (!kinds.has(kind)) {
         refusals.push(
@@ -1224,25 +1224,28 @@ function addressNameListRefusals(engine: EngineDeclaration, at: string): SchemaR
   const name = engine.objects?.addressNameList;
   if (name === undefined) return [];
   const pointer = `${at}/objects/addressNameList`;
-  const list = engine.editor.language.completionData?.nameLists.find((candidate) => candidate.name === name);
+  const { completionData } = engine.editor.language;
+  if (completionData === undefined) return [schemaRefusal("address-list-undeclared", pointer)];
+  const nameLists = completionData.nameLists ?? absentReading("engines[].editor.language.completionData.nameLists");
+  const list = nameLists.find((candidate) => candidate.name === name);
   if (list === undefined) return [schemaRefusal("address-list-undeclared", pointer)];
   return list.segments === "all" ? [] : [schemaRefusal("address-list-segments", pointer)];
 }
 
 /**
- * The refusals of `editor`'s other explain formats, at pointers under `at`: a list stated beside a null explain format
- * is refused at the list, since a session of an engine that offers no explain states no format it measured, and an
- * item equal to the declared format at the item, since the declared format is already one a session may state.
+ * The refusals of `editor`'s other explain formats, at pointers under `at`: a list stated where the explain format is
+ * left out is refused at the list, since a session of an engine that offers no explain states no format it measured,
+ * and an item equal to the declared format at the item, since the declared format is already one a session may state.
  */
 function explainAlternativeRefusals(editor: EngineDeclaration["editor"], at: string): SchemaRefusal[] {
   const alternatives = editor.explainFormatAlternatives;
   if (alternatives === undefined) return [];
   const pointer = `${at}/explainFormatAlternatives`;
-  if (editor.explainFormat === null) return [schemaRefusal("explain-alternatives-without-format", pointer)];
+  const explainFormat = editor.explainFormat ?? absentReading("engines[].editor.explainFormat");
+  if (explainFormat === null) return [schemaRefusal("explain-alternatives-without-format", pointer)];
   const refusals: SchemaRefusal[] = [];
   alternatives.forEach((format, index) => {
-    if (format === editor.explainFormat)
-      refusals.push(schemaRefusal("explain-alternative-declared", `${pointer}/${index}`));
+    if (format === explainFormat) refusals.push(schemaRefusal("explain-alternative-declared", `${pointer}/${index}`));
   });
   return refusals;
 }
@@ -1264,24 +1267,28 @@ function explainAlternativeRefusals(editor: EngineDeclaration["editor"], at: str
 function editorRuleRefusals(engine: EngineDeclaration, at: string, vocabularies: FieldVocabularies): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
   if (vocabularies.genericFenceTags.has(engine.id)) refusals.push(schemaRefusal("engine-id-generic", `${at}/id`));
-  engine.editor.fenceAliases.forEach((alias, index) => {
+  (engine.editor.fenceAliases ?? absentReading("engines[].editor.fenceAliases")).forEach((alias, index) => {
     const pointer = `${at}/editor/fenceAliases/${index}`;
     if (alias === engine.id) refusals.push(schemaRefusal("fence-alias-engine-id", pointer));
     if (vocabularies.genericFenceTags.has(alias)) refusals.push(schemaRefusal("fence-alias-generic", pointer));
   });
   refusals.push(...explainAlternativeRefusals(engine.editor, `${at}/editor`));
   const { dialect } = engine.editor;
-  const generators = dialect === null ? null : dialect.generators;
+  const generators =
+    dialect === null ? null : (dialect.generators ?? absentReading("engines[].editor.dialect.generators"));
   if (dialect !== null && dialect.requestFunctions !== undefined) {
     const pointer = `${at}/editor/dialect/requestFunctions`;
     if (generators !== null) refusals.push(schemaRefusal("dialect-requests-twice", pointer));
-    if (dialect.offersCountQuery !== (dialect.requestFunctions.count !== undefined)) {
+    const offersCount = dialect.offersCountQuery ?? absentReading("engines[].editor.dialect.offersCountQuery");
+    if (offersCount !== (dialect.requestFunctions.count !== undefined)) {
       refusals.push(schemaRefusal("dialect-request-count", pointer));
     }
   }
   if (generators !== null) {
     for (const form of ["table", "select"] as const) {
-      const { objectMember, segments = [], members } = generators[form];
+      const { objectMember, members } = generators[form];
+      const segments =
+        generators[form].segments ?? absentReading(`engines[].editor.dialect.generators.${form}.segments`);
       const prefix = `${at}/editor/dialect/generators/${form}`;
       if (objectMember === null && segments.length === 0) {
         refusals.push(schemaRefusal("request-template-unaddressed", `${prefix}/objectMember`));
@@ -3420,14 +3427,15 @@ function fenceAliasRuleRefusals(engines: readonly EngineDeclaration[]): SchemaRe
   const ids = engines.map((engine) => engine.id);
   const declared = new Set<string>();
   engines.forEach((engine, position) => {
-    engine.editor.fenceAliases.forEach((alias, index) => {
+    const aliases = engine.editor.fenceAliases ?? absentReading("engines[].editor.fenceAliases");
+    aliases.forEach((alias, index) => {
       const pointer = `/engines/${position}/editor/fenceAliases/${index}`;
       if (ids.some((id, other) => other !== position && id === alias)) {
         refusals.push(schemaRefusal("fence-alias-engine-id", pointer));
       }
       if (declared.has(alias)) refusals.push(schemaRefusal("fence-alias-duplicate", pointer));
     });
-    for (const alias of engine.editor.fenceAliases) declared.add(alias);
+    for (const alias of aliases) declared.add(alias);
   });
   return refusals;
 }
@@ -3880,7 +3888,7 @@ export function refusalSentence(refusal: ManifestRefusal): string {
     case "engine-id-generic":
       return `The engine id at ${at} is a generic fence tag, which names a language several engines speak and no engine, while an engine's id is always a fence tag naming it.`;
     case "explain-alternatives-without-format":
-      return `The other explain formats at ${at} are stated for an engine whose explain format is null, which offers no explain.`;
+      return `The other explain formats at ${at} are stated for an engine that states no explain format, which offers no explain.`;
     case "explain-alternative-declared":
       return `The other explain format at ${at} is the engine's declared explain format, which a session may already state.`;
     case "wrapper-group-count":
@@ -4123,8 +4131,6 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The row actions at ${at} are declared for an engine whose dialect row names no row action function, and a package engine's row action request is written only by that function.`;
     case "row-action-function-unused":
       return `The row action function at ${at} is named for an engine whose object model declares no row action, so Studio would never call it.`;
-    case "console-data-not-console":
-      return `The console data at ${at} is stated for an editor language whose console is false, so Studio never registers it.`;
     case "console-route-method-undeclared":
       return `The console route's method at ${at} is not one of its dialect's methods, so no request line could name the route.`;
     case "console-route-duplicate":
@@ -4136,7 +4142,7 @@ export function refusalSentence(refusal: ManifestRefusal): string {
     case "console-query-words":
       return `The console query key at ${at} states words where its kind takes none, or states none where its kind takes them.`;
     case "tokenizer-with-console":
-      return `The tokenizer data at ${at} is stated for an editor language whose console is true, and a console is drawn by the console layer, never by a tokenizer.`;
+      return `The tokenizer data at ${at} is stated beside console data, and a console is drawn by the console layer, never by a tokenizer.`;
     case "tokenizer-pattern-outside-subset":
       return `The tokenizer pattern at ${at} uses a construct outside the subset the tokenizer entry runs.`;
     case "tokenizer-pattern-matches-empty":

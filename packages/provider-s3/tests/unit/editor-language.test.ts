@@ -47,7 +47,8 @@ function draw(
 describe("the S3 command line's editor language", () => {
   test("the id is the one an s3 tab renders in, with no console of its own", () => {
     expect(engine.editor.language.monacoId).toBe("s3");
-    expect(engine.editor.language.console).toBe(false);
+    // A language is a console exactly where it states console data (#3252).
+    expect(Object.hasOwn(engine.editor.language, "consoleData")).toBe(false);
     expect(engine.editor.dialect?.name).toBe("s3");
   });
 

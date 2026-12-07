@@ -426,14 +426,11 @@
         "fenceAliases": [
           "rediscli"
         ],
-        "explainFormat": null,
         "dialect": {
           "name": "redis",
           "offersCodeGeneration": true,
-          "offersCountQuery": false,
           "offersSqlExport": true,
           "historyMask": null,
-          "generators": null,
           "requestFunctions": {
             "table": "redisTableQuery",
             "select": "redisSelectQuery"
@@ -443,7 +440,6 @@
           "queryLanguage": "json",
           "monacoId": "rediscli",
           "accent": "border-hue-fuchsia/40",
-          "console": false,
           "tokenizerData": {
             "ignoreCase": true,
             "wordLists": [

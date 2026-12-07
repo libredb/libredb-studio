@@ -235,13 +235,11 @@
           "tsql",
           "sqlserver"
         ],
-        "explainFormat": null,
         "dialect": null,
         "language": {
           "queryLanguage": "sql",
           "monacoId": "sql",
-          "accent": "border-hue-blue/40",
-          "console": false
+          "accent": "border-hue-blue/40"
         },
         "schemaRefresh": {
           "source": "(CREATE|DROP|ALTER|TRUNCATE)\\b",

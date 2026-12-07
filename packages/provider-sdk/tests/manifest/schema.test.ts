@@ -76,8 +76,6 @@ const EXPLICIT_NONE_OPTIONALS = [
   "/$defs/compatibilityEntry/properties/notes",
   "/$defs/editorCompletionColumns/properties/omitTypes",
   "/$defs/editorCompletionColumns/properties/typeDetails",
-  "/$defs/editorCompletionTyped/properties/open",
-  "/$defs/editorCompletionTyped/properties/texts",
 ];
 
 /**
@@ -329,7 +327,6 @@ describe("the manifest schema", () => {
     };
 
     const admitted = [
-      () => null,
       (own: Json) => own,
       pair(template([])),
       pair(member("latest")),
@@ -347,12 +344,11 @@ describe("the manifest schema", () => {
     ].map((change) => validator.validate(manifest(change)).admitted);
 
     expect(admitted).toEqual(admitted.map(() => true));
+    // A row that states no request templates leaves the member out, its only spelling of none (#3252).
     const unstated = fixture("kafka-manifest.json") as Json;
     delete unstated.engines[0].editor.dialect.generators;
 
-    expect(validator.validate(unstated)).toMatchObject({
-      refusals: [{ rule: "missing-key", pointer: "/engines/0/editor/dialect", key: "generators" }],
-    });
+    expect(validator.validate(unstated).admitted).toBe(true);
     expect(refused((own) => ({ select: own.select }))).toEqual([["missing-key", at, "table"]]);
     expect(refused((own) => ({ table: own.table }))).toEqual([["missing-key", at, "select"]]);
     expect(refused((own) => ({ ...own, bogus: 1 }))).toEqual([["unknown-key", at, "bogus"]]);
@@ -365,6 +361,8 @@ describe("the manifest schema", () => {
     expect(refused(pair(template([{ name: "from" }])))).toEqual([["missing-key", `${at}/table/members/0`, "value"]]);
     expect(refused(pair(template([{ value: 1 }])))).toEqual([["missing-key", `${at}/table/members/0`, "name"]]);
     for (const value of ["latest", 50, []]) expect(refused(() => value)).toEqual([["wrong-type", at, undefined]]);
+    // Templates stated null are what leaving them out already means (#3252).
+    expect(refused(() => null)).toEqual([["default-stated", at, undefined]]);
     for (const name of ["Topic", "1topic", "__proto__", "", `t${"x".repeat(64)}`]) {
       // The object member is a member name or null, so a name of neither form matches no variant.
       expect(refused(pair({ objectMember: name, members: [] }))).toEqual([
@@ -491,23 +489,31 @@ describe("the manifest schema", () => {
     // bare boolean type name leaves its family out (#3247).
     expect(optional("updateTargetWords")).toEqual(["selectListHeads"]);
     expect(optional("typeFamilies")).toEqual(["boolean"]);
+    // An engine no tag but its id names and one that offers no explain leave the member out (#3252).
     expect(optional("editor")).toEqual([
+      "explainFormat",
       "explainFormatAlternatives",
+      "fenceAliases",
       "implicitCommit",
       "schemaRefresh",
       "withholdsColumnProfile",
       "withholdsSchemaDiagram",
     ]);
     expect(optional("editorLanguageFacts")).toEqual(["completionData", "consoleData", "tokenizerData"]);
-    expect(optional("editorCompletion")).toEqual(["commandLine", "positions"]);
+    // A tokenizer with no word list, comment marker or closing pair, a table with no word list or name list, a typed
+    // text that lists no token, text or open state, a lead with no prompt word and a global flag not offered leave the
+    // member out (#3252).
+    expect(optional("editorTokenizer")).toEqual(["autoClosingPairs", "lineComment", "wordLists"]);
+    expect(optional("editorCompletion")).toEqual(["commandLine", "nameLists", "positions", "wordLists"]);
     expect(optional("editorCompletionWordList")).toEqual(["detail"]);
     expect(optional("editorCompletionNameList")).toEqual(["detail", "join", "prefix", "suffix"]);
-    expect(optional("editorCompletionTyped")).toEqual(["open", "texts"]);
+    expect(optional("editorCompletionTyped")).toEqual(["open", "texts", "tokens"]);
     expect(optional("editorCompletionColumns")).toEqual(["detail", "omitTypes", "typeDetails"]);
     expect(optional("editorCompletionCommandLine")).toEqual(["lead"]);
     expect(optional("editorCompletionCommand")).toEqual(["positional"]);
     expect(optional("editorCompletionFlag")).toEqual(["names", "values"]);
-    expect(optional("editorCompletionGlobalFlag")).toEqual(["names", "values"]);
+    expect(optional("editorCompletionGlobalFlag")).toEqual(["names", "offered", "values"]);
+    expect(optional("editorCompletionLead")).toEqual(["prompts"]);
     expect(optional("editorTokenizerState")).toEqual(["lineEnd"]);
     expect(optional("editorTokenizerRule")).toEqual(["pop", "push", "switchTo", "words"]);
     expect(optional("consoleQueryKey")).toEqual(["words"]);
@@ -534,7 +540,16 @@ describe("the manifest schema", () => {
       "sourceLanguage",
     ]);
     expect(optional("agentWalkScope")).toEqual(["alsoWalk", "whenNoDefault"]);
-    expect(optional("queryDialectRow")).toEqual(["offersColumnProfiling", "requestFunctions"]);
+    // A dialect row that offers no code generation or count and states no request templates leaves the member out, and
+    // an implicit commit with no exception leaves its exceptions out (#3252).
+    expect(optional("queryDialectRow")).toEqual([
+      "generators",
+      "offersCodeGeneration",
+      "offersColumnProfiling",
+      "offersCountQuery",
+      "requestFunctions",
+    ]);
+    expect(optional("implicitCommit")).toEqual(["exceptions"]);
     expect(optional("keyScanShape")).toEqual(["count", "database", "levels"]);
     // A catalog read with no retry, a profile that counts every type and a preview window with no example line leave
     // the member out (#3247).
@@ -578,7 +593,6 @@ describe("the manifest schema", () => {
       "consoleDialect",
       "consoleRoute",
       "consoleRouteParam",
-      "editorTokenizer",
       "editorTokenizerWordList",
       "editorTokenizerWordCase",
       "editorTokenizerPair",
@@ -589,7 +603,6 @@ describe("the manifest schema", () => {
       "editorCompletionNamesOffer",
       "editorCompletionColumnsOffer",
       "editorCompletionTypeDetail",
-      "editorCompletionLead",
       "hostEndpointForm",
       "hostEndpointScheme",
     ]) {

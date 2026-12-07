@@ -80,10 +80,10 @@ describe("Redis's tokenizer stated as data", () => {
     // `keywords` and `modifiers`, in their order.
     const fixture = readFileSync(path.join(FIXTURES, "editor-grammar.json"), "utf8");
     expect(GRAMMAR).toEqual(JSON.parse(fixture));
-    expect(GRAMMAR.wordLists.map(({ name }) => name)).toEqual(["keywords", "modifiers"]);
+    expect(GRAMMAR.wordLists?.map(({ name }) => name)).toEqual(["keywords", "modifiers"]);
     // The corpus holds each word of the legacy lists in three cases, written from the legacy grammar in its order, so
     // the lists' words read off the corpus in that order are the lists' own.
-    const words = GRAMMAR.wordLists.flatMap(({ words: listed }) => listed);
+    const words = (GRAMMAR.wordLists ?? []).flatMap(({ words: listed }) => listed);
     const wordTexts = words.map((word) =>
       [word.toUpperCase(), word.toLowerCase(), `${word[0]}${word.slice(1).toLowerCase()}`].join(" "),
     );

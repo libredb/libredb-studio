@@ -276,8 +276,8 @@ describe("the legacy language test's titles, over the data", () => {
     // block comment and bracket pairs, and its quotes not closed in a string or a comment, are Studio's to hold.
     expect(engine?.editor.language.monacoId).toBe("graph-cypher");
     expect(GRAMMAR.lineComment).toBe("//");
-    expect(GRAMMAR.autoClosingPairs.map((pair) => pair.open)).toEqual(["(", "[", "{", "'", '"', "`"]);
-    expect(GRAMMAR.autoClosingPairs.map((pair) => pair.close)).toEqual([")", "]", "}", "'", '"', "`"]);
+    expect(GRAMMAR.autoClosingPairs?.map((pair) => pair.open)).toEqual(["(", "[", "{", "'", '"', "`"]);
+    expect(GRAMMAR.autoClosingPairs?.map((pair) => pair.close)).toEqual([")", "]", "}", "'", '"', "`"]);
   });
 
   test("the id is not Monaco's own cypher id", () => {

@@ -310,18 +310,14 @@ function withJsonDialect(
     ...(engine.editor as Record<string, unknown>),
     dialect: {
       name: id,
-      offersCodeGeneration: false,
-      offersCountQuery: false,
       offersSqlExport: false,
       historyMask: null,
-      generators: null,
       ...(requestFunctions !== undefined && { requestFunctions: { ...requestFunctions } }),
     },
     language: {
       queryLanguage: "json",
       monacoId: "json",
       accent: HELD_EDITOR_LANGUAGES.json.accent,
-      console: HELD_EDITOR_LANGUAGES.json.console,
     },
   };
 }

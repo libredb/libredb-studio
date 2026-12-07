@@ -304,14 +304,10 @@
         "fenceAliases": [
           "influxql"
         ],
-        "explainFormat": null,
         "dialect": {
           "name": "influxql",
-          "offersCodeGeneration": false,
-          "offersCountQuery": false,
           "offersSqlExport": true,
           "historyMask": null,
-          "generators": null,
           "requestFunctions": {
             "table": "influxqlTableQuery",
             "select": "influxqlSelectQuery"
@@ -321,7 +317,6 @@
           "queryLanguage": "influxql",
           "monacoId": "influxql",
           "accent": "border-hue-green/40",
-          "console": false,
           "tokenizerData": {
             "ignoreCase": true,
             "wordLists": [
@@ -1804,14 +1799,11 @@
       "editor": {
         "commitKeyword": "COMMIT",
         "consentDeadline": null,
-        "fenceAliases": [],
-        "explainFormat": null,
         "dialect": null,
         "language": {
           "queryLanguage": "sql",
           "monacoId": "sql",
-          "accent": "border-hue-blue/40",
-          "console": false
+          "accent": "border-hue-blue/40"
         }
       },
       "sqlText": {

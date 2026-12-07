@@ -947,11 +947,8 @@ function kafkaManifest(): Json {
 function dialect(flags: unknown[] | null = ["--token"]): Json {
   return {
     name: "kubectl",
-    offersCodeGeneration: false,
-    offersCountQuery: false,
     offersSqlExport: true,
     historyMask: flags === null ? null : { credentialFlags: flags },
-    generators: null,
   };
 }
 
@@ -1102,7 +1099,7 @@ describe("schema refusals", () => {
       "storage",
     ],
     ["editor", (m: Json) => delete m.engines[0].editor, "/engines/0", "editor"],
-    ...["commitKeyword", "consentDeadline", "fenceAliases", "explainFormat", "dialect"].map(
+    ...["commitKeyword", "consentDeadline", "dialect"].map(
       (member) => [`editor.${member}`, (m: Json) => delete editorOf(m)[member], "/engines/0/editor", member] as const,
     ),
     ...["chip", "sentence"].map(
@@ -1117,7 +1114,7 @@ describe("schema refusals", () => {
           member,
         ] as const,
     ),
-    ...["name", "offersCodeGeneration", "offersCountQuery", "offersSqlExport", "historyMask", "generators"].map(
+    ...["name", "offersSqlExport", "historyMask"].map(
       (member) =>
         [
           `editor.dialect.${member}`,
@@ -1283,7 +1280,7 @@ describe("schema refusals", () => {
     ),
     ["migrationDdl", (m: Json) => delete m.engines[0].migrationDdl, "/engines/0", "migrationDdl"],
     ["editor.language", (m: Json) => delete editorOf(m).language, "/engines/0/editor", "language"],
-    ...missingRows("editor.language", languageOf, LANGUAGE, ["queryLanguage", "monacoId", "accent", "console"]),
+    ...missingRows("editor.language", languageOf, LANGUAGE, ["queryLanguage", "monacoId", "accent"]),
     ["policy", (m: Json) => delete m.engines[0].policy, "/engines/0", "policy"],
     ["mcp", (m: Json) => delete m.engines[0].mcp, "/engines/0", "mcp"],
     ["safeguards", (m: Json) => delete m.engines[0].safeguards, "/engines/0", "safeguards"],
@@ -1913,7 +1910,7 @@ describe("schema refusals", () => {
         fenceAliases: ["exampleql", `q${"a".repeat(31)}`],
         explainFormat: "postgres-json",
         dialect: dialect(["--token", "--client-key", `--${"a".repeat(63)}`]),
-        language: { queryLanguage: "json", monacoId: "kubectl", accent: "border-hue-sky/40", console: false },
+        language: { queryLanguage: "json", monacoId: "kubectl", accent: "border-hue-sky/40" },
       };
     });
 
@@ -1971,7 +1968,8 @@ describe("schema refusals", () => {
 
       expect(refusalsFor(named)).toEqual([]);
     }
-    expect(refusalsFor(manifest((m) => (editorOf(m).explainFormat = null)))).toEqual([]);
+    // An engine that offers no explain leaves its explain format out (#3252).
+    expect(refusalsFor(manifest((m) => delete editorOf(m).explainFormat))).toEqual([]);
   });
 
   test("an explain format, a query dialect, a query language, a Monaco language or a formatter language not of its form is refused as pattern-mismatch at its own pointer", () => {
@@ -2882,12 +2880,11 @@ describe("schema refusals", () => {
     const stated = committing({ statements: ["CREATE", "ALTER"], exceptions: ["CREATE TEMPORARY"] });
     expect(refusalsFor(stated)).toEqual([]);
     expect(validator.validateEngine(stated.engines[0]).admitted).toBe(true);
-    // Three words is the longest sequence SANDBOX reads; no exception is a list of none.
-    expect(
-      refusalsFor(committing({ statements: ["PREPARE TRANSACTION", "BEGIN NOT ATOMIC"], exceptions: [] })),
-    ).toEqual([]);
+    // Three words is the longest sequence SANDBOX reads; an implicit commit with no exception leaves its exceptions out
+    // (#3252).
+    expect(refusalsFor(committing({ statements: ["PREPARE TRANSACTION", "BEGIN NOT ATOMIC"] }))).toEqual([]);
     for (const sequence of ["create", "Create Temporary", "", "CREATE  TEMPORARY", " CREATE", "CREATE ", "A B C D"]) {
-      expect([sequence, refusalsFor(committing({ statements: [sequence], exceptions: [] }))]).toEqual([
+      expect([sequence, refusalsFor(committing({ statements: [sequence] }))]).toEqual([
         sequence,
         [refusal("pattern-mismatch", `${AT}/statements/0`)],
       ]);
@@ -2897,21 +2894,20 @@ describe("schema refusals", () => {
       ]);
     }
     const words = Array.from({ length: 65 }, (_, index) => `W${index}`);
-    expect(refusalsFor(committing({ statements: words, exceptions: [] }))).toEqual([
-      refusal("too-many", `${AT}/statements`),
-    ]);
+    expect(refusalsFor(committing({ statements: words }))).toEqual([refusal("too-many", `${AT}/statements`)]);
     expect(refusalsFor(committing({ statements: ["CREATE"], exceptions: words }))).toEqual([
       refusal("too-many", `${AT}/exceptions`),
     ]);
     expect(refusalsFor(committing({ statements: words.slice(0, 64), exceptions: words.slice(0, 64) }))).toEqual([]);
-    expect(refusalsFor(committing({ statements: [], exceptions: [] }))).toEqual([
-      refusal("too-few", `${AT}/statements`),
-    ]);
-    expect(refusalsFor(committing({ statements: ["CREATE", "CREATE"], exceptions: [] }))).toEqual([
+    expect(refusalsFor(committing({ statements: [] }))).toEqual([refusal("too-few", `${AT}/statements`)]);
+    expect(refusalsFor(committing({ statements: ["CREATE", "CREATE"] }))).toEqual([
       refusal("duplicate", `${AT}/statements/1`),
     ]);
-    expect(refusalsFor(committing({ statements: ["CREATE"] }))).toEqual([refusal("missing-key", AT, "exceptions")]);
-    expect(refusalsFor(committing({ statements: ["CREATE"], exceptions: [], bogus: 1 }))).toEqual([
+    // No exception is what leaving the list out already means.
+    expect(refusalsFor(committing({ statements: ["CREATE"], exceptions: [] }))).toEqual([
+      refusal("default-stated", `${AT}/exceptions`),
+    ]);
+    expect(refusalsFor(committing({ statements: ["CREATE"], bogus: 1 }))).toEqual([
       refusal("unknown-key", AT, "bogus"),
     ]);
   });
@@ -4056,7 +4052,6 @@ describe("schema refusals", () => {
         queryLanguage: "json",
         monacoId: "milvus",
         accent: "border-hue-teal/40",
-        console: true,
       }),
     );
     const alt = manifest((m) => (languageOf(m).accent = "border-hue-teal-alt/40"));
@@ -4068,11 +4063,10 @@ describe("schema refusals", () => {
       }),
     );
 
-    expect(languageOf(manifest())).toEqual({
+    expect(languageOf(manifest())).toStrictEqual({
       queryLanguage: "sql",
       monacoId: "sql",
       accent: "border-hue-blue/40",
-      console: false,
     });
     expect(refusalsFor(manifest())).toEqual([]);
     expect(languageOf(kafkaManifest()).monacoId).toBe("json");
@@ -4106,14 +4100,15 @@ describe("schema refusals", () => {
     ]);
   });
 
-  test("an editor language that states a tab type or a console dialect id is refused as unknown-key", () => {
+  test("an editor language that states a tab type, a console dialect id or a console flag is refused as unknown-key", () => {
     const tabType = manifest((m) => (languageOf(m).tabType = "sql"));
     const consoleDialect = manifest((m) => (languageOf(m).consoleDialect = "sql"));
     const flag = manifest((m) => (languageOf(m).console = "yes"));
 
     expect(refusalsFor(tabType)).toEqual([refusal("unknown-key", LANGUAGE, "tabType")]);
     expect(refusalsFor(consoleDialect)).toEqual([refusal("unknown-key", LANGUAGE, "consoleDialect")]);
-    expect(refusalsFor(flag)).toEqual([refusal("wrong-type", `${LANGUAGE}/console`)]);
+    // Whether a language is a console is whether it states console data (#3252).
+    expect(refusalsFor(flag)).toEqual([refusal("unknown-key", LANGUAGE, "console")]);
   });
 
   test("an editor language may state its console dialect and routes, within bounds", () => {
@@ -4192,7 +4187,6 @@ describe("schema refusals", () => {
         Object.assign(languageOf(m), {
           queryLanguage: "json",
           monacoId: "exampleconsole",
-          console: true,
           consoleData: data,
         });
       });
@@ -4237,13 +4231,6 @@ describe("schema refusals", () => {
     ]);
 
     // The rules the schema cannot state, each at its own pointer.
-    expect(
-      refusalsFor(
-        manifest((m) =>
-          Object.assign(languageOf(m), { queryLanguage: "json", monacoId: "exampleconsole", consoleData: readTable() }),
-        ),
-      ),
-    ).toEqual([refusal("console-data-not-console", CONSOLE_DATA)]);
     const codeCases: [(data: Json) => void, SchemaRefusal[]][] = [
       [(d) => (d.routes[0].method = "POST"), [refusal("console-route-method-undeclared", `${ROUTES}/0/method`)]],
       [(d) => d.routes.push(route("GET", "probe", "again")), [refusal("console-route-duplicate", `${ROUTES}/4`)]],
@@ -4274,7 +4261,6 @@ describe("schema refusals", () => {
       expect(refusalsFor(stating(readTable(), change))).toEqual(expected);
     }
     for (const rule of [
-      "console-data-not-console",
       "console-route-method-undeclared",
       "console-route-duplicate",
       "console-route-params-mismatch",
@@ -7074,12 +7060,12 @@ describe("rules the schema cannot state", () => {
     const stating = (row: Json) => manifest((m) => (editorOf(m).dialect = { ...dialect(), ...row }));
 
     expect(refusalsFor(stating({ requestFunctions: counting, offersCountQuery: true }))).toEqual([]);
-    expect(refusalsFor(stating({ requestFunctions, offersCountQuery: false }))).toEqual([]);
+    expect(refusalsFor(stating({ requestFunctions }))).toEqual([]);
     // An offer no function writes, and a function no offer calls, are each refused at the row's functions.
     expect(refusalsFor(stating({ requestFunctions, offersCountQuery: true }))).toEqual([
       refusal("dialect-request-count", `${DIALECT}/requestFunctions`),
     ]);
-    expect(refusalsFor(stating({ requestFunctions: counting, offersCountQuery: false }))).toEqual([
+    expect(refusalsFor(stating({ requestFunctions: counting }))).toEqual([
       refusal("dialect-request-count", `${DIALECT}/requestFunctions`),
     ]);
     expect(validator.validateEngine(stating({ requestFunctions, offersCountQuery: true }).engines[0])).toEqual({
@@ -11900,6 +11886,114 @@ describe("an editor language's completion table", () => {
       cases.map(([name, , expected]) => [name, [expected]]),
     );
   });
+
+  const LANGUAGE_AT = "/engines/0/editor/language";
+  /** The statement table with one position offering its word list, so the table may leave its name lists out. */
+  const wordsOnly = (data: Json): void => {
+    data.positions = [
+      { states: ["root"], typed: { tokens: ["identifier"], run: false }, offers: [{ words: "keywords" }] },
+    ];
+  };
+  /** The statement table with its word offer taken out, so the table may leave its word lists out. */
+  const namesOnly = (data: Json): void => {
+    data.positions[1].offers = data.positions[1].offers.filter((offer: Json) => !("words" in offer));
+  };
+  // Each converted member of a tokenizer and a completion table by its pointer under the editor language, the table it
+  // is read in, a change that leaves it out and a change that states its default (#3252): absence is the member's only
+  // spelling of none, and its default stated is refused as default-stated.
+  const converted: readonly (readonly [
+    string,
+    "statement" | "command",
+    (language: Json) => void,
+    (language: Json) => void,
+  ])[] = [
+    [
+      "tokenizerData/wordLists",
+      "command",
+      (language) => delete language.tokenizerData.wordLists,
+      (language) => (language.tokenizerData.wordLists = []),
+    ],
+    [
+      "tokenizerData/lineComment",
+      "command",
+      (language) => delete language.tokenizerData.lineComment,
+      (language) => (language.tokenizerData.lineComment = null),
+    ],
+    [
+      "tokenizerData/autoClosingPairs",
+      "command",
+      (language) => delete language.tokenizerData.autoClosingPairs,
+      (language) => (language.tokenizerData.autoClosingPairs = []),
+    ],
+    [
+      "completionData/wordLists",
+      "statement",
+      (language) => {
+        namesOnly(language.completionData);
+        delete language.completionData.wordLists;
+      },
+      (language) => {
+        namesOnly(language.completionData);
+        language.completionData.wordLists = [];
+      },
+    ],
+    [
+      "completionData/nameLists",
+      "statement",
+      (language) => {
+        wordsOnly(language.completionData);
+        delete language.completionData.nameLists;
+      },
+      (language) => {
+        wordsOnly(language.completionData);
+        language.completionData.nameLists = [];
+      },
+    ],
+    [
+      "completionData/positions/0/typed/tokens",
+      "statement",
+      (language) => delete language.completionData.positions[0].typed.tokens,
+      (language) => (language.completionData.positions[0].typed.tokens = []),
+    ],
+    [
+      "completionData/positions/0/typed/texts",
+      "statement",
+      (language) => delete language.completionData.positions[0].typed.texts,
+      (language) => (language.completionData.positions[0].typed.texts = []),
+    ],
+    [
+      "completionData/positions/0/typed/open",
+      "statement",
+      (language) => delete language.completionData.positions[0].typed.open,
+      (language) => (language.completionData.positions[0].typed.open = []),
+    ],
+    [
+      "completionData/commandLine/lead/prompts",
+      "command",
+      (language) => delete language.completionData.commandLine.lead.prompts,
+      (language) => (language.completionData.commandLine.lead.prompts = []),
+    ],
+    [
+      "completionData/commandLine/globalFlags/0/offered",
+      "command",
+      (language) => delete language.completionData.commandLine.globalFlags[0].offered,
+      (language) => (language.completionData.commandLine.globalFlags[0].offered = false),
+    ],
+  ];
+
+  test.each(converted)(
+    "a manifest that leaves out %s is admitted, and one stating its default is refused as default-stated",
+    (pointer, table, leaveOut, stateNone) => {
+      const read = table === "statement" ? statement : command;
+      const changed = (change: (language: Json) => void): Json => {
+        const draft = read();
+        change(languageOf(draft));
+        return draft;
+      };
+      expect(refusalsFor(changed(leaveOut))).toEqual([]);
+      expect(refusalsFor(changed(stateNone))).toEqual([refusal("default-stated", `${LANGUAGE_AT}/${pointer}`)]);
+    },
+  );
 });
 
 /** The pointer of the first curated reading of the fixture's one engine's statement language data. */
@@ -13226,6 +13320,59 @@ describe("the optional facts of the object model", () => {
     for (const hasSource of [true, false]) {
       const stated = modelled((m) => (objectsOf(m).objectKinds[0].hasSource = hasSource));
       expect(refusalsFor(stated)).toEqual([refusal("unknown-key", `${OBJECTS}/objectKinds/0`, "hasSource")]);
+    }
+  });
+});
+
+describe("the optional facts of the editor", () => {
+  const EDITOR = "/engines/0/editor";
+  /** A dialect row that offers nothing, masks nothing and states no request templates, then `members`. */
+  const row = (members: Json = {}) => ({ name: "kubectl", offersSqlExport: true, historyMask: null, ...members });
+  /** Implicit commit statements of one sequence, then `members`. */
+  const committing = (members: Json = {}) => ({ statements: ["CREATE"], ...members });
+  // Each converted member by its pointer under the editor, a change that leaves it out and a change that states its
+  // default (#3252): absence is the member's only spelling of none, and its default stated is refused as
+  // default-stated.
+  const converted: readonly (readonly [string, (editor: Json) => void, (editor: Json) => void])[] = [
+    ["fenceAliases", (editor) => delete editor.fenceAliases, (editor) => (editor.fenceAliases = [])],
+    ["explainFormat", (editor) => delete editor.explainFormat, (editor) => (editor.explainFormat = null)],
+    [
+      "dialect/offersCodeGeneration",
+      (editor) => (editor.dialect = row()),
+      (editor) => (editor.dialect = row({ offersCodeGeneration: false })),
+    ],
+    [
+      "dialect/offersCountQuery",
+      (editor) => (editor.dialect = row()),
+      (editor) => (editor.dialect = row({ offersCountQuery: false })),
+    ],
+    [
+      "dialect/generators",
+      (editor) => (editor.dialect = row()),
+      (editor) => (editor.dialect = row({ generators: null })),
+    ],
+    [
+      "implicitCommit/exceptions",
+      (editor) => (editor.implicitCommit = committing()),
+      (editor) => (editor.implicitCommit = committing({ exceptions: [] })),
+    ],
+  ];
+
+  test.each(converted)(
+    "a manifest that leaves out %s is admitted, and one stating its default is refused as default-stated",
+    (pointer, leaveOut, stateNone) => {
+      expect(refusalsFor(manifest((m) => leaveOut(editorOf(m))))).toEqual([]);
+      expect(refusalsFor(manifest((m) => stateNone(editorOf(m))))).toEqual([
+        refusal("default-stated", `${EDITOR}/${pointer}`),
+      ]);
+    },
+  );
+
+  test("a manifest stating an editor language's console is refused as an unknown key", () => {
+    // Whether a language is a console is whether it states console data, so the restated fact is gone (#3252).
+    for (const value of [true, false]) {
+      const stated = manifest((m) => (editorOf(m).language.console = value));
+      expect(refusalsFor(stated)).toEqual([refusal("unknown-key", `${EDITOR}/language`, "console")]);
     }
   });
 });

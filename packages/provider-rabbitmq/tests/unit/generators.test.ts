@@ -87,10 +87,9 @@ describe("the generators", () => {
 
 describe("the rabbitmq dialect's records", () => {
   test("offers no profile, model, count statement or SQL export", () => {
-    expect({ ...dialect, generators: null }).toEqual({
+    // The row leaves the code generation and count offers out, so it states neither (#3252).
+    expect({ ...dialect, generators: null }).toStrictEqual({
       name: "rabbitmq",
-      offersCodeGeneration: false,
-      offersCountQuery: false,
       offersSqlExport: false,
       historyMask: null,
       generators: null,

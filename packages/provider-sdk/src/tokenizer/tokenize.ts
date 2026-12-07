@@ -24,7 +24,16 @@
  * honest grammar stays far below it (tests/tokenizer/backtracking-child.test.ts records the margin), and a package's
  * own tests can assert that its corpus never exhausts a line.
  */
-import type { EditorTokenizer, EditorTokenName } from "../manifest/manifest-types.generated";
+import { absentReading } from "../manifest/absent-readings";
+import type {
+  EditorTokenizer,
+  EditorTokenizerPair,
+  EditorTokenizerRule,
+  EditorTokenizerState,
+  EditorTokenizerWordCase,
+  EditorTokenizerWordList,
+  EditorTokenName,
+} from "../manifest/manifest-types.generated";
 import { compilePattern, createMatchScratch, EXHAUSTED, matchPrefix, NO_MATCH, type PatternProgram } from "./matcher";
 import { parseTokenizerPattern, type TokenizerPatternReason } from "./pattern";
 
@@ -148,8 +157,53 @@ const PATTERN_RULE: Readonly<Record<TokenizerPatternReason, TokenizerRefusalRule
   "repeated-empty": "tokenizer-pattern-outside-subset",
 });
 
+/** A declared tokenizer rule with the word cases it may leave out composed: none where it reads no word list. */
+interface ComposedTokenizerRule extends Omit<EditorTokenizerRule, "words"> {
+  readonly words: readonly EditorTokenizerWordCase[];
+}
+
+/** A declared tokenizer state with its rules composed. */
+interface ComposedTokenizerState extends Omit<EditorTokenizerState, "rules"> {
+  readonly rules: readonly ComposedTokenizerRule[];
+}
+
+/**
+ * A declared tokenizer with each member it may leave out composed (`composeTokenizerData`): its word lists, none where
+ * no rule reads one; its comment marker, null where the editor's comment command writes none; its closing pairs, none
+ * where the editor closes none; and each rule's word cases, none where the rule reads no word list.
+ */
+export interface ComposedEditorTokenizer {
+  readonly ignoreCase: boolean;
+  readonly wordLists: readonly EditorTokenizerWordList[];
+  readonly states: readonly ComposedTokenizerState[];
+  readonly lineComment: string | null;
+  readonly autoClosingPairs: readonly EditorTokenizerPair[];
+}
+
+/**
+ * `data` composed once: each member it leaves out read at its absent reading (`absentReading`), every member it states
+ * kept as stated. Every reader of a declared tokenizer, the refusals and the compiler here and Studio's registration of
+ * the language, reads this form, so no reader reads an authored member it may leave out.
+ */
+export function composeTokenizerData(data: EditorTokenizer): ComposedEditorTokenizer {
+  return {
+    ignoreCase: data.ignoreCase,
+    wordLists: data.wordLists ?? absentReading("engines[].editor.language.tokenizerData.wordLists"),
+    states: data.states.map((state) => ({
+      ...state,
+      rules: state.rules.map((rule) => ({
+        ...rule,
+        words: rule.words ?? absentReading("engines[].editor.language.tokenizerData.states[].rules[].words"),
+      })),
+    })),
+    lineComment: data.lineComment ?? absentReading("engines[].editor.language.tokenizerData.lineComment"),
+    autoClosingPairs:
+      data.autoClosingPairs ?? absentReading("engines[].editor.language.tokenizerData.autoClosingPairs"),
+  };
+}
+
 /** The transitions a rule states, by member name, in the order push, pop, switchTo. */
-function statedTransitions(rule: EditorTokenizer["states"][number]["rules"][number]): ("push" | "pop" | "switchTo")[] {
+function statedTransitions(rule: ComposedTokenizerRule): ("push" | "pop" | "switchTo")[] {
   return (["push", "pop", "switchTo"] as const).filter((member) => rule[member] !== undefined);
 }
 
@@ -162,6 +216,11 @@ function statedTransitions(rule: EditorTokenizer["states"][number]["rules"][numb
  * the manifest schema's, which a caller validates the tokenizer against first.
  */
 export function tokenizerRefusals(data: EditorTokenizer): readonly TokenizerRefusal[] {
+  return composedRefusals(composeTokenizerData(data));
+}
+
+/** `tokenizerRefusals` of a tokenizer already composed. */
+function composedRefusals(data: ComposedEditorTokenizer): readonly TokenizerRefusal[] {
   const refusals: TokenizerRefusal[] = [];
   const refuse = (rule: TokenizerRefusalRule, pointer: string): void => {
     refusals.push({ rule, pointer });
@@ -187,7 +246,7 @@ export function tokenizerRefusals(data: EditorTokenizer): readonly TokenizerRefu
     for (const rule of state.rules) if (rule.push !== undefined) pushed.add(rule.push);
   });
 
-  if (pushed.has((data.states[0] as EditorTokenizer["states"][number]).name)) {
+  if (pushed.has((data.states[0] as ComposedTokenizerState).name)) {
     refuse("tokenizer-state-shape", "/states/0/name");
   }
   data.states.forEach((state, index) => {
@@ -203,7 +262,7 @@ export function tokenizerRefusals(data: EditorTokenizer): readonly TokenizerRefu
       if (!parsed.ok) {
         refusals.push({ rule: PATTERN_RULE[parsed.reason], pointer: `${pointer}/pattern`, reason: parsed.reason });
       }
-      rule.words?.forEach((wordCase, caseIndex) => {
+      rule.words.forEach((wordCase, caseIndex) => {
         if (!lists.has(wordCase.list)) refuse("tokenizer-word-list-undeclared", `${pointer}/words/${caseIndex}/list`);
       });
       const transitions = statedTransitions(rule);
@@ -227,12 +286,14 @@ export function tokenizerRefusals(data: EditorTokenizer): readonly TokenizerRefu
 }
 
 /**
- * `data` compiled for `tokenizeEditorLine`.
+ * `authored`, a tokenizer as a manifest states it, composed once (`composeTokenizerData`) and compiled for
+ * `tokenizeEditorLine`.
  *
- * @throws {TokenizerDataError} Where `tokenizerRefusals` refuses anything of `data`, naming every refusal.
+ * @throws {TokenizerDataError} Where `tokenizerRefusals` refuses anything of `authored`, naming every refusal.
  */
-export function compileTokenizer(data: EditorTokenizer): CompiledTokenizer {
-  const refusals = tokenizerRefusals(data);
+export function compileTokenizer(authored: EditorTokenizer): CompiledTokenizer {
+  const data = composeTokenizerData(authored);
+  const refusals = composedRefusals(data);
   if (refusals.length > 0) throw new TokenizerDataError(refusals);
   const stateIndex = new Map(data.states.map((state, index) => [state.name, index]));
   const pushed = new Set(data.states.flatMap((state) => state.rules.flatMap((rule) => rule.push ?? [])));
@@ -260,7 +321,7 @@ export function compileTokenizer(data: EditorTokenizer): CompiledTokenizer {
       return {
         program,
         token: rule.token,
-        words: (rule.words ?? []).map((wordCase) => ({
+        words: rule.words.map((wordCase) => ({
           list: lists.get(wordCase.list) as ReadonlySet<string>,
           token: wordCase.token,
         })),

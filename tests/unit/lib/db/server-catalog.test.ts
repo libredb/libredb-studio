@@ -1456,7 +1456,6 @@ describe("the set rules", () => {
         queryLanguage: "sql",
         monacoId,
         accent,
-        console: false,
       };
     };
     // The sql tab type renders in Monaco's sql in Studio's catalog; sql's accent is blue there.
@@ -1474,30 +1473,25 @@ describe("the set rules", () => {
     // with one row are admitted, and every package of a set stating it with two rows is refused. Studio's catalog
     // states no query dialect since the last legacy engine that stated one moved into its provider package, so a
     // package stating a dialect of Studio's catalog has no subject. The dialect is `plantedDialect`'s, in the JSON
-    // editor language with Studio's facts for it; `offersCountQuery` is its value, or its negation for another row.
+    // editor language with Studio's facts for it, offering the count query in another row and leaving it out in the
+    // first.
     const planted = plantedDialect();
     const json = HELD_EDITOR_LANGUAGES.json;
-    const stating = (offersCountQuery: boolean) => (engine: EditableEngine) => {
-      (engine.editor as Record<string, unknown>).dialect = { name: planted.name, ...planted.row, offersCountQuery };
+    const stating = (counted: boolean) => (engine: EditableEngine) => {
+      (engine.editor as Record<string, unknown>).dialect = {
+        name: planted.name,
+        ...planted.row,
+        ...(counted ? { offersCountQuery: true } : {}),
+      };
       (engine.editor as Record<string, unknown>).language = {
         queryLanguage: "json",
         monacoId: "json",
         accent: json.accent,
-        console: json.console,
       };
     };
-    const oneRow = admittedFor(
-      "acme-dialect-a",
-      admittedManifest("acmedialecta", stating(planted.row.offersCountQuery)),
-    );
-    const sameRow = admittedFor(
-      "acme-dialect-b",
-      admittedManifest("acmedialectb", stating(planted.row.offersCountQuery)),
-    );
-    const otherRow = admittedFor(
-      "acme-dialect-c",
-      admittedManifest("acmedialectc", stating(!planted.row.offersCountQuery)),
-    );
+    const oneRow = admittedFor("acme-dialect-a", admittedManifest("acmedialecta", stating(false)));
+    const sameRow = admittedFor("acme-dialect-b", admittedManifest("acmedialectb", stating(false)));
+    const otherRow = admittedFor("acme-dialect-c", admittedManifest("acmedialectc", stating(true)));
     expect(named([oneRow, sameRow])).toEqual([]);
     expect(named([oneRow, sameRow, otherRow])).toEqual([
       "acme-dialect-a 1.0.0 query-dialect",
@@ -1518,23 +1512,19 @@ describe("the set rules", () => {
     // language as its last subject: since LibreDB moved into its provider package (#3182) every bundled language is
     // one of the installed editor's own.
     const tokenizer: EditorTokenizer = JSON.parse(readFileSync(TOKENIZER_FIXTURE_FILE, "utf8"));
-    const otherTokenizer: EditorTokenizer = { ...tokenizer, lineComment: null };
+    const { lineComment: _comment, ...otherTokenizer }: EditorTokenizer = tokenizer;
     const ownId = `acme-${randomUUID().replaceAll("-", "").slice(0, 24)}`;
     const tokenizerOf =
       (monacoId: string, accent: string, tokenizerData: EditorTokenizer) => (engine: EditableEngine) => {
         (engine.editor as Record<string, unknown>).dialect = {
           name: `${engine.id}tab`,
-          offersCodeGeneration: false,
-          offersCountQuery: false,
           offersSqlExport: false,
           historyMask: null,
-          generators: null,
         };
         (engine.editor as Record<string, unknown>).language = {
           queryLanguage: "json",
           monacoId,
           accent,
-          console: false,
           tokenizerData: structuredClone(tokenizerData),
         };
         (engine as Record<string, unknown>).sqlText = null;
@@ -1572,17 +1562,13 @@ describe("the set rules", () => {
   const completingIn = (monacoId: string, completionData: EditorCompletion) => (engine: EditableEngine) => {
     (engine.editor as Record<string, unknown>).dialect = {
       name: `${engine.id}tab`,
-      offersCodeGeneration: false,
-      offersCountQuery: false,
       offersSqlExport: false,
       historyMask: null,
-      generators: null,
     };
     (engine.editor as Record<string, unknown>).language = {
       queryLanguage: "json",
       monacoId,
       accent: "border-hue-teal/40",
-      console: false,
       tokenizerData: statementTokenizer(),
       completionData: structuredClone(completionData),
     };
@@ -1617,7 +1603,7 @@ describe("the set rules", () => {
     // The same table with its word list one word shorter.
     const other: EditorCompletion = {
       ...table,
-      wordLists: table.wordLists.map((list) => ({ ...list, words: list.words.slice(0, -1) })),
+      wordLists: table.wordLists?.map((list) => ({ ...list, words: list.words.slice(0, -1) })),
     };
     const first = admittedFor(
       "acme-first",
@@ -1640,7 +1626,7 @@ describe("the set rules", () => {
     const table = statementCompletion();
     const other: EditorCompletion = {
       ...table,
-      wordLists: table.wordLists.map((list) => ({ ...list, words: list.words.slice(0, -1) })),
+      wordLists: table.wordLists?.map((list) => ({ ...list, words: list.words.slice(0, -1) })),
     };
     const besideJson = (completionData: EditorCompletion) => (engine: EditableEngine) => {
       completingIn("json", completionData)(engine);
@@ -1670,12 +1656,15 @@ describe("the set rules", () => {
       (name: string, offers: Record<string, unknown>, monacoId: MonacoId, generators: unknown) =>
       (engine: EditableEngine) => {
         const facts = HELD_EDITOR_LANGUAGES[monacoId];
-        (engine.editor as Record<string, unknown>).dialect = { name, ...offers, generators };
+        (engine.editor as Record<string, unknown>).dialect = {
+          name,
+          ...offers,
+          ...(generators === null ? {} : { generators }),
+        };
         (engine.editor as Record<string, unknown>).language = {
           queryLanguage: "json",
           monacoId,
           accent: facts.accent,
-          console: facts.console,
         };
       };
     const templates = {
@@ -1703,8 +1692,6 @@ describe("the set rules", () => {
     // A dialect of the packages' own naming, rendered in the JSON editor language Studio holds of its own.
     const own = `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
     const ownOffers = {
-      offersCodeGeneration: false,
-      offersCountQuery: false,
       offersSqlExport: true,
       historyMask: null,
     };
@@ -2140,7 +2127,6 @@ describe("the set rules", () => {
           queryLanguage: "sql",
           monacoId: "sql",
           accent: "border-hue-red/40",
-          console: false,
         };
       }),
     );
@@ -3075,17 +3061,14 @@ describe("a package engine's register row", () => {
           queryLanguage: "json",
           monacoId: "json",
           accent: held.accent,
-          console: held.console,
         };
         if (row) {
           (engine.editor as Record<string, unknown>).dialect = {
             name: counted ? "acmeprofilecounted" : "acmeprofilerow",
             offersColumnProfiling: true,
-            offersCodeGeneration: false,
-            offersCountQuery: counted,
+            ...(counted ? { offersCountQuery: true } : {}),
             offersSqlExport: false,
             historyMask: null,
-            generators: null,
             // A row whose package writes its requests, a count among them, is profiled over the documents they read.
             ...(counted
               ? {
@@ -3139,15 +3122,12 @@ describe("a package engine's register row", () => {
         queryLanguage: "json",
         monacoId: "json",
         accent: held.accent,
-        console: held.console,
       };
       (engine.editor as Record<string, unknown>).dialect = {
         name: "acmeprofileunstated",
-        offersCodeGeneration: false,
         offersCountQuery: true,
         offersSqlExport: false,
         historyMask: null,
-        generators: null,
         requestFunctions: { table: "treeClickRequest", select: "generateQueryRequest", count: "countRequest" },
       };
     };

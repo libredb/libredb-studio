@@ -505,7 +505,7 @@ export interface DialectOffers {
   readonly offersCodeGeneration: boolean;
   readonly offersCountQuery: boolean;
   readonly offersSqlExport: boolean;
-  readonly generators: DialectRequests;
+  readonly generators: DialectRequests | null;
   readonly requestFunctions?: { readonly count?: string };
 }
 
@@ -550,8 +550,8 @@ export function offersColumnProfiling(
  * The two languages are named rather than `"promql"` excluded, so a language added later is not
  * offered the generator until somebody decides that it should be.
  *
- * A dialect refuses it through its row's `offersCodeGeneration: false` (`dialect`, from the engine's catalog entry), and
- * a row that says `true` leaves the answer to the language.
+ * A dialect refuses it through a row that leaves `offersCodeGeneration` out, composed as `false` (`dialect`, from the
+ * engine's catalog entry), and a row that states it leaves the answer to the language.
  *
  * A dialect whose groups are key prefixes refuses it (#1089, section 3.3): a key-prefix group's columns are the fixed
  * shape of a `get` row, and a model written over them is not a record an application stores in a key-value store.

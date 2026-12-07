@@ -347,14 +347,10 @@
         "fenceAliases": [
           "oxiacli"
         ],
-        "explainFormat": null,
         "dialect": {
           "name": "oxia",
-          "offersCodeGeneration": false,
-          "offersCountQuery": false,
           "offersSqlExport": false,
           "historyMask": null,
-          "generators": null,
           "requestFunctions": {
             "table": "oxiaTableQuery",
             "select": "oxiaSelectQuery"
@@ -364,10 +360,8 @@
           "queryLanguage": "json",
           "monacoId": "oxia",
           "accent": "border-hue-purple-alt/40",
-          "console": false,
           "tokenizerData": {
             "ignoreCase": false,
-            "wordLists": [],
             "states": [
               {
                 "name": "before",

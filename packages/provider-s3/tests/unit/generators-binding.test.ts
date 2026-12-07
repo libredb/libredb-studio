@@ -54,18 +54,22 @@ function answer(write: Request, segments: readonly string[], scope = { namesKey:
 describe("the dialect row and its request functions", () => {
   test("the dialect row is the legacy one with its two request functions, which the function table binds", () => {
     const { requestFunctions, ...offers } = engine.editor.dialect as NonNullable<typeof engine.editor.dialect>;
-    // The legacy row states its column profile offer as false, which the manifest leaves out, its only spelling of none
-    // (#3247), so the comparison is with the legacy row less that member.
-    const { offersColumnProfiling, ...legacyOffers } = legacyDeclaration.editor.dialect;
-    expect(offersColumnProfiling).toBe(false);
+    // The legacy row states its column profile, code generation and count offers as false and its request templates as
+    // null, which the manifest leaves out, each its only spelling of none (#3247, #3252), so the comparison is with the
+    // legacy row less those members.
+    const { offersColumnProfiling, offersCodeGeneration, offersCountQuery, generators, ...legacyOffers } =
+      legacyDeclaration.editor.dialect;
+    expect([offersColumnProfiling, offersCodeGeneration, offersCountQuery, generators]).toEqual([
+      false,
+      false,
+      false,
+      null,
+    ]);
     expect(offers).toEqual(legacyOffers as never);
-    expect(offers).toEqual({
+    expect(offers).toStrictEqual({
       name: "s3",
-      offersCodeGeneration: false,
-      offersCountQuery: false,
       offersSqlExport: false,
       historyMask: null,
-      generators: null,
     });
     expect(requestFunctions).toEqual({ table: "s3TableQuery", select: "s3SelectQuery" });
     const names = readFunctionSlots(engine).names;
@@ -148,7 +152,7 @@ describe("the dialect row and its request functions", () => {
   });
 
   test("no count statement is offered: the dialect row offers none", () => {
-    expect(engine.editor.dialect?.offersCountQuery).toBe(false);
+    expect(Object.hasOwn(engine.editor.dialect ?? {}, "offersCountQuery")).toBe(false);
     expect(Object.keys(engine.editor.dialect?.requestFunctions ?? {}).sort()).toEqual(["select", "table"]);
   });
 });

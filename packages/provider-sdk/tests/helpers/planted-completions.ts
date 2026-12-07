@@ -168,7 +168,6 @@ export function statementCompletion(): EditorCompletion {
 export function commandTokenizer(): EditorTokenizer {
   return {
     ignoreCase: false,
-    wordLists: [],
     states: [
       {
         name: "root",
@@ -178,8 +177,6 @@ export function commandTokenizer(): EditorTokenizer {
         ],
       },
     ],
-    lineComment: null,
-    autoClosingPairs: [],
   };
 }
 
@@ -227,7 +224,7 @@ export function commandCompletion(): EditorCompletion {
         { name: "--format", takesValue: true, values: ["json", "text"], offered: true },
         { name: "--zone", takesValue: true, offered: true },
         { name: "--trace", takesValue: false, offered: true },
-        { name: "--endpoint", takesValue: true, offered: false },
+        { name: "--endpoint", takesValue: true },
       ],
     },
   };

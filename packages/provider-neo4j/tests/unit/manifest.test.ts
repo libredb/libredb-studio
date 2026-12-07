@@ -54,7 +54,7 @@ describe("the manifest", () => {
   test("the dialect names the package's request functions where the legacy declaration stated none, and the editor write path's proof names the package's read policy", () => {
     expect(legacyDeclaration.statementLanguageData).toBeNull();
     expect(legacyDeclaration.editor.dialect).toBeNull();
-    expect(engine?.editor.dialect?.generators).toBeNull();
+    expect(engine?.editor.dialect?.generators).toBeUndefined();
     expect(engine?.cautions).toBeUndefined();
     expect(engine?.safeguards.writePaths.editor).toEqual({
       reach: "absent",
@@ -137,13 +137,11 @@ describe("the manifest", () => {
   });
 
   test("the dialect is cypher, offers no profiling, code generation or count query, and keeps the SQL export the legacy null dialect kept", () => {
-    expect(engine?.editor.dialect).toEqual({
+    // The row leaves the offers it does not make and its request templates out (#3252).
+    expect(engine?.editor.dialect).toStrictEqual({
       name: "cypher",
-      offersCodeGeneration: false,
-      offersCountQuery: false,
       offersSqlExport: true,
       historyMask: null,
-      generators: null,
       requestFunctions: { table: "cypherTableQuery", select: "cypherSelectQuery" },
     });
   });

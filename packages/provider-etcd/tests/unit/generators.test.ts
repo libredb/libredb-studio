@@ -101,8 +101,9 @@ describe("the dialect's request functions", () => {
       table: "etcdTableQuery",
       select: "etcdSelectQuery",
     });
-    expect(manifest.engines[0].editor.dialect.generators).toBeNull();
-    expect(manifest.engines[0].editor.dialect.offersCountQuery).toBe(false);
+    // The row leaves its templates and its count offer out, so it states neither (#3252).
+    expect(Object.hasOwn(manifest.engines[0].editor.dialect, "generators")).toBe(false);
+    expect(Object.hasOwn(manifest.engines[0].editor.dialect, "offersCountQuery")).toBe(false);
     expect(slotFunction("table")).toBe(etcdTableQuery);
     expect(slotFunction("select")).toBe(etcdSelectQuery);
   });

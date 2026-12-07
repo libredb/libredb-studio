@@ -5,6 +5,8 @@
  * - `tokenizerRefusals(data)`: every rule a declared tokenizer breaks, each with a JSON Pointer into it; the manifest
  *   validator refuses a manifest by the same rules, so the two cannot disagree.
  * - `compileTokenizer(data)`: the tokenizer compiled, or a `TokenizerDataError` naming every refusal.
+ * - `composeTokenizerData(data)`: the tokenizer with each member it may leave out read at its absent reading, the one
+ *   form every reader reads; the refusals and the compiler compose the tokenizer they are handed themselves.
  * - `tokenizeEditorLine(tokenizer, line, state)`: one line's tokens and the state the next line starts in, from
  *   `INITIAL_TOKENIZER_STATE` for a text's first line, compared with `tokenizerStatesEqual`, within a step budget of
  *   `TOKENIZER_STEPS_PER_CHARACTER` per character.
@@ -18,12 +20,15 @@
  * the stack of two states, are written in tokenize.ts. The same code runs in Studio's browser and in a package's own
  * tests, so a package author tokenizes a corpus exactly as the editor will.
  *
- * It imports nothing but its own files and the manifest's generated types, so it loads in a browser as on a server.
+ * It imports nothing but its own files, the manifest's generated types and the leaf table of absent readings, so it
+ * loads in a browser as on a server.
  */
 export type { TokenizerPatternReason } from "./pattern";
 export {
   type CompiledTokenizer,
+  type ComposedEditorTokenizer,
   compileTokenizer,
+  composeTokenizerData,
   INITIAL_TOKENIZER_STATE,
   TOKENIZER_STEPS_PER_CHARACTER,
   type TokenizedLine,

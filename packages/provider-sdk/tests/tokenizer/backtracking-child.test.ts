@@ -47,10 +47,7 @@ function runCase(deps: ChildDeps, name: string): ChildReport {
   const length = 65_536;
   const one = (pattern: string) => ({
     ignoreCase: false,
-    wordLists: [],
     states: [{ name: "root", rules: [{ pattern, token: "keyword" }] }],
-    lineComment: null,
-    autoClosingPairs: [],
   });
   const cases: Record<string, () => [unknown, string]> = {
     quadratic: () => [one("a*b"), "a".repeat(length)],
@@ -61,7 +58,6 @@ function runCase(deps: ChildDeps, name: string): ChildReport {
     rules: () => [
       {
         ignoreCase: false,
-        wordLists: [],
         states: [
           {
             name: "root",
@@ -71,15 +67,12 @@ function runCase(deps: ChildDeps, name: string): ChildReport {
             })),
           },
         ],
-        lineComment: null,
-        autoClosingPairs: [],
       },
       "z".repeat(length),
     ],
     deadClosures: () => [
       {
         ignoreCase: false,
-        wordLists: [],
         states: [
           {
             name: "root",
@@ -92,8 +85,6 @@ function runCase(deps: ChildDeps, name: string): ChildReport {
             })),
           },
         ],
-        lineComment: null,
-        autoClosingPairs: [],
       },
       "a".repeat(length),
     ],

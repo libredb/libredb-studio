@@ -244,14 +244,12 @@ describe("the dialect row and its request functions", () => {
 
   test("the dialect row restates legacy's offers, and names the two request functions of the function table", () => {
     // M10: the legacy editor offered no Profile, no code generator and no Generate Count Query for the promql language,
-    // and the SQL export of a result, as it does for an engine with no dialect row; the tab stays a promql tab.
-    expect(engine?.editor.dialect).toEqual({
+    // and the SQL export of a result, as it does for an engine with no dialect row; the tab stays a promql tab. The row
+    // leaves the offers it does not make and its request templates out (#3252).
+    expect(engine?.editor.dialect).toStrictEqual({
       name: "promql",
-      offersCodeGeneration: false,
-      offersCountQuery: false,
       offersSqlExport: true,
       historyMask: null,
-      generators: null,
       requestFunctions: { table: "promqlTableQuery", select: "promqlSelectQuery" },
     });
     expect(engine?.editor.language.queryLanguage).toBe("promql");

@@ -9,10 +9,10 @@ import { exceedsUtf8Bytes } from "../console/bounds";
 import type {
   EditorCompletion,
   EditorCompletionFlag,
-  EditorCompletionGlobalFlag,
   EditorCompletionQuote,
   EditorTokenizer,
 } from "../manifest/manifest-types.generated";
+import { type ComposedCompletionCommandLine, composeCompletionData } from "./compose";
 
 /** The most UTF-8 bytes a completion table's canonical JSON text may hold. */
 export const COMPLETION_MAX_BYTES = 32_768;
@@ -48,10 +48,10 @@ export class CompletionDataError extends Error {
   }
 }
 
-type Flag = EditorCompletionFlag | EditorCompletionGlobalFlag;
+type Flag = EditorCompletionFlag | ComposedCompletionCommandLine["globalFlags"][number];
 
 /**
- * Every refusal of `data`, read beside the tokenizer its language states, its pointers relative to the table:
+ * Every refusal of `authored`, read beside the tokenizer its language states, its pointers relative to the table:
  * - `completion-too-large`: the table's canonical JSON text is over `COMPLETION_MAX_BYTES` UTF-8 bytes; no other rule
  *   is read then;
  * - `completion-reader-count`: both or neither of `positions` and `commandLine`;
@@ -69,12 +69,18 @@ type Flag = EditorCompletionFlag | EditorCompletionGlobalFlag;
  *   earlier one's, refused at the later path, and a flag named twice in one command or among the global flags;
  * - `completion-flag-value-shape`: `values` or `names` on a flag that takes no value, refused at the member, and both
  *   on one flag, refused at the flag.
- * The bounds on counts and lengths are the manifest schema's, which a caller validates the table against first.
+ * The bounds on counts and lengths are the manifest schema's, which a caller validates the table against first. The
+ * size is read from `authored`, the table as the manifest states it, and every other rule from the table composed
+ * (`composeCompletionData`).
  */
-export function completionRefusals(data: EditorCompletion, tokenizer: EditorTokenizer): readonly CompletionRefusal[] {
-  if (exceedsUtf8Bytes(canonicalJsonText(data, "completion table"), COMPLETION_MAX_BYTES)) {
+export function completionRefusals(
+  authored: EditorCompletion,
+  tokenizer: EditorTokenizer,
+): readonly CompletionRefusal[] {
+  if (exceedsUtf8Bytes(canonicalJsonText(authored, "completion table"), COMPLETION_MAX_BYTES)) {
     return [{ rule: "completion-too-large", pointer: "" }];
   }
+  const data = composeCompletionData(authored);
   const refusals: CompletionRefusal[] = [];
   const refuse = (rule: CompletionRefusalRule, pointer: string): void => {
     refusals.push({ rule, pointer });
@@ -112,7 +118,7 @@ export function completionRefusals(data: EditorCompletion, tokenizer: EditorToke
       if (!stateNames.has(state)) refuse("completion-state-undeclared", pointer);
       else if (pushed.has(state)) refuse("completion-state-shape", pointer);
     });
-    position.typed.open?.forEach((state, stateIndex) => {
+    position.typed.open.forEach((state, stateIndex) => {
       const pointer = `${at}/typed/open/${stateIndex}`;
       if (!stateNames.has(state)) refuse("completion-state-undeclared", pointer);
       else if (!pushed.has(state)) refuse("completion-state-shape", pointer);

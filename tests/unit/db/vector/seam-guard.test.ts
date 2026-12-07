@@ -6,7 +6,9 @@
  * its tagged JSON module re-export, and
  * src/lib/editor/console-language.ts. A member may import another member; types, and only types, from @/lib/types and
  * from the SDK's calls (packages/provider-sdk/src/calls/index.ts and types.ts); the error classes of @/lib/db/errors;
- * and, for the editor file alone, types from monaco-editor. Nothing else: no Node built-in, no provider module, no
+ * the SDK's table of absent readings (packages/provider-sdk/src/manifest/absent-readings.ts), a leaf that imports
+ * nothing, through which the console parser reads a left-out member as every composer does; and, for the editor
+ * file alone, types from monaco-editor. Nothing else: no Node built-in, no provider module, no
  * other module of the repository, and no engine's name anywhere in the file, in any case and inside an identifier
  * too. The refused names are the id of every external engine the repository ships, as tests/helpers/shipped-engines.ts
  * lists them, so an engine is refused from the day it ships, and the vendor names no declaration states. Module names
@@ -48,7 +50,7 @@ const TYPES_ONLY = new Set([
   "packages/provider-sdk/src/calls/index.ts",
   "packages/provider-sdk/src/calls/types.ts",
 ]);
-const ANY_IMPORT = new Set(["src/lib/db/errors.ts"]);
+const ANY_IMPORT = new Set(["src/lib/db/errors.ts", "packages/provider-sdk/src/manifest/absent-readings.ts"]);
 /** Vendor names no engine declaration states, refused beside the engines' ids. */
 const VENDOR_NAMES: readonly string[] = ["zilliz"];
 
@@ -200,6 +202,11 @@ describe("the browser-safe set imports nothing but itself (spec 3.2)", () => {
     expect(files).toContain("packages/provider-sdk/src/console/tagged-json.ts");
     expect(files).toContain("packages/provider-sdk/src/vector/dense.ts");
     expect(files.flatMap((file) => seamFindings(file, read(file)))).toEqual([]);
+  });
+
+  test("the table of absent readings a member may import is a leaf that imports nothing", () => {
+    const file = "packages/provider-sdk/src/manifest/absent-readings.ts";
+    expect(references(file, read(file))).toEqual([]);
   });
 
   test("the detector reads real code: the set's own imports resolve to members and to the shared modules", () => {

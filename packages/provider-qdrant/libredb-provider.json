@@ -481,14 +481,10 @@
         "fenceAliases": [
           "qdrantapi"
         ],
-        "explainFormat": null,
         "dialect": {
           "name": "qdrant",
-          "offersCodeGeneration": false,
-          "offersCountQuery": false,
           "offersSqlExport": false,
           "historyMask": null,
-          "generators": null,
           "requestFunctions": {
             "table": "qdrantTableQuery",
             "select": "qdrantSelectQuery"
@@ -498,7 +494,6 @@
           "queryLanguage": "json",
           "monacoId": "qdrant",
           "accent": "border-hue-pink/40",
-          "console": true,
           "consoleData": {
             "dialect": {
               "methods": [

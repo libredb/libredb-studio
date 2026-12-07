@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "393087646040de40599023c93798871ffa5514d5619b3175afb41d7f29b0bd2f";
+export const MANIFEST_SCHEMA_SHA256 = "7b920f401af7f7f4467bf5f43543b1803e59eb34cce0f7347d179602ed52e966";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1522,10 +1522,10 @@ export interface Editor {
   /** The one word that keeps an open transaction on the engine, which the notice Studio shows when a statement left a transaction open and it was rolled back names: a letter, then up to 31 letters, digits or underscores. */
   readonly commitKeyword: string;
   readonly consentDeadline: ConsentDeadline;
-  /** The fence tags, other than the engine's own id, that name the engine: a fenced block a model writes under one of them holds a statement for this engine. The engine's id is always a fence tag naming it, so it is never listed here, and a generic fence tag names no engine, so it is never listed either. */
-  readonly fenceAliases: readonly FenceTag[];
-  readonly explainFormat: ExplainFormat;
-  /** The other explain formats a session of the engine may state it measured at open, its refinement's explain, where the engine's servers do not all accept one plan grammar: each a format as explainFormat writes one, never explainFormat itself and never one listed twice; stated only beside an explainFormat that is not null. Left out where every server accepts the declared format. Studio admits only a format it holds an explain strategy for, as it admits explainFormat. */
+  /** The fence tags, other than the engine's own id, that name the engine: a fenced block a model writes under one of them holds a statement for this engine. The engine's id is always a fence tag naming it, so it is never listed here, and a generic fence tag names no engine, so it is never listed either. Left out where no tag but the engine's id names it. */
+  readonly fenceAliases?: readonly FenceTag[];
+  readonly explainFormat?: ExplainFormat;
+  /** The other explain formats a session of the engine may state it measured at open, its refinement's explain, where the engine's servers do not all accept one plan grammar: each a format as explainFormat writes one, never explainFormat itself and never one listed twice; stated only beside a stated explainFormat. Left out where every server accepts the declared format. Studio admits only a format it holds an explain strategy for, as it admits explainFormat. */
   readonly explainFormatAlternatives?: readonly string[];
   readonly dialect: QueryDialectRow;
   readonly language: EditorLanguageFacts;
@@ -1549,21 +1549,21 @@ export type FenceTag = string;
 /** The fence tags of a query language several engines speak: a block under one of them holds a query and names no engine, so no engine declares one as an alias. */
 export type GenericFenceTag = "sql" | "cql";
 
-/** The format of the engine's query plans, as the provider declares it for a connection it has not connected: a lower-case letter, then lower-case letters, digits and single hyphens, at most 32 characters; Studio admits only a format it holds an explain strategy for, and reads a plan with that format's strategy. Null where the engine offers no explain. */
-export type ExplainFormat = string | null;
+/** The format of the engine's query plans, as the provider declares it for a connection it has not connected: a lower-case letter, then lower-case letters, digits and single hyphens, at most 32 characters; Studio admits only a format it holds an explain strategy for, and reads a plan with that format's strategy. Left out where the engine offers no explain. */
+export type ExplainFormat = string;
 
 /** A query dialect Studio's editor reads, a grammar of JSON or of a command line that is neither MongoDB's JSON nor SQL: a lower-case letter, then up to 31 lower-case letters or digits; the engine names its own dialect, and its tabs open under that name. */
 export type QueryDialect = string;
 
-/** The engine's query dialect and what the editor offers for it, or null where the engine declares no dialect. name: the dialect, under whose name the editor opens the engine's tabs. offersColumnProfiling: true where the row offers Profile, left out where it offers none: beside the sql query language Profile is offered whatever the row says, and beside any other only where the row offers it and requestFunctions names a count function, the profile then read over the documents the Generate Query request reads and the total the count request answers. offersCodeGeneration: whether the code generator is offered. offersCountQuery: whether Generate Count Query is offered, never where generators states request templates, and, where requestFunctions is stated, exactly where it names a count function. offersSqlExport: whether the result export menu offers SQL INSERT statements and CREATE TABLE DDL. historyMask: the flags whose values query history never keeps. generators: the requests a tree click and Generate Query write, as templates, or null where the dialect's requests are not stated as data. requestFunctions: the functions of the engine's own function table that write those two requests, Generate Count Query's where the row offers it, and the request of each row action the engine's object model declares, stated only where generators is null. */
+/** The engine's query dialect and what the editor offers for it, or null where the engine declares no dialect. name: the dialect, under whose name the editor opens the engine's tabs. offersColumnProfiling: true where the row offers Profile, left out where it offers none: beside the sql query language Profile is offered whatever the row says, and beside any other only where the row offers it and requestFunctions names a count function, the profile then read over the documents the Generate Query request reads and the total the count request answers. offersCodeGeneration: true where the code generator is offered, left out where it is not. offersCountQuery: true where Generate Count Query is offered, left out where it is not, never where generators states request templates, and, where requestFunctions is stated, exactly where it names a count function. offersSqlExport: whether the result export menu offers SQL INSERT statements and CREATE TABLE DDL. historyMask: the flags whose values query history never keeps. generators: the requests a tree click and Generate Query write, as templates, left out where the dialect's requests are not stated as data. requestFunctions: the functions of the engine's own function table that write those two requests, Generate Count Query's where the row offers it, and the request of each row action the engine's object model declares, stated only where generators is left out. */
 export type QueryDialectRow = {
   readonly name: QueryDialect;
   readonly offersColumnProfiling?: true;
-  readonly offersCodeGeneration: boolean;
-  readonly offersCountQuery: boolean;
+  readonly offersCodeGeneration?: true;
+  readonly offersCountQuery?: true;
   readonly offersSqlExport: boolean;
   readonly historyMask: HistoryMask;
-  readonly generators: DialectRequests;
+  readonly generators?: DialectRequests;
   readonly requestFunctions?: DialectRequestFunctions;
 } | null;
 
@@ -1575,11 +1575,11 @@ export interface DialectRequestFunctions {
   readonly count?: FunctionName;
 }
 
-/** The requests a dialect whose tabs hold a JSON request writes, each as a template, or null where they are not stated as data. table: the request a tree click writes and runs on the user's behalf. select: the request Generate Query writes into a tab, not run. */
-export type DialectRequests = {
+/** The requests a dialect whose tabs hold a JSON request writes, each as a template, stated only where they are stated as data. table: the request a tree click writes and runs on the user's behalf. select: the request Generate Query writes into a tab, not run. */
+export interface DialectRequests {
   readonly table: RequestTemplate;
   readonly select: RequestTemplate;
-} | null;
+}
 
 /** One JSON request object Studio writes for an object, its members in this order: the member named objectMember, holding the object's name, the last segment of its path, where objectMember is not null; then one string member per entry of segments, holding that segment of the path, where the segment is present and not empty, and left out otherwise; then the members, each with its constant value. A template names an object member, segments or both; segments, where present, lists 1 to 8 entries, members lists at most 16, and no name appears twice. */
 export interface RequestTemplate {
@@ -1603,24 +1603,23 @@ export interface RequestTemplateMember {
 /** A member name of a request template: a lower-case letter, then up to 63 letters, digits or underscores, so it is never an array index or __proto__ and a JavaScript object built from the template keeps its order and holds it as its own member. */
 export type RequestMemberName = string;
 
-/** The language the engine's query tabs are written and rendered in. queryLanguage: the query language the engine speaks; an engine with no dialect opens its tabs under that language's tab type (sql for sql, mongodb for json, and promql, cypher and influxql for their own), an engine with a dialect under the dialect's name, so no tab type is stated. monacoId: the Monaco language the tabs render in, one of Studio's editor languages, or the console or tokenizer this engine states as data under an id the installed Monaco does not register itself. accent: that language's accent. console: whether the language is a console dialect, registered under its Monaco id, which is also its dialect id, so no second id is stated. consoleData: the console dialect and its route table, stated as data, only where console is true; Studio then draws, completes and refuses the console's request line from this data alone, and holds no code for the language. tokenizerData: the language's tokenizer, stated as data, only where console is false; Studio registers it under monacoId through Monaco's setTokensProvider, run by the SDK's tokenizer entry, and holds no code for the language. Stated beside one of Studio's editor languages, it is read for completion only, with completionData beside it: Studio registers nothing, keeps drawing and formatting the tabs in its own language, and completes this engine's tabs alone from completionData. completionData: what the editor's completion offers in the language, stated as data, only where tokenizerData is stated; the SDK's completion entry reads the cursor's position through that tokenizer or the SDK's shell word reader, so Studio holds no code for the language. */
+/** The language the engine's query tabs are written and rendered in. queryLanguage: the query language the engine speaks; an engine with no dialect opens its tabs under that language's tab type (sql for sql, mongodb for json, and promql, cypher and influxql for their own), an engine with a dialect under the dialect's name, so no tab type is stated. monacoId: the Monaco language the tabs render in, one of Studio's editor languages, or the console or tokenizer this engine states as data under an id the installed Monaco does not register itself. accent: that language's accent. consoleData: the console dialect and its route table, stated as data where the language is a console dialect, which registers under its Monaco id, also its dialect id, so no second id is stated, and left out where it is none; Studio then draws, completes and refuses the console's request line from this data alone, and holds no code for the language. tokenizerData: the language's tokenizer, stated as data, only where consoleData is left out; Studio registers it under monacoId through Monaco's setTokensProvider, run by the SDK's tokenizer entry, and holds no code for the language. Stated beside one of Studio's editor languages, it is read for completion only, with completionData beside it: Studio registers nothing, keeps drawing and formatting the tabs in its own language, and completes this engine's tabs alone from completionData. completionData: what the editor's completion offers in the language, stated as data, only where tokenizerData is stated; the SDK's completion entry reads the cursor's position through that tokenizer or the SDK's shell word reader, so Studio holds no code for the language. */
 export interface EditorLanguageFacts {
   readonly queryLanguage: QueryLanguage;
   readonly monacoId: MonacoLanguageId;
   readonly accent: EditorAccent;
-  readonly console: boolean;
   readonly consoleData?: ConsoleData;
   readonly tokenizerData?: EditorTokenizer;
   readonly completionData?: EditorCompletion;
 }
 
-/** How an editor language's text is coloured, stated as data in a bounded subset of Monaco's Monarch form, which the tokenizer entry of the SDK (@libredb/provider-sdk/tokenizer) states in full and runs: never as a JavaScript regular expression, so no pattern backtracks, and within a step budget per line, past which the rest of the line is drawn in the editor's foreground. ignoreCase: whether patterns and word lists read letters case-blind; only ASCII letters fold. wordLists: the lists a rule's words read the matched text against, each name and each word once, compared lower-cased under ignoreCase. states: the states a line is read in; the first is where a text starts. A state some rule pushes is a nested state, every other a main state; a main state's rule may push a nested state or switch to a main state, a nested state's rule may pop, and a main state may name the main state the next line starts in. lineComment: the marker the editor's comment command writes, or null for none. autoClosingPairs: the pairs the editor closes as their opening is typed. */
+/** How an editor language's text is coloured, stated as data in a bounded subset of Monaco's Monarch form, which the tokenizer entry of the SDK (@libredb/provider-sdk/tokenizer) states in full and runs: never as a JavaScript regular expression, so no pattern backtracks, and within a step budget per line, past which the rest of the line is drawn in the editor's foreground. ignoreCase: whether patterns and word lists read letters case-blind; only ASCII letters fold. wordLists: the lists a rule's words read the matched text against, each name and each word once, compared lower-cased under ignoreCase; left out where no rule reads a word list. states: the states a line is read in; the first is where a text starts. A state some rule pushes is a nested state, every other a main state; a main state's rule may push a nested state or switch to a main state, a nested state's rule may pop, and a main state may name the main state the next line starts in. lineComment: the marker the editor's comment command writes, left out where it writes none. autoClosingPairs: the pairs the editor closes as their opening is typed, left out where it closes none. */
 export interface EditorTokenizer {
   readonly ignoreCase: boolean;
-  readonly wordLists: readonly EditorTokenizerWordList[];
+  readonly wordLists?: readonly EditorTokenizerWordList[];
   readonly states: readonly EditorTokenizerState[];
-  readonly lineComment: string | null;
-  readonly autoClosingPairs: readonly EditorTokenizerPair[];
+  readonly lineComment?: string;
+  readonly autoClosingPairs?: readonly EditorTokenizerPair[];
 }
 
 /** The name of a tokenizer's state or word list: a lower-case letter, then up to 31 letters or digits. */
@@ -1673,11 +1672,11 @@ export interface EditorTokenizerPair {
   readonly close: string;
 }
 
-/** What the editor's completion offers in an editor language, stated as data, which the completion entry of the SDK (@libredb/provider-sdk/completion) states in full and runs; nothing a package states runs as code. triggerCharacters: the characters whose typing asks for completion besides a word's. wordLists: the fixed words offered, each list named once. nameLists: how the names of the schema objects of stated kinds are written and offered, each list named once and never as a word list. Exactly one of positions, for a language whose statements its tokenizer reads, and commandLine, for a language whose text is one shell command line read by the SDK's shell word reader. Nothing is offered where no position matches, and the member's canonical JSON text is at most 32,768 UTF-8 bytes. */
+/** What the editor's completion offers in an editor language, stated as data, which the completion entry of the SDK (@libredb/provider-sdk/completion) states in full and runs; nothing a package states runs as code. triggerCharacters: the characters whose typing asks for completion besides a word's. wordLists: the fixed words offered, each list named once; left out where the table offers no fixed word. nameLists: how the names of the schema objects of stated kinds are written and offered, each list named once and never as a word list; left out where the table offers no name. Exactly one of positions, for a language whose statements its tokenizer reads, and commandLine, for a language whose text is one shell command line read by the SDK's shell word reader. Nothing is offered where no position matches, and the member's canonical JSON text is at most 32,768 UTF-8 bytes. */
 export interface EditorCompletion {
   readonly triggerCharacters: readonly string[];
-  readonly wordLists: readonly EditorCompletionWordList[];
-  readonly nameLists: readonly EditorCompletionNameList[];
+  readonly wordLists?: readonly EditorCompletionWordList[];
+  readonly nameLists?: readonly EditorCompletionNameList[];
   readonly positions?: readonly EditorCompletionPosition[];
   readonly commandLine?: EditorCompletionCommandLine;
 }
@@ -1736,9 +1735,9 @@ export interface EditorCompletionPosition {
   readonly offers: readonly EditorCompletionOffer[];
 }
 
-/** Which matches of the tokenizer, walking back from the cursor, are the text being typed and replaced: a match drawn as one of tokens or whose text is one of texts, at most one where run is false and every touching one where it is true. Where the cursor is in a nested state, the position matches only if open lists it, and the match that pushed it, with everything after it, is one part of the text. The text may be empty. */
+/** Which matches of the tokenizer, walking back from the cursor, are the text being typed and replaced: a match drawn as one of tokens or whose text is one of texts, at most one where run is false and every touching one where it is true. Where the cursor is in a nested state, the position matches only if open lists it, and the match that pushed it, with everything after it, is one part of the text. The text may be empty. tokens, texts and open are each left out where they list none. */
 export interface EditorCompletionTyped {
-  readonly tokens: readonly EditorTokenName[];
+  readonly tokens?: readonly EditorTokenName[];
   readonly texts?: readonly string[];
   readonly run: boolean;
   readonly open?: readonly EditorTokenizerName[];
@@ -1782,7 +1781,7 @@ export interface EditorCompletionTypeDetail {
   readonly detail: EditorCompletionDetail;
 }
 
-/** A command line's completion, read through the SDK's shell word reader. lead: a prompt word and a lead word a pasted line may open with, stripped before the command is read. starts: the word list offered before any command word. commands: each command by its path of plain words, the flags it takes and the name list its positional argument is offered from. globalFlags: the flags every command takes, offered after a command's own where offered is true; a value-taking global flag written without = takes the next word. */
+/** A command line's completion, read through the SDK's shell word reader. lead: a prompt word and a lead word a pasted line may open with, stripped before the command is read. starts: the word list offered before any command word. commands: each command by its path of plain words, the flags it takes and the name list its positional argument is offered from. globalFlags: the flags every command takes, offered after a command's own where they state offered; a value-taking global flag written without = takes the next word. */
 export interface EditorCompletionCommandLine {
   readonly lead?: EditorCompletionLead;
   readonly starts: EditorCompletionName;
@@ -1790,9 +1789,9 @@ export interface EditorCompletionCommandLine {
   readonly globalFlags: readonly EditorCompletionGlobalFlag[];
 }
 
-/** The words a pasted command line may open with: one unquoted prompt word among prompts, then the unquoted lead word. */
+/** The words a pasted command line may open with: one unquoted prompt word among prompts, then the unquoted lead word. prompts is left out where the line opens with no prompt word. */
 export interface EditorCompletionLead {
-  readonly prompts: readonly string[];
+  readonly prompts?: readonly string[];
   readonly word: string;
 }
 
@@ -1811,13 +1810,13 @@ export interface EditorCompletionFlag {
   readonly names?: EditorCompletionName;
 }
 
-/** One flag every command takes, as a command's flag is stated, and whether it is offered among a command's flags. */
+/** One flag every command takes, as a command's flag is stated, and whether it is offered among a command's flags: offered is stated true where it is, and left out where it is not. */
 export interface EditorCompletionGlobalFlag {
   readonly name: string;
   readonly takesValue: boolean;
   readonly values?: readonly string[];
   readonly names?: EditorCompletionName;
-  readonly offered: boolean;
+  readonly offered?: true;
 }
 
 /** A console dialect and its route table, stated as data: the request grammar Studio's shared console draws, completes and parses a tab's text by. The dialect's id is the engine's Monaco id, so none is stated here. */
@@ -2316,10 +2315,10 @@ export interface SchemaRefreshPattern {
   readonly flags: "i";
 }
 
-/** The statements that end the engine's open transaction implicitly, which SANDBOX refuses before anything is sent, since it runs a text inside a transaction it rolls back and a statement that commits on its own would leave the change behind. Each entry is a word sequence SANDBOX compares with a statement's leading words, read from its operative keyword. statements: the sequences that end the transaction. exceptions: the sequences a statements entry matches that do not end it. An engine that leaves the member out has SANDBOX refuse only COMMIT, ROLLBACK and ABORT. */
+/** The statements that end the engine's open transaction implicitly, which SANDBOX refuses before anything is sent, since it runs a text inside a transaction it rolls back and a statement that commits on its own would leave the change behind. Each entry is a word sequence SANDBOX compares with a statement's leading words, read from its operative keyword. statements: the sequences that end the transaction. exceptions: the sequences a statements entry matches that do not end it, left out where every sequence a statements entry matches ends it. An engine that leaves the member out has SANDBOX refuse only COMMIT, ROLLBACK and ABORT. */
 export interface ImplicitCommit {
   readonly statements: readonly ImplicitCommitWords[];
-  readonly exceptions: readonly ImplicitCommitWords[];
+  readonly exceptions?: readonly ImplicitCommitWords[];
 }
 
 /** One to three upper-case words separated by one space, each an upper-case letter, then up to 63 upper-case letters, digits or underscores: the words a statement opens with, upper-cased as SANDBOX reads them, which reads three words at most. */

@@ -12,6 +12,7 @@ import {
   offersCodeGeneration,
   offersColumnProfiling,
   offersCountQuery,
+  offersSqlExport,
   type ProviderCapabilities,
 } from "@/lib/db/types";
 
@@ -103,6 +104,23 @@ describe("the row-menu gates take a dialect's answers from the row their reader 
     const groupings = makeCaps({ queryLanguage: "sql", tablesAreDerivedGroupings: true });
     expect([offersCountQuery(objects, null), offersCountQuery(objects, OFFERS_EVERYTHING)]).toEqual([true, true]);
     expect([offersCountQuery(groupings, null), offersCountQuery(groupings, OFFERS_EVERYTHING)]).toEqual([false, false]);
+  });
+
+  // The probe of `engines[].editor.dialect` in the isolation ratchet's STAMPED_MEMBERS: at its none, null, the
+  // language's rule offers code and the count and the result export keeps Studio's shared SQL formats.
+  test("a JSON language with no dialect row is offered code, the count and the SQL export, and a row withholding them withholds each", () => {
+    const caps = makeCaps({ queryLanguage: "json" });
+    const withholding: DialectOffers = { ...OFFERS_NOTHING, offersSqlExport: false };
+    expect([offersCodeGeneration(caps, null), offersCountQuery(caps, null), offersSqlExport(null)]).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect([
+      offersCodeGeneration(caps, withholding),
+      offersCountQuery(caps, withholding),
+      offersSqlExport(withholding),
+    ]).toEqual([false, false, false]);
   });
 
   test("the row passed decides code and the count, whatever dialect the capabilities name", () => {

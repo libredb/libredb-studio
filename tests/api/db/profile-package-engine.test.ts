@@ -114,14 +114,12 @@ const writesDocumentRequests = (engine: EditableEngine) => {
     dialect: {
       name: "acmepfdocs",
       offersColumnProfiling: true,
-      offersCodeGeneration: false,
       offersCountQuery: true,
       offersSqlExport: false,
       historyMask: null,
-      generators: null,
       requestFunctions: { ...DOC_REQUESTS },
     },
-    language: { queryLanguage: "json", monacoId: "json", accent: held.accent, console: held.console },
+    language: { queryLanguage: "json", monacoId: "json", accent: held.accent },
   };
   for (const member of ["sqlText", "sqlWriting", "migrationDdl"]) {
     (engine as Record<string, unknown>)[member] = null;

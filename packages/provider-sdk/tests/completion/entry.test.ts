@@ -2,8 +2,9 @@
  * The completion entry, `@libredb/provider-sdk/completion`: its refusals, its compiler, its reader of the items at a
  * cursor and its writer of one name list's name of a path, each value also exported by the package root; no name it
  * exports holds an engine id, as the isolation ratchet defines one; and its files import nothing but each other, the
- * tokenizer entry, the shell word reader, the canonical JSON text, the UTF-8 byte count and the manifest's generated
- * types, so the entry loads in a browser as on a server and a package's own tests run the completion the browser runs.
+ * tokenizer entry, the shell word reader, the canonical JSON text, the UTF-8 byte count, the manifest's generated
+ * types and the leaf table of absent readings, so the entry loads in a browser as on a server and a package's own
+ * tests run the completion the browser runs.
  * The entry's names are read from its source text with the TypeScript parser, so its type names count beside its
  * run-time ones. The test lists a directory and reads specifiers; it compares no path, so it reaches the same step on
  * Linux, macOS and Windows.
@@ -25,6 +26,7 @@ const ALLOWED = new Set([
   "../console/bounds",
   "../sql/canonical-json",
   "../manifest/manifest-types.generated",
+  "../manifest/absent-readings",
 ]);
 
 /** Every name the entry's export declarations list. */
@@ -49,6 +51,7 @@ describe("the completion entry", () => {
       "compileCompletions",
       "completionItemsAt",
       "completionRefusals",
+      "composeCompletionData",
       "spelledName",
     ]);
     for (const name of values) {
@@ -70,9 +73,11 @@ describe("the completion entry", () => {
       "CompletionRefusal",
       "CompletionRefusalRule",
       "CompletionSchemaObject",
+      "ComposedEditorCompletion",
       "compileCompletions",
       "completionItemsAt",
       "completionRefusals",
+      "composeCompletionData",
       "spelledName",
     ]);
     const ids = engineIds();

@@ -951,9 +951,26 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason:
       "At its none, null, the consent card states only the shared terms, a bound that is false for an engine that kills a long read.",
   },
-  { member: "engines[].editor.dialect", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].editor.dialect.generators", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].editor.dialect.generators.select.members", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].editor.dialect",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/db/dialect-gates-registry.test.ts",
+      test: "a JSON language with no dialect row is offered code, the count and the SQL export, and a row withholding them withholds each",
+    },
+    reason:
+      "At its none, null, the language's rule offers code generation and the count, and the result export writes Studio's shared SQL.",
+  },
+  {
+    member: "engines[].editor.dialect.generators.select.members",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/lib/query-generators-dialect-templates.test.ts",
+      test: "a request template with no constant member writes a request with none",
+    },
+    reason:
+      "At its none, an empty list, Studio writes a request with no constant, and what it reads is the provider's own reader's answer, not shown to Studio.",
+  },
   {
     member: "engines[].editor.dialect.generators.select.objectMember",
     fails: "direction",
@@ -964,7 +981,16 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     reason:
       "At its none, null, Studio writes a request without the object's name, which an engine's own reader need not refuse.",
   },
-  { member: "engines[].editor.dialect.generators.table.members", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].editor.dialect.generators.table.members",
+    fails: "direction",
+    probe: {
+      file: "tests/unit/lib/query-generators-dialect-templates.test.ts",
+      test: "a request template with no constant member writes a request with none",
+    },
+    reason:
+      "At its none, an empty list, Studio writes a request with no constant, and what it reads is the provider's own reader's answer, not shown to Studio.",
+  },
   {
     member: "engines[].editor.dialect.generators.table.objectMember",
     fails: "direction",
@@ -981,37 +1007,36 @@ export const STAMPED_MEMBERS: readonly StampedMember[] = [
     probe: { file: "tests/unit/lib/history-mask.test.ts", test: "no dialect, and a row stating none, have no mask" },
     reason: "At its none, null, query history keeps credentials unmasked.",
   },
-  { member: "engines[].editor.dialect.offersCodeGeneration", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].editor.dialect.offersCountQuery", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].editor.dialect.offersSqlExport", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].editor.explainFormat", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].editor.fenceAliases", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].editor.implicitCommit.exceptions", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].editor.language.completionData.nameLists", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
+  {
+    member: "engines[].editor.dialect.offersSqlExport",
+    fails: "one spelling",
+    probe: {
+      file: "tests/unit/db/sql-export-gate.test.ts",
+      test: "withholds them only from a record that declines them",
+    },
+    reason:
+      "Its none, false, withholds the SQL export, while the member's absent reading before it existed was that the export is offered.",
+  },
   {
     member: "engines[].editor.language.completionData.positions[].typed.run",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
+    fails: "direction",
+    probe: {
+      file: "packages/provider-sdk/tests/completion/positions.test.ts",
+      test: "a position that reads no run is passed over inside a run, and the names it offers there are not offered",
+    },
+    reason:
+      "At its none, false, only the last match is read as typed, so inside a run the position is passed over and a later one answers with another offer, or none does.",
   },
   {
-    member: "engines[].editor.language.completionData.positions[].typed.tokens",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
+    member: "engines[].editor.language.tokenizerData.ignoreCase",
+    fails: "one spelling",
+    probe: {
+      file: "packages/provider-sdk/tests/tokenizer/tokenize.test.ts",
+      test: "a word list is read case-blind only under ignoreCase",
+    },
+    reason:
+      "Its none, false, is a lexical fact, that letters are read case-sensitively, which colours a line otherwise.",
   },
-  { member: "engines[].editor.language.completionData.wordLists", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  { member: "engines[].editor.language.console", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  {
-    member: "engines[].editor.language.tokenizerData.autoClosingPairs",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
-  },
-  { member: "engines[].editor.language.tokenizerData.ignoreCase", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
-  {
-    member: "engines[].editor.language.tokenizerData.lineComment",
-    fails: "unclassified",
-    reason: UNCLASSIFIED_STAMPED,
-  },
-  { member: "engines[].editor.language.tokenizerData.wordLists", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   { member: "engines[].facets.agentReadings", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   { member: "engines[].facets.maintenance", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },
   { member: "engines[].facets.maintenanceSpecs", fails: "unclassified", reason: UNCLASSIFIED_STAMPED },

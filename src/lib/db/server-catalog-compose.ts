@@ -122,6 +122,7 @@ import { composeSharedSqlWriting } from "./sql-writing";
 import { statedConsole, statementLanguageRow } from "./statement-language-row";
 import { composeDeclaredFieldRoles } from "./declared-field-roles";
 import {
+  composeEditorFacts,
   dialectEntryOf,
   projectCatalog,
   projectClaimRequests,
@@ -716,13 +717,13 @@ export function catalogConflicts(
 ): readonly CatalogConflict[] {
   const claims = claimsOf(admitted);
   const ids = statedBy(claims, (engine) => [engine.id]);
-  const aliases = statedBy(claims, (engine) => engine.editor.fenceAliases);
+  const aliases = statedBy(claims, (engine) => composeEditorFacts(engine.editor).fenceAliases);
   const pasteSchemes = statedBy(claims, urlFormSchemes);
   const found = new Map<string, CatalogConflict>();
   const refuse = (pkg: AdmittedForCatalog, rule: CatalogConflictRule) => refuseInto(found, pkg, rule);
   for (const { pkg, engine } of claims) {
     if (another(ids.get(engine.id), pkg)) refuse(pkg, "engine-id");
-    for (const alias of engine.editor.fenceAliases) {
+    for (const alias of composeEditorFacts(engine.editor).fenceAliases) {
       const servedElsewhere = ids.get(alias);
       if (another(aliases.get(alias), pkg) || another(servedElsewhere, pkg)) refuse(pkg, "fence-alias");
       for (const other of servedElsewhere ?? []) if (other !== pkg) refuse(other, "fence-alias");
@@ -912,10 +913,12 @@ export function composeServerCatalog(
         engine: id,
       });
     }
-    // Read once: whether Studio offers the engine a plan, and why a declared format is withheld one.
+    // Read once: the explain formats the engine declares, whether Studio offers it a plan, and why a declared format is
+    // withheld one.
+    const explainFormats = declaredExplainFormats(engine.editor);
     const plan = packagePlanOffer(
       id,
-      declaredExplainFormats(engine.editor),
+      explainFormats,
       grants,
       executeServesEditor(pkg.manifest.calls),
       pkg.manifest.calls.console.execute.honours.includes("plan"),
@@ -960,7 +963,7 @@ export function composeServerCatalog(
           ...(engine.cautions === undefined ? {} : { cautions: engine.cautions }),
           ...grantedReadings(engine, grants),
           // The explain formats a session's open may state it measured, which the host core reads its refinement against.
-          ...(engine.editor.explainFormat === null ? {} : { explainFormats: declaredExplainFormats(engine.editor) }),
+          ...(explainFormats.length === 0 ? {} : { explainFormats }),
         }),
       }),
     });

@@ -652,7 +652,6 @@
         "fenceAliases": [
           "mongo"
         ],
-        "explainFormat": null,
         "dialect": {
           "name": "mongodb",
           "offersColumnProfiling": true,
@@ -660,7 +659,6 @@
           "offersCountQuery": true,
           "offersSqlExport": true,
           "historyMask": null,
-          "generators": null,
           "requestFunctions": {
             "table": "mongodbTable",
             "select": "mongodbSelect",
@@ -671,10 +669,8 @@
           "queryLanguage": "json",
           "monacoId": "json",
           "accent": "border-hue-cyan/40",
-          "console": false,
           "tokenizerData": {
             "ignoreCase": false,
-            "wordLists": [],
             "states": [
               {
                 "name": "key",
@@ -1000,16 +996,13 @@
                   }
                 ]
               }
-            ],
-            "lineComment": null,
-            "autoClosingPairs": []
+            ]
           },
           "completionData": {
             "triggerCharacters": [
               "\"",
               ":"
             ],
-            "wordLists": [],
             "nameLists": [
               {
                 "name": "collections",
@@ -1047,7 +1040,6 @@
                   "collectionValue"
                 ],
                 "typed": {
-                  "tokens": [],
                   "run": false,
                   "open": [
                     "collectionText"
@@ -1064,7 +1056,6 @@
                   "key"
                 ],
                 "typed": {
-                  "tokens": [],
                   "run": false,
                   "open": [
                     "keyText"

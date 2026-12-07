@@ -112,7 +112,7 @@ describe("the dialect row's request functions", () => {
 
   test("Generate Count Query is offered through the count function, and no generator row is stated", () => {
     expect(engine.editor.dialect?.offersCountQuery).toBe(true);
-    expect(engine.editor.dialect?.generators).toBeNull();
+    expect(engine.editor.dialect?.generators).toBeUndefined();
   });
 });
 

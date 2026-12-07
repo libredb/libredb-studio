@@ -87,19 +87,19 @@ describe("the kit's completion equality check", () => {
     // One word removed from the table.
     expect(
       check((table) => {
-        (table.wordLists[0] as unknown as { words: string[] }).words.shift();
+        ((table.wordLists ?? [])[0] as unknown as { words: string[] }).words.shift();
       }),
     ).toEqual({ text, offset: 0, index: columns, field: "label", declared: "OF", legacy: "BOTH" });
     // One label changed: the source names written plain rather than as inserted.
     const source = text.indexOf("OF") + 3;
     const named = check((table) => {
-      (table.nameLists[0] as unknown as { label: string }).label = "plain";
+      ((table.nameLists ?? [])[0] as unknown as { label: string }).label = "plain";
     });
     expect(named).toMatchObject({ text, offset: source, index: 0, field: "label" });
     // One kind changed.
     expect(
       check((table) => {
-        (table.wordLists[0] as unknown as { kind: string }).kind = "value";
+        ((table.wordLists ?? [])[0] as unknown as { kind: string }).kind = "value";
       }),
     ).toEqual({ text, offset: 0, index: columns, field: "kind", declared: "value", legacy: "keyword" });
     // One start moved by one.

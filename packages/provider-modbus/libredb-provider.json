@@ -397,14 +397,10 @@
         "fenceAliases": [
           "modbusread"
         ],
-        "explainFormat": null,
         "dialect": {
           "name": "modbus",
-          "offersCodeGeneration": false,
-          "offersCountQuery": false,
           "offersSqlExport": true,
           "historyMask": null,
-          "generators": null,
           "requestFunctions": {
             "table": "modbusTreeRequest",
             "select": "modbusTreeRequest"
@@ -413,8 +409,7 @@
         "language": {
           "queryLanguage": "json",
           "monacoId": "json",
-          "accent": "border-hue-cyan/40",
-          "console": false
+          "accent": "border-hue-cyan/40"
         }
       },
       "sqlText": {

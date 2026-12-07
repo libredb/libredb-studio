@@ -83,7 +83,7 @@ export interface GeneratorEngine {
       readonly queryDialect: string | null;
       readonly dialect:
         | (DialectOffers & {
-            readonly generators: DialectRequests;
+            readonly generators: DialectRequests | null;
             readonly requestFunctions?: {
               readonly table: string;
               readonly select: string;

@@ -279,11 +279,8 @@ function engineOf(manifest: Manifest): EngineOf {
 function dialectRow(name: string): Record<string, unknown> {
   return {
     name,
-    offersCodeGeneration: false,
-    offersCountQuery: false,
     offersSqlExport: false,
     historyMask: null,
-    generators: null,
   };
 }
 
@@ -818,8 +815,8 @@ describe("before the import", () => {
     const ownId = `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
     const tokenizerData: unknown = JSON.parse(fs.readFileSync(TOKENIZER_FIXTURE_FILE, "utf8"));
     const stated: [string, Record<string, unknown>][] = [
-      ["console", { console: true, consoleData: STATED_CONSOLE }],
-      ["tokenizer", { console: false, tokenizerData }],
+      ["console", { consoleData: STATED_CONSOLE }],
+      ["tokenizer", { tokenizerData }],
     ];
     for (const [label, data] of stated) {
       for (const [monacoId, expected] of [
@@ -1530,11 +1527,8 @@ describe("the import and the record", () => {
       };
       (engine.editor as Record<string, unknown>).dialect = {
         name: `acme${randomUUID().replaceAll("-", "").slice(0, 12)}`,
-        offersCodeGeneration: false,
-        offersCountQuery: false,
         offersSqlExport: false,
         historyMask: null,
-        generators: null,
         requestFunctions: {
           table: "treeClickRequest",
           select: "generateQueryRequest",

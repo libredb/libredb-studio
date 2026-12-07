@@ -29,18 +29,9 @@ function engine(change: (draft: Draft) => void = () => {}): NamingEngine {
   // Built into a local first: a dialect is a member of the declaration `NamingEngine` does not read.
   const stated = {
     editor: {
-      explainFormat: draft.explainFormat,
-      dialect:
-        draft.dialect === null
-          ? null
-          : {
-              name: draft.dialect,
-              offersCodeGeneration: false,
-              offersCountQuery: false,
-              offersSqlExport: false,
-              historyMask: null,
-              generators: null,
-            },
+      // An engine that offers no explain leaves its explain format out (#3252).
+      ...(draft.explainFormat === null ? {} : { explainFormat: draft.explainFormat }),
+      dialect: draft.dialect === null ? null : { name: draft.dialect, offersSqlExport: false, historyMask: null },
       language: { queryLanguage: draft.queryLanguage, monacoId: draft.monacoId },
     },
     sqlText: { grammar: { formatterLanguage: draft.formatterLanguage } },
@@ -115,7 +106,7 @@ describe("unheldNamePointers", () => {
     expect(unheldNamePointers(inherited, HELD)).toHaveLength(4);
   });
 
-  test("a null explain format states no name, so it is no pointer", () => {
+  test("an engine that leaves its explain format out states no name, so it is no pointer", () => {
     const none = engine((draft) => {
       draft.explainFormat = null;
       draft.dialect = null;
@@ -250,17 +241,13 @@ const CONSOLE: ConsoleData = {
 /** A tokenizer stated as data: one state drawing digits as numbers. */
 const TOKENIZER: EditorTokenizer = {
   ignoreCase: false,
-  wordLists: [],
   states: [{ name: "root", rules: [{ pattern: "\\d+", token: "number" }] }],
-  lineComment: null,
-  autoClosingPairs: [],
 };
 
 /** A completion table stated as data beside `TOKENIZER`: one word list, offered from its one state. */
 const COMPLETION: EditorCompletion = {
   triggerCharacters: [],
   wordLists: [{ name: "digits", kind: "value", words: ["0"] }],
-  nameLists: [],
   positions: [{ states: ["root"], typed: { tokens: ["number"], run: false }, offers: [{ words: "digits" }] }],
 };
 

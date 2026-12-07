@@ -93,9 +93,10 @@ describe("the manifest", () => {
     // src/lib/db/providers/sql/db2/capabilities.ts at 367669a4c: no Create Table grammar, inline row edit and test data
     // offered, BEGIN and CALL committing implicitly, and the refused LOB columns with their reason.
     expect(engine?.editor.schemaRefresh).toEqual({ source: "(CREATE|DROP|ALTER|TRUNCATE)\\b", flags: "i" });
-    expect(engine?.editor.implicitCommit).toEqual({ statements: ["BEGIN", "CALL"], exceptions: [] });
+    // An implicit commit with no exception leaves its exceptions out, their only spelling of none (#3252).
+    expect(engine?.editor.implicitCommit).toStrictEqual({ statements: ["BEGIN", "CALL"] });
     expect(engine?.sqlWriting?.forms).toEqual({ createTable: null, inlineRowEdit: "offered", testData: "offered" });
-    expect(engine?.editor.explainFormat).toBeNull();
+    expect(Object.hasOwn(engine?.editor ?? {}, "explainFormat")).toBe(false);
     expect(engine?.connection.defaults).toEqual({ port: 50000 });
     expect(engine?.safeguards.inlineEditRefusedColumns).toEqual({
       type: LARGE_OBJECT_TYPE_SOURCE,

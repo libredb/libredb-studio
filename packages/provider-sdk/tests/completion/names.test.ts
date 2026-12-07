@@ -17,7 +17,7 @@ import {
 import type { EditorCompletionNameList } from "@libredb/provider-sdk/manifest";
 import { generatedName, statementCompletion, statementTokenizer } from "../helpers/planted-completions";
 
-const SHELVES = statementCompletion().nameLists[0] as EditorCompletionNameList;
+const SHELVES = statementCompletion().nameLists?.[0] as EditorCompletionNameList;
 
 /** The planted list with a delimited quote that escapes its close character, a backslash and a line feed. */
 const ESCAPING: EditorCompletionNameList = {

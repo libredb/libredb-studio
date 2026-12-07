@@ -341,14 +341,10 @@
         "fenceAliases": [
           "mtconnectread"
         ],
-        "explainFormat": null,
         "dialect": {
           "name": "mtconnect",
-          "offersCodeGeneration": false,
-          "offersCountQuery": false,
           "offersSqlExport": true,
           "historyMask": null,
-          "generators": null,
           "requestFunctions": {
             "table": "mtconnectTreeRequest",
             "select": "mtconnectTreeRequest"
@@ -358,7 +354,6 @@
           "queryLanguage": "json",
           "monacoId": "mtconnect",
           "accent": "border-hue-slate-alt/40",
-          "console": true,
           "consoleData": {
             "dialect": {
               "methods": [

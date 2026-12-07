@@ -1092,7 +1092,7 @@ describe("MSSQLProvider", () => {
       // Explain is intentionally disabled until a SQL Server dialect wrapper exists (#126):
       // the UI's EXPLAIN builder has no SET SHOWPLAN_* flow, so advertising the capability
       // made the Explain action silently run the unmodified query.
-      expect(ENGINE.editor.explainFormat).toBeNull();
+      expect(Object.hasOwn(ENGINE.editor, "explainFormat")).toBe(false);
       // A pasted `mssql://` or `sqlserver://` URL, or an ADO.NET `Server=...` string, fills the dialog's fields.
       expect(ENGINE.connection.connectionString.paste.formats).toEqual([
         "mssql://",

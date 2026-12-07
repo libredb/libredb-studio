@@ -35,7 +35,7 @@ describe("the manifest", () => {
   });
 
   test("the dialect names no generator of Studio's table, and the engine states no caution", () => {
-    expect(engine?.editor.dialect?.generators).toBeNull();
+    expect(engine?.editor.dialect?.generators).toBeUndefined();
     expect(engine?.cautions).toBeUndefined();
   });
 

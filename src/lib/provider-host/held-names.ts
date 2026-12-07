@@ -13,6 +13,7 @@
  * inherited member of an object
  * (`constructor`, `toString`) is never a held name.
  */
+import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type { EngineDeclaration } from "@libredb/provider-sdk/manifest";
 
 /** The names Studio holds for each member, each a frozen array. */
@@ -37,7 +38,7 @@ type Editor = EngineDeclaration["editor"];
 /** The members of an engine declaration the check reads. */
 export interface NamingEngine {
   readonly editor: {
-    readonly explainFormat: Editor["explainFormat"];
+    readonly explainFormat?: Editor["explainFormat"];
     readonly explainFormatAlternatives?: Editor["explainFormatAlternatives"];
     readonly language: Pick<
       Editor["language"],
@@ -51,7 +52,7 @@ export interface NamingEngine {
 
 /**
  * The JSON Pointer, relative to the engine, of every name `engine` states that `held` does not hold, in the manifest's
- * member order: the explain format only where it is not null, then each of its other explain formats, then the query
+ * member order: the explain format only where it is stated, then each of its other explain formats, then the query
  * language, the Monaco language and the
  * formatter language, which an engine whose `sqlText` is null does not state. A Monaco language whose console or
  * tokenizer the engine states as data (`editor.language.consoleData` or `tokenizerData`) is held by that data: the
@@ -64,16 +65,18 @@ export interface NamingEngine {
  * stated alone under a held language would neither draw nor complete anything, so it leaves the language unheld.
  */
 export function unheldNamePointers(engine: NamingEngine, held: HeldNames): readonly string[] {
-  const { explainFormat, language } = engine.editor;
+  const { language } = engine.editor;
+  // Each member the engine leaves out is read at its absent reading (`absentReading`).
+  const explainFormat = engine.editor.explainFormat ?? absentReading("engines[].editor.explainFormat");
+  const alternatives: readonly string[] =
+    engine.editor.explainFormatAlternatives ?? absentReading("engines[].editor.explainFormatAlternatives");
   const stated: [string | null, (name: string) => boolean, string][] = [
     [explainFormat, (name) => held.explainFormats.includes(name), "/editor/explainFormat"],
-    ...(engine.editor.explainFormatAlternatives ?? []).map(
-      (format, index): [string | null, (name: string) => boolean, string] => [
-        format,
-        (name) => held.explainFormats.includes(name),
-        `/editor/explainFormatAlternatives/${index}`,
-      ],
-    ),
+    ...alternatives.map((format, index): [string | null, (name: string) => boolean, string] => [
+      format,
+      (name) => held.explainFormats.includes(name),
+      `/editor/explainFormatAlternatives/${index}`,
+    ]),
     [language.queryLanguage, (name) => held.queryLanguages.includes(name), "/editor/language/queryLanguage"],
     [language.monacoId, (name) => monacoLanguageHeld(language, name, held), "/editor/language/monacoId"],
     [

@@ -256,7 +256,7 @@ describe("agentEngineDeclarations", () => {
       };
     });
     const { capabilities } = agentEngineDeclarations(engine);
-    expect(capabilities.addressSpelling).toEqual(statementCompletion().nameLists[0]);
+    expect(capabilities.addressSpelling).toEqual(statementCompletion().nameLists?.[0]);
 
     // A model naming a list its declaration does not hold, which admission refuses, is a host defect.
     const served = engine.source.package;

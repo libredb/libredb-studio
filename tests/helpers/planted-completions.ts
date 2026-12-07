@@ -177,7 +177,6 @@ export function statementCompletion(): EditorCompletion {
 export function commandTokenizer(): EditorTokenizer {
   return {
     ignoreCase: false,
-    wordLists: [],
     states: [
       {
         name: "root",
@@ -187,8 +186,6 @@ export function commandTokenizer(): EditorTokenizer {
         ],
       },
     ],
-    lineComment: null,
-    autoClosingPairs: [],
   };
 }
 

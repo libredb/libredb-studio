@@ -365,14 +365,10 @@
         "fenceAliases": [
           "etcdctl"
         ],
-        "explainFormat": null,
         "dialect": {
           "name": "etcd",
-          "offersCodeGeneration": false,
-          "offersCountQuery": false,
           "offersSqlExport": true,
           "historyMask": null,
-          "generators": null,
           "requestFunctions": {
             "table": "etcdTableQuery",
             "select": "etcdSelectQuery"
@@ -382,10 +378,8 @@
           "queryLanguage": "json",
           "monacoId": "etcd",
           "accent": "border-hue-sky/40",
-          "console": false,
           "tokenizerData": {
             "ignoreCase": false,
-            "wordLists": [],
             "states": [
               {
                 "name": "start",

@@ -329,14 +329,12 @@ describe("the dialect row", () => {
   test("names the two request functions and offers what the legacy language was offered", () => {
     // The legacy engine spoke `influxql` with no dialect row, so Studio's four offer rules answered: no column
     // profiling, no code generation and no count query, which only SQL and JSON engines are offered, and the SQL export
-    // menu. The row states those four answers, writes no request template and no history mask.
-    expect(dialect).toEqual({
+    // menu. The row states the SQL export and leaves the three it is not offered out, and states no request template
+    // and no history mask (#3252).
+    expect(dialect).toStrictEqual({
       name: "influxql",
-      offersCodeGeneration: false,
-      offersCountQuery: false,
       offersSqlExport: true,
       historyMask: null,
-      generators: null,
       requestFunctions: { table: "influxqlTableQuery", select: "influxqlSelectQuery" },
     });
     expect(engine.editor.language.queryLanguage).toBe("influxql");

@@ -1,8 +1,9 @@
 /**
  * The tokenizer entry, `@libredb/provider-sdk/tokenizer`: the compiler, the line tokenizer and its trace, the refusals
  * and the state helpers, each value also exported by the package root; no name it exports holds an engine id, as the
- * isolation ratchet defines one; and its files import nothing but each other and the manifest's generated types, so the
- * entry loads in a browser as on a server and a package's own tests run the tokenizer the browser runs.
+ * isolation ratchet defines one; and its files import nothing but each other, the manifest's generated types and the
+ * leaf table of absent readings, so the entry loads in a browser as on a server and a package's own tests run the
+ * tokenizer the browser runs.
  * The entry's names are read from its source text with the TypeScript parser, so its type names count beside its
  * run-time ones. The test lists a directory and reads specifiers; it compares no path, so it reaches the same step on
  * Linux, macOS and Windows.
@@ -37,6 +38,7 @@ describe("the tokenizer entry", () => {
       "TOKENIZER_STEPS_PER_CHARACTER",
       "TokenizerDataError",
       "compileTokenizer",
+      "composeTokenizerData",
       "tokenizeEditorLine",
       "tokenizerRefusals",
       "tokenizerStatesEqual",
@@ -52,6 +54,7 @@ describe("the tokenizer entry", () => {
     const names = entryExports().sort();
     expect(names).toEqual([
       "CompiledTokenizer",
+      "ComposedEditorTokenizer",
       "INITIAL_TOKENIZER_STATE",
       "TOKENIZER_STEPS_PER_CHARACTER",
       "TokenizedLine",
@@ -64,6 +67,7 @@ describe("the tokenizer entry", () => {
       "TokenizerToken",
       "TracedLine",
       "compileTokenizer",
+      "composeTokenizerData",
       "tokenizeEditorLine",
       "tokenizerRefusals",
       "tokenizerStatesEqual",
@@ -79,7 +83,12 @@ describe("the tokenizer entry", () => {
       ts
         .preProcessFile(readFileSync(path.join(DIRECTORY, file), "utf8"), true, true)
         .importedFiles.map((reference) => reference.fileName)
-        .filter((specifier) => !specifier.startsWith("./") && specifier !== "../manifest/manifest-types.generated")
+        .filter(
+          (specifier) =>
+            !specifier.startsWith("./") &&
+            specifier !== "../manifest/manifest-types.generated" &&
+            specifier !== "../manifest/absent-readings",
+        )
         .map((specifier) => `${file}: ${specifier}`),
     );
     expect(outside).toEqual([]);
@@ -88,10 +97,7 @@ describe("the tokenizer entry", () => {
   test("a tokenizer with refusals is not compiled, and the error names each refusal's rule and pointer", () => {
     const data = {
       ignoreCase: false,
-      wordLists: [],
       states: [{ name: "root", rules: [{ pattern: "x*", token: "plain" as const, push: "nowhere" }] }],
-      lineComment: null,
-      autoClosingPairs: [],
     };
     expect(tokenizer.tokenizerRefusals(data)).toEqual([
       { rule: "tokenizer-pattern-matches-empty", pointer: "/states/0/rules/0/pattern", reason: "empty-match" },

@@ -772,7 +772,7 @@ describe("boot admission", () => {
     const providers = freshProviders();
     // Every name is generated or read from Studio's held editor languages at run time: the own dialect and its
     // template's member names are of their forms and no engine id or dialect of Studio's; the editor is JSON's, which
-    // Studio holds of its own, with its accent and console. A bundled dialect's name stated with another row, refused
+    // Studio holds of its own, with its accent. A bundled dialect's name stated with another row, refused
     // as a conflict, had LibreDB's dialect as its last subject (#3182); the set rule is held in server-catalog.test.ts.
     const generated = () => `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
     const monacoId = "json";
@@ -780,13 +780,11 @@ describe("boot admission", () => {
       queryLanguage,
       monacoId,
       accent: HELD_EDITOR_LANGUAGES[monacoId].accent,
-      console: HELD_EDITOR_LANGUAGES[monacoId].console,
     });
     const own = generated();
     const [tableMember, selectMember] = [generated(), generated()];
     const ownMembers = {
       offersCodeGeneration: true,
-      offersCountQuery: false,
       offersSqlExport: false,
       historyMask: null,
       generators: {
@@ -820,8 +818,13 @@ describe("boot admission", () => {
     if (entry === undefined) throw new Error(`${mine.id} is not in the served catalog`);
     expect(entry.client.editor.queryDialect).toBe(own);
     expect(entry.client.editor.tabType).toBe(own);
-    // The row leaves its column profile offer out, which its served row composes as none.
-    expect(entry.client.editor.dialect).toEqual({ tabType: own, offersColumnProfiling: false, ...ownMembers });
+    // The row leaves its column profile and count offers out, which its served row composes as none.
+    expect(entry.client.editor.dialect).toEqual({
+      tabType: own,
+      offersColumnProfiling: false,
+      offersCountQuery: false,
+      ...ownMembers,
+    });
     expect(entry.client.editor.tabEditor).toEqual({ monacoId });
     expect<string>(tabTypeOf(entry)).toBe(own);
     expect<string>(editorLanguageOfTabType(catalog, tabTypeOf(entry))).toBe(monacoId);

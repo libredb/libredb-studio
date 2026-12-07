@@ -961,13 +961,16 @@ export function runsStatementsOnHostThread(refine: Refinement | undefined): bool
 /**
  * The explain formats `editor`, an engine declaration's editor facts, declares, in the order a session's refinement is
  * read against them (`sessionExplainFormat`): its `explainFormat`, then each of its `explainFormatAlternatives`; an
- * empty list where its explain format is null. Frozen.
+ * empty list where it leaves its explain format out. Each member it leaves out is read at its absent reading
+ * (`absentReading`). Frozen.
  */
 export function declaredExplainFormats(
   editor: Pick<EngineDeclaration["editor"], "explainFormat" | "explainFormatAlternatives">,
 ): readonly string[] {
-  if (editor.explainFormat === null) return Object.freeze([]);
-  return Object.freeze([editor.explainFormat, ...(editor.explainFormatAlternatives ?? [])]);
+  const explainFormat = editor.explainFormat ?? absentReading("engines[].editor.explainFormat");
+  if (explainFormat === null) return Object.freeze([]);
+  const alternatives = editor.explainFormatAlternatives ?? absentReading("engines[].editor.explainFormatAlternatives");
+  return Object.freeze([explainFormat, ...alternatives]);
 }
 
 export function sessionExplainFormat(

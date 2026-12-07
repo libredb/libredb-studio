@@ -54,7 +54,7 @@ describe("the manifest", () => {
     );
     expect(legacyDeclaration.statementLanguageData).toBeNull();
     expect(legacyDeclaration.editor.dialect).toBeNull();
-    expect(engine?.editor.dialect?.generators).toBeNull();
+    expect(engine?.editor.dialect?.generators).toBeUndefined();
     expect(engine?.cautions).toBeUndefined();
   });
 
@@ -64,7 +64,8 @@ describe("the manifest", () => {
     const fixture = readFileSync(path.join(PACKAGE, "tests/fixtures/editor-grammars/promql.json"), "utf8");
     expect(engine?.editor.language.tokenizerData).toEqual(JSON.parse(fixture));
     expect(engine?.editor.language.monacoId).toBe("promql");
-    expect(engine?.editor.language.console).toBe(false);
+    // A language is a console exactly where it states console data (#3252).
+    expect(Object.hasOwn(engine?.editor.language ?? {}, "consoleData")).toBe(false);
   });
 
   test("the grants equal the legacy register row, reasons and all, but the digest of the package's own language data", () => {
