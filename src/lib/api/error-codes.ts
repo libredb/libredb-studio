@@ -93,6 +93,14 @@ export const ApiErrorCode = {
    */
   STATEMENT_REFUSED: "STATEMENT_REFUSED",
 
+  /**
+   * The engine does not explain the statement an explain request named (400, src/app/api/db/query/route.ts): it leads
+   * with neither SELECT nor WITH where the plan is a statement Studio builds, or the engine's plan builder declines it.
+   * Nothing was sent. The body's `reason` is the builder's sentence, or null where it has none and `error` says only
+   * that a SELECT is explained; the editor shows it as a declined Explain rather than as a failed run.
+   */
+  PLAN_DECLINED: "PLAN_DECLINED",
+
   // LLM errors
   LLM_SAFETY: "LLM_SAFETY",
   LLM_AUTH: "LLM_AUTH",

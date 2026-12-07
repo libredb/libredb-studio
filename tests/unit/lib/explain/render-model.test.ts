@@ -1,5 +1,4 @@
 import { describe, test, expect } from "bun:test";
-import { resolveExplainPlan } from "@/lib/explain";
 import { postgresJsonStrategy } from "@/lib/explain/postgres-json";
 import { mysqlJsonStrategy } from "@/lib/explain/mysql-json";
 
@@ -29,28 +28,5 @@ describe("toPlan", () => {
     const plan = mysqlJsonStrategy.toPlan(rows);
     expect(plan?.root).not.toBeNull();
     expect(plan?.costing).toBeUndefined();
-  });
-});
-
-describe("resolveExplainPlan", () => {
-  test("dispatches a stored wrapper through its format's strategy", () => {
-    expect(resolveExplainPlan({ format: "postgres-json", raw: PG_PLAN })).toMatchObject(PG_DRAWN);
-  });
-
-  test("tolerates legacy pre-wrapper tab state (raw postgres array)", () => {
-    expect(resolveExplainPlan(PG_PLAN)).toMatchObject(PG_DRAWN);
-  });
-
-  test("returns null for null, garbage, and unknown formats", () => {
-    expect(resolveExplainPlan(null)).toBeNull();
-    expect(resolveExplainPlan(undefined)).toBeNull();
-    expect(resolveExplainPlan("nope")).toBeNull();
-    expect(resolveExplainPlan({ format: "not-a-format", raw: [] })).toBeNull();
-    expect(resolveExplainPlan({ format: "postgres-json" })).toBeNull();
-  });
-
-  test("rejects prototype-chain keys masquerading as formats", () => {
-    expect(resolveExplainPlan({ format: "toString", raw: [] })).toBeNull();
-    expect(resolveExplainPlan({ format: "constructor", raw: [] })).toBeNull();
   });
 });

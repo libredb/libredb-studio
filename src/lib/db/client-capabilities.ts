@@ -8,8 +8,8 @@
  *   grants; where the connection's editor session is open, provider-meta spreads that session's own run controls
  *   (`sessionRunControls`) over it, as the published library's session-backed provider does over the session it holds.
  *
- * The held-name guards below are Studio's one set for a declared query language and explain format read outside
- * admission; the agent's view of a package engine (src/lib/agent/engine-view.ts) reads the query language's, and
+ * The held-name guard below is Studio's one for a declared query language read outside admission; an explain format is
+ * the package's own name, answered as the text it states. The agent's view of a package engine (src/lib/agent/engine-view.ts) reads the query language's, and
  * takes its explain answer from `recordCapabilities` itself. A declared query
  * dialect is the engine's own name (docs/providers/CONTRACT.md, clause M-50), answered as the text it states.
  */
@@ -28,7 +28,6 @@ import { servesSqlText } from "@/lib/catalog/client-catalog-of";
 import { studioMaintenance } from "@/lib/db/engine-facets/maintenance";
 import { QUERY_LANGUAGE_TAB_TYPES } from "@/lib/db/engine-catalog/projection";
 import { quoteTypeId } from "@/lib/db/type-id";
-import { EXPLAIN_FORMATS } from "@/lib/explain";
 import type { EngineConnection, EngineRecord } from "./server-catalog";
 import type {
   ContainerLevels,
@@ -71,7 +70,7 @@ const NOT_OFFERED = Object.freeze({
  * host core checks each call against.
  *
  * - `queryLanguage`, `queryDialect` and `explainFormat`: the record's editor facts (`client.editor`), the query
- *   language and the explain format held to Studio's tables and the dialect the record's own name, absent where the
+ *   language held to Studio's table and the dialect and the explain format the record's own names, absent where the
  *   record states none; the explain format present, with `supportsExplain` true, exactly where the record offers an
  *   explain (`offers.explain`) and states a format.
  * - `maskingExemptColumns`: Studio's grant on the record (`grants.maskingExemptColumns`), absent where it grants none
@@ -140,8 +139,8 @@ const NOT_OFFERED = Object.freeze({
  * branches on no engine id. A member a provider answers per connection or refines once it connects is not composed. It
  * answers a new frozen object holding no `undefined` member, so the answer equals its own JSON round trip.
  *
- * @throws {Error} A host defect, naming the engine and the value: when its query language or explain format is one
- * Studio holds no table entry for, when its Create Table form lists no column type, or when `model` states more
+ * @throws {Error} A host defect, naming the engine and the value: when its query language is one Studio holds no tab
+ * type for, when its Create Table form lists no column type, or when `model` states more
  * container levels than the tree draws, each of which admission refuses.
  */
 export function recordCapabilities(
@@ -240,8 +239,6 @@ export type SessionRunControls = Pick<ProviderCapabilities, "supportsQueryCancel
  * (`cancelControlMode` in src/components/studio/QueryToolbar.tsx), the last two the members its Explain reads; its
  * callers lay them over `recordCapabilities`, which answers the declared calls before any open, with
  * `withSessionRunControls`. It branches on no engine, and its answer equals its own JSON round trip.
- *
- * @throws {Error} `sessionExplainSupport`'s host defect.
  */
 export function sessionRunControls(
   session: Pick<ConsoleSession, "calls" | "runsStatementsOnHostThread" | "explainFormat">,
@@ -395,17 +392,17 @@ function createTableSpec(
  * where the record offers a plan (`offers.explain`) and states a format; `supportsExplain` false and no format
  * otherwise. `recordCapabilities` answers it to provider-meta before any open, and `sessionExplainSupport` answers it
  * for a session whose open stated no format of its own, to the query route and to provider-meta once the session is
- * open, so the format the route builds a plan in is the one provider-meta named for the same session.
- *
- * @throws {Error} A host defect, naming the engine and the format, when Studio holds no explain strategy for the format
- * its record states, which admission refuses.
+ * open, so the format the route builds a plan in is the one provider-meta named for the same session. The format is
+ * the text the record states: whether Studio's server can build and draw a plan in it is the query route's concern
+ * (src/lib/plan/server-plan.ts), which refuses a format it holds nothing for by name.
  */
 export function recordExplainSupport(
   engine: EngineRecord,
 ): Pick<ProviderCapabilities, "supportsExplain" | "explainFormat"> {
-  const explainFormat = heldExplainFormat(engine, engine.client.editor.explainFormat);
-  const supportsExplain = engine.offers.explain && explainFormat !== undefined;
-  return supportsExplain ? { supportsExplain, explainFormat } : { supportsExplain };
+  const explainFormat = engine.client.editor.explainFormat;
+  return engine.offers.explain && explainFormat !== null
+    ? { supportsExplain: true, explainFormat }
+    : { supportsExplain: false };
 }
 
 /**
@@ -415,10 +412,8 @@ export function recordExplainSupport(
  * false; and where it stated neither, the record's (`recordExplainSupport`). A format is never answered without
  * `supportsExplain` true. A provider package's console target answers it to the query route
  * (`entryConsoleTarget` in src/lib/api/session-target.ts), so the route builds the session's plan in the format it
- * stated, and `sessionRunControls` answers it to provider-meta once the session is open.
- *
- * @throws {Error} A host defect, naming the engine and the format, when Studio holds no explain strategy for the
- * format, which admission refuses for every format an engine declares.
+ * stated, and `sessionRunControls` answers it to provider-meta once the session is open. The format is the text the
+ * session stated.
  */
 export function sessionExplainSupport(
   engine: EngineRecord,
@@ -426,7 +421,7 @@ export function sessionExplainSupport(
 ): Pick<ProviderCapabilities, "supportsExplain" | "explainFormat"> {
   if (session.explainFormat === undefined) return recordExplainSupport(engine);
   if (session.explainFormat === null || !engine.offers.explain) return { supportsExplain: false };
-  return { supportsExplain: true, explainFormat: heldExplainFormat(engine, session.explainFormat) };
+  return { supportsExplain: true, explainFormat: session.explainFormat };
 }
 
 /** The model members of `model` in the capability form; see `recordCapabilities`. */
@@ -577,18 +572,4 @@ export function heldQueryLanguage(engine: EngineRecord, language: string): Provi
 function dialectMember(dialect: string | null): Pick<ProviderCapabilities, "queryDialect"> {
   if (dialect === null) return {};
   return { queryDialect: dialect };
-}
-
-/**
- * `format` as Studio's explain format, or undefined where the engine declares none.
- *
- * @throws {Error} A host defect, naming the engine and the format, when Studio holds no explain strategy for it.
- */
-function heldExplainFormat(engine: EngineRecord, format: string | null): ProviderCapabilities["explainFormat"] {
-  if (format === null) return undefined;
-  const held = EXPLAIN_FORMATS.find((candidate) => candidate === format);
-  if (held !== undefined) return held;
-  throw new Error(
-    `The engine ${quoteTypeId(engine.id)} declares the explain format ${JSON.stringify(format)}, which LibreDB Studio holds no explain strategy for and admission refuses: a host defect.`,
-  );
 }

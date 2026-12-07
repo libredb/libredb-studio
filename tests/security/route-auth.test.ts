@@ -473,6 +473,7 @@ describe("routes that reach a provider require a session", () => {
     "@/lib/password-hash": "scrypt for stored account passwords; no provider",
     "@/lib/logger": "structured logging",
     "@/lib/non-finite": "writes NaN and the infinities in held rows as words; pure, imports nothing",
+    "@/lib/plan/server-plan": `draws a plan from rows Studio already holds, and it ${PROVIDER_NAMING_HELPER} (@/lib/db/client-capabilities, @/lib/db/server-catalog) for an engine's record and its declared plan format alone - the artifacts route calls only storedPlanOf, which reads the run's engine record and draws the plan of the rows the run stored, opening no session or provider and sending nothing`,
     "@/lib/oidc": "the OIDC discovery and PKCE exchange",
     "@/lib/oidc-identity":
       "the issuer comparison and the username rule for identity provider claims; pure, imports nothing",

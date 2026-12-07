@@ -36,7 +36,7 @@ import { ChunkBoundary, ViewLoading } from "@/components/LazyView";
 import { lazyRetry } from "@/lib/lazy";
 import { useStableCallback } from "@/hooks/use-stable-callback";
 import { useReturnFocus } from "@/hooks/use-return-focus";
-import { editorLanguageOfTabType, tabTypeOf } from "@/lib/catalog/editor-facts";
+import { editorLanguageOfTabType, planOfferOf, tabTypeOf } from "@/lib/catalog/editor-facts";
 import {
   buildResultExport,
   FALLBACK_TABLE_NAME,
@@ -96,7 +96,6 @@ import { cn } from "@/lib/utils";
 import { Database, Plus } from "lucide-react";
 import { DryRunBadge } from "@/components/studio/DryRunBadge";
 import { useDryRunEstimate } from "@/hooks/use-dry-run-estimate";
-import { getExplainStrategy } from "@/lib/explain";
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@/components/ui/resizable";
 import { Button } from "@/components/ui/button";
 /*
@@ -208,11 +207,20 @@ export default function Studio() {
     writeServerRowAction,
   });
 
-  // A live scan estimate, only where the connection's explain strategy declares its plan request a free dry run.
+  // The active connection's engine entry in the page's catalog: every connection the page makes active is one it serves.
+  const activeEngine = useMemo(
+    () => (conn.activeConnection === null ? null : servedEngine(engineCatalog, conn.activeConnection.type)),
+    [engineCatalog, conn.activeConnection],
+  );
+
+  // A live scan estimate, only where the engine's entry states its plan request a free dry run, asked while the person
+  // types (`planOfferOf`), for a connection that answers an explain format.
   const dryRun = useDryRunEstimate(
     conn.activeConnection,
     tabMgr.currentTab.query,
-    getExplainStrategy(metadata?.capabilities.explainFormat)?.liveEstimate === true && tabMgr.currentTab.type === "sql",
+    metadata?.capabilities.explainFormat !== undefined &&
+      planOfferOf(activeEngine)?.liveEstimate === true &&
+      tabMgr.currentTab.type === "sql",
   );
 
   // 4. Transaction Control
@@ -603,10 +611,6 @@ export default function Studio() {
   }, [conn.activeConnection]);
 
   // The tab type the active engine's catalog entry states, so a tab is typed before provider-meta answers.
-  const activeEngine = useMemo(
-    () => (conn.activeConnection === null ? null : servedEngine(engineCatalog, conn.activeConnection.type)),
-    [engineCatalog, conn.activeConnection],
-  );
   const tabType = tabTypeOf(activeEngine);
   useEffect(() => {
     if (!conn.activeConnection) return;
@@ -750,7 +754,6 @@ export default function Studio() {
   // what makes this acceptable — so anything added here that would lose unsaved
   // editor content must guard it rather than trusting a click to have happened.
   const agentArtifact = useAgentArtifact({
-    explainFormat: metadata?.capabilities.explainFormat,
     onShown: (surface) => queryExec.setBottomPanelMode(surface),
     onError: (message) => toast({ title: "The agent result could not be shown", description: message }),
   });

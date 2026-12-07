@@ -901,11 +901,40 @@ describe("BottomPanel", () => {
         result: null, // executeQuery(isExplain=true) always nulls result (bug B1 regression guard)
         isExecuting: false,
         type: "sql" as const,
-        explainPlan: [{ Plan: { "Node Type": "Seq Scan" } }],
+        explainPlan: { root: { label: "Seq Scan", children: [] }, raw: "Seq Scan" },
       },
     });
     const { queryByTestId } = render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
     expect(queryByTestId("visualexplain")).not.toBeNull();
+    expect(capturedVisualExplainProps.plan).toEqual({ root: { label: "Seq Scan", children: [] }, raw: "Seq Scan" });
+  });
+
+  // The tab stores the plan the query route answered, and the view is handed it as stored. A value that is no plan,
+  // such as the format and raw rows a tab held before the server drew its plans, is handed as none.
+  test("the tab's plan is handed to the view as the server drew it, and a value that is no plan as none", () => {
+    const explainOf = (explainPlan: unknown) => {
+      cleanup();
+      capturedVisualExplainProps = {};
+      const props = createDefaultProps({
+        mode: "explain",
+        currentTab: {
+          id: "tab-1",
+          name: "Q",
+          query: "SELECT 1",
+          result: null,
+          isExecuting: false,
+          type: "sql",
+          explainPlan,
+        },
+      });
+      render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
+      return capturedVisualExplainProps.plan;
+    };
+    const plan = { root: { label: "Scan", detail: "t", children: [{ label: "Filter", children: [] }] }, raw: ["Scan"] };
+    expect(explainOf(plan)).toEqual(plan);
+    expect(explainOf({ format: "postgres-json", raw: [{ Plan: { "Node Type": "Seq Scan" } }] })).toBeNull();
+    expect(explainOf([{ Plan: { "Node Type": "Seq Scan" } }])).toBeNull();
+    expect(explainOf(undefined)).toBeNull();
   });
 
   test("Export dropdown shows when results exist and mode is results", () => {
@@ -1436,6 +1465,21 @@ describe("BottomPanel", () => {
       expect(capturedResultsGridProps.result).toEqual(TAB_RESULT);
     });
 
+    /** The plan the server drew for a plan artifact: one costed step. */
+    const HYDRATED_PLAN = {
+      root: { label: "Seq Scan", role: "full-scan", children: [] },
+      raw: [{ step: "Seq Scan" }],
+      costing: {
+        executed: false,
+        plannedRows: 0,
+        executionTimeMs: 0,
+        totalRows: 0,
+        totalCost: 0,
+        findings: [],
+        insights: [],
+      },
+    };
+
     test("a plan artifact hydrates the explain view rather than the grid", () => {
       const props = hydratedProps({
         mode: "explain",
@@ -1446,18 +1490,14 @@ describe("BottomPanel", () => {
           operationId: "sql.explain.estimate",
           surface: "explain",
           result: ARTIFACT_RESULT,
-          explainPlan: { format: "postgres-json", raw: [{ Plan: { "Node Type": "Seq Scan" } }] },
+          explainPlan: HYDRATED_PLAN,
         },
       });
       const { getByTestId } = render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
 
       expect(getByTestId("agent-provenance").textContent).toContain("sql.explain.estimate");
-      // The view is handed the neutral plan the artifact's format draws: its root step, its raw array and its costing.
-      expect(capturedVisualExplainProps.plan).toMatchObject({
-        root: { label: "Seq Scan", role: "full-scan", children: [] },
-        raw: [{ Plan: { "Node Type": "Seq Scan" } }],
-        costing: { executed: false },
-      });
+      // The view is handed the plan the server drew for the artifact, as the hydration carries it.
+      expect(capturedVisualExplainProps.plan).toEqual(HYDRATED_PLAN);
       // The plan came from the run, so the editor's statement is NOT sent with it:
       // the explain view's AI analysis posts query + plan together, and pairing them
       // would attribute a run's plan to a statement that never produced it.

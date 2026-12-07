@@ -235,15 +235,18 @@ describe("agentEngineDeclarations", () => {
     expect(() => agentEngineDeclarations(unheldLanguage)).toThrow(
       'The engine "acmeagentlang" declares the query language "acmeql", which LibreDB Studio holds no tab type for and admission refuses: a host defect.',
     );
-    // The explain format is read from the record's editor facts, as provider-meta composes it.
+    // The explain format is read from the record's editor facts, as provider-meta composes it: the package's own name,
+    // answered as text where the record offers an explain, and refused by no table here.
     const planned = packageEngine("acmeagentplan", () => undefined);
     const unheldFormat: EngineRecord = {
       ...planned,
+      offers: { ...planned.offers, explain: true },
       client: { ...planned.client, editor: { ...planned.client.editor, explainFormat: "acme-plan" } },
     };
-    expect(() => agentEngineDeclarations(unheldFormat)).toThrow(
-      'The engine "acmeagentplan" declares the explain format "acme-plan", which LibreDB Studio holds no explain strategy for and admission refuses: a host defect.',
-    );
+    expect(agentEngineDeclarations(unheldFormat).capabilities).toMatchObject({
+      supportsExplain: true,
+      explainFormat: "acme-plan",
+    });
   });
 
   test("a package engine's address name list is its run's address spelling, the list its completion table states", async () => {

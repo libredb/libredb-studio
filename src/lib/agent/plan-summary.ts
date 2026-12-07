@@ -30,7 +30,6 @@
  * comparison owes the reader that sentence.
  */
 
-import type { ExplainFormat } from "@/lib/db/types";
 import { getExplainStrategy } from "@/lib/explain";
 import type { AgentPlanSummary } from "@/lib/explain/plan-access";
 
@@ -46,10 +45,7 @@ export type { AgentPlanAccess, AgentPlanSummary } from "@/lib/explain/plan-acces
  * them, is `{ access: "unknown" }`: a text plan carries no field this layer can read,
  * and the fail-closed answer is the honest one rather than a guess.
  */
-export function summarisePlan(
-  format: ExplainFormat | undefined,
-  rows: readonly Record<string, unknown>[],
-): AgentPlanSummary {
+export function summarisePlan(format: string | undefined, rows: readonly Record<string, unknown>[]): AgentPlanSummary {
   const reading = getExplainStrategy(format)?.agentReading;
   return reading === undefined ? { access: "unknown" } : reading.summarise(rows);
 }

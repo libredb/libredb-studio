@@ -3,12 +3,14 @@ import { readAgentArtifact } from "@/lib/agent/runtime";
 import type { AgentRunEvent } from "@/lib/agent/types";
 import { accessAgentRun } from "@/lib/api/agent-run-access";
 import { rowsWithNonFiniteWords } from "@/lib/non-finite";
+import { storedPlanOf } from "@/lib/plan/server-plan";
 
 /**
  * One artifact's rows, for the surfaces that already render rows (#329 T11).
  *
  * The rail shows what a run cited; a user who asks to SEE a cited result gets it
- * here, and the bottom panel's existing grid and explain view render it. Nothing new
+ * here, and the bottom panel's existing grid and explain view render it: a plan
+ * operation's artifact carries the plan drawn from its rows (`storedPlanOf`). Nothing new
  * renders results, so there is one grid in this app and one place its behaviour lives.
  *
  * Two things this route refuses to do:
@@ -27,6 +29,9 @@ import { rowsWithNonFiniteWords } from "@/lib/non-finite";
  */
 
 type ArtifactParams = { params: Promise<{ runId: string; correlationId: string }> };
+
+/** The operation id prefix of a plan: the agent's `sql.explain.*` operations. */
+const PLAN_OPERATION_PREFIX = "sql.explain.";
 
 export async function GET(req: Request, { params }: ArtifactParams) {
   const { runId, correlationId } = await params;
@@ -56,17 +61,24 @@ export async function GET(req: Request, { params }: ArtifactParams) {
     );
   }
 
+  // NaN and the infinities as words, as on `/api/db/query`: left to `JSON.stringify`
+  // they would read as SQL NULL in the grid while the model's text said NaN.
+  const rows = rowsWithNonFiniteWords(held.value.rows);
+  const operationId = recorded.artifact.operationId;
   return NextResponse.json({
     runId,
     correlationId,
     // The registry-resolved operation id, from the ledger entry rather than from the
     // in-memory copy: the ledger is the record that outlives the process.
-    operationId: recorded.artifact.operationId,
+    operationId,
     // The rows and nothing beside them: the ledger's `summary` describes the same
     // result the rows already carry, and two statements of one fact are two things
     // a reader could find disagreeing (the rule T2 states for the run record).
-    // NaN and the infinities as words, as on `/api/db/query`: left to `JSON.stringify`
-    // they would read as SQL NULL in the grid while the model's text said NaN.
-    result: { ...held.value, rows: rowsWithNonFiniteWords(held.value.rows) },
+    result: { ...held.value, rows },
+    // A plan operation's plan, drawn on the server from those rows, so the browser draws what it is handed and reads
+    // no row of it; null where none is drawn. Chosen by the ledger's operation, as the surface is.
+    ...(operationId.startsWith(PLAN_OPERATION_PREFIX) && {
+      plan: storedPlanOf(access.report.record.engine, rows),
+    }),
   });
 }

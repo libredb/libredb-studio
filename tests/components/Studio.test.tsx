@@ -4,8 +4,8 @@ import { mockRouterPush } from "../helpers/mock-navigation";
 
 import { describe, test, expect, afterEach, beforeEach, mock } from "bun:test";
 import { cleanup, act, fireEvent, waitFor, within } from "@testing-library/react";
-import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
-import { plantedEditorEngine } from "../helpers/planted-editor-engine";
+import { defaultClientCatalog, renderWithEngineCatalog as render } from "../helpers/engine-catalog";
+import { craftedCatalog, engineIn, plantedEditorEngine } from "../helpers/planted-editor-engine";
 import { plantedClientCatalog, publishedPlantedClientCatalog } from "../helpers/planted-client-catalog";
 import { plantedEngineId } from "../helpers/generator-engine";
 import { plantedSqlEngine, withBacktickSqlWriting } from "../helpers/planted-sql-engine";
@@ -1637,37 +1637,47 @@ describe("Studio", () => {
     expect(capturedSidebarProps.deferredForBilledCompute).toBe(false);
   });
 
-  // The live bytes-processed estimate runs only where the connection's explain strategy declares its plan request a
-  // free dry run (BigQuery's), and only for a SQL tab; Studio names no explain format of its own, so the format is
-  // planted on a PostgreSQL connection: the capability decides, never the engine's type id.
+  // The live bytes-processed estimate runs only where the engine's catalog entry states its plan request a free dry run
+  // (`ClientFactsEntry.editor.plan.liveEstimate`), for a connection that answers an explain format, and only for a SQL
+  // tab. The PostgreSQL entry's offer is crafted, so the entry decides, never the engine's type id or a format's name.
   describe("the live dry-run estimate", () => {
     const lastEnabled = () => mockUseDryRunEstimate.mock.calls.at(-1)?.[2];
+    /** The published catalog with the PostgreSQL entry's plan asked while the person types where `liveEstimate`. */
+    const liveCatalog = (liveEstimate: boolean) =>
+      craftedCatalog(defaultClientCatalog(), (catalog) => {
+        engineIn(catalog, "postgres").client.editor.plan = { asked: "request", background: false, liveEstimate };
+      });
+    const format = () => `format-${crypto.randomUUID()}`;
 
-    test("is turned on for a connection whose explain format is a free dry run", () => {
+    test("is turned on where the engine's entry states a live estimate and the connection answers a format", () => {
       mockUseDryRunEstimate.mockClear();
       connMgrOverride = { activeConnection: pgConn };
-      capabilitiesOverride = { explainFormat: "bigquery-dryrun" };
-      render(<Studio />);
+      capabilitiesOverride = { explainFormat: format() };
+      render(<Studio />, { catalog: liveCatalog(true) });
       expect(lastEnabled()).toBe(true);
     });
 
-    test("control: stays off for any other explain format, for none, and for a tab that is not SQL", () => {
-      for (const explainFormat of ["postgres-json", "snowflake-json", undefined]) {
+    test("control: stays off for an entry with no live estimate, a connection with no format, and a tab that is not SQL", () => {
+      for (const [catalog, explainFormat] of [
+        [liveCatalog(false), format()],
+        [defaultClientCatalog(), format()],
+        [liveCatalog(true), undefined],
+      ] as const) {
         cleanup();
         mockUseDryRunEstimate.mockClear();
         connMgrOverride = { activeConnection: pgConn };
         capabilitiesOverride = { explainFormat };
-        render(<Studio />);
+        render(<Studio />, { catalog });
         expect(lastEnabled()).toBe(false);
       }
       cleanup();
       mockUseDryRunEstimate.mockClear();
       connMgrOverride = { activeConnection: pgConn };
-      capabilitiesOverride = { explainFormat: "bigquery-dryrun" };
+      capabilitiesOverride = { explainFormat: format() };
       tabMgrOverride = {
         currentTab: { id: "tab-1", name: "Query 1", query: "{}", result: null, isExecuting: false, type: "mongodb" },
       };
-      render(<Studio />);
+      render(<Studio />, { catalog: liveCatalog(true) });
       expect(lastEnabled()).toBe(false);
     });
   });

@@ -88,8 +88,8 @@
  *
  * The client facts answer, per engine, what the browser reads of it (`ClientFactsEntry`): its display name and
  * location, its connection form and the connection tables a browser reads, its connection string, its editor facts,
- * the query dialect row, tab type editor and editor language its tabs open with, its explain format, its SQL generator
- * forms, SQL writing and migration DDL as its declaration states them, its statement language data's name and
+ * the query dialect row, tab type editor and editor language its tabs open with, its explain format and how its plan is
+ * asked (`PlanOffer`), its SQL generator forms, SQL writing and migration DDL as its declaration states them, its statement language data's name and
  * confirmation part only, its monitoring panels, and its object model or null. `clientFactsOf` composes one entry from a `ClientFactsSource`, the one composer
  * of a package engine's record's client facts (`composeServerCatalog` in ../server-catalog-compose, through
  * `projectClientFacts`), refusing by name a dialect, tab type or editor language its keyed records lack. No
@@ -940,14 +940,28 @@ function projectStatementLanguageData(declarations: readonly AuthoredDeclaration
 }
 
 /**
- * The three editor facts of one engine no keyed record of the query editor facts holds by engine: the query language
- * its tabs are written in, the name of its query dialect or null where it states none, and the format of its query
- * plans or null where it offers no explain.
+ * How an engine's plan is asked and when, as the editor reads it: `asked` is `statement` where Studio's server builds a
+ * plan statement of the engine's own language, and `request` where the editor's statement is sent with the execute
+ * request field `plan`; `background` is whether the editor asks an estimate beside every run, and `liveEstimate`
+ * whether it asks one while the person types. The three are the engine's, not a connection's: a connection answers
+ * only whether it explains and in which format (`ProviderCapabilities.explainFormat`).
+ */
+export interface PlanOffer {
+  readonly asked: "statement" | "request";
+  readonly background: boolean;
+  readonly liveEstimate: boolean;
+}
+
+/**
+ * The four editor facts of one engine no keyed record of the query editor facts holds by engine: the query language
+ * its tabs are written in, the name of its query dialect or null where it states none, the format of its query plans
+ * or null where it offers no explain, and how that format's plan is asked, null exactly where the format is.
  */
 export interface EditorBindingEntry {
   readonly queryLanguage: string;
   readonly queryDialect: string | null;
   readonly explainFormat: string | null;
+  readonly plan: PlanOffer | null;
 }
 
 /**
@@ -1033,8 +1047,8 @@ export interface ClientDeclaredField {
  *   declaration order), the names of those it declares with no dialog (`operatorOnlyFields`, in declaration order),
  *   the refused fields with their sentences, the credential warnings and the connection string flags;
  * - `connectionString`: its connection string offer, each function as its name;
- * - `editor`: its execution UI, its fence aliases, its query language, its explain format, its query dialect's name and
- *   row or null for each, the tab type its tabs open under (the dialect's name, else its query language's tab type,
+ * - `editor`: its execution UI, its fence aliases, its query language, its explain format and how its plan is asked
+ *   (`PlanOffer`, null where it states no explain format), its query dialect's name and row or null for each, the tab type its tabs open under (the dialect's name, else its query language's tab type,
  *   `QUERY_LANGUAGE_TAB_TYPES`), that tab type's editor, that editor's language, and whether Studio offers the engine
  *   its schema diagram (`offersSchemaDiagram`, false exactly where its declaration states `editor.withholdsSchemaDiagram`);
  * - `sqlRequestFunctions`: the names of the package's own functions its SQL statement facts state for its tree click
@@ -1077,6 +1091,7 @@ export interface ClientFactsEntry {
     readonly fenceAliases: readonly string[];
     readonly queryLanguage: string;
     readonly explainFormat: string | null;
+    readonly plan: PlanOffer | null;
     readonly queryDialect: string | null;
     readonly dialect: QueryDialectEntry | null;
     readonly tabType: string;
@@ -1163,6 +1178,7 @@ export function clientFactsOf(source: ClientFactsSource): ClientFactsEntry {
       fenceAliases: Object.freeze([...source.fenceAliases]),
       queryLanguage: binding.queryLanguage,
       explainFormat: binding.explainFormat,
+      plan: binding.plan === null ? null : Object.freeze({ ...binding.plan }),
       queryDialect: binding.queryDialect,
       dialect,
       tabType,
@@ -1184,14 +1200,18 @@ export function clientFactsOf(source: ClientFactsSource): ClientFactsEntry {
 
 /**
  * The client facts of `declarations`, each entry composed by `clientFactsOf` from the set's projections above and the
- * declaration's own query language, dialect name, explain format and object model, a frozen copy of each, and the
- * tokenizer and completion table it states beside one of `besideLanguages`, the editor languages Studio holds
- * (`besideCompletionOf`), which its editor language's entry carries for it alone.
+ * declaration's own query language, dialect name, explain format and object model, a frozen copy of each, how its
+ * explain format's plan is asked as `planOfferOf` reads it, and the tokenizer and completion table it states beside one
+ * of `besideLanguages`, the editor languages Studio holds (`besideCompletionOf`), which its editor language's entry
+ * carries for it alone. `planOfferOf` is the server's reader of a format (`heldPlanOffer` in src/lib/explain), handed
+ * in so the projection loads no explain strategy.
  *
- * @throws {Error} When two declarations state the same `id`, naming it, and every refusal of the projections it reads.
+ * @throws {Error} When two declarations state the same `id`, naming it, every refusal of the projections it reads, and
+ * every refusal of `planOfferOf`.
  */
 export function projectClientFacts(
   declarations: readonly ClientDeclaration[],
+  planOfferOf: (format: string) => PlanOffer,
   besideLanguages: readonly string[] = [],
 ): ClientFacts {
   const ordered = inIdOrder(declarations);
@@ -1202,8 +1222,9 @@ export function projectClientFacts(
   const editorFacts = projectEditorFacts(ordered);
   const queryEditor = projectQueryEditorFacts(ordered, besideLanguages);
   const languageData = projectStatementLanguageData(ordered);
-  return recordOf(ordered, ({ id, editor, sqlStatements, sqlWriting, migrationDdl, objects, facets }) =>
-    clientFactsOf({
+  return recordOf(ordered, ({ id, editor, sqlStatements, sqlWriting, migrationDdl, objects, facets }) => {
+    const { explainFormat } = composeEditorFacts(editor);
+    return clientFactsOf({
       id,
       catalog: catalog[id],
       form: forms[id],
@@ -1221,7 +1242,8 @@ export function projectClientFacts(
       binding: {
         queryLanguage: editor.language.queryLanguage,
         queryDialect: editor.dialect?.name ?? null,
-        explainFormat: composeEditorFacts(editor).explainFormat,
+        explainFormat,
+        plan: explainFormat === null ? null : planOfferOf(explainFormat),
       },
       queryEditor,
       besideCompletion: besideCompletionOf(editor.language, besideLanguages),
@@ -1231,6 +1253,6 @@ export function projectClientFacts(
       statementLanguageData: languageData[id],
       monitoring: facets.monitoring,
       objectModel: objects === undefined ? null : frozenCopy(objects),
-    }),
-  );
+    });
+  });
 }

@@ -2,7 +2,7 @@
  * What a statement has to look like before an EXPLAIN strategy will wrap it.
  *
  * Every strategy declines a statement it cannot explain by returning `null` from
- * `buildSql`, which hides the Explain button. That check used to be a bare
+ * `buildSql`, which the server answers as a declined plan (`PLAN_DECLINED`). That check used to be a bare
  * `/^\s*SELECT\b/i` copied into all six files, and it refused two statements every
  * dialect here explains perfectly well: a CTE, and a SELECT behind a comment. Both
  * were live-verified as accepted on PostgreSQL 18, MySQL 9, SQLite, Couchbase 8.0.2,

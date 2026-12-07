@@ -74,11 +74,6 @@ export interface Plan {
   readonly processed?: string;
 }
 
-export interface StoredExplainPlan {
-  format: ExplainFormat;
-  raw: unknown;
-}
-
 /**
  * How the agent reads this format's estimating plan: the structural summary it compares and the auto-execute gate
  * weighs (`summarisePlan` in `src/lib/agent/plan-summary.ts`, `evaluateAutoExecute` in `src/lib/agent/auto-execute.ts`).
@@ -128,11 +123,10 @@ export interface ExplainStrategy {
   /**
    * Dialect EXPLAIN SQL for a SELECT statement, or null when not explainable.
    *
-   * `grammar` is the statement grammar of the engine the plan is asked of: the server hands its engine record's, the
-   * browser the one its catalog entry serves. A strategy reads the statement's structure under it, never under a
-   * grammar its module resolves. A strategy that reads none keeps its own reading: a format planned by request reads no
-   * structure, and a strategy that reads the leading keyword with no grammar reads it under the SDK's
-   * `DEFAULT_SQL_GRAMMAR`.
+   * `grammar` is the statement grammar of the engine the plan is asked of: the server hands its engine record's. A
+   * strategy reads the statement's structure under it, never under a grammar its module resolves. A strategy that reads
+   * none keeps its own reading: a format planned by request reads no structure, and a strategy that reads the leading
+   * keyword with no grammar reads it under the SDK's `DEFAULT_SQL_GRAMMAR`.
    */
   buildSql(sql: string, mode: ExplainMode, grammar: SqlGrammar): string | null;
   /**
@@ -144,9 +138,9 @@ export interface ExplainStrategy {
    * one.
    */
   declineReason?(sql: string, mode: ExplainMode, grammar: SqlGrammar): string | null;
-  /** Maps a raw /api/db/query result to the value stored on QueryTab.explainPlan. Never throws. */
+  /** Maps the rows the format's plan request answered to the value `toPlan` reads. Never throws. */
   extractPlan(result: { rows?: Array<Record<string, unknown>> }): unknown;
-  /** Maps the stored raw value to the neutral plan the plan view draws. Never throws; null on foreign shapes. */
+  /** Maps that value to the neutral plan the plan view draws. Never throws; null on foreign shapes. */
   toPlan(raw: unknown): Plan | null;
   /** The agent's reading of this format's estimating plan, once verified; absent reads as unverified. */
   readonly agentReading?: ExplainAgentReading;

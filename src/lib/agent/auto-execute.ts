@@ -33,7 +33,6 @@
  * sees the statement sitting there has to be told that was the feature working.
  */
 
-import type { ExplainFormat } from "@/lib/db/types";
 import { getExplainStrategy } from "@/lib/explain";
 import type { AgentPlanSummary } from "./plan-summary";
 
@@ -68,7 +67,7 @@ export const AGENT_AUTO_EXECUTE_MAX_PLAN_COST = 50_000;
 /** An estimating plan for the answer's statement, as the server read it. */
 export interface AgentAutoExecutePlan {
   /** Which format's reading the summary came from. A format with no verified reading is risky. */
-  readonly format: ExplainFormat | undefined;
+  readonly format: string | undefined;
   readonly summary: AgentPlanSummary;
 }
 

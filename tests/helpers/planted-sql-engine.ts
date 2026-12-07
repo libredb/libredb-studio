@@ -75,6 +75,8 @@ export interface PlantedSqlEngineOptions {
   readonly reviewed?: boolean;
   readonly edit?: (engine: EditableEngine) => void;
   readonly editManifest?: (manifest: EditableManifest) => void;
+  /** The execute request fields its package's execute honours; none when left out. */
+  readonly honours?: readonly string[];
   /** The planted engine's function table, by the names its manifest states; absent, it exports none. */
   readonly functions?: Readonly<Record<string, ProviderFunction>>;
 }
@@ -93,10 +95,11 @@ export function plantedSqlEngine({
   reviewed = true,
   edit,
   editManifest,
+  honours = [],
   functions,
 }: PlantedSqlEngineOptions = {}): PlantedSqlEngine {
   const id = plantedEngineId();
-  const manifest = admittedManifest(id, edit, [], editManifest);
+  const manifest = admittedManifest(id, edit, honours, editManifest);
   const pkg = admittedFor(`acme-sql-${randomUUID()}`, manifest, {
     version: `1.0.0-m${randomUUID().replaceAll("-", "")}`,
     digest: generatedDigest(),

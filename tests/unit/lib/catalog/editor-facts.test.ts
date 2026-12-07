@@ -7,7 +7,13 @@
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { editorLanguageOfTabType, executionUiOf, languageAccent, tabTypeOf } from "@/lib/catalog/editor-facts";
+import {
+  editorLanguageOfTabType,
+  executionUiOf,
+  languageAccent,
+  planOfferOf,
+  tabTypeOf,
+} from "@/lib/catalog/editor-facts";
 import { NO_CONNECTION_EXECUTION_UI } from "@/lib/db/execution-ui/no-connection";
 import { craftedCatalog, engineIn } from "../../../helpers/planted-editor-engine";
 import { publishedClientCatalog } from "../../../helpers/planted-client-catalog";
@@ -104,5 +110,16 @@ describe("the editor's entry readers", () => {
     if (engine === undefined) throw new Error("the published catalog serves no engine");
     expect(tabTypeOf(engine)).toBe(engine.client.editor.tabType as ReturnType<typeof tabTypeOf>);
     expect(executionUiOf(engine)).toBe(engine.client.editor.executionUi);
+  });
+
+  test("an engine's plan is asked as its entry states, and no plan is asked with no connection open", () => {
+    expect(planOfferOf(null)).toBeNull();
+    const { engines } = publishedClientCatalog();
+    for (const engine of engines) {
+      expect([engine.id, planOfferOf(engine)]).toEqual([engine.id, engine.client.editor.plan]);
+    }
+    // Vacuity: the published catalog serves an engine whose entry states how its plan is asked, and one that states none.
+    expect(engines.some((engine) => engine.client.editor.plan !== null)).toBe(true);
+    expect(engines.some((engine) => engine.client.editor.plan === null)).toBe(true);
   });
 });

@@ -1,5 +1,5 @@
-import type { ExplainFormat } from "@/lib/db/types";
-import { getExplainStrategy, resolveExplainPlan } from "@/lib/explain";
+import type { Plan } from "@/lib/explain/types";
+import { readPlan } from "@/lib/plan/read-plan";
 import type { AgentChartSpec, QueryResult } from "@/lib/types";
 
 /**
@@ -14,14 +14,17 @@ import type { AgentChartSpec, QueryResult } from "@/lib/types";
  * Two decisions are deliberate:
  *
  *  - **The surface is chosen from what the RUN RECORDED, never from the shape of the
- *    rows.** A plan comes from `sql.explain.estimate` and nothing else, so a read
- *    whose rows happen to look like a plan is still a read; and the charts surface
- *    comes from an answer the run composed as a chart, so a result nobody said to
- *    chart is shown as a table however chartable its columns look.
- *  - **A plan this connection cannot parse falls back to the grid.** The rows are
+ *    rows.** A plan comes from a `sql.explain.*` operation and nothing else: the
+ *    route `GET /api/agent/runs/[runId]/artifacts/[correlationId]` draws one only
+ *    for an operation the run's ledger records as a plan, by the format the run's
+ *    engine declares, so a read whose rows happen to look like a plan is still a
+ *    read; and the charts surface comes from an answer the run composed as a chart,
+ *    so a result nobody said to chart is shown as a table however chartable its
+ *    columns look.
+ *  - **An artifact the server drew no plan for falls back to the grid.** The rows are
  *    real rows either way; showing them beats an explain view with nothing in it.
- *    That happens when the provider declares no `explainFormat` at all, and when the
- *    strategy renders nothing from what the run stored.
+ *    That happens when the run recorded no engine, when its engine declares no plan
+ *    format, and when the format's reader draws nothing from what the run stored.
  *
  * Nothing here trusts the payload: it crosses HTTP, so every field is checked before
  * it is read, and an unreadable one yields null rather than a half-built view.
@@ -36,8 +39,8 @@ export interface AgentArtifactHydration {
   /** Which existing surface renders it. */
   readonly surface: "results" | "explain" | "charts";
   readonly result: QueryResult;
-  /** Shaped exactly like `QueryTab.explainPlan`, so the explain view needs no new case. */
-  readonly explainPlan: { readonly format: ExplainFormat; readonly raw: unknown } | null;
+  /** The plan the server drew for a plan artifact, the value the explain view draws; null for any other artifact. */
+  readonly explainPlan: Plan | null;
   /**
    * How the run said to draw this result, when it said to draw one at all.
    *
@@ -50,8 +53,6 @@ export interface AgentArtifactHydration {
   readonly chartSpec: AgentChartSpec | null;
 }
 
-const PLAN_OPERATION_PREFIX = "sql.explain.";
-
 function isQueryResult(value: unknown): value is QueryResult {
   if (typeof value !== "object" || value === null) return false;
   const candidate = value as { rows?: unknown; fields?: unknown };
@@ -60,7 +61,6 @@ function isQueryResult(value: unknown): value is QueryResult {
 
 export function hydrateAgentArtifact(
   payload: unknown,
-  explainFormat: ExplainFormat | undefined,
   /**
    * The presentation the run recorded for this artifact, when it recorded one. It
    * comes from the ledger the rail is already reading, not from this payload: the
@@ -69,7 +69,7 @@ export function hydrateAgentArtifact(
   chartSpec?: AgentChartSpec,
 ): AgentArtifactHydration | null {
   if (typeof payload !== "object" || payload === null) return null;
-  const { runId, correlationId, operationId, result } = payload as Record<string, unknown>;
+  const { runId, correlationId, operationId, result, plan } = payload as Record<string, unknown>;
   if (typeof runId !== "string" || typeof correlationId !== "string" || typeof operationId !== "string") return null;
   if (!isQueryResult(result)) return null;
 
@@ -79,19 +79,17 @@ export function hydrateAgentArtifact(
     return { runId, correlationId, operationId, surface: "charts", result, explainPlan: null, chartSpec };
   }
 
-  const strategy = operationId.startsWith(PLAN_OPERATION_PREFIX) ? getExplainStrategy(explainFormat) : null;
-  const plan = strategy === null ? null : { format: strategy.format, raw: strategy.extractPlan(result) };
-  // Asked of the same resolver the panel renders through: a plan that resolves to
-  // nothing there would leave the explain view empty, so it is not sent there.
-  const renderable = plan !== null && resolveExplainPlan(plan) !== null;
+  // The plan the server drew, read by the reader the panel draws through: a value that is no plan would leave the
+  // explain view empty, so the artifact goes there exactly when it carries a plan.
+  const drawn = readPlan(plan);
 
   return {
     runId,
     correlationId,
     operationId,
-    surface: renderable ? "explain" : "results",
+    surface: drawn === null ? "results" : "explain",
     result,
-    explainPlan: renderable ? plan : null,
+    explainPlan: drawn,
     chartSpec: null,
   };
 }

@@ -13,12 +13,17 @@
  *    reading a report deserves to know which of the two happened.
  */
 
-import { describe, test, expect, mock, beforeEach, afterEach } from "bun:test";
+import { describe, test, expect, mock, beforeEach, afterEach, spyOn } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { configureAgentModel, restoreAgentModel } from "../../helpers/agent-model-env";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
+import { ownLanguagePlanFormat, withPlan } from "../../helpers/package-catalog";
+import { plantedSqlEngine } from "../../helpers/planted-sql-engine";
 import { AGENT_ENABLED_ENV } from "@/lib/agent/config";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import * as realAuth from "@/lib/auth";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { getExplainStrategy } from "@/lib/explain";
 
 const mockGetSession = mock(
   async (): Promise<{ role: string; username: string } | null> => ({ role: "user", username: "ada" }),
@@ -215,6 +220,83 @@ describe("GET /api/agent/runs/[runId]/artifacts/[correlationId]", () => {
     const res = await GET(request(), params("arun_1", "corr_9"));
 
     expect(res.status).toBe(401);
+  });
+
+  /*
+    A plan artifact is drawn on the server, by the reader of the format the run's engine declares, from the rows the
+    route hands back: the browser draws the plan it is handed and reads no row of it. The engine is planted, stating a
+    format Studio holds, and the held strategy's reader is a spy, so the case reads no real engine's plan.
+  */
+  describe("a plan artifact answers the plan drawn for the run's engine", () => {
+    const PLAN_ARTIFACT = { ...READ_ARTIFACT, correlationId: "corr_plan", operationId: "sql.explain.estimate" };
+    const PLAN_ROWS = [{ "QUERY PLAN": "a planted plan" }];
+    const restores: Array<() => void> = [];
+
+    afterEach(() => {
+      for (const restore of restores.splice(0)) restore();
+      forgetServerCatalog();
+    });
+
+    /** Installs `planted`'s catalog and a run of its engine (or of none) whose ledger names one plan artifact. */
+    function planRun(planted: ReturnType<typeof plantedSqlEngine>, engine: string | undefined) {
+      forgetServerCatalog();
+      installServerCatalog(planted.server);
+      const run = fakeRun();
+      runs.set("arun_1", {
+        ...run,
+        ...(engine === undefined ? {} : { engine }),
+        events: [...run.events, { kind: "tool-completed", atMs: 3, stepId: "s2", artifact: PLAN_ARTIFACT }],
+      });
+      held.set("corr_plan", { ...PLAN_ARTIFACT, value: { ...RESULT, rows: PLAN_ROWS, fields: ["QUERY PLAN"] } });
+    }
+
+    /** Spies on the held reader of the planted format, answering `plan` for the rows it is handed. */
+    function plantedReader(plan: unknown) {
+      const strategy = getExplainStrategy(ownLanguagePlanFormat());
+      if (strategy === null) throw new Error("Studio holds no strategy for its own-language format");
+      const extract = spyOn(strategy, "extractPlan").mockImplementation((payload) => payload.rows);
+      const draw = spyOn(strategy, "toPlan").mockReturnValue(plan as ReturnType<typeof strategy.toPlan>);
+      restores.push(
+        () => extract.mockRestore(),
+        () => draw.mockRestore(),
+      );
+      return { extract, draw };
+    }
+
+    test("the plan is the one its engine's format draws from the rows the route hands back", async () => {
+      const planted = plantedSqlEngine({ edit: withPlan() });
+      planRun(planted, planted.engine.id);
+      const plan = { root: { label: `step ${randomUUID()}`, children: [] }, raw: PLAN_ROWS };
+      const { extract, draw } = plantedReader(plan);
+
+      const res = await GET(request("arun_1", "corr_plan"), params("arun_1", "corr_plan"));
+      const body = await parseResponseJSON<Record<string, unknown>>(res);
+
+      expect(res.status).toBe(200);
+      expect(Object.keys(body).toSorted()).toEqual(["correlationId", "operationId", "plan", "result", "runId"]);
+      expect(body.plan).toEqual(plan);
+      expect(extract).toHaveBeenCalledWith({ rows: PLAN_ROWS });
+      expect(draw).toHaveBeenCalledWith(PLAN_ROWS);
+      expect((body.result as { rows: unknown[] }).rows).toEqual(PLAN_ROWS);
+    });
+
+    test("a run that records no engine, and an engine that states no plan, answer no plan", async () => {
+      const planted = plantedSqlEngine({ edit: withPlan() });
+      planRun(planted, undefined);
+      const { draw } = plantedReader({ root: null, raw: [] });
+      const unnamed = await parseResponseJSON<Record<string, unknown>>(
+        await GET(request("arun_1", "corr_plan"), params("arun_1", "corr_plan")),
+      );
+      expect(unnamed.plan).toBeNull();
+
+      const unplanned = plantedSqlEngine();
+      planRun(unplanned, unplanned.engine.id);
+      const stated = await parseResponseJSON<Record<string, unknown>>(
+        await GET(request("arun_1", "corr_plan"), params("arun_1", "corr_plan")),
+      );
+      expect(stated.plan).toBeNull();
+      expect(draw).not.toHaveBeenCalled();
+    });
   });
 
   test("the surface does not exist once the operator switches the agent off", async () => {
