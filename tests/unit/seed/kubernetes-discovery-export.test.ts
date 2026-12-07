@@ -12,7 +12,7 @@
  * their own: one whose packages are an operator's, so their kinds are not served, and one of a planted kind with
  * neutral names.
  */
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import path from "node:path";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { forgetServerCatalog, installServerCatalog, type ServerCatalog } from "@/lib/db/server-catalog";
@@ -569,6 +569,37 @@ describe("parseKubernetesDiscoveryExport", () => {
         expect(read.value.databases).toEqual([{ ...gadget, secret: { name: "box-box", data: { user: "box" } } }]);
       },
     );
+  });
+
+  it("builds the export schema once per served catalog: a second parse under one catalog reads the schema the first built, and another catalog builds its own", async () => {
+    // The parser keeps each catalog's schema in a WeakMap keyed by its served kinds, so the WeakMap calls keyed by a
+    // catalog's served kinds are the schema's builds (set) and reads (get) under that catalog.
+    const set = spyOn(WeakMap.prototype, "set");
+    const get = spyOn(WeakMap.prototype, "get");
+    const empty = document({ databases: [] });
+    /** The schemas built and read under the catalog the case runs under, keyed by its served kinds, after two parses. */
+    const twoParses = () => {
+      const served = servedResourceKinds();
+      expect(parse(empty).ok).toBe(true);
+      expect(parse(empty).ok).toBe(true);
+      const built = set.mock.calls.filter(([key]) => key === served).map(([, schema]) => schema);
+      const read = get.mock.calls.flatMap(([key], index) => (key === served ? [get.mock.results[index]?.value] : []));
+      return { built, read };
+    };
+    try {
+      const first = await withCatalogInPlaceOf(() => fileCatalog, plantedKindCatalog(), twoParses);
+      const second = await withCatalogInPlaceOf(() => fileCatalog, plantedKindCatalog(), twoParses);
+      expect(first.built).toHaveLength(1);
+      expect(first.read).toHaveLength(2);
+      expect(first.read[0]).toBeUndefined();
+      expect(first.read[1]).toBe(first.built[0]);
+      expect(second.built).toHaveLength(1);
+      expect(second.built[0]).not.toBe(first.built[0]);
+      expect(second.read[1]).toBe(second.built[0]);
+    } finally {
+      set.mockRestore();
+      get.mockRestore();
+    }
   });
 
   it("refuses a user name outside the pattern or with a slash", () => {
