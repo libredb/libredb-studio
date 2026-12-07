@@ -26,7 +26,10 @@ import { admittedFor, admittedManifest, withCatalog, withResourceDiscovery } fro
 const ARTIFACTS = path.join(path.parse(process.cwd()).root, "never-read", "providers");
 const CONNECT = "acmeResourceConnection";
 
-/** A kind stating every member a kind may state, with neutral names. */
+/**
+ * A kind stating every member the manifest validator admits together, with neutral names: every one but
+ * `users.defaultUser`, which it refuses beside a field of the resource and `dialKind` states.
+ */
 function widgetKind(): Record<string, unknown> {
   return {
     slug: "widget",
@@ -54,7 +57,6 @@ function widgetKind(): Record<string, unknown> {
     users: {
       at: "/spec/users",
       name: "userName",
-      defaultUser: true,
       fields: [
         { id: "scope", at: "/scope", as: "word63", absent: "main" },
         { id: "own", at: "/secretName", as: "objectName" },
@@ -83,6 +85,25 @@ function gadgetKind(overrides: Record<string, unknown> = {}): Record<string, unk
     secret: { type: "example.test/gadget-auth", name: "{name}-auth", kept: ["username"] },
     ...overrides,
   };
+}
+
+/** A kind whose resource without users has one user named after it, so it reads no field of the resource. */
+function dialKind(): Record<string, unknown> {
+  return gadgetKind({
+    slug: "dial",
+    label: "Acme Dial Operator",
+    group: "dials.acme.example",
+    kind: "Dial",
+    plural: "dials",
+    service: { name: "{name}-svc" },
+    secret: { type: "example.test/dial-auth", name: "{name}-{scope}-{user}", kept: ["username"] },
+    users: {
+      at: "/spec/users",
+      name: "userName",
+      defaultUser: true,
+      fields: [{ id: "scope", at: "/scope", as: "word63", absent: "main" }],
+    },
+  });
 }
 
 /** The refusals a planted engine declares. */
@@ -167,7 +188,7 @@ describe("the served resource kinds", () => {
         users: {
           at: "/spec/users",
           name: "userName",
-          defaultUser: true,
+          defaultUser: false,
           fields: [
             { id: "scope", at: "/scope", as: "word63", each: null, absent: "main" },
             own,
@@ -263,10 +284,11 @@ describe("reading an exported resource", () => {
   const metadata = { namespace: "team-a", name: "orders" };
 
   test("a kind's user, values, Secret name, Service name and TLS mode are read from a pruned resource by its declaration", async () => {
-    const packages = [plantedPackage("acme-widgets", "acmereswidget", [widgetKind(), gadgetKind()])];
+    const packages = [plantedPackage("acme-widgets", "acmereswidget", [widgetKind(), gadgetKind(), dialKind()])];
     const readings = await withCatalog(composeServerCatalog(packages, [], STUDIO_GRANT_REGISTER), () => {
       const widget = servedKind("widget");
       const gadget = servedKind("gadget");
+      const dial = servedKind("dial");
       const read = (kind: ServedResourceKind, resource: PrunedResource) => readPrunedResource(kind, resource);
       return {
         own: read(widget, {
@@ -283,7 +305,7 @@ describe("reading an exported resource", () => {
           spec: { users: [{ name: "app", tags: [] }], secretName: "orders-supplied" },
         }),
         template: read(widget, { metadata, spec: { users: [{ name: "app", scope: "ledger", tags: [] }], tls: false } }),
-        defaultUser: read(widget, { metadata }),
+        defaultUser: read(dial, { metadata }),
         plain: read(gadget, { metadata }),
       };
     });
@@ -326,7 +348,7 @@ describe("reading an exported resource", () => {
       secretName: "orders-main-orders",
       serviceName: "orders-svc",
       service: "orders-svc.team-a.svc",
-      ssl: { mode: "disable" },
+      ssl: { mode: "require" },
     });
     expect(readings.plain).toEqual({
       user: null,

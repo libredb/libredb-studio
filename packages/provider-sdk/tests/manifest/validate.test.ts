@@ -11492,7 +11492,11 @@ describe("an engine's container discovery", () => {
 describe("an engine's resource discovery", () => {
   const at = "/engines/0/resourceDiscovery";
 
-  /** A resource discovery of one planted kind that states every optional member, each at a value other than its none. */
+  /**
+   * A resource discovery of one planted kind that states every optional member the validator admits together, each at a
+   * value other than its none: every one but `users.defaultUser`, which is refused beside a field of the resource and is
+   * stated in the kind `defaultUserKind` makes.
+   */
   function resourceDiscovery(): Json {
     return {
       connection: "resourceConnection",
@@ -11522,7 +11526,6 @@ describe("an engine's resource discovery", () => {
           users: {
             at: "/spec/users",
             name: "label",
-            defaultUser: true,
             fields: [
               { id: "db", at: "/db", as: "word63", absent: "main" },
               { id: "secret", at: "/secretName", as: "objectName" },
@@ -11552,6 +11555,16 @@ describe("an engine's resource discovery", () => {
     });
   }
 
+  /** Makes the kind of `d` one with a default user: it reads no field of the resource, so nothing refers to one. */
+  function defaultUserKind(d: Json): void {
+    const kind = d.kinds[0];
+    delete kind.fields;
+    delete kind.tlsField;
+    delete kind.service.nameField;
+    delete kind.secret.supplied;
+    kind.users.defaultUser = true;
+  }
+
   /** Adds a second kind to `d`, its own slug, label and resource, then `change`d. */
   function secondKind(d: Json, change: (kind: Json) => void = () => {}): void {
     const kind = structuredClone(d.kinds[0]);
@@ -11567,6 +11580,7 @@ describe("an engine's resource discovery", () => {
     expect(plain.admitted && Object.hasOwn(plain.manifest.engines[0] ?? {}, "resourceDiscovery")).toBe(false);
     expect(refusalsFor(resourceDiscovering())).toEqual([]);
     expect(validator.validateEngine(resourceDiscovering().engines[0]).admitted).toBe(true);
+    expect(refusalsFor(resourceDiscovering(defaultUserKind))).toEqual([]);
   });
 
   // Each optional member is left out where the engine has none (#3256): absence is the member's only spelling of none,
@@ -11581,8 +11595,14 @@ describe("an engine's resource discovery", () => {
     ],
     [
       "kinds/0/users/defaultUser",
-      (d) => delete d.kinds[0].users.defaultUser,
-      (d) => (d.kinds[0].users.defaultUser = false),
+      (d) => {
+        defaultUserKind(d);
+        delete d.kinds[0].users.defaultUser;
+      },
+      (d) => {
+        defaultUserKind(d);
+        d.kinds[0].users.defaultUser = false;
+      },
     ],
     [
       "kinds/0/secret/ownerLabel",
@@ -11773,6 +11793,12 @@ describe("an engine's resource discovery", () => {
       "kinds/0/secret/supplied",
     ],
     [
+      "resource-default-user-beside-fields",
+      "a default user in a kind that reads a field of the resource",
+      (d) => (d.kinds[0].users.defaultUser = true),
+      "kinds/0/users/defaultUser",
+    ],
+    [
       "resource-refusal-id-duplicate",
       "a refusal id stated twice",
       (d) => d.refusals.push({ id: "user", sentence: "the user {user} is refused" }),
@@ -11882,6 +11908,7 @@ describe("an engine's resource discovery", () => {
       "resource-secret-key-repeated",
       "resource-supplied-key-unkept",
       "resource-supplied-secret-untyped",
+      "resource-default-user-beside-fields",
       "resource-refusal-id-duplicate",
       "resource-refusal-slot-unknown",
       "resource-pointer-outside-spec",
@@ -11899,6 +11926,7 @@ describe("an engine's resource discovery", () => {
       "The Secret key at /engines/0/resourceDiscovery among the others is also kept, so a key would be both exported and never kept.",
       "The required key at /engines/0/resourceDiscovery of a supplied Secret is not kept, and only kept keys are exported.",
       "The supplied Secret at /engines/0/resourceDiscovery is stated for a kind whose Secret type is Opaque, so a generic Secret tied to nothing would be kept.",
+      "The default user at /engines/0/resourceDiscovery is stated for a kind that reads a field of the resource, so the row named after a resource without users would keep a spec with no user list, which Studio's export reader refuses.",
       "The refusal id at /engines/0/resourceDiscovery repeats the id of an earlier refusal of the engine.",
       "The refusal sentence at /engines/0/resourceDiscovery holds a slot other than {secret}, {user}, {service}, {name} and {namespace}.",
       "The path at /engines/0/resourceDiscovery does not lead into the resource's spec, or leads into its user list from a field of the resource itself.",

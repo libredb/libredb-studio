@@ -434,7 +434,10 @@ describe("the manifest schema", () => {
     };
   }
 
-  /** A resource kind of planted names that states every optional member, each at a value other than its none. */
+  /**
+   * A resource kind of planted names that states every optional member the validator admits together, each at a value
+   * other than its none: every one but `users.defaultUser`, which the validator refuses beside a field of the resource.
+   */
   function fullKind(): Json {
     return {
       ...plainKind(),
@@ -456,7 +459,6 @@ describe("the manifest schema", () => {
       users: {
         at: "/spec/users",
         name: "label",
-        defaultUser: true,
         fields: [
           { id: "db", at: "/db", as: "word63", absent: "main" },
           { id: "secret", at: "/secretName", as: "objectName" },

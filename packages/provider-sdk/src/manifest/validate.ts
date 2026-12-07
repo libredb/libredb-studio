@@ -351,6 +351,7 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "resource-secret-key-repeated",
   "resource-supplied-key-unkept",
   "resource-supplied-secret-untyped",
+  "resource-default-user-beside-fields",
   "resource-refusal-id-duplicate",
   "resource-refusal-slot-unknown",
   "resource-pointer-outside-spec",
@@ -3611,10 +3612,13 @@ function resourceFieldReferenceRefusals(
  * `{user}` where the kind has users and the id of a user field that states an absent text. A key the operator also
  * writes is never kept (`resource-secret-key-repeated`), a supplied Secret's required key is kept
  * (`resource-supplied-key-unkept`), and a supplied Secret is never beside the generic type Opaque
- * (`resource-supplied-secret-untyped`), so an untied generic Secret is never kept. A path read from the resource, a field
- * of the resource's, the user list's or a reserve path, starts under its spec, and a field of the resource is never in
- * the user list (`resource-pointer-outside-spec`), so discovery reads no member the operator writes and no user's member
- * as the resource's.
+ * (`resource-supplied-secret-untyped`), so an untied generic Secret is never kept. A default user is stated only in
+ * a kind that reads no field of the resource (`resource-default-user-beside-fields`): the row named after a resource
+ * without users keeps no user list, and Studio's export reader requires the list wherever the row keeps a spec, which a
+ * kept field of the resource would write. A path read from the resource, a field of the resource's, the user list's or
+ * a reserve path, starts under its spec, and a field of the resource is never in the user list
+ * (`resource-pointer-outside-spec`), so discovery reads no member the operator writes and no user's member as the
+ * resource's.
  */
 function resourceKindRefusals(kind: ResourceKind, pointer: string): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
@@ -3695,6 +3699,11 @@ function resourceKindRefusals(kind: ResourceKind, pointer: string): SchemaRefusa
     if (secret.type === "Opaque") {
       refusals.push(schemaRefusal("resource-supplied-secret-untyped", `${pointer}/secret/supplied`));
     }
+  }
+
+  const defaultUser = users?.defaultUser ?? absentReading("engines[].resourceDiscovery.kinds[].users.defaultUser");
+  if (defaultUser && fields.length > 0) {
+    refusals.push(schemaRefusal("resource-default-user-beside-fields", `${pointer}/users/defaultUser`));
   }
 
   if (usersAt !== null && !usersAt.startsWith(RESOURCE_SPEC)) {
@@ -4613,6 +4622,8 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The required key at ${at} of a supplied Secret is not kept, and only kept keys are exported.`;
     case "resource-supplied-secret-untyped":
       return `The supplied Secret at ${at} is stated for a kind whose Secret type is Opaque, so a generic Secret tied to nothing would be kept.`;
+    case "resource-default-user-beside-fields":
+      return `The default user at ${at} is stated for a kind that reads a field of the resource, so the row named after a resource without users would keep a spec with no user list, which Studio's export reader refuses.`;
     case "resource-refusal-id-duplicate":
       return `The refusal id at ${at} repeats the id of an earlier refusal of the engine.`;
     case "resource-refusal-slot-unknown":

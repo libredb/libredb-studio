@@ -224,7 +224,9 @@ function secretSchema(kept: readonly string[], served: ServedResourceKinds) {
 
 /**
  * The schema of a database of the served kind `kind`, built from its declaration by one rule: `metadata` the resource's
- * names; `spec` required for a kind that gives one row per user and has no default user, else optional; each field at
+ * names; `spec` required for a kind that gives one row per user and has no default user, else optional, since a kind
+ * with a default user reads no field of the resource (the manifest validator's `resource-default-user-beside-fields`),
+ * so its row named after a resource without users keeps no spec; each field at
  * its own path, of its class, optional with every object on the way to it; for a kind with users, the list at
  * `users.at` of exactly one user, required with every object on the way to it within `spec`, the user holding its
  * name of the kind's user name class and its fields at their own paths, a list field required and any other optional;
