@@ -10,6 +10,7 @@ import {
   type OffsetRange,
   runsAsScript as entryRunsAsScript,
   type StatementAnalysis,
+  statementVerdict,
   type StatementAnalysisInput,
   type StatementRoute,
   TYPED_NAME_MISSING_REFUSAL,
@@ -17,7 +18,7 @@ import {
   typedConfirmationExpected,
   typedConfirmationFor,
 } from "@/lib/editor/statement-analysis";
-import { type GateGrants, rowRefusal } from "@/lib/db/statement-language-row";
+import { consoleTextOverLimit, type GateGrants, rowRefusal } from "@/lib/db/statement-language-row";
 import type { ConfirmationReading, ProviderFunction } from "@libredb/provider-sdk/calls";
 import {
   grantsWithoutGrammarDefect,
@@ -812,6 +813,52 @@ describe("confirmationVerdict", () => {
         });
       }
     }
+  });
+});
+
+describe("statementVerdict", () => {
+  test("statementVerdict answers the row's refusal first, the text bound before the row's own sentence, then the confirmation verdict", () => {
+    // The planted reader refuses a text of more than one line, asks for a typed key beside `drop` for `drop all`, names
+    // `drop` for any other text starting with `drop`, and names nothing otherwise.
+    const sentence = `refused ${crypto.randomUUID()}`;
+    const key = `/keys/${crypto.randomUUID().slice(0, 8)}`;
+    const reader = (text: string): ConfirmationReading => {
+      if (text.includes("\n")) return { kind: "refusal", sentence };
+      if (text.startsWith("drop all")) {
+        return { kind: "operations", operations: ["drop"], typed: { type: "text", text: key } };
+      }
+      return namingDrop(text);
+    };
+    const counted = counting(reader as ProviderFunction);
+    const { record } = confirmationCatalog("acmeverdictorder", counted.reader as ProviderFunction, {
+      confirmation: { ...DROP_CONFIRMATION, maxTextBytes: 32 },
+    });
+    const reading = readingOfRecord(record);
+
+    // A 40 byte text the reader would refuse as well: the declared bound answers, and the reader is never handed it.
+    const oversize = `drop\n${"x".repeat(35)}`;
+    expect(new TextEncoder().encode(oversize).length).toBe(40);
+    const bound = consoleTextOverLimit(oversize, 32);
+    if (bound === undefined) throw new Error("the 40 byte text is under the 32 byte bound");
+    expect(statementVerdict(oversize, reading, "Keys")).toStrictEqual({ decision: "refuse", refusal: bound });
+    expect(counted.calls).toHaveLength(0);
+
+    expect(statementVerdict("read a\nread b", reading, "Keys")).toStrictEqual({
+      decision: "refuse",
+      refusal: sentence,
+    });
+    expect(statementVerdict("drop all", reading, "Keys")).toStrictEqual({
+      decision: "confirm",
+      unreadable: false,
+      typedConfirmation: { type: "text", expected: key },
+    });
+    expect(statementVerdict("drop x", reading, "Keys")).toStrictEqual({
+      decision: "confirm",
+      unreadable: false,
+      typedConfirmation: null,
+    });
+    expect(statementVerdict("read x", reading, "Keys")).toStrictEqual({ decision: "run" });
+    expect(counted.calls.map((call) => call.args[0])).toEqual(["read a\nread b", "drop all", "drop x", "read x"]);
   });
 });
 
