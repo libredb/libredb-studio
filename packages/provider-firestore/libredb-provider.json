@@ -13,7 +13,8 @@
       },
       {
         "name": "GOOGLE_APPLICATION_CREDENTIALS",
-        "purpose": "The server identity's first step: the credential file it names is read, and one that cannot be read is an error, never a step on."
+        "purpose": "The server identity's first step: the credential file it names is read, and one that cannot be read is an error, never a step on.",
+        "path": true
       },
       {
         "name": "GCE_METADATA_HOST",

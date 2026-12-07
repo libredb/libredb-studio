@@ -51,6 +51,7 @@ import {
   type Warning,
 } from "@libredb/provider-sdk/calls";
 import { PROVIDER_ERROR_KEY } from "@libredb/provider-sdk/errors";
+import type { EnvDeclaration } from "@libredb/provider-sdk/manifest";
 import { type ServedHandle, serve } from "@libredb/provider-sdk/testing";
 import manifest from "../../libredb-provider.json" with { type: "json" };
 import { FIRESTORE_FUNCTIONS } from "../../src/functions";
@@ -98,7 +99,7 @@ export const CLOCK: TestClock = (() => {
 })();
 
 /** The environment of a test that sets no variable: the manifest's declared reader over nothing. */
-const NO_ENV: EnvReader = envReader(manifest.runtime.env, () => undefined);
+const NO_ENV: EnvReader = envReader(manifest.runtime.env as readonly EnvDeclaration[], () => undefined);
 
 /** What a call's context carries beyond its deadline. */
 export interface CallExtras {

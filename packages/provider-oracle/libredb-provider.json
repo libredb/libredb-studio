@@ -36,7 +36,8 @@
     "env": [
       {
         "name": "ORACLE_CLIENT_LIB_DIR",
-        "purpose": "The Oracle Instant Client directory Thick mode is loaded from before the first connection, for a server older than Oracle Database 12.1 or one that needs what Thin mode does not implement; unset or empty, the package connects in Thin mode."
+        "purpose": "The Oracle Instant Client directory Thick mode is loaded from before the first connection, for a server older than Oracle Database 12.1 or one that needs what Thin mode does not implement; unset or empty, the package connects in Thin mode.",
+        "path": true
       }
     ]
   },

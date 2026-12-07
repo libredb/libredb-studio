@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { homedir, platform } from "node:os";
 import { envReader } from "@libredb/provider-sdk/calls";
+import type { EnvDeclaration } from "@libredb/provider-sdk/manifest";
 import manifest from "../../libredb-provider.json" with { type: "json" };
 import { resolveSeams } from "../../src/seams";
 import { FIRESTORE_FAILURES } from "../../src/transport-failures";
@@ -17,7 +18,9 @@ const LANE_OPTIONS = {
 
 /** The call's declared environment over `values`, as the host builds `ctx.env` from the manifest's runtime.env. */
 const callEnv = (values: Readonly<Record<string, string>> = {}) =>
-  envReader(manifest.runtime.env, (name) => (Object.hasOwn(values, name) ? values[name] : undefined));
+  envReader(manifest.runtime.env as readonly EnvDeclaration[], (name) =>
+    Object.hasOwn(values, name) ? values[name] : undefined,
+  );
 
 describe("firestore resolveSeams environment", () => {
   test("the environment is the call's declared reader, by identity, and a name the manifest does not declare is refused", () => {

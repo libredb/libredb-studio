@@ -13,7 +13,8 @@
       },
       {
         "name": "GOOGLE_APPLICATION_CREDENTIALS",
-        "purpose": "The path of the credentials file the server's own identity is read from first, in Application Default Credentials order; a file it names that cannot be read is an error, never a fallback."
+        "purpose": "The path of the credentials file the server's own identity is read from first, in Application Default Credentials order; a file it names that cannot be read is an error, never a fallback.",
+        "path": true
       },
       {
         "name": "GCE_METADATA_HOST",

@@ -4,6 +4,7 @@
  * egress service is handed: node-oracledb resolves and dials the host itself, so the session reads none.
  */
 import { envReader, type OpenContext, type OpenPolicy } from "@libredb/provider-sdk/calls";
+import type { EnvDeclaration } from "@libredb/provider-sdk/manifest";
 import manifest from "../../libredb-provider.json" with { type: "json" };
 
 const EDITOR: OpenPolicy = {
@@ -24,7 +25,7 @@ export function openContext(
     deadline: Date.now() + 60_000,
     signal: AbortSignal.timeout(60_000),
     // The environment the manifest declares, none of it set: Thin mode.
-    env: envReader(manifest.runtime.env, () => undefined),
+    env: envReader(manifest.runtime.env as readonly EnvDeclaration[], () => undefined),
     engine: "oracle",
     connectionId: "oracle-unit",
     connection,

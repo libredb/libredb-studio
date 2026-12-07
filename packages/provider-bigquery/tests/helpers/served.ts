@@ -40,6 +40,7 @@ import {
   type Warning,
 } from "@libredb/provider-sdk/calls";
 import { PROVIDER_ERROR_KEY } from "@libredb/provider-sdk/errors";
+import type { EnvDeclaration } from "@libredb/provider-sdk/manifest";
 import { serve } from "@libredb/provider-sdk/testing";
 import manifest from "../../libredb-provider.json" with { type: "json" };
 import { BigQueryFailure } from "../../src/errors";
@@ -81,7 +82,7 @@ function callContext(opening: Opening = {}, egress: SocketEgress | null = egress
   return {
     deadline: Date.now() + deadlineMs,
     signal: AbortSignal.timeout(deadlineMs + 1_000),
-    env: envReader(manifest.runtime.env, (name) => opening.env?.[name]),
+    env: envReader(manifest.runtime.env as readonly EnvDeclaration[], (name) => opening.env?.[name]),
     ...(egress === null ? {} : { socketEgress: egress }),
   };
 }

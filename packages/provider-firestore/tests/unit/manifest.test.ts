@@ -213,6 +213,12 @@ describe("the manifest", () => {
     ]);
   });
 
+  test("the credential file variable is the one declared as a path, so Studio hands the package an absolute one", () => {
+    expect(
+      (manifest.runtime.env ?? []).filter((variable) => variable.path === true).map((variable) => variable.name),
+    ).toEqual(["GOOGLE_APPLICATION_CREDENTIALS"]);
+  });
+
   test("the calls offer the console with readOnly, plan and cancel, the tree, Source, the Keys panel, the monitoring panel and the Test Connection check, and nothing else", () => {
     expect(manifest.calls).toEqual({
       console: {
