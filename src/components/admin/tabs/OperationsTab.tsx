@@ -85,8 +85,8 @@ import { useToast } from "@/hooks/use-toast";
  *
  * `optimize` and `check` are candidates because five providers declare those
  * operations and no per-row control anywhere offered them; each is filtered out again
- * wherever the provider says its statement takes no object (SQL Server's
- * `DBCC CHECKDB`, SQLite's `VACUUM`) - see `maintenanceControl` (#496).
+ * wherever the provider says its statement takes no object (a whole-database
+ * check, a whole-file vacuum) - see `maintenanceControl` (#496).
  */
 const TABLE_ACTIONS: { type: MaintenanceType; label: string; Icon: LucideIcon; hover: string }[] = [
   { type: "analyze", label: "Analyze", Icon: Search, hover: "hover:text-hue-yellow" },
@@ -126,7 +126,7 @@ function declaresPerObjectMaintenance(capabilities: ProviderCapabilities | undef
  * A row for the object a maintenance deep link named, when the statistics rows do not
  * contain it and the provider declares the operation per object (#1412).
  *
- * Couchbase's `getTableStats()` returns one bucket row, so a collection path
+ * A document engine's `getTableStats()` may return one bucket row, so a collection path
  * (`bucket`, `scope`, `collection`) never matches and the page used to refuse an
  * action the tree had already offered. The path's last segment is the target a click
  * sends and the segment above it is the container (`schemaName`), which is the pair
@@ -243,8 +243,8 @@ const UNNAMED_CONNECTION =
   "This operation is confirmed by typing the connection's name, and this connection has none. Give it a name in its connection settings first.";
 
 /**
- * The table a maintenance call handed back. Redis Run Info is the one that has rows:
- * each `INFO` metric is one row, and the panel scrolls because a full reply is a
+ * The table a maintenance call handed back. A key-value engine's Run Info is the one that has rows:
+ * each server metric is one row, and the panel scrolls because a full reply is a
  * couple of hundred of them (#1453).
  */
 function MaintenanceResultTable({ report }: { report: Pick<MaintenanceResult, "rows" | "fields"> }) {
@@ -366,7 +366,7 @@ export function OperationsTab() {
 
     The list this page renders is per schema and per table, so the LAST segment is the row's
     name and the one above it is the container the row declares as `schemaName` - the schema
-    on PostgreSQL, Oracle and SQL Server, the database on MySQL. A row is marked only when
+    on some engines, the database on others. A row is marked only when
     both agree; an address whose container this engine spells differently marks nothing,
     which is the honest answer where the alternative is marking a row the operator did not
     ask for.
@@ -387,7 +387,7 @@ export function OperationsTab() {
   // would put the dead buttons back on exactly the connections this gate is for.
   const { metadata, error: metadataError } = useProviderMetadata(selectedConnection);
 
-  // Redis and the embedded engine declare `tablesAreDerivedGroupings`: their rows
+  // An engine that declares `tablesAreDerivedGroupings`: their rows
   // are key-prefix/namespace groupings, not addressable tables, so a Tables panel
   // there could only ever read "Tables (0)". Both the request and the panel hang
   // off that one capability — the same one TableItem reads — rather than a new
@@ -441,8 +441,8 @@ export function OperationsTab() {
   //
   // The maintenance half comes from the monitoring payload when it carries one (#1387): that is
   // read off the CONNECTED provider, which measured what this server accepts, where provider-meta
-  // answers the type id's declaration and so offered PostgreSQL's and MySQL's whole sets to
-  // CockroachDB, RisingWave, TiDB and the rest.
+  // answers the type id's declaration and so offered an engine's whole set to every
+  // wire-compatible server that connects through it.
   const declaredCapabilities = metadata?.capabilities;
   const connectedMaintenance = data?.maintenance;
   const capabilities = useMemo(
@@ -455,26 +455,26 @@ export function OperationsTab() {
   const offersTerminate = offersSessionTermination(capabilities);
   // The six analyze/vacuum global ProviderLabels fields were declared, set by
   // seven providers, and read by no component, so every engine rendered
-  // Postgres's query-planner copy (#427).
+  // one engine's query-planner copy (#427).
   //
   // Which card each provider's wording reaches follows from the gates below, not from
   // the labels: the analyze card renders wherever `analyze` has a whole-database form,
-  // so Redis says "Server Info" and MongoDB "Validate Collections", while the vacuum
-  // card follows `vacuumActionOperation` and now reaches SQL Server's, Oracle's and
-  // MySQL's own wording too.
+  // so each engine's own analyze wording shows there, while the vacuum card follows
+  // `vacuumActionOperation` and now reaches the engines that point that wording at
+  // another operation too.
   //
   // The `??` fallbacks stay: `metadata` may carry capabilities without labels.
   const labels = metadata?.labels;
   // The vacuum CARD is the provider's vacuum wording, and four engines point that
   // wording at an operation that is not `vacuum` (`vacuumActionOperation`, #U9). It is
   // the operation - not the label - that decides whether the card renders and what the
-  // button sends: gating the card on the literal `vacuum` is what kept SQL Server's,
-  // Oracle's, MySQL's and ClickHouse's own words written and never shown, and sending
+  // button sends: gating the card on the literal `vacuum` is what kept those four
+  // engines' own words written and never shown, and sending
   // `vacuum` to any of those four is a 400 from /api/db/maintenance.
   const vacuumOperation = labels?.vacuumActionOperation ?? "vacuum";
   // One card per operation the gate offers globally with a `title`, in declaration order and in the provider's own
   // words (#1089, section 7.2). Keyed on the title, not on "offered globally with no card of its own": that rule
-  // would give cards to DuckDB's optimize and to the global check of SQL Server, SQLite, libSQL and MySQL, and a
+  // would give cards to one engine's optimize and to the global check of four others, and a
   // kill card with no target to every engine on the base default, none of which asked for one.
   const declaredCards = [...new Set(capabilities?.maintenanceOperations ?? [])].flatMap((type): DeclaredCard[] => {
     const control = maintenanceControl(capabilities, type, "global");
@@ -541,7 +541,7 @@ export function OperationsTab() {
   const readOnly = selectedConnection?.readOnly === true;
   const tableActions = readOnly ? [] : declaredTableActions;
   // The section's own line already explains the missing controls wherever it is drawn. An engine whose only
-  // operations run on one row (Milvus's Load and Release) draws no such section, so the rows say it themselves.
+  // operations run on one row (a vector engine's Load and Release) draws no such section, so the rows say it themselves.
   const rowsSayReadOnly = readOnly && !anyMaintenance && declaredTableActions.length > 0;
 
   const { toast } = useToast();
@@ -632,7 +632,7 @@ export function OperationsTab() {
       return;
     }
     // A whole-database run asks first (#1438). The cards warn that these operations are
-    // resource-intensive, and on PostgreSQL "Run Reindex" is REINDEX DATABASE, which locks every
+    // resource-intensive, and on one engine "Run Reindex" is REINDEX DATABASE, which locks every
     // table; terminating one session already asked, and these sent on the first click.
     if (target === undefined) {
       setConfirmGlobal({ type, name: globalNames[type] ?? type.toUpperCase() });
@@ -705,7 +705,7 @@ export function OperationsTab() {
     tablesUnavailable !== undefined || (tables.length === 0 && (data?.overview?.tableCount ?? 0) > 0);
 
   // What the rows are, when the provider says they are only part of the database (#1085 6.2), read
-  // the way the monitoring `TablesTab` reads it. The Prometheus list is the metrics with the most head
+  // the way the monitoring `TablesTab` reads it. A metrics engine's list is the metrics with the most head
   // series, so "Tables (50)" read as the database's own count, and a filter for a metric outside the
   // list said no table was found. Only over a list that is there: a refused read, or an empty list
   // beside a counted overview, has nothing to scope and keeps the rendering below.
@@ -860,7 +860,7 @@ export function OperationsTab() {
       )}
 
       {/* Global Operations — hidden entirely where not one operation has a
-          whole-database form. On Couchbase every operation needs a keyspace, so this
+          whole-database form. Where every operation needs a keyspace, this
           section is absent rather than three cards that answer "requires a
           target" (#496). */}
       {anyMaintenance && selectedConnection?.readOnly !== true && (
@@ -1088,7 +1088,7 @@ export function OperationsTab() {
                       >
                         <div className="min-w-0">
                           <div className="flex items-baseline min-w-0 text-sm font-medium text-fg-secondary">
-                            {/* A row with no schema (a Prometheus metric, a search index) prints its bare name. */}
+                            {/* A row with no schema (a metric, a search index) prints its bare name. */}
                             {table.schemaName !== "" && (
                               <>
                                 <span className="shrink-0 text-fg-muted">{table.schemaName}</span>
@@ -1103,7 +1103,7 @@ export function OperationsTab() {
                             ) : (
                               <>
                                 {/* Dropped whole, separator included, where the catalog published no
-                                  estimate - CockroachDB's NULL `reltuples` (#1540). */}
+                                  estimate - a NULL `reltuples` (#1540). */}
                                 {table.rowCount !== undefined && (
                                   <>
                                     <span className="font-mono">{table.rowCount.toLocaleString()} rows</span>

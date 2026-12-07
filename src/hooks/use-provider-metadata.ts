@@ -188,10 +188,10 @@ export function useProviderMetadata(connection: DatabaseConnection | null): Prov
       // `buildConnectionPayload`, not the connection object: a managed (seed)
       // connection reaches the browser with its credentials stripped, and one
       // defined by `connectionString` alone keeps nothing that identifies a
-      // database at all. Posting that object made the route answer 400 for the
-      // MongoDB seed, leaving capabilities null - which is what made the schema
+      // database at all. Posting that object made the route answer 400 for a
+      // document engine's seed, leaving capabilities null - which is what made the schema
       // tree offer SQL labels and generate `SELECT * FROM <collection> LIMIT 50`
-      // against MongoDB. The server resolves `seed:<id>` to its own descriptor,
+      // against that engine. The server resolves `seed:<id>` to its own descriptor,
       // exactly as the schema, query and monitoring routes are already called.
       body: JSON.stringify(buildConnectionPayload(connection)),
       signal: controller.signal,
@@ -199,7 +199,7 @@ export function useProviderMetadata(connection: DatabaseConnection | null): Prov
       .then(async (res) => {
         if (res.ok) return res.json();
         // The route's own sentence, never a rewrite of it, and the status only when the body
-        // carries none: a reader acts on "authentication failed for user postgres" and can do
+        // carries none: a reader acts on "authentication failed for user admin" and can do
         // nothing at all with "Failed to fetch provider metadata".
         const body = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(body.error ?? `The connection could not be read (HTTP ${res.status})`);

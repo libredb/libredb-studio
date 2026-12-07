@@ -18,14 +18,14 @@ interface PanelUnavailableProps {
  * empty table (which would claim the engine answered "nothing"), and not the whole-dashboard
  * error state (which would discard the panels that did answer). The engine's own sentence is
  * shown verbatim, because it is the only text that says what the database actually refused -
- * StarRocks 3.3 answers "Unknown table 'information_schema.PROCESSLIST'" for active sessions,
- * and that sentence is what tells the user the table is not there.
+ * a wire-compatible server may answer that its process list table is unknown for active
+ * sessions, and that sentence is what tells the user the table is not there.
  *
  * The headline above that sentence distinguishes the two absences `describesAbsentObject`
  * separates: an object the engine never had is a property of the engine and no fault, while
- * a statement it refused might succeed in another shape and is worth attention. Materialize
- * reaches this component on three panels with nothing wrong; Cloudberry reaches it on two
- * with a planner restriction a reader can act on. Same component, different sentence.
+ * a statement it refused might succeed in another shape and is worth attention. One
+ * wire-compatible server reaches this component on three panels with nothing wrong; another
+ * reaches it on two with a planner restriction a reader can act on. Same component, different sentence.
  */
 export function PanelUnavailable({ message }: PanelUnavailableProps) {
   const isEngineLimit = describesAbsentObject(message);

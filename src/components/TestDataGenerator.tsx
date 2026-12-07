@@ -101,10 +101,10 @@ function inferFakerType(colName: string, colType: string): { generator: string; 
   if (type.includes("int")) return { generator: "integer", example: "42" };
   if (type.includes("float") || type.includes("double") || type.includes("decimal") || type.includes("numeric"))
     return { generator: "decimal", example: "3.14" };
-  // Oracle's one numeric family (#1400). `NUMBER(10,2)` reaches here as its `baseType`, `NUMBER`,
+  // A one-word numeric family (#1400). `NUMBER(10,2)` reaches here as its `baseType`, `NUMBER`,
   // so precision and scale are not in view. An integer avoids a fraction that a scale of 0 would
   // round away, but it is not bounded by the precision: the generator draws up to 9999, which a
-  // narrow column such as `NUMBER(1)` or `NUMBER(5,2)` refuses with ORA-01438. Without this arm
+  // narrow column such as `NUMBER(1)` or `NUMBER(5,2)` refuses as out of range. Without this arm
   // the column got `Sample text`.
   if (type.startsWith("number")) return { generator: "integer", example: "42" };
   if (type.includes("date") && !type.includes("time")) return { generator: "date", example: "2024-03-15" };
@@ -115,7 +115,7 @@ function inferFakerType(colName: string, colType: string): { generator: string; 
   return { generator: "text", example: "Lorem ipsum" };
 }
 
-/** The generators whose text is a number, so a numeric MongoDB field can keep what its name picked. */
+/** The generators whose text is a number, so a numeric document field can keep what its name picked. */
 const NUMERIC_GENERATORS: ReadonlySet<string> = new Set(["price", "age", "integer", "decimal", "zipCode"]);
 
 /**
@@ -306,7 +306,7 @@ export function TestDataGenerator({
     const foreignKeyColumns = new Set(tableSchema.foreignKeys?.map((fk) => fk.columnName));
     return tableSchema.columns.map((col) => {
       // The FAMILY where the provider reports one, and the declaration otherwise (#1033):
-      // MySQL and MariaDB report `enum('int','text')` in `type`, and every test below is a
+      // An engine may report `enum('int','text')` in `type`, and every test below is a
       // substring test, so the declaration alone types an ENUM of two words as a number.
       const inferred = inferFakerType(col.name, col.baseType ?? col.type);
       // A foreign key is decided by the catalog, not by its name: `dept_id` and `manager` are both
@@ -358,8 +358,8 @@ export function TestDataGenerator({
     const target =
       capabilities === undefined ? objectPathLabel(tablePath) : quoteObjectPath(tablePath, engine, capabilities);
     // Quoted by the CONNECTED engine's rule, like the target above: a hardcoded `"`
-    // made the two halves of one statement speak different dialects, and MySQL reads
-    // `"email"` as a string literal rather than a column, so the INSERT did not parse.
+    // made the two halves of one statement speak different dialects, and an engine that quotes
+    // names otherwise reads `"email"` as a string literal rather than a column, so the INSERT did not parse.
     // The fallback is the old spelling, for a caller that has no declaration to read.
     const colNames = cols
       .map((c) => (capabilities === undefined ? `"${c.name}"` : quoteIdentifier(c.name, engine, capabilities)))
@@ -391,9 +391,9 @@ export function TestDataGenerator({
         )
           return val;
         // A date or a timestamp in the engine's own literal where its row states one
-        // (#1400: Oracle reads quoted ISO text through NLS_DATE_FORMAT and refuses it, and
-        // SQL Server reads a datetime's through the session's date order, so each package
-        // states templates); every other engine writes the text as its literal.
+        // (#1400: one engine reads quoted ISO text through a session date format and refuses
+        // it, and another reads a datetime's through the session's date order, so each
+        // package states templates); every other engine writes the text as its literal.
         if (col.faker.generator === "date") return writing.temporalLiteral?.(val, "date") ?? writing.escapeLiteral(val);
         if (col.faker.generator === "datetime")
           return writing.temporalLiteral?.(val, "timestamp") ?? writing.escapeLiteral(val);
@@ -405,7 +405,7 @@ export function TestDataGenerator({
       return `(${values.join(", ")})`;
     });
 
-    // One statement per row where an INSERT takes a single row (CQL, #1410).
+    // One statement per row where an INSERT takes a single row (#1410).
     if (capabilities?.supportsMultiRowInsert === false) {
       return rows.map((row) => `INSERT INTO ${target} (${colNames})\nVALUES\n  ${row};`).join("\n\n");
     }

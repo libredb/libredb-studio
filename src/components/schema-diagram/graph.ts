@@ -74,7 +74,7 @@ export interface BuiltGraph {
  *
  * Both maps below and both edge builders ask this one question, and the answer is the shared
  * rule in `object-address.ts` rather than a set of labels. `referencedTable` is written by
- * each provider in its own flat dialect: measured on the live SQL Server, one object's key
+ * each provider in its own flat dialect: measured on a live engine, one object's key
  * spells its target `app.customers` because it crosses a container while the object beside it
  * spells its own `customers` because it does not. A `Set` of labels answers false for the
  * first spelling and the edge disappeared with no error, and answers true for the second

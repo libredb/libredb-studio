@@ -815,8 +815,8 @@ export const BottomPanel = React.memo(function BottomPanel({
                   which is the only thing a reader has when a query is refused, was effectively
                   unreadable. `--studio-danger` is the foreground red the rest of the product uses
                   for the same job (#ff6467 in dark, 6.85:1 here; #9f0712 in light). Measured in a
-                  browser on an OPC UA refusal, which is the engine whose request shape is stated
-                  nowhere else.
+                  browser on a refusal from an engine whose request shape is stated nowhere
+                  else.
                 */}
                 <TriangleAlert aria-hidden="true" strokeWidth={1.5} className="mb-2 h-8 w-8 text-danger opacity-50" />
                 <p className="text-xs font-medium text-danger">The query failed.</p>

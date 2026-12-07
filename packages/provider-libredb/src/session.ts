@@ -1098,6 +1098,8 @@ export class LibreDBSession {
    * that empty table was the first monitoring dashboard many users ever saw. The count is honest because a namespace's
    * rows ARE its keys (`employees:1`, `articles:a1`); the bytes are not, so `tableSize*`/`indexSize*` stay absent and
    * `totalSize` carries the "N/A" placeholder the Storage tab already gates on (`tableSizeKnown`, #469).
+   * Before the Tables cards gated on it too, summing those zeros drew "0 B / Total" over a database with bytes on
+   * disk (measured 2026-08-25: 1,878 file bytes, five namespaces).
    */
   getTableStats(): TableStats[] {
     const { db, kv } = this.ensureConnected();

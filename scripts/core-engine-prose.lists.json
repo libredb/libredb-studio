@@ -314,7 +314,89 @@
       "reason": "a configuration name of Studio's platform discovery or access, not the engine"
     }
   ],
-  "exactLines": [],
+  "exactLines": [
+    {
+      "file": "src/components/CreateTableModal.tsx",
+      "line": "// from one (as `docs/providers/duckdb.md` describes). `executeQuery` routes a",
+      "words": [
+        "duckdb"
+      ],
+      "reason": "cites a parked per-engine document by its repository path, which stays as written until M18b (CLAUDE.md, Layout)"
+    },
+    {
+      "file": "src/components/CreateTableModal.tsx",
+      "line": "// For an engine whose spec sets `autoIncrement.sequence` (as `docs/providers/duckdb.md` describes).",
+      "words": [
+        "duckdb"
+      ],
+      "reason": "cites a parked per-engine document by its repository path, which stays as written until M18b (CLAUDE.md, Layout)"
+    },
+    {
+      "file": "src/components/DataImportModal.tsx",
+      "line": "* `docs/providers/databend.md` section 9 quotes it.",
+      "words": [
+        "databend"
+      ],
+      "reason": "cites a parked per-engine document by its repository path, which stays as written until M18b (CLAUDE.md, Layout)"
+    },
+    {
+      "file": "src/components/object-tree/ObjectTree.tsx",
+      "line": "/** What the deferred panel says under a connection held for billed compute; `docs/providers/databend.md` 4.4 quotes it. */",
+      "words": [
+        "databend"
+      ],
+      "reason": "cites a parked per-engine document by its repository path, which stays as written until M18b (CLAUDE.md, Layout)"
+    },
+    {
+      "file": "src/app/api/auth/login/route.ts",
+      "line": "* an enumeration oracle independent of the response body.",
+      "words": [
+        "oracle"
+      ],
+      "reason": "the security term for a side channel that answers a question (an enumeration oracle), not the engine"
+    },
+    {
+      "file": "src/app/api/auth/login/route.ts",
+      "line": "// oracle. This is the coupling between control 1.2 and control 1.5.",
+      "words": [
+        "oracle"
+      ],
+      "reason": "the security term for a side channel that answers a question (an enumeration oracle), not the engine"
+    },
+    {
+      "file": "src/app/api/auth/login/route.ts",
+      "line": "// here is not the account-enumeration oracle the uniform 401 below exists to prevent: an",
+      "words": [
+        "oracle"
+      ],
+      "reason": "the security term for a side channel that answers a question (an enumeration oracle), not the engine"
+    },
+    {
+      "file": "src/app/api/db/statement/analyze/route.ts",
+      "line": "* file or pool opens; resolving the connection may still read Vault for a `${vault:...}` seed and ask the Kubernetes",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the platform Studio reviews access with (the Kubernetes access review and its security test), not the engine"
+    },
+    {
+      "file": "src/app/api/db/statement/analyze/route.ts",
+      "line": "* tests/security/custom-connections.test.ts, governance-grants.test.ts and kubernetes-access-review.test.ts send every",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the platform Studio reviews access with (the Kubernetes access review and its security test), not the engine"
+    },
+    {
+      "file": "src/app/login/login-form.tsx",
+      "line": "src/lib/storage/encryption.ts covers the sqlite/postgres server store only.",
+      "words": [
+        "sqlite",
+        "postgres"
+      ],
+      "reason": "Studio's own server storage store, which the at-rest encryption covers, not an engine"
+    }
+  ],
   "jsonMembers": [
     {
       "file": "package.json",

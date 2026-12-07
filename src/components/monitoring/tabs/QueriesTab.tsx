@@ -88,7 +88,7 @@ export function QueriesTab({ data, loading, labels }: QueriesTabProps) {
   // would claim a measurement the engine refused to make. The whole-dashboard error state
   // is not right either - the other panels answered - so this panel alone carries the
   // engine's own sentence. See MonitoringData in src/lib/db/types.ts.
-  // The badge below promises a PostgreSQL extension for an empty list; a refused read is
+  // The badge below promises an engine's statistics extension for an empty list; a refused read is
   // not an empty list, so the failure sentence replaces the table and suppresses the badge.
   const slowQueriesUnavailable = data?.slowQueries === undefined ? data?.errors?.slowQueries : undefined;
 
@@ -119,27 +119,23 @@ export function QueriesTab({ data, loading, labels }: QueriesTabProps) {
 
   // Calculate stats. Absence and zero are different inputs: `MonitoringData.slowQueries`
   // is required, so a provider that keeps no query log at all - the `getSlowQueries()` of
-  // Cassandra's, Druid's and SQLite's provider package sessions, named
-  // rather than pinned by line because all three coordinates this comment used to carry
-  // had drifted - can only answer `[]`, and reducing that yielded "Queries 0 / Avg Time
+  // three shipped engines' provider package sessions - can only answer `[]`, and reducing that yielded "Queries 0 / Avg Time
   // 0.00ms / Slow 0" (the card wording of the day), measured 2026-08-21 in Chrome against
-  // Apache Cassandra 5.0.9. An average over an empty set is not 0.00ms and a call total of
+  // one of them. An average over an empty set is not 0.00ms and a call total of
   // 0 is a claim about the database, so with no statistics the cards read N/A and the
   // sentence below them says why. Any non-empty list has been measured, zeros included,
   // and keeps today's arithmetic.
   //
   // The same list is also a CAP, which is the other way a figure here can promise more
   // than it measured, and the paragraph above did not cover it (#515): `slowQueryLimit`
-  // defaults to 10 in src/lib/db/base-provider.ts, MonitoringDashboard overrides nothing,
-  // and every provider that fills the list applies that ceiling - `LIMIT` in
-  // packages/provider-postgres/src/session.ts and packages/provider-mysql/src/session.ts, `SELECT TOP` in packages/provider-mssql/src/session.ts, `ROWNUM <=` in packages/provider-oracle/src/session.ts, `.limit()` in
-  // MongoDB's provider package, and a provider whose slow log is a command passes the limit to it. So the
-  // length of a populated list is the ceiling, not a count: measured 2026-08-27 on MySQL
-  // 26.7.0, the same server as HEALTH_SLOW_QUERY_LIMIT in packages/provider-mysql/src/session.ts, the digest
-  // table held 59 rows for one connected schema and the panel was handed ten of them.
+  // defaults to 10 in src/lib/db/engine-facets/monitoring.ts, MonitoringDashboard overrides nothing,
+  // and every provider that fills the list applies that ceiling in its provider package's
+  // session module, and a provider whose slow log is a command passes the limit to it. So the
+  // length of a populated list is the ceiling, not a count: measured 2026-08-27 on one shipped
+  // engine, the digest table held 59 rows for one connected schema and the panel was handed ten of them.
   //
   // A card labelled "Queries" therefore used to publish `sum(calls)` over ten digests as
-  // the database's query count, and on MongoDB and Redis - both of which project
+  // the database's query count, and on two shipped engines - both of which project
   // `calls: 1` per row - that sum WAS the list length. No label rescues a total the data
   // cannot supply, so the card is gone rather than renamed; the total belongs to whatever
   // read can count the whole log, which this one cannot.
@@ -187,8 +183,8 @@ export function QueriesTab({ data, loading, labels }: QueriesTabProps) {
               <Search strokeWidth={1.5} className="h-8 w-8 mx-auto mb-2 opacity-50" />
               <p className="text-xs">No query statistics available.</p>
               {/* Only the engine knows why its list is empty, so the sentence below is its
-                  own (`ProviderLabels.slowQueriesEmptyState`, for example PostgreSQL's
-                  pg_stat_statements advice). Without one, while labels are in flight or on an
+                  own (`ProviderLabels.slowQueriesEmptyState`, for example an engine's
+                  advice to install its statistics extension). Without one, while labels are in flight or on an
                   engine that declares none, the line above is the whole answer. */}
               {labels?.slowQueriesEmptyState && <p className="text-xs mt-1">{labels.slowQueriesEmptyState}</p>}
             </div>

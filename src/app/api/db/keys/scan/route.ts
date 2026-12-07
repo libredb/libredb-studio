@@ -28,7 +28,7 @@ export const dynamic = "force-dynamic";
  * One page of a resumable walk of an engine's own key space.
  *
  * WHY THIS IS NOT AN OBJECT ROUTE. `listObjects` answers a whole folder in one call and is
- * finite by definition, which is true of every catalog-backed engine and false of a Redis key
+ * finite by definition, which is true of every catalog-backed engine and false of a key-value engine's key
  * space: there is no prefix index to list from, only `SCAN`, and `SCAN` answers a cursor
  * rather than a listing. A caller that stops at one page holds a SAMPLE, and the only way to
  * hold more is to come back with the cursor it was given. That is a different contract, so it
@@ -37,7 +37,7 @@ export const dynamic = "force-dynamic";
  *
  * THE CALLER OWNS THE CURSOR, so this route holds no session and a page costs one round trip.
  * Nothing is cached between two calls, which is what makes `Scan more` a button rather than a
- * state machine, and what lets a cursor survive a reload: a Redis cursor is a position in a
+ * state machine, and what lets a cursor survive a reload: a `decimal` cursor is a position in a
  * hash table, not a handle on this process.
  *
  * THE GATE IS THE RECORD'S OFFER. An engine whose record does not offer the key scan, one whose package offers no
@@ -50,17 +50,17 @@ export const dynamic = "force-dynamic";
  * a panel and its provider come to disagree about what a batch is.
  *
  * THE CURSOR AND THE PATTERN ARE READ IN THE DECLARED SHAPE (spec 3.4, 4.6), and neither is parsed. A
- * `decimal` cursor, Redis's, is shape-checked as a run of digits: Redis cursors are opaque, and their
+ * `decimal` cursor is shape-checked as a run of digits: such cursors are opaque, and their
  * decimal spelling is an implementation detail (`SCAN` also accepts `MATCH`-independent reverse-binary
  * forms on a rehashing table), so the check refuses an obviously malformed one in this route's own
- * words while leaving the value itself untouched on the way through. An `opaque` cursor, etcd's, is
+ * words while leaving the value itself untouched on the way through. An `opaque` cursor is
  * any non-empty string, passed through as it came, because only the provider that wrote it can read
  * it and that provider refuses one it did not write. A `glob` pattern is trimmed and forwarded; a
  * `prefix` pattern is forwarded as typed, because it is bytes and ` a/` is a different range from
  * `a/`.
  *
  * `database` IS TAKEN ONLY WHERE THERE IS ONE TO NAME. It names the numbered database a walk reads,
- * so an engine that declares a walk and no container level (etcd, whose connection is one key space)
+ * so an engine that declares a walk and no container level (its connection is one key space)
  * is refused it in this route's own words rather than handed a number it has no use for (spec 3.4).
  * `containerDepth` is the rule the Keys panel applies before it sends one at all.
  *
@@ -243,7 +243,7 @@ function readPattern(body: Record<string, unknown>, shape: KeyScanShape): string
  * The batch size, defaulted from the provider's declaration and bounded by it.
  *
  * `Number.isSafeInteger` rather than a truthiness test: `0`, `-1`, `1.5` and `NaN` are all
- * real values a caller can send, and a fractional `COUNT` is not something Redis accepts
+ * real values a caller can send, and a fractional `COUNT` is not something a key-value engine accepts
  * meaningfully even though its parser would take it. The sentences are `keyScanCountRefusal`'s, which the published
  * library's session-backed provider throws too.
  */

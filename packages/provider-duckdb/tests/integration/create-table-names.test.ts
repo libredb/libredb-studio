@@ -6,6 +6,13 @@
  * apostrophe and non-ASCII letters are the ones DuckDB runs"), from this package's declared create-table grammar and
  * its identifier quoting; this file holds that DuckDB accepts it, which was measured in Studio while DuckDB was a legacy
  * provider. An in-memory database, so no file is written and the same step is reached on Linux, macOS and Windows.
+ *
+ * Two measurements on DuckDB 1.5.5 shape the form's sequence statement (moved here from the form's comments):
+ * a sequence outlives the table that defaults from it, so `DROP TABLE widgets` leaves `widgets_id_seq` behind
+ * (`nextval` on it still answers) and a plain `CREATE SEQUENCE` then fails with
+ * `Sequence with name "widgets_id_seq" already exists!`, which is why the form writes `IF NOT EXISTS`; and a typed
+ * name holding a double quote made `nextval` resolve a different sequence name, so the CREATE TABLE failed with
+ * DuckDB's own Catalog Error, which is why the name inside `nextval('...')` is the quoted identifier as a literal.
  */
 import { afterEach, expect, test } from "bun:test";
 import type { ProviderImpl } from "@libredb/provider-sdk/calls";

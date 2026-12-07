@@ -271,10 +271,10 @@ export default function LoginForm({ authProvider, passkey, catalog }: LoginFormP
           twenty-second showcase entry (#786) wrapped the engine list into a fourth row at 1366x768
           and scrolled the page by 7px; no column gap that still separates the entries keeps it at
           three rows with room for one more, so the 16px came from the padding instead (48 to 40).
-          The thirtieth entry (Kubernetes) wrapped it into a fifth row at 1366x768 and scrolled the
+          The thirtieth entry wrapped it into a fifth row at 1366x768 and scrolled the
           page to 781px, with the column gap already at its 6px floor (database-showcase.tsx), so
           another 16px comes from the padding (40 to 32).
-          The forty-second entry (Sparkplug B, #1720) wrapped it into a SEVENTH row at 1280x800 and
+          The forty-second entry (#1720) wrapped it into a SEVENTH row at 1280x800 and
           scrolled that size to 802px of its 800. The row gap is at 2px and the column gap at its
           6px floor, so the padding pays again, 32 to 24. Swept in a container at the four sizes,
           with only the one lever moved each time: the row gap at 1px leaves 4px of 800 and at 0px

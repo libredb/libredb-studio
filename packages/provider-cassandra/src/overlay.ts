@@ -12,7 +12,8 @@
  * `regular`, `static`); `position` orders the key columns and reads -1 for every other one. CQL has no foreign key,
  * its index catalog names no column a key read could use, and it records no honest row count, so those three kinds
  * are refused. It has no `EXPLAIN`, so no estimating plan is composed, and a table profile, the statistics reading and
- * the grounding capture have no composition measured here: the manifest states each as null.
+ * the grounding capture have no composition measured here: the manifest states each as null. CQL has no arithmetic
+ * on aggregates and no `COUNT(DISTINCT ...)`, which Studio's profile reads as a measure the engine refuses.
  *
  * The manifest states no grounding of its own, so a plan run on Cassandra is told the SQL family's grounding: the
  * legacy overlay's three CQL planning rules and its `relations: false` have no form a package can state yet.

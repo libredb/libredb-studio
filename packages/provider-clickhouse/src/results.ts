@@ -45,7 +45,11 @@ const RESPONSE_FORMAT = "JSONCompact";
  *   rounds 18446744073709551615 to ...552000. Quoted, it arrives as a string.
  * - `output_format_json_quote_decimals`: the same rounding for Decimal, which the setting above does not cover:
  *   measured on 26.9.9.28, a Decimal(38,10) holding 12345678901234567890.1234567891 arrived unquoted and was shown as
- *   12345678901234567000.
+ *   12345678901234567000. Measured 2026-09-19 on 26.8.6.5 through Studio's row editor, with two rows one unit
+ *   apart in the last place read back as `JSON.parse` leaves them: `Decimal(15, 6)` 123456789.012345 and ...346
+ *   stayed two doubles and `WHERE k = ...345` matched its own row; `Decimal(18, 6)` 123456789012.345678 and ...679
+ *   both became 123456789012.34567, which matched both rows; `Decimal(38, 10)` the same at 26 digits. So a declared
+ *   precision of fifteen or fewer cannot round, and the editor refuses a decimal key past it.
  * - `output_format_json_quote_denormals`: JSON has no number for inf, -inf or nan, and without it ClickHouse writes
  *   them as `null`: measured on 26.9.18.11, a non-Nullable Float64 holding inf was shown as NULL. Quoted, they arrive
  *   as the strings "inf", "-inf" and "nan", which the rows read as words by the column's declared type.

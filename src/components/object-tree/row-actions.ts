@@ -17,15 +17,15 @@
  * - `offersTestDataGeneration` for the one action that writes rows: the kind's
  *   `acceptsRowWrites` AND the engine's own `supportsTestDataGeneration` (#1468). It used to
  *   borrow the results grid's `supportsInlineRowEdit` for the engine half, which is about an
- *   `UPDATE ... SET` and kept the generator off MongoDB, whose collection takes its
- *   `insertMany`. The mobile `TableItem.tsx` asks the same predicate.
+ *   `UPDATE ... SET` and kept the generator off a document engine, whose collection takes
+ *   its own batch insert. The mobile `TableItem.tsx` asks the same predicate.
  * - `maintenanceControl(..., "perEntity")` for the two maintenance items, which is the same
  *   gate the admin Operations tab and the monitoring Tables tab ask (#496), so three
  *   surfaces cannot disagree about what a provider declared.
  * - `offersColumnProfiling` and `offersCodeGeneration` for the two actions whose destination
  *   speaks only some query languages: `POST /api/db/profile` builds SQL, or reads the requests a package's dialect
- *   writes, a count among them, and the code generator maps columns onto table and document models, so a PromQL metric is
- *   offered neither (#1085). Both sit beside `maintenanceControl` in `src/lib/db/types.ts`,
+ *   writes, a count among them, and the code generator maps columns onto table and document models, so a metric of a metrics
+ *   query language is offered neither (#1085). Both sit beside `maintenanceControl` in `src/lib/db/types.ts`,
  *   and the mobile menu asks the same two. Their dialect half, with Generate Count Query's, is the
  *   engine's dialect row as its catalog entry states it (`TreeRowActionContext.dialect`), never a
  *   lookup of the dialect the capabilities name.
@@ -40,15 +40,15 @@
  * groupings a server derived from a bounded scan rather than objects anybody named. Since #1085
  * (decision D-M) it asks this file's row-write rule for Generate Test Data instead, and still
  * asks the flag for the other two. It does NOT withhold Generate Query,
- * and that is right rather than an oversight: the Redis generator answers
+ * and that is right rather than an oversight: a key-value engine's generator answers
  * `SCAN 0 MATCH user:* COUNT 50` for a prefix group, a runnable command against exactly the
  * keys the row summarises (`src/lib/query-generators.ts`), and the row click that opens data
- * runs the same thing. Measured in the source on 2026-09-11 while Task 20 migrated Redis; an
+ * runs the same thing. Measured in the source on 2026-09-11 while Task 20 migrated that engine; an
  * earlier version of this note said Generate Query was withheld, and it was not.
  *
  * Two of the three therefore need no new gate: a derived grouping declares no
- * `acceptsRowWrites`, so the test-data and create items are already withheld; Redis
- * declares its one maintenance operation as `perEntity: false` and LibreDB declares none
+ * `acceptsRowWrites`, so the test-data and create items are already withheld; such an engine
+ * declares its one maintenance operation as `perEntity: false` or declares none
  * (`supportsMaintenance: false`), so `maintenanceControl` withholds those.
  * PROFILE is the one that has no kind-level
  * declaration behind it - profiling needs an ADDRESSABLE object, while every other relation
@@ -116,7 +116,7 @@ export interface TreeRowActionHandlers {
    * Create an object of this folder's kind IN THIS FOLDER'S CONTAINER, whose path it is
    * handed (`[]` on an engine with no container level). It used to take no target, and the
    * table then landed in the session's default container whichever folder was clicked:
-   * measured on MySQL 26.7.0, Create Table under `e2e_other` created `e2e.ct_other` (#1391).
+   * measured on one shipped engine, Create Table under `e2e_other` created `e2e.ct_other` (#1391).
    */
   readonly onCreateObject?: (container: readonly string[]) => void;
   /**
@@ -245,7 +245,7 @@ function objectActions(
   }
 
   // Profile asks two engine-wide facts rather than a per-kind one: see the note at the top of
-  // this file. A Redis `user:*` row is a grouping this server summarised, so the profiler has
+  // this file. A key-value engine's `user:*` row is a grouping this server summarised, so the profiler has
   // no object to run its per-column statistics against (#427); and the profile route builds
   // SQL, or reads the requests a package's dialect writes, so any other language is not offered it (#1085).
   const profile = handlers.onProfileObject;
@@ -279,7 +279,7 @@ function objectActions(
   const maintenance = handlers.onOpenMaintenance;
   if (isRelation && maintenance !== undefined && !readOnly) {
     // The row's KIND is asked as well: an operation may run on some relation kinds and not
-    // others, Db2's RUNSTATS refusing a view (#786).
+    // others, one engine's statistics run refusing a view (#786).
     const analyze = maintenanceControl(capabilities, "analyze", "perEntity", kind.id);
     if (analyze.offered) {
       actions.push({
@@ -350,7 +350,7 @@ function objectActions(
    * never offers a destination that does not exist. `tablesAreDerivedGroupings` says the rows of its
    * relation kinds are prefixes a server summarised from a bounded scan rather than objects anybody
    * named, which is exactly the fact that makes a name like `user:*` a `MATCH` pattern and not a
-   * table name. Redis declares both; every catalog-backed engine declares neither, and its rows are
+   * table name. A key-value engine declares both; every catalog-backed engine declares neither, and its rows are
    * offered nothing here.
    *
    * `role` is asked as well, because a routine row is not a prefix even on an engine whose relation
@@ -404,8 +404,8 @@ function objectActions(
  *
  * And the engine's own `createTable`, the declaration the flat explorer already reads: a kind
  * that takes row writes says nothing about whether the engine declares a grammar for
- * `CreateTableModal`. Db2 is the case that showed it, with writable tables and no grammar,
- * where the item opened the form on PostgreSQL DDL; an engine that declares no `createTable`
+ * `CreateTableModal`. One shipped engine is the case that showed it, with writable tables and no
+ * grammar, where the item opened the form on another engine's DDL; an engine that declares no `createTable`
  * gets no item.
  *
  * `supportsInlineRowEdit` deliberately does NOT gate this one: that flag is the results

@@ -212,38 +212,38 @@
   --studio-hue-lime: #3c6300;
   --studio-hue-lime-alt: #35530e;
   --studio-hue-mist: #394447;
-  /* OPC UA (#1677): every hue and every -alt step was taken by the time it registered, so the
+  /* #1677: every hue and every -alt step was taken by the time an industrial protocol engine registered, so the
      palette gains one, and a steel grey is the one colour a plant's address space can carry
      without borrowing another engine's. */
   --studio-hue-slate: #1d293d;
-  /* Modbus (#1723): every base hue and every `-alt` step was an engine's by the time it registered -
-     MTConnect had just taken `slate-alt` - so the palette gains one. `stone-800` clears AA in light,
-     and a warm grey stands apart from `slate`, which is OPC UA's: both are industrial protocols and
+  /* #1723: every base hue and every `-alt` step was an engine's by the time a second industrial protocol
+     registered - a third had just taken `slate-alt` - so the palette gains one. `stone-800` clears AA in light,
+     and a warm grey stands apart from `slate`, which the first one holds: both are industrial protocols and
      telling them apart on a tree matters more than telling either apart from a database. */
   --studio-hue-stone: #292524;
-  /* NETCONF (#1724). The step is NOT chosen by contrast, and that is the measurement worth
+  /* #1724. The step is NOT chosen by contrast, and that is the measurement worth
      keeping: `neutral-600`, `-700` and `-800` all clear AA in light by a wide margin (6.85, 9.12,
      13.27 against the worst ground). Separation decides it. In OKLab distance `neutral-800` sits
-     `neutral-700` sits 0.0166 from Snowflake's `mist-700`, nearer than the closest pair on record,
+     `neutral-700` sits 0.0166 from another engine's `mist-700`, nearer than the closest pair on record,
      in the palette, "it clears AA" stopped being enough to choose a step. */
   --studio-hue-neutral: #525252;
-  /* MTConnect (#1722) takes the step this hue never had. MEASURED against this file at 90881379:
+  /* #1722 takes the step this hue never had. MEASURED against this file at 90881379:
      of nineteen base hues, exactly two carried no `-alt` in either theme, `mist` and `slate`, so
      this is one of the two steps the palette was still missing rather than a new colour. A base
-     and its `-alt` step say nothing about a provider family: `mysql` is an SQL engine and
-     `kubernetes` a platform on one hue. */
+     and its `-alt` step say nothing about a provider family: an SQL engine and a platform
+     share one hue. */
   --studio-hue-slate-alt: #0f172b;
   --studio-hue-taupe: #473c39;
   --studio-hue-mauve: #463947;
-  /* Weaviate (#1566). Every base hue, every `-alt` step and the greys mist, slate, taupe, stone, neutral,
+  /* #1566. Every base hue, every `-alt` step and the greys mist, slate, taupe, stone, neutral,
      mauve and olive were an engine's by the time it registered, so the palette gains `zinc`, the grey that
-     Modbus's hue measurement found clearing every test at -700, -800 and -900. MEASURED against this file: `zinc-900` in light and
+     the `stone` measurement found clearing every test at -700, -800 and -900. MEASURED against this file: `zinc-900` in light and
      `zinc-400` in dark leave both closest identity pairs where they were (0.0205 light, amber-alt vs
      orange; 0.0076 dark, stone vs taupe); its nearest identity is `slate-alt` at 0.0362 in light and
      `mauve` at 0.0130 in dark. `zinc-800` falls to 0.0110 from `stone` and `zinc-700` to 0.0175 from
      `mist`, each tightening the light set. */
   --studio-hue-zinc: #18181b;
-  /* Sparkplug B (#2779). Its legacy row named `text-hue-olive` while no stylesheet declared the hue, so
+  /* #2779. Its legacy row named `text-hue-olive` while no stylesheet declared the hue, so
      the mark drew its surrounding text colour. MEASURED against the declared identity set: `olive-600` in
      light and `olive-400` in dark leave both closest identity pairs where they were (0.0205 light, 0.0076
      dark); its nearest identity is `neutral` at 0.0373 in light and `taupe` at 0.0305 in dark. */

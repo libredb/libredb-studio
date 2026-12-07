@@ -48,13 +48,13 @@ export function OverviewTab({ offer, data, loading, history = [] }: OverviewTabP
     );
   }
 
-  // Optional on purpose: an engine that cannot measure its cache (Druid) reports
+  // Optional on purpose: an engine that cannot measure its cache reports
   // nothing, and that must not be displayed as a measured 0%.
   const cacheHitRatio = performance?.cacheHitRatio;
 
   // The same distinction, on the two rows of the Performance card. An engine that
-  // holds no buffer pool publishes no usage - Trino omits it because "it holds no
-  // pages", Cassandra and SQLite omit it too - and an engine that takes no locks
+  // holds no buffer pool publishes no usage - several shipped engines omit it,
+  // one because "it holds no pages" - and an engine that takes no locks
   // keeps no deadlock counter. Rendering those absences as "0%" with an empty bar
   // and as the badge 0 in the healthy `secondary` variant claimed measurements
   // nobody made, and the deadlock one read as a clean bill of health. A real 0 from
@@ -62,14 +62,14 @@ export function OverviewTab({ offer, data, loading, history = [] }: OverviewTabP
   const bufferPoolUsage = performance?.bufferPoolUsage;
   const deadlocks = performance?.deadlocks;
 
-  // A limit of 0 means "no limit published", not "no capacity": SQL Server's session
-  // (packages/provider-mssql/src/session.ts) says so in as many words, and Druid genuinely has no connection pool and no SQL-readable
+  // A limit of 0 means "no limit published", not "no capacity": one engine's session
+  // module says so in as many words, and another genuinely has no connection pool and no SQL-readable
   // limit. Dividing by it produced NaN, which rendered as the literal "NaN% used"
   // and an NaN-width progress bar, so a usage share only exists when a limit does.
   const connectionLimit = overview?.maxConnections ?? 0;
   // `overview.activeConnections` is optional: a provider that cannot measure
-  // it (ScyllaDB has no `system_views` keyspace; a Cassandra role can be denied the
-  // grant) omits the key rather than send a fabricated 0, so a share of the limit
+  // it (a compatible server may lack the system view it reads; a role can be denied
+  // the grant) omits the key rather than send a fabricated 0, so a share of the limit
   // only exists when there is a count to divide.
   const activeConnections = overview?.activeConnections;
   const connectionPercent =
@@ -99,7 +99,7 @@ export function OverviewTab({ offer, data, loading, history = [] }: OverviewTabP
     return value === undefined ? [] : [{ timestamp: h.timestamp, value }];
   });
 
-  // A floor, and not the whole count, when the provider names what it counted from: etcd counts
+  // A floor, and not the whole count, when the provider names what it counted from: an engine may count
   // only the ranges a user who is not root may read. The mark is `+` in the number's own text and
   // the sentence is the tree's floor-badge wording (`formatCount` in object-tree/flatten.ts), its
   // `en-US` digit grouping included, so one floor reads one way on both surfaces. The field's value
@@ -356,20 +356,18 @@ function PerformanceSummaryCard({
  *
  * A figure is rendered only when the panel it comes from actually answered. `?? 0` used to
  * stand in for both an empty list and a REFUSED read, which are opposite facts: measured
- * in the browser on 2026-08-24 against StarRocks 3.3, whose `getActiveSessions` is
- * "Unknown table 'information_schema.PROCESSLIST'", this card claimed "Active 0 / Idle 0"
+ * in the browser on 2026-08-24 against a wire-compatible server whose `getActiveSessions`
+ * answered that its process list table is unknown, this card claimed "Active 0 / Idle 0"
  * for a question the engine had declined to answer. Same fabricated zero the connection
  * count lost, in a second place.
  *
  * The ceiling on a list that DID answer is the other half of the same rule, and the
  * paragraph above never covered it - the shape #515 removed from QueriesTab.tsx survived here
  * three more times. Both lists this card reads are capped in
- * src/lib/db/base-provider.ts: `slowQueryLimit = 10` and `sessionLimit = 50`, passed into
+ * src/lib/db/engine-facets/monitoring.ts: `slowQueryLimit = 10` and `sessionLimit = 50`, passed into
  * `getSlowQueries` and `getActiveSessions`, and MonitoringDashboard overrides neither (it
  * sets only the three `include*` flags). The providers that fill the session list apply the
- * ceiling in SQL or in memory - `$2` in packages/provider-postgres/src/session.ts, `LIMIT` in packages/provider-mysql/src/session.ts, `SELECT TOP` in
- * packages/provider-mssql/src/session.ts, `ROWNUM <=` in packages/provider-oracle/src/session.ts, `.slice(0, limit)` over `currentOp` in MongoDB's provider package -
- * so a server past either ceiling hands this card a truncated list and nothing in the
+ * ceiling in SQL or in memory, each in its provider package's session module, so a server past either ceiling hands this card a truncated list and nothing in the
  * payload says how much was cut.
  *
  * This helper cannot fix that: it is handed rows and a counting function, and the length of

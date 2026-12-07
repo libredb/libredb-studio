@@ -53,7 +53,7 @@ export const dynamic = "force-dynamic";
  * the seed role filter FOR FREE by going through `resolveServedConnection`, and it adds no role test of
  * its own. `POST /api/db/maintenance` stays the only admin-gated route that reaches a user's
  * database. THE LIMIT IS RECORDED WITH THE RULING: that measurement covers SQL engines, which is
- * two of the three day-one engines, and Redis was NOT probed, so for Redis the ruling is inherited
+ * two of the three day-one engines, and the key-value one was NOT probed, so for it the ruling is inherited
  * rather than measured and the plan token is doing real work there.
  *
  * `readObjectRouteBody` rather than the handler's default body read, because the default answers

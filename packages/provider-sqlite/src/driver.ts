@@ -8,6 +8,13 @@
  * `setReturnArrays()`, `setReadBigInts()` and `isTransaction`, a 64-bit value as a BigInt under `readBigInts`, and two
  * columns of one name kept apart); production runs Node and is unchanged.
  *
+ * What Studio measured on the legacy `bun:sqlite` path, moved here from Studio's comments: it handed back the text
+ * `'1'` and the integer `1` from one dynamically typed column, so two grid rows could share one key; bun:sqlite
+ * 1.4.2 raised on a rollback with no transaction active; `dbstat` was compiled out of it ("no such table: dbstat",
+ * Bun 1.3.14 / SQLite 3.53.0, 2026-08-24), and the storage panel filled table bytes with `rowCount * 100` until
+ * that was removed; and `... LIMIT 50 OFFSET 100` on a hundred-row table answered `rows: 0, fields: []`, so the
+ * grid keeps the columns of the rows on screen.
+ *
  * The in-process handle serves an in-memory database, which a child process cannot share, and a file when the worker is
  * turned off (`LIBREDB_SQLITE_WORKER=0`); every other file runs in the child (./worker.ts), which runs the same driver.
  *

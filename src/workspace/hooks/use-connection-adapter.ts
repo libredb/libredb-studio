@@ -683,7 +683,7 @@ export function useConnectionAdapter({
   }, [onObjectsFetch]);
 
   // The same derivation as the standalone shell's, so a host's `readRanges` reaches the
-  // generators and never the AI panels (etcd spec E13).
+  // generators and never the AI panels (spec E13).
   const schemaContext = useMemo(() => schemaContextOf(schema), [schema]);
 
   // The embedded shell's stand-in for `useProviderMetadata`: it has no

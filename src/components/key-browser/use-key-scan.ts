@@ -15,7 +15,7 @@
  * that quietly deduplicated would drift below the denominator it is measured against. The tree, by
  * contrast, merges duplicates, because two rows for one key would be a lie about the keyspace.
  *
- * `Scan all` IS BOUNDED, and the bound is declared rather than discovered. Redis's `SCAN` is O(N)
+ * `Scan all` IS BOUNDED, and the bound is declared rather than discovered. A cursor scan is O(N)
  * over the whole keyspace, so an unbounded "all" against a key space of millions is a request that
  * never returns and a server that is busy while it does not. The cap is a number this client chose,
  * in keys, and the panel says so in its own words when a walk stops on it — a cap nobody can see is
@@ -95,8 +95,8 @@ export interface KeyScanResult {
   readonly scanned: number;
   /**
    * The page's `total`, in the scope the declaration's `totalScope` names, or null before the first
-   * page answers: the server's own key count for the database under `"database"` (Redis), and the exact
-   * count of the keys this walk covers at its pinned revision under `"walk"` (etcd, spec 4.6).
+   * page answers: the server's own key count for the database under `"database"`, and the exact count
+   * of the keys this walk covers at its pinned revision under `"walk"` (spec 4.6).
    */
   readonly total: number | null;
   /**
@@ -120,7 +120,7 @@ export interface KeyScanResult {
    * The keys the walk's pages left out, added up across the global walk's pages, or null while none
    * was (spec 4.6).
    *
-   * A page leaves out a key it cannot give a name: on etcd, one that is not UTF-8 text, because a name
+   * A page leaves out a key it cannot give a name: on an engine of byte keys, one that is not UTF-8 text, because a name
    * decoded with replacement characters would address a different key. The reason is the provider's,
    * from the latest page that left one out. A prefix's Load more adds nothing here, for the reason it
    * adds nothing to `scanned`: its pages overlap the global walk's.
@@ -547,7 +547,7 @@ export function useKeyScan(options: {
       setTotal(page.total);
       setClustered(page.clustered);
       setError(null);
-      // Cursor `"0"` is the only end-of-walk signal Redis publishes, so it is the only one this
+      // Cursor `"0"` is the only end-of-walk signal a glob walk publishes, so it is the only one this
       // can set: there is no total to compare against that a concurrent write would not move.
       if (page.cursor === "0") {
         spent.current = true;
@@ -795,7 +795,7 @@ export function useKeyScan(options: {
     setSkipped(null);
     // Cleared with the rest, and that is the whole point: a completeness sentence belongs to the read that
     // produced it. Left standing, an engine that declares nothing inherits the previous engine's line, so a
-    // Redis or etcd panel would carry an MQTT sentence about a read it never performed.
+    // panel would carry another engine's sentence about a read it never performed.
     setReadOutcome(null);
     setTotal(null);
     setClustered(undefined);

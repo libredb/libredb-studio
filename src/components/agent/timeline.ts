@@ -141,7 +141,7 @@ const GUIDANCE_HEADLINE: Record<Extract<AgentRunEvent, { kind: "guidance-issued"
  * that default belongs in the fold below, decided once. Preserving the absence would
  * leave each consumer to re-derive it, and the obvious spelling of the derivation
  * (`if (!draft.guardApplicable)`) is the WRONG one: it would tell a reader that this
- * engine's statements are not SQL about every PostgreSQL draft recorded before #414.
+ * engine's statements are not SQL about every SQL draft recorded before #414.
  */
 export type AgentPlanStatementView = Pick<
   PlanStatementEvent,
@@ -517,7 +517,7 @@ const FAILURE_SENTENCES = {
   "model-unauthorized": "The model provider rejected the configured credentials.",
   "engine-unsupported": "The agent cannot run on this database engine: it offers no read-only execution profile.",
   // Names the credential, because that is the only thing to fix and the engine is
-  // not at fault: this refusal reaches PostgreSQL and SQLite too (B47).
+  // not at fault: this refusal reaches SQL engines too (B47).
   // Names the seed entry's field, because that is the only thing to fix: the engine and the credential are not at fault.
   "read-roots-required":
     "This connection declares no read roots, so agent mode cannot read it: an operator adds agentReadRoots to its seed entry. Plan mode still drafts requests for the editor.",
@@ -679,8 +679,8 @@ function readPlanRefusal(prose: string | undefined): string | null {
  * ruled that a plan run's statement stays the user's to run.
  *
  * A THIRD sentence since #414, read first and blaming the guard's reach rather than
- * the draft. The guard reads every string as SQL, so a correct MongoDB aggregation or
- * Redis reading came back `NON_READ_STATEMENT` on its leading word alone — and the
+ * the draft. The guard reads every string as SQL, so a correct document aggregation or
+ * key-value reading came back `NON_READ_STATEMENT` on its leading word alone - and the
  * sentence a reader then saw, "did not read this as a bounded read", is an accusation
  * against a statement that was never examined. `guardApplicable` is the server saying
  * which of those two happened, so this says it too. A plain boolean: the caller has
@@ -711,7 +711,7 @@ function guardSentence(
  *
  * The objects are named in the engine's own word (#414) and not in this product's
  * storage shape: the check reads the same inventory the prompt was written from, and on
- * Druid that inventory's rows are datasources whatever the shape recording them is called.
+ * some engines that inventory's rows are datasources whatever the shape recording them is called.
  *
  * WHAT IT CHECKED NARROWED with the object model (#789), and the sentences below are worded
  * the way they are because of it. The inventory a run reads carries the schema's views,
@@ -963,8 +963,8 @@ const CORE_SHORTFALL_SENTENCES: Readonly<Record<CoreShortfall, string>> = {
   // one are the same word wherever this verdict can be reached.
   "no-table-profile": "No table was profiled, so the state of the data was never established.",
   // "the schema inventory this run read" rather than "this database's list of tables"
-  // (#414). This is an OPERATIONS verdict and that workflow reaches Redis, where the
-  // inventory's rows are key prefixes this server grouped — and a verdict is the last
+  // (#414). This is an OPERATIONS verdict and that workflow reaches key-value engines, where
+  // the inventory's rows are key prefixes this server grouped - and a verdict is the last
   // sentence that may put a noun the engine does not use in front of a reader. It
   // takes no noun of its own because it needs none: the inventory can be named without
   // naming what is in it. `no-table-profile` below keeps its word on purpose.
@@ -1195,7 +1195,7 @@ function describeEvent(
         chrome: true,
         headline: "Schema captured",
         // Counted in the engine's own word (#414). The rail said "17 tables" over a
-        // Redis keyspace while the sidebar beside it said Key Patterns and the model
+        // key-value keyspace while the sidebar beside it said Key Patterns and the model
         // had been told key patterns — the same defect the prompt half of #414 fixed,
         // in the half a user actually reads.
         detail: `${capturedCount(event, noun)}, fingerprint ${event.fingerprint.slice(0, 8)}`,
@@ -1453,7 +1453,7 @@ function describeEvent(
         // The third headline is #414's, and it is here rather than only in the detail
         // because this line is what a reader skims. On an engine the guard cannot read
         // `readOnly` is `false` for a reason that has nothing to do with the draft, so
-        // the two-way headline announced every correct MongoDB aggregation as one the
+        // the two-way headline announced every correct document aggregation as one the
         // guard had objected to — the same overstatement the paragraph above refuses,
         // arrived at from the other side.
         headline: !guardApplicable

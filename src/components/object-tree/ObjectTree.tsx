@@ -668,10 +668,10 @@ export function ObjectTree({
   if (rows.length === 0 && tree.search === undefined) {
     /*
      * AN ENGINE THAT LISTS ITS OBJECTS ELSEWHERE IS NOT AN EMPTY ENGINE, and this panel said it was.
-     * MQTT and OPC UA declare one kind, enumerated by the key browser alone, so the inventory this
+     * An engine may declare one kind, enumerated by the key browser alone, so the inventory this
      * tree reads is EMPTY BY DESIGN - and the sentence below it drew, "the engine answered, and
-     * reported nothing at this level", is a claim about the server that is false: the OPC UA fixture
-     * holds 6,769 nodes while it says so. Measured in a browser, by pressing the Objects tab on a
+     * reported nothing at this level", is a claim about the server that is false: one shipped engine's
+     * fixture holds 6,769 nodes while it says so. Measured in a browser, by pressing the Objects tab on a
      * connected server; every unit and route test passed throughout, because each of them was right
      * that the list is empty.
      *

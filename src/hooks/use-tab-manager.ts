@@ -577,7 +577,7 @@ export function useTabManager({
       /**
        * Columns to generate from, for an object the schema cache does NOT hold.
        *
-       * The Redis generator is type-aware and reads a key's type off a `type` column (#427), which
+       * A key-value engine's generator is type-aware and reads a key's type off a `type` column (#427), which
        * the schema carries for a prefix GROUP and cannot for one key: a key is not a schema node. The
        * key browser knows the type already — the server sends each key's type with the page it
        * arrived in — so it hands it over. The alternative is worse than one more parameter: the
@@ -590,7 +590,7 @@ export function useTabManager({
        * that is not the connection's own.
        *
        * The key browser is the only such caller: it walks ONE numbered database and every key is a
-       * key OF that one, which is a fact the statement reading it cannot carry (Redis has no
+       * key OF that one, which is a fact the statement reading it cannot carry (the engine has no
        * database-qualified key syntax) and the schema cache cannot answer (see `QueryTab`). Absent
        * means the ordinary activation, whose tab reaches whatever database the connection names.
        */
@@ -607,7 +607,7 @@ export function useTabManager({
       const key = pathKey(path);
       const capabilities = metadata?.capabilities;
       const tableName = objectSegment(path);
-      // Look the object up exactly as handleGenerateSelect does: the Redis generator is
+      // Look the object up exactly as handleGenerateSelect does: a key-value generator is
       // type-aware, and the sampled key type lives on the schema node's `type` column (#427).
       const table = schema.find((t) => pathKey(t.path) === key);
       const columns = columnsOverride ?? table?.columns ?? [];
@@ -961,7 +961,7 @@ export function useTabManager({
    * is a control character no engine admits inside an identifier, so `["a.b"]` and
    * `["a", "b"]` cannot collide, while JSON escaping rewrites exotic names. And the kind,
    * because one name addresses more than one object of different kinds in one container on
-   * MySQL, MariaDB and DuckDB, measured in this epic, so matching on the path alone would
+   * three shipped engines, measured in this epic, so matching on the path alone would
    * focus the procedure's tab for a reader who asked for the table's definition.
    *
    * `type` is the neutral `"sql"`. Nothing reads it on a Source tab: the tab bar's icon and
@@ -1045,7 +1045,7 @@ export function useTabManager({
        * ENCODED, and that is not decoration. Every other tab id in this shell is random
        * alphanumeric, and `StudioTabBar` moves focus with
        * `querySelector('[role="tab"][data-tab-id="<id>"]')`, so putting an object NAME inside
-       * an id puts it inside a CSS selector. MEASURED: an Oracle-shaped routine segment,
+       * an id puts it inside a CSS selector. MEASURED: a routine segment carrying its signature,
        * `"char"(integer)`, made that selector invalid and the arrow key threw a DOMException
        * that took the whole strip down. `encodeURIComponent` leaves only characters an
        * attribute selector accepts, and it is applied to each part separately so the two

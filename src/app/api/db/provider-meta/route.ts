@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 /**
  * Return provider capabilities/labels without opening a live DB connection.
  * Metadata methods are sync and type-driven; connecting would needlessly contend
- * for exclusive file locks (SQLite / LibreDB) and network pools.
+ * for exclusive file locks (file-addressed engines) and network pools.
  *
  * The connection resolves for any engine the server serves (`resolveServedConnection`), a provider package's, which
  * answers its record's body, `{ engine: { id, displayName }, objectModel, capabilities }`: the object model its declared session holds,

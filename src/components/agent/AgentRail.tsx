@@ -142,7 +142,7 @@ export interface AgentRailProps {
   /**
    * The engine this run's connection speaks, or null when nothing is selected. Read
    * for one sentence only: what a long read costs is not the same fact on every
-   * engine, and SQLite's is the one a user consents to when they tick auto-execute.
+   * engine, and an engine may state its own for the user to consent to when they tick auto-execute.
    */
   readonly connectionType?: string | null;
   /**
@@ -236,8 +236,8 @@ type AgentWorkflowChoice = AgentRunWorkflowType | "automatic";
  *
  * So it is snapshotted with the rest of the decision, exactly as the mode and workflow
  * axes are frozen for the same window (`startHeld`). The engine travels with it because
- * the consent copy has a sentence that is true of SQLite and of nothing else, and a
- * warning that disappears while the run still opens on SQLite is the same defect in a
+ * the consent copy may have a sentence that is true of one engine and of nothing else, and a
+ * warning that disappears while the run still opens on that engine is the same defect in a
  * smaller print size.
  */
 interface AgentStartConnection {
@@ -633,7 +633,7 @@ function TimelineEntryBody({
   readonly planCarded: boolean;
 }) {
   /*
-    The guard's reading, said once (L3). Measured on the MongoDB plan run: the card's
+    The guard's reading, said once (L3). Measured on a document engine's plan run: the card's
     guard line, then THIS paragraph — four lines of it — then the amber summary box
     below, all inside ~400px. One fact, three renderings, two of them long.
 
@@ -2934,7 +2934,7 @@ export const AgentRail = React.memo(function AgentRail({
 
           The run's grounding is not passed either, and deliberately: the card reads the
           capture off this same timeline. It used to be a second prop beside it, and a
-          claim a caller can forget to pass is a claim that disappears — on MongoDB the
+          claim a caller can forget to pass is a claim that disappears - on a document engine the
           answer showed the amber `not checked` chip alone while the fold two lines below
           said `Schema captured — 5 collections` (L4, measured 2026-08-21).
 

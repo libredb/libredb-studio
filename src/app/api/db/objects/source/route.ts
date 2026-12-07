@@ -19,7 +19,7 @@ export const dynamic = "force-dynamic";
  * a caller can read, in one branch of two conjuncts.
  *
  * `kind` is required in the body, not optional and not inferred, for the reason
- * `describe/route.ts` gives and one more the research measured: on MySQL, MariaDB and DuckDB one
+ * `describe/route.ts` gives and one more the research measured: on three shipped engines one
  * name addresses more than one object of different kinds in one container, so a path alone reads
  * the wrong object.
  *

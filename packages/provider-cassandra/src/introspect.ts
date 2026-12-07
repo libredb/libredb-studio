@@ -24,6 +24,9 @@
  *   overview reports no database size and the storage panel is empty.
  * - NO SLOW QUERY LOG. `system_views.system_logs` exists and returned 0 rows on this
  *   image, and it is a log tail rather than an aggregate over finished statements.
+ *   Before Studio read an empty list as N/A, its cards read "Queries 0 / Avg Time 0.00ms /
+ *   Slow 0" over it, and its table cards read 0 in the frame the overview's `tableCount`
+ *   read 6 (both measured 2026-08-21 in Chrome against Apache Cassandra 5.0.9).
  * - NO INDEX STATISTICS. `system_schema.indexes` names an index and its target
  *   column; nothing CQL can read reports its size or how often it was used.
  *

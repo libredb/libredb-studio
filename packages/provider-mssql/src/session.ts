@@ -678,6 +678,8 @@ const CONTAINERS_SQL = `
  * catalog would name a schema the session has nothing to do with. `DB_NAME()` travels back
  * with the rows so the caller can apply that restriction against the catalog it asked for,
  * rather than this statement interpolating a database NAME as a literal to compare.
+ * Measured on SQL Server 2022: `listContainers(["libredb_objects_two"])` marks none of `db_owner`, `dbo`, `guest`
+ * or `warehouse`, because the session is in another database (#789).
  *
  * The tree needs it at this level: first paint walks the container chain down to the
  * session default at the DEEPEST declared level and reads the counts there, so an engine
@@ -1733,6 +1735,9 @@ type ArrayModeRecordset = unknown[] & { columns?: unknown };
  * A statement that answers no result set (an UPDATE) has no recordset at all. A recordset
  * without its column list, or a row whose values do not match the columns one for one, is
  * refused: naming columns by guess or shifting a value into a neighbour is a wrong answer.
+ *
+ * tedious hands a `decimal` back as a JavaScript number, so its digits are the driver's rounding of the row's;
+ * Studio's row editor therefore refuses a decimal key read from this engine rather than write to a neighbour.
  */
 function positionalResultSet(recordset: ArrayModeRecordset | undefined): MssqlResultSet {
   if (recordset === undefined) return { rows: [], fields: [], columns: {} };

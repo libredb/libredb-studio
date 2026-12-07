@@ -83,7 +83,7 @@ export interface ObjectSourcePatch {
    * WHICH part is being edited, and never a boolean (#789 Phase 3, from discussion #778).
    *
    * PER PART and not per tab, which buys three behaviours with no second flag: two parts of one
-   * Oracle package can hold two independent drafts, the writable buffer can only ever be the part
+   * package can hold two independent drafts, the writable buffer can only ever be the part
    * on screen, and a part switch is what leaves edit mode. A boolean would have to be paired with
    * `activePartId` at every read, and the pair can disagree.
    */
@@ -497,7 +497,7 @@ function sentenceOf(error: unknown): string {
  * `search` and `mongodb` providers were fixed for one level down.
  *
  * The KIND is half the address. Standing ruling 3 records it as measured that one name can be a
- * table and a routine in one MySQL database, so the path alone does not identify an object.
+ * table and a routine in one database, so the path alone does not identify an object.
  *
  * `pathKey` and never `JSON.stringify`, per standing ruling 5g.
  */
@@ -695,8 +695,8 @@ export function ObjectSourceView(props: ObjectSourceViewProps): React.JSX.Elemen
          * tab already remembered, and `activePart` above makes that total by falling back to the
          * first part when the new document holds no part of that id.
          *
-         * Writing `answer.parts[0].id` here instead was measured in a real browser against Oracle
-         * XE 21.3.0.0.0: reading a package BODY, running a CREATE OR REPLACE to mark the tab
+         * Writing `answer.parts[0].id` here instead was measured in a real browser against one
+         * shipped engine: reading a package BODY, running a CREATE OR REPLACE to mark the tab
          * stale, then pressing "Read again" silently put the reader back on the SPECIFICATION.
          * That write duplicated the fallback it sat above and could only ever lose a selection.
          */
@@ -790,7 +790,7 @@ export function ObjectSourceView(props: ObjectSourceViewProps): React.JSX.Elemen
    * The KEYBOARD half of the WAI-ARIA tabs pattern, which round 1 omitted entirely.
    *
    * Both tab buttons sat at the implicit tabindex 0, so a keyboard user tabbing through a
-   * two-part Oracle package landed on every part button in turn instead of entering the
+   * two-part package landed on every part button in turn instead of entering the
    * tablist once and arrowing within it, and no arrow key did anything. `jsx-a11y` has NO rule
    * for roving tabindex or for arrow-key navigation, measured: `bun run lint` reported zero
    * errors over the version that had neither, so the lint gate cannot stand in for this.
@@ -819,7 +819,7 @@ export function ObjectSourceView(props: ObjectSourceViewProps): React.JSX.Elemen
      * Matched through `dataset` and never through a built selector, the way `ObjectTree.tsx`
      * already matches a row id. A part id is the ENGINE's word: the first spelling interpolated
      * it into `[role="tab"][data-part-id="..."]`, and MEASURED on happy-dom 20, a part id of
-     * `"char"(integer)`, which standing ruling 2 records as a real PostgreSQL routine identity,
+     * `"char"(integer)`, which standing ruling 2 records as a real routine identity of one engine,
      * raised `DOMException: ... is not a valid selector` out of this handler and the arrow key
      * did nothing, while the click path kept working because it carries the id as a VALUE. There
      * is no `CSS.escape` in every runtime this renders in, so the id never becomes syntax.
@@ -1355,7 +1355,7 @@ export function ObjectSourceView(props: ObjectSourceViewProps): React.JSX.Elemen
          * is `if (disappeared.length > 0)` in the same provider, landed in `1d6ac884` and
          * untouched since, so the set of applies that answer `applied-with-collateral` is
          * byte-identical either side of that fix. The WARNING population grew; this one did not,
-         * and it never needed to: Redis is the one shipped engine that produces this outcome and
+         * and it never needed to: one shipped engine alone produces this outcome and
          * it produces it on any library edit whose new body does not re-register every name the
          * old one did, which is the everyday result of editing a library of two or more.
          */

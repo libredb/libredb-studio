@@ -52,7 +52,7 @@ import {
  *  - **A statement is tinted by the engine's language**, the Monaco language its tabs render in, read with
  *    its accent from the served engine's entry in the page's catalog. Where no engine is to hand it reads the
  *    language the LEDGER recorded with the draft, and in a ledger written before that, what the guard could
- *    read, never SQL by default: a Mongo aggregation painted as SQL is the same overstatement #414 removed from
+ *    read, never SQL by default: a document engine's aggregation painted as SQL is the same overstatement #414 removed from
  *    the sentences beside it.
  *
  * What it deliberately does NOT do is offer a control for something this build cannot
@@ -133,7 +133,7 @@ function statementAccent(catalog: ClientCatalog, language: StatementLanguage): s
  * where there is none.
  *
  * `tabTypeOf` answers `"sql"` with no engine, which is right for a tab (something has to be typed into) and wrong
- * here: it would paint a Mongo aggregation as SQL on every render of a card handed no engine, which is how the rail
+ * here: it would paint a document engine's aggregation as SQL on every render of a card handed no engine, which is how the rail
  * renders it. What the ledger recorded instead is the language the server resolved
  * from the run's own capabilities when it recorded the draft (#1089), and, in a ledger
  * written before that, whether the SQL guard could read this draft at all. Both are facts
@@ -373,7 +373,7 @@ function GuardLine({ draft }: { readonly draft: AgentPlanStatementView }) {
  * The provenance of a plan answer, as chips: every one off the ledger, none invented.
  *
  * The guard's reading and the run's grounding are TWO facts, and keeping them so is the
- * whole point of the shape here (L4, measured against live MongoDB on 2026-08-21). The
+ * whole point of the shape here (L4, measured against a live document engine on 2026-08-21). The
  * inventory and the fingerprint come from the run's capture — from `AgentRunTimeline`,
  * which every caller of this card already holds — so they are stated on every engine,
  * including the ones where the SQL guard could examine nothing. That is the case they

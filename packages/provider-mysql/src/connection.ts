@@ -352,6 +352,14 @@ export interface MysqlPoolInput {
  * number 5 and `COUNT(*)` is still a number. `bigNumberStrings` is deliberately NOT set: it would turn both of those
  * into strings too, changing types that were never wrong.
  *
+ * The other key readings the same hook was measured on (MySQL 8.4.11, 2026-09-18), moved here from its comments: a
+ * `DOUBLE` key matched every fractional value put back, 1.5, 0.30000000000000004, 1e21 and 1e300 alike; a `FLOAT`
+ * arrives over the binary protocol as the 17-digit 0.10000000149011612, which matched when sent back, and over the
+ * text protocol as 0.1, which matched nothing; a `BINARY(16)` key turned into text matched nothing; the default
+ * collation is case-insensitive, so `IN ('abc', 'ABC')` counts two rows while `WHERE k = 'abc'` writes to both,
+ * which is why the editor asks the server for a grouped count; and the server reads `\'` as an escaped quote, so a
+ * value is bound rather than written into the statement with its quote doubled (#290).
+ *
  * `dateStrings`: DATE, DATETIME and TIMESTAMP as the text the server sends (#1388). Left to itself mysql2 builds a
  * `Date`, which holds milliseconds and always a time of day, so `DATETIME(6)` lost three digits, a `DATE` became a UTC
  * midnight instant, and every surface showed an ISO form with a `Z` the column does not have. The text is the server's

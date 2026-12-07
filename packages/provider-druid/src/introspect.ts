@@ -350,6 +350,7 @@ function readText(value: unknown): string {
  * quotes it so `JSON.parse` cannot round it (spec section 3). A null - or an
  * absent row, which is what a grouping-less aggregate over no matching rows
  * produces here - is neither, and zero is the honest reading of both.
+ * Studio's storage panel reads that 0 as a measured size, which an absent segments row is not (backlog D44).
  */
 function asNumber(value: unknown): number {
   if (typeof value === "number") return value;

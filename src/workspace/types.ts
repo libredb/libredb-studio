@@ -46,7 +46,7 @@ export interface WorkspaceConnection {
    * that can answer. Both fields are therefore supplied per connection here.
    *
    * Everything capability-driven is off until they are: the tab's query dialect,
-   * so a Redis connection gets Redis commands instead of `SELECT * FROM user:*`
+   * so a key-value connection gets its own commands instead of `SELECT * FROM user:*`
    * (#427); the schema explorer's per-row actions; the provider's own wording.
    *
    * Additive and optional, like every field on this published interface. Absent
@@ -98,7 +98,7 @@ export interface WorkspaceConnection {
  * port, user or file path, because the published interface has no field for one and a host would
  * not want to hand credentials to a browser to post back. Measured before this prop existed, on
  * every connection an adopter could declare: the tree showed "The object list could not be read"
- * over the engine's own refusal ("ClickHouse requires a host or a connection string").
+ * over the engine's own refusal (that it requires a host or a connection string).
  *
  * A flat catalog handed over in one call would have closed it too, and is what `onSchemaFetch`
  * already does. It is not what this is: the tree exists to open a 43,512-object schema without

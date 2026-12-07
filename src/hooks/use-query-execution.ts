@@ -132,8 +132,8 @@ async function rollbackConfirmed(request: Promise<Response>): Promise<boolean> {
  * Aborting the request only stops this tab waiting: the statement is the engine's, and only
  * `POST /api/db/cancel` answering `cancelled: true` says the engine stopped it. Every other
  * outcome (`cancelled: false`, a refusal such as "not supported for this database type", a
- * route that cannot be reached) used to show "Query Cancelled" too, while CockroachDB,
- * Materialize, RisingWave, ClickHouse and SQLite kept running the statement. `false` also
+ * route that cannot be reached) used to show "Query Cancelled" too, while five shipped
+ * engines kept running the statement. `false` also
  * covers a statement that ended just before the cancel reached it, which the server cannot
  * tell apart, so the wording admits both.
  */
@@ -224,11 +224,10 @@ function explainRefusal(
  * Which strategy reads a plan the server just answered.
  *
  * The EXPLAIN statement is built on the server now (#574), so the response names
- * the format that really produced the plan and that naming wins: on the MySQL wire
+ * the format that really produced the plan and that naming wins: on a wire-compatible
  * family the provider only learns which form its server accepts once connected
- * (measured 2026-09-06: `EXPLAIN FORMAT=JSON SELECT 1` is errno 1105 on TiDB v8.5.1
- * and Apache Doris 4.1.3, errno 1064 on StarRocks 3.3.22 and SingleStore, while a
- * plain `EXPLAIN SELECT 1` is accepted on every one of them), and provider-meta
+ * (measured 2026-09-06: `EXPLAIN FORMAT=JSON SELECT 1` was refused by four wire-compatible
+ * servers, while a plain `EXPLAIN SELECT 1` is accepted on every one of them), and provider-meta
  * answers this hook without connecting at all (#457).
  *
  * The static strategy stays as the fallback for the two cases where the response
@@ -611,17 +610,17 @@ export function useQueryExecution({
       // all, so the user gets this toast rather than a 400.
       //
       // And only of ONE statement. An EXPLAIN prefixes one, so `EXPLAIN SELECT 1; INSERT
-      // ...` explains the SELECT and then RUNS the INSERT: measured on Materialize 26.44.1,
-      // AlloyDB Omni 17.9 and Cloudberry 2.1.0, a RUN of that text applied the INSERT twice
+      // ...` explains the SELECT and then RUNS the INSERT: measured on three wire-compatible
+      // servers, a RUN of that text applied the INSERT twice
       // through its background plan request (#1311). Read under the grammar the engine's entry
       // serves, the same reading that sends a run to `/api/db/multi-query` below, and the
       // same count `POST /api/db/query` refuses an explain by. A fragment of comments only
       // is not counted: `SELECT 1; -- note` is one statement to explain, though the run
       // route below still splits it in two. A text with a run the grammar cannot close
       // is not one statement either: the splitter finds no boundary in it, yet
-      // `SELECT E'\''; INSERT ...` is two statements to PostgreSQL. Nor is a text whose
-      // line comment holds a lone carriage return, which ends the comment on PostgreSQL
-      // and not on CockroachDB, so the code after it is a second statement to one. A text read with no grammar (an engine
+      // `SELECT E'\''; INSERT ...` is two statements to an engine with escape strings. Nor is a text whose
+      // line comment holds a lone carriage return, which ends the comment on one engine
+      // and not on a wire-compatible one, so the code after it is a second statement to one. A text read with no grammar (an engine
       // whose entry serves none, its grammar reviewed by no register row) is not counted as one statement, so it is
       // never explained and asks no plan beside its run.
       // An engine whose text Studio reads as not SQL enforces one statement in its own parser, where the SQL counter would
@@ -681,7 +680,7 @@ export function useQueryExecution({
       // sees is built on the server (#574).
       //
       // The plan request gets an id of its own so Cancel can reach it on the server:
-      // without one, measured on PostgreSQL 18.6, Cancel left the plan statement
+      // without one, measured on one shipped engine, Cancel left the plan statement
       // `active` after the run's own backend went idle (#1311). Its own rather than the
       // run's, because a provider tracks one statement per id.
       // A strategy that declares backgroundPlan: false is never asked beside a run: its engine bills the plan.
@@ -791,12 +790,12 @@ export function useQueryExecution({
             method: "POST",
             headers: { "Content-Type": "application/json" },
             // SANDBOX is about to promise a rollback, so a server that never reports whether
-            // a transaction is open is refused at BEGIN (Databend, StarRocks, Doris).
+            // a transaction is open is refused at BEGIN (three shipped engines report none).
             body: JSON.stringify({ ...runPayload, action: "begin", requireReportedState: true }),
           });
           // No transaction, no SANDBOX run. This used to log and carry on, so the statement
-          // ran unprotected and the toast still said it had been rolled back: measured on
-          // RisingWave 3.1.0, whose BEGIN opens nothing, an INSERT and a DELETE stayed applied
+          // ran unprotected and the toast still said it had been rolled back: measured on a
+          // wire-compatible server whose BEGIN opens nothing, an INSERT and a DELETE stayed applied
           // (the DELETE without the confirmation dialog, which SANDBOX skips because it
           // promises a rollback).
           if (!beginRes.ok) {
@@ -1184,7 +1183,7 @@ export function useQueryExecution({
 
         // The server ended the transaction inside this run, so there is nothing left to roll back.
         // The OUTCOME is not known here and is not claimed: a COMMIT or an implicitly committing
-        // statement kept the work, a ROLLBACK (or a COMMIT of a failed PostgreSQL transaction)
+        // statement kept the work, a ROLLBACK (or a COMMIT of a failed transaction on an engine that aborts it)
         // discarded it, and the server reports the same idle state after either.
         const transactionEnded = useTransaction && resultData.inTransaction === false;
         if (transactionEnded && !isPlaygroundRun) {

@@ -46,7 +46,7 @@ interface DataImportModalProps {
    * The provider's own declaration, used for one question: which of `tables` an import may
    * be pointed at. The gate is `acceptsRowWrites` on the entry's KIND and nothing else,
    * because the engine-wide `supportsInlineRowEdit` is a different fact about the results
-   * grid, and MongoDB, Couchbase and Cassandra declare it false while declaring a kind that
+   * grid, and three shipped engines declare it false while declaring a kind that
    * genuinely takes row writes (standing ruling 4 against #789). Optional, because the
    * metadata read is asynchronous and until it answers nothing has said a target is not
    * writable.
@@ -169,7 +169,7 @@ export const IMPORT_NO_SQL_WRITING =
  * What an import is pointed at, and the two are different KINDS of thing (#789, Task 36).
  *
  * An existing object is addressed by its `path`: the label the select used to carry is shared
- * by two objects in two containers, measured on the live SQL Server, so a bare
+ * by two objects in two containers, measured on a live engine, so a bare
  * `INSERT INTO customers` wrote into whichever one the connection's session default answers
  * rather than the one the operator picked. A new table is a NAME the operator typed, which
  * addresses nothing yet and is emitted as they wrote it.
@@ -213,7 +213,7 @@ function targetIdentifier(
  * spell the name the same way, so the quoting cannot make one miss the other on any engine.
  *
  * An existing table's columns stay as the mapping spells them: they name columns the engine
- * already has, and quoting a name a bare spelling folds (`Name` for PostgreSQL's `name`) would
+ * already has, and quoting a name a bare spelling folds (`Name` where the engine folds it to `name`) would
  * address a different column.
  */
 function newColumnIdentifier(
@@ -238,7 +238,7 @@ export function offersNewTableImport(capabilities: ProviderCapabilities | undefi
  * What the dialog says on an engine that offers an import nothing to write into (#786).
  *
  * It names Studio's import as what has no target, not the engine as taking no data: it used to read "This connection
- * takes no imported data", which on Databend contradicted an INSERT the same person had just run in the editor (D4).
+ * takes no imported data", which on one shipped engine contradicted an INSERT the same person had just run in the editor (D4).
  * `docs/providers/databend.md` section 9 quotes it.
  */
 export const IMPORT_NO_TARGET =
@@ -250,8 +250,8 @@ export const IMPORT_NO_TARGET =
  * An import writes rows into an existing object of a kind that accepts row writes, or into a table
  * it creates. An engine that declares neither has nothing an import could write into, so the dialog
  * refuses up front rather than walking a reader through three steps to a statement it must not run.
- * Db2 is the engine this was written for: on db2-node 1.0.22, which misread non-ASCII text, no Db2
- * kind accepted row writes and Db2 declared no create-table.
+ * One shipped engine is what this was written for: while its driver misread non-ASCII text, none of
+ * its kinds accepted row writes and it declared no create-table.
  */
 export function importRefusal(capabilities: ProviderCapabilities | undefined): string | null {
   if (capabilities === undefined || offersNewTableImport(capabilities)) return null;
@@ -313,7 +313,7 @@ export function generateImportSQL(
   }
 
   // INSERT statements, in groups of 100 rows, or one row each where the engine's INSERT takes
-  // a single row (CQL, #1410).
+  // a single row (#1410).
   const mappedHeaders = parsedData.headers.map((h) =>
     createNewTable ? newColumnIdentifier(columnMapping[h] || h, engine, capabilities) : columnMapping[h] || h,
   );

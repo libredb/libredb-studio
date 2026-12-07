@@ -81,11 +81,11 @@ export async function POST(request: Request) {
     // The session's `maintenanceOperations`, checked on the shared path, says only that the
     // operation EXISTS here. What KIND of target it takes is a separate declaration - `maintenanceOperationSpecs` - and until
     // U20 this route never read it, while both UI surfaces gated on it. The gap is the one
-    // the U20 backlog entry reports from a live SQLite run: POST {type:"vacuum",
+    // the U20 backlog entry reports from a live run on an embedded engine: POST {type:"vacuum",
     // target:"users"} answered 200 and vacuumed the whole file, which is exactly the reading
     // `vacuum: { perEntity: false }` exists to withhold. What THIS change measured is
     // narrower and should not be read as that run repeated: the status code only, against
-    // SQLite-SHAPED mock capabilities rather than a live engine - the request that answered
+    // mock capabilities shaped like that engine's rather than a live engine - the request that answered
     // 200 now answers 400 and never reaches `runMaintenance`. `maintenanceControl` is asked
     // here rather than the spec read directly so the route cannot disagree with the two
     // surfaces about what a provider declared.
@@ -231,7 +231,7 @@ export async function POST(request: Request) {
       emitAuditEvent({
         ...auditFields,
         // The engine's verdict, not the request's. `runMaintenance` resolving is only the
-        // statement having reached the engine: since 2026-08-25 MySQL and Oracle read the
+        // statement having reached the engine: since 2026-08-25 two shipped providers read the
         // server's own answer, so `success: false` on a 200 is the ordinary reply for a
         // target the engine would not touch - and recording that as a completed operation
         // is worse than not recording it, because this log is where an operator

@@ -1,6 +1,6 @@
 /**
  * The keyboard of the desktop result grid, as the spreadsheet and database tools its users come
- * from (Excel, DataGrip, SQL Server Management Studio) have taught it.
+ * from (spreadsheets and desktop database clients) have taught it.
  *
  * Kept apart from the component and free of React so the whole key map can be read and tested
  * in one place. Copy is not here: it rides the browser's own `copy` event, which also works

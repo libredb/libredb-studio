@@ -9,6 +9,10 @@
  * top of it (a `new Date`, a trim of user data) would only add a defect of ours to the driver's.
  * What this module adds is the declaration of each column, the record each array row becomes,
  * and the warning that tells a reader where the driver is known to be wrong.
+ *
+ * A bare `COUNT(*)` is named by its position, `2` for the second column, and an unquoted alias comes back in upper
+ * case, so a row read as an object keyed `{"2":1,"ID":2}` lists the count before the key: Studio's row editor
+ * names its count with a quoted alias and reads it by that name.
  */
 
 import { keyRowsByPosition, uniqueFieldNames } from "@libredb/provider-sdk/rows";

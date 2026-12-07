@@ -82,7 +82,7 @@ function carriedChannels(source: Pick<StatementResult, "warnings" | "columnTypes
  * requests. A unit that produced one set shows it.
  *
  * The count is the shown set's own rows in a batch of several statements: the engine's
- * `rowCount` there is the FIRST statement's (SQL Server's `rowsAffected[0]`), so
+ * `rowCount` there may be the FIRST statement's (a driver's `rowsAffected[0]`), so
  * `INSERT INTO t VALUES (1),(2); SELECT * FROM t` would report 2 beside five rows. A batch
  * that returned no set at all keeps the engine's count, the only one it has.
  */
@@ -191,10 +191,10 @@ interface ScriptRun {
  * not belong to the person who opened it any more: it belongs to whoever borrows
  * the handle next. Measured 2026-09-13 through this route: `BEGIN; CREATE TABLE ...;
  * SELECT * FROM <missing>` broke out of the loop below and the transaction stayed
- * open. On PostgreSQL 17 the next request, a DIFFERENT user on POST /api/db/query,
+ * open. On one shipped engine the next request, a DIFFERENT user on POST /api/db/query,
  * answered HTTP 500 "current transaction is aborted, commands ignored until end of
  * transaction block", and so did POST /api/db/maintenance eight minutes later; on
- * SQLite and DuckDB the same script cost the next user's write silently.
+ * two embedded engines the same script cost the next user's write silently.
  *
  * So the transaction ends here, whether the script failed or ran clean, and the
  * response says what became of it: a user who wrote BEGIN with no COMMIT is told.
@@ -222,7 +222,7 @@ interface ScriptRun {
  * What it is NOT: a guard on the word BEGIN. The same shape arrives from a BEGIN
  * inside a statement the splitter cannot see through, so the leak is the missing
  * rollback and not the keyword. And it is not an unconditional ROLLBACK either:
- * measured on bun:sqlite 1.4.2 and DuckDB v1.5.5, a rollback with no transaction
+ * measured on two embedded engines, a rollback with no transaction
  * active raises, so the provider is asked rather than told.
  */
 async function runScript(
@@ -382,11 +382,11 @@ export async function POST(req: NextRequest) {
     // The resolved engine's grammar, not the compatibility default: this is the
     // one surface that EXECUTES what the splitter returns, so a fragment invented by
     // a reading the engine does not share is a statement the operator never wrote.
-    // Measured on postgres 18, `/* a /* b *\/ ; DROP TABLE t; -- *\/ SELECT 1` is one
+    // Measured on an engine with nested block comments, `/* a /* b *\/ ; DROP TABLE t; -- *\/ SELECT 1` is one
     // read there and the flat reading made its second fragment a bare DROP (S1).
     //
     // UNITS rather than statements: what one request carries is the dialect's to say, and
-    // for T-SQL it is the whole batch between `GO` lines, so a `DECLARE @x` reaches the
+    // for a dialect with batch separators it is the whole batch between `GO` lines, so a `DECLARE @x` reaches the
     // server in the same request as the `SELECT @x` after it (#1312).
     const statements = splitExecutionUnits(sql, grammar);
 

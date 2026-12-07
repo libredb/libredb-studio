@@ -99,7 +99,7 @@ interface ScriptStatement {
  * that fails (#1390).
  *
  * The editor sends a selection to this route whole whenever BEGIN or SANDBOX is on, and a driver
- * that runs one statement per call answers a syntax error at the second: measured on MySQL 26.7.0,
+ * that runs one statement per call answers a syntax error at the second: measured on one shipped engine,
  * two UPDATE lines failed "near 'UPDATE ...' at line 2". The answer has the shape
  * `/api/db/multi-query` gives a script, which the editor already reports (the executed count, the
  * statement that failed, the last successful statement's result), plus `inTransaction`.
@@ -776,7 +776,7 @@ export async function POST(req: NextRequest) {
         // a statement with a trailing `-- note` stays one statement on the path below. Never with
         // bound values: they belong to one statement's placeholders. One statement is sent as the
         // splitter read it, as `/api/db/multi-query` sends it: without the comment-only fragment
-        // after it and without a script separator line (Oracle's `/`), which the engine refuses.
+        // after it and without a script separator line (a lone `/`), which the engine refuses.
         // The splitter reads the grammar the engine's record states; a record that states no SQL text states none, and
         // its text is sent as one statement.
         let statementSql: string = sql;
@@ -828,8 +828,8 @@ export async function POST(req: NextRequest) {
         recordStatement("success", { rowCount: eventRowCount(ran.body.rowCount) });
 
         // The provider ends its session when the SERVER says the statement ended the
-        // transaction: a typed COMMIT or ROLLBACK, or a statement the engine commits implicitly (MySQL
-        // DDL). Reported rather than hidden, because the caller is about to ask for a
+        // transaction: a typed COMMIT or ROLLBACK, or a statement the engine commits implicitly (DDL
+        // on an engine that commits it). Reported rather than hidden, because the caller is about to ask for a
         // ROLLBACK that would answer success and undo nothing (SANDBOX said "Changes
         // auto-rolled back" over a committed CREATE TABLE). The record goes with it.
         recordEndFound(settleTransaction(owned, ran.sessionState, ownCall.mark));

@@ -19,6 +19,10 @@
  * `endOpenQueryTransaction()` (the manifest offers no `console.endScope`, so the host answers it), maintenance (the
  * manifest offers none), and MCP's `run_read_query`, which drives Studio's MCP and host core.
  *
+ * Before Studio's shells read the transaction offer from the manifest, they showed begin and rollback on every
+ * engine, and on OpenSearch POST /api/db/transaction answered 400 "Transaction control is not supported for this
+ * database type" for both (measured 2026-08-19).
+ *
  * THIS FILE'S JOB IS THE DIVERGENCE. One implementation serves two type-ids
  * (the header of `src/provider.ts`), and the Elasticsearch
  * sibling covers the behaviour the two share; what is asserted here is what

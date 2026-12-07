@@ -1,12 +1,12 @@
 /**
  * The key tree a sampled walk is drawn as.
  *
- * A KEY SPACE IS A FLAT NAMESPACE, AND THIS IS THE ONLY STRUCTURE IN IT. Redis and etcd store keys
- * as opaque bytes: `app:cache:user:1` is not a path, it is a sixteen-byte name that happens to
+ * A KEY SPACE IS A FLAT NAMESPACE, AND THIS IS THE ONLY STRUCTURE IN IT. A key-value engine stores
+ * keys as opaque bytes: `app:cache:user:1` is not a path, it is a sixteen-byte name that happens to
  * contain three colons, and the server does not know that `app:cache:user` is a prefix of it. So
  * everything below is an ARRANGEMENT of names the caller already holds rather than a reading of
  * anything. The folders exist because the engine's declaration says which string separates them,
- * `:` on Redis and `/` on etcd, read through `keyScanShape` (spec 3.4), and no command can be given
+ * such as `:` or `/`, read through `keyScanShape` (spec 3.4), and no command can be given
  * a folder to answer for.
  *
  * IT IS BUILT FROM A SAMPLE, NOT FROM A CATALOG. A walk that stopped at a batch holds some of the
@@ -24,7 +24,7 @@ import { keyScanShape, type KeyScanShape } from "@/lib/db/types";
 
 /**
  * The shape a helper below reads when its caller hands none: what `keyScanShape` answers for a
- * declaration that sets none of its four optional fields, which is Redis's walk and every call these
+ * declaration that sets none of its four optional fields, which is the first walk's and every call these
  * helpers had before the fields existed (spec 3.4).
  *
  * READ THROUGH THE HELPER RATHER THAN RESTATED, so the defaults have one home and cannot drift from
@@ -33,10 +33,10 @@ import { keyScanShape, type KeyScanShape } from "@/lib/db/types";
 const UNDECLARED: KeyScanShape = keyScanShape({ defaultCount: 1, maxCount: 1 });
 
 /**
- * What separates one segment from the next on a walk that declares no separator: Redis's `:`.
+ * What separates one segment from the next on a walk that declares no separator: `:`.
  *
- * A DECLARATION NOW, NOT A CONSTANT OF THIS MODULE. The server has no opinion on it, and while Redis
- * was the only engine with a walk this module fixed it. etcd's convention is `/`, so the separator is
+ * A DECLARATION NOW, NOT A CONSTANT OF THIS MODULE. The server has no opinion on it, and while one
+ * engine alone had a walk this module fixed it. Another engine's convention is `/`, so the separator is
  * read from the engine's declaration through `keyScanShape` and handed to each helper below as part
  * of its shape; this is the one a helper reads when it is handed none.
  */
@@ -57,7 +57,7 @@ export interface KeyTreeNode {
   /**
    * This node's own segment. The ROOT carries the empty string and is not drawn as a row. A key that
    * begins with the separator gives the level below it an empty segment too, and that node IS drawn:
-   * it is the separator's own root row, `/*` on etcd (spec 4.6).
+   * it is the separator's own root row, `/*` where the separator is `/` (spec 4.6).
    */
   readonly segment: string;
   /** Every segment from the root to this node, so a caller never re-derives one. */
@@ -393,7 +393,7 @@ function numberSiblings(rows: KeyTreeRow[]): KeyTreeRow[] {
  *
  * THIS IS A CORRECTNESS GUARD AND NOT A CONVENIENCE. A scoped walk under a `glob` declaration asks
  * the server for `MATCH <prefix><separator>*`, and `MATCH` is a glob with no escape: a segment that
- * itself contains `*`, `?` or `[` (Redis keys are arbitrary bytes, so they can) makes the pattern
+ * itself contains `*`, `?` or `[` (keys are arbitrary bytes, so they can) makes the pattern
  * match MORE than the prefix asked about. Nothing can be done about what the server sends back, so the
  * caller filters, and a filter that compared the joined strings would be wrong in the other direction,
  * because `app:env` and `app:envelope` share a prefix of characters and not of segments. A `prefix`
@@ -443,7 +443,7 @@ export function prefixPattern(prefix: string, shape: KeyScanShape = UNDECLARED):
  * path the pattern is `/a/*` and then the separator.
  *
  * UNDER `glob` IT IS `prefixPattern` OVER THE JOINED NAME, which is what Load more sent before a walk
- * declared its shape, so Redis's pattern is unchanged byte for byte: the prefix half escaped, the
+ * declared its shape, so a glob walk's pattern is unchanged byte for byte: the prefix half escaped, the
  * folder mark not. That arm still reads a last segment of `*` as the folder mark, `a:*` for
  * `["a", "*"]`, as it always has.
  */
@@ -478,7 +478,7 @@ export function sentPattern(text: string, shape: KeyScanShape = UNDECLARED): str
  *     the ordinary levels folder, which never reaches here;
  *  3. a row that is a key AND a folder, again only where its own segment is empty;
  *  4. EVERY OTHER FOLDER, which is both the ordinary levels folder with a segment of its own - the
- *     common OPC UA and S3 row, `2026/` - and the folder a walk inferred from a glob, `2026/*`.
+ *     common row of a `levels` walk, `2026/` - and the folder a walk inferred from a glob, `2026/*`.
  *
  * A SEGMENT THAT IS EMPTY IS NOT A LABEL, so such a row keeps its full name under `levels` too: a key
  * whose name ENDS in the separator has an empty last segment (the key `sales/` inside the folder
@@ -513,13 +513,13 @@ function keyRowLabel(options: {
  * The full name is still its title, and still what activating it addresses - what changes is only the
  * text drawn. A walk that lists one level at a time draws a row per level of a path the SERVER named,
  * so the ancestors are already on screen above the row and the key's full name repeats them: measured
- * on the OPC UA fixture at the sidebar's own width, eight sibling rows under
+ * on a hierarchical engine's fixture at the sidebar's own width, eight sibling rows under
  * `OpcPlc/Telemetry/Historian/HistorianInt32/HA Configuration/` all drew the same 59 leading
  * characters and clipped before the segment that tells them apart, so the panel that is this engine's
- * only surface could not be read without hovering every row. S3 declares `levels` too and reads the
+ * only surface could not be read without hovering every row. An object store declares `levels` too and reads the
  * same way, its keys being object paths under a bucket; measured over every shipped declaration,
  * those two are the only engines this touches. The glob engines are untouched, and that is not
- * caution: Redis's folders are globs a walk inferred rather than levels a server listed, its keys are
+ * caution: a glob engine's folders are globs a walk inferred rather than levels a server listed, its keys are
  * flat names that a reader addresses whole, and nothing above a row there is guaranteed to be on
  * screen.
  *
@@ -527,7 +527,7 @@ function keyRowLabel(options: {
  * the node `[""]` holds every such key and its full name is the empty string: its label and title keep
  * the folder mark (`/*`, which is also how the object tree labels the prefix `/`, and which a key
  * named `/` is not), and its twisty, which names a folder by its full name, names the separator
- * instead. No row's three names are empty but the empty key's own, which only Redis can hold and whose
+ * instead. No row's three names are empty but the empty key's own, which only a glob engine can hold and whose
  * label this rule does not touch.
  */
 
@@ -659,7 +659,7 @@ export function keyTreeWindow(
  * Each node is matched by its FULL name, the same `keyName` join every reader uses (spec 4.6). The
  * name used to be built by appending the segment to the parent's own name, and a parent whose name was
  * empty, the separator's root row, dropped the leading separator: `/a/b` was matched as `a/b`, so a
- * typed full key found nothing, and a Redis key `:foo` could not be found by its name either. One
+ * typed full key found nothing, and a key `:foo` could not be found by its name either. One
  * join per node per keystroke is the cost, over a tree the panel holds to `HELD_KEY_LIMIT` keys.
  */
 function pruneKeyTree(node: KeyTreeNode, needle: string, shape: KeyScanShape): KeyTreeNode | null {

@@ -11,8 +11,8 @@ interface WireCompatibilityHintProps {
 /**
  * Tells the user that the driver they just selected also serves other engines
  * (issue #424, Phase 0). It exists because the connection dialog offers one driver
- * button per engine and none of them says "MariaDB", so a MariaDB user has no way to
- * know that MySQL is the right button.
+ * button per engine and none of them names a wire-compatible relative, so that
+ * relative's user has no way to know which button is the right one.
  *
  * It names the relatives the chosen engine's provider package declares in its manifest, read
  * from the page's catalog (`ClientEngine.relatives`), each with its tested versions

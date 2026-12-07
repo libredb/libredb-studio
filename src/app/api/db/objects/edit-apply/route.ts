@@ -90,7 +90,7 @@ const ROUTE = "api/db/objects/edit-apply";
  *
  * NO ADMIN GATE, and the ruling is MEASURED rather than preferred: it is recorded in full on
  * `edit-plan/route.ts` beside the same decision, with the limit that the measurement covers SQL
- * engines and Redis was not probed. This route inherits the seed role filter for free by going
+ * engines and the key-value engine was not probed. This route inherits the seed role filter for free by going
  * through `resolveServedConnection` and adds no role test of its own.
  *
  * ONCE `applyObjectEdit` HAS BEEN CALLED, NO ERROR ESCAPES AS AN HTTP ERROR. Every throw becomes
