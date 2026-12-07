@@ -99,7 +99,7 @@
       "reason": "a registry or ledger keyed by engine, or a guard that lists engine words"
     },
     {
-      "paths": "^scripts/core-engine-prose\\.(ts|lists\\.json)$|^tests/unit/core-engine-prose\\.test\\.ts$",
+      "paths": "^scripts/core-engine-prose\\.(ts|lists\\.json)$|^tests/unit/core-engine-prose\\.(test\\.ts|baseline\\.json)$",
       "reason": "a registry or ledger keyed by engine, or a guard that lists engine words"
     },
     {

@@ -5,9 +5,12 @@
  *
  * `scripts/core-engine-prose.ts` is a pure function over a file list and a reader, as the isolation ratchet is, so
  * every case here plants a small tree in memory with planted manifests and planted exclusion lists, and drives the
- * command line through a planted `Io`.
+ * command line through a planted `Io`; the last describe block measures the working tree with the committed lists and
+ * holds it to the committed baseline.
  */
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import {
   BASELINE_FILE,
   compareWithBaseline,
@@ -18,10 +21,15 @@ import {
   measure,
   type ProseLists,
   parseBaseline,
+  PROSE_LISTS_FILE,
   parseProseLists,
   REPORT_COUNTERS,
   renderBaseline,
 } from "../../scripts/core-engine-prose";
+import { realIo } from "../../scripts/isolation-ratchet";
+
+const ROOT = path.resolve(import.meta.dir, "../..");
+const REGENERATE = "run bun run prose:baseline and commit the result";
 
 type Files = Record<string, string>;
 
@@ -531,4 +539,28 @@ describe("the lists file", () => {
   ] as const)("%s is refused by name", (_title, text, name) => {
     expect(() => parseProseLists(text)).toThrow(name);
   });
+});
+
+describe("the working tree", () => {
+  test("the working tree names engines in core on no more lines and files than the committed baseline, and a fall passes without a new baseline", () => {
+    const lists = parseProseLists(readFileSync(path.join(ROOT, PROSE_LISTS_FILE), "utf8"));
+    const io = realIo(ROOT, path.join(ROOT, BASELINE_FILE));
+    const measured = measure({ files: io.list(), read: io.read }, lists);
+    const committedText = io.readBaseline();
+    if (committedText === null) throw new Error(`${BASELINE_FILE} is missing; ${REGENERATE}`);
+    const committed = parseBaseline(committedText);
+
+    for (const name of GATE_COUNTERS) {
+      console.log(
+        `gate ${name}: ${measured.baseline.counters[name]} (baseline ${committed.counters[name]}, only falls)`,
+      );
+    }
+    for (const name of REPORT_COUNTERS) console.log(`report ${name}: ${measured.report[name]}`);
+
+    const findings = compareWithBaseline(committed, measured.baseline);
+    for (const finding of findings.filter((each) => each.kind === "better")) console.log(`better ${finding.message}`);
+
+    expect(measured.stale).toEqual([]);
+    expect(findings.filter((finding) => finding.kind === "worse").map((finding) => finding.message)).toEqual([]);
+  }, 30_000);
 });
