@@ -3,8 +3,8 @@
   "counters": {
     "source.lines": 403,
     "source.files": 63,
-    "config.lines": 522,
-    "config.files": 54
+    "config.lines": 359,
+    "config.files": 50
   },
   "files": {
     "source": [
@@ -78,9 +78,6 @@
       ".github/dependabot.yml",
       ".gitignore",
       ".gitleaksignore",
-      "Dockerfile",
-      "Dockerfile.alpine",
-      "Dockerfile.alpine-slim",
       "charts/libredb-studio/questions.yaml",
       "charts/libredb-studio/templates/_helpers.tpl",
       "charts/libredb-studio/values.schema.json",
@@ -121,7 +118,6 @@
       "packaging/linux/nfpm.yaml",
       "packaging/windows/launcher/launch.go",
       "packaging/windows/launcher/launch_test.go",
-      "packaging/winget/LibreDB.Studio.installer.yaml.tmpl",
       "portainer-template.json",
       "render.yaml",
       "research/database-agent-failures/paper.tex",
