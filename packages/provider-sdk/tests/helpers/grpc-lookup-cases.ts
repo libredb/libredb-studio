@@ -81,6 +81,13 @@ const portless = (text: string, ...ports: number[]): string =>
     .reduce((written, port) => written.replace(new RegExp(`:${port}(?!\\d)`, "g"), ":<port>"), text)
     .replace(/\(\d{4}-\d\d-\d\dT[^)]*\)/g, "(time)");
 
+/**
+ * `text` with the random `name` written as `<name>` before it is made {@link portless}: a name that begins with a port's
+ * digit and a hex letter would otherwise lose that digit to `:<port>` and no longer match.
+ */
+export const nameless = (text: string, name: string, ...ports: number[]): string =>
+  portless(text.replace(name, "<name>"), ...ports);
+
 interface Served {
   readonly port: number;
   /** Resolves when the next call whose request is "hold" arrives; the server never answers such a call. */
@@ -301,7 +308,7 @@ async function dialsOnlyAnswered(): Promise<Facts> {
     channel.close();
     const viaLookup = {
       ok: reached.ok,
-      authority: reached.ok ? portless(reached.authority, front.port).replace(name, "<name>") : "",
+      authority: reached.ok ? nameless(reached.authority, name, front.port) : "",
       sockets: front.accepted(),
       sourceAsked: asked.map((host) => host.replace(name, "<name>")),
       lookups: lookup.calls(),
@@ -656,8 +663,7 @@ async function failureTexts(): Promise<Facts> {
     // oxlint-disable-next-line no-await-in-loop -- as above.
     const seam = await settle(channel.unary(HOST, Buffer.alloc(0), callOf()));
     channel.close();
-    const read = (one: Settled) =>
-      one.ok ? "answered" : `${String(one.code)} ${portless(one.details, port)}`.replace(name, "<name>");
+    const read = (one: Settled) => (one.ok ? "answered" : nameless(`${String(one.code)} ${one.details}`, name, port));
     facts[label] = { equal: read(base) === read(seam), seam: read(seam) };
   }
   return facts;

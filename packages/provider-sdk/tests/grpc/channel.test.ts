@@ -21,7 +21,7 @@ import {
 import { fromJSON, type MethodDefinition } from "@grpc/proto-loader";
 import { ClosingCredentials, type GrpcCall, grpcChannelOptions, openGrpcChannel } from "@libredb/provider-sdk/grpc";
 import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
-import { LOOKUP_CASES, LOOKUP_FACTS, TLS_CASE, TLS_FACTS } from "../helpers/grpc-lookup-cases";
+import { LOOKUP_CASES, LOOKUP_FACTS, nameless, TLS_CASE, TLS_FACTS } from "../helpers/grpc-lookup-cases";
 import { ADDRESS_IDENTITY, makeNetTlsMaterial, NAME_IDENTITY } from "../helpers/tls-material";
 
 /** The error a call rejects with; a call that answers fails the test. */
@@ -491,6 +491,15 @@ describe("the channel's lookup", () => {
       }),
     ).toEqual(TLS_FACTS);
   }, 30_000);
+
+  test("a random name that begins with the refused port's digit is still written as the name", () => {
+    const name = `${REFUSED_LOOPBACK_PORT}e32455c-a9d5-49e5-96b5-51868ef8f35b.invalid`;
+    const port = REFUSED_LOOPBACK_PORT;
+    expect(nameless(`14 Name resolution failed for target dns:${name}:${port}`, name, port)).toBe(
+      "14 Name resolution failed for target dns:<name>:<port>",
+    );
+    expect(nameless(`${name}:${port}`, name, port)).toBe("<name>:<port>");
+  });
 
   test("a name that does not resolve and a port nothing listens on fail in grpc-js's own words", async () => {
     await run("failure texts");
