@@ -473,7 +473,7 @@ describe("the SDK tarball", () => {
   );
 
   test(
-    "the packed SDK holds only dist, the schema, the licence and package.json",
+    "the packed SDK holds only dist, the schema, the smallest manifest, the licence and package.json",
     async () => {
       const { entries } = await packed();
       const files = entries.filter((entry) => !entry.endsWith("/"));
@@ -481,11 +481,13 @@ describe("the SDK tarball", () => {
       expect(files).toContain("package/package.json");
       expect(files).toContain("package/LICENSE");
       expect(files).toContain("package/dist/manifest/manifest.schema.json");
+      expect(files).toContain("package/dist/manifest/smallest-manifest.json");
       expect(
         files.filter((file) => {
           if (file === "package/package.json" || file === "package/LICENSE") return false;
           if (!file.startsWith("package/dist/")) return true;
           if (file === "package/dist/manifest/manifest.schema.json") return false;
+          if (file === "package/dist/manifest/smallest-manifest.json") return false;
           return !file.endsWith(".js") && !file.endsWith(".d.ts");
         }),
       ).toEqual([]);
@@ -535,7 +537,7 @@ describe("the SDK tarball", () => {
   );
 
   test(
-    "the packed schema and licence are the repository's, byte for byte",
+    "the packed schema, smallest manifest and licence are the repository's, byte for byte",
     async () => {
       const { packageDirectory } = await packed();
       const licence = readFileSync(path.join(REPOSITORY_ROOT, "LICENSE"));
@@ -546,6 +548,11 @@ describe("the SDK tarball", () => {
       expect(
         readFileSync(path.join(packageDirectory, "dist/manifest/manifest.schema.json")).equals(
           readFileSync(path.join(PACKAGE_ROOT, "src/manifest/manifest.schema.json")),
+        ),
+      ).toBe(true);
+      expect(
+        readFileSync(path.join(packageDirectory, "dist/manifest/smallest-manifest.json")).equals(
+          readFileSync(path.join(PACKAGE_ROOT, "src/manifest/smallest-manifest.json")),
         ),
       ).toBe(true);
     },

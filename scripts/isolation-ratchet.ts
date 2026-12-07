@@ -233,14 +233,20 @@
  *   regenerated in review, the commit and pull request bodies naming the member and why the contract needs it.
  * - `contract.unclassifiedStampedMembers`: the `STAMPED_MEMBERS` entries that are `unclassified` and not stale, so a
  *   new unclassified entry is refused, and classifying one, or making its member optional, is an improvement.
+ * - `contract.smallestEngineMembers`: the members the one engine of the SDK's smallest valid manifest
+ *   (`SMALLEST_MANIFEST_FILE`) states, nested members included, each name once: the members an engine that offers
+ *   nothing optional must state, which packages/provider-sdk/tests/manifest/smallest-manifest.test.ts holds equal to the
+ *   schema's closure. Making a member optional takes it out of the file and is an improvement; a new required member
+ *   enters the file and is refused. A tree without the file counts none.
  * - `legacyForks.offersLegacyProvider`, `.legacyProviderType`, `.legacyConnection`, `.providerForm`: the
  *   legacy-or-package forks of hand-written core source, defined below.
  * The baseline also lists the ids behind three id counters, `coreHandwritten.engineIdsNamed`, `enginesInPackages.ids`
  * and `nonEnginePackages.engineIdsNamed`: an id named in core or in a non-engine package that the baseline does not
  * list is refused even when the count is unchanged, and a packaged engine id no provider package serves now is refused.
- * It lists the files and members behind the three gates above the forks, `coreSource.filesWithEngineInPathList`,
- * `contract.singleConsumerMemberNames` and `contract.unclassifiedStampedMemberNames`: a file or member the baseline
- * does not list is refused even at an unchanged count, and one that is gone is an improvement to take in.
+ * It lists the files and members behind the four gates above the forks, `coreSource.filesWithEngineInPathList`,
+ * `contract.singleConsumerMemberNames`, `contract.unclassifiedStampedMemberNames` and
+ * `contract.smallestEngineMemberNames`: a file or member the baseline does not list is refused even at an unchanged
+ * count, and one that is gone is an improvement to take in.
  * It lists the parity ledger's open and closed gap ids too, `parity.openGapIds` and `parity.closedGapIds`: a new open
  * id is refused, an open id now closed is an improvement to take in, an open id that is neither open nor closed now
  * left the ledger without being closed and is refused, and a closed id that is no longer a closed row is refused.
@@ -334,6 +340,7 @@ export const GATE_COUNTERS: readonly GateCounter[] = [
   { name: "coreSource.filesWithEngineInPath", direction: "falls" },
   { name: "contract.singleConsumerMembers", direction: "falls" },
   { name: "contract.unclassifiedStampedMembers", direction: "falls" },
+  { name: "contract.smallestEngineMembers", direction: "falls" },
   { name: "legacyForks.offersLegacyProvider", direction: "falls" },
   { name: "legacyForks.legacyProviderType", direction: "falls" },
   { name: "legacyForks.legacyConnection", direction: "falls" },
@@ -392,6 +399,7 @@ const ID_LISTS = [
   "coreSource.filesWithEngineInPathList",
   "contract.singleConsumerMemberNames",
   "contract.unclassifiedStampedMemberNames",
+  "contract.smallestEngineMemberNames",
 ] as const;
 
 type IdList = (typeof ID_LISTS)[number];
@@ -556,6 +564,9 @@ export const LANGUAGE_MACHINERY_MODULES = [
  * contract members the single-consumer gate counts.
  */
 export const LANGUAGE_SCHEMA_FILE = "packages/provider-sdk/src/manifest/manifest.schema.json";
+
+/** The SDK's smallest valid manifest, whose one engine `contract.smallestEngineMembers` counts. */
+export const SMALLEST_MANIFEST_FILE = "packages/provider-sdk/src/manifest/smallest-manifest.json";
 
 export const NON_ENGINE_PACKAGES: readonly NonEnginePackage[] = [
   { directory: "provider-sdk", reason: "the contract SDK that providers build against, not an engine" },
@@ -2319,6 +2330,39 @@ function readContract(
   return { singles, pending, branchForms, stale, stamped: guard.stamped, unclassifiedStamped: guard.unclassified };
 }
 
+/**
+ * The members the one engine of the SDK's smallest manifest (`SMALLEST_MANIFEST_FILE`) states, sorted and each once:
+ * each own key of an object, nested members included, and each member of every item of a list under `<name>[]`, named
+ * as the contract member walk names them below `engines[]`. None when the tree does not hold the file; a file that is
+ * not a JSON object, whose `engines` is not an array, that states no engine or several, or whose engine is not an
+ * object is refused by name.
+ */
+function smallestEngineMemberNames(tree: Tree, files: ReadonlySet<string>): string[] {
+  if (!files.has(SMALLEST_MANIFEST_FILE)) return [];
+  const { engines } = readJsonObject(tree, SMALLEST_MANIFEST_FILE);
+  if (!Array.isArray(engines)) throw new Error(`${SMALLEST_MANIFEST_FILE}: engines is not an array`);
+  if (engines.length !== 1) {
+    throw new Error(
+      `${SMALLEST_MANIFEST_FILE} states ${engines.length} engines, not one, so the smallest engine's members cannot be counted`,
+    );
+  }
+  const [engine] = engines;
+  if (!isObject(engine)) throw new Error(`${SMALLEST_MANIFEST_FILE}: its engine is not an object`);
+  const names = new Set<string>();
+  const visit = (value: unknown, name: string) => {
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item, `${name}[]`);
+    } else if (isObject(value)) {
+      for (const [key, member] of Object.entries(value)) {
+        names.add(`${name}.${key}`);
+        visit(member, `${name}.${key}`);
+      }
+    }
+  };
+  visit(engine, ENGINE_MEMBER_ROOT);
+  return [...names].sort();
+}
+
 /** Measures a tree: every gate and report counter, and the stale entries of the reviewed lists. */
 export function measure(tree: Tree, lists: MeasureLists): Measurement {
   const files = [...new Set(tree.files)].sort();
@@ -2416,6 +2460,7 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
     ? readContract(tree, declarations, packages, registerFiles.length === 0 ? null : registerRows, lists, fileSet)
     : { singles: {}, pending: {}, branchForms: {}, stale: [], stamped: [], unclassifiedStamped: [] };
   stale.push(...contract.stale);
+  const smallestNames = smallestEngineMemberNames(tree, fileSet);
   const ledger = fileSet.has(PARITY_LEDGER_FILE) ? readLedger(tree.read(PARITY_LEDGER_FILE)) : EMPTY_LEDGER;
   const parityRefusals = ledgerRefusals(ledger, packaged, fileSet, tree);
   const openGaps = ledger.gaps.filter((gap) => gap.state === "open");
@@ -2447,6 +2492,7 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
     "coreSource.filesWithEngineInPath": pathFiles.length,
     "contract.singleConsumerMembers": Object.keys(contract.singles).length,
     "contract.unclassifiedStampedMembers": contract.unclassifiedStamped.length,
+    "contract.smallestEngineMembers": smallestNames.length,
     ...forkCounts,
   };
   return {
@@ -2461,6 +2507,7 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
         "coreSource.filesWithEngineInPathList": pathFiles,
         "contract.singleConsumerMemberNames": Object.keys(contract.singles).sort(),
         "contract.unclassifiedStampedMemberNames": [...contract.unclassifiedStamped],
+        "contract.smallestEngineMemberNames": smallestNames,
       },
     },
     report: {
@@ -2648,6 +2695,13 @@ export function compareWithBaseline(
       "contract.unclassifiedStampedMemberNames",
       "is an unclassified STAMPED_MEMBERS entry, and the baseline does not list it",
       "is no longer an unclassified stamped member",
+    ),
+    ...listFindings(
+      baseline,
+      current,
+      "contract.smallestEngineMemberNames",
+      "is a member the SDK's smallest manifest states, and the baseline does not list it",
+      "is no longer a member the SDK's smallest manifest states",
     ),
   );
   const outside = ids.length > 0 || counters.some(({ name, finding }) => finding !== null && name !== PARITY_COUNTER);

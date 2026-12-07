@@ -50,6 +50,7 @@ import {
   realIo,
   renderBaseline,
   SECOND_CONSUMER_PENDING,
+  SMALLEST_MANIFEST_FILE,
   STAMPED_MEMBERS,
   type SecondConsumerPending,
   type StampedMember,
@@ -1724,6 +1725,83 @@ describe("stamped required members", () => {
   });
 });
 
+describe("the smallest manifest", () => {
+  /** The SDK's smallest manifest holding `engines`, in an envelope the ratchet does not read. */
+  const smallest = (engines: unknown): Files => ({
+    [SMALLEST_MANIFEST_FILE]: `${JSON.stringify({ contract: "0.1", engines }, null, 2)}\n`,
+  });
+  /** Eight members: two maintenance specs state one name, `engines[].facets.maintenanceSpecs[].title`, once. */
+  const ENGINE = {
+    id: "exampledb",
+    connection: { fields: [], tls: { modes: [] } },
+    facets: { maintenanceSpecs: [{ title: null }, { title: null }] },
+  };
+  const COUNTER = "contract.smallestEngineMembers";
+  const NAMES = "contract.smallestEngineMemberNames";
+
+  test("the smallest engine counter is the member count of the SDK's smallest manifest, and a planted member raises it", () => {
+    expect(SMALLEST_MANIFEST_FILE).toBe("packages/provider-sdk/src/manifest/smallest-manifest.json");
+    const before = measureFiles(smallest([ENGINE])).baseline;
+
+    expect(before.counters[COUNTER]).toBe(8);
+    expect(before.ids[NAMES]).toEqual([
+      "engines[].connection",
+      "engines[].connection.fields",
+      "engines[].connection.tls",
+      "engines[].connection.tls.modes",
+      "engines[].facets",
+      "engines[].facets.maintenanceSpecs",
+      "engines[].facets.maintenanceSpecs[].title",
+      "engines[].id",
+    ]);
+    expect(GATE_COUNTERS).toContainEqual({ name: COUNTER, direction: "falls" });
+
+    const planted = measureFiles(smallest([{ ...ENGINE, connection: { ...ENGINE.connection, refused: [] } }])).baseline;
+    expect(planted.counters[COUNTER]).toBe(9);
+    expect(compareWithBaseline(before, planted)).toEqual([
+      { kind: "worse", message: `${COUNTER}: baseline 8, now 9; it may only fall` },
+      {
+        kind: "worse",
+        message: `${NAMES}: engines[].connection.refused is a member the SDK's smallest manifest states, and the baseline does not list it`,
+      },
+    ]);
+
+    const fewer = measureFiles(smallest([{ ...ENGINE, facets: undefined }])).baseline;
+    expect(fewer.counters[COUNTER]).toBe(5);
+    expect(compareWithBaseline(before, fewer).map((finding) => finding.kind)).toEqual([
+      "better",
+      "better",
+      "better",
+      "better",
+    ]);
+    expect(compareWithBaseline(before, fewer)[1]).toEqual({
+      kind: "better",
+      message: `${NAMES}: engines[].facets is no longer a member the SDK's smallest manifest states; ${REGENERATE}`,
+    });
+  });
+
+  test("a tree without the smallest manifest counts none, and one stating no engine, two engines or a non-object engine is refused by name", () => {
+    expect(gate({})[COUNTER]).toBe(0);
+    expect(measureFiles({}).baseline.ids[NAMES]).toEqual([]);
+
+    expect(() => measureFiles(smallest([]))).toThrow(
+      `${SMALLEST_MANIFEST_FILE} states 0 engines, not one, so the smallest engine's members cannot be counted`,
+    );
+    expect(() => measureFiles(smallest([ENGINE, ENGINE]))).toThrow(
+      `${SMALLEST_MANIFEST_FILE} states 2 engines, not one, so the smallest engine's members cannot be counted`,
+    );
+    expect(() => measureFiles(smallest({ id: "exampledb" }))).toThrow(
+      `${SMALLEST_MANIFEST_FILE}: engines is not an array`,
+    );
+    expect(() => measureFiles(smallest(["exampledb"]))).toThrow(
+      `${SMALLEST_MANIFEST_FILE}: its engine is not an object`,
+    );
+    expect(() => measureFiles({ [SMALLEST_MANIFEST_FILE]: "[]\n" })).toThrow(
+      `${SMALLEST_MANIFEST_FILE} is not a JSON object`,
+    );
+  });
+});
+
 describe("non-engine packages", () => {
   const SDK_LINES = "nonEnginePackages.linesNamingAnEngine";
   const SDK_IDS = "nonEnginePackages.engineIdsNamed";
@@ -2258,6 +2336,10 @@ describe("direction and messages", () => {
       { ...declaration("alpha", ["host"], { heads: ["top"] }), ...declaration("gamma", ["host"], { heads: [] }) },
       withEngineMembers({ heads: { type: "array", items: { type: "string" } } }, ["heads"]),
     ),
+    // The SDK's smallest manifest, whose engine states one member, where the base tree holds none.
+    "contract.smallestEngineMembers": {
+      "packages/provider-sdk/src/manifest/smallest-manifest.json": `${JSON.stringify({ engines: [{ id: "exampledb" }] })}\n`,
+    },
     "legacyForks.offersLegacyProvider": { "src/lib/fork.ts": "if (record.offers.legacyProvider) return;\n" },
     "legacyForks.legacyProviderType": { "src/lib/fork.ts": "const type = legacyProviderType(record);\n" },
     "legacyForks.legacyConnection": { "src/lib/fork.ts": "const connection = legacyConnection(record, input);\n" },
@@ -2603,6 +2685,7 @@ describe("the baseline file", () => {
       "coreSource.filesWithEngineInPathList",
       "contract.singleConsumerMemberNames",
       "contract.unclassifiedStampedMemberNames",
+      "contract.smallestEngineMemberNames",
     ]);
     expect(GATE_COUNTERS.slice(-FORK_COUNTERS.length).map((counter) => counter.name)).toEqual([...FORK_COUNTERS]);
     for (const name of REPORT_COUNTERS) expect(JSON.stringify(parsed)).not.toContain(`"${name}"`);
