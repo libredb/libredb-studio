@@ -4,8 +4,7 @@
  * functions by name, declined changes and column statements as data, composed by `migrationDdlOf` in
  * `src/lib/db/migration-ddl/`
  * (spec 5.3, docs/providers/CONTRACT.md, clause S-19); this file only orders them and quotes every identifier with the
- * engine's declared identifier quoting. It reads the served engine and never a type id. The live regression probe was
- * tests/live/schema-diff-dialects.ts (at 06446c4c0), deleted with Oracle's move into its package, its last engine.
+ * engine's declared identifier quoting. It reads the served engine and never a type id.
  *
  * A diff is not a complete migration plan: source constraint names and
  * cross-table dependency order are not recorded here, and a foreign key's
@@ -79,7 +78,7 @@ function tableLabel(table: TableDiff): string {
 
 /**
  * Whether the migration may write table DDL for this object. Only a table: a view, a materialized view or a stream
- * that differs is named in a comment, because `ALTER TABLE` on a view alters nothing it should (MySQL measured: the
+ * that differs is named in a comment, because `ALTER TABLE` on a view alters nothing it should (measured: the
  * migration wrote `ALTER TABLE \`v1\` MODIFY COLUMN ...` for a view). An object whose reading declared no kind, a
  * snapshot from before the object model, is treated as a table, as it always was.
  */
@@ -89,8 +88,8 @@ function isTableDdlTarget(table: TableDiff): boolean {
 
 /**
  * The comment that stands where a non-table object's DDL would be. It also says that a view left in place can stop an
- * ALTER or DROP below: PostgreSQL refuses to change the type of a column a view reads ("cannot alter type of a column
- * used by a view or rule"), so the script rolls back until that view is dropped first and recreated after.
+ * ALTER or DROP below: an engine may refuse to change the type of a column a view reads, so the script rolls back
+ * until that view is dropped first and recreated after.
  */
 function skippedObject(table: TableDiff): string {
   return `-- Skipped ${tableLabel(table)} (${commentName(table.kind ?? "")}): only tables are created, altered or dropped here; change it by hand. If it reads a table changed below, drop it before this script and recreate it after.`;
@@ -152,11 +151,10 @@ function generateCreateTable(table: TableDiff, spec: TableDdlWritten, quote: Quo
   }
 
   // Indexes, less the one the PRIMARY KEY line above already builds. An engine that reports
-  // its key's index in the index list (PostgreSQL's `<table>_pkey`, MySQL's `PRIMARY`) creates
+  // its key's index in the index list (such as `<table>_pkey` or `PRIMARY`) creates
   // that index with the constraint, so emitting it again aborts the migration: measured on
-  // PostgreSQL 18.6, `CREATE UNIQUE INDEX "ui_t_pkey"` after the CREATE TABLE is
-  // `relation "ui_t_pkey" already exists` (#1395), and MySQL refuses an index named
-  // `PRIMARY`. The index is recognised by what it is, a unique index over exactly the key's
+  // two shipped engines, one refused the second index as already existing (#1395), and the other refuses an index
+  // named `PRIMARY`. The index is recognised by what it is, a unique index over exactly the key's
   // columns, because its name is the engine's own choice. The columns are compared as a set,
   // since the PRIMARY KEY line is written in table order and `IndexDiff` carries no primary
   // flag; so a second unique index over the same columns, in any order, is skipped with it.

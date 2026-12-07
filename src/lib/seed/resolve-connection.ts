@@ -244,7 +244,7 @@ function resolveInlineConnection(connection: DatabaseConnection, session: Princi
   refuseReadRoots(connection);
   const engine = inlineEngineRecord(connection);
   refuseOperatorOnlyFields(connection, engine);
-  // `managed` is the operator's grant (BigQuery and Firestore read it to use server credentials).
+  // `managed` is the operator's grant (an engine that reads it uses server credentials).
   return { connection: { ...connection, managed: false }, engine };
 }
 

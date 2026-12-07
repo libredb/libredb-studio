@@ -54,18 +54,18 @@ function diffColumns(sourceCols: readonly ColumnSchema[], targetCols: readonly C
     }
     // Compare the SQL TEXT where the provider gave one, which is the quantity the migration
     // generator emits, and fall back to the value where it did not. Presence, not truthiness:
-    // MariaDB reports `DEFAULT ''` as the value "" with the expression "''", and a column
+    // a decoding provider reports `DEFAULT ''` as the value "" with the expression "''", and a column
     // with no default at all as neither field, so a `||` fallback collapses the two onto the
     // same string and reports no change for a real difference, in both directions. Reading
     // the text first also makes a snapshot taken before the decoding, which stored the
     // catalog text in `defaultValue`, compare EQUAL to the same unchanged table read today.
     // One stale case it does NOT settle, measured and accepted rather than repaired: a
-    // pre-decoding MariaDB snapshot stored the four-character keyword `NULL` for a column
+    // pre-decoding snapshot of such an engine stored the four-character keyword `NULL` for a column
     // with NO default, and today that column carries neither field, so such a snapshot
     // reports one "Default changed: NULL -> none" per no-default column and one MODIFY that
     // changes nothing. Reading the keyword as absence here would put back the very ambiguity
     // #795 removed, since `NULL` is also a value a column can really default to.
-    // A second one, same verdict (#1031): a MySQL snapshot taken before SchemaDiff read the
+    // A second one, same verdict (#1031): a snapshot of another engine taken before SchemaDiff read the
     // DDL holds only the catalog's value, and today's reading carries the SQL text too, so it
     // reports "Default changed: abc -> 'abc'" for every default the server spells with quotes
     // or as an expression (string, date, enum, binary, expression). A bare number is the same

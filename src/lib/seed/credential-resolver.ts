@@ -12,24 +12,24 @@ const RESOLVABLE_FIELDS = [
   "user",
   "host",
   "database",
-  // The warehouse (I16): the compute a Databend Cloud DSN or a Snowflake account names, which a deployment keeps
-  // beside its host, so a seeded `${DATABEND_WAREHOUSE}` is resolved rather than sent as a literal warehouse name.
+  // The warehouse (I16): the compute an engine's DSN or account names, which a deployment keeps
+  // beside its host, so a seeded `${WAREHOUSE}` is resolved rather than sent as a literal warehouse name.
   "warehouse",
-  // S3's signing region, kept beside the endpoint in a deployment's environment, so a seeded `${S3_REGION}` is
+  // The signing region, kept beside the endpoint in a deployment's environment, so a seeded `${REGION}` is
   // resolved rather than signed for literally.
   "region",
-  // Kubernetes' API path (also RabbitMQ's Path prefix) and TLS server name: parts of the address a deployment keeps
+  // The API path prefix and TLS server name: parts of the address a deployment keeps
   // beside its host, so a seeded `${RANCHER_CLUSTER_PATH}` is resolved rather than sent as a literal path.
   "apiPath",
   "tlsServerName",
-  // Snowflake's sign-in method, PEM key, passphrase and role. The key and its passphrase are the credential a
+  // The sign-in method, PEM key, passphrase and role. The key and its passphrase are the credential a
   // deployment keeps in a Secret, and a multi-line PEM passes through unchanged, as the TLS material below does; the
   // method and the role sit beside them in the same environment.
   "authMethod",
   "privateKey",
   "privateKeyPassphrase",
   "role",
-  // Elasticsearch API key pair (#708). A seeded `${ELASTIC_API_KEY_ID}` / `${vault:...}`
+  // The API key pair (#708). A seeded `${API_KEY_ID}` / `${vault:...}`
   // that is not on this list is sent literally and the cluster answers 401 on a key
   // that works. Both halves, not one: either left unresolved is a half-filled pair
   // the transport will silently fall back from.
@@ -41,7 +41,7 @@ const RESOLVABLE_FIELDS = [
   "agentUser",
   "agentPassword",
   // The TLS material (#1089), read and written under `ssl` and named by this dotted path in
-  // an error. On a Kubernetes control-plane etcd the node's client certificate and key are
+  // an error. On a cluster's control-plane key-value store the node's client certificate and key are
   // the only credential, and the chart mounts the seed file from a ConfigMap, so a reference
   // is how they come from a Secret with no private key in the ConfigMap. A multi-line PEM
   // passes through unchanged: the patterns match the reference, never the value. The key

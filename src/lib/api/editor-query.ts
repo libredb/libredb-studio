@@ -361,13 +361,13 @@ export function executeViewsFor(timeout: number, caller: AbortSignal): ExecuteVi
  * A SINGLE STATEMENT CAN LEAVE A TRANSACTION OPEN, SO THE RUN ENDS ITS SCOPE (D74, D87;
  * docs/providers/CONTRACT.md, clause C-60).
  *
- * MEASURED 2026-09-15 against PostgreSQL 18.4 through the query route with the real
+ * MEASURED 2026-09-15 against one shipped engine through the query route with the real
  * provider and the real process-wide cache: a lone `BEGIN` answered 200 and released
- * its pooled client in status `T`, and the next request on the same cached provider,
+ * its pooled client inside the open transaction, and the next request on the same cached provider,
  * which is any other signed-in user of that stored connection, ran its `CREATE TABLE`
  * inside that stranger's transaction, answered 200, and an independent reader saw no
  * such table. Driven the other way the loss is loud: a `BEGIN` followed by a statement
- * naming a missing relation leaves the client in `E` and the next request answers 500.
+ * naming a missing relation leaves the client in a failed transaction and the next request answers 500.
  *
  * Ending the run's transaction was tried once before and REVERTED, because the ender named
  * one shared pointer: it rolled back whichever client anybody had recorded last, which

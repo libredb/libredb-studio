@@ -66,7 +66,7 @@ import { hostCore } from "@/lib/provider-host/instance";
  * Deadlines. Each read waits until its own deadline, `executeDeadlineFor` taken at that read's start, the target's
  * statement timeout plus `EXECUTE_SLACK_MS`, and until the caller's signal, the request's: the rule each tree read
  * follows. The orchestration starts every panel read of a dashboard in one turn, within 0.06 ms of each other as
- * measured on PostgreSQL on the editor's pool and on a pool of two (2026-11-24), so a per-read deadline is the
+ * measured on one shipped engine on the editor's pool and on a pool of two (2026-11-24), so a per-read deadline is the
  * dashboard's to within that, and the dashboard has no deadline of its own.
  *
  * `readGrantedPanel` and `readGrantedHealth` are the agent's curated readings' reads (src/lib/agent/tools.ts, clause

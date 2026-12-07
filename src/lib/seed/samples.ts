@@ -90,10 +90,11 @@ export interface PackageSamples {
  * The engine ids the built-in samples are listed in the order of, distribution/sample-order.json read once when this
  * module loads (./sample-order); a file that is not a sample order stops the load by name.
  *
- * The SQLite sample leads, and the order is the point: a client with no saved active connection opens the first one
- * listed, so the first sample is what a new administrator lands on. Agent mode executes statements on SQLite
- * (its engine record's `grants.agentExecution`, src/lib/db/claim-grants.ts), and the SQLite sample offers every agent workflow, where
- * the LibreDB one offers no plan or profile workflow. An operator's own seed connections still lead both.
+ * The order is the point: a client with no saved active connection opens the first one listed, so the first sample
+ * is what a new administrator lands on. Agent mode executes statements only on an engine whose record grants
+ * `grants.agentExecution` (src/lib/db/claim-grants.ts), so the leading sample is one that offers every agent
+ * workflow, where the LibreDB one offers no plan or profile workflow. An operator's own seed connections still lead
+ * both.
  */
 export const SAMPLE_ORDER: readonly string[] = readSampleOrder(sampleOrderFile);
 

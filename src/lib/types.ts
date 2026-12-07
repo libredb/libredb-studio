@@ -56,16 +56,14 @@ export const ENVIRONMENT_LABELS: Record<ConnectionEnvironment, string> = {
  * (see `readBooleanTLS` in src/lib/db/connection-string/shared.ts for the rule).
  *
  * `verify-ca` checks the chain and `verify-full` also the server name. That split is honoured
- * where the driver exposes the name check on its own - Oracle's `sslServerDNMatch` and
- * mysql2's `verifyIdentity` do, and mysql2's also holds for `verify-system`; the other Node TLS
- * drivers cannot separate the two, so both land on `rejectUnauthorized: true` there and each
- * provider doc says so. etcd's gRPC adapter could
- * separate them and checks the name in both all the same, by decision, so that one mode means
- * one thing across engines (#1089 E5).
+ * where the driver exposes the name check on its own, and two shipped drivers do, one of them also for
+ * `verify-system`; the other Node TLS drivers cannot separate the two, so both land on `rejectUnauthorized: true`
+ * there and each provider doc says so. One gRPC adapter could separate them and checks the name in both all the
+ * same, by decision, so that one mode means one thing across engines (#1089 E5).
  *
  * Adding a member here widens a published type (src/exports/types.ts), so every switch and
- * lookup table over SSLMode has to answer for it: the providers listed above, the seed schema
- * (src/lib/seed/types.ts), the PostgreSQL storage backend and the connection form.
+ * lookup table over SSLMode has to answer for it: every provider that reads the mode, the seed schema
+ * (src/lib/seed/types.ts), Studio's storage backends and the connection form.
  */
 export type SSLMode = "disable" | "require" | "verify-system" | "verify-ca" | "verify-full";
 
@@ -195,7 +193,7 @@ export interface DatabaseConnection {
   user?: string;
   password?: string;
   database?: string;
-  /** Trino: the session schema used to resolve unqualified table names. */
+  /** The session schema used to resolve unqualified table names, on an engine whose connection group declares it. */
   schema?: string;
   connectionString?: string;
   /** Query timeout in milliseconds. Unset uses the provider default of 60 seconds. */
@@ -206,117 +204,99 @@ export interface DatabaseConnection {
   group?: string;
   ssl?: SSLConfig;
   sshTunnel?: SSHTunnelConfig;
-  serviceName?: string; // Oracle: service name (e.g. ORCL, XEPDB1)
-  instanceName?: string; // MSSQL: named instance (e.g. SQLEXPRESS)
+  serviceName?: string; // The service name an engine's listener routes by, where its connection group declares it.
+  instanceName?: string; // The named instance on the host, where the engine's connection group declares it.
   /**
-   * Cassandra: the local data centre the driver balances against (e.g. `datacenter1`).
+   * The local data centre the driver balances against (e.g. `datacenter1`), on an engine whose connection group
+   * declares it.
    *
-   * Not an optimisation and not an optional refinement: `cassandra-driver` REFUSES to
-   * connect without it ("'localDataCenter' is not defined in Client options and also
-   * was not specified in constructor", measured on 4.9.0), and names the data centres
-   * it did find when the value is wrong. No other engine here needs a topology answer
-   * from the connection, which is why it is a field of its own rather than a reuse of
-   * `serviceName`.
+   * Not an optimisation and not an optional refinement: the one shipped driver that reads it REFUSES to
+   * connect without it, and names the data centres it did find when the value is wrong. A topology
+   * answer from the connection is a question of its own, which is why it is a field of its own rather than a
+   * reuse of `serviceName`.
    */
   localDataCenter?: string;
   /**
-   * MongoDB: the database the credentials live in (`?authSource=admin`).
+   * The database the credentials live in (`?authSource=admin`), on an engine whose connection group declares it.
    *
-   * Not the same question as `database`, which is the one being opened. MongoDB
-   * stores users in a database of their own, and the driver authenticates against
+   * Not the same question as `database`, which is the one being opened. A document engine
+   * may store users in a database of their own, and the driver authenticates against
    * whichever database the URI names when nothing says otherwise - so the ordinary
    * deployment, users in `admin` and data elsewhere, could not be reached through the
    * form fields at all: it failed as a credentials error, which is what it looks like
-   * and is not what it is. No other engine here separates the two, which is why this
+   * and is not what it is. Separating the two is a question of its own, which is why this
    * is a field of its own rather than a reuse of `database`.
    */
   authSource?: string;
   /**
-   * Db2: connect with no TLS although the password then crosses the network in cleartext (#786).
+   * Connect with no TLS although a secret then crosses the network in cleartext (#786), on an engine whose
+   * connection group declares it.
    *
-   * An explicit acceptance of a risk, and never a default. A stock Db2 server without TLS offers
-   * only DRDA SECMEC 3, user and cleartext password, so the Db2 provider REFUSES a connection with
-   * no TLS unless this is `true`, and then asks db2-node for that mechanism by name, which 1.0.24
-   * and later refuse to fall back to otherwise (`docs/providers/db2.md`, section 3.3). Read by Db2 and by both
+   * An explicit acceptance of a risk, and never a default. An engine that reads it REFUSES a connection that would
+   * send its password, token or other secret with no TLS to a host that is not loopback (for some, also outside a
+   * tunnel) unless this is `true`; what counts as the secret, and which endpoints the rule covers, is each
+   * provider package's own rule, stated in its document. Among the engines that read it are both
    * InfluxDB types (`influxdb`, `influxdb3`, InfluxDB spec I7), each of which refuses a non-empty secret
-   * with TLS off, to a host that is not loopback and outside a tunnel, unless this is `true`. Oxia reads
-   * it too (DECISIONS O7): its bearer token crosses the network on every call, so an Oxia connection with
-   * a token and no TLS to a host other than this machine is refused unless this is `true`. Databend reads it
-   * for its password, which it refuses to send with no TLS to a host that is not loopback unless this is `true`.
-   * S3-compatible object storage reads it for the connection itself: the secret access key signs and is never
-   * sent, but listings and previews are, so a connection with no TLS to a host that is not loopback and outside
-   * a tunnel is refused unless this is `true`, signed or unsigned. RabbitMQ reads it for both endpoints, the
-   * management API and the AMQP port: a password without TLS to a host that is not this machine is refused on both
-   * unless this is `true`. Read by no other engine: each of those either encrypts the password itself or follows its
-   * own driver's default.
+   * with TLS off, to a host that is not loopback and outside a tunnel, unless this is `true`. An engine that does not
+   * read it either encrypts the password itself or follows its own driver's default.
    */
   allowInsecureAuth?: boolean;
   /**
-   * Databend and Snowflake: the warehouse the statements of this connection run on. Databend sends it as the
-   * `X-DATABEND-WAREHOUSE` header; Databend Cloud requires one and resumes a suspended warehouse on the first
-   * statement, billing while it runs, and self-hosted Databend leaves it empty. Snowflake sends it as the `warehouse`
-   * field of every request body; it is optional there, and empty means the user's default warehouse. It picks
-   * compute, not the catalog, and it is not a secret. Absent and empty are one value. Read by no other engine.
+   * The warehouse the statements of this connection run on, on an engine whose connection group declares it. Each
+   * provider sends it in its own way, and whether one is required, and what empty means, is the provider's rule. It
+   * picks compute, not the catalog, and it is not a secret. Absent and empty are one value.
    */
   warehouse?: string;
   /**
-   * S3-compatible object storage only: the region every request is signed for, the region part of the SigV4 credential
-   * scope. Absent and empty are one value, meaning `us-east-1`. Garage refuses every request signed for a region
-   * other than its `s3_region`; MinIO started with `MINIO_SITE_REGION` refuses bucket and object requests signed for
-   * another region but answers ListBuckets signed for `us-east-1`; RustFS accepts any region. The provider's refusal
-   * names the region the server expects. It names no credential and no address, and it is not a secret. Read by no
-   * other engine.
+   * The region every request is signed for, on an engine whose connection group declares it. What absent means,
+   * and how a server answers a request signed for another region, is the provider's rule. It names no credential
+   * and no address, and it is not a secret. Absent and empty are one value.
    */
   region?: string;
   /**
-   * Kubernetes and RabbitMQ: a server path prefix every API request is sent under, each with its own rule, which the
-   * provider applies before any request. Kubernetes: such as `/k8s/clusters/c-1` behind a Rancher proxy; it starts
-   * with `/` and names segments of letters, digits, dots, hyphens, underscores, tildes, colons or `@`, with no `api`,
-   * `apis`, `proxy`, `namespaces`, `nodes`, `services`, `pods`, `openapi` or `version` segment, no `//`, `.` or `..`
-   * segment, `%`, query or fragment. RabbitMQ, labelled Path prefix: the management API's path, for
-   * `management.path_prefix` or a reverse proxy location such as `/rabbitmq`; it starts with `/` and takes a plain
-   * path with no `%`, `?` or `#`, no empty, `.` or `..` segment, and no segment `api`. For both, one trailing `/` is
-   * removed, so `/` alone is no prefix. It picks which cluster or broker answers behind one host and port, so it is part
-   * of the connection's identity. Absent and empty are one value. Read by no other engine.
+   * A server path prefix every API request is sent under, on an engine whose connection group declares it, such as a
+   * reverse proxy location; each provider applies its own rule for the segments it accepts before any request. It
+   * picks which server answers behind one host and port, so it is part of the connection's identity. Absent and
+   * empty are one value.
    */
   apiPath?: string;
   /**
-   * Kubernetes only: the namespaces the object tree lists, at most 1,000 DNS-1123 labels separated by commas or
-   * spaces. When set, the provider makes no namespace list call, which a namespace-bound identity may not make. It
-   * changes what is shown, not which cluster is asked or as whom. Absent and empty are one value. Read by no other
-   * engine.
+   * The namespaces the object tree lists, on an engine whose connection group declares it, at most 1,000 DNS-1123
+   * labels separated by commas or spaces. When set, the provider makes no namespace list call, which a
+   * namespace-bound identity may not make. It changes what is shown, not which server is asked or as whom. Absent
+   * and empty are one value.
    */
   namespaces?: string;
   /**
-   * Kubernetes only: the host name the API server's certificate is checked against and sent as SNI, a kubeconfig's
-   * `tls-server-name`, where it differs from Host. Absent and empty mean Host, or the SSH tunnel's far end. Read by
-   * no other engine.
+   * The host name the server's certificate is checked against and sent as SNI, where it differs from Host, on an
+   * engine whose connection group declares it. Absent and empty mean Host, or the SSH tunnel's far end.
    */
   tlsServerName?: string;
   /**
-   * BigQuery only: where its jobs run (`EU`, `US`, `europe-west3`, ...). Absent, the provider takes the default
-   * dataset's location, else the one most datasets share. Absent and empty are one value. Read by no other engine.
+   * Where the engine's jobs run (`EU`, `US`, `europe-west3`, ...), on an engine whose connection group declares it.
+   * What absent reads as is the provider's rule. Absent and empty are one value.
    */
   location?: string;
   /**
-   * Snowflake only: how the connection signs in, `keypair` (a key-pair JWT signed with `privateKey`) or `pat` (a
-   * programmatic access token in `password`). Absent reads as `keypair`. Read by no other engine, and not the SSH
+   * How the connection signs in, on an engine whose connection group declares it: `keypair` (a key-pair JWT signed
+   * with `privateKey`) or `pat` (a programmatic access token in `password`). Absent reads as `keypair`. Not the SSH
    * tunnel's `sshTunnel.authMethod`, which is a field of another feature.
    */
   authMethod?: "keypair" | "pat";
   /**
-   * Snowflake only: the contents of the PEM private key the key-pair JWT is signed with, PKCS#8 or PKCS#1, encrypted
-   * or not. Never a path: the provider reads no file. A secret. Read by no other engine; `ssl.clientKey` and the SSH
-   * tunnel's `privateKey` are other features' fields. NETCONF (#1724) reads the same two fields for
-   * the device's SSH key, because they hold the same thing: a private key and its passphrase.
+   * The contents of a PEM private key, PKCS#8 or PKCS#1, encrypted or not, on an engine whose connection group
+   * declares it: the key a key-pair JWT is signed with, or a device's SSH key (#1724), since both hold the same
+   * thing, a private key and its passphrase. Never a path: the provider reads no file. A secret. `ssl.clientKey` and
+   * the SSH tunnel's `privateKey` are other features' fields.
    */
   privateKey?: string;
-  /** Snowflake and NETCONF: the passphrase of an encrypted `privateKey`. A secret. Absent and empty are one value. */
+  /** The passphrase of an encrypted `privateKey`. A secret. Absent and empty are one value. */
   privateKeyPassphrase?: string;
   /**
-   * Snowflake only: the role every statement of this connection runs as, sent on every request, case preserved; a
-   * double-quoted name is exact, a bare one is folded to upper case by Snowflake. Required by the provider. It decides
-   * what the connection can read and change, so it is part of the connection's identity. Read by no other engine.
+   * The role every statement of this connection runs as, sent on every request, case preserved, on an engine whose
+   * connection group declares it; how the server folds a bare name, and whether the provider requires one, is the
+   * provider's rule. It decides what the connection can read and change, so it is part of the connection's
+   * identity.
    */
   role?: string;
   /**
@@ -330,8 +310,8 @@ export interface DatabaseConnection {
    * a scan, and pressing it reads exactly what opening the connection would have.
    *
    * A per-connection answer rather than a global setting, because the connection is
-   * what knows: the same deployment holds a five-table SQLite sample and a 40,000-object
-   * Oracle owner, and the flag follows the one that hurts.
+   * what knows: the same deployment holds a five-table embedded sample and a 40,000-object
+   * schema owner, and the flag follows the one that hurts.
    */
   skipObjectScan?: boolean;
   /**
@@ -369,12 +349,11 @@ export interface DatabaseConnection {
    */
   agentReadRoots?: readonly string[];
   /**
-   * Elasticsearch only (#708): an API key pair, sent as `Authorization: ApiKey
+   * An API key pair (#708), on an engine whose connection group declares it, sent as `Authorization: ApiKey
    * base64(apiKeyId:apiKeySecret)` in preference to `user`/`password` when both halves
    * are set (each half trimmed first). Half a pair (one field with no other) is not a
    * shorter key, so it falls back to `user`/`password` rather than sending a key built
-   * from an empty secret. OpenSearch refuses the pair: nothing has measured whether
-   * its security plugin accepts the same scheme.
+   * from an empty secret. An engine that has not measured the scheme refuses the pair.
    *
    * `apiKeyId` is classified `secret` in secret-fields.ts, not `public` the way
    * `user` is: unlike a name an operator chose, it is one generated, opaque half of a
@@ -397,9 +376,8 @@ export interface ColumnSchema {
    * The type this column's declared type is BUILT ON, where the engine distinguishes the
    * two, and absent where it does not.
    *
-   * SQL Server alias types are why it exists. `Person.PersonPhone.PhoneNumber` is declared
-   * `Phone`, which is an alias over `nvarchar`, and `Person.Person.FirstName` is `Name` over
-   * the same: the alias is what a person wants to SEE, and it is what `type` carries and
+   * Alias types are why it exists. A column declared `Phone`, an alias over `nvarchar`, and one
+   * declared `Name` over the same: the alias is what a person wants to SEE, and it is what `type` carries and
    * what the object browser renders. It is not what a reader can DECIDE on. Anything that
    * matches a declared type against a spelling it knows - which columns get a text shape
    * test, which cannot be counted, which have no equality operator - is matching a name the
@@ -415,11 +393,11 @@ export interface ColumnSchema {
    * The type as the engine prints the declaration, modifier included, where that
    * spelling differs in kind from {@link type}.
    *
-   * PostgreSQL is why it exists. `format_type(atttypid, NULL)` is the unqualified
-   * base name (`character varying`, `numeric`, `vector`) and that is what `type`
+   * An engine whose catalog prints the base name apart from its modifier is why it exists. The unqualified
+   * base name (`character varying`, `numeric`, `vector`) is what `type`
    * stays, because a reader that matches a column against a spelling it knows —
    * autocomplete, migration DDL, the agent's schema capture, the diagram's numeric
-   * test — is matching the base name. `format_type(atttypid, atttypmod)` is what a
+   * test - is matching the base name. The declaration with its modifier is what a
    * person needs in order to write the column: `character varying(50)`,
    * `numeric(12,2)`, `vector(1536)`. The column tooltip and the object detail show
    * this field. A column with no modifier (`text`, `integer`, `text[]`) is given
@@ -438,14 +416,12 @@ export interface ColumnSchema {
    * What the column defaults to, as the provider reads it, and NOT one single kind of string
    * across the fleet.
    *
-   * On most providers it is the engine's own catalog TEXT, copied out unchanged: PostgreSQL
-   * reports `nextval('app.orders_id_seq'::regclass)` here, SQL Server `((0))`. On MySQL and
-   * MariaDB it is the DECODED value, `abc` rather than `'abc'`, because MariaDB reports the
-   * default as the expression its author wrote and showing that to a reader showed a default
-   * nobody wrote (#795). SQLite, libSQL and DuckDB report it the same way MariaDB does and
-   * decode it the same way (#1029).
+   * On most providers it is the engine's own catalog TEXT, copied out unchanged, such as
+   * `nextval('app.orders_id_seq'::regclass)` or `((0))`. On others it is the DECODED value, `abc` rather than
+   * `'abc'`, because a catalog that reports the default as the expression its author wrote showed a reader a
+   * default nobody wrote (#795, #1029).
    *
-   * ClickHouse is neither. Its provider answers the bare expression for kind `DEFAULT` and
+   * One shipped engine is neither. Its provider answers the bare expression for kind `DEFAULT` and
    * CONSTRUCTS `MATERIALIZED a + b` for the other kinds, so the field there names its own
    * clause and is not pasteable after the word DEFAULT. The migration generator reads that
    * clause back out of the field for exactly that, and the half of it that was never applied
@@ -464,19 +440,18 @@ export interface ColumnSchema {
    * different field from a reader that is DISPLAYING. Where both are set, `defaultValue` is
    * the VALUE the column defaults to, which is what the object browser shows; this is what
    * goes after the word DEFAULT, and a reader EMITTING SQL must prefer it. The two are
-   * genuinely different strings: MariaDB's `DEFAULT 'abc'` has the value `abc` and the
-   * expression `'abc'`, and `CREATE TABLE t (note varchar(20) DEFAULT abc)` is ERROR 1054 on
-   * that server while `DEFAULT 'abc'` is accepted (measured on 12.3.2).
+   * genuinely different strings: `DEFAULT 'abc'` has the value `abc` and the
+   * expression `'abc'`, and a server that decodes refused `DEFAULT abc` while `DEFAULT 'abc'` is accepted.
    *
    * A provider sets it where it DECODED {@link defaultValue} out of the catalog text. Absence
    * is therefore not negligence and not "there is no expression": on the providers that copy
    * the catalog out unchanged it says `defaultValue` already IS the text, and a reader
    * emitting SQL should use that.
    *
-   * Two engines are absent for their own reasons rather than that one. MySQL reports the
-   * evaluated value with an EXTRA that cannot say whether the text is SQL - `abc` is a value,
-   * `b'1'` and `0x616263` are SQL, all three carry an empty EXTRA - so it declares nothing
-   * here rather than inventing a quoting rule, and what that costs is issue #1031. ClickHouse
+   * Two engines are absent for their own reasons rather than that one. One reports the
+   * evaluated value with a catalog note that cannot say whether the text is SQL - `abc` is a value,
+   * `b'1'` and `0x616263` are SQL, all three carry the same note - so it declares nothing
+   * here rather than inventing a quoting rule, and what that costs is issue #1031. The other
    * builds a clause-naming string rather than a value, which is a third case this field does
    * not model; see {@link defaultValue} and issue #1032.
    */
@@ -496,10 +471,10 @@ export interface ColumnSchema {
   /**
    * Whether this column can be named in a projection (a SELECT list).
    *
-   * Search engines (Elasticsearch, OpenSearch) map types that their SQL surfaces refuse to project
-   * by name — e.g. `flattened` on Elasticsearch, or `flat_object`, `unsigned_long` and `version`
-   * on OpenSearch (#1459). Introspection lists the column so the schema tree is honest about the
-   * mapping, but sets this to `false` so starter query generators leave it out of the SELECT list.
+   * Search engines map types that their SQL surfaces refuse to project
+   * by name, e.g. `flattened`, `flat_object`, `unsigned_long` and `version` (#1459). Introspection lists the column
+   * so the schema tree is honest about the mapping, but sets this to `false` so starter query generators leave it out
+   * of the SELECT list.
    *
    * Absent means projectable (`true`), which is the case for ordinary columns across all engines.
    */
@@ -512,7 +487,7 @@ export interface IndexSchema {
   unique: boolean;
 }
 
-/** A PostgreSQL EXCLUDE constraint: its name and `pg_get_constraintdef()` definition. */
+/** An EXCLUDE constraint: its name and the definition the engine's catalog prints. */
 export interface ExclusionConstraintSchema {
   name: string;
   definition: string;
@@ -540,14 +515,14 @@ export interface QueryWarning {
   message: string;
   /**
    * The engine's own identifier for the notice, when it reported one. Carried
-   * verbatim rather than normalized - Couchbase numbers its warnings while other
-   * engines label them with a string - and omitted entirely by an engine that
+   * verbatim rather than normalized - one engine numbers its warnings while others
+   * label them with a string - and omitted entirely by an engine that
    * reports no identifier, rather than claiming a zero.
    */
   code?: number | string;
   /**
    * The level the engine raised it at, as the server spells it (`WARNING`, `NOTICE`), which
-   * may be localized (`lc_messages`), when it reports one. A PostgreSQL-wire server sends
+   * may be localized, when it reports one. A wire-compatible server sends
    * both levels through the same channel (#1401), and `table "t" does not exist, skipping`
    * is not a warning.
    */
@@ -606,9 +581,9 @@ export interface QueryResult {
    * values by these names, so no two columns read one value.
    * Providers keep the names apart in one of three ways. Most name the columns through `uniqueFieldNames`
    * (`src/lib/db/utils/result-fields.ts`): a SQL provider reads its rows positionally and keys them by those
-   * names, and a document store renames an empty key (`uniquelyKeyedRows`). Oracle's driver numbers a repeat
-   * itself (`ID_1`). Cassandra refuses a result with a repeated name, because its driver has already kept
-   * only one of the values.
+   * names, and a document store renames an empty key (`uniquelyKeyedRows`). Some drivers number a repeat
+   * themselves (`ID_1`). An engine whose driver has already kept only one of the values refuses a result with a
+   * repeated name.
    */
   fields: string[];
   rowCount: number;
@@ -645,7 +620,7 @@ export interface QueryResult {
    */
   vectorColumns?: Readonly<Record<string, VectorColumn>>;
   /**
-   * Every result set the text produced, in order, when it produced MORE than one: a T-SQL
+   * Every result set the text produced, in order, when it produced MORE than one: a
    * batch sent as one request (#1312), or a procedure that returns several. `rows`, `fields`
    * and `columnTypes` above stay the first set's, as they always were. **Absent** for a text
    * with one result set or none.
@@ -707,7 +682,7 @@ export interface SourceTabState {
   /**
    * WHICH part the reader is editing, and never a boolean (#789 Phase 3, discussion #778).
    *
-   * Per part and not per tab, so two parts of one Oracle package can hold two independent drafts,
+   * Per part and not per tab, so two parts of one package object can hold two independent drafts,
    * the writable buffer can only ever be the part on screen, and a part switch is what leaves edit
    * mode. A boolean would have to be read together with `activePartId` at every site, and the pair
    * can disagree.
@@ -770,7 +745,7 @@ export interface QueryTab {
    * The numbered database this tab's statements belong to, when the tab was opened against one
    * that is NOT the connection's own session database.
    *
-   * WHY THE TAB CARRIES IT. A key lives in exactly one numbered database, and Redis has no
+   * WHY THE TAB CARRIES IT. A key lives in exactly one numbered database, and a key-value engine may have no
    * database-qualified key syntax: the database is a property of the CONNECTION (`SELECT n`) and
    * never of the statement. `GET report:daily` therefore names the key and cannot name the database
    * it is in, so the same statement sent on a connection sitting in another database reads a

@@ -207,13 +207,12 @@ export interface SchemaTableItem {
   /**
    * Whether accepting the table inserts its container too: true when the container is known
    * and is not the session's default one. A bare name outside it is a name the engine does not
-   * resolve, measured on PostgreSQL 18.6 as `relation "regions" does not exist` for a table of
-   * a schema off the search path (#1397).
+   * resolve, measured on one shipped engine for a table of a schema off the search path (#1397).
    */
   qualify?: boolean;
   /**
    * Whether a qualified insert is labelled with its address (`dataset.table`) rather than the bare name, so one name
-   * held by many containers reads as many tables. Set where tables need a container (BigQuery).
+   * held by many containers reads as many tables. Set where tables need a container.
    */
   labelQualified?: boolean;
 }
@@ -237,7 +236,7 @@ export interface SchemaCompletionCache {
   quoteSegment?: (segment: string) => string;
   /**
    * How a qualified name is written and read where the engine spells a container segment
-   * itself (`containerNameSpelling`, Apache Spark): `containerSpellingOf`. Absent on every
+   * itself (`containerNameSpelling`): `containerSpellingOf`. Absent on every
    * other engine, where a qualified insert is its segments each written by `quoteSegment`, and
    * a typed qualifier is bare names, one per segment.
    */
@@ -455,15 +454,14 @@ export function registerSQLCompletionProvider(
       const typedQualifier = typed.text;
       // Preserve ordinary identifiers; quote catalog names only when needed
       // to preserve case, escape special characters, or avoid keywords.
-      // A dialect with its own quoting rule keeps it (PostgreSQL's keyword-aware quote_ident rule and Oracle's
-      // upper-case one, which their provider packages state as data); every other
-      // dialect quotes through the connection's capabilities, so a MySQL `e2e-other` or a SQL Server
-      // segment with a space is written in a form the engine parses.
+      // A dialect with its own quoting rule keeps it (a keyword-aware rule or an upper-case one, which the
+      // provider packages state as data); every other dialect quotes through the connection's capabilities, so a
+      // segment such as `e2e-other` or one with a space is written in a form the engine parses.
       const quoteSegment = schemaCompletionCache.quoteSegment;
       const ownFormat = completion.formatSegment;
       const formatSegment = (segment: string) =>
         ownFormat !== null ? ownFormat(segment) : quoteSegment === undefined ? segment : quoteSegment(segment);
-      // An address is written whole where the engine spells a container segment itself: Spark's
+      // An address is written whole where the engine spells a container segment itself: a
       // namespace `a.b` is `a`.`b` there, and one quoted segment would name a namespace `a.b`.
       const formatPath = (path: readonly string[]) =>
         spelling === undefined ? path.map(formatSegment).join(".") : spelling.quotePath(path);
@@ -487,9 +485,9 @@ export function registerSQLCompletionProvider(
       // A typed qualifier that names a CONTAINER (`sales.`, `e2e_other.`, `demo.`) offers that
       // container's tables, which are inserted by their own segment because the qualifier is
       // already in the text. It is matched against the trailing segments of each table's
-      // container path, so `db.sales.` and `sales.` both reach a SQL Server `[db, sales]`. A
+      // container path, so `db.sales.` and `sales.` both reach a container path `[db, sales]`. A
       // segment the engine spells itself holds its parts, and the qualifier names whole segments:
-      // `a.b.` reaches a Spark namespace `a.b`, while `b.` does not, nor `x.y.` a namespace `` `x.y` ``.
+      // `a.b.` reaches a spelled namespace `a.b`, while `b.` does not, nor `x.y.` a namespace `` `x.y` ``.
       const qualifierSegments = typed.names.map((name) => name.toLowerCase());
       const inTypedContainer = (table: SchemaTableItem) => {
         const container = table.container;
@@ -557,8 +555,8 @@ export function registerSQLCompletionProvider(
       // Dot-triggered: Show columns for specific table or alias
       if (lastChar === ".") {
         const textToDot = line.substring(0, position.column - 1);
-        // Only a dialect whose completions introduce quoted table names reads one back (PostgreSQL and Oracle, whose
-        // provider packages state the quote as data).
+        // Only a dialect whose completions introduce quoted table names reads one back (one whose provider package
+        // states the quote as data).
         // Other dialects retain their existing bare-identifier lookup.
         const quotedIdentifier = completion.readQuotedQualifier?.(textToDot);
         const identifier = (quotedIdentifier ?? textToDot.match(/(\w+)\.$/)?.[1])?.toLowerCase();

@@ -235,7 +235,7 @@ function healthFailureSentence(engine: EngineRecord, error: unknown, scrub: Prov
  * `DatabaseConfigError` carrying the rule's sentence, marked `not-sent`, so this path refuses exactly the connections
  * the dialog refuses, with the same sentence, and answers as a provider's own refusal does (clause M-33).
  *
- * `execution` is the editor file-access posture the caller derived (non-admin DuckDB file
+ * `execution` is the editor file-access posture the caller derived (a non-admin role's file
  * access): it opens the session opened here with the right posture. `route` is the label every log line carries. `failure.logged` is set true when
  * a failure of the open this rejects with was logged here already, as a provider package's (`isPackageFailure`), so a
  * caller that logs the failures it answers writes no second line (the route passes it to `createErrorResponse`).
@@ -313,11 +313,11 @@ export async function testConnection(
       #498): a provider package's editor session holds it, under either posture, since a package's session is never
       lent. The test then opens its own session under the posture of the session that holds the file
       (`singleWriterFileHolder`, the server's record of that session's open), whatever the caller's: the package of a
-      single-writer file serves a second open under the holder's configuration from the holder's database (DuckDB's
-      package through its instance cache), refuses one under another configuration while the file is held, and a
-      read-only open beside the writer is refused on some platforms (Windows, for DuckDB's package). The posture gives
-      the test no reach: Test Connection sends no statement, so only the package's own Test Connection check and its
-      health read run on the session, and the session is closed at once, dropping only its own reference.
+      single-writer file serves a second open under the holder's configuration from the holder's database (through
+      the package's instance cache), refuses one under another configuration while the file is held, and a
+      read-only open beside the writer is refused on some platforms (Windows, for one shipped package). The posture
+      gives the test no reach: Test Connection sends no statement, so only the package's own Test Connection check
+      and its health read run on the session, and the session is closed at once, dropping only its own reference.
     */
     const holder = engine.grants.singleWriterFile ? singleWriterFileHolder(effective) : null;
     /**
@@ -347,8 +347,8 @@ export async function testConnection(
       /*
         The cautions, read only from what this test opened, and only where the record offers them
         (`offers.testCautions`). A connect can succeed onto something other than what was asked for, and the
-        server's own caution is the only sign: Materialize opens a session on a database
-        that does not exist and says so in a startup NOTICE (#1401). Carried on both
+        server's own caution is the only sign: a wire-compatible server opened a session on a database
+        that does not exist and said so in a startup notice (#1401). Carried on both
         answers below, so a plain "Connection successful" no longer hides it.
         A package's open named its declared cautions, read from the session it answered (`packageCautions`),
         and its package's Test Connection check answers the rest (`packageCheckCautions`).
@@ -375,11 +375,11 @@ export async function testConnection(
         replaced: health is the richest surface a provider has, so a failure
         here is worth telling the user about - but it is not the connection.
 
-        Measured 2026-08-24 against scylladb/scylla:2026.2.4: eight of the Cassandra
-        provider's surfaces answer and `getHealth()` threw `Keyspace system_views does
-        not exist`, because ScyllaDB has no such keyspace. The route answered
-        `success: false`, the dialog gates its save on that answer, and a ScyllaDB
-        connection could not be created at all. StarRocks and SingleStore sit on the
+        Measured 2026-08-24 against a wire-compatible server: eight of its
+        provider's surfaces answered and `getHealth()` threw, because the server lacks
+        a catalog the health read names. The route answered
+        `success: false`, the dialog gates its save on that answer, and a connection
+        to that server could not be created at all. Other wire-compatible servers sit on the
         same gate for reasons of their own.
 
         So a health failure after a successful connect is reported as a degraded

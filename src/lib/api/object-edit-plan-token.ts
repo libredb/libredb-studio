@@ -9,9 +9,9 @@
  * inline caller-supplied connection carrying superuser credentials and with a managed seed
  * connection whose roles admit `*`. What it buys is a LIE IN THE AUDIT: the apply route records
  * the object path, the kind and the strategy and may never record the statement, so a forged plan
- * would write a true-looking row about an object that was never touched. And on Redis the premise
- * does not hold at all: that measurement covers SQL engines, so for the one non-SQL engine in the
- * day-one set this may be a genuinely new capability and the token is a real boundary.
+ * would write a true-looking row about an object that was never touched. And on the key-value engine of the
+ * day-one set the premise does not hold at all: that measurement covers SQL engines, so for the one non-SQL engine
+ * in that set this may be a genuinely new capability and the token is a real boundary.
  */
 import { SignJWT, jwtVerify } from "jose";
 import { getJwtSecret } from "@/lib/config/auth-env";
