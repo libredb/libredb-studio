@@ -66,7 +66,6 @@
         "hostPathFields": [],
         "opensLocalFile": false,
         "agentCredential": {
-          "form": "secret",
           "supersededBy": []
         },
         "dialog": {
@@ -1179,16 +1178,13 @@
           "writeReach": "none",
           "readsFileAccessPosture": false,
           "deniedFileAccessRefusal": null,
-          "singleWriterFile": false,
           "readRootsRequired": false,
           "agentCredentialForm": "token",
-          "maskingExemptColumns": null,
           "exposable": true,
           "statementRead": true,
           "metadataReadChangesState": false,
           "agentCredentialRequired": false,
           "opensLocalFile": false,
-          "hostPathFields": [],
           "serverLevelWithoutDatabase": false,
           "sshTunnel": null,
           "agentCredential": {
@@ -1201,20 +1197,15 @@
             "index-stats",
             "health"
           ],
-          "catalogReadCommandShaped": false,
-          "servesOneSession": null,
           "agentExecution": true,
           "ownWords": "scrubbed",
           "redaction": {
             "kind": "none"
           },
           "readsSqlText": false,
-          "confirmExemptForms": [],
           "decidesAlone": true,
           "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
-          "languageSha256": "3f4d8912600ae81a05aceea2bf89900295c1b65a16c77059e674d4927c7b8f64",
-          "connectionFieldClasses": [],
-          "metadataEndpoint": false
+          "languageSha256": "3f4d8912600ae81a05aceea2bf89900295c1b65a16c77059e674d4927c7b8f64"
         },
         "reasons": {
           "writeReach": "As Qdrant (#1566 spec 3.5): every console request is a read, the provider has no maintenance operation, and it refuses every route that is not a read, and every request that would wake a cold tenant, before any request.",

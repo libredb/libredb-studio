@@ -64,7 +64,6 @@
         "hostPathFields": [],
         "opensLocalFile": false,
         "agentCredential": {
-          "form": "pair",
           "supersededBy": []
         },
         "dialog": {
@@ -502,16 +501,13 @@
           "writeReach": "open",
           "readsFileAccessPosture": false,
           "deniedFileAccessRefusal": null,
-          "singleWriterFile": false,
           "readRootsRequired": false,
           "agentCredentialForm": null,
-          "maskingExemptColumns": null,
           "exposable": true,
           "statementRead": true,
           "metadataReadChangesState": false,
           "agentCredentialRequired": false,
           "opensLocalFile": false,
-          "hostPathFields": [],
           "serverLevelWithoutDatabase": false,
           "sshTunnel": "Apache Cassandra does not run through an SSH tunnel: the tunnel forwards one address, and the driver reaches every other node of the ring at the address that node advertises. Connect to the cluster directly, or turn the tunnel off.",
           "agentCredential": {
@@ -523,8 +519,6 @@
             "sessions",
             "health"
           ],
-          "catalogReadCommandShaped": false,
-          "servesOneSession": null,
           "agentExecution": true,
           "ownWords": "scrubbed",
           "redaction": {
@@ -532,12 +526,7 @@
             "nameQuote": null
           },
           "readsSqlText": true,
-          "confirmExemptForms": [],
-          "decidesAlone": false,
-          "grammarSha256": "6077b7b2806c3a5302eeef3b6f6e68dd0e24cdac42aeaa5eceb52d78caca0091",
-          "languageSha256": null,
-          "connectionFieldClasses": [],
-          "metadataEndpoint": false
+          "grammarSha256": "6077b7b2806c3a5302eeef3b6f6e68dd0e24cdac42aeaa5eceb52d78caca0091"
         },
         "reasons": {
           "statementRead": "Opened on its own: run_read_query runs under the boundary agent mode uses, a role proven before every statement to hold only SELECT on the connection's keyspace, on a server that enforces it, and a provider check that sends one SELECT of that keyspace or of system_schema (packages/provider-cassandra/src/agent-boundary.ts).",

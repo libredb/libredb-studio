@@ -12,7 +12,13 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { version } from "@libredb/libredb";
-import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { composeEngineGrant } from "@libredb/provider-sdk/compose";
+import {
+  compileManifestValidator,
+  composeObjectModel,
+  type EngineGrant,
+  type ProviderManifest,
+} from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
@@ -47,8 +53,8 @@ describe("the manifest", () => {
   });
 
   test("the grants equal the legacy register row but readsSqlText, decidesAlone, languageSha256 and metadataEndpoint", () => {
-    const grants = engine?.grants?.grants as Record<string, unknown> | undefined;
-    const { decidesAlone, languageSha256, readsSqlText, metadataEndpoint, ...kept } = grants ?? {};
+    const grants: Record<string, unknown> = { ...composeEngineGrant(engine?.grants as EngineGrant).grants };
+    const { decidesAlone, languageSha256, readsSqlText, metadataEndpoint, ...kept } = grants;
     const legacy: Record<string, unknown> = legacyRow.grants;
     const {
       decidesAlone: legacyDecidesAlone,

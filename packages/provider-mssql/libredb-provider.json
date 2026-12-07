@@ -80,7 +80,6 @@
         "hostPathFields": [],
         "opensLocalFile": false,
         "agentCredential": {
-          "form": "pair",
           "supersededBy": []
         },
         "dialog": {
@@ -577,16 +576,13 @@
           "writeReach": "open",
           "readsFileAccessPosture": false,
           "deniedFileAccessRefusal": null,
-          "singleWriterFile": false,
           "readRootsRequired": false,
           "agentCredentialForm": null,
-          "maskingExemptColumns": null,
           "exposable": true,
           "statementRead": true,
           "metadataReadChangesState": false,
           "agentCredentialRequired": false,
           "opensLocalFile": false,
-          "hostPathFields": [],
           "serverLevelWithoutDatabase": false,
           "sshTunnel": null,
           "agentCredential": {
@@ -602,8 +598,6 @@
             "storage",
             "health"
           ],
-          "catalogReadCommandShaped": false,
-          "servesOneSession": null,
           "agentExecution": true,
           "ownWords": "scrubbed",
           "redaction": {
@@ -611,12 +605,7 @@
             "nameQuote": "["
           },
           "readsSqlText": true,
-          "confirmExemptForms": [],
-          "decidesAlone": false,
-          "grammarSha256": "a6b08df204d5a594610aedeb4f2fd475be2c40090669cd3a67616cef47a2deff",
-          "languageSha256": null,
-          "connectionFieldClasses": [],
-          "metadataEndpoint": false
+          "grammarSha256": "a6b08df204d5a594610aedeb4f2fd475be2c40090669cd3a67616cef47a2deff"
         },
         "reasons": {
           "agentExecution": "This engine has no read-only transaction of any kind, so the open verifies that the session's principal cannot write, and each statement is then admitted one at a time by asking the optimizer to compile it without running it.",

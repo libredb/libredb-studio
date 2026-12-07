@@ -62,7 +62,6 @@
         "hostPathFields": [],
         "opensLocalFile": false,
         "agentCredential": {
-          "form": "pair",
           "supersededBy": []
         },
         "dialog": {
@@ -1074,16 +1073,13 @@
           "writeReach": "guarded",
           "readsFileAccessPosture": false,
           "deniedFileAccessRefusal": null,
-          "singleWriterFile": false,
           "readRootsRequired": false,
           "agentCredentialForm": null,
-          "maskingExemptColumns": null,
           "exposable": true,
           "statementRead": true,
           "metadataReadChangesState": false,
           "agentCredentialRequired": false,
           "opensLocalFile": false,
-          "hostPathFields": [],
           "serverLevelWithoutDatabase": false,
           "sshTunnel": null,
           "agentCredential": {
@@ -1096,20 +1092,15 @@
             "index-stats",
             "health"
           ],
-          "catalogReadCommandShaped": false,
-          "servesOneSession": null,
           "agentExecution": true,
           "ownWords": "scrubbed",
           "redaction": {
             "kind": "none"
           },
           "readsSqlText": false,
-          "confirmExemptForms": [],
           "decidesAlone": true,
           "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
-          "languageSha256": "64b7ee3ef9fba0e8b077aef48976b3bcb00c0417c90173f33518f9d13b384162",
-          "connectionFieldClasses": [],
-          "metadataEndpoint": false
+          "languageSha256": "64b7ee3ef9fba0e8b077aef48976b3bcb00c0417c90173f33518f9d13b384162"
         },
         "reasons": {
           "writeReach": "Its provider refuses Load and Release before any request while the mode holds, and every v1 console request is a read (vector-family E8).",

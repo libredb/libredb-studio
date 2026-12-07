@@ -645,16 +645,13 @@
           "singleWriterFile": true,
           "readRootsRequired": false,
           "agentCredentialForm": null,
-          "maskingExemptColumns": null,
           "exposable": true,
           "statementRead": true,
           "metadataReadChangesState": false,
           "agentCredentialRequired": false,
           "opensLocalFile": true,
-          "hostPathFields": [],
           "serverLevelWithoutDatabase": false,
           "sshTunnel": "DuckDB opens a file on the Studio server, so there is no address for an SSH tunnel to forward to. Turn the tunnel off: edit the connection and save it again.",
-          "agentCredential": null,
           "statementLanguage": "sql",
           "agentReadings": [
             "table-stats",
@@ -662,7 +659,6 @@
             "storage",
             "health"
           ],
-          "catalogReadCommandShaped": false,
           "servesOneSession": "It keeps one read-write handle per database file, as its single-writer file grant records, so a second session would be a second handle on the file.",
           "agentExecution": true,
           "ownWords": "scrubbed",
@@ -671,12 +667,7 @@
             "nameQuote": null
           },
           "readsSqlText": true,
-          "confirmExemptForms": [],
-          "decidesAlone": false,
-          "grammarSha256": "f99d28e327715ee0bf7f3814e072795c39534b8e69901c49f7b11777019c9aa2",
-          "languageSha256": null,
-          "connectionFieldClasses": [],
-          "metadataEndpoint": false
+          "grammarSha256": "f99d28e327715ee0bf7f3814e072795c39534b8e69901c49f7b11777019c9aa2"
         },
         "reasons": {
           "readsFileAccessPosture": "The engine whose editor handle opens under the posture: external access off for every role but admin, and for every role on a seed a non-admin role can use. SQLite refuses a denied handle instead.",

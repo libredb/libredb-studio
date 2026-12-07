@@ -7,7 +7,6 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type {
-  AgentCredentialForm,
   AgentCredentialFormClaim,
   BlockCommentRule,
   BracketRule,
@@ -34,6 +33,7 @@ import type {
   ProcedureBodies,
   ScriptFacts,
   ScriptUnit,
+  SeedAgentCredentialForm,
   SelectFieldName,
   SqlDialect,
   StatementRedaction,
@@ -142,7 +142,7 @@ describe("the vocabularies", () => {
     const parity: [
       Equal<ManifestMaintenanceOperation, MaintenanceOperation>,
       Equal<FieldName, ConnectionField>,
-      Equal<AgentCredentialForm, SeedAgentCredential["form"]>,
+      Equal<SeedAgentCredentialForm, SeedAgentCredential["form"]>,
       Equal<ManifestFieldPlacement, FieldPlacement>,
       Equal<ManifestHostUriScheme, HostUriScheme>,
       Equal<ManifestCredentialWarning["kind"], CredentialWarning["kind"]>,

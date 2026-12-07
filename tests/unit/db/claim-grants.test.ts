@@ -9,7 +9,14 @@ import { describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { LEGACY_KEY, parseGrantRegister, type RegisterGrants, type RegisterRow } from "@libredb/grant-register";
+import {
+  LEGACY_KEY,
+  parseGrantRegister,
+  type RegisterGrants,
+  type RegisterPackageRow,
+  type RegisterRow,
+  registerRefusals,
+} from "@libredb/grant-register";
 import { type AbsentReadingMember, absentReading } from "@libredb/provider-sdk/absent-readings";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import type { StatementRedaction } from "@libredb/provider-sdk/manifest";
@@ -35,6 +42,7 @@ import { CURATED_OPERATION_KINDS, type CuratedOperationKind } from "@/lib/db/ope
 import { type EngineRecord, forgetServerCatalog, installServerCatalog, serverEngine } from "@/lib/db/server-catalog";
 import { composeServerCatalog, declaredSqlTextRequest } from "@/lib/db/server-catalog-compose";
 import { projectClaimRequests } from "@/lib/db/engine-catalog/projection";
+import { manifestGrantRows } from "@/lib/provider-host/manifest-grants";
 import type {
   AgentClaims,
   ClaimRequestEntry,
@@ -46,9 +54,13 @@ import type {
 import {
   admittedFor,
   admittedManifest,
+  hostPathGrants,
   packageRow,
   PLANTED_HOST_PATH_FIELDS,
+  withDeclaredFields,
+  withHostPathFields,
   withLoosestClaims,
+  withMetadataEndpoint,
   withStatementLanguageData,
 } from "../../helpers/package-catalog";
 import { type Input, valueInputs } from "../../helpers/value-inputs";
@@ -963,6 +975,48 @@ describe("Studio's grant of each connection claim", () => {
     expect(grantOf(UNRECORDED, request({}, {}, { agentCredential: requested }), null).agentCredential).toBeNull();
   });
 
+  test("a declaration's seed agent credential request takes the form its form claim names", () => {
+    // The manifest states no seed form: the request's form is the one the agent credential form claim names
+    // (seedAgentCredentialForm), and the row grants it only where its own form is that one.
+    const forms = [
+      ["pair", "pair"],
+      ["dedicated-user", "dedicated-pair"],
+      ["token", "secret"],
+      ["service-account-key", "secret"],
+    ] as const;
+    for (const [claim, form] of forms) {
+      const id = `acmeseed${claim.replaceAll("-", "")}`;
+      const [declared] = admittedManifest(id, (engine) => {
+        engine.policy = { ...engine.policy, agentCredentialForm: claim };
+        engine.connection.agentCredential = { supersededBy: [] };
+      }).engines;
+      if (declared === undefined) throw new Error(`the planted manifest of ${id} has no engine`);
+      const requested = projectClaimRequests([declared])[id].connection.agentCredential;
+      expect({ claim, requested }).toEqual({ claim, requested: { form, supersededBy: [] } });
+      const granting = rowWith(UNRECORDED, { agentCredential: { form, supersededBy: [] } });
+      const other = form === "secret" ? "pair" : "secret";
+      const refusing = rowWith(UNRECORDED, { agentCredential: { form: other, supersededBy: [] } });
+      const of = (row: RegisterRow) =>
+        grantOf(UNRECORDED, request({}, {}, { agentCredential: requested }), row).agentCredential;
+      expect({ claim, granted: of(granting) }).toEqual({ claim, granted: { form, supersededBy: [] } });
+      expect({ claim, granted: of(refusing) }).toEqual({ claim, granted: null });
+    }
+  });
+
+  test("a declaration that states a seed credential beside the form claim none is refused by name", () => {
+    // The validator refuses such a manifest (agent-credential-without-form), so a declaration that reaches the
+    // projection with one is a host defect, refused by name rather than read as no credential.
+    const [declared] = admittedManifest("acmeseednone", (engine) => {
+      engine.connection.agentCredential = { supersededBy: [] };
+    }).engines;
+    if (declared === undefined) throw new Error("the planted manifest of acmeseednone has no engine");
+    const beside = { ...declared, policy: { ...declared.policy, agentCredentialForm: "none" as const } };
+
+    expect(() => projectClaimRequests([beside])).toThrow(
+      "acmeseednone states a seed agent credential beside the agent credential form claim none, which takes no agent credential",
+    );
+  });
+
   test("a declaration that leaves its agent readings out requests none", () => {
     // The engine leaves the list out, an engine's only spelling of none (#3252), so a row granting a reading grants none.
     const [leftOut] = admittedManifest("acmenoreadings", (engine) => {
@@ -1785,6 +1839,291 @@ describe("Studio's grant of an engine whose pinned segments leave a member out",
 
     expect(grantedUnder("acmeconfirming", stating, () => {}, {}).reviewedGrammar).toBe(false);
     expect(grantedUnder("acmeconfirming", stating, stating, {}).reviewedGrammar).toBe(true);
+  });
+});
+
+describe("Studio's grant of an engine whose manifest grant leaves a member out", () => {
+  /** The members a manifest's grant may leave out where it grants nothing for them (#3253). */
+  const LEFT_OUT = [
+    "singleWriterFile",
+    "maskingExemptColumns",
+    "exposable",
+    "statementRead",
+    "hostPathFields",
+    "agentCredential",
+    "statementLanguage",
+    "agentReadings",
+    "catalogReadCommandShaped",
+    "servesOneSession",
+    "agentExecution",
+    "confirmExemptForms",
+    "decidesAlone",
+    "languageSha256",
+    "connectionFieldClasses",
+    "metadataEndpoint",
+  ] as const;
+  type LeftOut = (typeof LEFT_OUT)[number];
+  type EngineEdit = NonNullable<Parameters<typeof admittedManifest>[1]>;
+  type ManifestEdit = NonNullable<Parameters<typeof admittedManifest>[3]>;
+  /** The absent reading of grant member `member`. */
+  const noneOf = (member: LeftOut): unknown =>
+    absentReading(`engines[].grants.grants.${member}` as AbsentReadingMember);
+  /** A register row's grants with every member a manifest's grant may leave out removed. */
+  const keptOf = (grants: Partial<RegisterGrants>): Record<string, unknown> =>
+    Object.fromEntries(Object.entries(grants).filter(([member]) => !(LEFT_OUT as readonly string[]).includes(member)));
+  /** The members of `packageRow`'s grants a manifest's grant states whatever it leaves out. */
+  const KEPT = keptOf(packageRow({ name: "acme", version: "1.0.0", digest: "sha256:0" }, "acme").grants);
+
+  /**
+   * Planted engine `id` edited by `edit`, its manifest by `editManifest`, whose manifest's grant states `grant`: the
+   * admitted package, the rows `manifestGrantRows` builds from the manifest, and the digests of the engine's own text.
+   */
+  const planted = (id: string, edit: EngineEdit, grant: Record<string, unknown>, editManifest?: ManifestEdit) => {
+    const manifest = admittedManifest(
+      id,
+      (engine) => {
+        edit(engine);
+        (engine as Record<string, unknown>).grants = { grants: structuredClone(grant) };
+      },
+      [],
+      editManifest,
+    );
+    const pkg = admittedFor(`${id}-package`, manifest);
+    return { pkg, rows: manifestGrantRows(pkg, manifest) };
+  };
+  /** The digests of planted engine `id` edited by `edit`, as a row that reviewed its text states them. */
+  const digestsOf = (id: string, edit: EngineEdit, editManifest?: ManifestEdit) => {
+    const [engine] = admittedManifest(id, edit, [], editManifest).engines;
+    if (engine === undefined) throw new Error(`the planted manifest of ${id} has no engine`);
+    return engineDigests(engine);
+  };
+  /** The record Studio serves engine `id` of `pkg` under the package rows `rows`, none for no row. */
+  const served = (
+    pkg: ReturnType<typeof admittedFor>,
+    id: string,
+    rows: readonly RegisterPackageRow[],
+  ): EngineRecord => {
+    installServerCatalog(composeServerCatalog([pkg], [], STUDIO_GRANT_REGISTER.withPackageRows([...rows])));
+    const answer = serverEngine(id);
+    forgetServerCatalog();
+    if (answer.kind !== "served") throw new Error(`answered ${answer.kind}`);
+    return answer.engine;
+  };
+
+  test("a manifest grant that leaves all sixteen members out is read as the register row that states each at its none", () => {
+    const { pkg, rows } = planted("acmefewest", withLoosestClaims, KEPT);
+    const statingNones = packageRow(pkg, "acmefewest");
+
+    expect(LEFT_OUT.map((member): unknown[] => [member, statingNones.grants[member]])).toEqual(
+      LEFT_OUT.map((member) => [member, noneOf(member)]),
+    );
+    expect(rows).toEqual([statingNones]);
+    expect(served(pkg, "acmefewest", rows).grants).toEqual(served(pkg, "acmefewest", [statingNones]).grants);
+  });
+
+  /** The text field `acmeRegion` the engine declares for itself, asking to be stored as identity. */
+  const REGION = withDeclaredFields([{ name: "acmeRegion", class: "identity", cacheKey: false }]);
+  const languageData: EngineEdit = (engine) => withStatementLanguageData(engine);
+  const metadataEndpoint = withMetadataEndpoint("ACME_METADATA_OPT_IN", null, "169.254.169.254");
+  const nothing: EngineEdit = () => {};
+  /**
+   * Each member: the request the planted engine makes, the grant members stated beside it whatever it leaves out (a
+   * function of the digests of the engine's own text), the value that grants it, the output it moves, that output
+   * where the member is left out, and whether an engine with no row reads the same there; a member no row decides
+   * otherwise is a host fact.
+   */
+  const MEMBERS: readonly (readonly [
+    LeftOut,
+    EngineEdit,
+    ManifestEdit | undefined,
+    (digests: ReturnType<typeof engineDigests>) => Record<string, unknown>,
+    unknown,
+    (record: EngineRecord) => unknown,
+    unknown,
+  ])[] = [
+    [
+      "singleWriterFile",
+      withLoosestClaims,
+      undefined,
+      () => ({}),
+      true,
+      ({ grants }) => [grants.singleWriterFile, grants.ungrantedRefusals],
+      [false, UNGRANTED_SINGLE_WRITER_FILE_SENTENCE],
+    ],
+    [
+      "maskingExemptColumns",
+      withLoosestClaims,
+      undefined,
+      () => ({}),
+      { column: "^acme_id$", reason: "An opaque id no rule needs to mask." },
+      ({ grants }) => grants.maskingExemptColumns,
+      null,
+    ],
+    // MCP exposes an engine that requires an agent credential only beside one, so the row requires none.
+    [
+      "exposable",
+      withLoosestClaims,
+      undefined,
+      () => ({ agentCredentialRequired: false }),
+      true,
+      ({ grants }) => grants.exposable,
+      false,
+    ],
+    ["statementRead", withLoosestClaims, undefined, () => ({}), true, ({ grants }) => grants.statementRead, false],
+    [
+      "hostPathFields",
+      withHostPathFields(),
+      undefined,
+      () => ({ connectionFieldClasses: hostPathGrants().connectionFieldClasses }),
+      [...PLANTED_HOST_PATH_FIELDS],
+      ({ offers }) => offers.hostFiles,
+      false,
+    ],
+    [
+      "agentCredential",
+      withLoosestClaims,
+      undefined,
+      () => ({}),
+      { form: "pair", supersededBy: [] },
+      ({ grants }) => grants.agentCredential,
+      null,
+    ],
+    [
+      "statementLanguage",
+      withLoosestClaims,
+      undefined,
+      () => ({}),
+      "sql",
+      ({ grants }) => grants.statementLanguage,
+      null,
+    ],
+    ["agentReadings", withLoosestClaims, undefined, () => ({}), ["sessions"], ({ grants }) => grants.agentReadings, []],
+    [
+      "catalogReadCommandShaped",
+      withLoosestClaims,
+      undefined,
+      () => ({}),
+      true,
+      ({ grants }) => grants.catalogReadCommandShaped,
+      false,
+    ],
+    [
+      "servesOneSession",
+      nothing,
+      undefined,
+      () => ({}),
+      "The tree reads the editor's session.",
+      ({ grants }) => grants.servesOneSession,
+      null,
+    ],
+    ["agentExecution", nothing, undefined, () => ({}), true, ({ grants }) => grants.agentExecution, false],
+    [
+      "confirmExemptForms",
+      (engine) => {
+        const { grammar } = engine.sqlText as { grammar: Record<string, unknown> };
+        grammar.confirmExemptForms = [["DROP", "SNAPSHOT"]];
+      },
+      undefined,
+      ({ grammarSha256 }) => ({ grammarSha256 }),
+      [["DROP", "SNAPSHOT"]],
+      ({ grants }) => grants.confirmExemptForms,
+      [],
+    ],
+    [
+      "decidesAlone",
+      languageData,
+      undefined,
+      (digests) => ({ ...digests }),
+      true,
+      ({ grants }) => grants.decidesAlone,
+      false,
+    ],
+    [
+      "languageSha256",
+      languageData,
+      undefined,
+      ({ grammarSha256 }) => ({ grammarSha256 }),
+      "the digest of the engine's own data",
+      ({ grants }) => grants.reviewedLanguage,
+      false,
+    ],
+    [
+      "connectionFieldClasses",
+      REGION,
+      undefined,
+      () => ({}),
+      [{ field: "acmeRegion", class: "identity" }],
+      ({ grants }) => grants.connectionFieldClasses.find(({ field }) => field === "acmeRegion")?.class,
+      "secret",
+    ],
+    ["metadataEndpoint", nothing, metadataEndpoint, () => ({}), true, ({ grants }) => grants.metadataEndpoint, false],
+  ];
+
+  test("the table names each member a grant may leave out once", () => {
+    expect(MEMBERS.map(([member]) => member)).toEqual([...LEFT_OUT]);
+  });
+
+  test.each(MEMBERS)(
+    "a grant that leaves %s out grants what its none granted, and what no row grants where the member matters",
+    (member, edit, editManifest, beside, granting, output, leftOutOutput) => {
+      const id = `acme${member.toLowerCase()}`;
+      const digests = digestsOf(id, edit, editManifest);
+      const stated = granting === "the digest of the engine's own data" ? digests.languageSha256 : granting;
+      const grant = { ...KEPT, ...beside(digests) };
+      const leftOut = planted(id, edit, grant, editManifest);
+      const grantingRows = planted(id, edit, { ...grant, [member]: stated }, editManifest);
+      const statingNone = packageRow(leftOut.pkg, id, {
+        ...grant,
+        [member]: noneOf(member),
+      } as Partial<RegisterGrants>);
+
+      // The left-out member is written at its none: the row is the one that states it.
+      expect(leftOut.rows).toEqual([statingNone]);
+      expect(output(served(leftOut.pkg, id, leftOut.rows))).toEqual(leftOutOutput);
+      expect(output(served(leftOut.pkg, id, [statingNone]))).toEqual(leftOutOutput);
+      // An engine with no row reads the same.
+      expect(output(served(leftOut.pkg, id, []))).toEqual(leftOutOutput);
+      // The member matters: stated at a value that grants, the output moves.
+      expect(output(served(grantingRows.pkg, id, grantingRows.rows))).not.toEqual(leftOutOutput);
+    },
+  );
+
+  test("an engine with a granted host path field whose grant leaves connectionFieldClasses out is refused at every open, where no row offers no host file", () => {
+    const id = "acmehostpaths";
+    const { pkg, rows } = planted(id, withHostPathFields(), { ...KEPT, hostPathFields: [...PLANTED_HOST_PATH_FIELDS] });
+    const leftOut = served(pkg, id, rows);
+    const statingNone = served(pkg, id, [
+      packageRow(pkg, id, { hostPathFields: [...PLANTED_HOST_PATH_FIELDS], connectionFieldClasses: [] }),
+    ]);
+    const noRow = served(pkg, id, []);
+
+    // Stricter than no row, as the row stating no field class is: the row's host files stand, and every open is refused.
+    expect(leftOut.grants).toEqual(statingNone.grants);
+    expect(leftOut.grants.ungrantedRefusals).toBe(UNGRANTED_HOST_PATH_SENTENCE);
+    expect([noRow.grants.ungrantedRefusals, noRow.offers.hostFiles]).toEqual([null, false]);
+  });
+
+  test("a grant that leaves languageSha256 out reviews no statement language data: an engine that states data is granted no language under it, and an engine that states none keeps the SQL language its row grants", () => {
+    // An engine stating data and requesting its language: a grant that leaves the digest out reviews no data, so its
+    // language is not granted, and a grant of that language beside no digest is refused by the register.
+    const requestingAcmeql: EngineEdit = (engine) => {
+      withStatementLanguageData(engine);
+      (engine as Record<string, unknown>).agent = { statementLanguage: "acmeql" };
+    };
+    const id = "acmestating";
+    const { grammarSha256 } = digestsOf(id, requestingAcmeql);
+    const stating = planted(id, requestingAcmeql, { ...KEPT, grammarSha256 });
+    const record = served(stating.pkg, id, stating.rows);
+    expect([record.grants.statementLanguage, record.grants.reviewedLanguage]).toEqual([null, false]);
+    const granting = planted(id, requestingAcmeql, { ...KEPT, grammarSha256, statementLanguage: "acmeql" });
+    expect(registerRefusals(granting.rows, []).map(({ rule, pointer }) => [rule, pointer])).toEqual([
+      ["package-language-unreviewed", "/0/grants/languageSha256"],
+    ]);
+
+    // An engine stating no data whose row grants SQL: a left-out digest is the review of no data, so SQL stands.
+    const sql = planted("acmesql", withLoosestClaims, { ...KEPT, statementLanguage: "sql" });
+    const sqlRecord = served(sql.pkg, "acmesql", sql.rows);
+    expect([sqlRecord.grants.statementLanguage, sqlRecord.grants.reviewedLanguage]).toEqual(["sql", false]);
   });
 });
 

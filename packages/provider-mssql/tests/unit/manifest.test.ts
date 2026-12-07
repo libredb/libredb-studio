@@ -10,7 +10,13 @@
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { composeEngineGrant } from "@libredb/provider-sdk/compose";
+import {
+  compileManifestValidator,
+  composeObjectModel,
+  type EngineGrant,
+  type ProviderManifest,
+} from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import { MSSQL_OBJECT_MODEL } from "../../src/session";
@@ -158,7 +164,7 @@ describe("the manifest", () => {
   test("the grants equal the legacy register row, its reasons byte for byte", () => {
     // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
     // The digests are of the manifest's own text, restated when #3253 left its none members out.
-    expect(engine?.grants?.grants).toEqual({
+    expect(composeEngineGrant(engine?.grants as EngineGrant).grants).toEqual({
       ...legacyRow.grants,
       ...engineDigests(engine as NonNullable<typeof engine>),
       metadataEndpoint: false,

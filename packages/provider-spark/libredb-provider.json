@@ -601,38 +601,24 @@
           "writeReach": "open",
           "readsFileAccessPosture": false,
           "deniedFileAccessRefusal": null,
-          "singleWriterFile": false,
           "readRootsRequired": false,
           "agentCredentialForm": null,
-          "maskingExemptColumns": null,
           "exposable": true,
-          "statementRead": false,
           "metadataReadChangesState": false,
           "agentCredentialRequired": false,
           "opensLocalFile": false,
-          "hostPathFields": [],
           "serverLevelWithoutDatabase": false,
           "sshTunnel": null,
-          "agentCredential": null,
-          "statementLanguage": null,
           "agentReadings": [
             "health"
           ],
-          "catalogReadCommandShaped": false,
-          "servesOneSession": null,
-          "agentExecution": false,
           "ownWords": "scrubbed",
           "redaction": {
             "kind": "sql",
             "nameQuote": null
           },
           "readsSqlText": true,
-          "confirmExemptForms": [],
-          "decidesAlone": false,
-          "grammarSha256": "125c0f67c9cfdf1f1625d8bbce8f6dc89209fa19cc503c563312197aa68f49af",
-          "languageSha256": null,
-          "connectionFieldClasses": [],
-          "metadataEndpoint": false
+          "grammarSha256": "125c0f67c9cfdf1f1625d8bbce8f6dc89209fa19cc503c563312197aa68f49af"
         },
         "reasons": {
           "agentCredential": "Null although the granted agent credential form is the pair: this engine signs in with a secret and no user, so a user and a password cannot open it."

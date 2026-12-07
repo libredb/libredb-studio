@@ -18,9 +18,11 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { type ConfirmationReading, type RequestReading, readFunctionSlots } from "@libredb/provider-sdk/calls";
+import { composeEngineGrant } from "@libredb/provider-sdk/compose";
 import {
   type AgentRequestForm,
   admitDeclaredRequest,
+  type EngineGrant,
   type ProviderManifest,
   type StatementLanguageData,
   composeStatementLanguageData,
@@ -424,9 +426,9 @@ describe("the etcdctl arm", () => {
   });
 
   test("the grant offers the tool: etcd is exposable, and the read the tool runs is the agent's", () => {
-    expect(engine?.grants?.grants.exposable).toBe(true);
-    expect(engine?.grants?.grants.statementRead).toBe(true);
-    expect(engine?.grants?.grants.statementLanguage).toBe(data.name);
+    expect(composeEngineGrant(engine?.grants as EngineGrant).grants.exposable).toBe(true);
+    expect(composeEngineGrant(engine?.grants as EngineGrant).grants.statementRead).toBe(true);
+    expect(composeEngineGrant(engine?.grants as EngineGrant).grants.statementLanguage).toBe(data.name);
     expect(legacy.admission.readOperation).toBe("etcdctl.query.read");
   });
 });

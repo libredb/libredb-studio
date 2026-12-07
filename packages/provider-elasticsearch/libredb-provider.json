@@ -71,7 +71,6 @@
         "hostPathFields": [],
         "opensLocalFile": false,
         "agentCredential": {
-          "form": "pair",
           "supersededBy": [
             "apiKeyId",
             "apiKeySecret"
@@ -405,16 +404,13 @@
           "writeReach": "open",
           "readsFileAccessPosture": false,
           "deniedFileAccessRefusal": null,
-          "singleWriterFile": false,
           "readRootsRequired": false,
           "agentCredentialForm": null,
-          "maskingExemptColumns": null,
           "exposable": true,
           "statementRead": true,
           "metadataReadChangesState": false,
           "agentCredentialRequired": false,
           "opensLocalFile": false,
-          "hostPathFields": [],
           "serverLevelWithoutDatabase": false,
           "sshTunnel": null,
           "agentCredential": {
@@ -431,7 +427,6 @@
             "health"
           ],
           "catalogReadCommandShaped": true,
-          "servesOneSession": null,
           "agentExecution": true,
           "ownWords": "scrubbed",
           "redaction": {
@@ -439,12 +434,7 @@
             "nameQuote": null
           },
           "readsSqlText": true,
-          "confirmExemptForms": [],
-          "decidesAlone": false,
-          "grammarSha256": "975822fea30dcc6c4610e29eaf2508aebe2ab2e7ae19099c30d60cf7ecab3f03",
-          "languageSha256": null,
-          "connectionFieldClasses": [],
-          "metadataEndpoint": false
+          "grammarSha256": "975822fea30dcc6c4610e29eaf2508aebe2ab2e7ae19099c30d60cf7ecab3f03"
         },
         "reasons": {
           "writeReach": "As Druid: the SQL grammar has no write, and Studio sends whatever the editor holds.",
@@ -543,7 +533,6 @@
         "hostPathFields": [],
         "opensLocalFile": false,
         "agentCredential": {
-          "form": "pair",
           "supersededBy": []
         }
       },
@@ -874,16 +863,13 @@
           "writeReach": "open",
           "readsFileAccessPosture": false,
           "deniedFileAccessRefusal": null,
-          "singleWriterFile": false,
           "readRootsRequired": false,
           "agentCredentialForm": null,
-          "maskingExemptColumns": null,
           "exposable": true,
           "statementRead": true,
           "metadataReadChangesState": false,
           "agentCredentialRequired": false,
           "opensLocalFile": false,
-          "hostPathFields": [],
           "serverLevelWithoutDatabase": false,
           "sshTunnel": null,
           "agentCredential": {
@@ -897,7 +883,6 @@
             "health"
           ],
           "catalogReadCommandShaped": true,
-          "servesOneSession": null,
           "agentExecution": true,
           "ownWords": "scrubbed",
           "redaction": {
@@ -905,12 +890,7 @@
             "nameQuote": null
           },
           "readsSqlText": true,
-          "confirmExemptForms": [],
-          "decidesAlone": false,
-          "grammarSha256": "a5af1d86dcfd011a8623fc354fef281341e2458c9bed9bd17f73ac0cf2a486b4",
-          "languageSha256": null,
-          "connectionFieldClasses": [],
-          "metadataEndpoint": false
+          "grammarSha256": "a5af1d86dcfd011a8623fc354fef281341e2458c9bed9bd17f73ac0cf2a486b4"
         },
         "reasons": {
           "writeReach": "As Elasticsearch, and the server's own DELETE can be switched on in 2.x.",

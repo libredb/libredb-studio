@@ -102,7 +102,6 @@
         "hostPathFields": [],
         "opensLocalFile": false,
         "agentCredential": {
-          "form": "pair",
           "supersededBy": []
         },
         "dialog": {
@@ -848,16 +847,13 @@
           "writeReach": "none",
           "readsFileAccessPosture": false,
           "deniedFileAccessRefusal": null,
-          "singleWriterFile": false,
           "readRootsRequired": false,
           "agentCredentialForm": null,
-          "maskingExemptColumns": null,
           "exposable": true,
           "statementRead": true,
           "metadataReadChangesState": false,
           "agentCredentialRequired": false,
           "opensLocalFile": false,
-          "hostPathFields": [],
           "serverLevelWithoutDatabase": false,
           "sshTunnel": "RabbitMQ connections cannot use an SSH tunnel: one tunnel carries one port, and the management API and AMQP use two.",
           "agentCredential": {
@@ -868,15 +864,12 @@
           "agentReadings": [
             "health"
           ],
-          "catalogReadCommandShaped": false,
-          "servesOneSession": null,
           "agentExecution": true,
           "ownWords": "scrubbed",
           "redaction": {
             "kind": "none"
           },
           "readsSqlText": false,
-          "confirmExemptForms": [],
           "decidesAlone": true,
           "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
           "languageSha256": "6e2f5566f133041562ec817e1545189e1122a841b80135871ee404c80cb7bb38",
@@ -885,8 +878,7 @@
               "field": "amqpPort",
               "class": "identity"
             }
-          ],
-          "metadataEndpoint": false
+          ]
         },
         "reasons": {
           "writeReach": "Read-only whatever the flag says: the management client's closed route table holds GET routes only, and the AMQP client has no encoder for a publish, a get, a reject or any queue or exchange method, so no request path writes.",

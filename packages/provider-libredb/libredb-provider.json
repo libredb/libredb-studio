@@ -575,23 +575,19 @@
           "singleWriterFile": true,
           "readRootsRequired": false,
           "agentCredentialForm": "none",
-          "maskingExemptColumns": null,
           "exposable": true,
           "statementRead": true,
           "metadataReadChangesState": true,
           "agentCredentialRequired": false,
           "opensLocalFile": true,
-          "hostPathFields": [],
           "serverLevelWithoutDatabase": false,
           "sshTunnel": "LibreDB opens a file on the Studio server, so there is no address for an SSH tunnel to forward to. Turn the tunnel off: edit the connection and save it again.",
-          "agentCredential": null,
           "statementLanguage": "libredbkv",
           "agentReadings": [
             "table-stats",
             "storage",
             "health"
           ],
-          "catalogReadCommandShaped": false,
           "servesOneSession": "It keeps one read-write handle per database file, as its single-writer file grant records, so a second session would be a second handle on the file.",
           "agentExecution": true,
           "ownWords": "scrubbed",
@@ -599,12 +595,9 @@
             "kind": "none"
           },
           "readsSqlText": false,
-          "confirmExemptForms": [],
           "decidesAlone": true,
           "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
-          "languageSha256": "2ba1d15e6319faf9f0f2351a0dc647a05028c373b4eef70d7599ad9746901941",
-          "connectionFieldClasses": [],
-          "metadataEndpoint": false
+          "languageSha256": "2ba1d15e6319faf9f0f2351a0dc647a05028c373b4eef70d7599ad9746901941"
         },
         "reasons": {
           "writeReach": "Studio's own store: the editor sends `put` and `delete`, and no gate refuses them on a connection.",

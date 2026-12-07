@@ -12,6 +12,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { readFunctionSlots } from "@libredb/provider-sdk/calls";
+import { composeEngineGrant } from "@libredb/provider-sdk/compose";
 import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
@@ -34,7 +35,7 @@ describe("the manifest", () => {
   });
 
   test("the grants equal the legacy register row, and the reasons but the two that named Studio's files, but the digest of the package's own language data and its reason", () => {
-    const stated = engine?.grants;
+    const stated = engine?.grants === undefined ? undefined : composeEngineGrant(engine.grants);
     const data = engine?.statementLanguageData;
     if (stated === undefined || data == null) throw new Error("The manifest states no grants or no language data.");
     // NETCONF states no console data, so the digest is the SHA-256 of the language data's canonical text alone, as

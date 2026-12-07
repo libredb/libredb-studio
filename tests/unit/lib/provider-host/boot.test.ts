@@ -60,6 +60,7 @@ import { acmereadData } from "../../../helpers/declared-agent-language";
 import {
   type EditableEngine,
   type EditableManifest,
+  manifestGrants,
   packageRow,
   rawManifest,
   withStateDirectory,
@@ -156,7 +157,7 @@ function writePackages(providers: string, specs: readonly Spec[]): Written[] {
     spec.manifest?.(manifest);
     if (spec.manifestGrants !== undefined) {
       const { grants } = packageRow({ name, version: "1.0.0", digest: "" }, id, spec.manifestGrants);
-      (manifest.engines[0] as Record<string, unknown>).grants = { grants };
+      (manifest.engines[0] as Record<string, unknown>).grants = { grants: manifestGrants(grants) };
     }
     const pkg = {
       name,

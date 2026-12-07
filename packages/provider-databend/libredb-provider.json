@@ -79,7 +79,6 @@
         "hostPathFields": [],
         "opensLocalFile": false,
         "agentCredential": {
-          "form": "pair",
           "supersededBy": []
         },
         "dialog": {
@@ -529,23 +528,18 @@
           "writeReach": "open",
           "readsFileAccessPosture": false,
           "deniedFileAccessRefusal": null,
-          "singleWriterFile": false,
           "readRootsRequired": false,
           "agentCredentialForm": null,
-          "maskingExemptColumns": null,
           "exposable": true,
-          "statementRead": false,
           "metadataReadChangesState": true,
           "agentCredentialRequired": false,
           "opensLocalFile": false,
-          "hostPathFields": [],
           "serverLevelWithoutDatabase": false,
           "sshTunnel": null,
           "agentCredential": {
             "form": "pair",
             "supersededBy": []
           },
-          "statementLanguage": null,
           "agentReadings": [
             "sessions",
             "slow-queries",
@@ -554,21 +548,13 @@
             "storage",
             "health"
           ],
-          "catalogReadCommandShaped": false,
-          "servesOneSession": null,
-          "agentExecution": false,
           "ownWords": "scrubbed",
           "redaction": {
             "kind": "sql",
             "nameQuote": null
           },
           "readsSqlText": true,
-          "confirmExemptForms": [],
-          "decidesAlone": false,
-          "grammarSha256": "8ff6f941fb3ff5651adc52af75002a40706467e91e49d0885014eca5240ac7e1",
-          "languageSha256": null,
-          "connectionFieldClasses": [],
-          "metadataEndpoint": false
+          "grammarSha256": "8ff6f941fb3ff5651adc52af75002a40706467e91e49d0885014eca5240ac7e1"
         },
         "reasons": {
           "writeReach": "No read-only mode: the provider sends the statement the editor holds, as Db2's does.",

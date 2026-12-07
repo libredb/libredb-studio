@@ -393,7 +393,7 @@
       "pattern": "^[a-z][a-z0-9]{0,31}$"
     },
     "engineDeclaration": {
-      "description": "One engine the package serves. A member is required unless it passes three tests, and a member that passes is optional, its absence the only spelling of none. One spelling: exactly one value, null, false or an empty list, says the engine states nothing there; an enum, a number, a name, a member with two such values, or one whose absent reading would be a positive value is required. Direction: under that value Studio only does less, offering, accepting or stepping past less; a member under whose none value Studio skips a refusal, a confirmation, a mask or a guard, reads a comment, string or statement boundary differently, or writes its own shared form where the engine would not loudly refuse it is required, and a probe shows the direction: one input Studio handles differently under the two values. History: the absent reading is what Studio did before the member existed. An optional member's schema refuses the explicit none by its shape (minItems 1, const true, or no null branch), and the one composer of its segment writes its default as its absent reading: null, false or an empty list, or true for a claim the next sentence names. A policy or MCP claim passes the three tests where its absence reads as its restrictive value, the value under which Studio grants least, or as a none that adds no request of its own: a claim whose restrictive value is true is stated only as false, its shape const false, and reads true where it is left out. A member whose every stated value is a refusal, a caution or a confirmation only the engine's author can write, and whose none switches off no guard of Studio's own, passes too, and its absence reads as the empty list. A required member of the grants is never converted to optional. A member of the SQL grammar, the statement language data or the console data is part of the text a grant's digest reviews: converting one restates the digest of every engine that held it at its none value, in one reviewed commit, and a member added there later answers the same three tests. A required member is written as null, false or an empty list where the engine has none; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, the agent segment, agent, by an engine that speaks no statement language, the statement language data, statementLanguageData, by an engine that speaks SQL or no statement language, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, the presentation, presentation, the cautions, cautions, the sample, sample, the container discovery, discovery, the resource discovery, resourceDiscovery, and the SQL statement facts, sqlStatements, among them, is left out where the engine has none.",
+      "description": "One engine the package serves. A member is required unless it passes three tests, and a member that passes is optional, its absence the only spelling of none. One spelling: exactly one value, null, false or an empty list, says the engine states nothing there; an enum, a number, a name, a member with two such values, or one whose absent reading would be a positive value is required. Direction: under that value Studio only does less, offering, accepting or stepping past less; a member under whose none value Studio skips a refusal, a confirmation, a mask or a guard, reads a comment, string or statement boundary differently, or writes its own shared form where the engine would not loudly refuse it is required, and a probe shows the direction: one input Studio handles differently under the two values. History: the absent reading is what Studio did before the member existed. An optional member's schema refuses the explicit none by its shape (minItems 1, const true, or no null branch), and the one composer of its segment writes its default as its absent reading: null, false or an empty list, or true for a claim the next sentence names. A policy or MCP claim passes the three tests where its absence reads as its restrictive value, the value under which Studio grants least, or as a none that adds no request of its own: a claim whose restrictive value is true is stated only as false, its shape const false, and reads true where it is left out. A member whose every stated value is a refusal, a caution or a confirmation only the engine's author can write, and whose none switches off no guard of Studio's own, passes too, and its absence reads as the empty list. A grant leaves a member out where it grants nothing for it: the absence reads as null, false or an empty list, a language digest left out reviews no statement language data, and a grant member whose none loosens what the row grants, or that has no restrictive value, stays required. A member of the SQL grammar, the statement language data or the console data is part of the text a grant's digest reviews: converting one restates the digest of every engine that held it at its none value, in one reviewed commit, and a member added there later answers the same three tests. A required member is written as null, false or an empty list where the engine has none; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, the agent segment, agent, by an engine that speaks no statement language, the statement language data, statementLanguageData, by an engine that speaks SQL or no statement language, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, the presentation, presentation, the cautions, cautions, the sample, sample, the container discovery, discovery, the resource discovery, resourceDiscovery, and the SQL statement facts, sqlStatements, among them, is left out where the engine has none.",
       "type": "object",
       "properties": {
         "id": {
@@ -941,7 +941,7 @@
       "additionalProperties": false
     },
     "engineGrant": {
-      "description": "The engine's grant (docs/providers/CONTRACT.md, M-84), in the grant register's row form: read only for a package of Studio's bundled providers directory, and absent where the package carries no grant, so every claim is read at its restrictive value.",
+      "description": "The engine's grant (docs/providers/CONTRACT.md, M-84), in the grant register's row form but for the members it may leave out: read only for a package of Studio's bundled providers directory, and absent where the package carries no grant, so every claim is read at its restrictive value.",
       "type": "object",
       "properties": {
         "grants": {
@@ -955,7 +955,7 @@
       "additionalProperties": false
     },
     "grantClaims": {
-      "description": "What the row grants: one member per claim, each in its claim's vocabulary, and every member required, so no grant is left out by omission.",
+      "description": "What the row grants: one member per claim, each in its claim's vocabulary. A member the grant leaves out is read at its none, the value under which the row grants nothing for it, written before the grant register reads the row; every other member is required.",
       "type": "object",
       "properties": {
         "writeReach": {
@@ -972,8 +972,9 @@
           "minLength": 1
         },
         "singleWriterFile": {
-          "description": "Whether the engine keeps one handle per database file in the process.",
-          "type": "boolean"
+          "description": "Whether the engine keeps one handle per database file in the process: true, left out where it does not.",
+          "type": "boolean",
+          "const": true
         },
         "readRootsRequired": {
           "description": "Whether agent mode and MCP read the engine only beneath the read roots a seed declares.",
@@ -984,16 +985,18 @@
           "enum": ["token", "service-account-key", "dedicated-user", "none", null]
         },
         "maskingExemptColumns": {
-          "description": "The column pattern masking passes over and why, or null where masking exempts no column.",
+          "description": "The column pattern masking passes over and why, left out where masking exempts no column.",
           "$ref": "#/$defs/grantMaskingExemptColumns"
         },
         "exposable": {
-          "description": "Whether a seed connection of the engine may be exposed to MCP clients.",
-          "type": "boolean"
+          "description": "Whether a seed connection of the engine may be exposed to MCP clients: true, left out where none may.",
+          "type": "boolean",
+          "const": true
         },
         "statementRead": {
-          "description": "Whether an MCP client may run a statement on the engine.",
-          "type": "boolean"
+          "description": "Whether an MCP client may run a statement on the engine: true, left out where none may.",
+          "type": "boolean",
+          "const": true
         },
         "metadataReadChangesState": {
           "description": "Whether reading the engine's schema for an MCP client changes state the engine keeps, though it writes no data.",
@@ -1008,8 +1011,9 @@
           "type": "boolean"
         },
         "hostPathFields": {
-          "description": "The connection fields that name a file on Studio's own host which the provider reads, each by the name the engine declares it under for itself with no dialog, which connectionFieldClasses grants a class other than secret.",
+          "description": "The connection fields that name a file on Studio's own host which the provider reads, each by the name the engine declares it under for itself with no dialog, which connectionFieldClasses grants a class other than secret; left out where the row grants none.",
           "type": "array",
+          "minItems": 1,
           "items": {
             "type": "string",
             "pattern": "^[a-z][A-Za-z0-9]{0,63}$"
@@ -1026,34 +1030,37 @@
           "minLength": 1
         },
         "agentCredential": {
-          "description": "The agent credential a seed of the engine may carry, or null where it carries none.",
+          "description": "The agent credential a seed of the engine may carry, left out where it carries none.",
           "$ref": "#/$defs/grantAgentCredential"
         },
         "statementLanguage": {
-          "description": "The statement language agent mode sends the engine, by its name, a lower-case letter then up to 31 lower-case letters or digits, or null where it sends none.",
-          "type": ["string", "null"],
+          "description": "The statement language agent mode sends the engine, by its name, a lower-case letter then up to 31 lower-case letters or digits, left out where it sends none.",
+          "type": "string",
           "pattern": "^[a-z][a-z0-9]{0,31}$"
         },
         "agentReadings": {
-          "description": "The curated operational readings agent mode may be offered on the engine, each once, in the order a gate offers them.",
+          "description": "The curated operational readings agent mode may be offered on the engine, each once, in the order a gate offers them, left out where it is offered none.",
           "type": "array",
+          "minItems": 1,
           "items": {
             "$ref": "#/$defs/grantAgentReading"
           },
           "uniqueItems": true
         },
         "catalogReadCommandShaped": {
-          "description": "Whether the statement fence may admit the engine's composed catalog statement by identity, past its read-keyword allowlist, where the engine's agent overlay requests it as a command: granted only where the request is true as well.",
-          "type": "boolean"
+          "description": "Whether the statement fence may admit the engine's composed catalog statement by identity, past its read-keyword allowlist, where the engine's agent overlay requests it as a command: granted only where the request is true as well; true, left out where it may not.",
+          "type": "boolean",
+          "const": true
         },
         "servesOneSession": {
-          "description": "Why the engine's connections serve their object tree from one session, the editor's, or null where a tree read may run on a session of its own.",
-          "type": ["string", "null"],
+          "description": "Why the engine's connections serve their object tree from one session, the editor's, left out where a tree read may run on a session of its own.",
+          "type": "string",
           "minLength": 1
         },
         "agentExecution": {
-          "description": "Whether agent mode executes statements on the engine.",
-          "type": "boolean"
+          "description": "Whether agent mode executes statements on the engine: true, left out where it executes none.",
+          "type": "boolean",
+          "const": true
         },
         "ownWords": {
           "description": "Whether the client receives the engine's own words through core's scrub, or only Studio's sentence naming their code.",
@@ -1068,16 +1075,18 @@
           "type": "boolean"
         },
         "confirmExemptForms": {
-          "description": "The keyword sequences, each led by a shared dangerous keyword, that do not ask the confirmation gate on the engine, granted only for the grammar grammarSha256 names.",
+          "description": "The keyword sequences, each led by a shared dangerous keyword, that do not ask the confirmation gate on the engine, granted only for the grammar grammarSha256 names, left out where no sequence is exempt.",
           "type": "array",
+          "minItems": 1,
           "items": {
             "$ref": "#/$defs/grantKeywordSequence"
           },
           "uniqueItems": true
         },
         "decidesAlone": {
-          "description": "Whether the engine's statement vocabulary is the confirmation gate's whole answer, granted only for the grammar grammarSha256 names, or, for an engine that states no SQL text, where grammarSha256 is null, only for the statement language data languageSha256 names.",
-          "type": "boolean"
+          "description": "Whether the engine's statement vocabulary is the confirmation gate's whole answer, granted only for the grammar grammarSha256 names, or, for an engine that states no SQL text, where grammarSha256 is null, only for the statement language data languageSha256 names: true, left out where it is not.",
+          "type": "boolean",
+          "const": true
         },
         "grammarSha256": {
           "description": "The SHA-256, in lower-case hex, of the canonical text of the grammar LibreDB reviewed the engine's SQL text claims with: the grammar as JSON with no white space, every object's members in ascending code-unit order and every list in its own order. Null where the row reviews no grammar, so every SQL text claim is read at its restrictive value, but readsSqlText and decidesAlone for an engine that states no SQL text, which the row grants under languageSha256 alone.",
@@ -1085,23 +1094,25 @@
           "pattern": "^[0-9a-f]{64}$"
         },
         "languageSha256": {
-          "description": "The SHA-256, in lower-case hex, of the canonical text of the statement language data LibreDB reviewed the engine with, in the form grammarSha256 states, or, for an engine that also states a console as data (editor.language.consoleData), of the object whose members are statementLanguageData and consoleData, so the route classes a console-route reader reads are reviewed with the language; null where the row reviewed the engine as stating none. For an engine that states such data, the statement language, decidesAlone and readsSqlText false are granted only where this is the digest of the data it states.",
-          "type": ["string", "null"],
+          "description": "The SHA-256, in lower-case hex, of the canonical text of the statement language data LibreDB reviewed the engine with, in the form grammarSha256 states, or, for an engine that also states a console as data (editor.language.consoleData), of the object whose members are statementLanguageData and consoleData, so the route classes a console-route reader reads are reviewed with the language; left out where the row reviewed the engine as stating none, so the row reviews no statement language data. For an engine that states such data, the statement language, decidesAlone and readsSqlText false are granted only where this is the digest of the data it states.",
+          "type": "string",
           "pattern": "^[0-9a-f]{64}$"
         },
         "connectionFieldClasses": {
-          "description": "The storage class granted to each connection field the engine declares for itself that is looser than secret, each field at most once: public, a readable value outside the identity binding, or identity, a readable value bound into every sealed value of its record. A declared field this list does not name, or names with another class than its declaration, is stored as secret.",
+          "description": "The storage class granted to each connection field the engine declares for itself that is looser than secret, each field at most once: public, a readable value outside the identity binding, or identity, a readable value bound into every sealed value of its record; left out where the row grants none. A declared field this list does not name, or names with another class than its declaration, is stored as secret.",
           "type": "array",
+          "minItems": 1,
           "items": {
             "$ref": "#/$defs/grantConnectionFieldClass"
           }
         },
         "metadataEndpoint": {
-          "description": "Whether the engine's provider package is handed a metadata egress service for the one cloud metadata server its manifest declares (runtime.metadataEndpoint), granted only where the manifest declares one as well; the host hands it only on an open of an operator-seeded connection whose operator set the declared opt-in variable to exactly true. False, the restrictive value, hands none.",
-          "type": "boolean"
+          "description": "Whether the engine's provider package is handed a metadata egress service for the one cloud metadata server its manifest declares (runtime.metadataEndpoint), granted only where the manifest declares one as well; the host hands it only on an open of an operator-seeded connection whose operator set the declared opt-in variable to exactly true. True, left out where it hands none, the restrictive value.",
+          "type": "boolean",
+          "const": true
         }
       },
-      "required": ["writeReach", "readsFileAccessPosture", "deniedFileAccessRefusal", "singleWriterFile", "readRootsRequired", "agentCredentialForm", "maskingExemptColumns", "exposable", "statementRead", "metadataReadChangesState", "agentCredentialRequired", "opensLocalFile", "hostPathFields", "serverLevelWithoutDatabase", "sshTunnel", "agentCredential", "statementLanguage", "agentReadings", "catalogReadCommandShaped", "servesOneSession", "agentExecution", "ownWords", "redaction", "readsSqlText", "confirmExemptForms", "decidesAlone", "grammarSha256", "languageSha256", "connectionFieldClasses", "metadataEndpoint"],
+      "required": ["writeReach", "readsFileAccessPosture", "deniedFileAccessRefusal", "readRootsRequired", "agentCredentialForm", "metadataReadChangesState", "agentCredentialRequired", "opensLocalFile", "serverLevelWithoutDatabase", "sshTunnel", "ownWords", "redaction", "readsSqlText", "grammarSha256"],
       "additionalProperties": false
     },
     "grantConnectionFieldClass": {
@@ -1217,7 +1228,7 @@
       "additionalProperties": false
     },
     "grantMaskingExemptColumns": {
-      "type": ["object", "null"],
+      "type": "object",
       "properties": {
         "column": {
           "$ref": "#/$defs/grantText"
@@ -1230,7 +1241,7 @@
       "additionalProperties": false
     },
     "grantAgentCredential": {
-      "type": ["object", "null"],
+      "type": "object",
       "properties": {
         "form": {
           "description": "pair is a user and a password, dedicated-pair the same with a user other than the connection's own, and secret a password alone.",
@@ -2180,12 +2191,9 @@
       "additionalProperties": false
     },
     "agentCredential": {
-      "description": "The agent credential a seed connection of the engine may carry; left out where it carries none.",
+      "description": "The agent credential a seed connection of the engine may carry, in the form the engine's agent credential form claim names (policy.agentCredentialForm): a user and a password for pair, a user other than the connection's own and its password for dedicated-user, and a password alone for token and service-account-key; left out where it carries none, and refused beside a claim of none.",
       "type": "object",
       "properties": {
-        "form": {
-          "$ref": "#/$defs/agentCredentialForm"
-        },
         "supersededBy": {
           "description": "Fields the provider signs in with in preference to the user and password, beside which an agent credential is refused.",
           "type": "array",
@@ -2195,13 +2203,8 @@
           "uniqueItems": true
         }
       },
-      "required": ["form", "supersededBy"],
+      "required": ["supersededBy"],
       "additionalProperties": false
-    },
-    "agentCredentialForm": {
-      "description": "pair: a user and a password. dedicated-pair: a pair whose user differs from the connection's own. secret: a password alone.",
-      "type": "string",
-      "enum": ["pair", "dedicated-pair", "secret"]
     },
     "fieldName": {
       "description": "A connection field, from the contract's closed vocabulary. Its class is the contract's: each name is in exactly one of secretFieldName, identityFieldName and publicFieldName.",

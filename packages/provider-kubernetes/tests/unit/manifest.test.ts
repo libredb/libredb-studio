@@ -12,6 +12,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { composeEngineGrant } from "@libredb/provider-sdk/compose";
 import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
@@ -48,7 +49,7 @@ describe("the manifest", () => {
   });
 
   test("the grants equal the legacy register row but the reasons that named the provider or a parked document, restated over the package's modules, and the digest of the language data they review", () => {
-    const stated = engine?.grants;
+    const stated = engine?.grants === undefined ? undefined : composeEngineGrant(engine.grants);
     if (stated === undefined) throw new Error("The manifest states no grants.");
     // The legacy row reviewed Studio's own kubectl modules, so it named no digest; the package's grants review the
     // language data it states, by its digest, and say why that data is read-only (language.test.ts holds the digest).

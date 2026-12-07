@@ -815,7 +815,7 @@ describe("a connection of an engine an admitted provider package serves", () => 
           edit: (engine) => {
             exposed(engine);
             engine.mcp = { ...engine.mcp, agentCredentialRequired: true };
-            engine.connection.agentCredential = pair;
+            engine.connection.agentCredential = { supersededBy: [...pair.supersededBy] };
           },
         },
         { name: "acme-mcp-ctx-roots", engine: ROOTS, edit: exposed, honours: ["readOnly"] },

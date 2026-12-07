@@ -28,6 +28,8 @@ import {
   servedProvider,
 } from "../helpers/served";
 import type { OpenPolicy } from "@libredb/provider-sdk/calls";
+import { composeEngineGrant } from "@libredb/provider-sdk/compose";
+import type { EngineGrant } from "@libredb/provider-sdk/manifest";
 
 const BOUNDARY = join(NEO4J_FIXTURES, "agent-boundary");
 const PROOF = Object.values(NEO4J_AGENT_PROOF_STATEMENTS);
@@ -288,9 +290,9 @@ describe("queryReadOnly", () => {
 describe("the machine access records and the pinned routines", () => {
   test("Neo4j is run by the agent, exposed over MCP and read through run_cypher_read", () => {
     const engine = manifest.engines[0];
-    expect(engine.grants.grants.agentExecution).toBe(true);
-    expect(engine.grants.grants.exposable).toBe(true);
-    expect(engine.grants.grants.statementRead).toBe(true);
+    expect(composeEngineGrant(engine.grants as EngineGrant).grants.agentExecution).toBe(true);
+    expect(composeEngineGrant(engine.grants as EngineGrant).grants.exposable).toBe(true);
+    expect(composeEngineGrant(engine.grants as EngineGrant).grants.statementRead).toBe(true);
     expect(engine.statementLanguageData.agent.mcp.tool).toBe("run_cypher_read");
   });
 

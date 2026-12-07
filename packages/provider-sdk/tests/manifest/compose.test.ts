@@ -6,20 +6,29 @@
  * composed there too (`composeMaintenance`): its two lists, and each spec's placements, title and description, at their
  * none where the facets leave them out (#3252). A package's calls are composed there too (`composeCalls`): the request
  * fields its console execute honours, none where execute leaves them out (#3252). An engine's statement language data
- * is composed there too (`composeStatementLanguageData`): none where the engine leaves it out (#3253).
+ * is composed there too (`composeStatementLanguageData`): none where the engine leaves it out (#3253). An engine's
+ * grant is composed there too (`composeEngineGrant`): every member in the grant register's order, before the register
+ * reads the row (#3253).
  */
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { checkExecuteRequest, sessionCalls } from "@libredb/provider-sdk/calls";
 import {
+  type AbsentReadingMember,
+  absentReading,
   type AgentRequestRefusedNames,
   type Calls,
   composeCalls,
+  composeEngineGrant,
   composeMaintenance,
   composeObjectModel,
   composeStatementLanguageData,
   type Facets,
+  type GrantClaims,
   type ObjectModel,
   type StatementLanguageData,
+  seedAgentCredentialForm,
 } from "@libredb/provider-sdk/manifest";
 
 /** A kind `id`, a relation with columns, then `rest`; it leaves out every member it has none of. */
@@ -370,5 +379,123 @@ describe("the composed statement language data", () => {
       ...name,
       refused: [{ ...group, contains: ["zz"] }],
     });
+  });
+});
+
+describe("the composed grant", () => {
+  /** The members of the manifest schema's `grantClaims`, in its order, which is the grant register's row order. */
+  const REGISTER_ORDER = Object.keys(
+    JSON.parse(readFileSync(path.join(import.meta.dir, "../../src/manifest/manifest.schema.json"), "utf8")).$defs
+      .grantClaims.properties,
+  );
+  /** A grant that states every member at a value that grants something, written in reverse of the register's order. */
+  const GRANTS: GrantClaims = {
+    metadataEndpoint: true,
+    connectionFieldClasses: [{ field: "region", class: "public" }],
+    languageSha256: "b".repeat(64),
+    grammarSha256: "a".repeat(64),
+    decidesAlone: true,
+    confirmExemptForms: [["DELETE", "FROM"]],
+    readsSqlText: false,
+    redaction: { kind: "sql", nameQuote: '"' },
+    ownWords: "scrubbed",
+    agentExecution: true,
+    servesOneSession: "The tree reads the editor's session.",
+    catalogReadCommandShaped: true,
+    agentReadings: ["sessions", "health"],
+    statementLanguage: "acmeql",
+    agentCredential: { form: "pair", supersededBy: ["token"] },
+    sshTunnel: null,
+    serverLevelWithoutDatabase: true,
+    hostPathFields: ["file"],
+    opensLocalFile: true,
+    agentCredentialRequired: true,
+    metadataReadChangesState: true,
+    statementRead: true,
+    exposable: true,
+    maskingExemptColumns: { column: "id", reason: "An id names no person." },
+    agentCredentialForm: "token",
+    readRootsRequired: true,
+    singleWriterFile: true,
+    deniedFileAccessRefusal: "File access is denied.",
+    readsFileAccessPosture: true,
+    writeReach: "guarded",
+  };
+
+  test("a grant that states every member composes to itself, each member in the register's order, and keeps its review notes or states none", () => {
+    expect(REGISTER_ORDER).toHaveLength(30);
+    const reasons = { exposable: "Reviewed for MCP." };
+    const composed = composeEngineGrant({ grants: GRANTS, reasons });
+    expect(composed as unknown).toEqual({ grants: GRANTS, reasons });
+    expect(Object.keys(composed.grants)).toEqual(REGISTER_ORDER);
+    expect(Object.keys(composed)).toEqual(["grants", "reasons"]);
+    const noNotes = composeEngineGrant({ grants: GRANTS });
+    expect(noNotes as unknown).toEqual({ grants: GRANTS });
+    expect(Object.keys(noNotes)).toEqual(["grants"]);
+  });
+
+  test("a grant that leaves a member out composes it at its absent reading, and one that states it composes it as stated", () => {
+    // The sixteen members a grant may leave out where it grants nothing for them (#3253).
+    const leftOut = [
+      "singleWriterFile",
+      "maskingExemptColumns",
+      "exposable",
+      "statementRead",
+      "hostPathFields",
+      "agentCredential",
+      "statementLanguage",
+      "agentReadings",
+      "catalogReadCommandShaped",
+      "servesOneSession",
+      "agentExecution",
+      "confirmExemptForms",
+      "decidesAlone",
+      "languageSha256",
+      "connectionFieldClasses",
+      "metadataEndpoint",
+    ] as const;
+    const reading = (member: (typeof leftOut)[number]) =>
+      absentReading(`engines[].grants.grants.${member}` as AbsentReadingMember);
+    const kept = Object.fromEntries(
+      Object.entries(GRANTS).filter(([member]) => !(leftOut as readonly string[]).includes(member)),
+    ) as GrantClaims;
+    const bare = composeEngineGrant({ grants: kept });
+
+    expect(Object.keys(bare.grants)).toEqual(REGISTER_ORDER);
+    // Each left-out member is written, never undefined: the grant register reads every member of a row.
+    expect(leftOut.filter((member) => bare.grants[member] === undefined)).toEqual([]);
+    expect(leftOut.map((member): unknown[] => [member, bare.grants[member]])).toEqual(
+      leftOut.map((member) => [member, reading(member)]),
+    );
+    for (const member of REGISTER_ORDER.filter((name) => !(leftOut as readonly string[]).includes(name))) {
+      expect([member, bare.grants[member as keyof GrantClaims] as unknown]).toEqual([
+        member,
+        GRANTS[member as keyof GrantClaims],
+      ]);
+    }
+    for (const member of leftOut) {
+      const stating = composeEngineGrant({ grants: { ...kept, [member]: GRANTS[member] } }).grants;
+      expect([member, stating[member] as unknown]).toEqual([member, GRANTS[member]]);
+      expect(Object.keys(stating)).toEqual(REGISTER_ORDER);
+      expect(leftOut.filter((other) => other !== member && stating[other] !== reading(other))).toEqual([]);
+    }
+  });
+});
+
+describe("the seed agent credential form", () => {
+  test("each agent credential form claim names its seed form, and none names no form", () => {
+    const claims = JSON.parse(
+      readFileSync(path.join(import.meta.dir, "../../src/manifest/manifest.schema.json"), "utf8"),
+    ).$defs.agentCredentialFormClaim.enum;
+
+    expect(
+      claims.map((claim: Parameters<typeof seedAgentCredentialForm>[0]) => [claim, seedAgentCredentialForm(claim)]),
+    ).toEqual([
+      ["pair", "pair"],
+      ["token", "secret"],
+      ["service-account-key", "secret"],
+      ["dedicated-user", "dedicated-pair"],
+      ["none", null],
+    ]);
   });
 });

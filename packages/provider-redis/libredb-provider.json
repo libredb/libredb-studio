@@ -86,7 +86,6 @@
         "hostPathFields": [],
         "opensLocalFile": false,
         "agentCredential": {
-          "form": "pair",
           "supersededBy": []
         }
       },
@@ -980,16 +979,13 @@
           "writeReach": "open",
           "readsFileAccessPosture": false,
           "deniedFileAccessRefusal": null,
-          "singleWriterFile": false,
           "readRootsRequired": false,
           "agentCredentialForm": null,
-          "maskingExemptColumns": null,
           "exposable": true,
           "statementRead": true,
           "metadataReadChangesState": false,
           "agentCredentialRequired": false,
           "opensLocalFile": false,
-          "hostPathFields": [],
           "serverLevelWithoutDatabase": false,
           "sshTunnel": null,
           "agentCredential": {
@@ -1003,8 +999,6 @@
             "storage",
             "health"
           ],
-          "catalogReadCommandShaped": false,
-          "servesOneSession": null,
           "agentExecution": true,
           "ownWords": "scrubbed",
           "redaction": {
@@ -1012,12 +1006,8 @@
             "reader": "redactionReader"
           },
           "readsSqlText": false,
-          "confirmExemptForms": [],
-          "decidesAlone": false,
           "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
-          "languageSha256": "258f79cfe1192c44bba0cb19f2e2d5601be4fb25981d01ee24b6d1a99715ac70",
-          "connectionFieldClasses": [],
-          "metadataEndpoint": false
+          "languageSha256": "258f79cfe1192c44bba0cb19f2e2d5601be4fb25981d01ee24b6d1a99715ac70"
         },
         "reasons": {
           "statementRead": "Opened on its own: run_redis_read runs under the boundary agent mode uses, the closed table of metadata reads and an ACL user the server refuses every write probe before every command, on that command's own connection, with every answer projected to counts, types and sizes (src/agent-read.ts, src/read-only-proof.ts, src/metadata-read.ts).",

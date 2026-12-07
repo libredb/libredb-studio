@@ -6,7 +6,13 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { checkMetadataOnlyColumns, checkMetadataOnlyRows } from "@libredb/provider-sdk/calls";
-import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { composeEngineGrant } from "@libredb/provider-sdk/compose";
+import {
+  compileManifestValidator,
+  composeObjectModel,
+  type EngineGrant,
+  type ProviderManifest,
+} from "@libredb/provider-sdk/manifest";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import { KAFKA_METADATA_ONLY } from "../../src/agent-metadata-read";
 import { KAFKA_OBJECT_KINDS } from "../../src/objects";
@@ -52,7 +58,9 @@ describe("the manifest", () => {
       },
     ]);
     // A class looser than secret holds only under Studio's grant, which a bundled package states in its manifest.
-    expect(engine.grants?.grants.connectionFieldClasses).toEqual([{ field: "saslMechanism", class: "identity" }]);
+    expect(composeEngineGrant(engine.grants as EngineGrant).grants.connectionFieldClasses).toEqual([
+      { field: "saslMechanism", class: "identity" },
+    ]);
   });
 
   test("the manifest states the object model the tree serves, kind by kind", () => {

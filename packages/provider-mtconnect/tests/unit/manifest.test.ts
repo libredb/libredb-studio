@@ -12,6 +12,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { checkProviderModule, readFunctionSlots } from "@libredb/provider-sdk/calls";
+import { composeEngineGrant } from "@libredb/provider-sdk/compose";
 import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
@@ -33,7 +34,7 @@ describe("the manifest", () => {
   });
 
   test("the grants equal the legacy register row, and the reasons but the writeReach module, the statementRead doc and the digest's coverage, but the digest of the package's own language data", () => {
-    const stated = engine?.grants;
+    const stated = engine?.grants === undefined ? undefined : composeEngineGrant(engine.grants);
     const consoleData = engine?.editor.language.consoleData;
     if (stated === undefined || engine?.statementLanguageData == null || consoleData === undefined)
       throw new Error("The manifest states no grants, no language data or no console data.");

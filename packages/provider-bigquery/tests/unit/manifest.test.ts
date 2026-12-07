@@ -15,7 +15,13 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { compileManifestValidator, composeObjectModel, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { composeEngineGrant } from "@libredb/provider-sdk/compose";
+import {
+  compileManifestValidator,
+  composeObjectModel,
+  type EngineGrant,
+  type ProviderManifest,
+} from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
@@ -43,7 +49,7 @@ describe("the manifest", () => {
     // The register gained metadataEndpoint after the move. The package declares the metadata server the legacy
     // provider's metadata lane dialled with the link-local refusal off, behind the same opt-in, and its row grants it.
     // The digests are of the manifest's own text, restated when #3253 left its none members out.
-    expect(engine?.grants?.grants).toEqual({
+    expect(composeEngineGrant(engine?.grants as EngineGrant).grants).toEqual({
       ...legacyRow.grants,
       ...engineDigests(engine as NonNullable<typeof engine>),
       metadataEndpoint: true,

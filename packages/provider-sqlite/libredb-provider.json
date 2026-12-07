@@ -569,19 +569,15 @@
           "writeReach": "open",
           "readsFileAccessPosture": true,
           "deniedFileAccessRefusal": "SQLite connections require an administrator because this driver cannot confine statement-level file access",
-          "singleWriterFile": false,
           "readRootsRequired": false,
           "agentCredentialForm": null,
-          "maskingExemptColumns": null,
           "exposable": true,
           "statementRead": true,
           "metadataReadChangesState": false,
           "agentCredentialRequired": false,
           "opensLocalFile": true,
-          "hostPathFields": [],
           "serverLevelWithoutDatabase": false,
           "sshTunnel": "SQLite opens a file on the Studio server, so there is no address for an SSH tunnel to forward to. Turn the tunnel off: edit the connection and save it again.",
-          "agentCredential": null,
           "statementLanguage": "sql",
           "agentReadings": [
             "table-stats",
@@ -589,8 +585,6 @@
             "storage",
             "health"
           ],
-          "catalogReadCommandShaped": false,
-          "servesOneSession": null,
           "agentExecution": true,
           "ownWords": "scrubbed",
           "redaction": {
@@ -598,12 +592,7 @@
             "nameQuote": null
           },
           "readsSqlText": true,
-          "confirmExemptForms": [],
-          "decidesAlone": false,
-          "grammarSha256": "02994fd360a30caaa808626f3e06686346951a712ee7e0e4838a88abebaa98a7",
-          "languageSha256": null,
-          "connectionFieldClasses": [],
-          "metadataEndpoint": false
+          "grammarSha256": "02994fd360a30caaa808626f3e06686346951a712ee7e0e4838a88abebaa98a7"
         },
         "reasons": {
           "deniedFileAccessRefusal": "Studio's open check refuses a denied handle before the provider is built, so the package opens nothing for it.",

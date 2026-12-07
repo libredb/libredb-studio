@@ -58,6 +58,7 @@ import {
   admittedManifest,
   declaredLanguageSha256,
   type EditableEngine,
+  manifestGrants,
   packageRow,
 } from "../../../helpers/package-catalog";
 import {
@@ -244,7 +245,7 @@ describe("the published library's admission", () => {
         const { grants } = packageRow({ name: "@acme/provider-granted", version: "1.0.0", digest: "" }, "acmegranted", {
           agentExecution: true,
         });
-        (engine as Record<string, unknown>).grants = { grants };
+        (engine as Record<string, unknown>).grants = { grants: manifestGrants(grants) };
       },
     };
     const composed = composedSessionPackage(scratch, pkg);
@@ -267,7 +268,7 @@ describe("the published library's admission", () => {
           "acmeovergranted",
           { statementLanguage: "acmeql" },
         );
-        (engine as Record<string, unknown>).grants = { grants };
+        (engine as Record<string, unknown>).grants = { grants: manifestGrants(grants) };
       },
     };
     const library = libraryAdmission(composedList([composedSessionPackage(scratch, pkg).row]).read);
@@ -827,7 +828,7 @@ function readsConfirmation(
     engine,
     edit: (declared) => {
       naming(declared);
-      (declared as Record<string, unknown>).grants = { grants };
+      (declared as Record<string, unknown>).grants = { grants: manifestGrants(grants) };
     },
   };
 }

@@ -74,7 +74,6 @@
         "hostPathFields": [],
         "opensLocalFile": false,
         "agentCredential": {
-          "form": "pair",
           "supersededBy": []
         }
       },
@@ -636,16 +635,13 @@
           "writeReach": "open",
           "readsFileAccessPosture": false,
           "deniedFileAccessRefusal": null,
-          "singleWriterFile": false,
           "readRootsRequired": false,
           "agentCredentialForm": null,
-          "maskingExemptColumns": null,
           "exposable": true,
           "statementRead": true,
           "metadataReadChangesState": false,
           "agentCredentialRequired": false,
           "opensLocalFile": false,
-          "hostPathFields": [],
           "serverLevelWithoutDatabase": false,
           "sshTunnel": null,
           "agentCredential": {
@@ -661,8 +657,6 @@
             "storage",
             "health"
           ],
-          "catalogReadCommandShaped": false,
-          "servesOneSession": null,
           "agentExecution": true,
           "ownWords": "scrubbed",
           "redaction": {
@@ -670,12 +664,7 @@
             "nameQuote": "`"
           },
           "readsSqlText": true,
-          "confirmExemptForms": [],
-          "decidesAlone": false,
-          "grammarSha256": "356cffe3b042e58af94dc8d57de26e99e5c14850a86b75de612423dcfdec4e70",
-          "languageSha256": null,
-          "connectionFieldClasses": [],
-          "metadataEndpoint": false
+          "grammarSha256": "356cffe3b042e58af94dc8d57de26e99e5c14850a86b75de612423dcfdec4e70"
         },
         "reasons": {
           "agentExecution": "A two-layer boundary: a least-privilege principal, because DDL ends a read-only transaction through its implicit commit, and a read-only transaction (`START TRANSACTION READ ONLY`) for the writes the grants alone would not stop.",

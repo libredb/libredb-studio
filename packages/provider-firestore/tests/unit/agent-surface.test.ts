@@ -4,6 +4,8 @@
  * rather than hidden, ids the id rules refuse left out, and nothing sent for a read that carries no allowance.
  */
 import { describe, expect, test } from "bun:test";
+import { composeEngineGrant } from "@libredb/provider-sdk/compose";
+import type { EngineGrant } from "@libredb/provider-sdk/manifest";
 import manifest from "../../libredb-provider.json" with { type: "json" };
 import { createFirestoreAgentClient } from "../../src/agent-client";
 import {
@@ -94,7 +96,7 @@ describe("the agent-mode object surface", () => {
 describe("the read-only and MCP records", () => {
   test("Firestore is enforced read-only and is not exposed over MCP", () => {
     // Studio enforces read-only exactly where the granted write reach is not open.
-    const { grants } = manifest.engines[0].grants;
+    const { grants } = composeEngineGrant(manifest.engines[0].grants as EngineGrant);
     expect(grants.writeReach).not.toBe("open");
     expect(grants.exposable).toBe(false);
   });

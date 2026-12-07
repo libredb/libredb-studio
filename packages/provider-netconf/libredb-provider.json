@@ -83,7 +83,6 @@
         "hostPathFields": [],
         "opensLocalFile": false,
         "agentCredential": {
-          "form": "pair",
           "supersededBy": []
         },
         "dialog": {
@@ -572,16 +571,11 @@
           "writeReach": "none",
           "readsFileAccessPosture": false,
           "deniedFileAccessRefusal": null,
-          "singleWriterFile": false,
           "readRootsRequired": false,
           "agentCredentialForm": null,
-          "maskingExemptColumns": null,
-          "exposable": false,
-          "statementRead": false,
           "metadataReadChangesState": false,
           "agentCredentialRequired": false,
           "opensLocalFile": false,
-          "hostPathFields": [],
           "serverLevelWithoutDatabase": false,
           "sshTunnel": null,
           "agentCredential": {
@@ -592,7 +586,6 @@
           "agentReadings": [
             "health"
           ],
-          "catalogReadCommandShaped": false,
           "servesOneSession": "It holds one NETCONF session per provider, and a device may admit few sessions, none measured, so a second session could be refused where the editor's answers.",
           "agentExecution": true,
           "ownWords": "scrubbed",
@@ -600,7 +593,6 @@
             "kind": "none"
           },
           "readsSqlText": false,
-          "confirmExemptForms": [],
           "decidesAlone": true,
           "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
           "languageSha256": "eaea41ff90611d08738dbc10d116e41f24089ed6a5f56b19b67eb43821c9a9bc",
@@ -609,8 +601,7 @@
               "field": "hostKeyFingerprint",
               "class": "identity"
             }
-          ],
-          "metadataEndpoint": false
+          ]
         },
         "reasons": {
           "connectionFieldClasses": "The host key pin is public key material, never a credential, and it was stored identity before NETCONF declared it for itself, so every stored record keeps the digest its sealed values were bound to.",

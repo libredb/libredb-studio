@@ -12,9 +12,10 @@
  * - reads it as the grant register reads a row (`manifestGrantRows`, src/lib/provider-host/manifest-grants.ts, and
  *   `registerRefusals`), keyed by the package.json name and version and a digest generated at run time, since nothing
  *   is keyed by a package digest any more, each refusal named by its rule and its manifest pointer;
- * - holds its `grammarSha256` to the digest of the engine's own `sqlText.grammar` (null where `sqlText` is null) and
- *   its `languageSha256` to the digest of its own `statementLanguageData` (null where that is null), each mismatch
- *   naming both values as JSON.
+ * - holds the `grammarSha256` of its composed grant (`composeEngineGrant`, which reads a left-out member at its absent
+ *   reading) to the digest of the engine's own `sqlText.grammar` (null where `sqlText` is null) and its
+ *   `languageSha256` to the digest of its own `statementLanguageData` (null where that is null), each mismatch naming
+ *   both values as JSON.
  * Every engine of every listed package states `grants`, so a bundled engine never ships at its restrictive values by
  * omission. It packs nothing and reads no package digest: the pack's reproducibility is held by
  * tests/unit/scripts/providers-pack.test.ts.
@@ -30,6 +31,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import path from "node:path";
 import { registerRefusals } from "@libredb/grant-register";
+import { composeEngineGrant } from "@libredb/provider-sdk/compose";
 import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
 import { engineLanguageSha256, languageDataSha256 } from "@/lib/db/language-digest";
@@ -37,6 +39,7 @@ import { manifestGrantRows } from "@/lib/provider-host/manifest-grants";
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
 import {
   generatedDigest,
+  manifestGrants,
   packageRow,
   rawManifest,
   VALIDATOR,
@@ -109,7 +112,7 @@ function firstPartyGrantCensus(root: string): Census {
           );
         }
       };
-      const { grants } = engine.grants;
+      const { grants } = composeEngineGrant(engine.grants);
       compare(
         "grammarSha256",
         grants.grammarSha256,
@@ -160,11 +163,13 @@ function plantedManifest(id: string, granted = true): ReturnType<typeof rawManif
   withStatementLanguageData(manifest.engines[0] as Parameters<typeof withStatementLanguageData>[0]);
   if (granted) {
     engine.grants = {
-      grants: packageRow({ name: "", version: "", digest: "" }, id, {
-        agentExecution: true,
-        grammarSha256: grammarSha256(engine.sqlText.grammar),
-        languageSha256: languageDataSha256(engine.statementLanguageData as never),
-      }).grants as unknown as Record<string, unknown>,
+      grants: manifestGrants(
+        packageRow({ name: "", version: "", digest: "" }, id, {
+          agentExecution: true,
+          grammarSha256: grammarSha256(engine.sqlText.grammar),
+          languageSha256: languageDataSha256(engine.statementLanguageData as never),
+        }).grants,
+      ),
     };
   }
   return manifest;
@@ -249,13 +254,13 @@ describe("the first-party grant census", () => {
     ]);
     restore();
 
-    // A grant the register's code rules refuse: decides alone with no language digest, which the census also holds to
-    // the manifest's own digest.
+    // A grant the register's code rules refuse: decides alone with no language digest, left out and so read as null,
+    // which the census also holds to the manifest's own digest.
     const ownLanguage = stated("languageSha256");
     editEngine(planted, (engine) => {
       const { grants } = engine.grants as { grants: Record<string, unknown> };
       grants.decidesAlone = true;
-      grants.languageSha256 = null;
+      delete grants.languageSha256;
     });
     expect(firstPartyGrantCensus(planted).problems).toEqual([
       `${PLANTED_NAME} ${PLANTED_ENGINE}: package-language-unreviewed at /engines/0/grants/grants/languageSha256`,

@@ -59,7 +59,8 @@
  *   takes the row's sentence, or null where the row offers one, and takes `UNGRANTED_SSH_TUNNEL_SENTENCE`, core's own,
  *   where no row exists. The grant keeps the record's vocabulary, the sentence or null.
  * - `connection.agentCredential`, unordered: the row where the request equals it, form and superseding fields in order,
- *   and null otherwise or where no row exists.
+ *   and null otherwise or where no row exists. The request's form is the one the engine's agent credential form claim
+ *   names (`projectClaimRequests`), since a manifest states the seed credential's superseding fields alone.
  * - `connection.declaredFields`, the storage class of each connection field the engine declares for itself, restrictive
  *   at `secret`: the requested class where it is `secret` or where the row's `connectionFieldClasses` lists the field
  *   with that same class, and `secret` otherwise or where no row exists, granted as `connectionFieldClasses` in the

@@ -44,6 +44,7 @@ import {
   admittedFor,
   admittedManifest,
   type EditableEngine,
+  manifestGrants,
   packageRow,
   plantedPresentation,
   presenting,
@@ -353,7 +354,10 @@ describe("served client catalog", () => {
       const { grants } = packageRow({ name: "acme-cat-granted", version: "1.0.0", digest: "" }, "acmecatgranted", {
         agentExecution: true,
       });
-      (engine as Record<string, unknown>).grants = { grants, reasons: { agentExecution: marker } };
+      (engine as Record<string, unknown>).grants = {
+        grants: manifestGrants(grants),
+        reasons: { agentExecution: marker },
+      };
     });
     const pkg = admittedFor("acme-cat-granted", manifest);
     const register = STUDIO_GRANT_REGISTER.withPackageRows(manifestGrantRows(pkg, manifest));

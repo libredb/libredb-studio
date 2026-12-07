@@ -13,6 +13,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
+import { composeEngineGrant } from "@libredb/provider-sdk/compose";
+import type { EngineGrant } from "@libredb/provider-sdk/manifest";
 import manifest from "../../libredb-provider.json" with { type: "json" };
 import { etcdAgentFailure, etcdAgentResult } from "../../src/agent-metadata-read";
 import { ETCD_PROOF_SENTENCES, proveEtcdReadOnly } from "../../src/agent-read-only-proof";
@@ -22,7 +24,7 @@ import { type CapturedAnswer, capturedError, capturedMembers, capturedPermission
 import { createFakeEtcdClient } from "../helpers/fake-client";
 
 /** The grants the manifest states for etcd: the legacy register row's, byte for byte (manifest.test.ts). */
-const GRANTS = manifest.engines[0].grants.grants;
+const GRANTS = composeEngineGrant(manifest.engines[0].grants as EngineGrant).grants;
 
 const SCOPE = posix.join(import.meta.dir.replaceAll("\\", "/"), "..", "fixtures", "etcd", "v3.7.2", "mcp-scope");
 const BUDGET: EtcdAgentBudget = { statementTimeoutMs: 5_000, maxResultRows: 100, maxResultBytes: 65_536 };

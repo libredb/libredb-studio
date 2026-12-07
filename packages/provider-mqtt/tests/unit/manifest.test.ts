@@ -6,6 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { checkMetadataOnlyColumns, checkMetadataOnlyRows } from "@libredb/provider-sdk/calls";
+import { composeEngineGrant } from "@libredb/provider-sdk/compose";
 import {
   compileManifestValidator,
   composeObjectModel,
@@ -169,7 +170,7 @@ describe("mqttread's declared data", () => {
 
   test("the grants state mqttread as the statement language, with the review of the boundary its digest reviewed", () => {
     const data = (engine as { readonly statementLanguageData?: StatementLanguageData }).statementLanguageData;
-    const stated = engine.grants;
+    const stated = engine.grants === undefined ? undefined : composeEngineGrant(engine.grants);
     if (stated === undefined) throw new Error("The manifest's engine states no grants.");
     expect(stated.grants.statementLanguage).toBe(data?.name ?? null);
     // The review note is the read boundary the MQTT agent execution design review verified, which the data's one

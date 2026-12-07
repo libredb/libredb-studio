@@ -22,7 +22,7 @@
 import { createHash } from "node:crypto";
 import Ajv2020, { type ErrorObject, type ValidateFunction } from "ajv/dist/2020.js";
 import { ABSENT_READINGS, absentReading } from "./absent-readings";
-import { type ComposedMaintenanceSpec, composeMaintenance } from "./compose";
+import { type ComposedMaintenanceSpec, composeMaintenance, seedAgentCredentialForm } from "./compose";
 import { AGENT_READING_PANELS } from "../calls/types";
 import {
   MIGRATION_DECLINE_FILLS,
@@ -37,8 +37,6 @@ import { tokenizerRefusals } from "../tokenizer/tokenize";
 import {
   type AgentCardField,
   type AgentCardLeaf,
-  type AgentCredentialForm,
-  type AgentCredentialFormClaim,
   type AgentCuratedReading,
   type AgentReadingField,
   type AgentReadingRefusal,
@@ -174,7 +172,7 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "composite-map-arrays-without-array",
   "statement-read-unexposed",
   "agent-credential-form-missing",
-  "agent-credential-seed-form-differs",
+  "agent-credential-without-form",
   "denied-file-access-unread",
   "masking-exemption-unanchored",
   "write-reach-summary-differs",
@@ -1420,24 +1418,11 @@ function maskingExemptionRefusals(exemption: MaskingExemption | null, at: string
 }
 
 /**
- * The seed agent credential form each agent credential form request takes: a user and a password for `pair`, a user
- * other than the connection's own for `dedicated-user`, and a secret alone for `token` and `service-account-key`. A
- * request of `none` refuses every agent acquisition, so it takes no seed form and has no entry.
- */
-const SEED_FORM_OF_REQUEST: Readonly<Record<Exclude<AgentCredentialFormClaim, "none">, AgentCredentialForm>> =
-  Object.freeze({
-    pair: "pair",
-    "dedicated-user": "dedicated-pair",
-    token: "secret",
-    "service-account-key": "secret",
-  });
-
-/**
  * The rules of one engine's policy and MCP claims the schema cannot state, at pointers under `at`. Each checks a
  * request, never the value Studio grants it, a claim the engine leaves out read at its absent reading
- * (`absentReading`): a statement read only on an engine exposed to MCP, an agent credential
- * required only of an engine whose seeds take one, a seed agent credential only in the form the agent credential form
- * request names unless that request is `none`, a denied file access refusal only on an engine that reads the
+ * (`absentReading`): a statement read only on an engine exposed to MCP, an agent credential required only of an engine
+ * whose seeds take one, a seed agent credential only beside an agent credential form request that names a seed form
+ * (`seedAgentCredentialForm`), so never beside `none`, a denied file access refusal only on an engine that reads the
  * file-access posture, and a masking exemption only of whole column names, in a pattern that compiles.
  */
 function claimRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
@@ -1452,12 +1437,8 @@ function claimRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal
   if (mcp.agentCredentialRequired && credential === null) {
     refusals.push(schemaRefusal("agent-credential-form-missing", `${at}/mcp/agentCredentialRequired`));
   }
-  if (
-    credential !== null &&
-    policy.agentCredentialForm !== "none" &&
-    credential.form !== SEED_FORM_OF_REQUEST[policy.agentCredentialForm]
-  ) {
-    refusals.push(schemaRefusal("agent-credential-seed-form-differs", `${at}/connection/agentCredential/form`));
+  if (credential !== null && seedAgentCredentialForm(policy.agentCredentialForm) === null) {
+    refusals.push(schemaRefusal("agent-credential-without-form", `${at}/connection/agentCredential`));
   }
   const refusal = policy.deniedFileAccessRefusal ?? absentReading("engines[].policy.deniedFileAccessRefusal");
   const readsPosture = policy.readsFileAccessPosture ?? absentReading("engines[].policy.readsFileAccessPosture");
@@ -4262,8 +4243,8 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The statement read claim at ${at} is made for an engine whose MCP claims do not expose it.`;
     case "agent-credential-form-missing":
       return `The agent credential claim at ${at} is made for an engine whose seeds take no agent credential.`;
-    case "agent-credential-seed-form-differs":
-      return `The seed agent credential at ${at} is not in the form the engine's agent credential form request names.`;
+    case "agent-credential-without-form":
+      return `The seed agent credential at ${at} is stated for an engine whose agent credential form request is none, which takes no agent credential.`;
     case "denied-file-access-unread":
       return `The denied file access refusal at ${at} is stated for an engine that reads no file-access posture.`;
     case "masking-exemption-unanchored":

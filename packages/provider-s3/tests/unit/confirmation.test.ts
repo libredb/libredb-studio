@@ -21,8 +21,10 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { checkFunctionAnswer, type ConfirmationReading, readFunctionSlots } from "@libredb/provider-sdk/calls";
+import { composeEngineGrant } from "@libredb/provider-sdk/compose";
 import {
   composeStatementLanguageData,
+  type EngineGrant,
   type ProviderManifest,
   type StatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
@@ -89,7 +91,9 @@ describe("the confirmation reader", () => {
     });
     expect(readFunctionSlots(engine).names).toContainEqual({ slot: SLOT, name: "s3Confirmation" });
     expect(record.functions?.s3?.s3Confirmation).toBe(s3Confirmation);
-    expect(engine.grants?.grants.decidesAlone).toBe(data.confirmation.decidesAlone);
+    expect(composeEngineGrant(engine.grants as EngineGrant).grants.decidesAlone).toBe(
+      composeStatementLanguageData(data).confirmation.decidesAlone,
+    );
   });
 
   test(

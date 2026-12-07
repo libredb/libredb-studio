@@ -12,6 +12,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { RegisterGrants, RegisterPackageRow } from "@libredb/grant-register";
+import { ABSENT_READINGS, type AbsentReadingMember } from "@libredb/provider-sdk/absent-readings";
 import type { ProviderFunctions, ProviderImpl } from "@libredb/provider-sdk/calls";
 import type {
   DeclaredFieldDialog,
@@ -404,6 +405,21 @@ export function packageRow(
 }
 
 /**
+ * `grants`, a register row's grants, as a first-party manifest states them: each member a grant may leave out is left
+ * out where it holds its absent reading, its one spelling there, since a manifest stating that reading is refused as
+ * default-stated, and every other member as the row states it (#3253).
+ */
+export function manifestGrants(grants: RegisterGrants): Record<string, unknown> {
+  const table: Readonly<Record<string, unknown>> = ABSENT_READINGS;
+  return Object.fromEntries(
+    Object.entries(grants).filter(([member, value]) => {
+      const reading = `engines[].grants.grants.${member}` as AbsentReadingMember;
+      return !Object.hasOwn(table, reading) || JSON.stringify(table[reading]) !== JSON.stringify(value);
+    }),
+  );
+}
+
+/**
  * An object model stating each kind `kindWords` names and nothing else: no container level, no row action, every kind
  * a relation with columns. A kind a catalog capture's kind word names is one the engine's model states.
  */
@@ -480,7 +496,7 @@ export function withLoosestClaims(engine: EditableEngine): void {
   engine.connection.sshTunnel = { offered: true };
   engine.connection.opensLocalFile = false;
   delete engine.connection.serverLevel;
-  engine.connection.agentCredential = { form: "pair", supersededBy: [] };
+  engine.connection.agentCredential = { supersededBy: [] };
   engine.facets = {
     ...engine.facets,
     monitoring: postgres.facets.monitoring,
@@ -1046,9 +1062,11 @@ export type PlantedAgentCredentialForm = "pair" | "token";
 /**
  * The declaration edit and the register row members of a planted engine that takes the seed's agent credential in
  * `form` (docs/providers/CONTRACT.md, clause M-58): `pair` takes an agent user and an agent password together (the
- * manifest's `connection.agentCredential` form `pair`, the grant's `agentCredentialForm` null), `token` takes an agent
- * token alone (form `secret`, the grant's `agentCredentialForm` `token`). The row requires no agent credential; a case
- * that needs more spreads its own members beside these.
+ * manifest's agent credential form claim `pair`, so its seed credential's form is `pair`, the grant's
+ * `agentCredentialForm` null), `token` takes an agent token alone (the claim `token`, so the seed form `secret`, the
+ * grant's `agentCredentialForm` `token`). The manifest states the seed credential's superseding fields only
+ * (`seedAgentCredentialForm`). The row requires no agent credential; a case that needs more spreads its own members
+ * beside these.
  */
 export function plantedAgentCredential(form: PlantedAgentCredentialForm): {
   readonly edit: (engine: EditableEngine) => void;
@@ -1058,7 +1076,7 @@ export function plantedAgentCredential(form: PlantedAgentCredentialForm): {
   const agentCredentialForm = form === "pair" ? null : "token";
   return {
     edit: (engine) => {
-      engine.connection.agentCredential = { form: agentCredential.form, supersededBy: [] };
+      engine.connection.agentCredential = { supersededBy: [] };
       engine.policy = { ...engine.policy, agentCredentialForm: agentCredentialForm ?? "pair" };
     },
     row: { agentCredentialForm, agentCredential, agentCredentialRequired: false },

@@ -39,12 +39,29 @@
  * null. A grant's language digest is taken over the authored declaration instead (./digests.ts), never over a composed
  * one.
  *
+ * An engine's grant is composed here too (`composeEngineGrant`): every member of its grants written in the grant
+ * register's row order, each member a grant may leave out at its none where it leaves it out, the value under which
+ * the row grants nothing for it: whether the engine keeps one handle per file, may be exposed to MCP clients, may have
+ * a statement run by one, may have its catalog read admitted as a command, has agent statements executed, has its
+ * vocabulary decide alone or is handed a metadata endpoint, false where it states none of these; its exempt masking
+ * column, seed agent credential, statement language, one-session reason and language digest, null where it states
+ * none, a language digest left out reviewing no statement language data; and its host path fields, agent readings,
+ * exempt forms and field classes, none where it states none; and its review notes as stated, none where it states
+ * none. Studio builds a first-party package's register row from the composed grant
+ * (src/lib/provider-host/manifest-grants.ts), so the register reads every member of the row and reads no authored
+ * grant.
+ *
+ * The form of a seed agent credential is read here too (`seedAgentCredentialForm`): the form the engine's agent
+ * credential form claim names, null for a claim of none, which takes no agent credential. A manifest states the seed
+ * credential's superseding fields only, so Studio's claim requests and the validator read its form from this one map.
+ *
  * It imports the generated types and the leaf table of absent readings only, so it is published as its own leaf
  * subpath, `@libredb/provider-sdk/compose`: a provider package composes its own manifest's model through it, and reads
  * the same composed kinds a session holds, without the validator in its bundle.
  */
 import { absentReading } from "./absent-readings";
 import type {
+  AgentCredentialFormClaim,
   AgentCuratedReading,
   AgentLanguageText,
   AgentMcpLeastTimeout,
@@ -67,8 +84,16 @@ import type {
   Calls,
   ConsoleCalls,
   ExecuteCall,
+  EngineGrant,
   ExecuteRequestField,
   Facets,
+  GrantAgentCredential,
+  GrantAgentReading,
+  GrantClaims,
+  GrantConnectionFieldClass,
+  GrantKeywordSequence,
+  GrantMaskingExemptColumns,
+  GrantReasons,
   KindGroup,
   KindRowAction,
   MaintenanceOperation,
@@ -448,4 +473,117 @@ export function composeStatementLanguageData(
     }),
     agent: agent === null ? null : composeAgent(agent),
   });
+}
+
+/** The members of a grant this module writes in their register type, the value the grant register reads. */
+type ComposedGrantMember =
+  | "singleWriterFile"
+  | "maskingExemptColumns"
+  | "exposable"
+  | "statementRead"
+  | "hostPathFields"
+  | "agentCredential"
+  | "statementLanguage"
+  | "agentReadings"
+  | "catalogReadCommandShaped"
+  | "servesOneSession"
+  | "agentExecution"
+  | "confirmExemptForms"
+  | "decidesAlone"
+  | "languageSha256"
+  | "connectionFieldClasses"
+  | "metadataEndpoint";
+
+/** A grant's claims composed: every member stated, each in the grant register's row type. */
+export interface ComposedGrantClaims extends Omit<GrantClaims, ComposedGrantMember> {
+  readonly singleWriterFile: boolean;
+  readonly maskingExemptColumns: NonNullable<GrantMaskingExemptColumns> | null;
+  readonly exposable: boolean;
+  readonly statementRead: boolean;
+  readonly hostPathFields: readonly string[];
+  readonly agentCredential: NonNullable<GrantAgentCredential> | null;
+  readonly statementLanguage: string | null;
+  readonly agentReadings: readonly GrantAgentReading[];
+  readonly catalogReadCommandShaped: boolean;
+  readonly servesOneSession: string | null;
+  readonly agentExecution: boolean;
+  readonly confirmExemptForms: readonly GrantKeywordSequence[];
+  readonly decidesAlone: boolean;
+  readonly languageSha256: string | null;
+  readonly connectionFieldClasses: readonly GrantConnectionFieldClass[];
+  readonly metadataEndpoint: boolean;
+}
+
+/** An engine's grant composed: its claims (`ComposedGrantClaims`) and its review notes as stated. */
+export interface ComposedEngineGrant {
+  readonly grants: ComposedGrantClaims;
+  readonly reasons?: GrantReasons;
+}
+
+/**
+ * `grant`, the grant an engine's manifest states, composed: one object of every grant member in the order of the
+ * schema's `grantClaims`, which is the grant register's row order, so a member the schema gains and this function
+ * does not write fails the typecheck here, each member the grant leaves out at its absent reading; and its review
+ * notes as stated, left out where it states none. Frozen; each stated member's value is the stated one, by reference.
+ */
+export function composeEngineGrant(grant: EngineGrant): ComposedEngineGrant {
+  const { grants, reasons } = grant;
+  const composed: ComposedGrantClaims = Object.freeze({
+    writeReach: grants.writeReach,
+    readsFileAccessPosture: grants.readsFileAccessPosture,
+    deniedFileAccessRefusal: grants.deniedFileAccessRefusal,
+    singleWriterFile: grants.singleWriterFile ?? absentReading("engines[].grants.grants.singleWriterFile"),
+    readRootsRequired: grants.readRootsRequired,
+    agentCredentialForm: grants.agentCredentialForm,
+    maskingExemptColumns: grants.maskingExemptColumns ?? absentReading("engines[].grants.grants.maskingExemptColumns"),
+    exposable: grants.exposable ?? absentReading("engines[].grants.grants.exposable"),
+    statementRead: grants.statementRead ?? absentReading("engines[].grants.grants.statementRead"),
+    metadataReadChangesState: grants.metadataReadChangesState,
+    agentCredentialRequired: grants.agentCredentialRequired,
+    opensLocalFile: grants.opensLocalFile,
+    hostPathFields: grants.hostPathFields ?? absentReading("engines[].grants.grants.hostPathFields"),
+    serverLevelWithoutDatabase: grants.serverLevelWithoutDatabase,
+    sshTunnel: grants.sshTunnel,
+    agentCredential: grants.agentCredential ?? absentReading("engines[].grants.grants.agentCredential"),
+    statementLanguage: grants.statementLanguage ?? absentReading("engines[].grants.grants.statementLanguage"),
+    agentReadings: grants.agentReadings ?? absentReading("engines[].grants.grants.agentReadings"),
+    catalogReadCommandShaped:
+      grants.catalogReadCommandShaped ?? absentReading("engines[].grants.grants.catalogReadCommandShaped"),
+    servesOneSession: grants.servesOneSession ?? absentReading("engines[].grants.grants.servesOneSession"),
+    agentExecution: grants.agentExecution ?? absentReading("engines[].grants.grants.agentExecution"),
+    ownWords: grants.ownWords,
+    redaction: grants.redaction,
+    readsSqlText: grants.readsSqlText,
+    confirmExemptForms: grants.confirmExemptForms ?? absentReading("engines[].grants.grants.confirmExemptForms"),
+    decidesAlone: grants.decidesAlone ?? absentReading("engines[].grants.grants.decidesAlone"),
+    grammarSha256: grants.grammarSha256,
+    languageSha256: grants.languageSha256 ?? absentReading("engines[].grants.grants.languageSha256"),
+    connectionFieldClasses:
+      grants.connectionFieldClasses ?? absentReading("engines[].grants.grants.connectionFieldClasses"),
+    metadataEndpoint: grants.metadataEndpoint ?? absentReading("engines[].grants.grants.metadataEndpoint"),
+  });
+  return Object.freeze(reasons === undefined ? { grants: composed } : { grants: composed, reasons });
+}
+
+/** The form of a seed agent credential, in the vocabulary of a grant's `agentCredential.form`. */
+export type SeedAgentCredentialForm = GrantAgentCredential["form"];
+
+/** The seed agent credential form each agent credential form claim takes, but none, which takes no agent credential. */
+const SEED_AGENT_CREDENTIAL_FORMS: Readonly<
+  Record<Exclude<AgentCredentialFormClaim, "none">, SeedAgentCredentialForm>
+> = Object.freeze({
+  pair: "pair",
+  "dedicated-user": "dedicated-pair",
+  token: "secret",
+  "service-account-key": "secret",
+});
+
+/**
+ * The form of the seed agent credential an engine whose agent credential form claim is `claim` takes: a user and a
+ * password (`pair`) for `pair`, a user other than the connection's own and its password (`dedicated-pair`) for
+ * `dedicated-user`, and a password alone (`secret`) for `token` and `service-account-key`; null for `none`, under which
+ * every agent acquisition is refused, so the engine's seeds take no agent credential.
+ */
+export function seedAgentCredentialForm(claim: AgentCredentialFormClaim): SeedAgentCredentialForm | null {
+  return claim === "none" ? null : SEED_AGENT_CREDENTIAL_FORMS[claim];
 }

@@ -87,7 +87,6 @@
         "hostPathFields": [],
         "opensLocalFile": false,
         "agentCredential": {
-          "form": "secret",
           "supersededBy": []
         },
         "dialog": {
@@ -2432,16 +2431,13 @@
           "writeReach": "none",
           "readsFileAccessPosture": false,
           "deniedFileAccessRefusal": null,
-          "singleWriterFile": false,
           "readRootsRequired": false,
           "agentCredentialForm": "token",
-          "maskingExemptColumns": null,
           "exposable": true,
           "statementRead": true,
           "metadataReadChangesState": false,
           "agentCredentialRequired": false,
           "opensLocalFile": false,
-          "hostPathFields": [],
           "serverLevelWithoutDatabase": false,
           "sshTunnel": null,
           "agentCredential": {
@@ -2452,20 +2448,15 @@
           "agentReadings": [
             "health"
           ],
-          "catalogReadCommandShaped": false,
-          "servesOneSession": null,
           "agentExecution": true,
           "ownWords": "scrubbed",
           "redaction": {
             "kind": "none"
           },
           "readsSqlText": false,
-          "confirmExemptForms": [],
           "decidesAlone": true,
           "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
-          "languageSha256": "1bb4ba1eaf1d66ef019df9aa6c0861c2e4b22529d06749666076dacd98bd95c1",
-          "connectionFieldClasses": [],
-          "metadataEndpoint": false
+          "languageSha256": "1bb4ba1eaf1d66ef019df9aa6c0861c2e4b22529d06749666076dacd98bd95c1"
         },
         "reasons": {
           "writeReach": "Read-only whatever the flag says: the request policy admits GET and the three self reviews only, before any socket (src/request-policy.ts), and the package offers no object edit and no maintenance operation.",

@@ -13,10 +13,12 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { checkProviderModule, readFunctionSlots } from "@libredb/provider-sdk/calls";
+import { composeEngineGrant } from "@libredb/provider-sdk/compose";
 import {
   compileManifestValidator,
   composeObjectModel,
   composeStatementLanguageData,
+  type EngineGrant,
   type ProviderManifest,
 } from "@libredb/provider-sdk/manifest";
 import { engineDigests } from "@libredb/provider-sdk/digests";
@@ -39,7 +41,7 @@ describe("the manifest", () => {
   });
 
   test("the grants equal the legacy register row, and the reasons but the statementRead doc path, but the digest of the package's own language data", () => {
-    const stated = engine?.grants;
+    const stated = engine?.grants === undefined ? undefined : composeEngineGrant(engine.grants);
     if (stated === undefined || engine?.statementLanguageData == null)
       throw new Error("The manifest states no grants or no language data.");
     // RabbitMQ states no console as data, so its digest is the SHA-256 of the language data's canonical text alone,
@@ -69,7 +71,7 @@ describe("the manifest", () => {
     expect(engine?.editor.fenceAliases).toEqual(["rabbitread"]);
     expect(engine?.statementLanguageData?.name).toBe("rabbitread");
     expect(engine?.agent?.statementLanguage).toBe("rabbitread");
-    expect(engine?.grants?.grants.statementLanguage).toBe("rabbitread");
+    expect(composeEngineGrant(engine?.grants as EngineGrant).grants.statementLanguage).toBe("rabbitread");
   });
 
   test("the safety dialog reads no destructive verb and posts nothing for an AI analysis", () => {
@@ -81,7 +83,7 @@ describe("the manifest", () => {
       safetyAnalysis: false,
       maxTextBytes: null,
     });
-    expect(engine?.grants?.grants.decidesAlone).toBe(true);
+    expect(composeEngineGrant(engine?.grants as EngineGrant).grants.decidesAlone).toBe(true);
   });
 
   test("the entry's record carries the function table its manifest names", () => {

@@ -7,7 +7,8 @@
  * holds the total; no other test holds a literal count.
  *
  * Each entry carries the engine's declaration, read whole from its manifest engine, and its grants, the manifest
- * engine's `grants.grants`.
+ * engine's `grants` composed by the SDK (`composeEngineGrant`): every member stated, as the grant register reads the
+ * row.
  *
  * It is the in-repo list, not the published one: tests/helpers/published-engines.ts reads the packages
  * distribution/bundled-providers.json lists, and tests/unit/shipped-engines.test.ts holds the two equal.
@@ -18,7 +19,8 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import type { EngineDeclaration, GrantClaims } from "@libredb/provider-sdk/manifest";
+import { type ComposedGrantClaims, composeEngineGrant } from "@libredb/provider-sdk/compose";
+import type { EngineDeclaration } from "@libredb/provider-sdk/manifest";
 import { providerPackageDirectories } from "../../scripts/workspace-packages.mjs";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..");
@@ -27,7 +29,7 @@ const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..");
 export interface ShippedEngine {
   readonly id: string;
   readonly declaration: EngineDeclaration;
-  readonly grants: GrantClaims;
+  readonly grants: ComposedGrantClaims;
   /** The repository-relative `packages/provider-<name>` directory. */
   readonly packageDirectory: string;
 }
@@ -61,9 +63,8 @@ export function shippedEngines(root: string = REPOSITORY_ROOT): readonly Shipped
     if (!Array.isArray(manifest.engines)) throw new Error(`${file} has no engines array`);
     return manifest.engines.map((engine: EngineDeclaration): ShippedEngine => {
       const id = idOf(engine, file);
-      const granted = engine.grants?.grants;
-      if (granted === undefined) throw new Error(`${file} states no grants for ${id}`);
-      return { id, declaration: engine, grants: granted, packageDirectory };
+      if (engine.grants === undefined) throw new Error(`${file} states no grants for ${id}`);
+      return { id, declaration: engine, grants: composeEngineGrant(engine.grants).grants, packageDirectory };
     });
   });
   const seen = new Set<string>();

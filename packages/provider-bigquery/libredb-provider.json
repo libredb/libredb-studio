@@ -85,7 +85,6 @@
         "hostPathFields": [],
         "opensLocalFile": false,
         "agentCredential": {
-          "form": "secret",
           "supersededBy": []
         },
         "dialog": {
@@ -459,23 +458,18 @@
           "writeReach": "open",
           "readsFileAccessPosture": false,
           "deniedFileAccessRefusal": null,
-          "singleWriterFile": false,
           "readRootsRequired": false,
           "agentCredentialForm": "service-account-key",
-          "maskingExemptColumns": null,
           "exposable": true,
-          "statementRead": false,
           "metadataReadChangesState": false,
           "agentCredentialRequired": false,
           "opensLocalFile": false,
-          "hostPathFields": [],
           "serverLevelWithoutDatabase": false,
           "sshTunnel": "BigQuery does not run through an SSH tunnel: every request goes over HTTPS to Google's API hosts, and a tunnel forwards one address of the several the provider reaches. Turn the tunnel off.",
           "agentCredential": {
             "form": "secret",
             "supersededBy": []
           },
-          "statementLanguage": null,
           "agentReadings": [
             "sessions",
             "slow-queries",
@@ -483,20 +477,13 @@
             "storage",
             "health"
           ],
-          "catalogReadCommandShaped": false,
-          "servesOneSession": null,
-          "agentExecution": false,
           "ownWords": "scrubbed",
           "redaction": {
             "kind": "sql",
             "nameQuote": null
           },
           "readsSqlText": true,
-          "confirmExemptForms": [],
-          "decidesAlone": false,
           "grammarSha256": "7980383c3a1fe2ac4b0593455a2674bc052f3fac7419cee8110ca1159adc5afa",
-          "languageSha256": null,
-          "connectionFieldClasses": [],
           "metadataEndpoint": true
         },
         "reasons": {

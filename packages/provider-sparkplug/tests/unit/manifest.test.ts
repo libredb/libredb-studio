@@ -6,6 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { checkMetadataOnlyColumns, checkMetadataOnlyRows } from "@libredb/provider-sdk/calls";
+import { composeEngineGrant } from "@libredb/provider-sdk/compose";
 import {
   compileManifestValidator,
   composeObjectModel,
@@ -206,7 +207,7 @@ describe("sparkplugread's declared data", () => {
   });
 
   test("the grants state sparkplugread as the statement language, with the review of the boundary its digest reviewed", () => {
-    const stated = engine.grants;
+    const stated = engine.grants === undefined ? undefined : composeEngineGrant(engine.grants);
     if (stated === undefined) throw new Error("The manifest's engine states no grants.");
     expect(stated.grants.statementLanguage).toBe(languageData().name);
     // The review note is the read boundary the Sparkplug agent execution review verified, which the data's one
