@@ -788,6 +788,43 @@ describe("Oracle selective identifier quoting", () => {
         .suggestions.map((item) => item.label),
     ).toEqual(["id", "name", "email"]);
   });
+
+  test("a completion that states its quoting delimits a reserved or mixed-case name, and one that states none writes it as the connection quotes it", () => {
+    // Both readings of `sqlText.completion.formatSegment` on Oracle's row: stated, a reserved word and a name the
+    // engine would fold are delimited; at its none, null, each segment is written in the connection's shared quoting,
+    // here none, so a reserved word is inserted bare.
+    const stated = servedSqlText("oracle");
+    const none: SqlGrammarSpec = { ...stated, completion: { ...stated.completion, formatSegment: null } };
+    const inserted = (row: SqlGrammarSpec) => {
+      const monaco = createMockMonaco();
+      const cache = createSchemaCache({
+        tableItems: ["CUSTOMERS", "orders", "ORDER"].map((label) => ({
+          label,
+          labelLower: label.toLowerCase(),
+          rowCount: 1,
+          columnNames: "id",
+        })),
+      });
+      registerSQLCompletionProvider(monaco, cache, row);
+      const line = "SELECT * FROM ";
+      return monaco
+        ._getProvider()!
+        .provideCompletionItems(createMockModel(line), createPosition(1, line.length + 1))
+        .suggestions.filter((item) => item.kind === 5)
+        .map((item) => [item.label, item.insertText]);
+    };
+
+    expect(inserted(stated)).toEqual([
+      ["CUSTOMERS", "CUSTOMERS"],
+      ["orders", '"orders"'],
+      ["ORDER", '"ORDER"'],
+    ]);
+    expect(inserted(none)).toEqual([
+      ["CUSTOMERS", "CUSTOMERS"],
+      ["orders", "orders"],
+      ["ORDER", "ORDER"],
+    ]);
+  });
 });
 
 describe("Completion dialect compatibility", () => {

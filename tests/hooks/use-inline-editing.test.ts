@@ -859,6 +859,154 @@ describe("useInlineEditing", () => {
       ]);
     });
 
+    test("an edited value is bound where the engine states its placeholder, and quoted into the statement where it states none", async () => {
+      // Both readings of `sqlWriting.placeholder` on one edit: stated, the value travels as a bind its driver carries;
+      // at its none, null, it is written into the statement as the engine's literal, so its safety rests on the
+      // literal writer alone (#290).
+      const applying = async (placeholder: string | null) => {
+        const { catalog, engine } = plantedSqlEngine({ edit: declaring(placeholder) });
+        const { result } = renderHook(
+          () =>
+            useInlineEditing({
+              activeConnection: makeConnection({ type: engine.id as DatabaseConnection["type"] }),
+              currentTab: makeTab({ result: makeResult({ columnTypes: { id: "INTEGER", name: "TEXT" } }) }),
+              executeQuery: mockExecuteQuery as (sql: string) => void,
+            }),
+          { catalog },
+        );
+        act(() => {
+          result.current.handleCellChange(makeChange({ newValue: "it's" }));
+        });
+        await act(async () => {
+          await result.current.handleApplyChanges();
+        });
+      };
+
+      await applying("placeholderQuestion");
+      await applying(null);
+
+      expect(mockToastError).not.toHaveBeenCalled();
+      expect(updateCalls().map((call) => [call[0], (call[3] as { params?: unknown[] } | undefined)?.params])).toEqual([
+        ["UPDATE users SET `name` = ? WHERE `id` = ?", ["it's", 1]],
+        ["UPDATE users SET `name` = N'it''s' WHERE `id` = 1", undefined],
+      ]);
+    });
+
+    test("a DATE key and a rounded DECIMAL key are refused where the engine names their types instant and exact decimal, and carried back where it names none", async () => {
+      // Both readings of `inlineEdit.instantTypeNames` and `inlineEdit.exactDecimalTypeNames` on the same two keys, no
+      // type float64: named, the date key the driver rendered from an instant and the decimal key the driver rounded
+      // are refused before the engine is asked; at their none, empty lists, both refusals are skipped and each key is
+      // asked about and written as the driver handed it.
+      const keyed = (named: boolean) =>
+        plantedSqlEngine({
+          edit: (planted) => {
+            declaring("placeholderQuestion")(planted);
+            const inlineEdit = (planted.sqlWriting as Record<string, Record<string, unknown>>).inlineEdit;
+            inlineEdit.instantTypeNames = named ? ["date"] : [];
+            inlineEdit.exactDecimalTypeNames = named ? ["decimal"] : [];
+            inlineEdit.float64TypeNames = [];
+          },
+        });
+      /** The hook over one row keyed by `key` on `planted`, the result declaring the key column `declared`. */
+      const editKeyedBy = async (planted: ReturnType<typeof keyed>, key: unknown, declared: string) => {
+        const { result } = renderHook(
+          () =>
+            useInlineEditing({
+              activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+              currentTab: makeTab({
+                result: makeResult({
+                  rows: [{ id: key, name: "Alice", email: "alice@test.com" }],
+                  columnTypes: { id: declared, name: "TEXT" },
+                }),
+              }),
+              executeQuery: mockExecuteQuery as (sql: string) => void,
+            }),
+          { catalog: planted.catalog },
+        );
+        act(() => {
+          result.current.handleCellChange(makeChange({ newValue: "it's" }));
+        });
+        await act(async () => {
+          await result.current.handleApplyChanges();
+        });
+      };
+
+      const naming = keyed(true);
+      await editKeyedBy(naming, "2024-01-15", "DATE");
+      await editKeyedBy(naming, 1234567890123456.8, "DECIMAL(20,4)");
+      expect(checks()).toEqual([]);
+      expect(updateCalls()).toEqual([]);
+      expect(
+        (mockToastError.mock.calls as unknown as [string, { description: string }][]).map(
+          ([, options]) => options.description,
+        ),
+      ).toEqual([
+        expect.stringContaining("a date and time"),
+        expect.stringContaining("a fractional number the driver rounded to fit"),
+      ]);
+
+      mockToastError.mockClear();
+      const none = keyed(false);
+      await editKeyedBy(none, "2024-01-15", "DATE");
+      await editKeyedBy(none, 1234567890123456.8, "DECIMAL(20,4)");
+      expect(mockToastError).not.toHaveBeenCalled();
+      expect(updateCalls().map((call) => [call[0], (call[3] as { params?: unknown[] } | undefined)?.params])).toEqual([
+        ["UPDATE users SET `name` = ? WHERE `id` = ?", ["it's", "2024-01-15"]],
+        ["UPDATE users SET `name` = ? WHERE `id` = ?", ["it's", 1234567890123456.8]],
+      ]);
+    });
+
+    test("an edited value is written through the package's bound edit where the engine names one, and bound unchanged where it names none", async () => {
+      // Both readings of `inlineEdit.boundEdit` on one DATE edit: named, Studio's server writes the right-hand side and
+      // the binds with the package's function; at its none, null, the text is bound unchanged, which an engine reading
+      // the text through a session setting can store as another value with no error.
+      const marker = randomUUID();
+      const key = globalThis.fetch;
+      const posted: Record<string, unknown>[] = [];
+      globalThis.fetch = mock(async (url: string, init?: RequestInit) => {
+        if (!String(url).endsWith("/api/db/sql-writing")) return key(url, init);
+        posted.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return new Response(JSON.stringify({ values: ["ACME(?)"], binds: [marker] }), { status: 200 });
+      }) as unknown as typeof fetch;
+      const applying = async (named: boolean) => {
+        const { catalog, engine } = plantedSqlEngine({
+          ...(named ? { functions: { acmeBound: () => null } } : {}),
+          edit: (planted) => {
+            declaring("placeholderQuestion")(planted as Record<string, Record<string, unknown>>);
+            (
+              (planted.sqlWriting as Record<string, Record<string, unknown>>).inlineEdit as Record<string, unknown>
+            ).boundEdit = named ? "acmeBound" : null;
+          },
+        });
+        const { result } = renderHook(
+          () =>
+            useInlineEditing({
+              activeConnection: makeConnection({ type: engine.id as DatabaseConnection["type"] }),
+              currentTab: makeTab({ result: makeResult({ columnTypes: { id: "INTEGER", name: "DATE" } }) }),
+              executeQuery: mockExecuteQuery as (sql: string) => void,
+            }),
+          { catalog },
+        );
+        act(() => {
+          result.current.handleCellChange(makeChange({ newValue: marker }));
+        });
+        await act(async () => {
+          await result.current.handleApplyChanges();
+        });
+      };
+
+      await applying(true);
+      await applying(false);
+
+      expect(posted.map(({ form, edits }) => ({ form, edits }))).toEqual([
+        { form: "bound-edit", edits: [{ text: marker, declaredType: "DATE" }] },
+      ]);
+      expect(updateCalls().map((call) => [call[0], (call[3] as { params?: unknown[] } | undefined)?.params])).toEqual([
+        ["UPDATE users SET `name` = ACME(?) WHERE `id` = ?", [marker, 1]],
+        ["UPDATE users SET `name` = ? WHERE `id` = ?", [marker, 1]],
+      ]);
+    });
+
     test("a package SQL engine's key column type is read through the type wrapper it declares, and through no other", async () => {
       // A wrapper around a declared type is the engine's fact, stated as its export type vocabulary's numericWrapper:
       // `Opt(...)`, which this engine declares, comes off before the first word is read, so an `Opt(DATE)` key is an

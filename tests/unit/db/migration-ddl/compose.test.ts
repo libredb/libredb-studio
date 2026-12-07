@@ -33,6 +33,8 @@ import {
   standardPrimaryKey,
 } from "@/lib/db/migration-ddl/shared";
 import type { ColumnDiff, ForeignKeyDdl, IndexDdl } from "@/lib/db/migration-ddl/types";
+import { generateMigrationWith } from "@/lib/schema-diff/migration-generator";
+import type { SchemaDiff } from "@/lib/schema-diff/types";
 import { plantedEngineId } from "../../../helpers/generator-engine";
 import { publishedClientCatalog } from "../../../helpers/planted-client-catalog";
 
@@ -274,6 +276,40 @@ describe("a package engine's migration DDL, composed from shared names and decli
     });
     expect(inside.createTable.kind === "written" && inside.createTable.foreignKey).toBe(insideCreateTableForeignKey);
     expect(frozenThrough(row)).toBe(true);
+  });
+
+  test("a migration is written inside the transaction wrapper the engine states, and unwrapped where it states none", () => {
+    // Both readings of a written form's `transactionWrapper` on one diff that removes two tables: stated, the drops are
+    // opened and closed by the engine's wrapper; at its none, null, they are written bare, so an engine whose DDL is
+    // transactional is left with the first drop applied when the second fails.
+    const removed = (tableName: string): SchemaDiff["tables"][number] => ({
+      action: "removed",
+      tableName,
+      columns: [],
+      indexes: [],
+      foreignKeys: [],
+    });
+    const diff: SchemaDiff = {
+      tables: [removed("a"), removed("b")],
+      summary: { added: 0, removed: 2, modified: 0 },
+      hasChanges: true,
+    };
+    /** The migration's statements, its generated header comments left out. */
+    const statements = (entry: MigrationDdlEntry) =>
+      generateMigrationWith(diff, undefined, writtenComposed(plantedEngineId(), entry))
+        .split("\n")
+        .filter((line) => line !== "" && !line.startsWith("--"));
+
+    expect(statements(sharedEntry())).toEqual([
+      "BEGIN;",
+      'DROP TABLE IF EXISTS "a";',
+      'DROP TABLE IF EXISTS "b";',
+      "COMMIT;",
+    ]);
+    expect(statements({ ...sharedEntry(), transactionWrapper: null })).toEqual([
+      'DROP TABLE IF EXISTS "a";',
+      'DROP TABLE IF EXISTS "b";',
+    ]);
   });
 
   test("a declined change writes its line in the statement's place, after the statement at a CREATE TABLE key and as the one line of a column change", () => {
