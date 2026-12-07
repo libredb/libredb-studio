@@ -2,10 +2,10 @@
  * The Kubernetes discovery contract (docs/SEED_CONNECTIONS.md, "Platform discovery (Kubernetes)"): one row per
  * supported kind, the connection id rule, and the seed connection each exported database becomes.
  *
- * The same rows live as data in four places that must agree: here, in the exporter (`CONTRACT` in
- * docker/discover-kubernetes.mjs, which a unit test holds to this table), in the resource kinds the provider packages'
- * manifests declare (`resourceDiscovery`, which tests/unit/seed/resource-discovery-declared.test.ts holds to both
- * tables), and in the Rancher extension, which builds the link that opens a connection from the resource alone. The
+ * The same rows live as data in three places that must agree: here, in the resource kinds the provider packages'
+ * manifests declare (`resourceDiscovery`, which the exporter, docker/discover-kubernetes.mjs, builds its rows from at
+ * start, and which tests/unit/seed/resource-discovery-declared.test.ts and the exporter's unit test hold to this
+ * table), and in the Rancher extension, which builds the link that opens a connection from the resource alone. The
  * golden fixture (tests/fixtures/kubernetes-discovery-golden.json) pins this table, the exporter and the extension
  * together, and the extension copies it from a released tag.
  *
@@ -429,7 +429,7 @@ export const MONGODB_COMMUNITY: KubernetesContractRow = Object.freeze({
   },
 });
 
-/** The contract table: one row per supported kind, in the exporter's order. */
+/** The contract table: one row per supported kind, in its own order; the exporter reads the kinds in slug order. */
 export const KUBERNETES_CONTRACT: readonly KubernetesContractRow[] = Object.freeze([
   CNPG_CLUSTER,
   EDB_CLUSTER,

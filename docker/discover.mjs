@@ -10,8 +10,9 @@
  * The socket is root on the host, so this file is kept small and dull on purpose:
  *   - it issues GET requests only, to exactly two Engine API paths pinned to /v1.44, the version
  *     CapRover itself pins;
- *   - it copies only the ten allow-listed environment keys, and the one thing it derives from a
- *     command line is the NAME of the variable a Redis `--requirepass` reads, never a value;
+ *   - it copies only the environment keys the image's bundled provider packages declare for their
+ *     container discovery (each engine's `discovery.envKeys`), and the one thing it derives from a
+ *     command line is the NAME of the variable a declared command password flag reads, never a value;
  *   - it interprets nothing else: engine detection, staleness and validation live in src/lib/seed/,
  *     where the coverage gate measures them, and credential mapping in each provider package's
  *     discovery function;
@@ -30,26 +31,6 @@ import nodeFs, { constants as fsConstants, realpathSync } from "node:fs";
 import http from "node:http";
 import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-
-/**
- * The only environment keys that leave a service spec, case-sensitive. DFLY_requirepass is mixed case on
- * purpose: an uppercase-only list would silently drop Dragonfly's password. Adding a key widens what
- * reaches the shared volume, so it is a separate, reviewed change. Studio reads the keys the provider
- * packages it serves declare (each engine's `discovery.envKeys`), and tests/unit/seed/discovery-census.test.ts
- * holds this list equal to the published packages' declared keys in both directions.
- */
-export const ENV_ALLOW_LIST = Object.freeze([
-  "POSTGRES_USER",
-  "POSTGRES_PASSWORD",
-  "POSTGRES_DB",
-  "MYSQL_ROOT_PASSWORD",
-  "MONGO_INITDB_ROOT_USERNAME",
-  "MONGO_INITDB_ROOT_PASSWORD",
-  "REDIS_PASSWORD",
-  "VALKEY_EXTRA_FLAGS",
-  "KEYDB_PASSWORD",
-  "DFLY_requirepass",
-]);
 
 /** What every DISCOVERY_* variable means when it is unset or blank. */
 export const DEFAULTS = Object.freeze({
@@ -75,6 +56,133 @@ export const LIMITS = Object.freeze({
   messageChars: 512,
 });
 
+/** The byte cap of the bundled lock and of each bundled manifest, checked before either is parsed. */
+export const BUNDLED_FILE_BYTES = 4194304;
+
+/**
+ * The engines of every provider package the image bundles, read from the bundled providers directory
+ * `LIBREDB_BUNDLED_PROVIDERS_DIR` names: its lock `providers.lock.json`, then, for each lock entry in the
+ * lock's order, `<name>/<version>/libredb-provider.json`, and no other file. Each file is read whole only
+ * when it is at most BUNDLED_FILE_BYTES bytes, then parsed with JSON.parse alone; an entry's name and
+ * version must be a package name and an exact version, so no path leaves the directory. Of each engine it
+ * keeps, from own properties only, its `id`, its `resourceDiscovery` and its container discovery's
+ * `envKeys` and `commandPasswordFlag`, each undefined where the manifest leaves it out.
+ * The operator's providers directory is never read: its files must not decide what this exporter reads.
+ * Throws one line naming the variable or the file, never a file's text. This function is the same text
+ * in docker/discover.mjs and docker/discover-kubernetes.mjs, held so by tests/unit/docker-discover.test.ts.
+ */
+export function readBundledManifests(env, files = nodeFs) {
+  const own = (value, key) =>
+    value !== null && typeof value === "object" && Object.hasOwn(value, key) ? value[key] : undefined;
+  const form = (value, pattern) => typeof value === "string" && pattern.test(value);
+  const packageName = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
+  const exactVersion = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?$/;
+  function readJson(path) {
+    let text = null;
+    try {
+      const fd = files.openSync(path, "r");
+      try {
+        if (files.fstatSync(fd).size <= BUNDLED_FILE_BYTES) text = files.readFileSync(fd, "utf8");
+      } finally {
+        files.closeSync(fd);
+      }
+    } catch (error) {
+      const code = typeof error?.code === "string" ? ` (${error.code})` : "";
+      throw new Error(`cannot read ${path}${code}`, { cause: error });
+    }
+    if (text === null) throw new Error(`${path} is over ${BUNDLED_FILE_BYTES} bytes`);
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new Error(`${path} is not JSON`);
+    }
+  }
+  const variable = env?.LIBREDB_BUNDLED_PROVIDERS_DIR;
+  const directory = typeof variable === "string" ? variable.trim() : "";
+  if (directory === "") {
+    throw new Error("LIBREDB_BUNDLED_PROVIDERS_DIR is not set, and the bundled packages' manifests are read from it");
+  }
+  const lockPath = join(directory, "providers.lock.json");
+  const entries = own(readJson(lockPath), "entries");
+  const listed = (entry) => form(own(entry, "name"), packageName) && form(own(entry, "version"), exactVersion);
+  if (!Array.isArray(entries) || !entries.every(listed)) {
+    throw new Error(`${lockPath} holds no list of entries each with a package name and an exact version`);
+  }
+  return entries.map(({ name, version }) => {
+    const path = join(directory, name, version, "libredb-provider.json");
+    const engines = own(readJson(path), "engines");
+    if (!Array.isArray(engines) || !engines.every((engine) => typeof own(engine, "id") === "string")) {
+      throw new Error(`${path} states no list of engines each with an id`);
+    }
+    return {
+      name,
+      version,
+      engines: engines.map((engine) => ({
+        id: engine.id,
+        resourceDiscovery: own(engine, "resourceDiscovery"),
+        envKeys: own(own(engine, "discovery"), "envKeys"),
+        commandPasswordFlag: own(own(engine, "discovery"), "commandPasswordFlag"),
+      })),
+    };
+  });
+}
+
+/** An env key a container's environment is read by, in any case: the form the manifest schema gives `envKeys`. */
+const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+
+/**
+ * A command line flag a command password variable is read after: two hyphens, a lower-case letter and up to 62
+ * lower-case letters, digits or hyphens, the form the manifest schema gives `commandPasswordFlag`. No character of
+ * the form is special in a regular expression, so a flag enters the command pattern as it is written.
+ */
+const COMMAND_FLAG = /^--[a-z][a-z0-9-]{0,62}$/;
+
+/**
+ * What the exporter forwards of a service, from the container discovery the bundled packages `manifests` declare
+ * (readBundledManifests's answer), frozen:
+ *   - `envKeys`, the union of every engine's `discovery.envKeys`, distinct and in code-unit order, the only keys of
+ *     a service's environment that leave its spec, matched case-sensitively (a mixed-case key such as
+ *     `Some_key` is forwarded only in its own case);
+ *   - `commandPassword`, the pattern that reads, after any declared `discovery.commandPasswordFlag`, the NAME of the
+ *     variable a command line passes its password in, or null while no package declares a flag, so no variable
+ *     is read from any command.
+ * An engine that states no container discovery adds nothing. Each declaration is held first to Studio's floor
+ * checks, this exporter's own whatever the SDK's validator admitted: `envKeys` a list of env keys, and the flag,
+ * where stated, of its form, since it enters a regular expression. A failure throws one line naming the package,
+ * the engine and the member.
+ */
+export function declaredForwarding(manifests) {
+  const keys = [];
+  const flags = [];
+  for (const pkg of manifests) {
+    for (const engine of pkg.engines) {
+      if (engine.envKeys === undefined && engine.commandPasswordFlag === undefined) continue;
+      const where = `the bundled package ${pkg.name} declares for the engine ${engine.id} a container discovery whose`;
+      if (!Array.isArray(engine.envKeys)) throw new Error(`${where} discovery.envKeys is not a list`);
+      for (const [index, key] of engine.envKeys.entries()) {
+        if (typeof key !== "string" || !ENV_KEY.test(key)) {
+          throw new Error(`${where} discovery.envKeys[${index}] is no env key`);
+        }
+        keys.push(key);
+      }
+      if (engine.commandPasswordFlag === undefined) continue;
+      if (typeof engine.commandPasswordFlag !== "string" || !COMMAND_FLAG.test(engine.commandPasswordFlag)) {
+        throw new Error(`${where} discovery.commandPasswordFlag is no command flag`);
+      }
+      flags.push(engine.commandPasswordFlag);
+    }
+  }
+  const sorted = (list) => Object.freeze([...new Set(list)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
+  const declaredFlags = sorted(flags);
+  return Object.freeze({
+    envKeys: sorted(keys),
+    commandPassword:
+      declaredFlags.length === 0
+        ? null
+        : new RegExp(`(?:${declaredFlags.join("|")})\\s+["']?\\$\\{?([A-Z_][A-Z0-9_]*)\\}?`),
+  });
+}
+
 /** The longest delay setTimeout honours: a longer one, and Infinity, becomes 1 ms, a back-to-back rescan. */
 const MAX_TIMER_DELAY_MS = 2147483647;
 
@@ -84,7 +192,6 @@ const MAX_OWNER_ID = 4294967294;
 const SYSTEM_SERVICE_PREFIX = "captain-";
 const SERVICE_ALIAS_PREFIX = "srv-captain--";
 const STUDIO_REPOSITORY = "libredb/libredb-studio";
-const REQUIREPASS_PATTERN = /--requirepass\s+["']?\$\{?([A-Z_][A-Z0-9_]*)\}?/;
 const SOCKET_HINTS = Object.freeze({
   ENOENT: "the Docker socket is not mounted into this app",
   EACCES: "the Docker socket cannot be opened: the exporter is not running as root",
@@ -142,10 +249,11 @@ export function parseExcludeList(raw) {
 }
 
 /**
- * The exporter's configuration. Throws on a value it cannot honour rather than guessing: a typo in
- * DISCOVERY_INTERVAL_MS must stop the app with a reason in its log, not run it at some other rate.
+ * The exporter's configuration, carrying `forwarding`, what declaredForwarding built of the bundled packages.
+ * Throws on a value it cannot honour rather than guessing: a typo in DISCOVERY_INTERVAL_MS must stop the app
+ * with a reason in its log, not run it at some other rate.
  */
-export function readConfig(env) {
+export function readConfig(env, forwarding) {
   const source = env ?? {};
   return {
     output: trimmed(source.DISCOVERY_OUTPUT) || DEFAULTS.output,
@@ -162,6 +270,7 @@ export function readConfig(env) {
     fileUid: integerSetting(source, "DISCOVERY_FILE_UID", DEFAULTS.fileUid, 0, MAX_OWNER_ID),
     fileGid: integerSetting(source, "DISCOVERY_FILE_GID", DEFAULTS.fileGid, 0, MAX_OWNER_ID),
     once: trimmed(source.DISCOVERY_ONCE) === "1",
+    forwarding,
   };
 }
 
@@ -217,9 +326,10 @@ export function hostOf(serviceSpec, network) {
 }
 
 /**
- * The allow-listed subset of a service's `KEY=value` entries. Split on the first "=", so a value keeps
- * any "=" and every space byte for byte; an entry without "=" is skipped; the last duplicate wins, as it
- * does for the container. A value over LIMITS.envValueBytes UTF-8 bytes is dropped and counted.
+ * The subset of a service's `KEY=value` entries whose keys are in `allowList`, in the list's order. Split
+ * on the first "=", so a value keeps any "=" and every space byte for byte; an entry without "=" is skipped;
+ * the last duplicate wins, as it does for the container. A value over LIMITS.envValueBytes UTF-8 bytes is
+ * dropped and counted.
  */
 export function projectEnv(envList, allowList) {
   const latest = new Map();
@@ -244,18 +354,19 @@ export function projectEnv(envList, allowList) {
 }
 
 /**
- * The NAME of the allow-listed variable a `--requirepass $NAME` in the command line reads, else null.
- * The redis one-click template starts `sh -c 'redis-server --requirepass $REDIS_PASSWORD'`, and the
- * official image ignores REDIS_PASSWORD without it. The raw command is never exported: commands of other
- * apps can carry literal secrets.
+ * The NAME of the forwarded variable a declared command password flag reads in the command line, as in
+ * `<flag> $NAME`, else null; always null while `forwarding.commandPassword` is (no package declares a flag).
+ * A one-click template can start `sh -c '<server> <flag> $NAME'`, where the image reads the password only from
+ * that flag. The raw command is never exported: commands of other apps can carry literal secrets.
  */
-export function requirepassEnvOf(containerSpec, allowList) {
+export function requirepassEnvOf(containerSpec, forwarding) {
+  if (forwarding.commandPassword === null) return null;
   const words = [containerSpec?.Command, containerSpec?.Args]
     .filter(Array.isArray)
     .flat()
     .filter((word) => typeof word === "string");
-  const match = REQUIREPASS_PATTERN.exec(words.join(" "));
-  return match && allowList.includes(match[1]) ? match[1] : null;
+  const match = forwarding.commandPassword.exec(words.join(" "));
+  return match && forwarding.envKeys.includes(match[1]) ? match[1] : null;
 }
 
 /** A Docker task count, or 0 when the daemon sent none. */
@@ -274,7 +385,7 @@ function taskCount(value) {
  * them, so Studio can report them as skipped. The bound checks run first, so every name in it is 1 to
  * LIMITS.name characters long.
  */
-export function selectServices(services, network, exclude) {
+export function selectServices(services, network, exclude, forwarding) {
   const selected = [];
   const excluded = new Set();
   let droppedValues = 0;
@@ -303,7 +414,7 @@ export function selectServices(services, network, exclude) {
       excluded.add(appName);
       continue;
     }
-    const projected = projectEnv(containerSpec?.Env, ENV_ALLOW_LIST);
+    const projected = projectEnv(containerSpec?.Env, forwarding.envKeys);
     droppedValues += projected.dropped;
     selected.push({
       id: service.ID,
@@ -312,7 +423,7 @@ export function selectServices(services, network, exclude) {
       host,
       image,
       env: projected.env,
-      requirepassEnv: requirepassEnvOf(containerSpec, ENV_ALLOW_LIST),
+      requirepassEnv: requirepassEnvOf(containerSpec, forwarding),
       tasks: {
         running: taskCount(service.ServiceStatus?.RunningTasks),
         desired: taskCount(service.ServiceStatus?.DesiredTasks),
@@ -509,7 +620,7 @@ export async function scanOnce({ client, config }) {
         },
       };
     }
-    return { ok: true, network, ...selectServices(services, network, config.exclude) };
+    return { ok: true, network, ...selectServices(services, network, config.exclude, config.forwarding) };
   } catch (error) {
     return { ok: false, status: classifyDockerError(error) };
   }
@@ -636,12 +747,16 @@ function summarize(result) {
 }
 
 /**
- * Entry point. Checks the output directory, then scans and writes every DISCOVERY_INTERVAL_MS until
- * SIGTERM or SIGINT. It runs as PID 1 in its container, where the kernel ignores a signal that has no
- * handler, so without these handlers a redeploy would wait for Swarm's SIGKILL. A write is synchronous,
- * so a signal can never land in the middle of one; a request in flight is aborted and its scan writes
- * nothing. With DISCOVERY_ONCE=1 it scans once and resolves 0 when the file was written, 1 when not.
- * Exit codes: 2 for a configuration it cannot honour, 1 for an output directory it must not use.
+ * Entry point. Reads what it forwards from the bundled packages' manifests (readBundledManifests, then
+ * declaredForwarding) and its configuration, checks the output directory, then scans and writes every
+ * DISCOVERY_INTERVAL_MS until SIGTERM or SIGINT. It runs as PID 1 in its container, where the kernel
+ * ignores a signal that has no handler, so without these handlers a redeploy would wait for Swarm's
+ * SIGKILL. A write is synchronous, so a signal can never land in the middle of one; a request in flight is
+ * aborted and its scan writes nothing. With DISCOVERY_ONCE=1 it scans once and resolves 0 when the file
+ * was written, 1 when not.
+ * Exit codes: 2 for a configuration it cannot honour, an unreadable bundled providers directory or a
+ * declared container discovery that fails a floor check, each before any request; 1 for an output
+ * directory it must not use.
  * A failed scan keeps the last good services, excluded apps and generatedAt, and updates status and
  * checkedAt; a network_not_found scan also clears the network, because the file must say none matched.
  */
@@ -657,7 +772,7 @@ export async function main({ env, request, fs, now, stdout, stderr, signals } = 
 
   let config;
   try {
-    config = readConfig(environment);
+    config = readConfig(environment, declaredForwarding(readBundledManifests(environment)));
   } catch (error) {
     warn(`invalid configuration: ${describeError(error)}`);
     return 2;

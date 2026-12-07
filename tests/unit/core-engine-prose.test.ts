@@ -610,4 +610,17 @@ describe("the working tree", () => {
     expect(measured.stale).toEqual([]);
     expect(findings.filter((finding) => finding.kind === "worse").map((finding) => finding.message)).toEqual([]);
   }, 30_000);
+
+  test("the two discovery exporters name no engine on any line once the debt list is emptied", () => {
+    // The exporters read every engine fact from the bundled packages' manifests, so a debt entry that still covers
+    // them removes no line of theirs; its lifting is left to the change that empties the entry's other files.
+    const exporters = ["docker/discover.mjs", "docker/discover-kubernetes.mjs"];
+    const lists = parseProseLists(readFileSync(path.join(ROOT, PROSE_LISTS_FILE), "utf8"));
+    const io = realIo(ROOT, path.join(ROOT, BASELINE_FILE));
+    const files = io.list();
+    for (const exporter of exporters) expect(files).toContain(exporter);
+    const measured = measure({ files, read: io.read }, { ...lists, debt: [] });
+    const hits = measured.hits.filter((hit) => exporters.includes(hit.file));
+    expect(hits.map((hit) => `${hit.file}:${hit.line} ${hit.words.join(" ")}`)).toEqual([]);
+  }, 30_000);
 });

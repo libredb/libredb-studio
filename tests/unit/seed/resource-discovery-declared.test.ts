@@ -8,16 +8,15 @@
  * exporters request or forward without a change to this file in Studio's repository: adding a kind or a key widens
  * what leaves the opted-in namespaces, so it is a separate, reviewed change.
  *
- * While Studio's contract table (`KUBERNETES_CONTRACT`, src/lib/seed/kubernetes-discovery-contract.ts) and the
- * exporter's (`CONTRACT`, docker/discover-kubernetes.mjs) still hold their own rows, the second block holds each
- * declared kind to both rows of its slug, member for member, and the declared reserved suffixes and names to the
- * exporter's lists; it goes when the rows go. The planted resource names are fixed lower-case words and no Secret
- * value is read.
+ * While Studio's contract table (`KUBERNETES_CONTRACT`, src/lib/seed/kubernetes-discovery-contract.ts) still holds its
+ * own rows, the second block holds each declared kind to Studio's row of its slug, member for member, with the names
+ * the exporter's row built from the kind (docker/discover-kubernetes.mjs, `declaredKinds`) gives a planted resource;
+ * it goes when Studio's rows go. The planted resource names are fixed lower-case words and no Secret value is read.
  */
 import { describe, expect, test } from "bun:test";
 import type { ResourceKind } from "@libredb/provider-sdk/manifest";
-import { CONTRACT, RESERVED_SECRET_NAMES, RESERVED_SECRET_SUFFIXES } from "../../../docker/discover-kubernetes.mjs";
 import { KUBERNETES_CONTRACT } from "@/lib/seed/kubernetes-discovery-contract";
+import { declaredExporterRows } from "../../helpers/kubernetes-discovery/declared-rows";
 import { publishedPackageEngineDeclarations } from "../../helpers/published-engines";
 
 /** A declared kind with the id of the engine whose manifest declares it. */
@@ -206,16 +205,9 @@ describe("what the bundled packages declare platform discovery reads", () => {
   });
 });
 
-/** An exporter row of `CONTRACT`, as the exporter's tests read one. */
+/** An exporter row built from a declared kind, as the exporter's tests read one. */
 interface ExporterRow {
   readonly slug: string;
-  readonly group: string;
-  readonly version: string;
-  readonly kind: string;
-  readonly plural: string;
-  readonly secretType: string;
-  readonly secretKeys: readonly string[];
-  readonly allowedKeys: readonly string[];
   requiredKeys(candidate: unknown): readonly string[];
   serviceName(resource: unknown): string;
   reserves(item: unknown): readonly string[];
@@ -261,16 +253,15 @@ function filled(template: string, kind: ResourceKind): string {
   });
 }
 
-describe("the declared kinds against Studio's and the exporter's rows, while both hold them", () => {
-  const rows = CONTRACT as readonly ExporterRow[];
+describe("the declared kinds against Studio's rows, while it holds them", () => {
+  const rows = declaredExporterRows<ExporterRow>();
 
-  test("the declared slugs are the rows' slugs on both sides", () => {
+  test("the declared slugs are Studio's rows' slugs", () => {
     const declared = Object.keys(declaredKinds()).sort();
     expect(KUBERNETES_CONTRACT.map((row) => row.slug).sort()).toEqual(declared);
-    expect(rows.map((row) => row.slug).sort()).toEqual(declared);
   });
 
-  test("every declared kind states what main's two rows of its slug state", () => {
+  test("every declared kind states what Studio's row of its slug states, and the exporter's row reads it alike", () => {
     for (const [slug, { engine, kind }] of Object.entries(declaredKinds())) {
       const studio = KUBERNETES_CONTRACT.find((row) => row.slug === slug);
       const exporter = rows.find((row) => row.slug === slug);
@@ -283,20 +274,10 @@ describe("the declared kinds against Studio's and the exporter's rows, while bot
         kind: studio.kind,
         plural: studio.plural,
       }).toEqual({ slug, ...resource });
-      expect({
-        slug: exporter.slug,
-        group: exporter.group,
-        version: exporter.version,
-        kind: exporter.kind,
-        plural: exporter.plural,
-      }).toEqual({ slug, ...resource });
       expect(studio.label).toBe(kind.label);
       expect(studio.type).toBe(engine);
       expect(studio.secretType).toBe(kind.secret.type);
-      expect(exporter.secretType).toBe(kind.secret.type);
       expect([...studio.secretKeys]).toEqual([...kind.secret.kept]);
-      expect([...exporter.secretKeys]).toEqual([...kind.secret.kept]);
-      expect([...exporter.allowedKeys].sort()).toEqual([...kind.secret.kept, ...(kind.secret.others ?? [])].sort());
       expect(studio.perUser).toBe(kind.users !== undefined);
 
       // The names one plain resource gives: its Service, its Secret, and the keys the exporter requires of it.
@@ -332,13 +313,5 @@ describe("the declared kinds against Studio's and the exporter's rows, while bot
       });
       expect([...exporter.reserves(reserving)].sort()).toEqual(planted.sort());
     }
-  });
-
-  test("the declared reserved suffixes and names are main's lists", () => {
-    const kinds = Object.values(declaredKinds()).map(({ kind }) => kind);
-    const suffixes = new Set(kinds.flatMap((kind) => kind.reservedSuffixes ?? []));
-    const names = new Set(kinds.flatMap((kind) => kind.reservedNames ?? []));
-    expect([...suffixes].sort()).toEqual([...RESERVED_SECRET_SUFFIXES].sort());
-    expect([...names].sort()).toEqual([...RESERVED_SECRET_NAMES].sort());
   });
 });

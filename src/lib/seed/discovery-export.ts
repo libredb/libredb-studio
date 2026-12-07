@@ -42,7 +42,7 @@ const ExporterStatusSchema = z.discriminatedUnion("ok", [
   }),
 ]);
 
-// The most env keys one service may carry. The exporter projects at most its ten allow-listed keys. 64 leaves room
+// The most env keys one service may carry. The exporter projects at most the env keys its bundled packages declare. 64 leaves room
 // for a newer exporter when the exporter and Studio run different image versions, and stays far below the key count
 // at which zod's issue collection overflows the stack on Node.
 const ENV_KEYS_MAX = 64;

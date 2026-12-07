@@ -5,8 +5,10 @@
  * and a put of the export Secret with optimistic concurrency on its resourceVersion.
  *
  * It holds its objects in memory, and a test can script any path's answer instead. It writes a token file and the test
- * CA into a temporary directory, so the exporter reads them as it reads a pod's projected token and CA. Every request
- * is recorded with its method, path, bearer token and body, so what was asked, and what was not, is measured.
+ * CA into a temporary directory, so the exporter reads them as it reads a pod's projected token and CA, and the
+ * committed bundled provider packages into a bundled providers directory of its own, which the exporter reads its
+ * resource kinds from as it reads the image's. Every request is recorded with its method, path, bearer token and body,
+ * so what was asked, and what was not, is measured.
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:https";
@@ -14,6 +16,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { KUBERNETES_CONTRACT } from "@/lib/seed/kubernetes-discovery-contract";
+import { writeBundledProviders } from "../bundled-providers-fixture";
 import { type GoldenCase, goldenRow } from "../kubernetes-discovery-fixture";
 import { loadTlsFixtures } from "../tls-fixtures";
 
@@ -96,6 +99,8 @@ export class FakeDiscoveryApi {
     readonly directory: string,
     readonly ca: string,
     readonly otherCa: string,
+    /** The bundled providers directory holding the committed bundled packages, which `env()` names. */
+    readonly bundledDirectory: string,
   ) {}
 
   /** CloudNativePG Clusters per namespace, in list order. */
@@ -129,7 +134,7 @@ export class FakeDiscoveryApi {
     writeFileSync(this.caPath, ca);
   }
 
-  /** The environment that points the exporter at this server, its token file and the test CA. */
+  /** The environment that points the exporter at this server, its token file, the test CA and the bundled packages. */
   env(extra: Record<string, string> = {}): Record<string, string> {
     return {
       KUBERNETES_DISCOVERY_API_URL: this.url,
@@ -138,6 +143,7 @@ export class FakeDiscoveryApi {
       KUBERNETES_DISCOVERY_NAMESPACES: "team-a,team-b",
       KUBERNETES_DISCOVERY_EXPORT_SECRET: "libredb-studio/libredb-studio-discovery-export",
       KUBERNETES_DISCOVERY_ONCE: "1",
+      LIBREDB_BUNDLED_PROVIDERS_DIR: this.bundledDirectory,
       ...extra,
     };
   }
@@ -319,6 +325,7 @@ export class FakeDiscoveryApi {
     this.server.closeAllConnections();
     await new Promise<void>((resolve) => this.server.close(() => resolve()));
     rmSync(this.directory, { recursive: true, force: true });
+    rmSync(this.bundledDirectory, { recursive: true, force: true });
   }
 
   /** What the fake answers a request: a scripted answer, or one from the stored objects. */
@@ -451,7 +458,14 @@ export async function startFakeDiscoveryApi(): Promise<FakeDiscoveryApi> {
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
   const { port } = server.address() as AddressInfo;
-  api = new FakeDiscoveryApi(server, `https://127.0.0.1:${port}`, directory, tls.ca, tls.otherCa);
+  api = new FakeDiscoveryApi(
+    server,
+    `https://127.0.0.1:${port}`,
+    directory,
+    tls.ca,
+    tls.otherCa,
+    writeBundledProviders(),
+  );
   api.reset();
   return api;
 }
