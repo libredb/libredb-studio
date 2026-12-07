@@ -29,9 +29,12 @@
  * An engine's statement language data is composed here too (`composeStatementLanguageData`): none, null, where the
  * engine leaves it out, as an engine that speaks SQL or no statement language does, and otherwise the data with each
  * member it may leave out at its none: whether its reader decides alone and whether the safety analysis may read its
- * statements, false where it states neither; its agent part's MCP statement tool, null where it states none; each
- * curated reading's refusals, none where it answers none; and each integer rule's default, under the common checks and
- * each read's checks of an object request form, null where a read takes none. Studio's server catalog and its client
+ * statements, false where it states neither; its agent part's MCP statement tool, null where it states none, and that
+ * tool's least timeout, null where the shared least holds, and whether its answers carry warnings and whether it
+ * withholds a connection's database setting, false where it states neither; its agent-mode posture's plan posture, null
+ * where the shared one holds; each curated reading's refusals, none where it answers none; and, under the common checks
+ * and each read's checks of an object request form, each integer rule's default, null where a read takes none, and
+ * each name rule's refused texts, none where a refused group names no text a name holds anywhere. Studio's server catalog and its client
  * catalog's projection, and the SDK's testing kit, read the composed data, so no reader tests an authored member against
  * null. A grant's language digest is taken over the authored declaration instead (./digests.ts), never over a composed
  * one.
@@ -43,6 +46,8 @@
 import { absentReading } from "./absent-readings";
 import type {
   AgentCuratedReading,
+  AgentLanguageText,
+  AgentMcpLeastTimeout,
   AgentMcpTool,
   AgentReadingRefusal,
   AgentRequestEnumeration,
@@ -52,8 +57,11 @@ import type {
   AgentRequestName,
   AgentRequestObjectForm,
   AgentRequestRead,
+  AgentRequestRefusedNames,
   AgentRequestRule,
   AgentRequestTextForm,
+  AgentTextPlanPosture,
+  AgentTextPosture,
   AgentWalkScope,
   AgentWalkWhenNoDefault,
   Calls,
@@ -243,8 +251,21 @@ export interface ComposedAgentRequestInteger extends Omit<AgentRequestInteger, "
   readonly default: number | null;
 }
 
-/** A key's value rule with an integer rule's default composed (`ComposedAgentRequestInteger`). */
-export type ComposedAgentRequestRule = AgentRequestEnumeration | ComposedAgentRequestInteger | AgentRequestName;
+/** A refused group of a name rule with its texts composed: none where it refuses no text a name holds anywhere. */
+export interface ComposedAgentRequestRefusedNames extends Omit<AgentRequestRefusedNames, "contains"> {
+  readonly contains: readonly string[];
+}
+
+/** A name rule with each of its refused groups composed (`ComposedAgentRequestRefusedNames`). */
+export interface ComposedAgentRequestName extends Omit<AgentRequestName, "refused"> {
+  readonly refused: readonly ComposedAgentRequestRefusedNames[];
+}
+
+/**
+ * A key's value rule with an integer rule's default and a name rule's refused groups composed
+ * (`ComposedAgentRequestInteger`, `ComposedAgentRequestName`).
+ */
+export type ComposedAgentRequestRule = AgentRequestEnumeration | ComposedAgentRequestInteger | ComposedAgentRequestName;
 
 /** A key check with its rule composed (`ComposedAgentRequestRule`). */
 export interface ComposedAgentRequestKeyCheck extends Omit<AgentRequestKeyCheck, "rule"> {
@@ -270,11 +291,34 @@ export interface ComposedAgentCuratedReading extends Omit<AgentCuratedReading, "
   readonly refusals: readonly AgentReadingRefusal[];
 }
 
-/** An agent part with its request form, its MCP statement tool and its readings composed. */
+/**
+ * An MCP statement tool with the three members it may leave out composed: its least timeout, null where the shared
+ * least holds, and whether its answers carry the provider's warnings and whether it withholds a connection's database
+ * setting, false where it states neither.
+ */
+export interface ComposedAgentMcpTool
+  extends Omit<AgentMcpTool, "leastTimeout" | "answersWarnings" | "withholdsDatabase"> {
+  readonly leastTimeout: AgentMcpLeastTimeout | null;
+  readonly answersWarnings: boolean;
+  readonly withholdsDatabase: boolean;
+}
+
+/** An agent-mode posture with its plan posture composed: null where the shared plan posture holds. */
+export interface ComposedAgentTextPosture extends Omit<AgentTextPosture, "plan"> {
+  readonly plan: AgentTextPlanPosture | null;
+}
+
+/** An agent text with its posture composed (`ComposedAgentTextPosture`). */
+export interface ComposedAgentLanguageText extends Omit<AgentLanguageText, "posture"> {
+  readonly posture: ComposedAgentTextPosture;
+}
+
+/** An agent part with its request form, its text, its MCP statement tool and its readings composed. */
 export interface ComposedStatementLanguageAgent
-  extends Omit<NonNullable<StatementLanguageAgent>, "request" | "mcp" | "readings"> {
+  extends Omit<NonNullable<StatementLanguageAgent>, "request" | "text" | "mcp" | "readings"> {
   readonly request: ComposedAgentRequestForm;
-  readonly mcp: AgentMcpTool | null;
+  readonly text: ComposedAgentLanguageText;
+  readonly mcp: ComposedAgentMcpTool | null;
   readonly readings?: readonly ComposedAgentCuratedReading[];
 }
 
@@ -289,33 +333,69 @@ export interface ComposedStatementLanguageData extends Omit<StatementLanguageDat
 
 /**
  * `checks`, key checks of a request form, each with its rule composed: an integer rule with its default, `none` where
- * it states none, and a rule of another kind as stated, never given a default. Frozen.
+ * it states none; a name rule with each refused group's texts, `noTexts` where it states none; and an enumeration as
+ * stated, never given a default. Frozen.
  */
 function composeChecks(
   checks: readonly AgentRequestKeyCheck[],
   none: ComposedAgentRequestInteger["default"],
+  noTexts: ComposedAgentRequestRefusedNames["contains"],
 ): readonly ComposedAgentRequestKeyCheck[] {
-  const composeRule = (rule: AgentRequestRule): ComposedAgentRequestRule =>
-    rule.kind === "integer" ? Object.freeze({ ...rule, default: rule.default ?? none }) : rule;
+  const composeRule = (rule: AgentRequestRule): ComposedAgentRequestRule => {
+    if (rule.kind === "integer") return Object.freeze({ ...rule, default: rule.default ?? none });
+    if (rule.kind === "name") {
+      const refused = rule.refused.map((group) => Object.freeze({ ...group, contains: group.contains ?? noTexts }));
+      return Object.freeze({ ...rule, refused: Object.freeze(refused) });
+    }
+    return rule;
+  };
   return Object.freeze(checks.map((check) => Object.freeze({ ...check, rule: composeRule(check.rule) })));
 }
 
 /**
  * `form`, a declared request form, composed: an object form's common checks and each read's checks, each integer
- * rule's default at the absent reading of its list (`composeChecks`); a text form as stated.
+ * rule's default and each name rule's refused texts at the absent reading of its list (`composeChecks`); a text form
+ * as stated.
  */
 function composeRequestForm(form: AgentRequestForm): ComposedAgentRequestForm {
   if (form.kind !== "json-object") return form;
   const readDefault = absentReading("engines[].statementLanguageData.agent.request.reads[].checks[].rule.default");
+  const readTexts = absentReading(
+    "engines[].statementLanguageData.agent.request.reads[].checks[].rule.refused[].contains",
+  );
   return Object.freeze({
     ...form,
     common: composeChecks(
       form.common,
       absentReading("engines[].statementLanguageData.agent.request.common[].rule.default"),
+      absentReading("engines[].statementLanguageData.agent.request.common[].rule.refused[].contains"),
     ),
     reads: Object.freeze(
-      form.reads.map((read) => Object.freeze({ ...read, checks: composeChecks(read.checks, readDefault) })),
+      form.reads.map((read) => Object.freeze({ ...read, checks: composeChecks(read.checks, readDefault, readTexts) })),
     ),
+  });
+}
+
+/** `mcp`, a declared MCP statement tool, with its least timeout and its two claims composed. */
+function composeMcpTool(mcp: AgentMcpTool): ComposedAgentMcpTool {
+  return Object.freeze({
+    ...mcp,
+    leastTimeout: mcp.leastTimeout ?? absentReading("engines[].statementLanguageData.agent.mcp.leastTimeout"),
+    answersWarnings: mcp.answersWarnings ?? absentReading("engines[].statementLanguageData.agent.mcp.answersWarnings"),
+    withholdsDatabase:
+      mcp.withholdsDatabase ?? absentReading("engines[].statementLanguageData.agent.mcp.withholdsDatabase"),
+  });
+}
+
+/** `text`, a declared agent text, with its posture's plan composed: null where it states none. */
+function composeText(text: AgentLanguageText): ComposedAgentLanguageText {
+  const { posture } = text;
+  return Object.freeze({
+    ...text,
+    posture: Object.freeze({
+      ...posture,
+      plan: posture.plan ?? absentReading("engines[].statementLanguageData.agent.text.posture.plan"),
+    }),
   });
 }
 
@@ -327,13 +407,17 @@ function composeReading(reading: AgentCuratedReading): ComposedAgentCuratedReadi
   });
 }
 
-/** `agent`, a declared agent part, composed: its request form, its MCP tool, null where it states none, its readings. */
+/**
+ * `agent`, a declared agent part, composed: its request form, its text, its MCP tool, null where it states none, and
+ * its readings.
+ */
 function composeAgent(agent: NonNullable<StatementLanguageAgent>): ComposedStatementLanguageAgent {
-  const { request, mcp, readings, ...stated } = agent;
+  const { request, text, mcp, readings, ...stated } = agent;
   return Object.freeze({
     ...stated,
     request: composeRequestForm(request),
-    mcp: mcp ?? absentReading("engines[].statementLanguageData.agent.mcp"),
+    text: composeText(text),
+    mcp: mcp === undefined ? absentReading("engines[].statementLanguageData.agent.mcp") : composeMcpTool(mcp),
     ...(readings === undefined ? {} : { readings: Object.freeze(readings.map((reading) => composeReading(reading))) }),
   });
 }

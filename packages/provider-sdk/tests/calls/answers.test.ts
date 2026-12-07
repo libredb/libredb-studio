@@ -2788,7 +2788,7 @@ describe("checkAgentReadingAnswer", () => {
     const composed = composeStatementLanguageData({
       name: "acmeread",
       confirmation: { operations: [], reader: "names-no-operation", maxTextBytes: null },
-      agent: { request: {} as never, text: {} as never, readings: [silent] },
+      agent: { request: {} as never, text: { posture: {} } as never, readings: [silent] },
     });
     const held = composed?.agent?.readings?.[0];
     if (held === undefined) throw new Error("the data states one reading");

@@ -20,6 +20,7 @@ const NONE: readonly never[] = Object.freeze([]);
 /** Each optional member's absent reading, by the member's path. Frozen. */
 export const ABSENT_READINGS = Object.freeze({
   "calls.console.execute.honours": NONE,
+  "compatibility[].notes": NONE,
   "engines[].agent.overlay": null,
   "engines[].agent.overlay.dialect": null,
   "engines[].agent.overlay.dialect.catalogRead.commandShaped": false,
@@ -85,6 +86,8 @@ export const ABSENT_READINGS = Object.freeze({
   "engines[].editor.language.completionData.commandLine.globalFlags[].offered": false,
   "engines[].editor.language.completionData.commandLine.lead.prompts": NONE,
   "engines[].editor.language.completionData.nameLists": NONE,
+  "engines[].editor.language.completionData.positions[].offers[].columns.omitTypes": NONE,
+  "engines[].editor.language.completionData.positions[].offers[].columns.typeDetails": NONE,
   "engines[].editor.language.completionData.positions[].typed.open": NONE,
   "engines[].editor.language.completionData.positions[].typed.texts": NONE,
   "engines[].editor.language.completionData.positions[].typed.tokens": NONE,
@@ -178,10 +181,16 @@ export const ABSENT_READINGS = Object.freeze({
   "engines[].sqlWriting.forms.createTable.columnConstraints": false,
   "engines[].statementLanguageData": null,
   "engines[].statementLanguageData.agent.mcp": null,
+  "engines[].statementLanguageData.agent.mcp.answersWarnings": false,
+  "engines[].statementLanguageData.agent.mcp.leastTimeout": null,
+  "engines[].statementLanguageData.agent.mcp.withholdsDatabase": false,
   "engines[].statementLanguageData.agent.readings": NONE,
   "engines[].statementLanguageData.agent.readings[].refusals": NONE,
   "engines[].statementLanguageData.agent.request.common[].rule.default": null,
+  "engines[].statementLanguageData.agent.request.common[].rule.refused[].contains": NONE,
   "engines[].statementLanguageData.agent.request.reads[].checks[].rule.default": null,
+  "engines[].statementLanguageData.agent.request.reads[].checks[].rule.refused[].contains": NONE,
+  "engines[].statementLanguageData.agent.text.posture.plan": null,
   "engines[].statementLanguageData.confirmation.decidesAlone": false,
   "engines[].statementLanguageData.confirmation.safetyAnalysis": false,
 } as const);

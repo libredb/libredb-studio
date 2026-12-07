@@ -186,7 +186,7 @@ describe("the statement arms", () => {
     const agent = data.agent as NonNullable<typeof data.agent>;
     const answering = {
       ...data,
-      agent: { ...agent, mcp: { ...(agent.mcp as NonNullable<typeof agent.mcp>), answersWarnings: true } },
+      agent: { ...agent, mcp: { ...(agent.mcp as NonNullable<typeof agent.mcp>), answersWarnings: true as const } },
     };
     await withCatalog(mcpPackageLanguageCatalog({ id: "acmewarnarm", data: answering }), () => {
       const arm = mcpStatementSurface().arms[answering.name as AgentStatementLanguageId];

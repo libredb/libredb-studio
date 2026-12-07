@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "41e20cc27724ce7fffa5fa44e9717ba0fd132036d38054113e6fe71284a8bc4c";
+export const MANIFEST_SCHEMA_SHA256 = "b469a55a190ba43502aa5afadbda011412bf7cd50578ab2c1c1f6fa439de7e8c";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1342,21 +1342,21 @@ export interface AgentCardFill {
   readonly fill: string;
 }
 
-/** The MCP statement tool a language is served as, as data only; the agent part leaves it out where the language has none. tool: the tool's name, run_, a lower-case word and _read, _query or _command. holdsNoTables: true where the language's engines hold no object inspect_schema lists, so inspect_schema refuses them by name and points to this tool. text: the tool's words. leastTimeout: the least timeout a call takes, with the reason a smaller one is refused, absent read as null, where the shared least holds. answersWarnings: true where the tool's answers carry the provider's warnings, absent read as false, where an answer carries none. withholdsDatabase: true where a connection's database setting is a stored value list_connections leaves out, absent read as false, where list_connections keeps it. Studio fixes the rest of the tool: it takes the request as a non-empty string under statement, takes no database key and no offset, refuses an input key it does not name, and fences the request with the language's request form. */
+/** The MCP statement tool a language is served as, as data only; the agent part leaves it out where the language has none. tool: the tool's name, run_, a lower-case word and _read, _query or _command. holdsNoTables: true where the language's engines hold no object inspect_schema lists, so inspect_schema refuses them by name and points to this tool. text: the tool's words. leastTimeout: the least timeout a call takes, with the reason a smaller one is refused, left out where the shared least holds. answersWarnings: true where the tool's answers carry the provider's warnings, left out where an answer carries none. withholdsDatabase: true where a connection's database setting is a stored value list_connections leaves out, left out where list_connections keeps it. Studio fixes the rest of the tool: it takes the request as a non-empty string under statement, takes no database key and no offset, refuses an input key it does not name, and fences the request with the language's request form. */
 export interface AgentMcpTool {
   readonly tool: string;
   readonly holdsNoTables: boolean;
   readonly text: AgentMcpText;
   readonly leastTimeout?: AgentMcpLeastTimeout;
-  readonly answersWarnings?: boolean;
-  readonly withholdsDatabase?: boolean;
+  readonly answersWarnings?: true;
+  readonly withholdsDatabase?: true;
 }
 
-/** The least timeout an MCP statement tool's call takes, or null where the shared least holds: ms, the least in milliseconds, above the shared least of 500 and at most the 10,000 a call that names no timeout runs under, so that call is never below it; why, the reason a smaller timeout is refused, filled with no value. */
-export type AgentMcpLeastTimeout = {
+/** The least timeout an MCP statement tool's call takes: ms, the least in milliseconds, above the shared least of 500 and at most the 10,000 a call that names no timeout runs under, so that call is never below it; why, the reason a smaller timeout is refused, filled with no value. */
+export interface AgentMcpLeastTimeout {
   readonly ms: number;
   readonly why: AgentText;
-} | null;
+}
 
 /** The words of a language's MCP statement tool, each a text: title, the tool's title, filled with no value; description, the tool's description up to the notice Studio closes it with, filled with engines, the served engines' names, and limits, the result limits every statement tool shares as one clause with no closing full stop; fewerFields, how a result cut by its size fits more rows, as the opening of a clause, filled with no value; readPast, how to read past the rows a cut result returned, as the end of a sentence that starts To, filled with shown, the number of rows it returned, one text for every cut and count; readPastByCut, the same way past a cut result as a text for each cut and count, stated in place of readPast, exactly one of the two; rowOverCap, the answer when even the first row does not fit the result limit, filled with no value. What a refused request never reached is text.copy.reached. */
 export interface AgentMcpText {
@@ -1420,7 +1420,7 @@ export interface AgentTextDataAnalysis {
 /** What a plan of a workflow hands back, the words a plan's statement contract names it by after its colon and before a full stop: one line of up to 256 UTF-16 code units with no control or direction character (as agentTextString), a string and never a list of parts or a fill. */
 export type AgentTextPlanStatement = string;
 
-/** What the safety strip says of an agent-mode run, each filled with rows, the most rows a read answers, and seconds, the most seconds a read runs: qualifier, the words beside the pill; title, the popover's heading; body, the popover's text; handover, what the editor hand-over consents to. plan: the plan posture's words, absent read as null, where the shared plan posture holds. */
+/** What the safety strip says of an agent-mode run, each filled with rows, the most rows a read answers, and seconds, the most seconds a read runs: qualifier, the words beside the pill; title, the popover's heading; body, the popover's text; handover, what the editor hand-over consents to. plan: the plan posture's words, left out where the shared plan posture holds. */
 export interface AgentTextPosture {
   readonly qualifier: AgentText;
   readonly title: AgentText;
@@ -1429,12 +1429,12 @@ export interface AgentTextPosture {
   readonly plan?: AgentTextPlanPosture;
 }
 
-/** What the safety strip says of a plan-mode run, or null where the shared plan posture holds, each filled with no value: qualifier, the words beside the pill; title, the popover's heading; body, the popover's text. */
-export type AgentTextPlanPosture = {
+/** What the safety strip says of a plan-mode run, each filled with no value: qualifier, the words beside the pill; title, the popover's heading; body, the popover's text. */
+export interface AgentTextPlanPosture {
   readonly qualifier: AgentText;
   readonly title: AgentText;
   readonly body: AgentText;
-} | null;
+}
 
 /** What a run is told of what it holds: omissionAdvice, how to read what the inventory left out, filled with no value; ungrounded, what a run with no inventory is told after the reason, filled with noun, what the inventory calls one of its objects. ungroundedPlanning is not a text: where the language's engine is never listed, the sentences a statement plan with no inventory is told, joined with one space, before the statement contract without its inventory sentences, in place of the shared no-inventory refusal: one to eight sentences, each a string as agentTextString and never a list of parts or a fill, naming a tool of Studio's agent only as an absence, since a plan holds none; absent, such a plan is told the shared refusal. */
 export interface AgentTextGrounding {
@@ -1594,7 +1594,7 @@ export interface AgentRequestCharacterRange {
   readonly to: string;
 }
 
-/** Names a name rule refuses although its characters and length admit them: names, the exact names; prefixes, the openings; contains, texts of one to eight code points a name holds anywhere, read after names and prefixes, absent read as none; refusal, the answer to any of them. */
+/** Names a name rule refuses although its characters and length admit them: names, the exact names; prefixes, the openings; contains, texts of one to eight code points a name holds anywhere, read after names and prefixes, left out where the rule refuses no such text; refusal, the answer to any of them. */
 export interface AgentRequestRefusedNames {
   readonly names: readonly string[];
   readonly prefixes: readonly string[];
@@ -1855,7 +1855,7 @@ export interface EditorCompletionColumnsOffer {
   readonly columns: EditorCompletionColumns;
 }
 
-/** The columns of every object the name list of reads, each column name offered once, in the schema's order, written by quote and labelled by label as a name list's segment is. omitTypes: the column types left out. The detail of a column is the detail typeDetails states for its type, else detail. */
+/** The columns of every object the name list of reads, each column name offered once, in the schema's order, written by quote and labelled by label as a name list's segment is. omitTypes: the column types left out, itself left out where no type is. The detail of a column is the detail typeDetails states for its type, else detail; typeDetails is left out where no type has a detail of its own. */
 export interface EditorCompletionColumns {
   readonly of: EditorCompletionName;
   readonly quote: EditorCompletionQuote;
@@ -2852,7 +2852,7 @@ export interface AgentWalkWhenNoDefault {
   readonly skip: readonly string[];
 }
 
-/** One product the package was measured against: the engine that serves it, the versions claimed and the versions tested. */
+/** One product the package was measured against: the engine that serves it, the versions claimed, the versions tested, and its notes, left out where it states none. */
 export interface CompatibilityEntry {
   readonly engine: EngineId;
   readonly product: string;

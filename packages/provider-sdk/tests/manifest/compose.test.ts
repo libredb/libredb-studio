@@ -11,6 +11,7 @@
 import { describe, expect, test } from "bun:test";
 import { checkExecuteRequest, sessionCalls } from "@libredb/provider-sdk/calls";
 import {
+  type AgentRequestRefusedNames,
   type Calls,
   composeCalls,
   composeMaintenance,
@@ -232,6 +233,13 @@ describe("the composed statement language data", () => {
     refused: [],
     refusal: refusal("name"),
   };
+  /** The four texts of an agent-mode posture, which states no plan posture. */
+  const POSTURE = {
+    qualifier: "metadata only",
+    title: "Agent mode",
+    body: "Each read is bounded.",
+    handover: "Never run.",
+  };
   /**
    * Statement language data whose agent part leaves out its MCP tool, whose one reading leaves out its refusals, and
    * whose request form gives its common integer rule no default, and one read's integer rule the default 3.
@@ -264,7 +272,7 @@ describe("the composed statement language data", () => {
           },
         ],
       },
-      text: {} as never,
+      text: { posture: POSTURE } as never,
       readings: [{ id: "sample" } as never],
     },
   });
@@ -298,5 +306,69 @@ describe("the composed statement language data", () => {
     expect(request.common[0]?.rule).toEqual({ ...integer(), default: null });
     expect(request.reads[0]?.checks.map((check) => check.rule)).toEqual([{ ...integer(), default: 3 }, name]);
     expect(Object.hasOwn(request.reads[0]?.checks[1]?.rule ?? {}, "default")).toBe(false);
+  });
+
+  test("an MCP tool that leaves out answersWarnings, withholdsDatabase and its least timeout, a posture that leaves out its plan and a refused group that leaves out contains compose them as false, false, none, none and no fragment", () => {
+    const mcp = { tool: "run_acme_read", holdsNoTables: true, text: {} as never };
+    const group = { names: ["internal"], prefixes: ["_"], refusal: refusal("internal") };
+    /** `agentData` with its MCP tool `tool`, its posture `posture`, and a name rule refusing `refused` under both lists. */
+    const stating = (tool: object, posture: object, refused: AgentRequestRefusedNames): StatementLanguageData => {
+      const data = agentData();
+      const agent = data.agent as NonNullable<StatementLanguageData["agent"]>;
+      const request = agent.request as Extract<typeof agent.request, { kind: "json-object" }>;
+      const [read] = request.reads;
+      if (read === undefined) throw new Error("the data's form names one read");
+      const rule = { ...name, refused: [refused] };
+      return {
+        ...data,
+        agent: {
+          ...agent,
+          mcp: tool as never,
+          text: { posture } as never,
+          request: {
+            ...request,
+            common: [{ key: "limit", absent: null, rule }],
+            reads: [{ ...read, checks: [...read.checks, { key: "topic", absent: null, rule }] }],
+          },
+        },
+      };
+    };
+    const leftOut = stating(mcp, POSTURE, group);
+    const composed = composeStatementLanguageData(leftOut);
+    if (composed.agent === null || composed.agent.request.kind !== "json-object") throw new Error("an object form");
+    const refusedGroups = [composed.agent.request.common, ...composed.agent.request.reads.map(({ checks }) => checks)]
+      .flat()
+      .flatMap(({ rule }) => (rule.kind === "name" ? rule.refused : []));
+
+    expect(composed.agent.mcp).toEqual({
+      ...mcp,
+      leastTimeout: null,
+      answersWarnings: false,
+      withholdsDatabase: false,
+    });
+    expect(composed.agent.text.posture).toEqual({ ...POSTURE, plan: null });
+    expect(refusedGroups).toEqual([
+      { ...group, contains: [] },
+      { ...group, contains: [] },
+    ]);
+
+    const plan = { qualifier: "plan only", title: "Plan mode", body: "Nothing runs." };
+    const leastTimeout = { ms: 2000, why: "The broker answers no sooner." };
+    const stated = stating(
+      { ...mcp, leastTimeout, answersWarnings: true, withholdsDatabase: true },
+      { ...POSTURE, plan },
+      { ...group, contains: ["zz"] },
+    );
+    const statedComposed = composeStatementLanguageData(stated);
+    if (statedComposed.agent === null || statedComposed.agent.request.kind !== "json-object") {
+      throw new Error("an object form");
+    }
+
+    expect(statedComposed.agent.mcp).toEqual({ ...mcp, leastTimeout, answersWarnings: true, withholdsDatabase: true });
+    expect(statedComposed.agent.text.posture.plan).toEqual(plan);
+    expect(statedComposed.agent.request.common[0]?.rule).toEqual({
+      ...name,
+      refused: [{ ...group, contains: ["zz"] }],
+    });
   });
 });

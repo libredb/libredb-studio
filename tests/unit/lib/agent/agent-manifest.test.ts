@@ -36,7 +36,7 @@ import { AGENT_PACKAGE_LANGUAGE, agentPackageLanguageCatalog } from "../../../he
 import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
 import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
 import { nonEmptySubjects } from "../../../helpers/served-subjects";
-import { acmereadText } from "../../../helpers/declared-agent-language";
+import { acmereadText, composedTextOf } from "../../../helpers/declared-agent-language";
 import { admittedFor, admittedManifest, packageRow, withLoosestClaims } from "../../../helpers/package-catalog";
 import {
   AGENT_LANGUAGE_COPY,
@@ -84,7 +84,7 @@ function publishedTables(): AgentAvailabilityTables {
  * beside the bundled ones: a language other than SQL that no module of Studio's states, for the cases that need one.
  */
 const ACMEREAD = "acmeread" as AgentDeclaredLanguageId;
-const DECLARED_TEXT = acmereadText();
+const DECLARED_TEXT = composedTextOf(acmereadText());
 const DECLARED_PACKS = { ...BUNDLED_CLIENT_PACKS, acmeread: composeDeclaredClientPack(DECLARED_TEXT) };
 
 describe("AGENT_LANGUAGE_COPY", () => {

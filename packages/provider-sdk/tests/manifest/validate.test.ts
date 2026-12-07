@@ -8937,7 +8937,6 @@ describe("rules the schema cannot state", () => {
         change(rule);
       });
     expect(refusalsFor(containing(["-", "__", "abcdefgh"]))).toEqual([]);
-    expect(refusalsFor(containing([]))).toEqual([]);
     // Eight code points are eight, however many UTF-16 code units they take.
     const astral = "\u{1F600}".repeat(8);
     expect(
@@ -8977,19 +8976,17 @@ describe("rules the schema cannot state", () => {
       title: "Plan mode reads nothing",
       body: "A plan is written from what the run was told, and nothing is read.",
     });
-    // Each member absent is admitted, as the fixture states none of them, and each at either value it reads as.
+    // Each member absent is admitted, as the fixture states none of them, and each at a value it states; a member
+    // whose absence is its none refuses that none stated (#3253), as "the optional facts of the digest-pinned
+    // segments" holds.
     for (const admitted of [
       agentManifest(),
-      mcpManifest((m) => (m.leastTimeout = null)),
       mcpManifest((m) => (m.leastTimeout = { ms: 5000, why: ["Each read waits for its window", "."] })),
       mcpManifest((m) => (m.answersWarnings = true)),
-      mcpManifest((m) => (m.answersWarnings = false)),
       mcpManifest((m) => (m.withholdsDatabase = true)),
-      mcpManifest((m) => (m.withholdsDatabase = false)),
       textManifest((t) => (t.investigation.planDeliverable = "prose")),
       textManifest((t) => (t.investigation.planDeliverable = "inherits")),
       textManifest((t) => (t.posture.plan = plan())),
-      textManifest((t) => (t.posture.plan = null)),
       textManifest((t) => (t.posture.plan = { ...plan(), body: ["A plan is ", "written."] })),
       textManifest((t) => (t.writtenIn = "json")),
       textManifest((t) => (t.writtenIn = 'the JSON request {"topic": "orders", "limit": 50} and no other key')),
@@ -9010,11 +9007,12 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(mcpManifest((m) => (m.leastTimeout = { ms: 5000, why: "w", grace: 1 })))).toEqual([
       refusal("unknown-key", `${MCP_PART}/leastTimeout`, "grace"),
     ]);
+    // Each claim is stated only as true, so any other value is one the schema does not allow.
     expect(refusalsFor(mcpManifest((m) => (m.answersWarnings = "yes")))).toEqual([
-      refusal("wrong-type", `${MCP_PART}/answersWarnings`),
+      refusal("value-not-allowed", `${MCP_PART}/answersWarnings`),
     ]);
     expect(refusalsFor(mcpManifest((m) => (m.withholdsDatabase = 1)))).toEqual([
-      refusal("wrong-type", `${MCP_PART}/withholdsDatabase`),
+      refusal("value-not-allowed", `${MCP_PART}/withholdsDatabase`),
     ]);
     expect(refusalsFor(textManifest((t) => (t.investigation.planDeliverable = "verse")))).toEqual([
       refusal("value-not-allowed", `${TEXT}/investigation/planDeliverable`),
@@ -13475,15 +13473,76 @@ describe("the optional facts of the digest-pinned segments", () => {
   // that states it, a change that removes it and a change that states its default (#3253): absence is the member's
   // only spelling of none, and its default stated is refused as default-stated, beside a no-variant at the union its
   // default fits no branch of (`UNIONS`). A reading that leaves its refusals out has no refusal to pair an unavailable
-  // shortfall with, so both changes leave that shortfall out too.
+  // shortfall with, so both changes leave that shortfall out too. A pointer under the engine is written from it; a
+  // member of the package, a compatibility entry's notes, is written from the manifest's root, and its two changes
+  // take the manifest as their second argument.
   const unavailableLeftOut = (engine: Json) =>
     delete engine.statementLanguageData.agent.readings[0].goal.shortfalls.unavailable;
   const REQUEST = "statementLanguageData/agent/request";
+  const OFFER = "editor/language/completionData/positions/1/offers/0";
   const UNIONS: Readonly<Record<string, string>> = {
     [`${REQUEST}/common/0/rule/default`]: REQUEST,
     [`${REQUEST}/reads/1/checks/1/rule/default`]: REQUEST,
+    [`${REQUEST}/common/0/rule/refused/0/contains`]: REQUEST,
+    [`${REQUEST}/reads/0/checks/0/rule/refused/0/contains`]: REQUEST,
+    [`${OFFER}/columns/typeDetails`]: OFFER,
+    [`${OFFER}/columns/omitTypes`]: OFFER,
   };
-  const converted: readonly (readonly [string, () => Json, (engine: Json) => void, (engine: Json) => void])[] = [
+  /** The `acmeread` fixture whose common check is a name rule refusing the names that contain `zz`. */
+  const containingCommon = (): Json =>
+    requestManifest((form) => {
+      form.common[0].rule = {
+        kind: "name",
+        characters: [{ from: "a", to: "z" }],
+        minLength: 1,
+        maxLength: 8,
+        refused: [{ names: [], prefixes: [], contains: ["zz"], refusal: requestRefusal("limit") }],
+        refusal: requestRefusal("limit"),
+      };
+    });
+  /** The `acmeread` fixture whose read `topics` refuses an `after` cursor that contains `..`. */
+  const containingRead = (): Json =>
+    requestManifest((form) => (form.reads[0].checks[0].rule.refused[0].contains = [".."]));
+  /** The `acmeread` fixture whose MCP tool states its least timeout and both of its claims. */
+  const mcpStating = (): Json =>
+    mcpManifest((mcp) =>
+      Object.assign(mcp, {
+        leastTimeout: { ms: 2000, why: "An Acme read waits on the broker for at least two seconds" },
+        answersWarnings: true,
+        withholdsDatabase: true,
+      }),
+    );
+  /** The `acmeread` fixture whose posture states the words of a plan-mode run. */
+  const planStating = (): Json =>
+    textManifest(
+      (text) =>
+        (text.posture.plan = {
+          qualifier: "plan only",
+          title: "Plan mode reads no topic",
+          body: "A plan-mode run names the reads it would make and makes none.",
+        }),
+    );
+  /** The minimal fixture whose compatibility entry states one note. */
+  const noting = (): Json => manifest((m) => (m.compatibility[0].notes = ["Measured on the server's default build."]));
+  /** The fixture whose editor language states the planted statement completion table, its columns with both lists. */
+  const columnsStating = (): Json =>
+    modelled((m) => {
+      statingKinds(m, ["shelf", "box"]);
+      Object.assign(languageOf(m), {
+        queryLanguage: "json",
+        monacoId: "examplewords",
+        tokenizerData: statementTokenizer(),
+        completionData: statementCompletion(),
+      });
+    });
+  const columnsOf = (engine: Json): Json => engine.editor.language.completionData.positions[1].offers[0].columns;
+  const COLUMNS = `${OFFER}/columns`;
+  const converted: readonly (readonly [
+    string,
+    () => Json,
+    (engine: Json, root: Json) => void,
+    (engine: Json, root: Json) => void,
+  ])[] = [
     [
       "statementLanguageData",
       () => manifest((m) => (m.engines[0].statementLanguageData = languageData("acmeql"))),
@@ -13586,6 +13645,54 @@ describe("the optional facts of the digest-pinned segments", () => {
       (engine) => (engine.sqlText.grammar.completionWords = { keywords: ["WIDGET"] }),
       (engine) => (engine.sqlText.grammar.completionWords = { keywords: ["WIDGET"], functions: [] }),
     ],
+    ...(["answersWarnings", "withholdsDatabase"] as const).map(
+      (member) =>
+        [
+          `statementLanguageData/agent/mcp/${member}`,
+          mcpStating,
+          (engine: Json) => delete engine.statementLanguageData.agent.mcp[member],
+          (engine: Json) => (engine.statementLanguageData.agent.mcp[member] = false),
+        ] as const,
+    ),
+    [
+      "statementLanguageData/agent/mcp/leastTimeout",
+      mcpStating,
+      (engine) => delete engine.statementLanguageData.agent.mcp.leastTimeout,
+      (engine) => (engine.statementLanguageData.agent.mcp.leastTimeout = null),
+    ],
+    [
+      "statementLanguageData/agent/text/posture/plan",
+      planStating,
+      (engine) => delete engine.statementLanguageData.agent.text.posture.plan,
+      (engine) => (engine.statementLanguageData.agent.text.posture.plan = null),
+    ],
+    [
+      `${REQUEST}/common/0/rule/refused/0/contains`,
+      containingCommon,
+      (engine) => delete requestOf(engine).common[0].rule.refused[0].contains,
+      (engine) => (requestOf(engine).common[0].rule.refused[0].contains = []),
+    ],
+    [
+      `${REQUEST}/reads/0/checks/0/rule/refused/0/contains`,
+      containingRead,
+      (engine) => delete requestOf(engine).reads[0].checks[0].rule.refused[0].contains,
+      (engine) => (requestOf(engine).reads[0].checks[0].rule.refused[0].contains = []),
+    ],
+    [
+      "/compatibility/0/notes",
+      noting,
+      (_engine, root) => delete root.compatibility[0].notes,
+      (_engine, root) => (root.compatibility[0].notes = []),
+    ],
+    ...(["typeDetails", "omitTypes"] as const).map(
+      (member) =>
+        [
+          `${COLUMNS}/${member}`,
+          columnsStating,
+          (engine: Json) => delete columnsOf(engine)[member],
+          (engine: Json) => (columnsOf(engine)[member] = []),
+        ] as const,
+    ),
   ];
 
   test.each(converted)(
@@ -13593,16 +13700,16 @@ describe("the optional facts of the digest-pinned segments", () => {
     (pointer, base, leaveOut, stateNone) => {
       const union = UNIONS[pointer];
       const leftOut = base();
-      leaveOut(leftOut.engines[0]);
+      leaveOut(leftOut.engines[0], leftOut);
       const statingNone = base();
-      stateNone(statingNone.engines[0]);
+      stateNone(statingNone.engines[0], statingNone);
       // Each base states the member, so the change that leaves it out is a change.
       expect(refusalsFor(base())).toEqual([]);
       expect(leftOut).not.toEqual(base());
       expect(refusalsFor(leftOut)).toEqual([]);
       expect(refusalsFor(statingNone)).toEqual([
         ...(union === undefined ? [] : [refusal("no-variant", `${ENGINE}/${union}`)]),
-        refusal("default-stated", `${ENGINE}/${pointer}`),
+        refusal("default-stated", pointer.startsWith("/") ? pointer : `${ENGINE}/${pointer}`),
       ]);
     },
   );

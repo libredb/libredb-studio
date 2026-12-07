@@ -42,6 +42,7 @@
  * corpus.
  */
 import { repeatsAKey } from "../values/json-repeated-key";
+import { absentReading } from "./absent-readings";
 import type {
   ComposedAgentRequestForm,
   ComposedAgentRequestKeyCheck,
@@ -59,8 +60,10 @@ import type {
 } from "./manifest-types.generated";
 
 /**
- * A request form as declared or as composed (./compose.ts): the admission reads no member the composition writes, so
- * it reads either, and the repair identity, which reads an integer rule's default, takes the composed form alone.
+ * A request form as declared or as composed (./compose.ts): the one member the composition writes that the admission
+ * reads, a refused group's texts, it reads at its absent reading where a declared form leaves it out, as the composition
+ * does, so it reads either alike; the repair identity, which reads an integer rule's default, takes the composed form
+ * alone.
  */
 type ReadForm = AgentRequestObjectForm | ComposedAgentRequestObjectForm;
 
@@ -92,8 +95,15 @@ function parsedObject(text: string): Readonly<Record<string, unknown>> | null {
 /** The code point of a character range's end, which the manifest validator holds to one well-formed character. */
 const codePoint = (end: string): number => end.codePointAt(0) as number;
 
-/** The refusal `rule` answers for `value`, or null where it admits it. */
-function ruleRefusal(rule: AgentRequestRule | ComposedAgentRequestRule, value: unknown): AgentRequestRefusal | null {
+/**
+ * The refusal `rule` answers for `value`, or null where it admits it; `noTexts` is the absent reading of a refused
+ * group's texts on the list `rule` was read from.
+ */
+function ruleRefusal(
+  rule: AgentRequestRule | ComposedAgentRequestRule,
+  value: unknown,
+  noTexts: readonly string[],
+): AgentRequestRefusal | null {
   if (rule.kind === "enumeration") {
     return typeof value === "string" && rule.values.includes(value) ? null : rule.refusal;
   }
@@ -111,32 +121,36 @@ function ruleRefusal(rule: AgentRequestRule | ComposedAgentRequestRule, value: u
     if (length > rule.maxLength || !within) return rule.refusal;
   }
   if (length < rule.minLength) return rule.refusal;
-  // An absent contains list reads as none, here and nowhere else.
   const refused = rule.refused.find(
-    ({ names, prefixes, contains = [] }) =>
+    ({ names, prefixes, contains }) =>
       names.includes(value) ||
       prefixes.some((prefix) => value.startsWith(prefix)) ||
-      contains.some((text) => value.includes(text)),
+      (contains ?? noTexts).some((text) => value.includes(text)),
   );
   return refused === undefined ? null : refused.refusal;
 }
 
-/** The refusal `check` answers for `request`, or null where it passes. */
+/** The refusal `check` answers for `request`, or null where it passes (`ruleRefusal` reads `noTexts`). */
 function checkRefusal(
   check: AgentRequestKeyCheck | ComposedAgentRequestKeyCheck,
   request: Readonly<Record<string, unknown>>,
+  noTexts: readonly string[],
 ): AgentRequestRefusal | null {
   if (!Object.hasOwn(request, check.key)) return check.absent;
-  return ruleRefusal(check.rule, request[check.key]);
+  return ruleRefusal(check.rule, request[check.key], noTexts);
 }
 
-/** The first refusal of `checks` for `request`, in order, or null where every check passes. */
+/**
+ * The first refusal of `checks` for `request`, in order, or null where every check passes; `noTexts` is the absent
+ * reading of a refused group's texts on the list `checks` is.
+ */
 function firstRefusal(
   checks: readonly (AgentRequestKeyCheck | ComposedAgentRequestKeyCheck)[],
   request: Readonly<Record<string, unknown>>,
+  noTexts: readonly string[],
 ): AgentRequestRefusal | null {
   for (const check of checks) {
-    const refusal = checkRefusal(check, request);
+    const refusal = checkRefusal(check, request, noTexts);
     if (refusal !== null) return refusal;
   }
   return null;
@@ -170,12 +184,20 @@ function admission(form: ReadForm, text: string): Admission {
     if (found === undefined) return { refusal: selector.refusal };
     read = found;
   }
-  const common = firstRefusal(form.common, request);
+  const common = firstRefusal(
+    form.common,
+    request,
+    absentReading("engines[].statementLanguageData.agent.request.common[].rule.refused[].contains"),
+  );
   if (common !== null) return { refusal: common };
   if (read === null) return { refusal: null, request, read };
   const refused = read.refuses.find(({ key }) => Object.hasOwn(request, key));
   if (refused !== undefined) return { refusal: refused.refusal };
-  const checked = firstRefusal(read.checks, request);
+  const checked = firstRefusal(
+    read.checks,
+    request,
+    absentReading("engines[].statementLanguageData.agent.request.reads[].checks[].rule.refused[].contains"),
+  );
   return checked === null ? { refusal: null, request, read } : { refusal: checked };
 }
 

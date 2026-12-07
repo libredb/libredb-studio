@@ -3,6 +3,7 @@
  * columns, each name quoted as its list states and offered once.
  */
 import { quoteShellWord } from "../console/shell-words";
+import { absentReading } from "../manifest/absent-readings";
 import type {
   EditorCompletionColumns,
   EditorCompletionDelimiters,
@@ -194,15 +195,21 @@ export function columnItems(
   objects: readonly CompletionSchemaObject[],
   typed: string,
 ): CompletionItem[] {
+  const omitTypes =
+    columns.omitTypes ??
+    absentReading("engines[].editor.language.completionData.positions[].offers[].columns.omitTypes");
+  const typeDetails =
+    columns.typeDetails ??
+    absentReading("engines[].editor.language.completionData.positions[].offers[].columns.typeDetails");
   const seen = new Set<string>();
   const items: CompletionItem[] = [];
   for (const object of objectsOf(list, objects)) {
     for (const column of object.columns ?? []) {
-      if (columns.omitTypes?.includes(column.type) || seen.has(column.name)) continue;
+      if (omitTypes.includes(column.type) || seen.has(column.name)) continue;
       seen.add(column.name);
       const name = written([column.name], columns.quote);
       if (name === undefined) continue;
-      const detail = columns.typeDetails?.find((entry) => entry.type === column.type)?.detail ?? columns.detail;
+      const detail = typeDetails.find((entry) => entry.type === column.type)?.detail ?? columns.detail;
       items.push(nameItem(name, columns.quote, columns.label, columns.kind, detail, typed));
     }
   }

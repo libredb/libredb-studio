@@ -11,7 +11,8 @@
  * the tests of the host's agent reading call. `acmereadCardData` states a curated reading under the cited bar,
  * `acmereadGauge`, and the recommendation card its workflow offers, `acmereadCard` unless another is handed.
  * `acmecheckData` states a text form that names the package's inventory check. `composedAgentOf` is a language's agent
- * part as Studio composes it from the data, the part Studio's composers read.
+ * part as Studio composes it from the data, the part Studio's composers read, and `composedTextOf` and `composedMcpOf`
+ * an agent text and an MCP statement tool as `acmeread`'s data composes them.
  */
 import { randomUUID } from "node:crypto";
 import {
@@ -23,6 +24,8 @@ import {
   type AgentRecommendationCard,
   type AgentRequestObjectForm,
   type ComposedAgentCuratedReading,
+  type ComposedAgentLanguageText,
+  type ComposedAgentMcpTool,
   type ComposedAgentRequestObjectForm,
   type ComposedStatementLanguageAgent,
   composeStatementLanguageData,
@@ -416,4 +419,20 @@ export function composedAcmereadForm(): ComposedAgentRequestObjectForm {
   const { request } = composedAgentOf(acmereadData());
   if (request.kind !== "json-object") throw new Error("The request form of acmeread is an object form.");
   return request;
+}
+
+/** `text`, an agent text as a language's data states it, as Studio composes it from `acmeread`'s data stating it. */
+export function composedTextOf(text: AgentLanguageText): ComposedAgentLanguageText {
+  const data = acmereadData();
+  return composedAgentOf({ ...data, agent: { ...(data.agent as NonNullable<typeof data.agent>), text } }).text;
+}
+
+/**
+ * `mcp`, an MCP statement tool as a language's data states it, as Studio composes it from `acmeread`'s data stating it.
+ */
+export function composedMcpOf(mcp: AgentMcpTool): ComposedAgentMcpTool {
+  const data = acmereadData();
+  const composed = composedAgentOf({ ...data, agent: { ...(data.agent as NonNullable<typeof data.agent>), mcp } }).mcp;
+  if (composed === null) throw new Error("A data stating an MCP statement tool composes one.");
+  return composed;
 }

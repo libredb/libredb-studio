@@ -3570,7 +3570,7 @@
       "additionalProperties": false
     },
     "agentMcpTool": {
-      "description": "The MCP statement tool a language is served as, as data only; the agent part leaves it out where the language has none. tool: the tool's name, run_, a lower-case word and _read, _query or _command. holdsNoTables: true where the language's engines hold no object inspect_schema lists, so inspect_schema refuses them by name and points to this tool. text: the tool's words. leastTimeout: the least timeout a call takes, with the reason a smaller one is refused, absent read as null, where the shared least holds. answersWarnings: true where the tool's answers carry the provider's warnings, absent read as false, where an answer carries none. withholdsDatabase: true where a connection's database setting is a stored value list_connections leaves out, absent read as false, where list_connections keeps it. Studio fixes the rest of the tool: it takes the request as a non-empty string under statement, takes no database key and no offset, refuses an input key it does not name, and fences the request with the language's request form.",
+      "description": "The MCP statement tool a language is served as, as data only; the agent part leaves it out where the language has none. tool: the tool's name, run_, a lower-case word and _read, _query or _command. holdsNoTables: true where the language's engines hold no object inspect_schema lists, so inspect_schema refuses them by name and points to this tool. text: the tool's words. leastTimeout: the least timeout a call takes, with the reason a smaller one is refused, left out where the shared least holds. answersWarnings: true where the tool's answers carry the provider's warnings, left out where an answer carries none. withholdsDatabase: true where a connection's database setting is a stored value list_connections leaves out, left out where list_connections keeps it. Studio fixes the rest of the tool: it takes the request as a non-empty string under statement, takes no database key and no offset, refuses an input key it does not name, and fences the request with the language's request form.",
       "type": "object",
       "properties": {
         "tool": {
@@ -3588,18 +3588,18 @@
           "$ref": "#/$defs/agentMcpLeastTimeout"
         },
         "answersWarnings": {
-          "type": "boolean"
+          "const": true
         },
         "withholdsDatabase": {
-          "type": "boolean"
+          "const": true
         }
       },
       "required": ["tool", "holdsNoTables", "text"],
       "additionalProperties": false
     },
     "agentMcpLeastTimeout": {
-      "description": "The least timeout an MCP statement tool's call takes, or null where the shared least holds: ms, the least in milliseconds, above the shared least of 500 and at most the 10,000 a call that names no timeout runs under, so that call is never below it; why, the reason a smaller timeout is refused, filled with no value.",
-      "type": ["object", "null"],
+      "description": "The least timeout an MCP statement tool's call takes: ms, the least in milliseconds, above the shared least of 500 and at most the 10,000 a call that names no timeout runs under, so that call is never below it; why, the reason a smaller timeout is refused, filled with no value.",
+      "type": "object",
       "properties": {
         "ms": {
           "type": "integer",
@@ -3770,7 +3770,7 @@
       "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069]*$"
     },
     "agentTextPosture": {
-      "description": "What the safety strip says of an agent-mode run, each filled with rows, the most rows a read answers, and seconds, the most seconds a read runs: qualifier, the words beside the pill; title, the popover's heading; body, the popover's text; handover, what the editor hand-over consents to. plan: the plan posture's words, absent read as null, where the shared plan posture holds.",
+      "description": "What the safety strip says of an agent-mode run, each filled with rows, the most rows a read answers, and seconds, the most seconds a read runs: qualifier, the words beside the pill; title, the popover's heading; body, the popover's text; handover, what the editor hand-over consents to. plan: the plan posture's words, left out where the shared plan posture holds.",
       "type": "object",
       "properties": {
         "qualifier": {
@@ -3793,8 +3793,8 @@
       "additionalProperties": false
     },
     "agentTextPlanPosture": {
-      "description": "What the safety strip says of a plan-mode run, or null where the shared plan posture holds, each filled with no value: qualifier, the words beside the pill; title, the popover's heading; body, the popover's text.",
-      "type": ["object", "null"],
+      "description": "What the safety strip says of a plan-mode run, each filled with no value: qualifier, the words beside the pill; title, the popover's heading; body, the popover's text.",
+      "type": "object",
       "properties": {
         "qualifier": {
           "$ref": "#/$defs/agentText"
@@ -4283,7 +4283,7 @@
       "additionalProperties": false
     },
     "agentRequestRefusedNames": {
-      "description": "Names a name rule refuses although its characters and length admit them: names, the exact names; prefixes, the openings; contains, texts of one to eight code points a name holds anywhere, read after names and prefixes, absent read as none; refusal, the answer to any of them.",
+      "description": "Names a name rule refuses although its characters and length admit them: names, the exact names; prefixes, the openings; contains, texts of one to eight code points a name holds anywhere, read after names and prefixes, left out where the rule refuses no such text; refusal, the answer to any of them.",
       "type": "object",
       "properties": {
         "names": {
@@ -4313,6 +4313,7 @@
             "minLength": 1,
             "maxLength": 8
           },
+          "minItems": 1,
           "maxItems": 16,
           "uniqueItems": true
         },
@@ -5065,7 +5066,7 @@
       "additionalProperties": false
     },
     "editorCompletionColumns": {
-      "description": "The columns of every object the name list of reads, each column name offered once, in the schema's order, written by quote and labelled by label as a name list's segment is. omitTypes: the column types left out. The detail of a column is the detail typeDetails states for its type, else detail.",
+      "description": "The columns of every object the name list of reads, each column name offered once, in the schema's order, written by quote and labelled by label as a name list's segment is. omitTypes: the column types left out, itself left out where no type is. The detail of a column is the detail typeDetails states for its type, else detail; typeDetails is left out where no type has a detail of its own.",
       "type": "object",
       "properties": {
         "of": {
@@ -5088,6 +5089,7 @@
           "items": {
             "$ref": "#/$defs/editorCompletionTypeDetail"
           },
+          "minItems": 1,
           "maxItems": 8
         },
         "omitTypes": {
@@ -5097,6 +5099,7 @@
             "minLength": 1,
             "maxLength": 64
           },
+          "minItems": 1,
           "maxItems": 8,
           "uniqueItems": true
         }
@@ -7987,7 +7990,7 @@
       "additionalProperties": false
     },
     "compatibilityEntry": {
-      "description": "One product the package was measured against: the engine that serves it, the versions claimed and the versions tested.",
+      "description": "One product the package was measured against: the engine that serves it, the versions claimed, the versions tested, and its notes, left out where it states none.",
       "type": "object",
       "properties": {
         "engine": {
@@ -8023,6 +8026,7 @@
           "items": {
             "$ref": "#/$defs/compatibilityNote"
           },
+          "minItems": 1,
           "maxItems": 8
         }
       },

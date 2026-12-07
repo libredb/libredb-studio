@@ -14,6 +14,7 @@ import {
   type AgentLanguageText,
   type AgentMcpText,
   type AgentText,
+  type ComposedAgentLanguageText,
   compileManifestValidator,
 } from "@libredb/provider-sdk/manifest";
 import type { z } from "zod";
@@ -52,6 +53,8 @@ import {
   acmereadText,
   composedAcmereadForm,
   composedAgentOf,
+  composedMcpOf,
+  composedTextOf,
 } from "../../../helpers/declared-agent-language";
 import { AGENT_LANGUAGE_COPY } from "../../../helpers/bundled-agent-registry";
 import { mcpPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
@@ -227,7 +230,7 @@ describe("the composer of a data-declared language", () => {
     const fixture = JSON.parse(
       readFileSync(path.join(import.meta.dir, "../../../fixtures/out-of-tree-provider/libredb-provider.json"), "utf8"),
     );
-    const listget = composeDeclaredMcpFacet(fixture.engines[0].statementLanguageData.agent);
+    const listget = composeDeclaredMcpFacet(composedAgentOf(fixture.engines[0].statementLanguageData));
     if (listget === null) throw new Error("the fixture's listget states no MCP statement tool");
     const plainModuleFacets = Object.values(agentLanguageMcpFacets()).filter(
       (moduleFacet) =>
@@ -282,7 +285,7 @@ describe("the composer of a data-declared language", () => {
     const planStatement = `the read that answers ${randomUUID()}`;
     for (const stated of [undefined, planStatement]) {
       const group = acmereadDataAnalysis(stated);
-      const client = composeDeclaredClientPack({ ...acmereadText(), dataAnalysis: group });
+      const client = composeDeclaredClientPack(composedTextOf({ ...acmereadText(), dataAnalysis: group }));
 
       expect(Object.keys(client.variants)).toEqual(["investigation", "operations", "data-analysis"]);
       const variant = client.variants["data-analysis"];
@@ -303,7 +306,7 @@ describe("the composer of a data-declared language", () => {
     }
     // Texts written as parts are written out, each filled with no value.
     const parts = { ...acmereadDataAnalysis(), classifierDescription: ["a ", "b"], objective: ["c", "d"] };
-    const fromParts = composeDeclaredClientPack({ ...acmereadText(), dataAnalysis: parts }).variants["data-analysis"];
+    const fromParts = clientOf({ ...acmereadText(), dataAnalysis: parts }).variants["data-analysis"];
     expect([fromParts?.classifierDescription, fromParts?.objective]).toEqual(["a b", "cd"]);
   });
 
@@ -469,8 +472,8 @@ describe("the composer of a data-declared language", () => {
   test("a data-analysis group changes nothing but the data-analysis variant, its tool override and its rule", () => {
     const data = acmereadData();
     const agent = composedAgentOf(data);
-    const stated: AgentLanguageText = { ...agent.text, dataAnalysis: acmereadDataAnalysis("the read") };
-    const facets = (text: AgentLanguageText) => ({
+    const stated: ComposedAgentLanguageText = { ...agent.text, dataAnalysis: acmereadDataAnalysis("the read") };
+    const facets = (text: ComposedAgentLanguageText) => ({
       client: composeDeclaredClientPack(text),
       server: composeDeclaredServerPack(
         "acmeread",
@@ -559,7 +562,7 @@ describe("the composer of a data-declared language", () => {
       investigation: { ...text.investigation, planDeliverable: "prose" },
       posture: { ...text.posture, plan },
     };
-    const client = composeDeclaredClientPack(stated);
+    const client = clientOf(stated);
     expect(client.variants.investigation?.planDeliverable).toEqual({ kind: "prose" });
     expect(Object.isFrozen(client.variants.investigation?.planDeliverable)).toBe(true);
     expect(client.posture.plan?.()).toEqual({
@@ -568,7 +571,7 @@ describe("the composer of a data-declared language", () => {
       body: plan.body,
     });
     // Every other member is the one the language composes with neither stated.
-    const today = composeDeclaredClientPack(text);
+    const today = clientOf(text);
     expect(client.copy).toEqual(today.copy);
     expect<unknown>({ ...client.variants.investigation, planDeliverable: "inherits" }).toEqual(
       today.variants.investigation,
@@ -576,16 +579,13 @@ describe("the composer of a data-declared language", () => {
     expect(client.posture.reads(BOUNDS)).toEqual(today.posture.reads(BOUNDS));
     expect(client.posture.handoverTerms(BOUNDS)).toBe(today.posture.handoverTerms(BOUNDS));
 
-    // Each absent, or at the value it reads as, composes today's facet: the shared plan and no plan arm.
+    // The deliverable left out or stated as the shared one, and the plan posture left out, which the SDK composes as
+    // null, compose today's facet: the shared plan and no plan arm.
     for (const unstated of [
       text,
-      {
-        ...text,
-        investigation: { ...text.investigation, planDeliverable: "inherits" },
-        posture: { ...text.posture, plan: null },
-      },
+      { ...text, investigation: { ...text.investigation, planDeliverable: "inherits" } },
     ] as const satisfies readonly AgentLanguageText[]) {
-      const composed = composeDeclaredClientPack(unstated);
+      const composed = clientOf(unstated);
       expect(composed.variants.investigation?.planDeliverable).toBe("inherits");
       expect("plan" in composed.posture).toBe(false);
     }
@@ -642,7 +642,7 @@ describe("the composer of a data-declared language", () => {
     expect(one.words.readPast(12, "result_bytes", "x")).toBe(written(text, { shown: "12" }));
   });
 
-  test("a declared MCP tool states its least timeout, whether its answers carry warnings and whether it withholds the database setting, and each member absent or at its fixed value composes today's facet", () => {
+  test("a declared MCP tool states its least timeout, whether its answers carry warnings and whether it withholds the database setting, and a tool that leaves each out composes today's facet", () => {
     const agent = composedAgentOf(acmereadData());
     const mcp = agent.mcp as NonNullable<typeof agent.mcp>;
     const why = `Each read waits for its window ${randomUUID()}`;
@@ -654,17 +654,12 @@ describe("the composer of a data-declared language", () => {
     expect(stated?.answersWarnings).toBe(true);
     expect(stated?.withholdsDatabase).toBe(true);
 
-    // Absent, or at the value an absent member reads as, each composes no member at all, as today.
-    const today = servedShape(composeDeclaredMcpFacet(agent) as AgentLanguageMcpFacet);
-    for (const fixed of [
-      mcp,
-      { ...mcp, leastTimeout: null, answersWarnings: false, withholdsDatabase: false },
-    ] as const satisfies readonly NonNullable<typeof agent.mcp>[]) {
-      const facet = composeDeclaredMcpFacet({ ...agent, mcp: fixed }) as AgentLanguageMcpFacet;
-      for (const member of ["leastTimeout", "answersWarnings", "withholdsDatabase"]) {
-        expect({ member, stated: member in facet }).toEqual({ member, stated: false });
-      }
-      expect(servedShape(facet)).toEqual(today);
+    // Left out, each is composed by the SDK at the value it reads as (null, false, false) and composes no member of
+    // the facet at all, as today.
+    expect([mcp.leastTimeout, mcp.answersWarnings, mcp.withholdsDatabase]).toEqual([null, false, false]);
+    const facet = composeDeclaredMcpFacet(agent) as AgentLanguageMcpFacet;
+    for (const member of ["leastTimeout", "answersWarnings", "withholdsDatabase"]) {
+      expect({ member, stated: member in facet }).toEqual({ member, stated: false });
     }
   });
 
@@ -672,23 +667,21 @@ describe("the composer of a data-declared language", () => {
     // What each text is composed into: one accessor for every text the SDK names, each handed `text`.
     const accessors: Readonly<Record<string, Readonly<Record<string, (text: AgentLanguageText) => string>>>> = {
       copy: {
-        subject: (t) => composeDeclaredClientPack(t).copy.subject,
-        noun: (t) => composeDeclaredClientPack(t).copy.noun,
-        writes: (t) => composeDeclaredClientPack(t).copy.writes,
-        reached: (t) => composeDeclaredClientPack(t).copy.reached,
-        defect: (t) => composeDeclaredClientPack(t).copy.defect,
+        subject: (t) => clientOf(t).copy.subject,
+        noun: (t) => clientOf(t).copy.noun,
+        writes: (t) => clientOf(t).copy.writes,
+        reached: (t) => clientOf(t).copy.reached,
+        defect: (t) => clientOf(t).copy.defect,
       },
       investigation: {
-        classifierDescription: (t) =>
-          composeDeclaredClientPack(t).variants.investigation?.classifierDescription as string,
-        objective: (t) => composeDeclaredClientPack(t).variants.investigation?.objective as string,
+        classifierDescription: (t) => clientOf(t).variants.investigation?.classifierDescription as string,
+        objective: (t) => clientOf(t).variants.investigation?.objective as string,
         toolDescription: (t) => serverOf(t).toolOverrides.investigation?.run_read_query?.description as string,
         toolRule: (t) => serverOf(t).workflowToolRules.investigation as string,
       },
       dataAnalysis: {
-        classifierDescription: (t) =>
-          composeDeclaredClientPack(t).variants["data-analysis"]?.classifierDescription as string,
-        objective: (t) => composeDeclaredClientPack(t).variants["data-analysis"]?.objective as string,
+        classifierDescription: (t) => clientOf(t).variants["data-analysis"]?.classifierDescription as string,
+        objective: (t) => clientOf(t).variants["data-analysis"]?.objective as string,
         // The declared rule, read before the closing Studio appends after one space.
         toolRule: (t) =>
           (serverOf(t).workflowToolRules["data-analysis"] as string).slice(
@@ -697,10 +690,10 @@ describe("the composer of a data-declared language", () => {
           ),
       },
       posture: {
-        qualifier: (t) => composeDeclaredClientPack(t).posture.reads(BOUNDS).qualifier,
-        title: (t) => composeDeclaredClientPack(t).posture.reads(BOUNDS).title,
-        body: (t) => composeDeclaredClientPack(t).posture.reads(BOUNDS).body,
-        handover: (t) => composeDeclaredClientPack(t).posture.handoverTerms(BOUNDS),
+        qualifier: (t) => clientOf(t).posture.reads(BOUNDS).qualifier,
+        title: (t) => clientOf(t).posture.reads(BOUNDS).title,
+        body: (t) => clientOf(t).posture.reads(BOUNDS).body,
+        handover: (t) => clientOf(t).posture.handoverTerms(BOUNDS),
       },
       grounding: {
         omissionAdvice: (t) => serverOf(t).grounding.omissionAdvice,
@@ -807,7 +800,7 @@ describe("the composer of a data-declared language", () => {
       const agent = composedAgentOf(acmereadData());
       return {
         id: id as AgentDeclaredLanguageId,
-        agent: { ...agent, mcp: tool === null ? null : { ...acmereadMcp(), tool } },
+        agent: { ...agent, mcp: tool === null ? null : composedMcpOf({ ...acmereadMcp(), tool }) },
       };
     };
 
@@ -848,7 +841,7 @@ describe("the composer of a data-declared language", () => {
     const form = composedAcmereadForm();
     const { fingerprint } = composeDeclaredServerPack(
       "acmeread",
-      { request: form, text: acmereadText(), mcp: null },
+      { request: form, text: composedTextOf(acmereadText()), mcp: null },
       "x",
       "x",
       composeDeclaredAdmission(form, null),
@@ -891,7 +884,7 @@ describe("the composer of a data-declared language", () => {
     // The language's name is part of the identity.
     const other = composeDeclaredServerPack(
       "acmereadtwo",
-      { request: form, text: acmereadText(), mcp: null },
+      { request: form, text: composedTextOf(acmereadText()), mcp: null },
       "x",
       "x",
       composeDeclaredAdmission(form, null),
@@ -911,12 +904,20 @@ describe("the composer of a data-declared language", () => {
   });
 });
 
-/** The server facet composed from `text` and the crafted form, a data analysis rule closed with `answerContract`. */
+/** The client facet composed from `text`, an agent text as a language's data states it (`composedTextOf`). */
+function clientOf(text: AgentLanguageText) {
+  return composeDeclaredClientPack(composedTextOf(text));
+}
+
+/**
+ * The server facet composed from `text`, an agent text as a language's data states it (`composedTextOf`), and the
+ * crafted form, a data analysis rule closed with `answerContract`.
+ */
 function serverOf(text: AgentLanguageText, answerContract: string = AGENT_ANSWER_CONTRACT) {
   const form = composedAcmereadForm();
   return composeDeclaredServerPack(
     "acmeread",
-    { request: form, text, mcp: null },
+    { request: form, text: composedTextOf(text), mcp: null },
     "x",
     answerContract,
     composeDeclaredAdmission(form, null),
@@ -953,7 +954,7 @@ function servedShape(facet: AgentLanguageMcpFacet) {
 /** The MCP facet composed from the crafted agent part with its MCP texts `text`. */
 function mcpFacetOf(text: AgentMcpText) {
   const agent = composedAgentOf(acmereadData());
-  const facet = composeDeclaredMcpFacet({ ...agent, mcp: { ...acmereadMcp(), text } });
+  const facet = composeDeclaredMcpFacet({ ...agent, mcp: composedMcpOf({ ...acmereadMcp(), text }) });
   if (facet === null) throw new Error("the crafted agent part states an MCP statement tool");
   return facet;
 }

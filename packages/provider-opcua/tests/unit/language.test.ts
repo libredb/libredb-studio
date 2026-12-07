@@ -181,7 +181,7 @@ describe("the language's words", () => {
     expect(text.writtenIn).toBe(legacy.writtenIn);
     expect(mcp.tool).toBe(legacy.mcp.tool);
     expect(mcp.holdsNoTables).toBe(legacy.mcp.holdsNoTables);
-    expect(mcp.answersWarnings).toBe(legacy.mcp.answersWarnings);
+    expect<boolean | undefined>(mcp.answersWarnings).toBe(legacy.mcp.answersWarnings);
     expect(filled(mcp.text.title)).toBe(legacy.mcp.title);
     expect(filled(mcp.text.description, legacy.mcp.description)).toBe(legacy.mcp.description.text);
     expect(filled(mcp.text.fewerFields)).toBe(legacy.mcp.fewerFields);

@@ -13,7 +13,7 @@
  * Studio fixes everything a declared request language's client facet holds besides its words and three members its
  * text may state, each composed here and nowhere else: the investigation's plan deliverable (`planDeliverable`, prose
  * or, absent, the SQL variant's), a plan arm of the posture (`posture.plan`, its words filled with no value, or,
- * absent or null, none, so the shared plan posture holds), and the data analysis group (`dataAnalysis`), which offers
+ * where the SDK composes it as null since the text leaves it out, none, so the shared plan posture holds), and the data analysis group (`dataAnalysis`), which offers
  * the `data-analysis` variant, or, absent, no such variant at all. The rest is fixed: its argument is `statement`; it
  * has no advice keys; its variants are `investigation`, offered `run_read_query` and `compose_report`, with no narrowed
  * extras, no auto-execute, no requirement and the verifier `agent-investigation.1`, `operations`
@@ -43,12 +43,12 @@
 import type {
   AGENT_TEXT_FILLS,
   ComposedAgentCuratedReading,
-  AgentLanguageText,
+  ComposedAgentLanguageText,
+  ComposedAgentTextPosture,
   AgentReadingTimeline,
   AgentRecommendationCard,
   AgentText,
   AgentTextDataAnalysis,
-  AgentTextPosture,
   ComposedStatementLanguageAgent,
   ComposedStatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
@@ -113,7 +113,7 @@ type RequiredTextGroup = Exclude<keyof AgentTextFills, "dataAnalysis">;
 
 /** Text `name` of group `group` of `text`, filled with `values`, the values the SDK lists for that text. */
 export function filledText<Group extends RequiredTextGroup, Name extends keyof AgentTextFills[Group]>(
-  text: AgentLanguageText,
+  text: ComposedAgentLanguageText,
   group: Group,
   name: Name,
   values: AgentTextFillValues<Group, Name>,
@@ -140,8 +140,8 @@ function budgetValues(bounds: StatementBudgets): AgentTextFillValues<"posture", 
 }
 
 /** The plan posture `plan` states, written with no value to fill, or null where it states none. */
-function declaredPlanPosture(plan: AgentTextPosture["plan"]): AgentPostureCopy | null {
-  if (plan === undefined || plan === null) return null;
+function declaredPlanPosture(plan: ComposedAgentTextPosture["plan"]): AgentPostureCopy | null {
+  if (plan === null) return null;
   return Object.freeze({
     qualifier: fillAgentText(plan.qualifier, {}),
     title: fillAgentText(plan.title, {}),
@@ -259,7 +259,7 @@ function declaredReadingWords(
  * and of the card (`readingWords`), present exactly where it states a reading.
  */
 export function composeDeclaredClientPack(
-  text: AgentLanguageText,
+  text: ComposedAgentLanguageText,
   readings: readonly ComposedAgentCuratedReading[] = [],
   stated: readonly ComposedAgentCuratedReading[] = readings,
   card?: AgentRecommendationCard,

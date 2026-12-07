@@ -21,12 +21,17 @@
 export { ABSENT_READINGS, type AbsentReadingMember, absentReading } from "./absent-readings";
 export {
   type ComposedAgentCuratedReading,
+  type ComposedAgentLanguageText,
+  type ComposedAgentMcpTool,
   type ComposedAgentRequestForm,
   type ComposedAgentRequestInteger,
   type ComposedAgentRequestKeyCheck,
+  type ComposedAgentRequestName,
   type ComposedAgentRequestObjectForm,
   type ComposedAgentRequestRead,
+  type ComposedAgentRequestRefusedNames,
   type ComposedAgentRequestRule,
+  type ComposedAgentTextPosture,
   type ComposedCalls,
   type ComposedConsoleCalls,
   type ComposedExecuteCall,

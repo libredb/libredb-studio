@@ -4,7 +4,7 @@ import { readdirSync } from "node:fs";
 import path from "node:path";
 import type { ComposedStatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { composeDeclaredAdmission, declaredLanguageReadDescriptor } from "@/lib/db/operations/declared-language-read";
-import { acmereadText } from "../../../helpers/declared-agent-language";
+import { acmereadText, composedTextOf } from "../../../helpers/declared-agent-language";
 import { enginesNamedIn } from "../../../helpers/published-engines";
 import { OperationRegistry } from "@/lib/db/operations/registry";
 import {
@@ -63,7 +63,7 @@ function acmereadData(): ComposedStatementLanguageData {
         common: [],
         reads: [{ value: "topics", refuses: [], checks: [] }],
       },
-      text: acmereadText(),
+      text: composedTextOf(acmereadText()),
       mcp: null,
     },
   };

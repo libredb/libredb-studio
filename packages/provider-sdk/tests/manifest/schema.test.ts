@@ -62,23 +62,6 @@ function objectSchemas(node: unknown, pointer: string, found: Map<string, unknow
 }
 
 /**
- * The optional members that were written with an explicit none when the optional-fact rule of
- * `$defs/engineDeclaration`'s description was adopted (#3247), by JSON Pointer: each admits null, false or an empty
- * list besides its absence, so one fact has two spellings of none. The list only shrinks: each one is made to refuse
- * its explicit none, or made required, when its definition is converted, and no member joins it.
- */
-const EXPLICIT_NONE_OPTIONALS = [
-  "/$defs/agentMcpTool/properties/answersWarnings",
-  "/$defs/agentMcpTool/properties/leastTimeout",
-  "/$defs/agentMcpTool/properties/withholdsDatabase",
-  "/$defs/agentRequestRefusedNames/properties/contains",
-  "/$defs/agentTextPosture/properties/plan",
-  "/$defs/compatibilityEntry/properties/notes",
-  "/$defs/editorCompletionColumns/properties/omitTypes",
-  "/$defs/editorCompletionColumns/properties/typeDetails",
-];
-
-/**
  * The optional members whose absence is a third value, not a none default: `declaresForeignKeys` is true, false, or
  * absent where the engine claims neither, so its false is a claim and stays admitted.
  */
@@ -566,20 +549,12 @@ describe("the manifest schema", () => {
     const at = "/$defs/engineDeclaration/properties";
 
     expect(explicitNoneOptionals(planted)).toEqual(
-      [
-        ...EXPLICIT_NONE_OPTIONALS,
-        ...TRI_STATES,
-        ...STATED_FALSE_CLAIMS,
-        `${at}/plantedList`,
-        `${at}/plantedNullable`,
-      ].sort(),
+      [...TRI_STATES, ...STATED_FALSE_CLAIMS, `${at}/plantedList`, `${at}/plantedNullable`].sort(),
     );
   });
 
-  test("an optional member admits no explicit spelling of none, but for the closed list of those that did when the rule was adopted, which only shrinks, the tri-state declaresForeignKeys and the claims stated only as false", () => {
-    expect(explicitNoneOptionals(SCHEMA)).toEqual(
-      [...EXPLICIT_NONE_OPTIONALS, ...TRI_STATES, ...STATED_FALSE_CLAIMS].sort(),
-    );
+  test("an optional member admits no explicit spelling of none, but for the tri-state declaresForeignKeys and the claims stated only as false", () => {
+    expect(explicitNoneOptionals(SCHEMA)).toEqual([...TRI_STATES, ...STATED_FALSE_CLAIMS].sort());
   });
 
   test("a claim whose absence reads true admits false alone, and the closed list of such claims is the table's members that read true", () => {

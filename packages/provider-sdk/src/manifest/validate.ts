@@ -1905,9 +1905,10 @@ function isOneCharacter(text: string): boolean {
  * The rules of one key check's value rule the schema cannot state, at pointers under `at`, the check's pointer: an
  * integer rule's range holds a value and its default; a name rule's character range runs from one well-formed code
  * point up to another, and its length range holds a length; and where all of those hold, each name it refuses is one
- * it could admit (`refusedNameRefusals`).
+ * it could admit (`refusedNameRefusals`, with `noTexts`, the absent reading of a refused group's texts on the check's
+ * list).
  */
-function requestRuleRefusals(check: AgentRequestKeyCheck, at: string): SchemaRefusal[] {
+function requestRuleRefusals(check: AgentRequestKeyCheck, at: string, noTexts: readonly string[]): SchemaRefusal[] {
   const { rule } = check;
   const pointer = `${at}/rule`;
   const refusals: SchemaRefusal[] = [];
@@ -1934,7 +1935,7 @@ function requestRuleRefusals(check: AgentRequestKeyCheck, at: string): SchemaRef
     });
     if (rule.minLength > rule.maxLength)
       refusals.push(schemaRefusal("request-name-length-empty", `${pointer}/minLength`));
-    if (refusals.length === 0) refusals.push(...refusedNameRefusals(rule, pointer));
+    if (refusals.length === 0) refusals.push(...refusedNameRefusals(rule, pointer, noTexts));
   }
   return refusals;
 }
@@ -1945,10 +1946,12 @@ function requestRuleRefusals(check: AgentRequestKeyCheck, at: string): SchemaRef
  * code point outside every range, or whose length in code points is outside the rule's length range; and a refused
  * prefix or contained text that is not well-formed, holds a code point outside every range, or is longer than the
  * longest name. Such an entry never refuses anything, so a form that lists one reads as refusing what it never refuses.
+ * A group that leaves its texts out reads `noTexts`, their absent reading.
  */
 function refusedNameRefusals(
   rule: Extract<AgentRequestKeyCheck["rule"], { kind: "name" }>,
   at: string,
+  noTexts: readonly string[],
 ): SchemaRefusal[] {
   const within = (text: string) =>
     text.isWellFormed() &&
@@ -1959,7 +1962,7 @@ function refusedNameRefusals(
       );
     });
   const refusals: SchemaRefusal[] = [];
-  rule.refused.forEach(({ names, prefixes, contains = [] }, group) => {
+  rule.refused.forEach(({ names, prefixes, contains }, group) => {
     names.forEach((name, index) => {
       const length = [...name].length;
       if (!within(name) || length < rule.minLength || length > rule.maxLength) {
@@ -1971,7 +1974,7 @@ function refusedNameRefusals(
         refusals.push(schemaRefusal("request-name-refused-unreachable", `${at}/refused/${group}/prefixes/${index}`));
       }
     });
-    contains.forEach((text, index) => {
+    (contains ?? noTexts).forEach((text, index) => {
       if (!within(text) || [...text].length > rule.maxLength) {
         refusals.push(schemaRefusal("request-name-refused-unreachable", `${at}/refused/${group}/contains/${index}`));
       }
@@ -2949,7 +2952,13 @@ function requestFormRefusals(form: AgentRequestForm, at: string): SchemaRefusal[
   if (form.selector !== null) rule(common, form.selector.key, `${at}/selector/key`);
   form.common.forEach((check, index) => {
     rule(common, check.key, `${at}/common/${index}/key`);
-    refusals.push(...requestRuleRefusals(check, `${at}/common/${index}`));
+    refusals.push(
+      ...requestRuleRefusals(
+        check,
+        `${at}/common/${index}`,
+        absentReading("engines[].statementLanguageData.agent.request.common[].rule.refused[].contains"),
+      ),
+    );
   });
   const values = new Set<string>();
   form.reads.forEach((read, index) => {
@@ -2960,7 +2969,13 @@ function requestFormRefusals(form: AgentRequestForm, at: string): SchemaRefusal[
     read.refuses.forEach(({ key }, position) => rule(ruled, key, `${pointer}/refuses/${position}/key`));
     read.checks.forEach((check, position) => {
       rule(ruled, check.key, `${pointer}/checks/${position}/key`);
-      refusals.push(...requestRuleRefusals(check, `${pointer}/checks/${position}`));
+      refusals.push(
+        ...requestRuleRefusals(
+          check,
+          `${pointer}/checks/${position}`,
+          absentReading("engines[].statementLanguageData.agent.request.reads[].checks[].rule.refused[].contains"),
+        ),
+      );
     });
     if (!readerRules && form.selector !== null && form.keys.some((key) => !ruled.has(key))) {
       refusals.push(schemaRefusal("request-key-unruled", pointer));
@@ -3021,8 +3036,9 @@ function statementLanguageDataRefusals(engine: EngineDeclaration, at: string): S
     if (requested === null) refusals.push(schemaRefusal("statement-language-agent-unspoken", `${pointer}/agent`));
     refusals.push(...requestFormRefusals(data.agent.request, `${pointer}/agent/request`));
     refusals.push(...agentTextRefusals(data.agent.text, `${pointer}/agent/text`));
-    const plan = data.agent.text.posture.plan;
-    if (plan !== undefined && plan !== null) {
+    const plan =
+      data.agent.text.posture.plan ?? absentReading("engines[].statementLanguageData.agent.text.posture.plan");
+    if (plan !== null) {
       refusals.push(...textFillRefusals(plan, AGENT_PLAN_POSTURE_FILLS, `${pointer}/agent/text/posture/plan`));
     }
     const readings = data.agent.readings ?? absentReading("engines[].statementLanguageData.agent.readings");
@@ -3048,8 +3064,8 @@ function statementLanguageDataRefusals(engine: EngineDeclaration, at: string): S
       refusals.push(...textFillRefusals(text, AGENT_MCP_TEXT_FILLS, `${pointer}/agent/mcp/text`));
       refusals.push(...mcpReadPastRefusals(text, `${pointer}/agent/mcp/text`));
       refusals.push(...mcpDescriptionRefusals(text.description, `${pointer}/agent/mcp/text/description`));
-      const least = mcp.leastTimeout;
-      if (least !== undefined && least !== null) {
+      const least = mcp.leastTimeout ?? absentReading("engines[].statementLanguageData.agent.mcp.leastTimeout");
+      if (least !== null) {
         refusals.push(
           ...textFillRefusals({ why: least.why }, AGENT_MCP_LEAST_TIMEOUT_FILLS, `${pointer}/agent/mcp/leastTimeout`),
         );

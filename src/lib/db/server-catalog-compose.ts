@@ -477,7 +477,7 @@ function declaredRelatives(manifest: ProviderManifest, engine: EngineDeclaration
         Object.freeze({
           product: entry.product,
           tested: Object.freeze(entry.tested.map(({ version }) => version)),
-          notes: Object.freeze([...(entry.notes ?? [])]),
+          notes: Object.freeze([...(entry.notes ?? absentReading("compatibility[].notes"))]),
         }),
       ),
   );
