@@ -153,6 +153,22 @@ describe("a dialect's request templates", () => {
     });
   });
 
+  // The probe of `engines[].editor.dialect.generators.table.members` and `...select.members` in the isolation ratchet's
+  // STAMPED_MEMBERS: at their none, an empty list, Studio writes a request with no constant, and what such a request
+  // reads is the provider's own reader's answer, which Studio does not see.
+  test("a request template with no constant member writes a request with none", () => {
+    const bare = writtenRequest({ objectMember: "stream", members: [] }, ["c0", "orders"]);
+    expect(JSON.parse(bare)).toEqual({ stream: "orders" });
+    expect(
+      JSON.parse(
+        writtenRequest({ objectMember: "stream", members: [{ name: "from", value: "latest" }] }, ["c0", "orders"]),
+      ),
+    ).toEqual({
+      stream: "orders",
+      from: "latest",
+    });
+  });
+
   test("each committed dialect template answers what the generator functions it replaced answered", () => {
     const templated = publishedClientCatalog().engines.filter(
       ({ client: { editor } }) => editor.dialect !== null && editor.dialect.generators !== null,

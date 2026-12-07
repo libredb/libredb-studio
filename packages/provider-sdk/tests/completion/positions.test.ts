@@ -101,6 +101,22 @@ describe("a statement language's completion positions", () => {
     expect(at("TAKE x OF a::")).toEqual({ start: 10, items: SHELVES("a::") });
   });
 
+  // The probe of `engines[].editor.language.completionData.positions[].typed.run` in the isolation ratchet's
+  // STAMPED_MEMBERS: at its none, false, only the last match is read as typed, so the run's start state is not the
+  // position's and the position that offers the names is passed over.
+  test("a position that reads no run is passed over inside a run, and the names it offers there are not offered", () => {
+    const table = statementCompletion();
+    const [source, ...rest] = table.positions ?? [];
+    if (source === undefined) throw new Error("the planted statement table states no position");
+    const runless = compileCompletions(
+      { ...table, positions: [{ ...source, typed: { ...source.typed, run: false } }, ...rest] },
+      statementTokenizer(),
+    );
+    const text = "TAKE x OF a::b";
+    expect(at(text)).toEqual({ start: 10, items: SHELVES("a::b") });
+    expect(completionItemsAt(runless, text, text.length, OBJECTS)).toEqual({ start: text.length, items: [] });
+  });
+
   test("an open quoted name is the typed text and its filterText is the insert text", () => {
     expect(at(`TAKE x OF [${db}]::[m`)).toEqual({ start: 10, items: SHELVES("[") });
     expect(at("TAKE x OF [")).toEqual({ start: 10, items: SHELVES("[") });
