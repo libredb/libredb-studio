@@ -39,6 +39,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   appNameOf,
+  BUNDLED_FILE_BYTES,
   buildExport,
   checkOutputDir,
   classifyDockerError,
@@ -52,6 +53,7 @@ import {
   main,
   parseExcludeList,
   projectEnv,
+  readBundledManifests,
   readConfig,
   requirepassEnvOf,
   scanOnce,
@@ -60,6 +62,7 @@ import {
   serializeExport,
   writeExportAtomic,
 } from "../../docker/discover.mjs";
+import { describeBundledManifestReader } from "../helpers/bundled-manifest-reader-tests";
 import { eventually } from "../helpers/node-transport-fixtures";
 import { describeIf, MISSING_POSIX_FILE_MODES, MISSING_UNIX_SOCKETS } from "../helpers/posix-tools";
 
@@ -1726,4 +1729,24 @@ describe("isDirectExecution", () => {
   test("an argv[1] that cannot be resolved is not direct execution, and does not throw", () => {
     expect(isDirectExecution(join(tmpdir(), "libredb-discover-does-not-exist.mjs"), hereUrl)).toBe(false);
   });
+});
+
+describeBundledManifestReader({ read: readBundledManifests, fileBytes: BUNDLED_FILE_BYTES });
+
+/**
+ * The text of a script's bundled manifest reader: from the docblock of its byte cap to the closing brace of
+ * `readBundledManifests`. Each exporter carries its own copy, since neither script imports anything beside it.
+ */
+function bundledReaderText(script: string): string {
+  const source = readFileSync(fileURLToPath(new URL(`../../docker/${script}`, import.meta.url)), "utf8");
+  const cap = source.indexOf("export const BUNDLED_FILE_BYTES");
+  const reader = source.indexOf("export function readBundledManifests(");
+  if (cap < 0 || reader < cap) throw new Error(`docker/${script} holds no byte cap followed by the reader`);
+  return source.slice(source.lastIndexOf("/**", cap), source.indexOf("\n}\n", reader) + 2);
+}
+
+test("the two exporters' manifest readers are one text", () => {
+  const caprover = bundledReaderText("discover.mjs");
+  expect(caprover).toContain("export function readBundledManifests(");
+  expect(bundledReaderText("discover-kubernetes.mjs")).toBe(caprover);
 });

@@ -40,6 +40,7 @@
  */
 import nodeFs, { realpathSync } from "node:fs";
 import https from "node:https";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 /** A Kubernetes name: an RFC 1123 label (namespaces) or subdomain (object names). */
@@ -515,6 +516,77 @@ export const LIMITS = Object.freeze({
  * version only, so an exporter and a Studio of different versions fail closed: no discovered connection is listed.
  */
 export const EXPORT_VERSION = 2;
+
+/** The byte cap of the bundled lock and of each bundled manifest, checked before either is parsed. */
+export const BUNDLED_FILE_BYTES = 4194304;
+
+/**
+ * The engines of every provider package the image bundles, read from the bundled providers directory
+ * `LIBREDB_BUNDLED_PROVIDERS_DIR` names: its lock `providers.lock.json`, then, for each lock entry in the
+ * lock's order, `<name>/<version>/libredb-provider.json`, and no other file. Each file is read whole only
+ * when it is at most BUNDLED_FILE_BYTES bytes, then parsed with JSON.parse alone; an entry's name and
+ * version must be a package name and an exact version, so no path leaves the directory. Of each engine it
+ * keeps, from own properties only, its `id`, its `resourceDiscovery` and its container discovery's
+ * `envKeys` and `commandPasswordFlag`, each undefined where the manifest leaves it out.
+ * The operator's providers directory is never read: its files must not decide what this exporter reads.
+ * Throws one line naming the variable or the file, never a file's text. This function is the same text
+ * in docker/discover.mjs and docker/discover-kubernetes.mjs, held so by tests/unit/docker-discover.test.ts.
+ */
+export function readBundledManifests(env, files = nodeFs) {
+  const own = (value, key) =>
+    value !== null && typeof value === "object" && Object.hasOwn(value, key) ? value[key] : undefined;
+  const form = (value, pattern) => typeof value === "string" && pattern.test(value);
+  const packageName = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
+  const exactVersion = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?$/;
+  function readJson(path) {
+    let text = null;
+    try {
+      const fd = files.openSync(path, "r");
+      try {
+        if (files.fstatSync(fd).size <= BUNDLED_FILE_BYTES) text = files.readFileSync(fd, "utf8");
+      } finally {
+        files.closeSync(fd);
+      }
+    } catch (error) {
+      const code = typeof error?.code === "string" ? ` (${error.code})` : "";
+      throw new Error(`cannot read ${path}${code}`, { cause: error });
+    }
+    if (text === null) throw new Error(`${path} is over ${BUNDLED_FILE_BYTES} bytes`);
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new Error(`${path} is not JSON`);
+    }
+  }
+  const variable = env?.LIBREDB_BUNDLED_PROVIDERS_DIR;
+  const directory = typeof variable === "string" ? variable.trim() : "";
+  if (directory === "") {
+    throw new Error("LIBREDB_BUNDLED_PROVIDERS_DIR is not set, and the bundled packages' manifests are read from it");
+  }
+  const lockPath = join(directory, "providers.lock.json");
+  const entries = own(readJson(lockPath), "entries");
+  const listed = (entry) => form(own(entry, "name"), packageName) && form(own(entry, "version"), exactVersion);
+  if (!Array.isArray(entries) || !entries.every(listed)) {
+    throw new Error(`${lockPath} holds no list of entries each with a package name and an exact version`);
+  }
+  return entries.map(({ name, version }) => {
+    const path = join(directory, name, version, "libredb-provider.json");
+    const engines = own(readJson(path), "engines");
+    if (!Array.isArray(engines) || !engines.every((engine) => typeof own(engine, "id") === "string")) {
+      throw new Error(`${path} states no list of engines each with an id`);
+    }
+    return {
+      name,
+      version,
+      engines: engines.map((engine) => ({
+        id: engine.id,
+        resourceDiscovery: own(engine, "resourceDiscovery"),
+        envKeys: own(own(engine, "discovery"), "envKeys"),
+        commandPasswordFlag: own(own(engine, "discovery"), "commandPasswordFlag"),
+      })),
+    };
+  });
+}
 
 /** The longest delay setTimeout honours: a longer one, and Infinity, becomes 1 ms, a back-to-back rescan. */
 const MAX_TIMER_DELAY_MS = 2147483647;

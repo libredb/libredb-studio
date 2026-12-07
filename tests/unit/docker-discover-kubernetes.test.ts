@@ -32,6 +32,7 @@ import {
   type KubernetesDiscoveredDatabase,
 } from "@/lib/seed/kubernetes-discovery-export";
 import {
+  BUNDLED_FILE_BYTES,
   buildExport,
   classifyApiError,
   CONTRACT,
@@ -43,6 +44,7 @@ import {
   isDirectExecution,
   LIMITS,
   main,
+  readBundledManifests,
   readConfig,
   RESERVED_SECRET_NAMES,
   RESERVED_SECRET_SUFFIXES,
@@ -62,6 +64,7 @@ import {
   statusBody,
 } from "../helpers/kubernetes-discovery/fake-api";
 import { GOLDEN_CASES, type GoldenCase, goldenEntry, goldenRow } from "../helpers/kubernetes-discovery-fixture";
+import { describeBundledManifestReader } from "../helpers/bundled-manifest-reader-tests";
 import { eventually } from "../helpers/node-transport-fixtures";
 
 const T0 = Date.parse("2026-10-28T08:00:00.000Z");
@@ -2766,3 +2769,5 @@ describe("isDirectExecution", () => {
     expect(isDirectExecution("/nonexistent/file.mjs", moduleUrl)).toBe(false);
   });
 });
+
+describeBundledManifestReader({ read: readBundledManifests, fileBytes: BUNDLED_FILE_BYTES });
