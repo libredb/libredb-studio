@@ -45,12 +45,6 @@ describe("elkjs notice", () => {
     expect(replaceElkjsSection(once.replace(installed.version, "0.0.1"), section)).toBe(once);
   });
 
-  test("a full regeneration of the notices file writes the elkjs section too", () => {
-    const db2 = readRepoFile("scripts/generate-db2-node-notices.sh");
-
-    expect(db2).toContain('node "$(dirname "$0")/generate-elkjs-notice.mjs" "$OUT"');
-  });
-
   test("docs/THIRD_PARTY_LICENSES.md says where the EPL-2.0 text travels", () => {
     const doc = readRepoFile("docs/THIRD_PARTY_LICENSES.md");
 

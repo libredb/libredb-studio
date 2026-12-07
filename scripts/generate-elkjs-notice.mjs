@@ -8,8 +8,7 @@
 //
 // The section is the tail of the file, from its banner to the end, and is
 // generated from the installed package: bumping elkjs means running this again,
-// and tests/unit/elkjs-notice.test.ts fails until it is. generate-db2-node-notices.sh
-// calls this after it rewrites the file, so a full regeneration keeps the section.
+// and tests/unit/elkjs-notice.test.ts fails until it is.
 //
 // Usage: node scripts/generate-elkjs-notice.mjs [notices file]
 

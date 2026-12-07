@@ -123,11 +123,6 @@
       "reason": "the discovery contract rows map operator resources and images to engine ids; they move to the manifests"
     },
     {
-      "paths": "^scripts/generate-db2-node-notices\\.sh$",
-      "issue": "#3257",
-      "reason": "the notices generator of one engine's native addon; the notices step reads the addons from the manifests' runtime.native"
-    },
-    {
       "paths": "^scripts/lib/prune-standalone-payload\\.sh$",
       "issue": "#3257",
       "reason": "the payload prune keeps the notices file of one engine's native addon; it follows the notices step that reads the manifests"
